@@ -321,6 +321,30 @@ describe("the start: local copies first, a back-off, one lock", () => {
     expect(existsSync(fetchBackoffFile(s.home))).toBe(false);
   });
 
+  test("what a crash left of a refetch or a download is removed at the next start, the plugins in place or not; .new stays", async () => {
+    const s = server([{ tag: "v1.2.3", version: "1.2.3" }]);
+    const sha = coreManifestSha(TREE);
+    const leave = () => {
+      write(`${s.dir}.fetch`, OLD_TREE);
+      for (const f of [`${s.dir}.fetch.download`, `${s.dir}.new.download`]) writeFileSync(f, "half a tarball");
+      write(`${s.dir}.new`, TREE);
+    };
+    const gone = () => {
+      for (const left of [`${s.dir}.fetch`, `${s.dir}.fetch.download`, `${s.dir}.new.download`]) expect(`${left} ${existsSync(left)}`).toBe(`${left} false`);
+      expect(treeManifestSha256(`${s.dir}.new`)).toBe(sha);
+    };
+    leave();
+    expect((await ensureServerPlugins(s.deps("1.2.3", sha))).kind).toBe("installed");
+    gone();
+    leave();
+    expect(await ensureServerPlugins(s.deps("1.2.3", sha))).toEqual({ kind: "in place" });
+    gone();
+    // A self-update's staging removes its own download a crash left, even when it refuses at once.
+    writeFileSync(`${s.dir}.new.download`, "half a tarball");
+    expect(await stageServerPlugins(s.deps("1.2.3", undefined))).toEqual({ why: "this core carries no bundled-plugins manifest" });
+    expect(existsSync(`${s.dir}.new.download`)).toBe(false);
+  });
+
   test("the refetch stages in .fetch, never a self-update's .new, and never swaps once the gate committed", async () => {
     const s = server([{ tag: "v1.2.3", version: "1.2.3" }]);
     write(`${s.dir}.new`, OLD_TREE);

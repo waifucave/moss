@@ -54,9 +54,11 @@ export function manifestSha256(m: BundledManifest): string {
   return createHash("sha256").update(formatBundledManifest(m)).digest("hex");
 }
 
-/** The tree at `dir` measured as core's `measureBundledTree` measures it (every regular file by its plain portable
- *  relative path; a symlink or anything else refused, never followed), each file read a piece at a time rather than
- *  whole: a big file of the tree costs no more memory than a small one. */
+/** The tree at `dir` measured as core's `measureBundledTree` (packages/core/src/bundled-plugins-dir.ts) measures it
+ *  (every regular file by its plain portable relative path; a symlink or anything else refused, never followed), each
+ *  file read a piece at a time rather than whole: a big file of the tree costs no more memory than a small one. Kept
+ *  here so core's stays as it is; test/plugins-install.test.ts ("the folder is measured a piece at a time, as core
+ *  measures it") holds the two to the same manifest. */
 export function measureTree(dir: string): BundledManifest {
   const files: Record<string, BundledEntry> = {};
   const buf = Buffer.allocUnsafe(1024 * 1024);
@@ -213,6 +215,8 @@ interface Release { tag_name: string; draft: boolean; prerelease: boolean; asset
  */
 export async function stageServerPlugins(d: PluginsDeps, staged = `${d.dir}.new`): Promise<{ files: number } | { why: string; final?: boolean }> {
   const download = `${staged}.download`;
+  // A download a crash left behind is never of use: gone before anything else, whatever this call comes to.
+  try { rmSync(download, { force: true }); } catch { /* removed again below, before it is written */ }
   let fd: number | undefined, readFd: number | undefined;
   /** Whether `staged` is this call's own (made in step 3), and whether it is finished: one not finished is removed. */
   let unpacking = false, finished = false;
@@ -327,8 +331,8 @@ export async function stageServerPlugins(d: PluginsDeps, staged = `${d.dir}.new`
 }
 
 /**
- * `from` (a staged, flushed folder) takes `dir`'s place; the folder there goes to `aside` first (an earlier `aside`
- * is removed). Each rename is atomic and the parent folder is flushed after them, so a power cut leaves a whole tree
+ * `from` (a staged, flushed folder) takes `dir`'s place in two renames: the folder there goes to `aside` first (an
+ * earlier `aside` is removed), then `from` to `dir`; if the second fails, the first is put back. Each rename is atomic and the parent folder is flushed after them, so a power cut leaves a whole tree
  * at `dir`, or at `aside` and `from`, which the next start's recovery takes back. A failed rename puts `dir` back and
  * throws. `.old` is the aside a self-update keeps for a rollback (`swapPluginsIn(dir, true)`). Once `from` is in place,
  * a failure to flush the parent folder doesn't undo it: it is returned (swapped, flush failed), else undefined.
@@ -421,6 +425,11 @@ export interface EnsureDeps extends PluginsDeps {
  * on failure that a marker keeps across restarts. Never swaps once the update gate committed a restart.
  */
 export async function ensureServerPlugins(d: EnsureDeps): Promise<PluginsResult> {
+  // What a crash left of an earlier refetch or download (`.fetch`, `.fetch.download`, `.new.download`) goes first, on
+  // every path, the folder in place or not. A self-update's `.new` stays: the start's recovery may need it.
+  for (const left of [`${d.dir}.fetch`, `${d.dir}.fetch.download`, `${d.dir}.new.download`]) {
+    try { rmSync(left, { recursive: true, force: true }); } catch { /* best effort; the staging removes them again */ }
+  }
   if (d.manifestSha256 !== undefined && treeManifestSha256(d.dir) === d.manifestSha256) {
     rmSync(fetchBackoffFile(d.home), { force: true });
     return { kind: "in place" };
