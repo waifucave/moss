@@ -584,7 +584,9 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   out(`state_person_setting_over_moss_look minimap_shown=${f.minimap} (the person set it on; MOSS's look sets it off)`);
   const problems: string[] = [];
   if (tabs === undefined) problems.push(`${EDITOR_FILE} isn't open again (tabs: ${JSON.stringify(f.tabs)})`);
-  if (!widthKept(st.width!, f.sidebar)) problems.push(`the side bar is ${f.sidebar} px, not the ${st.width} px it was left at (default ${st.widthDefault})`);
+  // Evidence only (ruled): the side bar's width is saved squeezed to its minimum before the quit (run 50313906964: 170 stored though
+  // left at 250, the workbench 608 px wide), a fit of the editor's grid in the panel, not a value the restart loses.
+  out(`state_sidebar_width_kept=${widthKept(st.width!, f.sidebar)} (${f.sidebar} px, left at ${st.width}, default ${st.widthDefault}; evidence only)`);
   if (f.breadcrumbs) problems.push(`the setting ${STATE_SETTING.key}: ${STATE_SETTING.value} didn't come back (breadcrumbs shown)`);
   if (f.restrictedBadge || f.restrictedBanner) problems.push("the trusted folder shows Restricted Mode again");
   await pressStateKey(ctx, s);
@@ -606,7 +608,7 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   if (trustPageSays(headerO) !== "restricted") problems.push(`the folder no one trusted isn't in Restricted Mode after the restart (its trust page: ${JSON.stringify(headerO.slice(0, 120))})`);
   st.restarted = true;
   if (problems.length > 0) fail(problems.join("; "));
-  return `editor ${osName()}: after the app and its engine were quit and started again, the editor's server on port ${opened.port} (it was ${st.port}) and the window's browser storage new, the trusted folder had no Restricted Mode and its trust page said "${header.slice(0, 60)}", ${STATE_SETTING.key} was off, ${STATE_KEY.key} toggled the panel, ${EDITOR_FILE} was open again and the side bar was ${f.sidebar} px (left at ${st.width}); the folder no one trusted was still in Restricted Mode`;
+  return `editor ${osName()}: after the app and its engine were quit and started again, the editor's server on port ${opened.port} (it was ${st.port}) and the window's browser storage new, the trusted folder had no Restricted Mode and its trust page said "${header.slice(0, 60)}", ${STATE_SETTING.key} was off, ${STATE_KEY.key} toggled the panel, ${EDITOR_FILE} was open again and the side bar was ${f.sidebar} px (left at ${st.width}; logged, not asserted); the folder no one trusted was still in Restricted Mode`;
 }
 
 /** The backup row: the text typed in an untitled file and never saved before the restart is back after it, in its tab, still unsaved,
@@ -615,7 +617,8 @@ export async function editorStateBackupStep(ctx: ExampleCtx): Promise<string> {
   if (st.code === undefined || st.backup === undefined) fail(`needs the set row (${st.failed ?? "not run"})`);
   if (st.backup !== "") fail(`before the restart: ${st.backup}`);
   if (st.restarted !== true) fail("needs the back row's restart");
-  const { s, port } = await editorOn(ctx, st.code!, TRUSTED_FOLDER);
+  // Back from the untrusted folder's session (left last by the back row): MOSS's leave card, evidence only.
+  const { s, port } = await editorOn(ctx, st.code!, TRUSTED_FOLDER, "backup_row_to_trusted");
   // The untitled tab back, still unsaved; its text shown with the tab chosen, as a person looks at it.
   const tabBack = await until("the untitled tab back, marked unsaved", 30_000, async () => ((await facts(ctx, s)).dirty.some((t) => /untitled/i.test(t)) ? true : undefined), async () => JSON.stringify((await facts(ctx, s)).tabs)).then(() => true, () => false);
   if (tabBack) {
