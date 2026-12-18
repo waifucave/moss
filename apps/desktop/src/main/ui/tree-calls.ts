@@ -611,7 +611,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   // The settings list is the app's own Settings page's: another holder of `app.settings` is refused, as before the list.
   if (SETTINGS_LIST_CALLS.has(r.method) && part !== SETTINGS_PART) {
     const why = `${r.method} is MOSS's own Settings page's`;
-    r.log(`tree: ${part}: ${r.method} refused (${why})`);
+    r.log(`tree: ${part}: ${loggedMethod(r.method)} refused (${why})`);
     throw r.refuse(why);
   }
   const has = (cap: string) => holds(c.capabilities, cap);
