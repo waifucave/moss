@@ -51,7 +51,8 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
     extraBackends: (wire, self) => [new MossCodeBackend({
       clock: { now: () => Date.now() } as never, wire, defaultModel: () => MODEL, sandboxReady: o.sandboxReady ?? SANDBOX_READY,
       // A bot's child is drawn by the bot's own builder (as `createAgents` hands it).
-      botChild: botChildFor({ mossHome: self.mossHome, userHome: self.userHome }),
+      // No PATH folders from the machine running the test (its own PATH may name folders of the person's real home).
+      botChild: botChildFor({ mossHome: self.mossHome, userHome: self.userHome, pathFolders: () => [] }),
       baseOptions: (x) => ({ ...baseOptionsFor(w.mossHome, spawn)(x), ...(o.base ?? {}) }),
       // The core always hands a gate (an open one without a switch); with none the backend fails closed.
       pause: o.pause ?? { mayAct: () => true },

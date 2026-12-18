@@ -2,7 +2,6 @@
 // test/styles.test.ts fails if styles.css uses a token this list doesn't name, or this list names one the catalogue doesn't have.
 export const TOKENS: readonly string[] = [
   "color.danger",
-  "color.focus",
   "color.hairline",
   "color.hairline.raised",
   "color.hover",

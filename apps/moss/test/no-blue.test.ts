@@ -25,8 +25,12 @@ describe("the MOSS window draws no blue", () => {
 
   test("the window has one :focus-visible rule in the neutral colour, never the browser's blue ring", () => {
     const body = ruleBody(css, ":focus-visible");
-    expect(body).toMatch(/outline:\s*2px solid var\(--primary\)/);
+    expect(body).toMatch(/outline:\s*1\.5px solid var\(--focus-ring\)/);
     expect(css).not.toMatch(/focus-ring-color|outline:\s*auto/);
+  });
+
+  test("a text field draws no outline: its caret shows", () => {
+    expect(css).toMatch(/:where\(textarea, \[contenteditable\][^\n]*\):focus-visible \{ outline: none; \}/);
   });
 });
 

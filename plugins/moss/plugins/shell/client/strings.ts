@@ -11,6 +11,7 @@ export const S = {
   panelToggles: "Panels",
   resizePanel: "Resize the panel",
   resizeSidebar: "Resize the sidebar",
+  showSidebarWaiting: "Show the sidebar: something is waiting for you",
   showSidebar: "Show the sidebar",
   hideSidebar: "Hide the sidebar",
   statusBar: "Status",
@@ -32,7 +33,11 @@ export const S = {
   /** The one button for the panels a plugin adds beyond the third. */
   otherPanels: "Other panels",
   close: (title: string) => `Close ${title}`,
-  expand: (title: string) => `Expand ${title}`,
+  /** The panel's full-area button: what a press does. */
+  panelFill: "Fill the window with the panel",
+  panelSplit: "Back to the conversation and the panel",
+  /** While an approval or a question waits, the conversation stays in view. */
+  panelFillBlocked: "A question is waiting in the conversation",
   /** The question before a panel with unsaved work closes. */
   unsavedClose: (title: string) => `Close ${title}? It has changes that aren't saved.`,
   /** The question before a tab switch that would drop a panel with unsaved work. */

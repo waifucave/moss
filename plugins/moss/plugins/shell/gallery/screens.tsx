@@ -12,7 +12,7 @@ import { Spot } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationItem } from "../../conversation/client/types";
-import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
+import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, THIRD_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import creativeManifest from "../../../../creative/moss.json";
 import mediaManifest from "../../../../media/moss.json";
@@ -120,6 +120,13 @@ const CARDS_TWO_ITEMS: ConversationItem[] = [
   ...LONG_ITEMS,
   ...APPROVAL_PENDING,
   approval(at(0, 16, 2), { cardId: LONG_CARD, computer: "Studio", options: LONG_OPTIONS }),
+  ...AFTER_CARDS,
+];
+const CARDS_THREE_ITEMS: ConversationItem[] = [
+  ...LONG_ITEMS,
+  ...APPROVAL_PENDING,
+  approval(at(0, 16, 2), { cardId: LONG_CARD, computer: "Studio", options: LONG_OPTIONS }),
+  approval(at(0, 16, 2), { cardId: THIRD_CARD, computer: "Studio", options: LONG_OPTIONS }),
   ...AFTER_CARDS,
 ];
 
@@ -234,6 +241,11 @@ function Screen({ config }: { config: ScreenConfig }) {
 const SUBJECTS: Record<string, string | readonly string[]> = {
   "polish-panel-closed": ".cl-window__toggles",
   "polish-panel-open": ".cl-window__panel .cl-panel-tabs",
+  "polish-panel-full": ".cl-window__panel .cl-panel-tabs",
+  "polish-sidebar-hidden": ".cl-window__reveal",
+  "polish-sidebar-hidden-waiting": ".cl-window__reveal",
+  "polish-sidebar-hidden-panel": ".cl-window__reveal",
+  "polish-panel-full-card": ".cl-window__panel .cl-panel-tabs",
   "polish-plus-menu": ".cl-window__panel .cl-panel-tabs",
   "polish-picker": ".cl-window__panel .cl-panel-tabs",
   "polish-divider-sidebar-high": ".cl-sidebar",
@@ -254,7 +266,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "polish-frames": ".cl-window__panel",
   code: ".cl-session", "agent-ends": ".cl-session", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
-  "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
+  "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
   "owner-session": ".cl-session", "owner-files": ".cl-files", "card-under-bar": ".cl-conv__unit[data-pending]",
   "settings-plugins": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
@@ -280,6 +292,7 @@ const SIZES = [
 /** The M1 screens, now through the runtime. */
 const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "card-long", title: "The longest waiting card, the transcript scrolled past it", notes: "The longest card the stock card draws, pinned below the bar. Its height is its words' up to the room under the bar; past that it scrolls inside itself. The gallery job checks that its buttons are inside its box, that its edge is a fade in the surface token, and that a line under the bar does not read through the bar.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARD_LONG_ITEMS, running: true } }, cards: [waitingCard(LONG_CARD, "session-panels")] } } },
+  { id: "cards-three", title: "Three waiting cards: the oldest keeps its words, the others fold", notes: "Three cards wait at once. The oldest shows its title, what it asks and its buttons; when the room cannot hold every card whole, the later ones fold to their title, their buttons and a press, Show what it asks, that gives that card the words and folds the first. The gallery job presses it.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARDS_THREE_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels"), waitingCard(LONG_CARD, "session-panels"), waitingCard(THIRD_CARD, "session-panels")] } } },
   { id: "cards-two", title: "Two waiting cards, the transcript scrolled past them", notes: "Two cards wait at once, each pinned below the bar as the transcript scrolls under it; each shows its buttons and a faded edge.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARDS_TWO_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels"), waitingCard(LONG_CARD, "session-panels")] } } },
   { id: "code", title: "The code side, a run folded into one line", notes: "A coding session with the session column open: where it runs (the computer and its level), context, connectors, outputs, changes.", config: code(["session"]) },
   {
@@ -415,7 +428,20 @@ const OWN_PANEL_PLUGINS = [
 ];
 const ownPanels = (start: ShellStart): ScreenConfig => ({ start: { route: CODE_TAB, ...start }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extra: OWN_PANEL_PLUGINS } });
 /** The side panel with the plugins' panels: the options page that lists every one (with the picture each plugin gives), and four mixed tabs. */
+// The Files panel at 460 px with the longest computer name the header meets: the folder's name keeps its room, the header's buttons stay
+// pressable, and the computer's name gives way (it fades out, never "...").
+// One long word with no spaces, like a CI runner's host name: nothing in it lets the header break the line.
+const FILES_LONG_COMPUTER = "iad11-ei414-1eb75e46-93a5-4a71-8227-5b7e803e0a07-328c1d5f";
+const FILES_LONG: ScreenConfig = {
+  start: { route: { route: "agent", params: { session: "session-long-computer" } }, panels: ["files"] },
+  world: {
+    transcripts: { "session-long-computer": { items: CODE_ITEMS } },
+    extraSessions: [{ id: "session-long-computer", kind: "coding", computer: FILES_LONG_COMPUTER, backend: "Codex", root: "home/Studio/projects/moss", title: "Files on a long-named computer", model: "openai/gpt-6", effort: "high", status: "idle", startedAt: NOW - 3_600_000, updatedAt: NOW - 600_000 }],
+    settings: { panelWidth: 460 },
+  },
+};
 const PANEL_BAR: { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig }[] = [
+  { id: "files-long-computer-460", title: "The Files panel at 460 px, a long computer name", notes: "A computer whose name is one long word with no spaces (a CI runner's host name): the folder's name keeps at least 40 px, the title never runs past the header, and the computer's part gives way whole (never \"...\"). The gallery job reads the boxes.", width: 1440, height: 900, config: FILES_LONG },
   { id: "panel-options-1024", title: "The panel's options page, a 1024 window", notes: "The panel opened with its button and no tab yet: every panel the session can open, the stock ones and eight plugins' (Office 3, Creative 4, Media 2, four with one), each with its own picture, then the session column. No plugin has a button in the bar.", width: 1024, height: 700, config: ownPanels({ options: true }) },
   { id: "panel-options-1440", title: "The panel's options page, a wide window", notes: "The same page in a wide window.", width: 1440, height: 900, config: ownPanels({ options: true }) },
   { id: "panel-tabs-1024", title: "One panel, four mixed tabs, a 1024 window", notes: "The changes, the terminal, the files and a plugin's Sheets as tabs of one panel, Sheets in front; the shortcuts sit in the row beside the tabs, or fold into the + menu when the row is narrow.", width: 1024, height: 700, config: ownPanels({ panels: ["diff", "terminal", "files", "office#sheets"] }) },
@@ -518,6 +544,11 @@ const longRoom = (panels: string[]): ScreenConfig => ({
 const POLISH: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "polish-panel-closed", title: "The panel closed: the four shortcuts", notes: "Terminal, Changes, Files and Browser show in the bar only while the panel is closed.", config: code([]) },
   { id: "polish-panel-open", title: "The panel open: + alone", notes: "With the panel open the bar draws no shortcuts and the panel's row has none: its + offers every tab type.", config: code(["files"]) },
+  { id: "polish-panel-full", title: "The panel filling the area", notes: "A press on the button at the right end of the panel's row: the panel takes the whole area right of the sidebar and the conversation is hidden but kept. The button now says how to go back.", config: { ...code(["files", "terminal"]), start: { route: CODE_TAB, panels: ["files", "terminal"], full: true } } },
+  { id: "polish-panel-full-card", title: "The panel filling the area, a question waiting", notes: "The same panel with an approval waiting in the conversation: the split is back at once so the card shows, and the button is off until it is answered.", config: { start: { route: CODE_TAB, panels: ["files", "terminal"], full: true }, world: { transcripts: { "session-panels": { items: APPROVAL_PENDING, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] } } },
+  { id: "polish-sidebar-hidden", title: "The sidebar hidden", notes: "Hidden means gone: no strip of icons, the conversation takes the whole width, and the button that brings the sidebar back sits in the bar, after the window's own buttons, with nothing under them.", config: { ...code([]), start: { route: CODE_TAB, panels: [], sidebarHidden: true } } },
+  { id: "polish-sidebar-hidden-waiting", title: "The sidebar hidden, a session waiting", notes: "What the sidebar's rows would have shown (a session that needs an answer) stays visible as a small neutral dot on the button.", config: { start: { route: CODE_TAB, panels: [], sidebarHidden: true }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "other-session")] } } },
+  { id: "polish-sidebar-hidden-panel", title: "The sidebar hidden, the panel open", notes: "The conversation and the panel share the whole width.", config: { ...code(["files"]), start: { route: CODE_TAB, panels: ["files"], sidebarHidden: true } } },
   { id: "polish-plus-menu", title: "+ hovered: the menu of tab types", notes: "Resting the pointer on + opens a small menu of the tab types (after a short delay, no flicker); the last item opens the picker as a tab.", config: withAct(code(["files"]), { kind: "hover", target: ".cl-panel-tabs__new", y: 0.5 }) },
   { id: "polish-picker", title: "+ pressed: the type picker as a tab", notes: "A press on + opens a New tab whose page is the picker; choosing a type puts that panel in its place.", config: { start: { route: CODE_TAB, panels: ["files", "terminal"], options: true }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "polish-divider-sidebar-high", title: "The sidebar's edge hovered, high", notes: "The circle with two chevrons at the pointer's height, and the whole line highlighted from the window's top to its bottom.", config: withAct(code(["files"]), { kind: "hover", target: SIDEBAR_EDGE, y: 0.22 }) },
@@ -577,7 +608,7 @@ export const screenStories: Story[] = [
     })),
   ),
   ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
-  ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("own-panels") ? subjectOf(s.id) : s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
+  ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("own-panels") ? subjectOf(s.id) : s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : s.id.startsWith("files-long") ? ".cl-window__panel .cl-files-title" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
   ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
 ];

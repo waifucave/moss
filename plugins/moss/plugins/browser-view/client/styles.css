@@ -23,11 +23,6 @@
   font: inherit;
 }
 
-.cl-browser-panel :focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
-}
-
 /* The tab row: the panel's header row, 45 px with its rule. */
 .cl-browser-panel__head {
   box-sizing: border-box;
@@ -222,13 +217,17 @@
   text-overflow: clip;
 }
 
+/* The hint of an empty tab: plain grey text where to type, no box or background. */
+.cl-browser__address::placeholder {
+  color: var(--moss-color-text-placeholder);
+  opacity: 1;
+}
+
 .cl-browser__address:disabled {
   color: var(--moss-color-text-placeholder);
 }
 
 .cl-browser__address:focus-visible {
-  outline: var(--moss-focus-ring-width) solid var(--moss-focus-ring-color);
-  outline-offset: calc(-1 * var(--moss-focus-ring-width));
   text-align: left;
 }
 
@@ -325,11 +324,6 @@
   border: 0;
   background: var(--moss-color-surface);
   cursor: pointer;
-}
-
-.cl-browser__still:focus-visible {
-  outline: 2px solid var(--moss-color-focus);
-  outline-offset: -2px;
 }
 
 .cl-browser__still-picture {
