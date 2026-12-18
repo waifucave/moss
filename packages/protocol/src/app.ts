@@ -66,7 +66,8 @@ export const EntryRef = utf16(300, 2).regex(/^[a-z][a-z0-9/-]*(#[A-Za-z0-9._-]+)
 /** A theme, `<plugin-id>#<theme-id>` (§5.1 "Entry ids"). */
 export const ThemeRef = utf16(300, 3).regex(/^[a-z][a-z0-9/-]*#[A-Za-z0-9._-]+$/);
 
-/** The user's UI choices (§5.5), synced as account settings (§8.5). */
+/** The user's UI choices (§5.5), kept on each computer in `<home>/settings/ui.json` (`ui.settings`, `ui.set`). Nothing syncs
+ *  them between computers: each computer has its own. */
 export const UiSettings = z.object({
   /** The user's pick in a single spot or keyed cell, for one bot or globally; `null` shows nothing there (a hide). */
   picks: z.array(z.object({ spot: utf16(128), key: utf16(256).optional(), bot: BotId.optional(), entry: EntryRef.nullable() })).max(10_000),
