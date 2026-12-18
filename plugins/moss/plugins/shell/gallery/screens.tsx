@@ -592,11 +592,12 @@ const SITE_ICON = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5
 const TAB_TITLES: { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig }[] = [1024, 1440].map((width) => ({
   id: `tab-titles-${width}`,
   title: `Panel tabs named after what they show, a ${width} window`,
-  notes: "Five tabs, each as wide as its name: the terminal named after its folder, a page with its site's icon, the editor with no file of its own (its panel's name), a design and a sheet named after their files with their type's icons. The sheet's header repeats the tab's name beside Save. Its document stays light in dark mode.",
+  notes: "Five tabs, each as wide as its name (at 1440 the panel fills the area, so every name shows whole; at 1024 each tab is its icon): the terminal named after its folder, a page with its site's icon, the editor with no file of its own (its panel's name), a design and a sheet named after their files with their type's icons. The sheet's header repeats the tab's name beside Save. Its document stays light in dark mode.",
   width,
   height: width === 1024 ? 700 : 900,
   config: {
-    start: { route: CODE_TAB, panels: ["terminal", "vscode#vscode", "creative#design", "office#sheets"] },
+    // At 1440 the panel fills the area, so the row has room and every name shows whole; at 1024 it is the column, and each tab is its icon.
+    start: { route: CODE_TAB, panels: ["terminal", "vscode#vscode", "creative#design", "office#sheets"], full: width === 1440 },
     world: {
       transcripts: { "session-panels": { items: CODE_ITEMS } },
       browserTabs: [{ title: "Example Domain", url: "https://example.com/", icon: SITE_ICON }],
