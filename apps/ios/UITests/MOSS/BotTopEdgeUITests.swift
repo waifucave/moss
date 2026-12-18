@@ -91,10 +91,12 @@ final class BotTopEdgeUITests: XCTestCase {
             // The last message's last text reads at full contrast: its lowest text element that is not a button's label (a card's
             // muted Deny is not its text), read inside that element's own frame.
             let buttons = app.buttons.allElementsBoundByIndex.map(\.frame)
-            let text = app.staticTexts.allElementsBoundByIndex.map(\.frame)
+            // (The lowest element above the composer can be a card's button itself, so the text is looked for in the whole
+            // conversation: its lowest text above the composer that is not in a button.)
+            let scroll = app.scrollViews.firstMatch.frame
+            let text = app.scrollViews.firstMatch.descendants(matching: .staticText).allElementsBoundByIndex.map(\.frame)
                 .filter { f in
-                    guard let last else { return false }
-                    return f.height > 4 && last.contains(CGPoint(x: f.midX, y: f.midY)) && f.maxY <= c.minY + 0.5
+                    f.height > 4 && f.minY >= scroll.minY && f.maxY <= c.minY + 0.5
                         && !buttons.contains { $0.contains(CGPoint(x: f.midX, y: f.midY)) }
                 }
                 .max(by: { $0.maxY < $1.maxY })
