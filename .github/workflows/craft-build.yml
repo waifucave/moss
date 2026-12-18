@@ -50,6 +50,7 @@ jobs:
       - name: The three editors at their tags, and craft-libs at each one's rev
         run: |
           set -uo pipefail
+          set +e
           for spec in "vectorcraft storytold/vectorcraft v0.25.3" "pdfcraft storytold/pdfcraft v0.23.2" "lightcraft storytold/lightcraft v0.22.0"; do
             set -- $spec; id=$1; repo=$2; tag=$3
             echo "==EDITOR $id $repo $tag"
@@ -62,15 +63,15 @@ jobs:
             echo "--apps-crates"; ls apps crates 2>/dev/null
             echo "--root-cargo-head"; head -60 Cargo.toml
             echo "--lock-libs-egui"; grep -E 'source = "git\+https://github.com/storytold/(craft-libs|egui)' Cargo.lock | sort -u | head -20
-            echo "--candidate-files"; git ls-files | grep -Ei '(theme|toolbar|tabs|home|topbar|top_bar|title_bar|framework|shortcuts|dialogs|about|canvas|web\.rs|host\.rs|index\.html|Trunk\.toml|build\.rs)' | head -220
-            echo "--sizes"; git ls-files | grep -Ei '(crates/ui-egui/src/(app|theme|toolbar|tabs|framework|shortcuts|dialogs|lib)\.rs|apps/[^/]*web/src/(web|host|lib|main)\.rs|crates/(text|fonts|engine)/build\.rs)' | xargs wc -l 2>/dev/null | head -60
-            echo "--web"; for d in apps/*web; do echo "[$d]"; ls "$d" "$d/src" 2>/dev/null; echo "--index"; cat "$d/index.html" 2>/dev/null; echo "--cargo"; cat "$d/Cargo.toml" 2>/dev/null; echo "--trunk"; cat "$d/Trunk.toml" 2>/dev/null; done | head -260
-            echo "--messages"; grep -rn 'Message::' apps/*web/src 2>/dev/null | cut -c1-200 | head -50
-            echo "--hostattrs"; grep -rn 'data-host\|data-chrome\|EmbeddedChrome' apps crates 2>/dev/null --include='*.rs' --include='*.html' | cut -c1-200 | head -30
-            echo "--brands"; grep -rnEi 'discord\.gg|getartcraft|ArtCraft Launcher|ai\.storyteller' apps crates --include='*.rs' --include='*.html' --include='*.toml' 2>/dev/null | cut -c1-200 | head -60
-            echo "--tokens"; grep -rn 'pub struct Tokens\|pub fn light(\|pub fn dark(\|pub fn apply\|pub const fn light\|pub const fn dark' crates/*/src 2>/dev/null | cut -c1-200 | head -40
-            echo "--font-builds"; for f in crates/text/build.rs crates/fonts/build.rs crates/engine/build.rs crates/ui-egui/build.rs; do if [ -f "$f" ]; then echo "[$f]"; head -90 "$f"; fi; done | head -300
-            echo "--licences"; ls LICENSE* NOTICE* ATTRIBUTION* 2>/dev/null; ls docs/brand 2>/dev/null
+            echo "--candidate-files"; git ls-files | grep -Ei '^crates/ui-egui/src/[^/]*\.rs$|^apps/[^/]*web/(index\.html|Trunk\.toml|src/[^/]*\.rs)$|crates/(text|fonts|engine)/build\.rs$' | head -120 || true
+            echo "--sizes"; git ls-files | grep -Ei '(crates/ui-egui/src/(app|theme|toolbar|tabs|framework|shortcuts|dialogs|lib)\.rs|apps/[^/]*web/src/(web|host|lib|main)\.rs|crates/(text|fonts|engine)/build\.rs)' | xargs wc -l 2>/dev/null | head -60 || true
+            echo "--web"; for d in apps/*web; do echo "[$d]"; ls "$d" "$d/src" 2>/dev/null; echo "--index"; cat "$d/index.html" 2>/dev/null; echo "--cargo"; cat "$d/Cargo.toml" 2>/dev/null; echo "--trunk"; cat "$d/Trunk.toml" 2>/dev/null; done | head -260 || true
+            echo "--messages"; grep -rn 'Message::' apps/*web/src 2>/dev/null | cut -c1-200 | head -50 || true
+            echo "--hostattrs"; grep -rn 'data-host\|data-chrome\|EmbeddedChrome' apps crates 2>/dev/null --include='*.rs' --include='*.html' | cut -c1-200 | head -30 || true
+            echo "--brands"; grep -rnEi 'discord\.gg|getartcraft|ArtCraft Launcher|ai\.storyteller' apps crates --include='*.rs' --include='*.html' --include='*.toml' 2>/dev/null | cut -c1-200 | head -60 || true
+            echo "--tokens"; grep -rn 'pub struct Tokens\|pub fn light(\|pub fn dark(\|pub fn apply\|pub const fn light\|pub const fn dark' crates/*/src 2>/dev/null | cut -c1-200 | head -40 || true
+            echo "--font-builds"; for f in crates/text/build.rs crates/fonts/build.rs crates/engine/build.rs crates/ui-egui/build.rs; do if [ -f "$f" ]; then echo "[$f]"; head -90 "$f"; fi; done | head -300 || true
+            echo "--licences"; ls LICENSE* NOTICE* ATTRIBUTION* 2>/dev/null; ls docs/brand 2>/dev/null; true
             libsrev=$(grep -oE 'github.com/storytold/craft-libs[^"]*#[a-f0-9]{40}' Cargo.lock | grep -oE '[a-f0-9]{40}$' | head -1)
             echo "--libsrev $libsrev"
             if [ -n "$libsrev" ]; then
