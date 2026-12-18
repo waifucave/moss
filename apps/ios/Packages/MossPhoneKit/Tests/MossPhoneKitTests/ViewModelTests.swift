@@ -292,6 +292,19 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(started.first?.backend, "moss-code"); XCTAssertEqual(started.first?.model, "kimi-k3")
     }
 
+    func testNewSessionOpenedAfreshStartsOnTheLastUsedAgent() async {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.open()
+        m.backend = "codex"                                         // picked, then the screen was closed without starting
+        for _ in 0..<150 where m.options?.backend != "codex" { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(m.model, "gpt-5-codex"); XCTAssertEqual(m.effort, "high")   // its own last choice
+        await m.open()
+        XCTAssertEqual(m.backend, "claude-code")                   // the last used agent again
+        XCTAssertEqual(m.options?.backend, "claude-code")
+        XCTAssertEqual(m.model, "claude-sonnet"); XCTAssertEqual(m.effort, "medium")
+    }
+
     func testNewSessionRefusesTheMossHomeAndEmptyFolders() async {
         let c = fake()
         let m = NewSessionModel(client: c, computer: "Studio")
