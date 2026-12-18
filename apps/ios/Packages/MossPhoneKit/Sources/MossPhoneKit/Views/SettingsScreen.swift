@@ -107,38 +107,11 @@ public struct SettingsScreen: View {
     private var environmentSection: some View {
         Section {
             if model.environments.count > 1 {
-                HStack(spacing: 8) {
-                    Text("Environment")
-                        .foregroundStyle(Color.primary)
-                    Spacer(minLength: 8)
-                    Menu {
-                        ForEach(model.environments) { env in
-                            Button {
-                                model.selectedEnvironment = env.computer
-                            } label: {
-                                let label = env.online ? env.computer : "\(env.computer) (Offline)"
-                                if env.computer == model.selectedList?.computer {
-                                    Label(label, systemImage: "checkmark")
-                                } else {
-                                    Text(label)
-                                }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(model.selectedList?.computer ?? "")
-                                .foregroundStyle(Theme.subtle)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.caption2)
-                                .foregroundStyle(Theme.subtle)
-                                .accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                Picker("Environment", selection: $model.selectedEnvironment) {
+                    ForEach(model.environments) { env in
+                        Text(env.online ? env.computer : "\(env.computer) (Offline)")
+                            .tag(env.computer)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Environment")
-                    .accessibilityValue(model.selectedList?.computer ?? "")
                 }
             } else if let only = model.selectedList {
                 LabeledContent("Environment", value: only.computer)
@@ -205,39 +178,40 @@ private struct SettingEntryRow: View {
                         }
                     }
                 } else {
-                    rowLayout {
-                        if editable {
-                            let options = model.choices(for: entry)
-                            let current = model.displayTitle(forChoice: entry)
-                            Menu {
+                    let options = model.choices(for: entry)
+                    if editable {
+                        let selection = Binding<SettingValue>(
+                            get: { entry.value ?? .null },
+                            set: { newVal in Task { await model.choose(entry, value: newVal) } }
+                        )
+                        if entry.help == nil {
+                            Picker(entry.title, selection: selection) {
+                                if let current = entry.value, !options.contains(where: { $0.value == current }) {
+                                    Text(current.displayText).tag(current)
+                                } else if entry.value == nil {
+                                    Text("None").tag(SettingValue.null)
+                                }
                                 ForEach(options) { choice in
-                                    Button {
-                                        Task { await model.choose(entry, value: choice.value, choice: choice) }
-                                    } label: {
-                                        if choice.value == entry.value {
-                                            Label(choice.title, systemImage: "checkmark")
-                                        } else {
-                                            Text(choice.title)
-                                        }
+                                    Text(choice.title).tag(choice.value)
+                                }
+                            }
+                        } else {
+                            rowLayout {
+                                Picker(entry.title, selection: selection) {
+                                    if let current = entry.value, !options.contains(where: { $0.value == current }) {
+                                        Text(current.displayText).tag(current)
+                                    } else if entry.value == nil {
+                                        Text("None").tag(SettingValue.null)
+                                    }
+                                    ForEach(options) { choice in
+                                        Text(choice.title).tag(choice.value)
                                     }
                                 }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(current)
-                                        .foregroundStyle(Theme.subtle)
-                                        .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
-                                    Image(systemName: "chevron.up.chevron.down")
-                                        .font(.caption2)
-                                        .foregroundStyle(Theme.subtle)
-                                        .accessibilityHidden(true)
-                                }
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
+                                .labelsHidden()
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(entry.title)
-                            .accessibilityValue(current)
-                        } else {
+                        }
+                    } else {
+                        rowLayout {
                             Text(model.displayTitle(forChoice: entry))
                                 .foregroundStyle(Theme.subtle)
                         }
