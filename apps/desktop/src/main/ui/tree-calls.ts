@@ -219,6 +219,10 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // the one call that does. The settings part holds `app.settings`; no other capability opens either.
   "screen.permissions": read(APP_SETTINGS),
   "screen.ask": press(APP_SETTINGS),
+  // "Use moss in the terminal" (protocol/src/sessions.ts; the set is role app, userOnly and windowOnly): the state is a read of a few files,
+  // and the switch, which writes a line in the person's shell startup file (Windows: their Path), is the person's own press in Settings.
+  "cli.path.get": read(APP_SETTINGS),
+  "cli.path.set": press(APP_SETTINGS),
   // Not served by the daemon.
   "models.catalog": { disposition: "unserved" },
   "session.changes": { disposition: "unserved" },

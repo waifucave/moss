@@ -451,7 +451,6 @@
       "bot.setUserLayer",
       "bots.pause",
       "cli.path.get",
-      "cli.path.set",
       "clock.status",
       "codeAgent.open",
       "codeAgent.send",

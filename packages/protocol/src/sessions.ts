@@ -701,7 +701,7 @@ export const SESSIONS_METHODS = {
     doc: "\"Use moss in the terminal\": whether `<home>/bin/moss` links to this home's engine and a new terminal finds it on its PATH, read from the shell startup files (Windows: the user's `Path`). Writes nothing.",
   }),
   cliPathSet: defineMethod({
-    name: "cli.path.set", owner: "A", roles: ["app", "cli"], userOnly: true, windowOnly: true, noSessions: true,
+    name: "cli.path.set", owner: "A", roles: ["app"], userOnly: true, windowOnly: true, noSessions: true,
     params: z.object({ on: z.boolean() }),
     result: CliPathState,
     doc: "The person's switch: on links `<home>/bin/moss` to the engine and adds one marked line to their shell's startup file (Windows: `<home>\\bin` on the user's `Path`, no admin); off removes exactly that line and the link. Only new terminal windows see it.",

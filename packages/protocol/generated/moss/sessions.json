@@ -4109,8 +4109,7 @@
       "owner": "A",
       "direction": "to-daemon",
       "roles": [
-        "app",
-        "cli"
+        "app"
       ],
       "userOnly": true,
       "noSessions": true,
