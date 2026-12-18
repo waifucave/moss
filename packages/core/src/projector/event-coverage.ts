@@ -67,6 +67,7 @@ export const SUBAGENT_TRANSCRIPT_INCLUDE = {
   turn_started: true,
   turn_completed: true,
   assistant_message: true,
+  reply_files: true, // a child's `send_file` entries are part of its transcript, like its replies
   tool_call: true,
   tool_result: true,
   user_message: true, // resume prompts / send_message drains persist child-scoped user_messages
@@ -187,6 +188,7 @@ export const SUBAGENT_TRANSCRIPT_INCLUDE = {
 export const PROJECTED_EVENT_COVERAGE = {
   // ---- produced: the conversation spine (Task 10) ----
   assistant_message: true, // `assistant` (final) text blocks
+  reply_files: false, // never the projector's: the host records it when a `send_file` call shows files (sessions/reply-files.ts)
   assistant_delta: true, // `stream_event` → `text_delta` (TRANSIENT: broadcast, never persisted)
   provider_retry: true, // `system/api_retry` → one TRANSIENT per retry attempt (broadcast, never persisted)
   tool_call: true, // `assistant` (final) `tool_use` blocks

@@ -107,6 +107,8 @@ import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, peerA
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
 import { mountPeerUserMessageDoor, peerSessionMethods } from "./bots/rpc";
+import { replyFilesDepsFor, replyRefusal, type ReplyFilesWiring } from "./sessions/reply-files-deps";
+import type { SessionMeta } from "./sessions/durable-host";
 import { hostForSync } from "./daemon-session-sync";
 import { SessionRecordSync } from "./sync/session-records";
 import { watchSleep } from "./lease/boot-clock";
@@ -692,6 +694,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                 },
                 home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
                 log: (line) => console.error(`[agents] ${line}`),
+                replyFiles: (sess) => replyFilesDepsFor({ tree: n.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: here, personReads }, replyCallerOf(sess.sessionId, sess.kind, sess.bot), sess.bot),
+                recordReplyFiles: (id, files, caption) => d.host.recordReplyFiles(id, files, caption),
           };
           const routingFactory = agentRouting(routingInput);
           // ONE implementation of exec_command, write_stdin and apply_patch (exec-tools/): the harnesses' group calls it; a command here runs under the
@@ -763,6 +767,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // What this computer delivers to sessions other computers run waits here until they answer (links/outbox.ts).
       const outbox = links ? deliveryOutbox(links, input.mossHome, runner.self, log) : undefined;
       if (outbox) closers.push(() => outbox.close());
+      // Reply files: one checks factory for the host (every session's pictures and `send_file` entries), the
+      // driver's `send_file` tool and the reply-file door's re-check, all from this computer's tree and fence.
+      const replyWiring: ReplyFilesWiring | undefined = node === undefined ? undefined : {
+        tree: node.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: runner.self, personReads,
+      };
+      function replyCallerOf(sessionId: string, kind: SessionMeta["kind"], bot: string | undefined) { return { kind: "session" as const, sessionId, sessionKind: kind, ...(bot === undefined ? {} : { bot }) }; }
       const s = blocking("parts: the bot side made", () => createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
         drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents, attachments }),
@@ -783,6 +793,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(b.pillTargets ? { pillTargets: b.pillTargets } : {}),
         ...(b.pluginSettings ? { pluginSettings: b.pluginSettings } : {}),
         userHome: input.userHome,
+        ...(replyWiring === undefined ? {} : {
+          replyFiles: (meta: SessionMeta) => replyFilesDepsFor(replyWiring, replyCallerOf(meta.id, meta.kind, meta.bot), meta.bot),
+          replyRefusal: async (sessionId: string, realPath: string) => {
+            const meta = side?.host.get(sessionId);
+            return replyRefusal(replyWiring, replyCallerOf(sessionId, meta?.kind ?? "bot", meta?.bot), meta?.bot, realPath);
+          },
+        }),
         ...(node ? { levelOf: (c: string) => node!.registry.get(c)?.level, onSessionEnded: (id: string) => void node!.terminals.closeSession(id) } : {}),
         // Lane M's gate (lane D's #246): the bot side's turns are its `bot-turns` source, and none starts while it's closed.
         ...(input.updateGate ? { updateGate: input.updateGate } : {}),

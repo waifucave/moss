@@ -190,12 +190,14 @@ export function bridgeInstructions(a: { bot?: string; serverName: string }): str
     return [
       "You are working with the user in MOSS, in a coding session they drive.",
       "A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
+      "To show the person a file or a picture, call send_file.",
       `The MCP server "${a.serverName}" gives you ${reach}, and Glossary, to look up and load the skills and tools MOSS's plugins offer you.`,
     ].join(" ");
   }
   const who = `the bot "${a.bot}"`;
   return [
     `You are working on a task from ${who} in MOSS, as a background agent.`,
+    "To show the person a file or a picture, call send_file.",
     `Your final reply is delivered to ${who} when you finish, together with this session's transcript.`,
     `The MCP server "${a.serverName}" gives you SendMessage, to send ${who} progress or a question while you work (or, with \`to\`, another session you may reach), ListSessions, to see which, and`,
     "Glossary, to look up and load the skills and tools MOSS's plugins offer you.",

@@ -1,0 +1,19 @@
+{
+  "seq": 7,
+  "sessionId": "s_fixture",
+  "ts": 1781270000000,
+  "threadId": "main",
+  "type": "reply_files",
+  "caption": "the build",
+  "files": [
+    {
+      "n": 1,
+      "written": "~/build/app.dmg",
+      "treePath": "home/Studio/build/app.dmg",
+      "name": "app.dmg",
+      "size": 5600000,
+      "kind": "file",
+      "state": "ok"
+    }
+  ]
+}

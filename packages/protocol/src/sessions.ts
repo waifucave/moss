@@ -632,6 +632,46 @@ export const SESSIONS_METHODS = {
     }),
     doc: "A paired phone sends a picture to a bot's conversation or a coding session on the computer it is linked to, in chunks of at most `STAGE_FILE_CHUNK_BYTES` (a phone's link drops a frame over 1 MiB, which a photo exceeds, so `session.stageImage`'s single request can't carry one from a phone), and names it in the next `session.send` (`images`, with `[Image #n]` in the text). The desktop's `session.stageImage` is unchanged. A picture is at most `STAGE_IMAGE_MAX_BYTES`, its first bytes must be the type it says, and once whole it is staged by the same checks and into the same folder as `session.stageImage`'s; it counts in the same per-device limits as a file (`STAGE_FILE_OPEN_MAX` open, `STAGE_FILE_DAY_MAX_BYTES` and `STAGE_FILE_DAY_MAX_FILES` a day, `STAGE_FILE_PARTIAL_TTL_MS` idle). Only a phone paired with an answer key, only to a session this computer runs.",
   }),
+  sessionReplyFile: defineMethod({
+    name: "session.replyFile", owner: "D", roles: ["remote"], userOnly: true,
+    params: z.object({
+      id: SessionId,
+      /** The `seq` of the `assistant_message` or `reply_files` event that lists the file. */
+      seq: z.number().int().nonnegative(),
+      /** The entry's `n` within that event's `files`. */
+      n: z.number().int().min(1).max(20),
+      /** From where the last chunk ended; left out or 0 for the first. */
+      offset: z.number().int().nonnegative().max(64 * 1024 * 1024).optional(),
+    }),
+    result: z.object({
+      name: utf16(255, 1),
+      /** The file's size in bytes. */
+      size: z.number().int().min(0).max(64 * 1024 * 1024),
+      /** This chunk's bytes, at most `STAGE_FILE_CHUNK_BYTES` of them; empty once done. */
+      dataBase64: z.string().max(STAGE_FILE_CHUNK_B64_MAX_LENGTH),
+      /** Where the next chunk starts; equal to `size` once done. */
+      offset: z.number().int().nonnegative().max(64 * 1024 * 1024),
+      done: z.boolean(),
+    }),
+    doc: "A paired phone fetches a file a reply showed it (`files` on its `assistant_message`, or a `reply_files` event from `send_file`), in chunks of at most `STAGE_FILE_CHUNK_BYTES`: only a file such an entry lists, in a conversation this phone may read, and only while that entry stands `ok` or `unchecked` and the file is at most `REPLY_FILE_SEND_MAX` bytes (a `too_large` entry is refused). The engine checks the file against the person's read rules and its guarded files again when it is fetched. Only a phone paired with an answer key, only a file on this computer.",
+  }),
+  sessionReplyFileOpen: defineMethod({
+    name: "session.replyFileOpen", owner: "D", roles: ["app"], userOnly: true,
+    params: z.object({
+      id: SessionId,
+      seq: z.number().int().nonnegative(),
+      n: z.number().int().min(1).max(20),
+      /** `open`: open the file (or its picture's real file) in its usual app; `reveal`: show it in its folder; `stat`: whether it is still there, and its size (for a gone file's greyed chip). */
+      action: z.enum(["open", "reveal", "stat"]),
+    }),
+    result: z.object({
+      name: utf16(255, 1),
+      /** For `stat`: whether the file is still there, and how big it is now. */
+      exists: z.boolean().optional(),
+      size: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    }),
+    doc: "The person's own app opens (or shows in its folder) a file a reply listed (`files` on its `assistant_message`, or a `reply_files` event), on this computer, or asks whether it is still there (`stat`). Only a file such an entry lists, checked against the person's read rules and the engine's guarded files again; a file on another computer is refused in plain words.",
+  }),
   sessionOpenQuestions: defineMethod({
     name: "session.openQuestions", owner: "D", roles: ["remote"], userOnly: true,
     params: z.object({ id: SessionId }),

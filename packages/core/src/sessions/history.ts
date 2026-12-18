@@ -71,6 +71,11 @@ export const HISTORY_EVENT_TYPES: ReadonlySet<SessionEvent["type"]> = new Set<Se
   // its transcript fold `default: break`s on an unknown type (re-checked against `norma-ios` 2026-10-12).
   "wake_armed",
   "wake_ended",
+  // Reply files (2026-12): a `send_file` call's files at the call's place. Bounded at every depth like
+  // `assistant_message`'s own `files`: names, sizes and states are short; a picture's `preview` (base64 JPEG,
+  // at most `REPLY_PREVIEW_B64_MAX_LENGTH`) is kept whole by `capEvent`'s preview handling below or left out,
+  // never cut in half. An old phone skips the type opaquely, as it does `hook_notice` above.
+  "reply_files",
 ]);
 
 /** Truncates `value` to `cap` UTF-8 bytes (backed off to a char boundary) plus a deterministic
@@ -164,7 +169,52 @@ export const DEFAULT_OUTPUT_CAP = 64 * 1024;
  *  history page — the transcript would visibly flip on rebuild. That is also why the truncation
  *  marker still says "by history" on both paths: identical bytes matter more than a per-path
  *  wording, and the phone reconciles the two by seq. */
+/** A reply file entry's preview (base64 JPEG), kept whole or not at all: the generic string cap would cut one
+ *  in half, and a cut preview is a corrupt picture. `capEvent` takes the previews out, caps the rest of the
+ *  event as always, then puts back as many previews (in order) as fit under `WHOLE_EVENT_CEILING`; a picture
+ *  whose preview did not fit draws as a card on the phone. Deterministic: the same event caps the same way. */
+function withPreviewsKept(event: SessionEvent, capped: SessionEvent, previews: readonly { index: number; value: string }[]): SessionEvent {
+  if (previews.length === 0) return capped;
+  let out = capped;
+  for (const p of previews) {
+    const files = (out as { files?: unknown }).files;
+    if (!Array.isArray(files) || p.index >= files.length) break;
+    const nextFiles = files.slice();
+    nextFiles[p.index] = { ...(nextFiles[p.index] as Record<string, unknown>), preview: p.value };
+    const next = { ...out, files: nextFiles } as SessionEvent;
+    if (Buffer.byteLength(JSON.stringify(next), "utf8") > WHOLE_EVENT_CEILING) break;
+    out = next;
+  }
+  return out;
+}
+
 export function capEvent(event: SessionEvent, outputCap: number = DEFAULT_OUTPUT_CAP): SessionEvent {
+  const files = (event as { files?: unknown }).files;
+  if ((event.type === "assistant_message" || event.type === "reply_files") && Array.isArray(files)) {
+    const previews: { index: number; value: string }[] = [];
+    let strippedFiles: unknown[] | undefined;
+    files.forEach((f, i) => {
+      const preview = (f as { preview?: unknown } | null)?.preview;
+      if (typeof preview === "string" && preview !== "") {
+        previews.push({ index: i, value: preview });
+        strippedFiles ??= files.slice(0, i).map((x) => (typeof x === "object" && x !== null ? { ...(x as Record<string, unknown>) } : x));
+        strippedFiles[i] = { ...(f as Record<string, unknown>) };
+        delete (strippedFiles[i] as Record<string, unknown>)["preview"];
+      } else if (strippedFiles !== undefined) {
+        strippedFiles[i] = typeof f === "object" && f !== null ? { ...(f as Record<string, unknown>) } : f;
+      }
+    });
+    if (previews.length > 0 && strippedFiles !== undefined) {
+      const stripped = { ...event, files: strippedFiles } as SessionEvent;
+      // The kept previews' entries may themselves vanish under the cap if the event was over-long in other
+      // fields; withPreviewsKept then keeps none past the entries that remain.
+      return withPreviewsKept(event, capEventInner(stripped, outputCap), previews);
+    }
+  }
+  return capEventInner(event, outputCap);
+}
+
+function capEventInner(event: SessionEvent, outputCap: number = DEFAULT_OUTPUT_CAP): SessionEvent {
   // FAST PATH — the overwhelmingly common case, and the reason it matters: since the live remote
   // stream reuses this helper (`sessions/remote-stream.ts`), it now runs per ASSISTANT_DELTA, i.e.
   // hundreds of times per reply, on top of the NDJSON writer's own serialization.
@@ -220,6 +270,21 @@ export function phoneViewOf(event: SessionEvent, log?: () => readonly SessionEve
       ...event,
       ...(event.images === undefined ? {} : { images: event.images.map((r) => ({ n: r.n, path: phoneAttachmentName(r.path) })) }),
       ...(event.files === undefined ? {} : { files: event.files.map((r) => ({ n: r.n, path: phoneAttachmentName(r.path) })) }),
+    };
+  }
+  // Reply files (`send_file` and a reply's pictures): the phone never receives where a file lives. Each entry
+  // keeps its `n`, `name`, `kind`, `state`, `size`, `reason` and `preview`; `written` and `treePath` go. The
+  // preview rides along (kept whole by `capEvent` below, or left out past its ceiling): it is the picture the
+  // phone draws without fetching the file.
+  if ((event.type === "assistant_message" || event.type === "reply_files") && event.files !== undefined) {
+    return {
+      ...event,
+      files: event.files.map((f) => ({
+        n: f.n, name: f.name, kind: f.kind, state: f.state,
+        ...(f.size === undefined ? {} : { size: f.size }),
+        ...(f.reason === undefined ? {} : { reason: f.reason }),
+        ...(f.preview === undefined ? {} : { preview: f.preview }),
+      })),
     };
   }
   // A plugin tool's display title and result display (`runtime-sdk/tool-display.ts`): plugin-supplied text the phone

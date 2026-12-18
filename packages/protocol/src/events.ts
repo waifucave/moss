@@ -144,16 +144,31 @@ export const UserMessageEvent = Base.extend({
 const ThreadBase = Base.extend({ threadId: z.string().min(1) });
 
 export const TurnStartedEvent = ThreadBase.extend({ type: z.literal("turn_started") });
-/** Files a reply names (2026-12): at most this many entries ride one `assistant_message`; a link past them is not listed. */
+/** Files a reply shows the person (2026-12): at most this many entries ride one event; a name past them is not listed.
+ *  Two doors make them: the `send_file` tool (any file, at the call) and a Markdown picture in a reply's text (pictures
+ *  only; a Markdown link to a file stays plain text). */
 export const REPLY_FILES_MAX = 20;
-/** What a reply file's entry says of one Markdown link or image in a reply's text, as the engine checked it as THAT session
- *  (its read fence, its read rules, its key files), then by stat, then by size:
- *  - `ok`: the file is there and may be read; `missing`: it isn't there; `refused`: that session may not read it (the
- *    reason says so in plain words, never what the file is); `too_large`: more than `REPLY_FILE_SEND_MAX` bytes, so it is
- *    not sent over the link to a phone (a desktop on the file's own computer opens it at any size); `unchecked`: the check
- *    didn't finish in time (a computer over a slow link), so doors check again when they are used.
- *  `written` is the path as the reply wrote it: text only, never used to open anything. `treePath` is the folder-tree path
- *  the engine resolved it to (`home/<Computer>/…`); a phone's view carries neither. */
+/** The most `send_file` takes in one call, and the most entries one `reply_files` event carries. */
+export const REPLY_FILE_SEND_TOOL_MAX = 10;
+/** A picture entry's preview: a small JPEG (longest side 640) the engine made from the real file, kept with the
+ *  conversation's record and synced with it, so a phone or another computer shows the picture without fetching the
+ *  file. At most `REPLY_PREVIEW_MAX` ride one event; later pictures carry none. */
+export const REPLY_PREVIEW_MAX_BYTES = 64 * 1024;
+export const REPLY_PREVIEW_B64_MAX_LENGTH = Math.ceil(REPLY_PREVIEW_MAX_BYTES / 3) * 4;
+export const REPLY_PREVIEWS_MAX = 8;
+/** What a reply file's entry says of one file a reply shows, as the engine checked it as THAT session (its read
+ *  fence, its read rules, its key files), then by stat, then by size:
+ *  - `ok`: the file is there and may be read; `too_large`: more than `REPLY_FILE_SEND_MAX` bytes, so it is not sent
+ *    over the link to a phone (a desktop on the file's own computer opens it at any size); `unchecked`: the check
+ *    didn't finish in time (a computer over a slow link), so doors check again when they are used. `missing` and
+ *    `refused` are never carried: a file that isn't there, or that session may not read, gets no entry at all (the
+ *    reply's text stands as written; the `send_file` answer says so to the model); the two values stay for a door's
+ *    own answer about a file since gone or since refused.
+ *  `written` is the path as it was given: text only, never used to open anything. `treePath` is the folder-tree path
+ *  the engine resolved it to (`home/<Computer>/…`); a phone's view carries neither. `preview` is base64 JPEG (`REPLY_PREVIEW_MAX_BYTES`
+ *  bytes at most), for a picture shown inline; absent for a card, a non-picture, or a picture past the preview cap.
+ *  `kind` is the rendering the entry asks for: `picture` draws inline, `file` draws as a card (a picture sent with
+ *  `display: "attach"` is a `file`). */
 export const REPLY_FILE_SEND_MAX = 64 * 1024 * 1024;
 export const ReplyFile = z.object({
   n: z.number().int().min(1).max(REPLY_FILES_MAX),
@@ -164,12 +179,19 @@ export const ReplyFile = z.object({
   kind: z.enum(["picture", "file"]),
   state: z.enum(["ok", "missing", "refused", "too_large", "unchecked"]),
   reason: utf16(200, 1).optional(),
+  preview: z.string().min(1).max(REPLY_PREVIEW_B64_MAX_LENGTH).optional(),
 });
 export type ReplyFile = z.infer<typeof ReplyFile>;
 
-/** A reply of the assistant. `files`: the files its Markdown links and images name, when it names local ones (absent
- *  otherwise, never an empty array); optional, so a build that doesn't know it reads the message as before. */
+/** A reply of the assistant. `files`: the pictures its Markdown images name (pictures only; a Markdown link to a
+ *  file is left as text, `send_file` is the way to attach a file), when it names local ones that passed the checks
+ *  (absent otherwise, never an empty array); optional, so a build that doesn't know it reads the message as before. */
 export const AssistantMessageEvent = ThreadBase.extend({ type: z.literal("assistant_message"), text: z.string(), files: z.array(ReplyFile).min(1).max(REPLY_FILES_MAX).optional() });
+/** Files a `send_file` call showed the person, at the call's place in the conversation, mid-turn too. `caption` is
+ *  the call's one short line, when it gave one. Only files that passed the checks become entries: a refused or
+ *  missing path is answered to the model in the tool's own result text and carried nowhere. Optional nowhere: this
+ *  event exists only when at least one file went. */
+export const ReplyFilesEvent = ThreadBase.extend({ type: z.literal("reply_files"), files: z.array(ReplyFile).min(1).max(REPLY_FILE_SEND_TOOL_MAX), caption: utf16(500).optional() });
 /** TRANSIENT streaming chunk: broadcast-only, never persisted to the session log and never
  *  replayed on attach. Carries seq = the store's lastSeq at broadcast time (NOT its own seq) —
  *  monotonic-safe for naive lastSeq tracking, but clients MUST exempt assistant_delta from
@@ -1288,6 +1310,7 @@ export const SessionEvent = z.discriminatedUnion("type", [
   UserMessageEvent,
   TurnStartedEvent,
   AssistantMessageEvent,
+  ReplyFilesEvent,
   AssistantDeltaEvent,
   ProviderRetryEvent,
   ToolCallEvent,

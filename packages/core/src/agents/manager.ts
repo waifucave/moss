@@ -2184,7 +2184,7 @@ export class AgentManager {
     const host = this.#o.host as unknown as { update?(id: string, patch: { attachedComputer: string }): unknown };
     const level = this.#routineLevelOf(e);
     const routing = o.routing({
-      sessionId: e.id, kind, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer,
+      sessionId: e.id, kind, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, folder: e.rootPath,
       shellMode: view!.shellMode!, ...(view?.attachedComputer === undefined ? {} : { attachedComputer: view.attachedComputer }),
       ...(level === undefined ? {} : { level }), gate: this.#gateFor(e) ?? { mayAct: () => true },
       hold: async () => { try { await this.#hold(e); return true; } catch { return false; } },

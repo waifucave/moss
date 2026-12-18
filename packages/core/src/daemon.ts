@@ -28,6 +28,7 @@ import { SERVER_STOP_GRACE_MS } from "./plugin-host/api/outside-process";
 import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stageEvidence, placedViewOf, stagedBotChoice, stagedBundledDir, stagedManifest, type StageResult } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 <import { DeviceLineTold } from "./sessions/device-line";
+import { replyFilesDepsFor } from "./sessions/reply-files-deps";
 import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteReads, type BotSandboxOptions } from "./fence/sandbox-settings";
 import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
@@ -5827,6 +5828,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // What the conversation saw, for a fetch of an address already seen (the user's messages and the web search's
         // hits only: never a fetched page), and each turn's start, for its fetch budget.
         deviceLine: (ctx, input) => deviceLineTold?.lineFor(ctx.sessionId, input),
+        // `send_file` (sessions/send-file-tool.ts): the same checks the reply scan uses, per bot session.
+        replyFiles: (ctx) => node === undefined ? undefined : replyFilesDepsFor(
+          { tree: node.tree, fence, mossHome, userHome, self: node.tree.directory.self(), personReads },
+          ctx.caller, ctx.botId,
+        ),
+        recordReplyFiles: (id, files, caption) => side()?.host.recordReplyFiles(id, files, caption) ?? false,
         observe: {
           turn: (ctx, origin) => { seenUrls.turnStarted(ctx.sessionId, origin); agentStarts.turnStarted(ctx.sessionId, origin, ctx.kind === "side-thread"); },
           input: (ctx, input) => seenUrls.input(ctx.sessionId, input),

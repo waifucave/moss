@@ -43,7 +43,8 @@ import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatc
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { NetworkLease, SessionNetworkFacts } from "../../fence/session-network";
 import type { EmbeddedPerCommand } from "../embedded";
-import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
+import type { Caller, Level, Os, ReplyFile, TurnOrigin } from "@waifucave/moss-protocol";
+import type { ReplyFilesDeps } from "../../sessions/reply-files";
 import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
 import { liveFolderOf } from "../../fence/live-mounts";
@@ -317,6 +318,10 @@ export interface BotDriverDeps {
   canUseTool(ctx: BotSessionContext, origin: () => TurnOrigin | undefined): CanUseTool;
   /** The device line due before a user's message (`sessions/device-line.ts`); undefined when none is due. */
   deviceLine?(ctx: BotSessionContext, input: TurnInput): string | undefined;
+  /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
+  replyFiles?(ctx: BotSessionContext): ReplyFilesDeps | undefined;
+  /** Records the files one `send_file` call showed, in that session's conversation. */
+  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean;
   /** What the conversation saw, for the approvals (lane C's `SeenUrls`: a page whose address came from the user or a
    *  search hit runs without asking, a few a user's turn): each new turn's start (never a fold) with the origin the
    *  host gave it, each input as it arrived (folds too), and each tool's result as the tool returned it, before any
@@ -1008,6 +1013,9 @@ export class BotSessionDriver implements SessionDriver {
       elsewhereHint: (input, ranOn) => this.#elsewhereHint(input, ranOn),
       hereHint: (path) => this.#hereHint(path),
       ...(ctx.attachedChanged === undefined ? {} : { attachedChanged: (device) => ctx.attachedChanged!(device) }),
+      folder: ctx.paths.root,
+      replyFiles: () => this.#d.replyFiles?.(ctx),
+      recordReplyFiles: (entries, caption) => this.#d.recordReplyFiles?.(ctx.sessionId, entries, caption) ?? false,
     }, this.#router, deps.tree);
     this.#log = deps.log ?? (() => {});
     this.#statePath = join(deps.home, "sessions-runtime", `${ctx.sessionId.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);

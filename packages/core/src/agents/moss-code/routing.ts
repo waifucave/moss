@@ -11,7 +11,8 @@
 // Only a session recorded as `attached` gets any of it: a coding session in by-folder mode is what it was, with no routing
 // and none of these tools. Never anything that waits on a disk, a link or a process on the engine's main thread.
 import type { HookCallbackMatcher } from "@waifucave/clover-agent-sdk";
-import type { Level } from "@waifucave/moss-protocol";
+import type { Level, ReplyFile } from "@waifucave/moss-protocol";
+import type { ReplyFilesDeps } from "../../sessions/reply-files";
 import { otherComputersLine } from "../../bots/prompt";
 import { sessionScratchDir } from "../../bots/paths";
 import { insideEnginePlace } from "../../tree/engine-places";
@@ -53,6 +54,8 @@ export interface AgentRoutingSession {
   /** This computer's judgement of what a call does on its own disk (`tree/here-judge.ts`), for a transfer that reads or writes it. Without
    *  one, such a transfer is refused (the door's guard). */
   here?(command: string, signal?: AbortSignal): HereJudge | undefined;
+  /** The session's root folder on this computer, for a relative `send_file` path. */
+  folder?: string;
 }
 
 export interface AgentRouting {
@@ -89,6 +92,10 @@ export async function hereHintOf(path: string, tree: Pick<DoorTreeDeps, "directo
 
 export interface AgentRoutingDeps {
   tree: DoorTreeDeps;
+  /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
+  replyFiles?(s: AgentRoutingSession): ReplyFilesDeps | undefined;
+  /** Records the files one `send_file` call showed, in that session's conversation. */
+  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean;
   /** The MOSS home and this computer's OS: the places MOSS named to a session open here (`tree/engine-places.ts`). */
   home: string;
   os: Os;
@@ -141,6 +148,9 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       ...(s.attachedChanged === undefined ? {} : { attachedChanged: s.attachedChanged }),
       // A READ that missed on the attached computer: where this computer holds that path (the hint a bot's session gets too).
       hereHint: (path) => hereHintOf(path, tree, d.os),
+      ...(s.folder === undefined ? {} : { folder: s.folder }),
+      replyFiles: () => d.replyFiles?.(s),
+      recordReplyFiles: (entries, caption) => d.recordReplyFiles?.(s.sessionId, entries, caption) ?? false,
     }, router, tree);
     const marked = new Set<string>();
     // Calls whose path this hook already made this computer's own real path: the trailing pass (`mergedHooks`' `last`) runs this

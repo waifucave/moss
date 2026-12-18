@@ -30,6 +30,7 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 import { isShownEarlierSeq } from "../sessions/earlier-shown";
 import { conversationPage } from "../sessions/conversation-page";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
+import { fetchReplyChunk, openReplyFile, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
 import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
 import { StagedImages } from "./staged-images";
@@ -76,6 +77,8 @@ export interface SessionsMethodsDeps {
   onClose?: (stop: () => void) => void;
   /** TEST SEAM: the file door's limits, smaller than the real ones so a test can reach them. */
   stageLimits?: Partial<StageLimits>;
+  /** The reply-file door's re-check (`session.replyFile`): why THIS session may not read a listed file now. */
+  replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
 }
 
 /** What a side thread answers the person (`DurableSessionHost.sendUser`'s own words). */
@@ -157,6 +160,14 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     if (!v) throw new ContractError("not_found", `no session ${id}`);
     return v;
   };
+  /** The reply-file door over this host (`reply-file-door.ts`): the log is the host's own records. */
+  const replyDoorDeps = (): ReplyFileDoorDeps => ({
+    history: (id) => host.history(id),
+    mossHome: deps.home,
+    userHome: deps.userHome ?? homedir(),
+    computer: deps.computer,
+    ...(deps.replyRefusal === undefined ? {} : { refusal: deps.replyRefusal }),
+  });
   /** A bot's conversation is only reachable while its bot is installed. */
   const reachable = (id: string): SessionView => {
     const v = view(id);
@@ -238,6 +249,26 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         "mediaType" in p ? { mediaType: p.mediaType, size: p.size, dataBase64: p.dataBase64 } : "cancel" in p ? { upload: p.upload, cancel: true } : { upload: p.upload, offset: p.offset, dataBase64: p.dataBase64 }, "picture");
       if (r.done && r.path !== undefined) staged.add(remoteKey(p.id, caller), r.path);
       return r;
+    }),
+
+    // A file a reply showed (`session.replyFile`): a paired phone fetches it in chunks, but only a file an entry
+    // in this conversation lists — the door finds the entry in the session's own log (`reply-file-door.ts`).
+    [M.sessionReplyFile.name]: handler(M.sessionReplyFile, async (p, ctx) => {
+      const caller = requireUser(ctx, "fetch a file");
+      refuseWhileUpdating(deps.updateGate);
+      if (!isPhoneCaller(caller)) throw new ContractError("refused", "a reply's file is fetched from a paired phone");
+      requirePairedPhone(caller, deps.phoneMay, "fetch a file");
+      reachable(p.id);
+      return fetchReplyChunk(replyDoorDeps(), p.id, p.seq, p.n, p.offset ?? 0);
+    }),
+
+    // The person's app on a listed file (`session.replyFileOpen`): open it here, show it in its folder, or ask
+    // whether it is still there.
+    [M.sessionReplyFileOpen.name]: handler(M.sessionReplyFileOpen, async (p, ctx) => {
+      const caller = requireUser(ctx, "open a file");
+      if (!isLocal(caller)) throw new ContractError("refused", "a reply's file is opened from the app on this computer");
+      reachable(p.id);
+      return openReplyFile(replyDoorDeps(), p.id, p.seq, p.n, p.action);
     }),
 
     [M.botList.name]: handler(M.botList, async (): Promise<{ bots: BotView[] }> => ({ bots: bots.list() })),
