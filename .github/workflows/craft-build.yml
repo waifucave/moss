@@ -177,6 +177,43 @@ jobs:
             echo "--theme-name-src"; grep -rn 'craft.artcraft\|"ArtCraft"' crates/theme crates/web-host 2>/dev/null | cut -c1-190 | head -20 || true
             cd ..
           done
+      - name: Round 4 - derivation contexts
+        run: |
+          set -uo pipefail
+          set +e
+          for spec in "vectorcraft storytold/vectorcraft v0.25.3" "pdfcraft storytold/pdfcraft v0.23.2" "lightcraft storytold/lightcraft v0.22.0"; do
+            set -- $spec; id=$1; repo=$2; tag=$3
+            echo "==R4 $id"
+            rm -rf "w-$id"; git init -q "w-$id"; cd "w-$id"
+            git fetch -q --depth 1 "https://github.com/$repo.git" "refs/tags/$tag"; git checkout -q FETCH_HEAD
+            if [ "$id" = pdfcraft ]; then
+              echo "--pdf-rootenv"; nl -ba crates/ui-egui/src/app.rs | sed -n '560,615p'
+              echo "--pdf-home-show"; grep -rn 'home::\|StartScreen\|active.is_none()\|combine_showing' crates/ui-egui/src/app.rs crates/ui-egui/src/panes.rs crates/ui-egui/src/app/*.rs 2>/dev/null | cut -c1-190 | head -35 || true
+              echo "--pdf-host-mod"; nl -ba apps/pdfcraft-web/src/main.rs | sed -n '160,270p'
+              echo "--pdf-canvas"; grep -n 'fn app_canvas' -A 14 apps/pdfcraft-web/src/*.rs
+              echo "--pdf-appinfo"; grep -rn 'APP_INFO' crates/ui-egui/src/lib.rs | head -5
+              echo "--pdf-strings"; grep -rn 'ArtCraft\|Discord\|getartcraft\|discord\.gg' crates/ui-egui/src crates/engine/src --include='*.rs' 2>/dev/null | grep -vi 'test' | cut -c1-170 | head -50 || true
+              echo "--pdf-engine"; ls crates/engine/src; grep -rln 'FreeText' crates/engine/src | head -8
+              echo "--pdf-commands"; grep -rn 'pub fn catalog\|fn commands\|COMMANDS' crates/ui-egui/src/commands.rs crates/ui-egui/src/commands/*.rs 2>/dev/null | head -12 || true
+            fi
+            if [ "$id" = vectorcraft ]; then
+              echo "--vector-rootenv"; nl -ba crates/ui-egui/src/app.rs | sed -n '938,965p'
+              echo "--vector-app-740"; nl -ba crates/ui-egui/src/app.rs | sed -n '735,800p'
+              echo "--vector-app-835"; nl -ba crates/ui-egui/src/app.rs | sed -n '830,890p'
+              echo "--vector-home"; grep -rn 'home_showing\|app\.home\|home::' crates/ui-egui/src/app.rs crates/ui-egui/src/menus.rs crates/ui-egui/src/state.rs 2>/dev/null | cut -c1-190 | head -25 || true
+              echo "--vector-start"; nl -ba apps/vectorcraft-web/src/web.rs | sed -n '300,430p'
+            fi
+            if [ "$id" = lightcraft ]; then
+              echo "--light-theme-apply"; nl -ba crates/ui-egui/src/theme.rs | sed -n '580,720p'
+              echo "--light-kind-use"; grep -rn 'Tokens::get\|for_kind\|ThemeKind::' crates/ui-egui/src/app.rs crates/ui-egui/src/state.rs crates/ui-egui/src/panels.rs 2>/dev/null | cut -c1-190 | head -35 || true
+              echo "--light-samples"; grep -rn 'demo\|procedural\|sample' apps/lightcraft-web/src/store.rs crates/ui-egui/src/startup.rs crates/catalog/src/lib.rs 2>/dev/null | cut -c1-170 | head -35 || true
+              echo "--light-bridge"; nl -ba apps/lightcraft-web/src/host.rs | sed -n '360,540p'
+              echo "--light-boot"; grep -n 'async fn boot\|fn boot' -A 45 apps/lightcraft-web/src/web.rs | head -60 || true
+              echo "--light-xtask-web"; nl -ba xtask/src/web.rs | sed -n '1,135p'
+              echo "--light-wasm-bindgen-ver"; grep -n 'name = "wasm-bindgen"' -A 2 Cargo.lock | head -6
+            fi
+            cd ..
+          done
 
   prepare:
     if: inputs.targets != 'b2-inputs'
