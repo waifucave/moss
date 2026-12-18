@@ -108,11 +108,6 @@ async function readyWorkbench(ctx: ExampleCtx, folder: string): Promise<string> 
   return s;
 }
 
-const enter = async (ctx: ExampleCtx, s: string): Promise<void> => {
-  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, s);
-  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, s);
-};
-
 /** The file's editor closed as a person closes it, by the close button (X) in its title bar, then a click on the workbench's active
  *  tab: settings.json and keybindings.json open in the editor's modal editor, over the workbench, and while it was open F1 opened no
  *  command palette (run 50290546534). Before the close, one evidence line and no assertion: F1 pressed once in the modal, whether the
@@ -128,6 +123,16 @@ async function closeOwnFile(ctx: ExampleCtx, s: string, name: string): Promise<v
   const f1 = await ctx.cdp.evaluate(s, `JSON.stringify({ palette: ${paletteOpen}, keydown: window.__mossF1 ? window.__mossF1.seen : -1, target: window.__mossF1 ? window.__mossF1.target : '', focus: document.activeElement ? document.activeElement.tagName + '.' + String(document.activeElement.className).slice(0, 40) : '' })`).catch(() => "unreadable");
   await ctx.cdp.evaluate(s, "(() => { if (window.__mossF1Listen) window.removeEventListener('keydown', window.__mossF1Listen, true); return true; })()").catch(() => undefined);
   out(`state_${tag}_modal_f1=${String(f1).slice(0, 300)}`);
+  // The platform's other palette shortcut (Cmd+Shift+P on a Mac, Ctrl+Shift+P elsewhere), pressed once in the modal: evidence only.
+  // An open palette is dismissed with Escape (that closes only the palette) before the close button is clicked.
+  if ((await ctx.cdp.evaluate(s, paletteOpen).catch(() => false)) === true) await chord(ctx, s, "Escape", "Escape", 27, false);
+  const other = { key: "P", code: "KeyP", windowsVirtualKeyCode: 80, nativeVirtualKeyCode: 80, modifiers: (process.platform === "darwin" ? 4 : 2) | 8 };
+  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...other }, s);
+  await ctx.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...other }, s);
+  await sleep(1_500);
+  const otherOpened = (await ctx.cdp.evaluate(s, paletteOpen).catch(() => false)) === true;
+  out(`state_${tag}_modal_${process.platform === "darwin" ? "cmd" : "ctrl"}_shift_p=${JSON.stringify({ palette: otherOpened })}`);
+  if (otherOpened) await chord(ctx, s, "Escape", "Escape", 27, false);
   const v = await ctx.cdp.evaluate(s, `(() => { const ed = ${shown}; if (!ed) return JSON.stringify({ seen: 'no editor shows the file' }); const r = ed.getBoundingClientRect();
     const near = [...document.querySelectorAll('.codicon-close, [aria-label^="Close"]')].map((e) => ({ e, c: e.getBoundingClientRect() })).filter(({ c }) => c.width > 0 && c.height > 0);
     const b = near.find(({ c }) => c.left + c.width / 2 >= r.left && c.left + c.width / 2 <= r.right + 48 && c.top + c.height / 2 >= r.top - 80 && c.top + c.height / 2 <= r.top);
@@ -147,8 +152,15 @@ async function palette(ctx: ExampleCtx, s: string, command: string): Promise<voi
   await chord(ctx, s, "F1", "F1", 112, false);
   await until("the command palette open", 30_000, async () => ((await ctx.cdp.evaluate(s, "!!document.querySelector('.quick-input-widget:not([style*=\"display: none\"]) input')").catch(() => false)) === true ? true : undefined));
   await ctx.cdp.send("Input.insertText", { text: command }, s);
-  await sleep(900);
-  await enter(ctx, s);
+  // The row whose label is exactly the command, clicked, not whatever the list puts first (the defaults' "Open Default Keyboard
+  // Shortcuts (JSON)" matches the same words, run 50292701397). No exact row: the row fails and prints the rows it saw.
+  const rows = `[...document.querySelectorAll('.quick-input-widget:not([style*="display: none"]) .quick-input-list .monaco-list-row')].filter((r) => { const b = r.getBoundingClientRect(); return b.width > 0 && b.height > 0; })`;
+  const label = "(r) => ((r.querySelector('.label-name') || r).textContent || '').trim()";
+  const row = await until(`the command palette's row "${command}"`, 10_000, async () => {
+    const v = await ctx.cdp.evaluate(s, `(() => { const r = ${rows}.find((r) => (${label})(r) === ${JSON.stringify(command)}); if (!r) return null; const b = r.getBoundingClientRect(); return JSON.stringify({ x: b.left + b.width / 2, y: b.top + b.height / 2 }); })()`).catch(() => null);
+    return typeof v === "string" ? (JSON.parse(v) as { x: number; y: number }) : undefined;
+  }, async () => `rows seen: ${String(await ctx.cdp.evaluate(s, `JSON.stringify(${rows}.map(${label}).slice(0, 8))`)).slice(0, 300)}`);
+  await ctx.cdp.click(s, row.x, row.y);
   await sleep(1_200);
 }
 
@@ -174,10 +186,12 @@ async function writeOwnFile(ctx: ExampleCtx, s: string, command: string, text: s
   await palette(ctx, s, command);
   // The file open with the key focus in its text, wherever the editor put it (settings.json opens in its modal editor, over the open
   // file and outside the tab bar): the focused element is the editor's text input (a native edit context in this editor, an older
-  // one's textarea.inputarea), and the editor holding it shows the file (Monaco's data-uri on its .monaco-editor).
+  // one's textarea.inputarea), and the editor holding it shows the user's own file (Monaco's data-uri on its .monaco-editor, ending in
+  // /User/<file>: the read-only defaults, vscode://defaultsettings/keybindings.json, end in the same name, run 50292701397).
   const name = basename(onDisk);
-  const seen = `(() => { const a = document.activeElement; const typing = !!a && (a.classList.contains('native-edit-context') || a.classList.contains('inputarea')); const uri = a && a.closest('.monaco-editor') ? (a.closest('.monaco-editor').getAttribute('data-uri') || '') : ''; return JSON.stringify({ typing, uri, ok: typing && decodeURIComponent(uri).endsWith('/' + ${JSON.stringify(name)}), focus: a ? a.tagName + '.' + String(a.className).slice(0, 60) : '' }); })()`;
+  const seen = `(() => { const a = document.activeElement; const typing = !!a && (a.classList.contains('native-edit-context') || a.classList.contains('inputarea')); const uri = a && a.closest('.monaco-editor') ? (a.closest('.monaco-editor').getAttribute('data-uri') || '') : ''; return JSON.stringify({ typing, uri, ok: typing && decodeURIComponent(uri).endsWith('/User/' + ${JSON.stringify(name)}), focus: a ? a.tagName + '.' + String(a.className).slice(0, 60) : '' }); })()`;
   await until(`${command}'s file open in the editor`, 20_000, async () => ((JSON.parse(String(await ctx.cdp.evaluate(s, seen).catch(() => "{}"))) as { ok?: boolean }).ok === true ? true : undefined), async () => `seen ${String(await ctx.cdp.evaluate(s, seen)).slice(0, 300)}`);
+  out(`state_${command.replace(/\W+/g, "_").toLowerCase()}_opened=${String(await ctx.cdp.evaluate(s, seen).catch(() => "?")).slice(0, 300)}`);
   await chord(ctx, s, "a", "KeyA", 65);
   await ctx.cdp.send("Input.insertText", { text }, s);
   await sleep(500);
