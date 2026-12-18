@@ -471,9 +471,13 @@ export class AcpAgentSession implements AgentSession {
    *  the agent took it (`injected`, or `startedNewTurn`); `refused` when it took nothing (`failed`, `promptRequired`, an
    *  error answer, or no turn running here); `unclear` when no answer came (the time ran out, the link dropped): it may
    *  have reached the agent, so it is never sent again. Never throws. */
+  canSteer(): boolean {
+    return this.#quirks.turns.steering !== undefined && this.#state === "prompting" && this.#turn !== undefined && !this.#peer.closed;
+  }
+
   async steer(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome> {
     const method = this.#quirks.turns.steering;
-    if (method === undefined || this.#state !== "prompting" || this.#turn === undefined || this.#peer.closed) return "refused";
+    if (method === undefined || !this.canSteer()) return "refused";
     const blocks: Obj[] = [{ type: "text", text: input.text }];
     if (this.#caps?.image) for (const img of input.images ?? []) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
     const gaveUp = new AbortController();

@@ -437,7 +437,7 @@ export class AgentDriver implements SessionDriver {
 
   /** Whether the person's message can be steered into the running turn now: a turn runs on an agent whose session can. */
   canSteer(): boolean {
-    return this.#origin !== undefined && !this.#stopping && !this.#stalled && typeof this.#session?.steer === "function";
+    return this.#origin !== undefined && !this.#stopping && !this.#stalled && this.#session?.steer !== undefined && this.#session.canSteer?.() === true;
   }
 
   /** Steers the person's message into the running turn (`canSteer`). A turn that ended meanwhile, or a session that

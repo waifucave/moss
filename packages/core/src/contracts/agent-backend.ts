@@ -245,7 +245,10 @@ export interface AgentSession {
   onEvent(fn: (event: AgentEvent) => void): Unsubscribe;
   /** When the agent last made progress, for the stall watchdog (S5 §7). */
   lastProgressAt(): number;
-  /** The person's message into the running turn, where the agent's quirks name a way (`turns.steering`). */
+  /** Whether a message can be steered into the running turn now: the agent's quirks name a way (`turns.steering`) and a
+   *  turn runs. Absent or false: a message sent during a turn waits for the next one. */
+  canSteer?(): boolean;
+  /** The person's message into the running turn (`canSteer`). */
   steer?(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome>;
 }
 
