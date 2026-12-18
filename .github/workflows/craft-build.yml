@@ -40,7 +40,7 @@ env:
 
 jobs:
   b2-inputs:
-    if: inputs.targets == 'b2-inputs'
+    if: startsWith(inputs.targets, 'b2-inputs') && inputs.targets != 'b2-inputs-old'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -256,12 +256,12 @@ jobs:
             cd ..
           done
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
-        if: inputs.targets == 'b2-inputs'
+        if: startsWith(inputs.targets, 'b2-inputs') && inputs.targets != 'b2-inputs-old'
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: inputs.targets == 'b2-inputs'
+        if: startsWith(inputs.targets, 'b2-inputs') && inputs.targets != 'b2-inputs-old'
         with:
           bun-version-file: .bun-version
       - name: Derive the PdfCraft patch on CI and check it
@@ -304,6 +304,10 @@ jobs:
           echo "--vector-text-lib"; ls .craft-work/vectorcraft/crates/text/src | head -30; grep -n 'pub fn\|pub struct\|pub static\|pub const' .craft-work/vectorcraft/crates/text/src/lib.rs | head -45
           echo "--vector-render-fns"; grep -rn 'pub fn render' .craft-work/vectorcraft/crates/render/src/lib.rs | head -20 || true
           echo "--vector-testing"; nl -ba .craft-work/vectorcraft/crates/ui-egui/src/testing.rs | sed -n '90,215p'
+          echo "--vector-render-png"; grep -rn 'pub fn.*png\|pub fn render\|Pixmap' .craft-work/vectorcraft/crates/render/src --include='*.rs' | head -25 || true
+          echo "--vector-export-cmd"; grep -rn 'file\.export\|"export\.' .craft-work/vectorcraft/crates/engine/src/cmd/*.rs | head -15 || true
+          echo "--vector-home-test"; nl -ba .craft-work/vectorcraft/crates/ui-egui/src/tests/home.rs | sed -n '1,80p'
+          echo "--vector-craft-fonts"; grep -rn 'CRAFT_FONTS\|pub static\|pub const' .craft-work/vectorcraft/crates/text/src/craft_fonts.rs | head -20 || true
           echo "--libs2233-tokens"; grep -rh '"surface\.[a-z_]*"' .craft-work/libs/crates/theme/src | grep -o '"surface\.[a-z_]*"' | sort -u | head -40 || true
           echo "--libs9888-tokens"; rm -rf wl9888; git init -q wl9888; (cd wl9888 && git fetch -q --depth 1 https://github.com/storytold/craft-libs 9888a585552d872ec94734daf064f96a0a25c41e && git checkout -q FETCH_HEAD && grep -rn 'unknown token' crates/theme/src | head -5 && grep -rh '"surface\.[a-z_]*"' crates/theme/src | grep -o '"surface\.[a-z_]*"' | sort -u | head -40; grep -rln 'pub fn parse' crates/theme/src | head -5; grep -rn 'unknown token' crates/theme/src | head -5)
           bun scripts/craft/vector-diff.ts .craft-work/vectorcraft
