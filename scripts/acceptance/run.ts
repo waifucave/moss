@@ -1106,8 +1106,19 @@ async function buildBundledPlugins(): Promise<void> {
     const { stagePluginArtifacts } = await import(${JSON.stringify(join(REPO, "scripts/release/plugin-staging.ts"))});
     const { hostShipTarget } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/ship.ts"))});
     const stagedFolders = {};
+    // Another plugin's placed folders (its moss.placed.json) that CI already filled in the checkout (scripts/ci/stage-source-builds.ts:
+    // the Office plugin's Sheets web build) are staged as they are, so the build copies them and MOSS uses them in place, as a release would.
+    const { readFileSync } = await import("node:fs");
     for (const id of ids) {
-      if (!existsSync(join(sources, id, "moss.build.json")) || id !== "vscode" || !${JSON.stringify(shardUnits === undefined || shardUnits.includes("editor"))}) continue;
+      if (!existsSync(join(sources, id, "moss.build.json"))) continue;
+      if (id !== "vscode") {
+        const list = join(sources, id, "moss.placed.json");
+        const placed = existsSync(list) ? (JSON.parse(readFileSync(list, "utf8")).placed ?? []) : [];
+        const filled = placed.filter((f) => existsSync(join(sources, id, ...f.split("/"))));
+        if (filled.length > 0) stagedFolders[id] = filled.map((folder) => ({ folder, kind: "fetch" }));
+        continue;
+      }
+      if (!${JSON.stringify(shardUnits === undefined || shardUnits.includes("editor"))}) continue;
       stagedFolders[id] = (await stagePluginArtifacts(join(sources, id), hostShipTarget(), { log: (l) => console.log(l) })).staged;
     }
     const built = await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)}, staged: stagedFolders });
