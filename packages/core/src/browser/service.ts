@@ -22,7 +22,7 @@ import type { ApprovalRequest } from "../contracts/approval-broker";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import { BrowserError, checkCdpMethod, checkPoint, checkViewport, partitionFor, sameOwner } from "./policy";
 import { RemoteBrowsers, type BrowserPeers } from "./peers";
-import { PhoneBrowsers, type PhoneBrowsersOptions } from "./phone";
+import { PhoneBrowsers, type PhoneBrowsersOptions, type PhonePlace } from "./phone";
 import { TabStreams, type TabStreamsOptions } from "./stream";
 import type { StreamChunk, StreamCodec } from "./contract";
 
@@ -161,6 +161,9 @@ export interface BrowserServiceOptions {
   streams?: Partial<Omit<TabStreamsOptions, "computer" | "app">>;
   /** Lane H's devices: a device revoked loses its streams at once, whether or not its link has gone down yet. */
   devices?: Pick<DeviceRegistry, "watch">;
+  /** Where each session is attached (`tree/computer-tools.ts`): the environment's name (another computer's, or a phone's place
+   *  name), or undefined for this computer. The Browser tool opens a session's new tab there. Also given later with `servePlaces`. */
+  placeOf?: (session: string) => string | undefined;
   /** The person's phones as places for tabs (`phone.ts`). Also given later with `servePhones`, once the links are up. */
   phones?: Omit<PhoneBrowsersOptions, "sink" | "computerNamed"> & { devices?: Pick<DeviceRegistry, "watch"> };
   /** The network settings to start with: the proxy setting (Settings' `browser.proxy`) and the bots whose LAN
@@ -227,9 +230,35 @@ export class BrowserService {
     return this.phones?.resolve(name) !== undefined;
   }
 
-  /** The person's phones the Browser tool may name as a place (`computer`), by the name it picks them with. */
+  /** The person's phones as places for tabs, by the name a tab's `computer` carries for them. */
   phonePlaces(): { name: string; device: string }[] {
     return this.phones?.places() ?? [];
+  }
+
+  /** The person's phones as environments (`list_environments`): each online only while its app is open and connected. In memory. */
+  phoneEnvironments(): PhonePlace[] {
+    return this.phones?.environments() ?? [];
+  }
+
+  #placeOf: ((session: string) => string | undefined) | undefined;
+
+  /** Gives the service where each session is attached (the daemon knows it once its sessions' book is up). */
+  servePlaces(fn: (session: string) => string | undefined): void {
+    this.#placeOf = fn;
+  }
+
+  /** Where a session's new tab opens: the environment it is attached to (another computer's name or a phone's place name), or
+   *  this computer. */
+  placeOf(session: string): string {
+    let at: string | undefined;
+    try { at = (this.#placeOf ?? this.opts.placeOf)?.(session); } catch { at = undefined; }
+    return at === undefined || at === "" ? this.opts.computer : at;
+  }
+
+  /** The tabs of `owner` the caller may use, wherever they are: this computer's, the phones', and the other computers' this
+   *  computer reached for it (as last seen: a computer that is off still has its tabs listed, where they are). */
+  ownTabs(caller: BrowserCaller, owner: TabOwner): TabView[] {
+    return [...this.tabs(caller, { owner }), ...(this.remote?.views(owner) ?? [])];
   }
 
   private offDevices: (() => void) | undefined;

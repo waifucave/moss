@@ -209,6 +209,12 @@ export class HarnessGroup {
 
   async #run(tool: string, input: Record<string, unknown>, ctx: { callId: string; signal: AbortSignal }): Promise<GroupResult> {
     const exec = this.#o.exec;
+    // A phone has a browser only: a command, a patch or a picture there answers one line, before any check or card.
+    if (tool === "exec_command" || tool === "apply_patch" || tool === "view_image") {
+      const own = input["environment_id"];
+      const line = this.#o.routing.door.phoneLineFor(typeof own === "string" && own !== "" ? own : undefined);
+      if (line !== undefined) return text(line, true);
+    }
     switch (tool) {
       case "exec_command": {
         if (exec === undefined) return text("exec_command isn't available here.", true);
