@@ -286,3 +286,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Lane WS8: MOSS's coding agent's real turn on Windows, its Bash MOSS's.
           bun test --timeout 300000 src/agents/tests/moss-code.test.ts -t "a real agent turn on Windows"
+
+      - name: Core · exec_command's shells and the runtime's path keys against real git on Windows (agent SDK 0.0.119)
+        # Read whatever the steps before it gave: the real-git rows are the pin's condition.
+        if: ${{ !cancelled() }}
+        working-directory: packages/core
+        run: bun test --timeout 60000 test/exec-tools/exec-shells-windows.test.ts test/runtime-sdk/git-keys-windows.test.ts
