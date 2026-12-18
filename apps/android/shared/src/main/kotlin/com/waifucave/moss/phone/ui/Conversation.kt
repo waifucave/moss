@@ -213,9 +213,13 @@ fun ConversationScreen(
             Modifier.weight(1f).fillMaxWidth(),
             body = { composerH ->
                 Box(Modifier.fillMaxSize()) {
+                // The list passes under a bot's top and the composer, and its rows fade out only where they pass under them
+                // (Android's fading edge, over the bars' own heights): nothing of ours is drawn over a message, so text reads fully
+                // right up to both, and at rest the first and the last rows start right at them.
                 LazyColumn(
-                    state = list, modifier = Modifier.fillMaxSize().testTag("conversation-list"),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (bot != null) BOT_TOP_HEIGHT + BOT_TOP_FADE else 8.dp, bottom = composerH + COMPOSER_FADE + 4.dp),
+                    state = list, modifier = Modifier.fillMaxSize()
+                        .fadingEdges(list, top = if (bot != null) BOT_TOP_HEIGHT else 0.dp, bottom = composerH).testTag("conversation-list"),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (bot != null) BOT_TOP_HEIGHT + 8.dp else 8.dp, bottom = composerH),
                     // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
                 ) {
@@ -249,12 +253,6 @@ fun ConversationScreen(
                         }
                     }
                 }
-                    // What sits under the composer is the page's colour, with a soft fade above it: nothing of a message shows as a
-                    // smear behind the floating pill (the list's bottom padding keeps the newest message clear of the fade).
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                        Box(Modifier.fillMaxWidth().height(COMPOSER_FADE).background(Brush.verticalGradient(0f to c.background.copy(alpha = 0f), 0.8f to c.background, 1f to c.background)))
-                        Box(Modifier.fillMaxWidth().height(composerH).background(c.background))
-                    }
                     if (pickerOpen) {
                         Box(Modifier.fillMaxSize().clickable(MutableInteractionSource(), null) { pickerOpen = false }.clearAndSetSemantics {})
                     }
@@ -330,12 +328,6 @@ private val BOT_CAPSULE_OVERLAP = 14.dp
 private fun BotTop(bot: Bot, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
-        // Solid behind the face and the capsule (what passes under them is covered where the name is read), then a short fade.
-        // An opaque band in the page colour down to the capsule's lower edge, then a soft fade into the list below.
-        Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).background(c.background))
-            Box(Modifier.fillMaxWidth().height(BOT_TOP_FADE).background(Brush.verticalGradient(listOf(c.background, c.background.copy(alpha = 0f)))))
-        }
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).padding(horizontal = 8.dp)) {
             Box(Modifier.align(Alignment.TopStart).padding(top = 12.dp)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }
             if (browser) Box(Modifier.align(Alignment.TopEnd).padding(top = 12.dp)) { RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser) }
@@ -439,7 +431,6 @@ private fun MessageRow(message: ChatMessage, speaker: String, style: ReplyStyle,
         ) {
             Text(message.text, style = MossType.body, color = c.userBubbleText,
                 modifier = Modifier.background(c.userBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp))
-            message.device?.let { Text("from $it", style = MossType.small, color = c.secondary, modifier = Modifier.padding(top = 2.dp)) }
             message.delivery?.let { DeliveryMark(it) }
         }
         MessageRole.bot, MessageRole.agent -> {
