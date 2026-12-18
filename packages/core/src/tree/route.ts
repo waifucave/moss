@@ -85,6 +85,25 @@ export function phoneOnlyLine(phone: string, self: string): string {
   return `The shell and the file tools don't run on ${phone}: a phone has a browser only (use the Browser tool there); to use them again, call attach_environment with ${self}.`;
 }
 
+/** The one line a tool that follows the attachment (a built-in that acts on its machine's screen: computer use) answers when
+ *  the environment the session is attached to can't serve it; nothing runs. */
+export function followsAttachLine(environment: string, why: string): string {
+  return `This tool acts on the screen of the environment you are attached to, and ${environment} can't run it: ${why}. Nothing ran.`;
+}
+
+/** Where an attached session's call of a tool that follows the attachment (`BotMcpTool.followsAttach`) runs: on the environment
+ *  it is attached to (by that environment's engine and its own helper, under its own level, cards and holds), or the one line
+ *  saying why it can't, from what this engine knows (a phone, offline, not installed there), with no round trip. `computers`:
+ *  the computers that run the tool's server. In memory. */
+export function followPlace(o: { self: string; phone?: string; attached: string; computers: readonly string[]; directory?: Pick<TreeDirectory, "get"> }): { at: string } | { line: string } {
+  if (o.phone !== undefined) return { line: followsAttachLine(o.phone, "it is a phone, which has the Browser only") };
+  const c = o.directory?.get(o.attached);
+  const name = c?.name ?? o.attached;
+  if (name !== o.self && c !== undefined && c.online !== true) return { line: followsAttachLine(name, "it is offline") };
+  if (!o.computers.includes(name)) return { line: followsAttachLine(name, "it isn't installed there (it needs a system and a helper that environment doesn't have)") };
+  return { at: name };
+}
+
 export type TreeRoute =
   | { kind: "local" }
   | {
@@ -153,6 +172,9 @@ export class TreeRouter {
    *  it in (a leading `cd home/<this computer>/y` still names the tree there: no such folder is under it); or
    *  anywhere, after a command of the bot's own that may have moved it. */
   #shellAt: "start" | "tree" | "moved" = "start";
+  /** Attached mode: every computer (by name) the session has been attached to, its first included, in memory: the tools only
+   *  those computers have are what `Glossary` finds for it (`run_tool`). */
+  readonly #visited = new Set<string>();
   readonly #shell: ShellMode;
   /** Attached mode: the computer every call acts on (this computer until `attach` says otherwise), BY ITS DEVICE ID when the
    *  directory knows it: a rename between two calls, a restart or a takeover keeps the session on the same computer. Its name as
@@ -177,6 +199,7 @@ export class TreeRouter {
     const named = byDevice ?? deps.directory.get(o.attached ?? deps.directory.self());
     this.#attachedName = named?.name ?? o.attached ?? deps.directory.self();
     this.#attachedDevice = named?.device ?? o.attachedDevice;
+    if (this.#shell === "attached") this.#visited.add(this.#attachedName);
     if (o.phone !== undefined && this.#shell === "attached") this.#phone = { ...o.phone };
   }
 
@@ -234,6 +257,11 @@ export class TreeRouter {
   }
 
   /** Attached mode: the computer the session acts on now. */
+  /** Attached mode: the computers this session has been attached to (names as attached), its first included. */
+  get visited(): readonly string[] {
+    return [...this.#visited];
+  }
+
   get attachedTo(): string {
     return this.#attached;
   }
@@ -253,6 +281,7 @@ export class TreeRouter {
     const c = this.#d.directory.get(computer);
     const name = c?.name ?? computer;
     this.#attachedName = name;
+    this.#visited.add(name);
     this.#attachedDevice = c?.device;
     // The folder below that computer's home, so it follows a rename; a folder spelt another way is kept as given.
     const home = `home/${name}`;
@@ -275,6 +304,7 @@ export class TreeRouter {
     c.#treeCwd = this.#treeCwd;
     c.#keptHere = this.#keptHere;
     c.#shellAt = this.#shellAt;
+    for (const v of this.#visited) c.#visited.add(v);
     return c;
   }
 

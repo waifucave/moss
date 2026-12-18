@@ -5196,6 +5196,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The computers that tick each per-computer server (lane J's node), read late: with no node yet, or a node without
       // the ticks, the list is empty and no per-computer server starts here (fail closed).
       computers: (server) => (daemonParts?.node as { mcpComputers?(server: string): readonly string[] } | undefined)?.mcpComputers?.(server) ?? [],
+      // The other computers' own tools, each with its own schema, read late: an attached session finds them through Glossary
+      // and runs them with run_tool; they are never registered as its tools (the owner's decision of 2026-12-18).
+      otherServers: (kind, bot) => (daemonParts?.node as { mcpRemoteServers?(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string, o?: { raw?: boolean }): import("./runtime-sdk/turn-loop/servers").BotMcpServer[] } | undefined)?.mcpRemoteServers?.(kind, bot, { raw: true }) ?? [],
       // A server whose plugin needs the network can't work while net.fetch can't cross the plugin host: it isn't
       // offered (nor started, nor waited for at a turn's start), and its plugin's log, on its Settings page, says why.
       notServed: ({ pluginId }) => {
@@ -5853,7 +5856,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // (an unusable run folder) they're skipped and reported, and a hook that can deny denies: never unfenced.
           ...(pluginRun !== undefined ? { commandSpawner: pluginHookSpawner({ guard: pluginRun, pluginRoot: (id) => registry.get(id)?.folder, settings: host.settings }) } : {}),
         })),
-        mcp: { servers: (ctx) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx) }), level: levelOfSession, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: (signal) => mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
+        mcp: { servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: levelOfSession, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: (signal) => mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
           ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
         mcpApps,
         // A's file fence over this computer's ONE MossFence (the parts', with the parts' user home), never a second one.

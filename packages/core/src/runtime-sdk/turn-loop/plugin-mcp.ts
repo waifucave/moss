@@ -261,6 +261,9 @@ export interface PluginMcpOptions {
   /** Per-computer servers another computer runs and lists (lane J's node, `mcpRemoteServers`), ready for the prompt:
    *  placement fields, scope applied, `load` set. They fill only names this computer doesn't list itself. */
   remoteServers?(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string, o?: { raw?: boolean }): readonly BotMcpServer[];
+  /** The same listings as `remoteServers`, each tool with its own schema (`raw`), for `remoteOnly` alone: what an attached
+   *  session finds through `Glossary` and runs with `run_tool`, never registered as its tools. Falls back to `remoteServers`. */
+  otherServers?(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string): readonly BotMcpServer[];
   /** The door to the plugins' `stdio` servers (lane J's `StdioMcpLauncher`: each open spawns the server fenced, a close
    *  stops it and releases what it held). Left out, `stdio` entries aren't served here. */
   stdio?: Pick<PluginHost, "openMcp">;
@@ -1265,11 +1268,12 @@ export class PluginMcp {
 
   /** The servers other computers run that fill names this computer doesn't list itself, by the rules of `servers`. */
   #remoteFill(kind: "bot" | "side-thread" | "agent" | "coding", bot: string | undefined, have: readonly BotMcpServer[], keepOff: boolean, raw: boolean): BotMcpServer[] {
+    const listed = raw && this.#o.otherServers !== undefined ? this.#o.otherServers(kind, bot) : this.#o.remoteServers?.(kind, bot, raw ? { raw: true } : undefined) ?? [];
     const out: BotMcpServer[] = [];
     const { clashes } = this.#bundledTools();
     const declared = new Map(this.#keys().served.map(({ key, c }) => [key, c.pluginId] as const));
     const ownBundled = new Set([...this.#listed.values()].filter((l) => l.bundled).flatMap((l) => l.tools.map((t) => t.name)));
-    for (const r of this.#o.remoteServers?.(kind, bot, raw ? { raw: true } : undefined) ?? []) {
+    for (const r of listed) {
       if (this.#o.bundledServer !== undefined && r.server === this.#o.bundledServer) {
         const record = this.#o.registry.get(r.plugin);
         if (record === undefined || !isBundledMoss(record)) continue;

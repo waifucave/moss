@@ -80,7 +80,7 @@ import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { personReadDenied, personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
 import { noNetworkHint } from "./network-hint";
-import { TreeRouter, bashFailed, elsewhereHint, shellModeOf, treeBashFailed, type ShellMode, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
+import { TreeRouter, bashFailed, elsewhereHint, followPlace, shellModeOf, treeBashFailed, type ShellMode, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import { AttachmentBook } from "../../tree/computer-tools";
 import { insideEnginePlace } from "../../tree/engine-places";
 import { TreeDoor, treeResultText, type DoorTreeDeps, type RoutedCall, type RoutedOutcome, type TreeHandOffTools } from "../../tree/door";
@@ -334,7 +334,9 @@ export interface BotDriverDeps {
    *  (`ComputerNode.mcp`), which runs each call where its server is. */
   /** `settled`: waits (briefly) for the first listing of a server just installed or enabled, so the turn that starts
    *  right after sees its tools (`PluginMcp.settled`). */
-  mcp?: { servers(ctx: BotSessionContext): readonly BotMcpServer[]; runner: McpRunner;
+  mcp?: { servers(ctx: BotSessionContext, o?: { oneHome?: boolean }): readonly BotMcpServer[]; runner: McpRunner;
+    /** The tools only other computers have (`PluginMcp.remoteOnly`), for an attached session's `Glossary` and `run_tool`. */
+    remoteOnly?(ctx: BotSessionContext): readonly BotMcpServer[];
     /** The session's approval level now (a routine's, else its computer's): told to a plugin's server in each call's
      *  `_meta` (`moss/level`). Left out: calls carry none. */
     level?(ctx: BotSessionContext): Level | undefined; settled?(signal?: AbortSignal): Promise<void>;
@@ -1105,7 +1107,8 @@ export class BotSessionDriver implements SessionDriver {
   #mcpServers(): readonly BotMcpServer[] {
     try {
       const reserved = runtimeReservedServerNames();
-      return (this.#d.mcp?.servers(this.#ctx) ?? []).filter((s) => {
+      // An attached session's list is one home's (`oneHome`): loaded once, the same whatever it attaches to.
+      return (this.#d.mcp?.servers(this.#ctx, this.#router?.shell === "attached" ? { oneHome: true } : undefined) ?? []).filter((s) => {
         if (!reserved.has(s.server)) return true;
         const said = `${s.plugin}\u0000${s.server}`;
         if (!this.#runtimeReservedSaid.has(said)) {
@@ -1163,6 +1166,18 @@ export class BotSessionDriver implements SessionDriver {
       }
     }
     return this.#ctx.mayAct() ? undefined : "Stopped: this environment no longer runs the bot.";
+  }
+
+  /** Where an attached session's plugin call runs (`routedMcpServer`'s `place`): a home plugin at home; a built-in that acts
+   *  on its machine's screen (`followsAttach`) on the environment the session is attached to, by that environment's engine,
+   *  or one plain line when it can't serve it (a phone, offline, not installed there) and nothing runs. Read from memory. */
+  #placeFor(server: BotMcpServer, tool: string): { at: string } | { line: string } | undefined {
+    const router = this.#router;
+    if (router === undefined || router.shell !== "attached" || server.computers === undefined) return undefined;
+    const self = this.#d.tree?.directory.self() ?? this.#ctx.computer;
+    const t = server.tools.find((x) => x.name === tool);
+    if (t?.followsAttach !== true) return server.computers.includes(self) ? { at: self } : undefined;
+    return followPlace({ self, phone: router.attachedPhone?.name, attached: router.attachedTo, computers: server.computers, directory: this.#d.tree?.directory });
   }
 
   /** The approval check, then the pause and the lease again (review B1): the switch may have come on, or the lease
@@ -2032,6 +2047,7 @@ export class BotSessionDriver implements SessionDriver {
         for (const t of server.tools) if (t.title !== undefined) titles.set(`mcp__${server.server}__${t.name}`, t.title);
         mcpServers[server.server] = routedMcpServer({
           server, runner: this.#d.mcp.runner, session: ctx.sessionId, as: ctx.caller, displays,
+          place: (tool) => this.#placeFor(server, tool),
           here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
           apps: this.#appsFor(ctx, origin, server, apps),
           ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
