@@ -74,3 +74,11 @@ test("the setup service checks a model before writing it and status reads the sa
   expect(report).toContain("agents: 1");
   expect(report).toContain("default: groq/one");
 });
+
+test("a key typed where the provider's name belongs is never printed back, whatever the engine answers", async () => {
+  const typed = "fixturekeytyped0";
+  const call = async () => { throw new Error(`no plugin moss/model-${typed}`); };
+  const error = await runAuth(["login", typed], call, never).then(() => undefined, (e: Error) => e);
+  expect(error?.message.includes(typed)).toBe(false);
+  expect(error?.message).toContain("Unknown plugin");
+});

@@ -9,11 +9,10 @@ export async function runAuth(argv: readonly string[], call: Call, readKey: () =
   const action = cmd === "credentials" ? args.shift() ?? "list" : cmd;
   const list = async (id: string) => {
     if (!AnyPluginId.safeParse(id).success) throw new Error(usage);
+    // The name came from the person's typing, which can be a key put in the wrong place: no engine error is passed on, so
+    // nothing typed there is printed back.
     try { return PLUGINS_METHODS.pluginAuthList.result.parse(await call("plugin.auth.list", { id })).auth; }
-    catch (error) {
-      if (error instanceof Error && error.message.includes(id)) throw new Error("Unknown plugin. Check moss plugin list.");
-      throw error;
-    }
+    catch { throw new Error("Unknown plugin, or MOSS couldn't read its sign-ins. Check moss plugin list."); }
   };
   if (cmd === "credentials" && action === "list") {
     if (args.length > 1 || args[0]?.startsWith("-")) throw new Error(usage);

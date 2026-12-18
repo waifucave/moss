@@ -3629,7 +3629,8 @@ if (import.meta.main) {
       const s = await c.daemonStatus().finally(() => c.close());
       const profileTag = resolveMossProfile() === "dev" ? " (dev)" : "";
       console.log(`${AQUA}moss-core v${s.version}${profileTag}${RESET} ${DIM}up ${formatElapsed(s.uptimeMs)} · ${s.socketPath}${RESET}`);
-      console.log(await readStatus(v1CliCall("cli-status")));
+      // The line above is the answer the installers read; the reads below add to it and never turn it into a failure.
+      console.log(await readStatus(v1CliCall("cli-status")).catch(() => "Host, bots and setup: not readable right now"));
       if (s.unhandledErrors !== undefined) console.log(`Unhandled errors since start: ${s.unhandledErrors}`);
     } catch (error) {
       console.error(error instanceof Error ? error.message : "MOSS status unavailable");
