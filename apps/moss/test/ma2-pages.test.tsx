@@ -681,7 +681,10 @@ describe("Settings", () => {
     expect(page.querySelectorAll("[data-color]").length).toBe(10);
     expect(page.querySelectorAll("[data-eyes]").length).toBe(4);
     expect(page.querySelectorAll("[data-temper]").length).toBe(4);
-    expect(page.querySelector("[data-face-traits]")?.textContent).toMatch(/^Now: \w+, \w+, \w+ eyes, \w+\.$/);
+    // Each row its real options, one of them selected: no "From the name", no line restating the traits.
+    for (const group of ["Shape", "Colour", "Eyes", "Temper"]) expect([group, page.querySelectorAll(`[role=radiogroup][aria-label=${group}] [aria-checked=true]`).length]).toEqual([group, 1]);
+    expect(page.textContent).not.toContain("From the name");
+    expect(page.textContent).not.toContain("Now:");
 
     await act(async () => { fireEvent.click(page.querySelector("[data-shape=gem]")!); });
     await until(() => callsOf(e, "bot.edit").length === 1);
@@ -1268,6 +1271,34 @@ describe("a bot's own settings panel", () => {
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" }); });
     await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=\"plugin:moss/voice\"]") !== null);
     r.unmount();
+  });
+
+  test("a face nobody pinned shows the traits the name gives it as selected, the same as pinned ones; a press pins that one trait", async () => {
+    const { makeBot } = await import("@waifucave/moss-plugin-sdk/ui/faces");
+    const { e, engine, bridge } = await setup();
+    let rec: { id: string; name: string; face?: Record<string, string>; instructionsBytes: number } = { id: "juniper", name: "Juniper", instructionsBytes: 0 };
+    const over: Partial<MossBridge> = { botRecord: async () => rec as never };
+    (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
+    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
+    const r = render(h(BotPanel, { bot, onClose: () => {} }));
+    await until(() => r.container.querySelector("[data-bot-page=juniper] [data-shape]") !== null);
+    const made = makeBot("Juniper");
+    const checked = (group: string, attr: string) => [...r.container.querySelectorAll(`[role=radiogroup][aria-label=${group}] [aria-checked=true]`)].map((b) => b.getAttribute(attr));
+    expect(checked("Shape", "data-shape")).toEqual([made.shape]);
+    expect(checked("Colour", "data-color")).toEqual([made.colorName]);
+    expect(checked("Eyes", "data-eyes")).toEqual([made.eye.kind]);
+    expect(checked("Temper", "data-temper")).toEqual([made.temper]);
+    expect(r.container.querySelector(`[data-shape=${made.shape}]`)!.className).toContain("is-on");
+    const other = (["ball", "gem"] as const).find((x) => x !== made.shape)!;
+    await act(async () => { fireEvent.click(r.container.querySelector(`[data-shape=${other}]`)!); });
+    await until(() => callsOf(e, "bot.edit").length === 1);
+    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { face: { shape: other } } });
+    // Pinned: shown the same way.
+    rec = { ...rec, face: { shape: other } };
+    r.unmount();
+    const again = render(h(BotPanel, { bot, onClose: () => {} }));
+    await until(() => again.container.querySelector(`[data-shape=${other}][aria-checked=true]`) !== null);
+    again.unmount();
   });
 
   test("a draft of the instructions is kept across a visit to another tab", async () => {

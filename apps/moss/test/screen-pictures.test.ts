@@ -43,7 +43,7 @@ describe("a bot's panel by tabs (its scenes)", () => {
     const face = SCENES.find((s) => s.name === "settings-tab-bot-panel")!;
     expect(face.go).toMatchObject({ bot: "juniper", botPanel: "juniper" });
     expect((face.go as { botTab?: string }).botTab).toBeUndefined();
-    for (const what of ["\"face\"", "[data-settings=name] button", "canvas[data-face]", "1024"]) expect([what, face.run!.includes(what)]).toEqual([what, true]);
+    for (const what of ["\"face\"", "[data-settings=name] button", "canvas[data-face]", "1024", "From the name", "[aria-checked=true]"]) expect([what, face.run!.includes(what)]).toEqual([what, true]);
     const plugin = SCENES.find((s) => s.name === "settings-tab-bot-panel-plugin")!;
     expect(plugin.go).toMatchObject({ bot: "juniper", botPanel: "juniper", botTab: "plugin:moss/voice" });
     for (const what of ["data-group-end", "\"archive\"", ".ma2-switch", ".ma2-row__label"]) expect([what, plugin.run!.includes(what)]).toEqual([what, true]);

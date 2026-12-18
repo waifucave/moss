@@ -91,7 +91,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string }) 
   const name = rec !== undefined && rec !== "waiting" ? rec.name : props.bot.name;
   const next = `Changes apply from ${name}'s next turn.`;
   const help: Partial<Record<BuiltInTab, string>> = {
-    face: `A face is made from the name. Pin any of its four traits to keep it. ${next}`,
+    face: `The traits shown are the ones ${name} has now. Pick another to change it. ${next}`,
     model: next,
     "visual-answers": `Replies can include buttons, charts and forms. ${next}`,
     instructions: `Who the bot is, how it talks, what it cares about. ${next}`,
@@ -377,57 +377,48 @@ const SHAPE_WORDS: Record<Shape, string> = { ball: "Ball", drop: "Drop", dome: "
 const EYES_WORDS: Record<Eyes, string> = { round: "Round", tall: "Tall", dot: "Dots", calm: "Calm" };
 const TEMPER_WORDS: Record<Temper, string> = { steady: "Steady", restless: "Restless", slow: "Slow", bright: "Bright" };
 
-/** The face: its four traits to pin (shape, colour, eyes, temper, §6.9, the controller's ruling of 2026-11-17), each with
- *  "from the name" to clear its pin. */
-function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFace | null, said: string) => void }) {
+/** The face: its four traits (shape, colour, eyes, temper, §6.9, the controller's ruling of 2026-11-17), each row its real options with
+ *  the one the bot has now selected, whether the person pinned it or the name gave it (the owner, 2026-12-18: no "from the name"
+ *  choice). A press pins that trait; the other pins stay as they are. */
+function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFace, said: string) => void }) {
   const pinned: BotFace = props.face ?? {};
   const made = makeBot(props.name, {
     ...(pinned.shape !== undefined ? { shape: pinned.shape as Shape } : {}), ...(pinned.color !== undefined ? { color: pinned.color } : {}),
     ...(pinned.eyes !== undefined ? { eyes: pinned.eyes as Eyes } : {}), ...(pinned.temper !== undefined ? { temper: pinned.temper as Temper } : {}),
   });
-  const set = (change: Partial<Record<keyof BotFace, string | undefined>>): void => {
-    const all = { ...pinned, ...change };
-    const next = Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as BotFace;
-    props.onPick(Object.keys(next).length === 0 ? null : next, "Face saved.");
-  };
-  const pick = (shape: string | undefined, color: string | undefined): void => set({ shape, color });
+  const set = (change: Partial<BotFace>): void => props.onPick({ ...pinned, ...change }, "Face saved.");
   return (
     <div className="ma2-face">
       <p className="ma2-face__label">Shape</p>
       <div className="ma2-swatches" role="radiogroup" aria-label="Shape">
-        <button type="button" role="radio" aria-checked={pinned.shape === undefined} className={`ma2-swatch ma2-swatch--name${pinned.shape === undefined ? " is-on" : ""}`} onClick={() => pick(undefined, pinned.color)} title="Made from the name">From the name</button>
         {SHAPES.map((s) => (
-          <button key={s} type="button" role="radio" aria-checked={pinned.shape === s} className={`ma2-swatch ma2-swatch--shape${pinned.shape === s ? " is-on" : ""}`} onClick={() => pick(s, pinned.color)} title={SHAPE_WORDS[s]} aria-label={SHAPE_WORDS[s]} data-shape={s}>
+          <button key={s} type="button" role="radio" aria-checked={made.shape === s} className={`ma2-swatch ma2-swatch--shape${made.shape === s ? " is-on" : ""}`} onClick={() => set({ shape: s })} title={SHAPE_WORDS[s]} aria-label={SHAPE_WORDS[s]} data-shape={s}>
             <Face name={props.name} face={{ ...pinned, shape: s }} mood="idle" size={34} surface="page" />
           </button>
         ))}
       </div>
       <p className="ma2-face__label">Colour</p>
       <div className="ma2-swatches" role="radiogroup" aria-label="Colour">
-        <button type="button" role="radio" aria-checked={pinned.color === undefined} className={`ma2-swatch ma2-swatch--name${pinned.color === undefined ? " is-on" : ""}`} onClick={() => pick(pinned.shape, undefined)} title="Made from the name">From the name</button>
         {PALETTE.map(([c, hex]) => (
-          <button key={c} type="button" role="radio" aria-checked={pinned.color === c} className={`ma2-swatch ma2-swatch--color${pinned.color === c ? " is-on" : ""}`} onClick={() => pick(pinned.shape, c)} title={c} aria-label={c} data-color={c}>
+          <button key={c} type="button" role="radio" aria-checked={made.colorName === c} className={`ma2-swatch ma2-swatch--color${made.colorName === c ? " is-on" : ""}`} onClick={() => set({ color: c })} title={c} aria-label={c} data-color={c}>
             <span style={{ background: hex }} />
           </button>
         ))}
       </div>
       <p className="ma2-face__label">Eyes</p>
       <div className="ma2-swatches" role="radiogroup" aria-label="Eyes">
-        <button type="button" role="radio" aria-checked={pinned.eyes === undefined} className={`ma2-swatch ma2-swatch--name${pinned.eyes === undefined ? " is-on" : ""}`} onClick={() => set({ eyes: undefined })} title="Made from the name">From the name</button>
         {EYES.map((x) => (
-          <button key={x} type="button" role="radio" aria-checked={pinned.eyes === x} className={`ma2-swatch ma2-swatch--shape${pinned.eyes === x ? " is-on" : ""}`} onClick={() => set({ eyes: x })} title={EYES_WORDS[x]} aria-label={EYES_WORDS[x]} data-eyes={x}>
+          <button key={x} type="button" role="radio" aria-checked={made.eye.kind === x} className={`ma2-swatch ma2-swatch--shape${made.eye.kind === x ? " is-on" : ""}`} onClick={() => set({ eyes: x })} title={EYES_WORDS[x]} aria-label={EYES_WORDS[x]} data-eyes={x}>
             <Face name={props.name} face={{ ...pinned, eyes: x }} mood="idle" size={34} surface="page" />
           </button>
         ))}
       </div>
       <p className="ma2-face__label">Temper</p>
       <div className="ma2-swatches" role="radiogroup" aria-label="Temper">
-        <button type="button" role="radio" aria-checked={pinned.temper === undefined} className={`ma2-swatch ma2-swatch--name${pinned.temper === undefined ? " is-on" : ""}`} onClick={() => set({ temper: undefined })} title="Made from the name">From the name</button>
         {TEMPERS.map((x) => (
-          <button key={x} type="button" role="radio" aria-checked={pinned.temper === x} className={`ma2-swatch ma2-swatch--name${pinned.temper === x ? " is-on" : ""}`} onClick={() => set({ temper: x })} data-temper={x}>{TEMPER_WORDS[x]}</button>
+          <button key={x} type="button" role="radio" aria-checked={made.temper === x} className={`ma2-swatch ma2-swatch--name${made.temper === x ? " is-on" : ""}`} onClick={() => set({ temper: x })} data-temper={x}>{TEMPER_WORDS[x]}</button>
         ))}
       </div>
-      <p className="muted small" data-face-traits>Now: {made.shape}, {made.colorName}, {EYES_WORDS[made.eye.kind]} eyes, {TEMPER_WORDS[made.temper].toLowerCase()}.</p>
     </div>
   );
 }

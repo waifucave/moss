@@ -133,6 +133,8 @@ const FACE_CHECK = `(async () => {
   if (!p.querySelector("[data-bot-tab=face] [data-settings=name] canvas[data-face]")) throw new Error("the bot is not drawn on its Face tab");
   inside("the name's Save button", p.querySelector("[data-settings=name] button"));
   inside("the colours", p.querySelector("[data-settings=face] [data-color]"));
+  for (const g of ["Shape", "Colour", "Eyes", "Temper"]) { const on = p.querySelectorAll("[data-settings=face] [role=radiogroup][aria-label=" + g + "] [aria-checked=true]").length; if (on !== 1) throw new Error(g + " has " + on + " options selected, not the bot's one"); }
+  if ((p.textContent || "").includes("From the name")) throw new Error("the Face tab still offers From the name");
 })()`;
 
 /** A plugin's tab (MOSS Voice's, the fake engine's one plugin with settings for a bot): under the thin line below MOSS's own tabs, its
