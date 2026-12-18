@@ -500,7 +500,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionSetLevel.name]: handler(M.sessionSetLevel, async ({ id, level, confirmed }, ctx) => {
       requireUser(ctx, "choose a session's level");
       const v = view(id);
-      if (v.kind === "bot" || v.kind === "side-thread") throw new ContractError("refused", "a bot uses its computer's level, set in Settings");
+      // A bot, its side threads and its background agents use their computer's level; only a coding session has its own.
+      if (v.kind !== "coding") throw new ContractError("refused", "a bot uses its computer's level, set in Settings");
       if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);
       // Fully automatic is the one level that asks first: the person's press in the composer, then this confirmation, from any client.
       if (level === "automatic" && confirmed !== true) throw new ContractError("refused", "fully automatic needs your confirmation first");

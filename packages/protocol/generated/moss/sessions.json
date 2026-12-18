@@ -2386,7 +2386,7 @@
       }
     },
     "session.setLevel": {
-      "doc": "Sets the approval level of an agent or coding session (a bot and its side threads use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic` needs `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+      "doc": "Sets the approval level of a coding session (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic` needs `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [

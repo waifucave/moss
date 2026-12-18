@@ -597,7 +597,8 @@ export class AgentManager {
     // its delegating session's current computer.
     const shellMode = backend.id === MOSS_CODE_ID ? (this.#o.shellMode === undefined ? undefined : shellModeOf(this.#o.shellMode() ?? DEFAULT_SHELL_MODE)) : undefined;
     const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
-    const startLevel = this.#startLevel(computer, parent);
+    // Only a coding session has its own level; a bot's agent follows its bot and its computer, as ever.
+    const startLevel = bot === undefined ? this.#o.levelOf?.(computer) : undefined;
     this.#o.host.open({
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }),
@@ -639,8 +640,9 @@ export class AgentManager {
     const who = { ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }) };
     const definition = definitionOf(req);
     const visual = req.visual === true && req.caller.kind === "user" ? { visual: true as const } : {};
-    // Its own approval level starts as its parent's, else its computer's now; that computer, which judges the agent's requests, is told.
-    const startLevel = this.#startLevel(computer, parent);
+    // A coding session's own approval level starts as its computer's now; that computer, which judges the agent's requests, is told.
+    // A bot's agent has none.
+    const startLevel = bot === undefined ? this.#o.levelOf?.(computer) : undefined;
     const chosen = startLevel !== undefined && (LEVELS as readonly string[]).includes(startLevel) ? (startLevel as Level) : undefined;
     const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who, ...(level === undefined ? {} : { level }), ...(chosen === undefined ? {} : { chosen }), ...definition, ...visual };
     const record: AgentRecordFile = {
@@ -1160,6 +1162,7 @@ export class AgentManager {
   /** The approval level the person chose for this session (`session.setLevel`), when it has one: its view's `level` (a session
    *  run here for another computer: what that computer was told). A value this release doesn't know reads as none. */
   #chosenOf(e: Entry): Level | undefined {
+    if (e.bot !== undefined) return undefined;   // a bot's agent follows its bot and its computer
     const v = e.peer === undefined ? this.#o.host.get(e.id)?.level : e.chosen;
     return v !== undefined && (LEVELS as readonly string[]).includes(v) ? (v as Level) : undefined;
   }
@@ -1924,13 +1927,6 @@ export class AgentManager {
     await s.setOption(option, value);
   }
 
-  /** The level a new session starts at, recorded in its record: its parent's own level (a child takes it), else its computer's
-   *  now. None when neither is known: it then follows its computer's level. */
-  #startLevel(computer: string, parent: string | undefined): string | undefined {
-    const fromParent = parent === undefined ? undefined : this.#o.host.get(parent)?.level;
-    return fromParent ?? this.#o.levelOf?.(computer);
-  }
-
   /** `session.setLevel` on an agent or coding session: the level the person chose for it, recorded at once. Lowering is in force
    *  at once (`now`); raising when the running turn ends (`at-turn-end`), or at once when it is idle. A session run on another
    *  computer is told there, which judges its requests and says when it applies. */
@@ -1947,6 +1943,7 @@ export class AgentManager {
     }
     const e = this.#entries.get(sessionId);
     if (!e) throw new ContractError("not_found", `no agent ${sessionId} on this computer`);
+    if (e.bot !== undefined) throw new ContractError("refused", "a bot uses its computer's level, set in Settings");
     const before = this.#levelOf(e);
     const raises = levelAbove(peerLevel(e.level, level), before);
     if (e.peer === undefined) {

@@ -1013,8 +1013,8 @@ export class DurableSessionHost implements SessionHost {
     // (a restart, a takeover) never changes it, so a session from before the field stays by-folder.
     if (spec.shellMode !== undefined) meta.shellMode = spec.shellMode;
     if (spec.attachedComputer !== undefined) meta.attachedComputer = spec.attachedComputer;
-    // An agent's or coding session's own approval level is recorded here too, once; `update` is what changes it. A bot and its side threads have none.
-    if (spec.level !== undefined && (spec.kind === "agent" || spec.kind === "coding")) meta.level = spec.level;
+    // A coding session's own approval level is recorded here too, once; `update` is what changes it. A bot, its side threads and its agents have none.
+    if (spec.level !== undefined && spec.kind === "coding") meta.level = spec.level;
     // A title it opens with is its starter's (a spawn's, a definition's: often a model's words): plain, one line, or none;
     // the engine never replaces it.
     if (meta.title !== undefined) {

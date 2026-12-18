@@ -1,4 +1,4 @@
-// `session.setLevel`: the person picks an agent's or coding session's own approval level (its view's `level`). A bot and its side
+// `session.setLevel`: the person picks a coding session's own approval level (its view's `level`). A bot and its side
 // threads keep their computer's level; `automatic` asks for a confirmation; a non-user caller is refused. The manager's side (when a
 // level applies) is in agents/tests/session-level.test.ts. Rows are ordinary: "X is refused", "Y works". Throwaway homes only.
 import { afterEach, describe, expect, test } from "bun:test";
@@ -22,6 +22,7 @@ async function setup() {
   const clock = new FakeClock();
   const b = await boot({ home, clock, plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
   b.host.open({ id: "c_one", kind: "coding", computer: "Studio", title: "One", level: "ask" }, new FakeSessionDriver());
+  b.host.open({ id: "a_bots", kind: "agent", bot: "alpha", computer: "Studio", title: "A bot's agent" }, new FakeSessionDriver());
   b.host.open({ id: "c_old", kind: "coding", computer: "Studio", title: "Saved before the field" }, new FakeSessionDriver());
   // The manager's door, as a scripted fake: it records the level in the session's record, as `AgentManager.setLevel` does, and says when.
   const told: [string, Level][] = [];
@@ -89,6 +90,15 @@ describe("session.setLevel", () => {
     const err = await s.fails(M.sessionSetLevel, { id: s.b.bots.mainSession("alpha"), level: "ask" }, thePhone);
     expect(err.message).toContain("computer's level");
     expect(s.told).toEqual([]);
+    await s.b.shutdown();
+  });
+
+  test("a bot's background agent is refused as a bot is, and has no level in its view", async () => {
+    const s = await setup();
+    const err = await s.fails(M.sessionSetLevel, { id: "a_bots", level: "ask" }, thePhone);
+    expect(err.message).toContain("computer's level");
+    expect(s.told).toEqual([]);
+    expect(await s.levelOf("a_bots")).toBeUndefined();
     await s.b.shutdown();
   });
 

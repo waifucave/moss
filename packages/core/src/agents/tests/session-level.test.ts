@@ -1,5 +1,4 @@
-// A coding session's own approval level (`AgentManager.setLevel`, `SessionView.level`): recorded when the session is made (its parent's, else its
-// computer's), changed by the person, in force at once when lowered and when the running turn ends when raised. A bot's agent is judged as before.
+// A coding session's own approval level (`AgentManager.setLevel`, `SessionView.level`): recorded when the session is made (its computer's), changed by the person, in force at once when lowered and when the running turn ends when raised. A bot's agent is judged as before.
 // Over the real manager, the scripted agent and the real session host (`World`, `durableHost`). Throwaway homes only.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -24,17 +23,13 @@ describe("a session's own approval level", () => {
     expect(w.host.get(r.sessionId)?.level).toBe("ask-risky");
   });
 
-  test("a bot's agent starts at the computer's level, and a child of a session that has its own takes its parent's", async () => {
+  test("a bot's agent has no level of its own, and session.setLevel refuses it", async () => {
     const w = make({ level: "ask-risky" });
-    const parent = await personStart(w);
-    await w.manager.setLevel(parent.sessionId, "accept-edits");
-    const bots = await w.delegate();
-    expect(w.host.get(bots.sessionId)?.level).toBe("ask-risky");
-    const child = await w.manager.start({
-      caller: { kind: "bot", bot: "alpha", session: parent.sessionId, origin: "user" },
-      backend: "fake", prompt: "Child.", root: "home/Studio/project1",
-    });
-    expect(w.host.get(child.sessionId)?.level).toBe("accept-edits");
+    const r = await w.delegate();
+    expect(w.host.get(r.sessionId)?.level).toBeUndefined();
+    const err = await w.manager.setLevel(r.sessionId, "automatic").catch((e: unknown) => e);
+    expect((err as { code?: string }).code).toBe("refused");
+    expect(w.host.get(r.sessionId)?.level).toBeUndefined();
   });
 
   test("idle: ask to accept-edits applies now, the view shows it, and the computer's later change leaves it alone", async () => {
@@ -55,6 +50,28 @@ describe("a session's own approval level", () => {
     expect(w.host.get(r.sessionId)?.level).toBe("accept-edits");
     expect(await w.manager.setLevel(r.sessionId, "read-only")).toBe("now");
     expect(w.host.get(r.sessionId)?.level).toBe("read-only");
+  });
+
+  test("lowering during a turn: the next request the running turn makes carries the lowered level", async () => {
+    const w = make({
+      level: "automatic",
+      script: [[
+        { tool: { id: "t1", kind: "other", title: "First call", ask: true } },
+        { exec: { seconds: 3 } },
+        { tool: { id: "t2", kind: "other", title: "Second call", ask: true } },
+      ]],
+    });
+    const seen: (string | undefined)[] = [];
+    const real = w.approvals.request.bind(w.approvals);
+    w.approvals.request = async (req, opts) => {
+      if (req.kind === "agent-permission") seen.push((req as { level?: string }).level);
+      return real(req, opts);
+    };
+    const r = await personStart(w, "go");
+    await waitFor(() => (seen.length >= 1 ? true : undefined), "the first request");
+    expect(await w.manager.setLevel(r.sessionId, "read-only")).toBe("now");
+    await waitFor(() => (seen.length >= 2 ? true : undefined), "the second request");
+    expect(seen.slice(0, 2)).toEqual(["automatic", "read-only"]);
   });
 
   test("an unknown session is not found, and nothing is recorded", async () => {
