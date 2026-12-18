@@ -584,7 +584,7 @@ describe("settings on the runtime", () => {
 
   test("no Bots page: bots are MOSS's to show; a kept card rule names its bot by its id", async () => {
     await mount({ section: "tools" });
-    expect(screen.queryByRole("button", { name: "Bots" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Bots" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit Alpha" })).toBeNull();
   });
 
@@ -727,14 +727,14 @@ describe("the Wayland lines", () => {
 describe("Keys and sign-ins on the runtime", () => {
   test("listed from the first paint; where the core doesn't serve the sign-ins the page has no rows and no buttons; a key's press opens MOSS's own key dialog, and no field takes a key here", async () => {
     const off = await mount({ section: "keys" });
-    expect(screen.getByRole("button", { name: "Keys and sign-ins" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Keys and sign-ins" })).toBeTruthy();
     expect(document.querySelectorAll("[data-key-row]").length).toBe(0);
     expect(document.querySelector("[data-key-edit]")).toBeNull();
     expect(off.core.calls.filter((c) => c.method === "ui.secret")).toEqual([]);
     cleanup();
     const on = await mount({ section: "keys" }, { keys: true });
     await act(() => settle());
-    expect(screen.getByRole("button", { name: "Keys and sign-ins" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Keys and sign-ins" })).toBeTruthy();
     const listed = document.querySelectorAll("[data-key-row]");
     expect([...listed].map((r) => r.getAttribute("data-key-row"))).toEqual(["moss#0"]);
     fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
@@ -760,7 +760,7 @@ describe("Keys and sign-ins on the runtime", () => {
     const listed = () => [...document.querySelectorAll("button.cl-settings__section")].map((b) => b.textContent);
     const first = listed();
     expect(first).toContain("Keys and sign-ins");
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Tools" })); await settle(); });
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Tools" })); await settle(); });
     await act(async () => { answer(); await settle(); await settle(); });
     expect(listed()).toEqual(first);
     expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Tools");

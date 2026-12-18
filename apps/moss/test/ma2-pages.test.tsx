@@ -964,7 +964,8 @@ describe("Settings", () => {
     expect((group("acme/tides").querySelector("[data-bot-setting=night] input") as HTMLInputElement).type).toBe("checkbox");
 
     await act(async () => { fireEvent.change(current, { target: { value: "still" } }); });
-    expect(set.length).toBe(0);
+    // Only the token so far: a menu's change alone sends nothing.
+    expect(set.length).toBe(1);
     await act(async () => { fireEvent.click([...group("acme/tides").querySelectorAll("[data-bot-setting=current] button")].find((b) => b.textContent === "Save")!); });
     // Out of range: not sent; in range, with Enter: sent as a number.
     fireEvent.change(depth, { target: { value: "12" } });

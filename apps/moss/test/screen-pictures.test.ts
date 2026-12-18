@@ -58,7 +58,7 @@ describe("a bot's panel by tabs (its scenes)", () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const main = readFileSync(join(import.meta.dir, "..", "src", "main", "index.ts"), "utf8");
-    expect(main).toContain("if (appearanceSeamOn() || renderTheme.held !== undefined) return;");
+    expect(main).toContain('if (appearanceSeamOn() || (typeof __MOSS_TEST_BUILD__ === "string" && renderTheme.held !== undefined)) return;');
     const runs = readFileSync(join(import.meta.dir, "..", "src", "main", "test-runs.ts"), "utf8");
     expect(runs).toMatch(/renderTheme\.held = theme;\s*nativeTheme\.themeSource = theme;/);
   });

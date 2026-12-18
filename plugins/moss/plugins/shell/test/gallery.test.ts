@@ -359,12 +359,12 @@ describe("Settings offers only the trust-changing controls the engine seals", ()
   test("levels are shown, not changed; a device can be removed or made the main from here (each card is the engine's)", async () => {
     const frame = root!.querySelector('[data-story="screen/settings-1024"]') as HTMLElement;
     expect(frame.querySelector(".cl-window__dialog .cl-settings")).toBeTruthy();
-    fireEvent.click(within(frame).getByRole("button", { name: "Approval level" }));
+    fireEvent.click(within(frame).getByRole("tab", { name: "Approval level" }));
     // Said, not a choice: MOSS Code shows each computer's level as text, and offers no control that changes it.
     await until(() => frame.querySelector(".cl-window__dialog [data-level]") !== null, 2000);
     expect(within(frame).queryByRole("radiogroup", { name: "Studio's level" })).toBeNull();
     const wide = root!.querySelector('[data-story="screen/settings-1440"]') as HTMLElement;
-    fireEvent.click(within(wide).getByRole("button", { name: "Devices" }));
+    fireEvent.click(within(wide).getByRole("tab", { name: "Devices" }));
     await until(() => within(wide).queryByText(/Laptop/) !== null, 2000);
     expect(within(wide).queryByRole("button", { name: "Remove Laptop" })).not.toBeNull();
     // Lane XC 5c: Make main is offered; it asks the engine (`main.set`), which raises that computer's sealed card.
