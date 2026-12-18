@@ -6,7 +6,8 @@
 //   bun scripts/craft/export-release-repo.ts --out <folder>
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { readPins, ROOT } from "./prepare";
+import { manifestRows, readPins, ROOT, webFaces } from "./prepare";
+import { fontLicences } from "./stage-web";
 
 /** The files of this repository the release repository carries, at the same paths (so the scripts run unchanged). */
 export const SAME_PATHS = [
@@ -76,6 +77,18 @@ function main(argv: string[]): void {
       mkdirSync(join(out, "LICENSES", u.folder), { recursive: true });
       writeFileSync(join(out, "LICENSES", u.folder, name), text);
       console.log(`[export] LICENSES/${u.folder}/${name} from ${u.repo}@${u.commit.slice(0, 10)} ${path}`);
+    }
+  }
+  // The licence texts of the craft-fonts faces a web build embeds (stage-web ships the same texts beside the build).
+  const pins = readPins();
+  if (pins.craftFonts !== undefined && Object.values(pins.editors).some((e) => e.craftFonts === true)) {
+    const c = pins.craftFonts;
+    const read = (path: string): Buffer => Buffer.from(JSON.parse(gh(["api", `repos/${c.repo}/contents/${path}?ref=${c.commit}`])).content as string, "base64");
+    const faces = webFaces(Object.keys(c.manifests).flatMap((m) => manifestRows(read(m).toString("utf8"))));
+    for (const [name, path] of Object.entries(fontLicences(faces))) {
+      mkdirSync(join(out, "LICENSES", "craft-fonts"), { recursive: true });
+      writeFileSync(join(out, "LICENSES", "craft-fonts", name), read(path));
+      console.log(`[export] LICENSES/craft-fonts/${name} from ${c.repo}@${c.commit.slice(0, 10)} ${path}`);
     }
   }
   console.log(`[export] ${out}`);

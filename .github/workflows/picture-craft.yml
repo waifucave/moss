@@ -183,7 +183,11 @@ jobs:
           '
           bun scripts/craft/package-release.ts --in "$RUNNER_TEMP/builds" --out "$review/release" | tee "$review/RELEASE-LIST.txt"
           (cd "$review/release" && sha256sum --check SHA256SUMS)
-          (cd "$review/repo" && sha256sum LICENSES/figcraft/* LICENSES/egui-figcraft/* LICENSES/craft-libs-figcraft/*) | tee "$review/LICENCES-CHECK.txt"
+          # The fonts' licence texts the build ships are the ones the release repository carries.
+          for f in "$RUNNER_TEMP/builds/craft-figcraft-web"/OFL-*.txt; do
+            cmp "$f" "$review/repo/LICENSES/craft-fonts/$(basename "$f")"
+          done
+          (cd "$review/repo" && sha256sum LICENSES/figcraft/* LICENSES/egui-figcraft/* LICENSES/craft-libs-figcraft/* LICENSES/craft-fonts/*) | tee "$review/LICENCES-CHECK.txt"
           (cd "$review/pictures" && sha256sum *.png) | tee "$review/PICTURES.txt"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
