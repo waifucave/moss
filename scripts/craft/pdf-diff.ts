@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 struct HostTheme {
-    definition: Arc<craft_theme::ThemeDef>,
+    definition: Arc<craft::theme::ThemeDef>,
     dark: bool,
 }
 
@@ -46,7 +46,7 @@ pub fn command() -> Option<&'static str> {
     COMMAND.get()
 }
 
-pub fn definition() -> Option<Arc<craft_theme::ThemeDef>> {
+pub fn definition() -> Option<Arc<craft::theme::ThemeDef>> {
     HOST.with_borrow(|slot| slot.as_ref().map(|h| h.definition.clone()))
 }
 
@@ -56,13 +56,13 @@ pub fn dark() -> Option<bool> {
 
 /// Keep the last complete theme until a new message has parsed successfully.
 pub fn receive(json: &str, dark: bool) -> Option<()> {
-    let definition = Arc::new(craft_theme::format::parse(json.as_bytes()).ok()?.theme);
+    let definition = Arc::new(craft::theme::format::parse(json.as_bytes()).ok()?.theme);
     HOST.with_borrow_mut(|slot| *slot = Some(HostTheme { definition, dark }));
     Some(())
 }
 `);
 
-edit("crates/ui-egui/src/lib.rs", [["pub mod fonts;", "pub mod fonts;\npub mod moss;"]]);
+edit("crates/ui-egui/src/lib.rs", [["\npub mod fonts;\n", "\npub mod fonts;\npub mod moss;\n"]]);
 
 edit("crates/ui-egui/src/app.rs", [
   ["            .mode(self.theme_preference)",
