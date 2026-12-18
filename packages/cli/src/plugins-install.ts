@@ -26,6 +26,8 @@
 //           while `<home>/update/boot.json` still watches an update
 //   .fetch  the start-time refetch's staging folder (its own name: it never meets a self-update's `.new`)
 //   .bad    a folder set aside by a recovery or a rollback
+//   <staging>.download  the tarball as it was downloaded (`.new.download`, `.fetch.download`), removed when the
+//           staging ends, whatever its end
 // At each start, before the registry reads anything (`recoverServerPlugins`): a folder that doesn't measure to this
 // core's manifest is replaced by `.new` or `.old` when either does, with no download. Only then, and after the daemon
 // is up, is the tree fetched (`ensureServerPlugins`), with a back-off on failure (`<home>/update/plugins-fetch.json`).
@@ -127,15 +129,23 @@ async function downloadTo(open: Opener, url: string, to: string, maxBytes: numbe
   if (body === undefined) return undefined;
   const hash = createHash("sha512");
   let size = 0;
+  // A failed write (a full disk) is said as it is; a failed read is the download's.
+  let writeError: unknown;
   const fd = openSync(to, "wx");
   try {
     for await (const chunk of body) {
       size += chunk.length;
       if (size > maxBytes) return undefined;
       hash.update(chunk);
-      writeAll(fd, chunk);
+      try {
+        writeAll(fd, chunk);
+      } catch (err) {
+        writeError = err;
+        throw err;
+      }
     }
-  } catch {
+  } catch (err) {
+    if (writeError !== undefined) throw new Error(`the download could not be written: ${err instanceof Error ? err.message : String(err)}`);
     return undefined;
   } finally {
     closeSync(fd);
@@ -143,21 +153,16 @@ async function downloadTo(open: Opener, url: string, to: string, maxBytes: numbe
   return { sha512: hash.digest(), size };
 }
 
-/** The file at `path` a piece at a time, each piece added to `hash` as it passes. Its handle is closed when the reader
- *  stops, at the end or early, before anything after it runs (so the file can be removed then, Windows included). */
-function* hashedPieces(path: string, hash: Hash): Generator<Uint8Array> {
-  const fd = openSync(path, "r");
-  try {
-    for (;;) {
-      const buf = Buffer.allocUnsafe(1024 * 1024);
-      const n = readSync(fd, buf, 0, buf.length, null);
-      if (n === 0) return;
-      const piece = buf.subarray(0, n);
-      hash.update(piece);
-      yield piece;
-    }
-  } finally {
-    closeSync(fd);
+/** The open file `fd` a piece at a time from where it stands, each piece added to `hash` as it passes (the caller
+ *  opens and closes it, so it is closed before the file is removed, Windows included). */
+function* hashedPieces(fd: number, hash: Hash): Generator<Uint8Array> {
+  for (;;) {
+    const buf = Buffer.allocUnsafe(1024 * 1024);
+    const n = readSync(fd, buf, 0, buf.length, null);
+    if (n === 0) return;
+    const piece = buf.subarray(0, n);
+    hash.update(piece);
+    yield piece;
   }
 }
 
@@ -208,7 +213,7 @@ interface Release { tag_name: string; draft: boolean; prerelease: boolean; asset
  */
 export async function stageServerPlugins(d: PluginsDeps, staged = `${d.dir}.new`): Promise<{ files: number } | { why: string }> {
   const download = `${staged}.download`;
-  let fd: number | undefined;
+  let fd: number | undefined, readFd: number | undefined;
   /** Whether `staged` is this call's own (made in step 3), and whether it is finished: one not finished is removed. */
   let unpacking = false, finished = false;
   try {
@@ -274,7 +279,8 @@ export async function stageServerPlugins(d: PluginsDeps, staged = `${d.dir}.new`
     const reread = createHash("sha512");
     let entry: TarballEntry | undefined, path = "", hash = createHash("sha256"), size = 0;
     try {
-      await readTarball(hashedPieces(download, reread), {
+      readFd = openSync(download, "r");
+      await readTarball(hashedPieces(readFd, reread), {
         file: (e) => {
           entry = e;
           path = join(staged, ...e.path.split("/"));
@@ -311,7 +317,7 @@ export async function stageServerPlugins(d: PluginsDeps, staged = `${d.dir}.new`
     return { why: err instanceof Error ? err.message : String(err) };
   } finally {
     // Every handle closed before anything is removed (Windows removes no open file).
-    if (fd !== undefined) try { closeSync(fd); } catch { /* best effort */ }
+    for (const open of [fd, readFd]) if (open !== undefined) try { closeSync(open); } catch { /* best effort */ }
     try { rmSync(download, { force: true }); } catch { /* best effort */ }
     if (unpacking && !finished) try { rmSync(staged, { recursive: true, force: true }); } catch { /* best effort */ }
   }
