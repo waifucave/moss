@@ -282,6 +282,23 @@ fn the_kind_of_computer_in_a_display_list_is_one_of_three_or_nothing() {
 }
 
 #[test]
+fn a_sessions_level_is_read_when_it_is_one_the_core_knows() {
+    let base = fixture("session_changed")["session"].clone();
+    assert_eq!(engine::session_row(&base).expect("the session").level, None, "an older engine never sends it");
+    let with = |p: Value| {
+        let mut v = base.clone();
+        v["level"] = p;
+        engine::session_row(&v).expect("the session").level
+    };
+    for l in engine::SESSION_LEVELS {
+        assert_eq!(with(json!(l)).as_deref(), Some(l));
+    }
+    assert_eq!(with(json!("from-a-newer-engine")), None, "an unknown value is treated as absent");
+    assert_eq!(with(json!("bypass")), None, "the old policy names are not levels");
+    assert_eq!(with(json!(5)), None);
+}
+
+#[test]
 fn a_sessions_icon_is_read_when_there_is_one_and_left_out_when_it_does_not_fit() {
     let base = fixture("session_changed")["session"].clone();
     // No icon on the wire: none on the row.
