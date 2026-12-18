@@ -127,7 +127,14 @@ enum Records {
             guard !text.isEmpty else { return .other }
             // A message that arrived `queued` waits for the next turn; later events change that (the client's `DeliveryTracker`).
             return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers, delivery: disposition == .queued ? .queued : nil))
-        case .assistant(let text): return m(.agent, text)
+        case .assistant(let text, let files):
+            let mapped = files.map(replyFile)
+            if text.isEmpty && mapped.isEmpty { return .other }
+            return .message(ChatMessage(id: i.id, role: .agent, text: text, at: i.at, files: mapped))
+        case .replyFiles(let files, let caption):
+            let mapped = files.map(replyFile)
+            guard !mapped.isEmpty else { return .other }
+            return .message(ChatMessage(id: i.id, role: .agent, text: "", at: i.at, files: mapped, replyCaption: caption))
         // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
         case .agent(let agent, let text): return AgentReport.message(id: i.id, backend: nil, text: text, at: i.at, agent: agent).map { .message($0) } ?? .other
         case .agentFinished(let agent, let backend, let end, let text): return .message(AgentReport.finished(id: i.id, backend: backend, end: agentEnd(end), text: text, at: i.at, agent: agent))
@@ -168,6 +175,10 @@ enum Records {
             return .questionResolved(callId: callId, state: state)
         case .other: return .other
         }
+    }
+    /// One file a reply showed, as the phone draws it: no path ever crosses.
+    static func replyFile(_ f: MossPhoneCore.ReplyFile) -> MossPhoneKit.ChatReplyFile {
+        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview)
     }
     static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
         MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
@@ -300,6 +311,9 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     }
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String {
         try await mapped { try await c.stageImage(session: session, mediaType: mediaType, data: data) }
+    }
+    func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data {
+        try await mapped { try await c.replyFile(session: session, seq: seq, n: n) }
     }
 
     func bots() async throws -> [MossPhoneKit.Bot] { try await mapped { try await c.bots().map(Records.bot) } }

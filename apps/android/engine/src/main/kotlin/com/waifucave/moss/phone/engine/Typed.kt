@@ -25,6 +25,7 @@ import com.waifucave.moss.phonecore.SessionKind as CKind
 import com.waifucave.moss.phonecore.SessionRow as CRow
 import com.waifucave.moss.phonecore.SessionStatus as CStatus
 import com.waifucave.moss.phonecore.Notice as CNotice
+import com.waifucave.moss.phonecore.ReplyFile as CReplyFile
 
 /**
  * The core's typed records (`native/phone-core/src/engine.rs`, decoded once in Rust for both phones) as the screens'
@@ -93,7 +94,14 @@ object Typed {
             // A message that arrived `queued` waits for the next turn; later events change that (`DeliveryTracker`).
             is ItemKind.User -> ChatMessage(i.id, MessageRole.user, k.text, i.at, device = k.device?.let(deviceName),
                 delivery = if (k.disposition is CDisposition.Queued) Delivery.Queued else null)
-            is ItemKind.Assistant -> k.text.takeIf { it.isNotEmpty() }?.let { ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, it, i.at) }
+            is ItemKind.Assistant -> {
+                val files = k.files.map { replyFile(it) }
+                if (k.text.isEmpty() && files.isEmpty()) null
+                else ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, k.text, i.at, files = files)
+            }
+            is ItemKind.ReplyFiles -> k.files.takeIf { it.isNotEmpty() }?.let {
+                ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, "", i.at, files = it.map { f -> replyFile(f) }, replyCaption = k.caption)
+            }
             // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
             is ItemKind.Agent -> ChatMessage.agentMessage(i.id, null, k.text, i.at, k.agent)
             is ItemKind.AgentFinished -> ChatMessage.agentFinished(i.id, k.backend, agentEnd(k.end), k.text, i.at, k.agent)
@@ -120,6 +128,12 @@ object Typed {
             else -> null
         }
     }
+
+    /** One file a reply showed, as the screens draw it: no path ever crosses. */
+    fun replyFile(f: CReplyFile) = ChatReplyFile(
+        n = f.n.toInt(), name = f.name, picture = f.picture, state = f.state,
+        size = f.size?.takeIf { it in 0uL..Long.MAX_VALUE.toULong() }?.toLong(), preview = f.preview,
+    )
 
     /** A command's approval note as the screens' model: the outcome, the exit code, who stopped it and the command's first line. */
     fun approval(a: CApproval) = CommandApproval(

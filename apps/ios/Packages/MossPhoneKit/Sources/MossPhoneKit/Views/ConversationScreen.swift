@@ -15,6 +15,8 @@ public struct ConversationScreen: View {
     @State private var composerCovering = false
     /// The Browser screen over the conversation: the tab the bot or session has open on the computer, watched live.
     @State private var watching: TabWatchModel?
+    /// A fetched reply file, shown in the share sheet (Save / Share).
+    @State private var shareFile: ShareFile?
     /// Whether the conversation was at its end before the area below it last changed size (see `.onScrollGeometryChange`).
     @State private var atEnd = true
 
@@ -66,7 +68,9 @@ public struct ConversationScreen: View {
                                 .font(.footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity).padding(.vertical, 6)
                                 .accessibilityAddTraits(.isHeader)
                         }
-                        MessageRow(message: m, botName: speaker, answered: answeredText).id(m.id)
+                        MessageRow(message: m, botName: speaker, answered: answeredText, onOpenReplyFile: { f in
+                            Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
+                        }).id(m.id)
                             .padding(.top, prev != nil && prev?.role != m.role ? 6 : 0)
                     }
                     ForEach(waitingCards) { card in
@@ -173,6 +177,7 @@ public struct ConversationScreen: View {
             }
         }
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
+        .sheet(item: $shareFile) { f in ShareSheet(url: f.url) }
         .task { model.start() }
         .onPreferenceChange(ComposerCoveringKey.self) { composerCovering = $0 }
         .onDisappear { model.stopListening() }
@@ -242,6 +247,8 @@ struct MessageRow: View {
     let botName: String
     /// The question a message answers, by call id: its text, for the answer bubble's caption.
     var answered: [String: String] = [:]
+    /// A reply file was tapped: fetch it whole and show the share sheet.
+    var onOpenReplyFile: ((ChatReplyFile) -> Void)? = nil
     @Environment(\.replyInterface) private var visual
     @Environment(\.replyStyle) private var style
 
@@ -269,6 +276,7 @@ struct MessageRow: View {
                 .modifier(ReplyBubble(style: style))
             }
             if let f = message.file { FileCard(file: f) }
+            if !message.files.isEmpty { ReplyFilesRow(message: message, onOpen: onOpenReplyFile) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.trailing, style.trailingInset)
@@ -299,6 +307,7 @@ struct MessageRow: View {
                 }
             }
             if let f = message.file { FileCard(file: f) }
+            if !message.files.isEmpty { ReplyFilesRow(message: message, onOpen: onOpenReplyFile) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.trailing, style.trailingInset)
@@ -395,6 +404,68 @@ struct FileCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("File: \(file.name), \(file.detail)")
     }
+}
+
+/// The files a reply showed, under its words: a picture from its preview inline, any other file as a chip with
+/// its name. A tap fetches the full file (`onOpen`); a `too_large` entry can't be fetched to a phone, so its
+/// chip says so and does nothing.
+struct ReplyFilesRow: View {
+    let message: ChatMessage
+    var onOpen: ((ChatReplyFile) -> Void)? = nil
+    private func image(_ f: ChatReplyFile) -> UIImage? {
+        guard f.picture, let p = f.preview, let d = Data(base64Encoded: p) else { return nil }
+        return UIImage(data: d)
+    }
+    private func detail(_ f: ChatReplyFile) -> String {
+        if f.state == "too_large" { return "Too large to fetch" }
+        guard let size = f.size else { return f.name }
+        let fmt = ByteCountFormatter(); fmt.countStyle = .file
+        return "\(f.name) · \(fmt.string(fromByteCount: size))"
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let caption = message.replyCaption {
+                Text(caption).font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(message.files, id: \.n) { f in
+                if let img = image(f) {
+                    Button { onOpen?(f) } label: {
+                        Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: 280).clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .accessibilityLabel("Picture: \(f.name)")
+                } else {
+                    Button { onOpen?(f) } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: f.picture ? "photo" : "doc").foregroundStyle(.secondary)
+                            Text(detail(f)).font(.subheadline).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Image(systemName: "arrow.down.circle").foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
+                    }
+                    .disabled(f.state == "too_large")
+                    .accessibilityLabel("File: \(detail(f))")
+                }
+            }
+        }
+    }
+}
+
+/// A fetched reply file for the share sheet (Save / Share).
+struct ShareFile: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+/// The system's share sheet over a fetched file.
+struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 private struct ScrollToKey: EnvironmentKey { static let defaultValue: String? = nil }

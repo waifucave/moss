@@ -173,7 +173,7 @@ export const DEFAULT_OUTPUT_CAP = 64 * 1024;
  *  in half, and a cut preview is a corrupt picture. `capEvent` takes the previews out, caps the rest of the
  *  event as always, then puts back as many previews (in order) as fit under `WHOLE_EVENT_CEILING`; a picture
  *  whose preview did not fit draws as a card on the phone. Deterministic: the same event caps the same way. */
-function withPreviewsKept(event: SessionEvent, capped: SessionEvent, previews: readonly { index: number; value: string }[]): SessionEvent {
+function withPreviewsKept(capped: SessionEvent, previews: readonly { index: number; value: string }[]): SessionEvent {
   if (previews.length === 0) return capped;
   let out = capped;
   for (const p of previews) {
@@ -208,7 +208,7 @@ export function capEvent(event: SessionEvent, outputCap: number = DEFAULT_OUTPUT
       const stripped = { ...event, files: strippedFiles } as SessionEvent;
       // The kept previews' entries may themselves vanish under the cap if the event was over-long in other
       // fields; withPreviewsKept then keeps none past the entries that remain.
-      return withPreviewsKept(event, capEventInner(stripped, outputCap), previews);
+      return withPreviewsKept(capEventInner(stripped, outputCap), previews);
     }
   }
   return capEventInner(event, outputCap);

@@ -706,6 +706,10 @@ public actor CoreEngineClient: EngineClient {
         return StagedFile(path: r.path, name: r.name, size: Int64(data.count))
     }
 
+    public func replyFile(session: String, seq: Int64, n: Int) async throws -> Data {
+        try await notOfferedMapped("session.replyFile") { try await link().replyFile(session: session, seq: UInt64(clamping: seq), n: UInt32(clamping: n)) }
+    }
+
     public func newBotOptions() async throws -> NewBotOptions { try await link().models(session: nil) }
     public func createBot(name: String, model: String?) async throws -> Bot {
         let c = try await link()
