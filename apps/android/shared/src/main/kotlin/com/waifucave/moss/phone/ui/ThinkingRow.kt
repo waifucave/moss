@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -72,10 +73,15 @@ fun ThinkingRow(block: ThinkingBlock, turnRunning: Boolean, modifier: Modifier =
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            NameText(label, MossType.footnote, c.secondary, Modifier.weight(1f, fill = false).alpha(breath))
+            // One line faded at its end; at the largest text sizes the whole title, wrapped (the time stays in view).
+            val titleModifier = Modifier.weight(1f, fill = false).alpha(breath)
+            if (largeText()) Text(label, style = MossType.footnote, color = c.secondary, modifier = titleModifier)
+            else NameText(label, MossType.footnote, c.secondary, titleModifier)
             if (canOpen) {
+                // The arrow grows with the text.
+                val arrow = with(LocalDensity.current) { (MossType.footnote.fontSize * 1.25f).toDp() }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.secondary,
-                    modifier = Modifier.size(16.dp).rotate(if (open) 90f else 0f))
+                    modifier = Modifier.size(arrow).rotate(if (open) 90f else 0f))
             }
         }
         if (open && canOpen) {
