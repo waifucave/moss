@@ -1032,12 +1032,7 @@ async function routineRowInPanel(s: UnitState, id: string): Promise<string> {
   await openBot(s, "alpha", "MOSS");
   if (!(await s.w.eval<boolean>("!!document.querySelector('.panel')"))) await s.w.click(`button[aria-label="Open MOSS's screen and routines"]`);
   const sel = `.panel [data-routine=${JSON.stringify(id)}]`;
-  // A side panel left open from an earlier row (the bot panel is a dialog over it, so it stays) read its routines when it
-  // opened; a routine written since shows once the person opens it again, as they would.
-  if (!(await s.w.eval<boolean>(`!!document.querySelector(${JSON.stringify(sel)})`))) {
-    await s.w.click(`button[aria-label="Close the side panel"]`);
-    await s.w.click(`button[aria-label="Open MOSS's screen and routines"]`);
-  }
+  // A side panel left open under the bot panel reads its routines again once that dialog closes (openBot closed it).
   await s.w.waitFor(`the routine ${id} in MOSS's side panel`, `!!document.querySelector(${JSON.stringify(sel)})`, 20_000);
   return sel;
 }

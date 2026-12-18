@@ -45,6 +45,14 @@ export function App() {
   // The person's look (MOSS Code's Settings sets the same one): main applies it to this window as it answers.
   useEffect(() => { void bridge().appearance?.().catch(() => undefined); }, []);
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
+  // Counts the bot panel's closes: the side panel under it stayed open, and reads its routines again on each (one written
+  // meanwhile is listed once the dialog is gone).
+  const [panelCloses, setPanelCloses] = useState(0);
+  const hadPanel = useRef(false);
+  useEffect(() => {
+    if (hadPanel.current && botPanel === undefined) setPanelCloses((n) => n + 1);
+    hadPanel.current = botPanel !== undefined;
+  }, [botPanel]);
   /** The cards already waiting when Settings or a bot's panel opened (those don't move it aside). */
   const cardsAtOpen = useRef<Set<string> | undefined>(undefined);
   const openPage = (p: Page): void => {
@@ -150,7 +158,7 @@ export function App() {
         </div>
       ) : null}
       {watching !== undefined ? <RemoteScreen key={watching} computer={watching} onClose={() => setWatching(undefined)} />
-        : bot !== undefined && panel ? <SidePanel bot={bot} cardsKey={view.cards.map((c) => c.id).join(",")} onClose={() => setPanel(false)} onSettings={() => setBotPanel(bot.id)} /> : null}
+        : bot !== undefined && panel ? <SidePanel bot={bot} cardsKey={view.cards.map((c) => c.id).join(",")} readAgain={panelCloses} onClose={() => setPanel(false)} onSettings={() => setBotPanel(bot.id)} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (

@@ -11,7 +11,7 @@ const noop = new Proxy({}, { get: () => () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const { act, render } = await import("@testing-library/react");
+const { act, render, fireEvent } = await import("@testing-library/react");
 const { App } = await import("../src/window/App");
 const { createElement: h } = await import("react");
 
@@ -101,6 +101,25 @@ describe("MOSS's window", () => {
     expect(layer()?.hidden).toBe(true);
     await act(async () => { for (const f of viewTo) f(view({ cards: [waiting] })); await new Promise((res) => setTimeout(res, 10)); });
     expect(layer()?.hidden).toBe(false);
+    r.unmount();
+  });
+
+  test("a routine written while the bot panel is open is listed in the side panel after the panel closes", async () => {
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
+    const bridgeNow = (window as unknown as { moss: MossBridge }).moss;
+    const row = (id: string, name: string) => ({ id, name, schedule: "Every day at 9:00", paused: false, state: "active" }) as unknown as import("../src/shared/view").RoutineRow;
+    let listed = [row("r1", "Morning notes")];
+    bridgeNow.routines = async () => listed;
+    await act(async () => { fireEvent.click(r.container.querySelector('button[aria-label="Open Juniper\'s screen and routines"]')!); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector(".panel [data-routine=r1]")).not.toBeNull();
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-settings]")!); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector("[data-bot-panel=juniper]")).not.toBeNull();
+    listed = [row("r1", "Morning notes"), row("r2", "Written by hand")];
+    await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector(".panel [data-routine=r2]")).toBeNull();
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-panel-close]")!); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector("[data-bot-panel]")).toBeNull();
+    expect(r.container.querySelector(".panel [data-routine=r2]")).not.toBeNull();
     r.unmount();
   });
 
