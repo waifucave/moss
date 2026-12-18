@@ -4725,6 +4725,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     known: (plugin: string, name: string) => mcp.known(plugin, name),
     fields: (server: string, _session: string, tool: string) => mcp.fields(server, tool),
     call: mcp.call,
+    // The person's Tools-tab choice here for another environment's call of a tool here (`run_tool`, a tool following an attach).
+    setting: (tool: string) => toolSettingFor(connectorPermissions, mcp.toolListing(), tool, (server, name) => toolSettings.availabilityOf(server, name)),
     scratch: (session: string) => {
       const bots = daemonParts?.bots?.bots;
       if (bots === undefined) throw new ContractError("not_found", "the bot side isn't running here");

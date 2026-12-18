@@ -99,6 +99,8 @@ export interface ComputerNodeOptions {
     /** The local servers here (a plugin's `perComputer` servers, lane A's listing), each with its plugin: the ones
      *  ticked here run here, and the hello names them. */
     localServers?: () => readonly { server: string; plugin: string; bundled?: boolean }[];
+    /** The person's choice for a tool here (Settings, Tools), for another computer's call of it (`TreeService`'s `mcpSetting`). */
+    setting?: (tool: string) => { setting: "allow" } | { setting: "deny"; message: string } | undefined;
     /** The host's listing of its local servers, tools as they are (lane A's `PluginMcp.listing`): the ones ticked
      *  here are what another computer's bots see of them (`mcp.list`, `mcp-listing.ts`). */
     listing?: () => readonly McpListing[];
@@ -372,6 +374,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.answers ? { answers: o.answers } : {}), ...(o.executor ? { tools: o.executor } : {}),
     ...(o.reviewer ? { reviewer: o.reviewer } : {}),
     ...(o.mcp ? { mcp: (call: Parameters<McpRouter["serveHere"]>[0]) => mcpRouter!.serveHere(call) } : {}),
+    ...(o.mcp?.setting ? { mcpSetting: o.mcp.setting } : {}),
     ...(o.treeAnswerDelay !== undefined ? { answerDelay: o.treeAnswerDelay } : typeof __MOSS_TEST_BUILD__ === "string" ? { answerDelay: () => slowFileDelay() } : {}),
   });
   const offHolds = serveHolds({ transport: o.transport, registry, mayCall, ...(fence ? { fence } : {}) });
