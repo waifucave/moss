@@ -143,10 +143,12 @@ async function pressStateKey(ctx: ExampleCtx, s: string): Promise<void> {
 /** One of the editor's own JSON files (opened by its palette command) replaced with `text` and saved: select all, the text, Save. */
 async function writeOwnFile(ctx: ExampleCtx, s: string, command: string, text: string, onDisk: string, has: string): Promise<void> {
   await palette(ctx, s, command);
-  // The file open with the key focus in its text: this editor's text input is a native edit context (DIV.native-edit-context, the edit
-  // row's own evidence), an older one's a textarea.inputarea; and the active tab is that file.
+  // The file open with the key focus in its text, wherever the editor put it (settings.json opens in its modal editor, over the open
+  // file and outside the tab bar): the focused element is the editor's text input (a native edit context in this editor, an older
+  // one's textarea.inputarea), and the editor holding it shows the file (Monaco's data-uri on its .monaco-editor).
   const name = basename(onDisk);
-  await until(`${command}'s file open in the editor`, 20_000, async () => ((await ctx.cdp.evaluate(s, `(() => { const a = document.activeElement; const typing = !!a && (a.classList.contains('native-edit-context') || a.classList.contains('inputarea')); const tab = document.querySelector('.tabs-container .tab.active'); return typing && !!tab && (tab.innerText || tab.getAttribute('aria-label') || '').includes(${JSON.stringify(name)}); })()`).catch(() => false)) === true ? true : undefined));
+  const seen = `(() => { const a = document.activeElement; const typing = !!a && (a.classList.contains('native-edit-context') || a.classList.contains('inputarea')); const uri = a && a.closest('.monaco-editor') ? (a.closest('.monaco-editor').getAttribute('data-uri') || '') : ''; return JSON.stringify({ typing, uri, ok: typing && decodeURIComponent(uri).endsWith('/' + ${JSON.stringify(name)}), focus: a ? a.tagName + '.' + String(a.className).slice(0, 60) : '' }); })()`;
+  await until(`${command}'s file open in the editor`, 20_000, async () => ((JSON.parse(String(await ctx.cdp.evaluate(s, seen).catch(() => "{}"))) as { ok?: boolean }).ok === true ? true : undefined), async () => `seen ${String(await ctx.cdp.evaluate(s, seen)).slice(0, 300)}`);
   await chord(ctx, s, "a", "KeyA", 65);
   await ctx.cdp.send("Input.insertText", { text }, s);
   await sleep(500);
