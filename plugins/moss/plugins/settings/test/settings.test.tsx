@@ -396,6 +396,15 @@ describe("Keys and sign-ins", () => {
   });
 });
 
+describe("the Account section", () => {
+  test("has no name field: nothing would keep or read one (the account's own name is on its row)", () => {
+    setup({ section: "account", onOpenSetup: () => undefined });
+    expect(screen.queryByLabelText("Your name")).toBeNull();
+    expect(screen.queryByText("Your name")).toBeNull();
+    expect(document.querySelectorAll(".cl-settings__page input:not([type=search])")).toHaveLength(0);
+  });
+});
+
 describe("the question mark", () => {
   test("opens on hover, on focus and on a press, is a button with a name, and its text is tied to it", () => {
     setup({ section: "account", onOpenSetup: () => undefined });

@@ -19,8 +19,6 @@ export const S = {
   later: "Nothing to set here yet.",
   noMatch: "No setting matches",
   // Account.
-  name: "Your name",
-  nameDetail: "What your bots call you.",
   main: "Main computer",
   mainDetail: "The computer that runs your bots when it's on.",
   setupGuide: "Setup guide",

@@ -22,7 +22,7 @@ const GROUP_ENDS: ReadonlySet<SettingsSection> = new Set(["devices", "notificati
 
 /** The settings each page holds, for the search box. */
 const INDEX: Record<SettingsSection, string[]> = {
-  account: [S.name, S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything],
+  account: [S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything],
   keys: [S.keysAdd, S.keysFind, "key", "sign in"],
   devices: [S.devices],
   appearance: [S.theme, S.themePlugin, S.textSize, S.language],
@@ -557,11 +557,6 @@ function Page({ props }: { props: SettingsModalProps }) {
       return (
         <>
           {props.account ? <AccountRow account={props.account} /> : null}
-          {props.hideRows?.includes("name") ? null : (
-            <Row label={S.name} help={S.nameDetail}>
-              <input className="cl-settings__input" aria-label={S.name} value={values.account.name} onChange={(e) => onChange("account.name", e.target.value)} />
-            </Row>
-          )}
           {props.hideRows?.includes("main") ? null : (
             <Row label={S.main} help={S.mainDetail}>
               <span className="cl-settings__value">{values.account.main}</span>
@@ -598,12 +593,16 @@ function Page({ props }: { props: SettingsModalProps }) {
           <Row label={S.theme}>
             <Choice label={S.theme} value={values.appearance.theme} options={["light", "dark", "system"] as const} labels={S.themes} onChange={(v) => onChange("appearance.theme", v)} />
           </Row>
-          <Row stacked label={S.themePlugin} help={S.themePluginDetail}>
-            <Choice wrap label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
-          </Row>
-          <Row label={S.textSize}>
-            <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
-          </Row>
+          {props.hideRows?.includes("themePlugin") ? null : (
+            <Row stacked label={S.themePlugin} help={S.themePluginDetail}>
+              <Choice wrap label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
+            </Row>
+          )}
+          {props.hideRows?.includes("textSize") ? null : (
+            <Row label={S.textSize}>
+              <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
+            </Row>
+          )}
           {props.onOpenLanguage ? (
             <Row label={S.language} help={S.languageDetail}>
               <span className="cl-settings__value">{values.language.name}</span>

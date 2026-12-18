@@ -154,7 +154,7 @@ export interface SettingsModalProps {
   onKeyDialog?: (id: string) => Promise<string | undefined>;
   onKeyRemove?: (id: string) => Promise<string | undefined>;
   /** Account rows this app has no setting for (MOSS keeps no name of yours and names no main computer): left out. */
-  hideRows?: readonly ("name" | "main")[];
+  hideRows?: readonly ("main" | "themePlugin" | "textSize")[];
   /** Watch another computer's screen, from its row on Approval level (MOSS's side panel shows it); none: no button. */
   onWatchScreen?: (computer: string) => void;
   /** The core's call for the Windows sandbox row (`sandbox.state`, `sandbox.setup`); none: no row. */
