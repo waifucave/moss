@@ -76,6 +76,7 @@ if (isRoot || isLayer) {
     userSend: (mount, to, message) => ipcRenderer.invoke("moss:user-send", { mount, to, message, active: activated() }),
     shell: (mount, method, args) => ipcRenderer.invoke("moss:shell", { mount, method, args, active: activated() }),
     shellReport: (mount, report) => ipcRenderer.send("moss:shell-report", { mount, report }),
+    sessionWindow: (mount, ask) => ipcRenderer.send("moss:session-window", { mount, ask }),
     api: (mount, method, params) => ipcRenderer.invoke("moss:api", { mount, method, params, active: activated() }),
     terminalInput: (mount, terminalId, input) => ipcRenderer.invoke("moss:terminal-input", { mount, terminalId, input }),
     dragOffer: (mount, offer) => ipcRenderer.invoke("moss:drag-offer", { mount, offer }),
