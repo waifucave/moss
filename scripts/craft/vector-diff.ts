@@ -106,10 +106,6 @@ edit("crates/engine/src/cmd/help.rs", [
   ["the ArtCraft community Discord", "the community"],
 ]);
 
-edit("apps/vectorcraft-web/Cargo.toml", [
-  ['"CustomEventInit", "ErrorEvent",', '"CustomEvent", "CustomEventInit", "ErrorEvent",'],
-]);
-
 edit("apps/vectorcraft-web/src/web.rs", [
   [`    let Some(canvas) = element(CANVAS_ID).and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else {
         log::error!("missing <canvas id=\\"{CANVAS_ID}\\">");
@@ -136,8 +132,9 @@ edit("apps/vectorcraft-web/src/web.rs", [
 /// appearance), and repaint once it is taken.
 fn watch_theme(canvas: &web_sys::HtmlCanvasElement, ctx: &egui::Context) {
     let ctx = ctx.clone();
-    let on_theme = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::CustomEvent)>::new(move |event: web_sys::CustomEvent| {
-        let detail = event.detail();
+    let on_theme = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+        let object: &js_sys::Object = event.unchecked_ref();
+        let Ok(detail) = js_sys::Reflect::get(object, &wasm_bindgen::JsValue::from_str("detail")) else { return };
         let get = |k: &str| js_sys::Reflect::get(&detail, &wasm_bindgen::JsValue::from_str(k)).ok()?.as_string();
         let (Some(theme), Some(appearance)) = (get("theme"), get("appearance")) else { return };
         let dark = match appearance.as_str() {
