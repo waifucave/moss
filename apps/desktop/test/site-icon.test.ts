@@ -15,7 +15,7 @@ function server(answer: (url: string) => Response | Promise<Response>) {
   };
   return { fetch, asked };
 }
-const image = (bytes: Uint8Array, type: string, headers: Record<string, string> = {}) => new Response(bytes, { headers: { "content-type": type, ...headers } });
+const image = (bytes: Uint8Array, type: string, headers: Record<string, string> = {}) => new Response(new Uint8Array(bytes).buffer as ArrayBuffer, { headers: { "content-type": type, ...headers } });
 
 describe("a site icon shows", () => {
   test("the page's declared icon, fetched once from where it said, cached, becomes a data: URL", async () => {
