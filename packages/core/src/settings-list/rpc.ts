@@ -1,7 +1,7 @@
 // The one settings list's methods (G1) on the person's connections, and its two link methods. The server has already
 // applied the role's list (app, cli, remote) and `userOnly`; each handler finds the settings caller again (who.ts) and
 // refuses anything that isn't one of the person's own places.
-import { MOSS_ERR, SETTINGS_LIST_METHODS } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_SETTINGS, MOSS_ERR, SETTINGS_LIST_METHODS } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { handler, MethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
@@ -35,10 +35,12 @@ export function settingsListMethods(list: () => SettingsList | undefined): Recor
  *  This engine names `settings-1` in its link hello (links/node.ts) so the other side knows to call them. */
 export function mountSettingsLink(
   transport: Pick<LinkTransport, "handle">,
-  o: { list: () => SettingsList | undefined; isPairedComputer(device: string): boolean },
+  o: { list: () => SettingsList | undefined; isPairedComputer(device: string): boolean; peerFeatures(device: string): readonly string[] | undefined },
 ): Unsubscribe {
   const guard = (from: string): SettingsList => {
     if (!o.isPairedComputer(from)) throw new ContractError("refused", "this environment isn't paired with yours");
+    // Served only to a MOSS that names `settings-1` on its link (one that knows the list's rules).
+    if (!(o.peerFeatures(from) ?? []).includes(LINK_FEATURE_SETTINGS)) throw new ContractError("refused", "That MOSS is older: update it to change settings from there");
     const l = o.list();
     if (l === undefined) throw new ContractError("busy", "Settings aren't ready yet: try again in a moment");
     return l;

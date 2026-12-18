@@ -1,7 +1,7 @@
 // The one settings list's methods (G1): who may call them, as ordinary rows.
 import { describe, expect, test } from "bun:test";
 import type { Caller } from "@waifucave/moss-protocol";
-import { MOSS_ERR } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_SETTINGS, MOSS_ERR } from "@waifucave/moss-protocol";
 import { mountSettingsLink, settingsListMethods } from "../../src/settings-list/rpc";
 import type { SettingsList } from "../../src/settings-list/service";
 
@@ -43,9 +43,11 @@ describe("settings.list, settings.choices and settings.set", () => {
 });
 
 describe("the two link methods", () => {
-  test("are served only to a paired environment that runs MOSS", async () => {
+  test("are served only to a paired environment that runs MOSS and names settings-1", async () => {
     const handlers = new Map<string, (params: unknown, from: string) => unknown>();
-    mountSettingsLink({ handle: (m, fn) => { handlers.set(m, fn); return () => handlers.delete(m); } }, { list: () => fake, isPairedComputer: (d) => d === DEV });
+    const OLD = "f".repeat(32);
+    mountSettingsLink({ handle: (m, fn) => { handlers.set(m, fn); return () => handlers.delete(m); } }, { list: () => fake, isPairedComputer: (d) => d === DEV || d === OLD, peerFeatures: (d) => (d === DEV ? [LINK_FEATURE_SETTINGS] : []) });
+    expect(() => handlers.get("settings.set")!({ id: "x", value: 1 }, OLD)).toThrow("older");
     expect([...handlers.keys()].sort()).toEqual(["settings.choices", "settings.set"]);
     expect(await Promise.resolve(handlers.get("settings.set")!({ id: "x", value: 1 }, DEV))).toEqual({ applied: true, entry: {} });
     expect(() => handlers.get("settings.set")!({ id: "x", value: 1 }, "e".repeat(32))).toThrow("isn't paired");

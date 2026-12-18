@@ -192,6 +192,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
         offLink = mountSettingsLink(l.transport, {
           list: () => list,
           isPairedComputer: (device) => { const d = l.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
+          peerFeatures: (device) => l.transport.links().find((v) => v.peer === device && v.up)?.features,
         });
         stream?.close();
         stream = await RecordStream.start<string>({
