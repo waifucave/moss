@@ -81,6 +81,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l),
     appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t),
+    notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
     pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),
     setPermission: (s, t, p) => engine.setPermission(s, t, p),
@@ -325,7 +326,7 @@ describe("Settings", () => {
     expect(r.container.textContent).toContain("Signed in · Sam");
     // The tabs MOSS has, in MOSS Code's words and order; no bot is listed.
     const tabs = [...r.container.querySelectorAll(".cl-settings__section")].map((b) => b.textContent);
-    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Devices", "Appearance", "Approval level", "Archived bots"]);
+    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Approval level", "Archived bots"]);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=devices]")!); });
     await until(() => r.container.querySelector("[data-settings=devices]")?.textContent?.includes("Phone") === true);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=levels]")!); });
@@ -351,6 +352,22 @@ describe("Settings", () => {
     await until(() => callsOf(e, "ui.set").length === 1);
     expect(callsOf(e, "ui.set")[0]).toEqual({ patch: { appearance: "dark" } });
     expect(theme.querySelector("[aria-checked=true]")?.textContent).toBe("Dark");
+    r.unmount();
+  });
+
+  test("Notifications: the notifier's own four switches (moss/notifications), read from the engine; a flip keeps it in that field", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(SettingsPage, { bots: [], section: "notifications" }));
+    await until(() => r.container.querySelectorAll("[role=switch]").length === 4);
+    expect(callsOf(e, "plugin.settings.get").some((p) => p.id === "moss/notifications")).toBe(true);
+    const needsYou = r.container.querySelector('[role=switch][aria-label="When a bot needs you"]')!;
+    expect(needsYou.getAttribute("aria-checked")).toBe("true");
+    await act(async () => { fireEvent.click(needsYou); });
+    await until(() => callsOf(e, "plugin.settings.set").length === 1);
+    expect(callsOf(e, "plugin.settings.set")[0]).toEqual({ id: "moss/notifications", key: "needsYou", value: false });
+    expect(needsYou.getAttribute("aria-checked")).toBe("false");
+    // Read again, the engine says it is off: MOSS's main reads the same field before its "needs you" notification.
+    expect(await engine.notifications()).toMatchObject({ needsYou: false });
     r.unmount();
   });
 

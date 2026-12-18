@@ -375,6 +375,11 @@ export interface Attached { id: string; name: string; kind: "image" | "file"; no
 /** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
 export type ShowWhat = { bot: string } | { page: "settings" };
 
+/** The notifier's switches, by its own field names. */
+export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sounds"] as const;
+export type NotificationKey = (typeof NOTIFICATION_KEYS)[number];
+export type NotificationSwitches = Record<NotificationKey, boolean>;
+
 /** The window's look: light, dark, or the system's. */
 export type Theme = "light" | "dark" | "system";
 
@@ -441,6 +446,11 @@ export interface MossBridge {
   appearance(): Promise<{ theme: Theme } | { waiting: true }>;
   /** A person's pick of the look; main takes it only right after their own press, and applies it once the engine kept it. */
   setAppearance(theme: Theme): Promise<boolean>;
+  /** The notifier's own switches (the `moss/notifications` plugin's settings, as MOSS Code's Settings and its Plugins page edit
+   *  them): none when the engine has no such plugin. */
+  notifications(): Promise<NotificationSwitches | { waiting: true }>;
+  /** A person's flip of one switch; main takes it only right after their own press. The engine's why when it isn't kept. */
+  setNotification(key: NotificationKey, on: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A computer's approval level: the engine raises a sealed card (a sensitive change), which the router places here. */
   setLevel(computer: string, level: string): Promise<boolean>;
   /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. The window is

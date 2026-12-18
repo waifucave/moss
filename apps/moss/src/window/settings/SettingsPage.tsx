@@ -12,7 +12,8 @@ import { ScreenCard } from "./ScreenCard";
 import { SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
 import type { ExtraSection, KeyRow, SettingsValues } from "../../../../../plugins/moss/plugins/settings/client/types";
 import type { AccountControls } from "../../../../../plugins/moss/plugins/settings/client/account";
-import type { BotRow, PairingRow, RelayRow, SettingsView, Theme } from "../../shared/view";
+import { NOTIFICATION_KEYS } from "../../shared/view";
+import type { BotRow, NotificationKey, NotificationSwitches, PairingRow, RelayRow, SettingsView, Theme } from "../../shared/view";
 import type { Level } from "@waifucave/moss-protocol";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
@@ -28,7 +29,7 @@ export const LEVELS: readonly { value: Level; label: string }[] = [
 ];
 
 /** The sections MOSS shows, in MOSS Code's order: MOSS has no theme, notification, plugin or tool settings of its own here. */
-export const MOSS_SECTIONS = ["account", "keys", "devices", "appearance", "levels"] as const;
+export const MOSS_SECTIONS = ["account", "keys", "devices", "appearance", "notifications", "levels"] as const;
 
 /** Where an old link into MOSS's Settings lands now (its section and the row to mark): the old one-page ids (`data-settings`), MOSS
  *  Code's section ids, and a bot's old page, which is its panel. */
@@ -39,7 +40,7 @@ export function settingsPlace(where: string | undefined): { section: string; ite
   const cut = where.indexOf("/");
   const id = cut < 0 ? where : where.slice(0, cut);
   const item = cut < 0 ? undefined : where.slice(cut + 1);
-  const section = ({ general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived" } as Record<string, string>)[id] ?? "account";
+  const section = ({ general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived" } as Record<string, string>)[id] ?? "account";
   return { section, ...(item !== undefined && item !== "" ? { item } : {}) };
 }
 
@@ -129,12 +130,24 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     setTheme(next);
     void bridge().setAppearance(next).then((ok) => { if (!ok) { setTheme(was); setFailure("The look wasn't saved."); } });
   };
+  // The notifier's switches: shown once the engine answers for them (no notifier, no tab); a flip shows at once, is kept in
+  // the notifier's own field, and goes back with the engine's why when it isn't.
+  const [notices, setNotices] = useState<NotificationSwitches | undefined>(undefined);
+  useEffect(() => { void bridge().notifications?.().then((r) => { if (r !== undefined && !("waiting" in r)) setNotices(r); }, () => undefined); }, []);
+  const flip = (key: NotificationKey, on: boolean): void => {
+    if (notices === undefined) return;
+    const was = notices;
+    setNotices({ ...notices, [key]: on });
+    void bridge().setNotification(key, on).then((r) => { if (!r.ok) { setNotices(was); setFailure(r.why); } }, () => { setNotices(was); setFailure("The setting wasn't saved."); });
+  };
+  const sections = notices === undefined ? MOSS_SECTIONS.filter((x) => x !== "notifications") : MOSS_SECTIONS;
   const computers = s === undefined || s.computers === "waiting" ? [] : s.computers;
   const values: SettingsValues = {
     ...EMPTY_VALUES,
     levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level })),
     devices: [],
     appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system" },
+    ...(notices !== undefined ? { notifications: notices } : {}),
   };
   const extraSections: ExtraSection[] = [
     { id: "devices", title: "Devices", index: ["Pair a device", "Relay", "Screen viewing"], render: () => <Devices s={s} pairing={props.pairing} onChanged={load} /> },
@@ -143,14 +156,18 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   return (
     <SettingsModal
       {...(failure !== undefined ? { failure } : {})}
-      sections={MOSS_SECTIONS}
+      sections={sections}
       hideRows={["main", "themePlugin", "textSize"]}
       section={section}
       onSection={(x) => { setSection(x); setItem(undefined); setFailure(undefined); }}
       {...(item !== undefined ? { item } : {})}
       onClose={props.onClose}
       values={values}
-      onChange={(path, v) => { if (path === "appearance.theme" && (v === "light" || v === "dark" || v === "system")) { setFailure(undefined); pickTheme(v); } }}
+      onChange={(path, v) => {
+        if (path === "appearance.theme" && (v === "light" || v === "dark" || v === "system")) { setFailure(undefined); pickTheme(v); }
+        const key = path.startsWith("notifications.") ? path.slice("notifications.".length) : "";
+        if ((NOTIFICATION_KEYS as readonly string[]).includes(key) && typeof v === "boolean") { setFailure(undefined); flip(key as NotificationKey, v); }
+      }}
       {...(account !== undefined ? { account } : {})}
       {...(props.onSetupGuide !== undefined ? { onOpenSetup: props.onSetupGuide } : {})}
       onOpenLink={(url) => void bridge().openLink(url)}

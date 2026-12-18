@@ -16,6 +16,8 @@ import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/m
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
+import { needsYouShown } from "./needs-you";
+import { NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
 import { takeEraseResult } from "./erase-outcome";
 import { daemonEndpoint, dial, type DaemonClient } from "./client";
@@ -876,6 +878,13 @@ function wireBridge(): void {
     if (kept) applyTheme(theme);
     return kept;
   });
+  // The notifier's switches: read when the page asks; a flip is the person's own press.
+  handle("moss:notifications", () => engine.notifications());
+  handle("moss:set-notification", (w, a) => {
+    const key = (NOTIFICATION_KEYS as readonly unknown[]).includes(a.key) ? (a.key as NotificationKey) : undefined;
+    if (key === undefined || typeof a.on !== "boolean" || !personPressed(w)) return { ok: false as const, why: "A notification setting changes only right after your own key press or click." };
+    return engine.setNotification(key, a.on);
+  });
   handle("moss:set-level", (w, a) => {
     const computer = str(a.computer, 128);
     const level = str(a.level, 32);
@@ -1080,6 +1089,13 @@ function wireBridge(): void {
   // its click brings MOSS forward, where the router then places the card in the bot's conversation to be pressed.
   engine.onElsewhere((card) => {
     const who = card.botName ?? "A bot";
+    void needsYouShown(() => engine.notifications()).then((on) => {
+      if (on) needsYou(card.id, who);
+      else log(`card: ${card.id} is drawn nowhere now; no notification (needs-you notifications are off)`);
+    });
+  });
+  const needsYou = (id: string, who: string): void => {
+    const card = { id };
     if (headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${headless ? "headless" : "no notifications"})`); return; }
     log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" shown`);
     try {
@@ -1087,7 +1103,7 @@ function wireBridge(): void {
       n.on("click", () => { void openWindow().then((w) => { if (!w.isDestroyed()) { w.show(); w.focus(); } }); });
       n.show();
     } catch { /* the desktop has no notifications */ }
-  });
+  };
   engine.onPictureFrame((f) => mainWindow?.webContents.send("moss:picture-frame", f));
 }
 
