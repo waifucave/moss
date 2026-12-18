@@ -275,6 +275,23 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(m.options?.known, false); XCTAssertNil(m.model)
     }
 
+    func testNewSessionKeepsThePersonsAgentThroughAReload() async {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.load()
+        XCTAssertEqual(m.backend, "claude-code")                   // the last used agent
+        m.backend = "moss-code"                                     // the person picks another one
+        for _ in 0..<150 where m.options?.backend != "moss-code" { try? await Task.sleep(for: .milliseconds(20)) }
+        await m.load()                                              // the picker's page returns, or the list is read again
+        XCTAssertEqual(m.backend, "moss-code")
+        XCTAssertEqual(m.options?.backend, "moss-code")
+        XCTAssertEqual(m.model, "kimi-k3"); XCTAssertEqual(m.effort, "medium")
+        let id = await m.start()
+        XCTAssertNotNil(id)
+        let started = await c.started
+        XCTAssertEqual(started.first?.backend, "moss-code"); XCTAssertEqual(started.first?.model, "kimi-k3")
+    }
+
     func testNewSessionRefusesTheMossHomeAndEmptyFolders() async {
         let c = fake()
         let m = NewSessionModel(client: c, computer: "Studio")
