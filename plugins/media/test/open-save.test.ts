@@ -26,7 +26,7 @@ describe("a project with its clip beside it", () => {
     expect(info.media[0]).toMatchObject({ name: "clip.png", status: "online" });
     expect(info.beside.loaded).toEqual([{ file: "home/S/work/clip.png", editorPath: "/files/clip.png" }]);
     expect(info.beside.missing).toEqual([]);
-    expect(JSON.parse((await w.tool("MediaInspect", { what: "beside" })).text)).toEqual({ beside: { loaded: info.beside.loaded, missing: [] } });
+    expect(JSON.parse((await w.tool("MediaInspect", { what: "beside" })).text)).toEqual({ beside: { loaded: info.beside.loaded, missing: [], steps: expect.any(Array) } });
   });
 
   test("saved with no change, the project on disk is byte-identical", async () => {
@@ -130,5 +130,30 @@ describe("exports and saved copies", () => {
     expect(c.text).toContain("Saved New.fcproj");
     expect(dec(w.fs.store.get("home/S/work/New.fcproj"))).toContain("filmcraft.project");
     expect(w.fs.store.get("home/S/work/clip.png")).toEqual(png(1));
+  });
+});
+
+describe("a project opened while the panel's editor is not up yet", () => {
+  const original = projectFile([{ name: "clip.png", path: "clip.png" }], 1);
+  const files = () => ({ "home/S/work/Edit.fcproj": original, "home/S/work/clip.png": png(1) });
+
+  test("the host keeps it, hands it over when the editor says ready, and the clip is found online with no import left over", async () => {
+    const w = await world(files(), { holdReady: true });
+    const asked = await w.tool("MediaOpen", { path: "home/S/work/Edit.fcproj" }).catch((e: unknown) => ({ text: String(e), error: true }));
+    // Nothing was delivered: the editor is not there.
+    expect(w.film.path).toBeUndefined();
+    await w.release();
+    for (let i = 0; i < 400 && w.film.path === undefined; i++) await new Promise((r) => setTimeout(r, 5));
+    for (let i = 0; i < 400 && w.ctl.view.note?.text === undefined; i++) await new Promise((r) => setTimeout(r, 5));
+    // The open is done when its note says what it loaded.
+    for (let i = 0; i < 400 && !(w.ctl.view.note?.text ?? "").includes("media file"); i++) await new Promise((r) => setTimeout(r, 5));
+    const info = JSON.parse((await w.tool("MediaInspect", {})).text);
+    const beside = JSON.parse((await w.tool("MediaInspect", { what: "beside" })).text).beside;
+    expect(`${asked.text}`.length).toBeGreaterThan(0);
+    expect(info.project.path).toBe("/projects/Edit.fcproj");
+    // The file is there beside the project: the entry is online, and the import's own copy is gone.
+    expect(info.media).toEqual([{ item: 1, name: "clip.png", path: "/files/clip.png", status: "online" }]);
+    expect(beside.missing).toEqual([]);
+    expect(beside.steps.join(" | ")).toContain("relink item 1");
   });
 });

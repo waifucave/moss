@@ -278,7 +278,7 @@ export class PanelController {
   /** A bot's call to the editor. An inspect of the project also says which media were loaded from beside it and which weren't. */
   async #call(method: Extract<ToPanel, { op: "call" }>["method"], args: unknown[]): Promise<unknown> {
     // Which media were loaded from beside the project and which weren't, and why: the panel's own record, short.
-    if (method === "inspect" && args[0] === "beside") return { beside: { loaded: this.#loaded.map((m) => ({ file: m.tree, editorPath: m.virtual })), missing: this.view.missing } };
+    if (method === "inspect" && args[0] === "beside") return { beside: { loaded: this.#loaded.map((m) => ({ file: m.tree, editorPath: m.virtual })), missing: this.view.missing, steps: this.#steps } };
     const answer = await this.#o.editor.call(method === "request" ? "execute" : method, args);
     if (method === "inspect" && (args[0] === undefined || args[0] === "project") && answer !== null && typeof answer === "object") {
       return { ...answer, beside: { loaded: this.#loaded.map((m) => ({ file: m.tree, editorPath: m.virtual })), missing: this.view.missing } };
@@ -301,10 +301,19 @@ export class PanelController {
     this.#openedFootage = this.#o.app.saveGuard?.recordsFootage(bytes) === true;
     this.#stale = false;
     this.#loaded = [];
+    this.#steps = [];
     this.#update({ name, dirty: this.#o.editor.dirty, missing: [], note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
     const summary = await this.#loadMedia(target?.kind === "path" ? target.path : undefined, new TextDecoder().decode(bytes)).catch((e) => `its media couldn't be checked: ${message(e)}`);
     this.#update({ note: { text: `Opened ${name}.${summary !== "" ? ` ${summary}` : ""}`, ...(this.view.missing.length > 0 ? { error: true } : {}) } });
     return { opened: true, ...(summary !== "" ? { note: summary } : {}) };
+  }
+
+  /** What the last open did with each media item, in plain words (the rows read, the import, the relink, the drop, and any of them that
+   *  failed and why): a failure there used to be swallowed, so a project could open with its clip missing and nothing said why. Said in
+   *  a bot's inspect of the media loaded from beside the project. */
+  #steps: string[] = [];
+  #step(line: string): void {
+    if (this.#steps.length < 40) this.#steps.push(line.slice(0, 240));
   }
 
   /** The media the open project records but the editor didn't find: each is read from beside the project when its recorded name is
@@ -312,6 +321,7 @@ export class PanelController {
   async #loadMedia(project: string | undefined, projectText = ""): Promise<string> {
     const e = this.#o.editor;
     const rows = await e.mediaRows();
+    this.#step(`rows at open: ${rows.map((r) => `${r.item} ${r.name || r.path} ${r.status}`).join("; ") || "none"}`);
     const gone = rows.filter((r) => r.status !== "online" && r.status !== "generated");
     if (gone.length === 0) {
       await e.settle();
@@ -342,12 +352,21 @@ export class PanelController {
       try {
         const file = await this.#readMedia(project, recorded);
         const imp = await e.importMedia(baseName(verdict.rel), file.bytes);
+        this.#step(`imported ${baseName(verdict.rel)} as ${imp.path}, items ${imp.items.join(",") || "none"}`);
         const linked = await e.relink(row.item, imp.path);
+        this.#step(`relink item ${row.item} to ${imp.path}: ${linked.online ? "online" : `not online (${linked.why ?? "no reason"})`}`);
         // The import made an item of its own for the file; the project already has the one it records, now linked to the same file.
-        if (linked.online) await e.dropImported(imp.items.filter((id) => id !== row.item)).catch(() => undefined);
+        if (linked.online) {
+          const extra = imp.items.filter((id) => id !== row.item);
+          await e.dropImported(extra).then(
+            () => this.#step(`dropped the import's own item(s) ${extra.join(",") || "none"}`),
+            (err: unknown) => this.#step(`could not drop the import's own item(s) ${extra.join(",")}: ${message(err)}`),
+          );
+        }
         if (linked.online) loaded.push({ virtual: imp.path, tree: file.path, recorded: findRecorded(projectText, verdict.rel) ?? recorded });
         else missing.push({ name: row.name || baseName(recorded), recorded, why: linked.why ?? "the editor didn't take the file" });
       } catch (err) {
+        this.#step(`item ${row.item} (${recorded}) failed: ${message(err)}`);
         missing.push({ name: row.name || baseName(recorded), recorded, why: message(err) });
       }
     }
