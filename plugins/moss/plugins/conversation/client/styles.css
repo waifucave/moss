@@ -1090,8 +1090,7 @@
   gap: var(--moss-space-xs);
 }
 
-.cl-conv-ui__choice input,
-.cl-conv-ui__range {
+.cl-conv-ui__choice input {
   accent-color: var(--moss-color-text);
 }
 
@@ -1101,8 +1100,64 @@
   gap: var(--moss-space-s);
 }
 
+/* A slider in a reply wears the apps' own neutral, never the system's native track and thumb (blue on Windows):
+ * a thin track in the text colour's rest mix (the thin scroll bars' thumb share), and a surface thumb ringed in
+ * the stronger mix, as the scroll bars strengthen under the pointer and while dragged. */
 .cl-conv-ui__range {
   flex: 1;
+  appearance: none;
+  height: 24px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.cl-conv-ui__range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--moss-radius-round);
+  background: color-mix(in srgb, var(--moss-color-text) 26%, transparent);
+}
+
+.cl-conv-ui__range::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: 2px solid color-mix(in srgb, var(--moss-color-text) 42%, transparent);
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-surface);
+}
+
+.cl-conv-ui__range::-moz-range-track {
+  height: 4px;
+  border-radius: var(--moss-radius-round);
+  background: color-mix(in srgb, var(--moss-color-text) 26%, transparent);
+}
+
+.cl-conv-ui__range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, var(--moss-color-text) 42%, transparent);
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-surface);
+}
+
+.cl-conv-ui__range:hover::-webkit-slider-thumb {
+  border-color: color-mix(in srgb, var(--moss-color-text) 54%, transparent);
+}
+
+.cl-conv-ui__range:hover::-moz-range-thumb {
+  border-color: color-mix(in srgb, var(--moss-color-text) 54%, transparent);
+}
+
+.cl-conv-ui__range:focus-visible {
+  outline: 1.5px solid color-mix(in srgb, var(--moss-color-text) 54%, transparent);
+  outline-offset: 2px;
+  border-radius: var(--moss-radius-round);
+}
+
+.cl-conv-ui__range:disabled {
+  cursor: default;
+  opacity: 0.45;
 }
 
 .cl-conv-ui__slider-value {

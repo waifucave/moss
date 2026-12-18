@@ -658,6 +658,33 @@
   color: var(--moss-color-text-muted);
 }
 
+/* The disclosure's marker is ours, not the system's triangle: a small chevron in the text colour, down when open. */
+.cl-settings__pair-text > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--moss-space-s);
+  cursor: pointer;
+  list-style: none;
+}
+
+.cl-settings__pair-text > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cl-settings__pair-text > summary::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+}
+
+.cl-settings__pair-text[open] > summary::before {
+  border-top: none;
+  border-bottom: 1.5px solid currentColor;
+}
+
 .cl-settings__pair-qrtext {
   margin: var(--moss-space-s) 0 0;
   max-block-size: 6rem;
