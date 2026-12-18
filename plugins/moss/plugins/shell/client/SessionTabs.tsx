@@ -32,8 +32,9 @@ export function markOf(s: Pick<SessionView, "status" | "failure" | "needsYou">):
 const markLabel = (m: TabMark): string => (m === "running" ? S.agentStatus["prompting"]! : m === "needs-you" ? S.tabNeedsYou : END_LABEL[m]);
 
 /** Whether a drag ended outside the page's window, by the page's own view of its end: outside the viewport, or at no point at all
- *  (a system that tells a page nothing of a drop past its window says 0, 0 on both axes). */
+ *  (a system that tells a page nothing of a drop past its window says 0, 0 on both axes, or gives no numbers at all). */
 export function dropEndedOutside(end: { x: number; y: number; screenX: number; screenY: number }, view: { width: number; height: number }): boolean {
+  if (!Number.isFinite(end.x) || !Number.isFinite(end.y)) return true;
   if (end.x === 0 && end.y === 0 && end.screenX === 0 && end.screenY === 0) return true;
   return end.x < 0 || end.y < 0 || end.x >= view.width || end.y >= view.height;
 }

@@ -36,8 +36,8 @@ describe("the tab strip's ways into a window of its own", () => {
     const tab = container.querySelector<HTMLElement>('.cl-tab[data-tab="a"]')!;
     expect(tab.getAttribute("draggable")).toBe("true");
     fireEvent.dragEnd(tab, { clientX: -30, clientY: 200 });
-    expect(drops.length).toBe(1);
-    expect(drops[0]!.id).toBe("a");
+    // A drop nothing took, past the viewport (or with no point the page can read): outside, the main process decides by the pointer.
+    expect(drops).toEqual([{ id: "a", outside: true }]);
   });
 
   test("the page's own word for a drop outside its window: past the viewport, or no point at all", () => {
@@ -45,6 +45,8 @@ describe("the tab strip's ways into a window of its own", () => {
     expect(dropEndedOutside({ x: -10, y: 300, screenX: 90, screenY: 400 }, view)).toBe(true);
     expect(dropEndedOutside({ x: 1400, y: 300, screenX: 1500, screenY: 400 }, view)).toBe(true);
     expect(dropEndedOutside({ x: 0, y: 0, screenX: 0, screenY: 0 }, view)).toBe(true);
+    expect(dropEndedOutside({ x: Number.NaN, y: Number.NaN, screenX: Number.NaN, screenY: Number.NaN }, view)).toBe(true);
+    expect(dropEndedOutside({ x: undefined as unknown as number, y: undefined as unknown as number, screenX: 0, screenY: 0 }, view)).toBe(true);
     expect(dropEndedOutside({ x: 300, y: 20, screenX: 400, screenY: 120 }, view)).toBe(false);
   });
 
