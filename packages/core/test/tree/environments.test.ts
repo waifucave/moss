@@ -19,6 +19,10 @@ import { CoreComputerRegistry } from "../../src/computers/registry";
 import { FakeDeviceRegistry } from "../../src/contracts/fakes/device-registry";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
 import { hostOs } from "../../src/tree/names";
+import { FileDeviceRegistry } from "../../src/devices/registry";
+import { DeviceKey } from "../../src/identity/device-key";
+import { generateEd25519 } from "../../src/identity/keys";
+import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
 import { Cluster, ClusterDevices, type TestComputer, until } from "./cluster-support";
 
 let cluster: Cluster | undefined;
@@ -313,6 +317,48 @@ describe("the attachment is by device id", () => {
     } finally {
       await driver.stop();
     }
+  }, 60_000);
+});
+
+describe("old names", () => {
+  test("a computer paired under another's old name is listed (suffixed), and a rename onto an old name is suffixed too", async () => {
+    if (process.platform === "win32") return;
+    const clock = { now: () => Date.now() };
+    const devices = await FileDeviceRegistry.open({
+      home: realpathSync.native(mkdtempSync(join(tmpdir(), "env-old-names-"))), key: await DeviceKey.loadOrCreate(new MemorySecretStore()), clock, self: { name: "Alpha", os: "macos" },
+    });
+    const peer = async (name: string) => {
+      const key = await DeviceKey.fromKey(generateEd25519());
+      return { id: key.id, name, kind: "desktop" as const, runsCore: true, computer: name, publicKey: key.publicKeyBase64 };
+    };
+    cluster = new Cluster();
+    const alpha = await cluster.add("Alpha", { devices: () => devices });
+    // Beta was paired as Studio and renamed Beta: Studio stays its old name here.
+    const beta = await peer("Studio");
+    await devices.add(beta, { via: "terminal" });
+    await devices.rename(beta.id, "Beta");
+    await until(() => alpha.node.registry.byDevice(beta.id)?.name === "Beta", 5000, "Beta renamed on Alpha");
+    expect(alpha.node.registry.byDevice(beta.id)?.aliases).toContain("Studio");
+    // A new computer called Studio is paired: it takes Studio-2 and is listed, beside Beta.
+    const fresh = await peer("Studio");
+    await devices.add(fresh, { via: "terminal" });
+    expect(devices.get(fresh.id)?.computer).toBe("Studio-2");
+    await until(() => alpha.node.registry.byDevice(fresh.id)?.name === "Studio-2", 5000, "Studio-2 on Alpha");
+    const dir = alpha.node.peers.directory();
+    const names = () => alpha.node.registry.list().map((c) => c.name);
+    const router = new TreeRouter({ directory: dir, resolve: () => { throw new Error("no tree"); }, names }, { kind: "session", sessionId: "s", sessionKind: "bot", bot: "luna" }, { shell: "attached" });
+    const list = computerTools({ router, directory: dir, names, transfer: async () => ({ text: "", isError: false }) }).find((t) => t.name === "list_environments")!;
+    const listed = ((await list.run({})).fields!.environments as EnvironmentEntry[]).map((e) => e.name);
+    expect(listed.sort()).toEqual(["Alpha", "Beta", "Studio-2"]);
+    // Another computer renamed onto Beta's old name takes the suffix as well.
+    const gamma = await peer("Gamma");
+    await devices.add(gamma, { via: "terminal" });
+    await devices.rename(gamma.id, "studio");
+    expect(devices.get(gamma.id)?.computer).toBe("studio-3");
+    await until(() => alpha.node.registry.byDevice(gamma.id)?.name === "studio-3", 5000, "studio-3 on Alpha");
+    // Beta itself may take its own old name back.
+    await devices.rename(beta.id, "Studio");
+    expect(devices.get(beta.id)?.computer).toBe("Studio");
   }, 60_000);
 });
 

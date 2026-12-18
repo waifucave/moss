@@ -269,6 +269,8 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.botPlacement ? { placement: o.botPlacement } : {}), ...(o.log ? { log: o.log } : {}),
     ...(o.answers ? { render: o.answers.render } : {}), ...(o.askUser ? { ask: o.askUser } : {}),
   });
+  // A computer's old name still finds it here, so a computer paired or renamed onto one is suffixed rather than refused.
+  o.devices.setOldNames?.(() => registry.list().flatMap((c) => c.aliases.map((name) => ({ device: c.device, name }))));
   // Each tick change goes to the other computers at once, in the hello.
   const ticksChanged = (): void => {
     peers.announce();
@@ -540,6 +542,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       fn(d.computer);
     }),
     close: () => {
+      o.devices.setOldNames?.(undefined);
       fence?.close();
       offMain();
       offCloud?.();
