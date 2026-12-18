@@ -106,6 +106,8 @@ describe("the group a harness is fed", () => {
     }
     for (const n of ["exec_command", "apply_patch", "view_image"]) expect(group.find((x) => x.name === n)!.description).toContain("the computer you are attached to (this computer when you are not)");
     expect(group.find((x) => x.name === "write_stdin")!.description).toContain("on the computer it runs on");
+    // exec_command's shell: bash or powershell, nothing else.
+    expect((group.find((x) => x.name === "exec_command")!.inputSchema as { properties: Record<string, { enum?: string[] }> }).properties["shell"]?.enum).toEqual(["bash", "powershell"]);
     await t.w.close();
     world = undefined;
     cluster?.close();

@@ -46,6 +46,7 @@ const SCHEMAS: Readonly<Record<"exec_command" | "write_stdin" | "apply_patch" | 
       cmd: { type: "string", description: "The shell command to run." },
       computer: COMPUTER_ARG,
       workdir: { type: "string", description: "The folder to run it in (a folder of the computer it runs on); the working folder when left out." },
+      shell: { type: "string", enum: ["bash", "powershell"], description: "The shell: bash (on Windows Git Bash) unless powershell is named; powershell is for Windows only." },
       tty: { type: "boolean", description: "Run it in a terminal." },
       yield_time_ms: { type: "number", description: "How long to wait for output before answering with what there is." },
       max_output_tokens: { type: "number", description: "The most output to return." },

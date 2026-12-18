@@ -33,6 +33,8 @@ export interface ExecSession {
 export interface ExecCommandInput {
   cmd: string;
   workdir?: string;
+  /** "bash" or "powershell" (Windows only: a command on macOS or Linux that asks for it is refused). On Windows Git Bash runs a command
+   *  unless this asks for PowerShell, or Git Bash isn't installed. A command on another computer runs in that computer's own shell. */
   shell?: string;
   tty?: boolean;
   login?: boolean;

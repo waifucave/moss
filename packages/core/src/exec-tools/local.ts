@@ -23,6 +23,8 @@ export interface LocalRun {
   command: string;
   /** A real folder on this computer. */
   cwd: string;
+  /** Windows: the shell it runs in (`FencedRun.shell`: Git Bash, or Windows PowerShell). macOS and Linux run `/bin/sh` and get none. */
+  shell?: "bash" | "powershell";
 }
 
 /** Starts commands on this computer. */
@@ -155,6 +157,7 @@ export function fencedLocalStarter(d: FencedStarterDeps): LocalStarter {
     const sandbox = d.sandbox?.(run.session);
     const result = d.spawner.run({
       command: run.command, cwd: run.cwd, env: d.env(run.session), timeoutMs: NO_TIME_LIMIT_MS, signal: ctx.signal, stdinPort: port,
+      ...(run.shell === undefined ? {} : { shell: run.shell }),
       onOutput: (text, stream) => ctx.onOutput(text, stream),
       ...(sandbox === undefined ? {} : { sandbox }),
       who: { caller: d.caller(run.session) },
