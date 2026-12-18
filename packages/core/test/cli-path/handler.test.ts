@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cliPathHandler, LINE_MARK, MADE_MARK, type CliPathDeps, type StoredPath, type UserPathStore } from "../../src/cli-path";
 import { linkValue } from "../../src/cli-path/link";
+import { darwinTest, onDarwin } from "../helpers/darwin-only";
 
 const roots: string[] = [];
 afterAll(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
@@ -150,9 +151,9 @@ describe.skipIf(process.platform === "win32")("macOS and Linux", () => {
     await h.set(true);
     const link = join(w.moss, "bin", "moss");
     expect(readlinkSync(link)).toBe(elsewhere);
-    // The engine install places the home's copy: the next start points the link at it.
+    // The engine install places the home's copy: the link still works (on), and the next start points it at the copy.
     writeFileSync(w.engine, "");
-    expect((await h.get()).on).toBe(false);
+    expect((await h.get()).on).toBe(true);
     h.refreshLink();
     expect(readlinkSync(link)).toBe("daemon/moss-core");
     expect((await h.get()).on).toBe(true);
@@ -197,7 +198,8 @@ describe.skipIf(process.platform === "win32")("macOS and Linux", () => {
 });
 
 describe("Windows (the registry behind a fake)", () => {
-  test("on: moss.cmd beside the engine and the folder on the user's Path; off: both gone", async () => {
+  // The link's file is written with the OS's own paths: on a Windows runner only (cli · windows-x64).
+  test.skipIf(process.platform !== "win32")("on: moss.cmd beside the engine and the folder on the user's Path; off: both gone", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-cli-path-win-")));
     roots.push(root);
     const moss = join(root, ".moss");
@@ -205,10 +207,9 @@ describe("Windows (the registry behind a fake)", () => {
     writeFileSync(join(moss, "bin", "daemon", "moss-core.exe"), "");
     let reg: StoredPath | null = { value: "%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps", kind: "REG_EXPAND_SZ" };
     let broadcasts = 0;
-    const store: UserPathStore = { read: async () => reg, write: async (v) => { reg = v.value === "" ? null : v; }, broadcast: async () => { broadcasts++; } };
+    const store: UserPathStore = { read: async () => reg, write: async (v) => { reg = v.value === "" ? null : v; }, broadcast: async () => { broadcasts++; return true; } };
     // Windows paths on any runner: the test names them with win32 joins through the handler's own (os: "windows").
     const h = cliPathHandler({ os: "windows", home: root, mossHome: moss, servesDefaultHome: true, execPath: "C:\\x\\bun.exe", env: {}, userPath: store });
-    if (process.platform !== "win32") return; // the link's file is written with the OS's own paths: on a Windows runner only
     expect((await h.get()).on).toBe(false);
     expect((await h.set(true)).on).toBe(true);
     expect(read(join(moss, "bin", "moss.cmd"))).toBe(linkValue(moss, join(moss, "bin", "daemon", "moss-core.exe"), "windows"));
@@ -241,27 +242,34 @@ function newShellFinds(shell: string, args: string[], home: string): string {
   return (r.stdout ?? "").trim().split("\n").filter((l) => l.startsWith("/")).pop() ?? "";
 }
 
+/** One row: `command -v moss` in a new shell of this kind finds `<MOSS home>/bin/moss` after on, still after the engine's copy is replaced, and not after off. */
+async function shellRow(at: string, os: "macos" | "linux"): Promise<void> {
+  const args = ["-lic", "command -v moss"];
+  const w = world();
+  mkdirSync(w.home, { recursive: true });
+  const h = cliPathHandler(deps(w, at, { os }));
+  const ours = join(w.moss, "bin", "moss");
+  expect(newShellFinds(at, args, w.home)).not.toBe(ours);
+  expect((await h.set(true)).on).toBe(true);
+  expect(newShellFinds(at, args, w.home)).toBe(ours);
+  // An update replaces the engine's copy: the link names its place, and a new shell still finds it.
+  renameSync(w.engine, `${w.engine}.old`);
+  writeFileSync(w.engine, "#!/bin/sh\nexit 0\n");
+  chmodSync(w.engine, 0o755);
+  h.refreshLink();
+  expect(newShellFinds(at, args, w.home)).toBe(ours);
+  await h.set(false);
+  expect(newShellFinds(at, args, w.home)).not.toBe(ours);
+}
+
 describe.skipIf(process.platform === "win32")("a new terminal's shell finds moss (temp HOME)", () => {
-  const os = process.platform === "darwin" ? "macos" : "linux";
-  for (const [name, args] of [["zsh", ["-lic", "command -v moss"]], ["bash", ["-lic", "command -v moss"]], ["fish", ["-lic", "command -v moss"]]] as const) {
-    const at = shellAt(name);
-    test(at === undefined ? `${name}: SKIPPED, ${name} is not on this machine` : `${name}: found at <MOSS home>/bin/moss after on, gone after off`, async () => {
-      if (at === undefined) { console.log(`cli-path: ${name} is not installed here: its row is skipped`); return; }
-      const w = world();
-      mkdirSync(w.home, { recursive: true });
-      const h = cliPathHandler(deps(w, at, { os }));
-      const ours = join(w.moss, "bin", "moss");
-      expect(newShellFinds(at, [...args], w.home)).not.toBe(ours);
-      expect((await h.set(true)).on).toBe(true);
-      expect(newShellFinds(at, [...args], w.home)).toBe(ours);
-      // The target moves (an update put the engine elsewhere): the link follows and the shell still finds it.
-      renameSync(w.engine, `${w.engine}.old`);
-      writeFileSync(w.engine, "#!/bin/sh\nexit 0\n");
-      chmodSync(w.engine, 0o755);
-      h.refreshLink();
-      expect(newShellFinds(at, [...args], w.home)).toBe(ours);
-      await h.set(false);
-      expect(newShellFinds(at, [...args], w.home)).not.toBe(ours);
-    }, 60_000);
-  }
+  const os = onDarwin ? "macos" : "linux";
+  const zsh = shellAt("zsh"), bash = shellAt("bash"), fish = shellAt("fish");
+  // Every Mac has zsh, its default shell (the macOS job runs this file: it imports the darwin-only helper).
+  darwinTest("zsh on macOS: `zsh -lic` finds <MOSS home>/bin/moss after on, not after off", () => shellRow(zsh!, "macos"), 60_000);
+  // bash is on both runners.
+  test.if(bash !== undefined)("bash: `bash -lic` finds <MOSS home>/bin/moss after on, not after off", () => shellRow(bash!, os), 60_000);
+  // Skipped where they aren't installed (most Linux runners have neither).
+  test.if(!onDarwin && zsh !== undefined)("zsh on Linux, where installed: `zsh -lic` finds it after on, not after off", () => shellRow(zsh!, "linux"), 60_000);
+  test.if(fish !== undefined)("fish, where installed: `fish -lic` finds it after on, not after off", () => shellRow(fish!, os), 60_000);
 });

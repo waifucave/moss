@@ -43,7 +43,7 @@ function fakeStore(initial: StoredPath | null): UserPathStore & { now: StoredPat
     now: initial, writes: 0, broadcasts: 0,
     async read() { return s.now; },
     async write(v: StoredPath) { s.writes++; s.now = v.value === "" ? null : v; },
-    async broadcast() { s.broadcasts++; },
+    async broadcast() { s.broadcasts++; return true; },
   };
   return s;
 }
@@ -92,6 +92,8 @@ describe("through the seam", () => {
       expect(await store.read()).toEqual({ value: `%USERPROFILE%\\x;C:\\Jos\u00e9;${DIR}`, kind: "REG_EXPAND_SZ" });
       expect(await setUserPath(store, DIR, false)).toBe(false);
       expect(await store.read()).toEqual({ value: "%USERPROFILE%\\x;C:\\Jos\u00e9", kind: "REG_EXPAND_SZ" });
+      // The broadcast's script runs (Add-Type and SendMessageTimeout) and says so.
+      expect(await store.broadcast()).toBe(true);
     } finally {
       await store.write({ value: "", kind: "REG_EXPAND_SZ" });
     }

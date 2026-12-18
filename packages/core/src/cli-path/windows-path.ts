@@ -38,8 +38,8 @@ export interface UserPathStore {
   read(): Promise<StoredPath | null>;
   /** Writes the value in the kind given; an empty value removes it. */
   write(v: StoredPath): Promise<void>;
-  /** Tells the running programs the environment changed (`WM_SETTINGCHANGE` "Environment"). */
-  broadcast(): Promise<void>;
+  /** Tells the running programs the environment changed (`WM_SETTINGCHANGE` "Environment"); whether it was sent. */
+  broadcast(): Promise<boolean>;
 }
 
 /** Adds or removes the folder through the store; writes (and broadcasts) only when the value changes. Answers whether it is
@@ -126,8 +126,9 @@ export function powershellUserPath(o: { systemRoot: string; name?: string; exec?
       if (r.code !== 0) throw new Error("the user's Path could not be written");
     },
     async broadcast() {
-      // Best effort: the value is written; a program that missed the broadcast sees it at its next start.
-      await exec(powershellArgs(o.systemRoot, BROADCAST_SCRIPT), 30_000).catch(() => undefined);
+      // The value is written whatever this answers: a program that missed the broadcast sees it at its next start.
+      const r = await exec(powershellArgs(o.systemRoot, BROADCAST_SCRIPT), 30_000).catch(() => undefined);
+      return r?.code === 0;
     },
   };
 }

@@ -50,6 +50,15 @@ export function readLink(mossHome: string, os: LinkOs): { kind: "none" } | { kin
   return text.startsWith(CMD_MARK) ? { kind: "ours", value: text } : { kind: "other" };
 }
 
+/** Whether MOSS's link is there and reaches a file: on macOS and Linux the link resolves to one; on Windows the `.cmd` names
+ *  `target` (the engine it would name now). A link to an engine that moved still works until the next start re-points it. */
+export function linkWorks(mossHome: string, target: string, os: LinkOs): boolean {
+  const now = readLink(mossHome, os);
+  if (now.kind !== "ours") return false;
+  if (os === "windows") return now.value === linkValue(mossHome, target, os);
+  return existsSync(linkPath(mossHome, os));
+}
+
 /** Whether the link is there and points at `target`. */
 export function linkIsCurrent(mossHome: string, target: string, os: LinkOs): boolean {
   const now = readLink(mossHome, os);

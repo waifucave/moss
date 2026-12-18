@@ -20,7 +20,7 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { posix } from "node:path";
 import { realHomeRefusal } from "../fence/real-home-guard";
-import { binDir, engineTarget, linkIsCurrent, linkPath, placeLink, readLink, removeLink, type LinkOs } from "./link";
+import { binDir, engineTarget, linkPath, linkWorks, placeLink, readLink, removeLink, type LinkOs } from "./link";
 import { addLine, commandFor, hasLine, removeLine, shellKind, type ShellKind } from "./startup-lines";
 import { pathHas, setUserPath, type UserPathStore } from "./windows-path";
 
@@ -177,7 +177,7 @@ export function cliPathHandler(d: CliPathDeps): CliPathHandler {
     const t = target();
     if (t === undefined) return { available: false, on: false, say: SAY.noEngine };
     if (readLink(d.mossHome, d.os).kind === "other") return { available: false, on: false, say: SAY.taken(linkPath(d.mossHome, d.os)) };
-    const linked = linkIsCurrent(d.mossHome, t, d.os);
+    const linked = linkWorks(d.mossHome, t, d.os);
     if (d.os === "windows") {
       const stored = d.userPath === undefined ? null : await d.userPath.read();
       const on = linked && pathHas(stored?.value ?? "", binDir(d.mossHome, d.os));
