@@ -27,7 +27,8 @@ data class BotSummary(val id: String, val last: Last? = null, val unread: Boolea
     enum class From { user, bot, note }
 }
 
-enum class MessageRole { user, bot, note, agent, question }
+/** `thinking`: a coding session's reasoning block ([ChatMessage.thinking]), one quiet row per block. */
+enum class MessageRole { user, bot, note, agent, question, thinking }
 
 /**
  * A question asked in the conversation, drawn where it was asked with how it ended. Its state comes from the core's
@@ -97,6 +98,8 @@ data class ChatMessage(
     val approval: CommandApproval? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,
+    /** A reasoning block (`role == thinking`): its row's title, state and text. */
+    val thinking: ThinkingBlock? = null,
 ) {
     companion object {
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */

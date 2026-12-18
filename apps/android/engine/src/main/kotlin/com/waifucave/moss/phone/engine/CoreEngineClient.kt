@@ -244,7 +244,8 @@ class CoreEngineClient(
     private suspend fun afterUp() {
         try {
             treeName = calls.selfComputerName() ?: treeName
-            synchronized(this) { devices = null }
+            // A page read again may not hold a reasoning row still streaming: its next event is told whatever it says.
+            synchronized(this) { devices = null; thinkingSaid.clear() }
             // Every followed session again, from the last event heard in it, in one pass.
             val follow = synchronized(this) { followed.catchUp() }
             for ((id, last) in follow) runCatching { calls.sessionAttach(id, last) }
@@ -292,9 +293,25 @@ class CoreEngineClient(
         synchronized(this) { followed.heard(i.session, i.seq.toLong()) }
         if (i.kind is ItemKind.TurnEnded) events.tryEmit(EngineEvent.StatusLine(i.session, null))
         val changes = observe(i)
-        message(i)?.let { events.tryEmit(EngineEvent.Message(i.session, it)) }
+        message(i)?.let { if (thinkingChanged(it)) events.tryEmit(EngineEvent.Message(i.session, it)) }
         for (c in changes) events.tryEmit(EngineEvent.Delivered(i.session, "${i.session}#${c.seq}", c.mark))
         if (i.kind is ItemKind.QuestionAsked || i.kind is ItemKind.QuestionResolved) events.tryEmit(EngineEvent.QuestionChanged(i.session))
+    }
+
+    /**
+     * What each open reasoning row last said (its title and whether it is hidden), by its id: a live block streams many events
+     * with the same title, and only a change is told. Forgotten when the block closes; bounded. Any other message is told.
+     */
+    private val thinkingSaid = LinkedHashMap<String, String>()
+    private fun thinkingChanged(m: ChatMessage): Boolean = synchronized(this) {
+        val t = m.thinking ?: return@synchronized true
+        if (!t.live) { thinkingSaid.remove(m.id); return@synchronized true }
+        val said = "${t.hidden}\u0000${t.title ?: ""}"
+        if (thinkingSaid[m.id] == said) return@synchronized false
+        thinkingSaid.remove(m.id)
+        thinkingSaid[m.id] = said
+        if (thinkingSaid.size > 64) thinkingSaid.remove(thinkingSaid.keys.first())
+        true
     }
 
     /** The marks of each followed conversation's own messages (`DeliveryTracker`). */
@@ -311,7 +328,8 @@ class CoreEngineClient(
         var m = Typed.message(i, isBot(i.session), ::deviceName) ?: return null
         m = tracker(i.session).let { t -> synchronized(t) { Typed.withMark(i, m, t) } }
         // A record shown as set aside ([EarlierShown]) has no place in the log to page back from.
-        if (!EarlierShown.isShown(i.seq.toLong())) synchronized(this) { seqAt.getOrPut(i.session) { TreeMap() }.merge(m.at, i.seq.toLong()) { a, b -> minOf(a, b) } }
+        // A live reasoning event borrows the log's newest seq: no place to page back from either.
+        if (m.thinking?.live != true && !EarlierShown.isShown(i.seq.toLong())) synchronized(this) { seqAt.getOrPut(i.session) { TreeMap() }.merge(m.at, i.seq.toLong()) { a, b -> minOf(a, b) } }
         return m
     }
 

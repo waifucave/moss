@@ -74,6 +74,8 @@ class FakeEngineClient(
         longNames,
         /** Paired; Alpha's conversation and the coding session c3's hold two messages each (a short conversation starts at the top). */
         shortChat,
+        /** Paired; a running coding session (c1) with its reasoning rows: titled and done, done with no title, hidden, and one still thinking. */
+        thinking,
     }
 
     class Failure(message: String) : Exception(message)
@@ -166,6 +168,11 @@ class FakeEngineClient(
                 sessionList.addAll(0, SampleData.longNameSessions)
                 for (b in SampleData.longNameBots) conversations[b.mainSession] = SampleData.conversation(b.id).toMutableList()
                 for (s in SampleData.longNameSessions) conversations[s.id] = SampleData.sessionMessages(s.id).toMutableList()
+            }
+            Scenario.thinking -> {
+                cardList = mutableListOf()
+                conversations["c1"] = SampleData.thinkingConversation().toMutableList()
+                statusLines["c1"] = "Working"
             }
             Scenario.shortChat -> {
                 conversations["s_alpha"] = SampleData.shortChat(MessageRole.bot).toMutableList()

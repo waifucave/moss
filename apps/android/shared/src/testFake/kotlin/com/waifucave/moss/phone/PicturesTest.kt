@@ -160,6 +160,13 @@ val PICTURES = listOf(
     code("34-bar-home", FakeLaunch.of(scenario = Scenario.tabBar)),
     code("35-bar-four-largest", FakeLaunch.of(Screen.session, scenario = Scenario.tabBar), fontScale = 2f),
     code("36-bar-home-largest", FakeLaunch.of(scenario = Scenario.tabBar), fontScale = 2f),
+    // MOSS Code's reasoning rows: titled and done, done with no title, hidden, one still running (its title longer than its row);
+    // a done row opened, the hidden one opened; the rows at the largest text.
+    code("40-thinking-rows", FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1")),
+    Picture("code-41-thinking-open", true, FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1", scrollTop = true).still(), press = "Reading the pairing test and its fixtures · 6s"),
+    Picture("code-42-thinking-hidden-open", true, FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1").still(), press = "Thought it through · 3s"),
+    code("43-thinking-largest", FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1"), fontScale = 2f),
+    Picture("code-44-thinking-open-largest", true, FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1", scrollTop = true).still(), fontScale = 2f, press = "Reading the pairing test and its fixtures · 6s"),
     // Both first screens scrolled: the top row stays at the top and the list passes under its fade.
     Picture("moss-53-list-scrolled", false, FakeLaunch.of().still(), scroll = "bots-list"),
     Picture("code-37-sessions-scrolled", true, FakeLaunch.of().still(), scroll = "sessions-list"),
