@@ -353,7 +353,8 @@ async function addNote(ctx: ExampleCtx, run: Run, facts: string[]): Promise<void
   }
   const got = await tool(ctx, run, "CreativeExecute", { app: "design", command: "node.get", params: { id: Number(id), fields: ["fills"] } }, true);
   const fill = firstFillHex(got.text);
-  const out = await tool(ctx, run, "CreativeExecute", { app: "design", command: "file.export", params: { ids: [Number(id)], format: "png", scale: 4 } }, true);
+  // At 2x the PNG's base64 stays inside the 2000 characters of a tool result the fake model keeps (4x was cut off).
+  const out = await tool(ctx, run, "CreativeExecute", { app: "design", command: "file.export", params: { ids: [Number(id)], format: "png", scale: 2 } }, true);
   const data = /"data":\s*"([A-Za-z0-9+/=]+)"/.exec(out.text)?.[1];
   const exported = data === undefined ? undefined : commonestOpaque(Buffer.from(data, "base64"));
   facts.push(`new text "A note" (node.create on the page, no fill): document fill ${fill ?? `unread (${got.text.slice(0, 120)})`}; its colour in a PNG export ${exported ?? `unread (${out.text.slice(0, 120)})`}`);
