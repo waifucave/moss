@@ -14,7 +14,8 @@ export { EDITOR_LOOK_STEP };
 export const SKIPPED_NO_RESTART = "editor: this run does not own its app (no restartApp: only a unit's own window can quit and start it again), so the look row proves nothing here";
 
 /** The person's own choices: a theme MOSS never picks and the minimap MOSS's look turns off. */
-export const PERSON_THEME = "Default Dark+";
+// By its id now: a setting with the old name ("Default Dark+") is rewritten by the editor itself in the person's file.
+export const PERSON_THEME = "Dark+";
 export const PERSON_KEYS = { "editor.minimap.enabled": true, "workbench.colorTheme": PERSON_THEME } as const;
 /** The side bar of the person's theme as the page reads it (Default Dark+'s `sideBar.background`, #252526). */
 const DARK_PLUS_SIDEBAR = "rgb(37, 37, 38)";
