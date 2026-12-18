@@ -103,7 +103,7 @@ struct SessionListRow: View {
             AgentMarkView(backend: session.backend, size: 48)
             VStack(alignment: .leading, spacing: 2) {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
-                    Text(session.title ?? "Untitled").font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    Text(session.title ?? "Untitled").font(.body.weight(.semibold)).fadesWhenLong()
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                     Text(TimeText.stamp(at: session.updatedAt, now: now)).font(.subheadline).foregroundStyle(.secondary)
                 }

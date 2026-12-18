@@ -52,6 +52,12 @@ describe("the footer row stays on one line", () => {
     expect(decl(".cl-composer__spacer", "flex")).toBe("1 1 auto");
   });
 
+  test("the level and the model are one size: no rule on a plain button outranks a pill's own text size", () => {
+    expect(decl(".cl-composer__pill", "font-size")).toBe("var(--moss-font-size-label)");
+    const onButtons = rules.filter((r) => /\bbutton\b/.test(r.prelude) && r.declarations.some((d) => d.property === "font" || d.property === "font-size")).map((r) => r.prelude.trim());
+    expect(onButtons).toEqual([":where(.cl-composer) button"]);
+  });
+
   test("the effort word gives way whole first, then the computer's name", () => {
     expect(decl('.cl-composer__under[data-drop="1"] [data-drop-order="1"]', "display")).toBe("none");
     expect(decl('.cl-composer__under[data-drop="2"] [data-drop-order]', "display")).toBe("none");

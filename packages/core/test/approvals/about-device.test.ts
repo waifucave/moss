@@ -106,4 +106,30 @@ describe("a card about a device", () => {
     expect(((await methods["card.list"]!(second, {})) as { cards: unknown[] }).cards).toEqual([]);
     off();
   });
+  test("a device's add card (this computer only): no phone and no second computer is sent, listed or shown it and none can answer it; this computer's app is and does", async () => {
+    const kinds: Record<string, string> = { [LOST]: "phone", [MINE]: "phone", "laptop-desktop-device-01": "desktop" };
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), verify: () => true, deviceKind: (id) => kinds[id] });
+    const methods = cardMethods(() => broker);
+    const lost = phone(LOST), mine = phone(MINE);
+    const laptop = conn("remote", { kind: "user", client: "app", device: "laptop-desktop-device-01" }), app = conn("app", { kind: "user", client: "app" });
+    const r = { connections: () => [lost, mine, laptop, app][Symbol.iterator](), now: () => 1 };
+    const off = approvalCoreEvents(broker, (event, opts) => sendCoreEvent(r, event, opts), () => 1);
+    const add: ApprovalRequest = { kind: "change", origin: "user", computers: [], effect: "other", change: "device-add", computersOnly: { thisOnly: true }, fields: { title: { type: "text", text: "Add this device?" } } };
+    const { card, decided } = await raised(broker, add);
+    const types = (c: { got: unknown[] }) => c.got.map((e) => (e as { type: string }).type);
+    for (const c of [lost, mine, laptop]) {
+      expect(c.got).toEqual([]);
+      expect(((await methods["card.list"]!(c, {})) as { cards: unknown[] }).cards).toEqual([]);
+      await expect(methods["card.get"]!(c, { id: card.id }) as Promise<unknown>).rejects.toThrow(/no card/);
+    }
+    expect(types(app)).toEqual(["card_requested"]);
+    const proof = (device: string) => ({ via: "device" as const, device, at: 0, signature: "AAAA" });
+    expect(await methods["card.answer"]!(laptop, { id: card.id, hash: card.hash, option: card.options[0]!.id, proof: proof("laptop-desktop-device-01") })).toMatchObject({ accepted: false });
+    expect(await methods["card.answer"]!(mine, { id: card.id, hash: card.hash, option: card.options[0]!.id, proof: proof(MINE) })).toMatchObject({ accepted: false });
+    expect(broker.cards().map((c) => c.id)).toEqual([card.id]);
+    await broker.answer(card.id, { optionId: card.options[0]!.id, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" });
+    await expect(decided).resolves.toMatchObject({ allowed: true });
+    for (const c of [lost, mine, laptop]) expect(c.got).toEqual([]);
+    off();
+  });
 });

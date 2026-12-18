@@ -1,12 +1,12 @@
 // This computer's live-folder mount as the Settings row reads it (`computers.mountStatus`, and `computers_mount_changed` on each change):
 // per computer, never synced. The mount is made only for a session whose recorded shell mode is by-folder; in attached mode (the person's
-// pick; by-folder is the default until the switch) nothing is mounted, so the row says `off` while no by-folder session needs it. On
+// default) nothing is mounted, so the row says `off` while no by-folder session needs it. On
 // Windows the file system the mount stands on (WinFsp) is installed through one Windows prompt, asked once at the first moment it is needed:
-// when the person picks by-folder, or at the engine's start with by-folder in effect (the default included); never in attached mode, and not
+// when the person picks by-folder, or at the engine's start with by-folder stored; never in attached mode (the default), and not
 // again after a no (a pick of by-folder is the person's own act and asks again). The row follows that: waiting-for-approval while the prompt
 // is up, installing, then ready, or declined or failed (by-folder still works by routing without it).
 import type { MountStatusKind, Os } from "@waifucave/moss-protocol";
-import { shellModeOf } from "../tree/route";
+import { newSessionShellMode } from "../tree/route";
 import type { MountSupport } from "./manager";
 import { WINFSP_CREDIT, WINFSP_REPOSITORY, type WinFspSetup } from "./winfsp-setup";
 
@@ -64,7 +64,7 @@ export class MountStatusTracker {
     if (p?.kind === "installing") return { status: "installing", detail: `Adding the file system the live folders use (WinFsp, ${WINFSP_CREDIT}).` };
     if (p?.kind === "declined") return { status: "declined", detail: "You said no to Windows' prompt, so no live folder is made; by-folder still works by running each command on the computer that holds the folder." };
     if (p?.kind === "failed") return { status: "failed", detail: `The file system the live folders use couldn't be added (${p.why}); by-folder still works by running each command on the computer that holds the folder.` };
-    const attached = shellModeOf(this.#d.mode()) === "attached";
+    const attached = newSessionShellMode(this.#d.mode()) === "attached";
     if (attached && this.#d.byFolderSessions() === 0) return { status: "off", detail: "Nothing is mounted: sessions are attached to one computer at a time." };
     const s = this.#d.support();
     if ("none" in s) return { status: "unsupported", detail: this.#d.os === "windows" ? `${s.none} (${WINFSP_REPOSITORY})` : s.none };
@@ -83,10 +83,10 @@ export class MountStatusTracker {
   /** The stored setting was written: a new pick of by-folder on Windows, with WinFsp absent, installs it (one prompt). Only a CHANGE to
    *  by-folder counts: a stored default, a restart or another setting's edit never prompts. */
   settingsChanged(): void {
-    const was = this.#mode;
+    const was = newSessionShellMode(this.#mode);
     this.#mode = this.#d.mode();
     // Back to attached: a no or a failure of a pick of by-folder is no longer what the row says (an install still being asked or run stays).
-    if (shellModeOf(this.#mode) === "attached" && (this.#phase?.kind === "declined" || this.#phase?.kind === "failed")) this.#phase = undefined;
+    if (newSessionShellMode(this.#mode) === "attached" && (this.#phase?.kind === "declined" || this.#phase?.kind === "failed")) this.#phase = undefined;
     if (this.#mode === "by-folder" && was !== "by-folder") {
       // The person's own pick: asked again even after an earlier no.
       this.#declinedHere = false;
@@ -95,7 +95,7 @@ export class MountStatusTracker {
     } else this.refresh();
   }
 
-  /** The engine's start: with by-folder in effect (stored or the default) on Windows and WinFsp missing, the same prompt as a pick of by-folder,
+  /** The engine's start: with by-folder stored (the default is attached) on Windows and WinFsp missing, the same prompt as a pick of by-folder,
    *  once; not again after a no (`declinedBefore`), never in attached mode. */
   async start(): Promise<void> {
     this.#lastOthers = this.#d.others?.() ?? 0;
@@ -112,7 +112,7 @@ export class MountStatusTracker {
 
   /** Windows, by-folder in effect, another computer paired, no no and no ask in this run: the prompt, when WinFsp is missing. */
   async #askIfWanted(): Promise<void> {
-    if (this.#d.os !== "windows" || shellModeOf(this.#d.mode()) !== "by-folder") return;
+    if (this.#d.os !== "windows" || newSessionShellMode(this.#d.mode()) !== "by-folder") return;
     if ((this.#d.others?.() ?? 0) === 0 || this.#askedHere || this.#declinedHere) return;
     if (await this.#d.declinedBefore?.() === true) return;
     await this.installIfNeeded();

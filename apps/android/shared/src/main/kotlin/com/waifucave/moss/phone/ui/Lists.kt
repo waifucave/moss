@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -162,7 +163,7 @@ private fun PinnedFace(row: BotRow, waiting: Boolean, onOpen: () -> Unit, onUnpi
                 if (waiting) WaitingDot(12.dp, Modifier.align(Alignment.TopEnd))
             }
             Spacer(Modifier.height(8.dp))
-            Text(row.bot.name, style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            NameText(row.bot.name, MossType.footnote, c.secondary, Modifier.testTag("name"))
         }
         DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text("Unpin") }, onClick = { menu = false; onUnpin() }) }
     }
@@ -200,7 +201,7 @@ private fun BotListRow(row: BotRow, now: Long, waiting: Boolean, pinned: Boolean
                     Text(row.bot.name, style = MossType.name, color = c.text)
                     if (row.lastAt > 0) Text(TimeText.stamp(row.lastAt, now), style = MossType.line, color = c.secondary)
                 } else Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(row.bot.name, style = MossType.name, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    NameText(row.bot.name, MossType.name, c.text, Modifier.weight(1f).testTag("name"))
                     if (row.lastAt > 0) Text(TimeText.stamp(row.lastAt, now), style = MossType.line, color = c.secondary)
                 }
                 Spacer(Modifier.height(2.dp))
@@ -299,7 +300,7 @@ private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabB
                 Text(s.title ?: "Untitled", style = MossType.name, color = c.text, maxLines = 3)
                 Text(TimeText.stamp(s.updatedAt, now), style = MossType.line, color = c.secondary)
             } else Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(s.title ?: "Untitled", style = MossType.name, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                NameText(s.title ?: "Untitled", MossType.name, c.text, Modifier.weight(1f).testTag("name"))
                 Spacer(Modifier.width(8.dp))
                 Text(TimeText.stamp(s.updatedAt, now), style = MossType.line, color = c.secondary)
             }

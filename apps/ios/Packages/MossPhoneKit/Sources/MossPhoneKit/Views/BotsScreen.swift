@@ -108,7 +108,7 @@ struct PinnedFace: View {
             BotFaceView(name: row.bot.name, face: row.bot.face, mood: mood, size: 76)
                 .overlay(alignment: .bottomTrailing) { if row.unread { UnreadDot(size: 12).padding(2) } }
                 .overlay(alignment: .topTrailing) { if waiting { Circle().fill(Theme.waiting).frame(width: 12, height: 12).overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 2)).padding(2).accessibilityHidden(true) } }
-            Text(row.bot.name).font(.footnote).foregroundStyle(.secondary).lineLimit(1).padding(.top, 2)
+            Text(row.bot.name).font(.footnote).foregroundStyle(.secondary).fadesWhenLong(wrapLines: 1).padding(.top, 2)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
@@ -129,7 +129,7 @@ struct BotListRow: View {
                 .overlay(alignment: .bottomTrailing) { if row.unread { UnreadDot(size: 11).padding(1) } }
             VStack(alignment: .leading, spacing: 2) {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())) {
-                    Text(row.bot.name).font(.body.weight(.semibold)).lineLimit(1)
+                    Text(row.bot.name).font(.body.weight(.semibold)).fadesWhenLong()
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                     if row.lastAt > 0 { Text(TimeText.stamp(at: row.lastAt, now: now)).font(.subheadline).foregroundStyle(.secondary) }
                 }

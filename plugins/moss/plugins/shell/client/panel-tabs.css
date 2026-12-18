@@ -37,16 +37,17 @@
   background: var(--moss-color-text-muted);
 }
 
+/* + stands beside the tabs: as high as a tab, square, with a tab's corner. */
 .cl-panel-tabs__new {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: var(--moss-control-tab-height);
+  height: var(--moss-control-tab-height);
   padding: 0;
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--moss-control-tab-radius);
   background: transparent;
   color: var(--moss-color-text-secondary);
   cursor: pointer;
@@ -133,6 +134,7 @@
 
 .cl-panel-tabs__new-wrap {
   position: relative;
+  display: flex;
   flex: none;
 }
 

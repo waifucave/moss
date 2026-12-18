@@ -24,7 +24,7 @@ import { builtClientUrl } from "./files";
 import { StringStore, stringTable } from "./strings";
 import { CORE_STRINGS } from "./core-strings";
 import { isSealedLookAllowed } from "@waifucave/moss-plugin-sdk";
-import { fieldPage, buttonPage, ownCardPage, placeholderPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
+import { fieldPage, pairFieldPage, buttonPage, ownCardPage, placeholderPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
 import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import { homedir } from "node:os";
 import { sealHeaders } from "./documents";
@@ -1605,6 +1605,11 @@ export class UiRuntime {
       const summary = this.summaryOf(card);
       if (summary === undefined || (element === "field:preview" && summary.preview === undefined)) return undefined;
       return summaryFieldPage({ cardId: card.id, token, field: element === "field:summary" ? "summary" : "preview", summary, tokens });
+    }
+    if (element === "field:what") {
+      // A device's add card: the words block with the device's name and kind, in the one frame a part places for what the card says.
+      const pair = pairFieldPage({ cardId: card.id, token, fields: card.fields, tokens });
+      if (pair !== undefined) return pair;
     }
     if (element.startsWith("field:")) {
       const value = card.fields[element.slice("field:".length)];

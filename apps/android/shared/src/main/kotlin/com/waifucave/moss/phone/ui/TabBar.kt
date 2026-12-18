@@ -176,8 +176,8 @@ fun IconPickerContent(row: SessionRow, current: String, onPick: (String) -> Unit
     run {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).testTag("icon-picker")) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(row.title ?: "Choose an icon", style = MossType.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).semantics { heading() })
+                NameText(row.title ?: "Choose an icon", MossType.title, c.text,
+                    Modifier.weight(1f).semantics { heading() }.testTag("name"))
                 TextButton(onClick = onDone) { Text("Done", color = c.text) }
             }
             FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
@@ -270,7 +270,7 @@ fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -
                             SessionIcon(model.shownIcon(row), 24.dp, c.secondary)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(row.title ?: "Untitled", style = MossType.line, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                NameText(row.title ?: "Untitled", MossType.line, c.text, Modifier.testTag("name"))
                                 Text(barDetail(row, withState = true), style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Icon(Icons.Outlined.AddCircleOutline, null, tint = if (model.isFull) c.tertiary else c.text)
@@ -290,7 +290,7 @@ private fun BarEditRow(item: BarItem, model: TabBarModel) {
             SessionIcon(item.icon, 24.dp, c.text)
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(item.row.title ?: "Untitled", style = MossType.line, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                NameText(item.row.title ?: "Untitled", MossType.line, c.text, Modifier.testTag("name"))
                 Text(barDetail(item.row), style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
