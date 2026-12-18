@@ -744,6 +744,30 @@ export class PluginMcp {
     }
   }
 
+  /** `#list` for the second try after a worker went: given up the moment the host marks the plugin stopped on purpose. A stop (a removal,
+   *  a switch-off) closes the plugin's channels first and marks it stopped only after its worker has answered the stop, which on a busy
+   *  computer is later than `HOST_STATE_WAIT_MS`: a channel opened in between is never closed by it, and would wait out the whole listing
+   *  limit for a worker that is not coming back. */
+  async #listWhileHosted(key: string, c: Contribution): Promise<Listed> {
+    const watch = this.#o.host.watch;
+    if (watch === undefined) return this.#list(key, c);
+    let off: Unsubscribe | undefined;
+    const stopped = new Promise<never>((_, reject) => {
+      off = watch.call(this.#o.host, (s) => { if (s.pluginId === c.pluginId && s.state === "stopped") reject(new ContractError("plugin_stopped", `plugin stopped: ${s.reason ?? "stopped"}`)); });
+    });
+    const listing = this.#list(key, c);
+    stopped.catch(() => {});
+    listing.catch(() => {});
+    try {
+      return await Promise.race([listing, stopped]);
+    } catch (err) {
+      if ((err as { code?: unknown } | null)?.code === "plugin_stopped") { this.#clients.get(key)?.client.close(); this.#clients.delete(key); }
+      throw err;
+    } finally {
+      off?.();
+    }
+  }
+
   /** One server's listing task: lists it, again while it was asked to, and publishes each result. */
   #listOne(key: string): Promise<void> {
     // A listing any trigger but the retry timer starts counts the tries from the beginning.
@@ -760,6 +784,7 @@ export class PluginMcp {
         if (c === undefined || this.#closed) return;
         try {
           let listed: Listed;
+          let relisted = false;
           try {
             listed = await this.#list(key, c);
           } catch (err) {
@@ -772,21 +797,26 @@ export class PluginMcp {
             // see the plugin still "running" for an instant: the host's state is given that instant before it is read.
             await this.#hostStateSettled(c.pluginId);
             if (this.#stoppedOnPurpose(c.pluginId) || this.#closed || this.#want.get(key) === undefined) return;
-            this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its plugin's worker went during the listing${this.#why(c.pluginId)}; listing again`);
+            // What the host said when the worker went, as it is now: the line is written once the second listing has an outcome (below).
+            const went = `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its plugin's worker went during the listing${this.#why(c.pluginId)}; listing again`;
             try {
-              listed = await this.#list(key, c);
+              listed = await this.#listWhileHosted(key, c);
             } catch (again) {
-              // Removed or switched off while the second listing ran: not a failure either.
-              if (this.#stoppedOnPurpose(c.pluginId)) return;
+              // Removed or switched off while the second listing ran: not a failure either, and no line (the worker did not go
+              // under a server that was still wanted; its plugin was being stopped, slower than the host's state wait).
+              if (this.#stoppedOnPurpose(c.pluginId) || this.#closed || this.#want.get(key) === undefined) return;
+              this.#o.log?.(went);
               throw again;
             }
+            this.#o.log?.(went);
+            relisted = true;
           }
           if (this.#closed || this.#want.get(key) === undefined) return;
           const tries = this.#retries.get(key)?.n ?? 0;
           this.#clearRetry(key);
           const names = listed.tools.map((t) => t.name).join(", ");
           const before = this.#listed.get(key);
-          if (before === undefined || before.stopped !== undefined || before.tools.map((t) => t.name).join(", ") !== names) {
+          if (relisted || before === undefined || before.stopped !== undefined || before.tools.map((t) => t.name).join(", ") !== names) {
             this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: listed ${listed.tools.length} tool(s)${names === "" ? "" : `: ${names}`}${tries > 0 ? ` (after ${tries} ${tries === 1 ? "try" : "tries"})` : ""}`);
           }
           this.#listed.set(key, listed);
