@@ -22,7 +22,7 @@ The faces are alive: they blink and look about. With your system's *reduce motio
 
 ## Pinning a face
 
-To change how a bot looks, open its settings and find **Face**. Pick a shape, a colour, eyes or a temper, and that trait stays as you chose it, whatever the name makes. **From the name** puts a trait back.
+To change how a bot looks, open its settings: they open on **Face**. Pick a shape, a colour, eyes or a temper, and that trait stays as you chose it, whatever the name makes. **From the name** puts a trait back.
 
 ## Moods
 

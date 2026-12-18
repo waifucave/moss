@@ -60,17 +60,17 @@ The button at the top right of the conversation opens the bot's side panel.
 
 Each bot keeps notes for itself in a memory folder of its own: an index file, `MEMORY.md`, that links to the rest. It reads and writes them like any other files; there is no special memory tool. Its memory goes with it to your other computers; its background agents' transcripts stay on the computer that ran them.
 
-You can read everything a bot keeps in its settings, under **Memory**. To change what it remembers, tell it.
+You can read everything a bot keeps in its settings, on the **Memory** tab. To change what it remembers, tell it.
 
 ## Its settings
 
-Open a bot's settings from the side panel's settings button, or from your account at the bottom of the list. There you can change its model, pin its face, and read its memory.
+Open a bot's settings from the side panel's settings button, the settings button at the top of its conversation, or a right click on it in the list. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Face**: the bot's name, and the shape, colour, eyes and temper of its face, the bot drawn beside them. Then come MOSS's own tabs: **Model**, **Visual answers**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
 
-**Effort.** Beside the model, an **Effort** choice shows when the model the bot runs on (its own, or your default model) offers effort levels. **Model's default** leaves it to the model, and names the level that means. When you switch to a model that doesn't offer the effort you picked, the effort goes back to the model's default.
+**Effort.** On the **Model** tab, below the model, an **Effort** choice shows when the model the bot runs on (its own, or your default model) offers effort levels. **Model's default** leaves it to the model, and names the level that means. When you switch to a model that doesn't offer the effort you picked, the effort goes back to the model's default.
 
 When you're done with a bot, **Archive** puts it away. Nothing is deleted: its conversation, memory and routines come back with it when you bring it back from Settings.
 
-To delete instead, open the bot's settings: under **Delete**, **Delete the conversation with** and its name empties its conversation, and **Delete** and its name deletes the bot. A card says what goes and what stays before anything is deleted, and it can't be undone. Deleting removes it from this computer only: your other computers keep their copies until you delete it there too. [Archiving and deleting](/docs/archiving/#deleting) has more.
+To delete instead, open the bot's settings, on the **Archive and delete** tab: under **Delete**, **Delete the conversation with** and its name empties its conversation, and **Delete** and its name deletes the bot. A card says what goes and what stays before anything is deleted, and it can't be undone. Deleting removes it from this computer only: your other computers keep their copies until you delete it there too. [Archiving and deleting](/docs/archiving/#deleting) has more.
 
 ## Talking out loud
 
