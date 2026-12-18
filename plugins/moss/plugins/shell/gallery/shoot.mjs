@@ -201,6 +201,13 @@ async function checkLayers(page, id) {
             const fr = first.getBoundingClientRect();
             if (fr.top < br.top - 1 || (fr.bottom > br.bottom + 1 && fr.height <= br.height)) failures.push(`a card's first words (${fr.top.toFixed(1)}-${fr.bottom.toFixed(1)}) are not whole inside the words box (${br.top.toFixed(1)}-${br.bottom.toFixed(1)})`);
           }
+          // No field of the words is cut through its middle at the box's foot: after the first, every field shown is whole, so no line of it is half drawn.
+          if (/^screen\/(cards-two|cards-three|card-long)-(1024|1440)$/.test(id)) {
+            for (const k of [...body.children].slice(1)) {
+              const kr = k.getBoundingClientRect();
+              if (kr.height > 0 && kr.top < br.bottom - 0.5 && kr.bottom > br.bottom + 1) failures.push(`a card's words are cut through a field (${kr.top.toFixed(1)}-${kr.bottom.toFixed(1)}) at the foot of their box (${br.bottom.toFixed(1)})`);
+            }
+          }
           if (openBtn && openBtn.getBoundingClientRect().height > 0) failures.push("a card that shows its words also draws the press that opens it");
         } else {
           const ob = openBtn?.getBoundingClientRect();
