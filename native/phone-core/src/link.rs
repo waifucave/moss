@@ -438,6 +438,10 @@ struct Inner {
     cards: StdMutex<CardTable>,
     /// The phone's own browser: the computer's `browser.phone` stream, across reconnects (`tab_phone.rs`).
     phone: Arc<tab_phone::PhoneBridge>,
+    /// Each bot's last known face and view, across reconnects: a `bot_changed` (no face) keeps the face its record has.
+    faces: StdMutex<crate::engine::Faces>,
+    /// A `bot.records` that failed is asked again once in the background; set while that is under way.
+    faces_retry: AtomicBool,
 }
 
 /// A paired computer's link and client connection, kept up by the core until `disconnect`.
@@ -573,6 +577,8 @@ pub fn start(ep: iroh::Endpoint, identity: Arc<Identity>, computer: PairedComput
         serial: SERIAL.fetch_add(1, Ordering::Relaxed),
         cards: StdMutex::new(CardTable::default()),
         phone: Arc::default(),
+        faces: StdMutex::default(),
+        faces_retry: AtomicBool::new(false),
     });
     let me = inner.clone();
     crate::runtime::handle().spawn(async move { me.run().await });
@@ -943,7 +949,7 @@ impl Inner {
         }
         let kind = if method == "core.event" { params.get("type").and_then(Value::as_str) } else { None };
         let typed = match kind {
-            Some("bot_changed") => params.get("bot").and_then(crate::engine::bot).map(|bot| ConnEvent::BotChanged { bot }),
+            Some("bot_changed") => params.get("bot").and_then(crate::engine::bot).map(|bot| ConnEvent::BotChanged { bot: self.faces().view(bot) }),
             Some("bot_summary_changed") => params.get("summary").and_then(crate::engine::summary).map(|summary| ConnEvent::BotSummaryChanged { summary }),
             Some("bot_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_bot_id(i)).map(|id| ConnEvent::BotRemoved { id: id.to_string() }),
             Some("session_changed") => params.get("session").and_then(crate::engine::session_row).map(|session| ConnEvent::SessionChanged { session }),
@@ -952,8 +958,27 @@ impl Inner {
             _ => None,
         };
         if let Some(e) = typed {
+            if let ConnEvent::BotRemoved { id } = &e {
+                self.faces().removed(id);
+            }
             self.emit(e);
             return;
+        }
+        // A bot's record changed (its face among it): the bot as last shown, with its state kept and the record's face, so
+        // a face the person changed on the computer shows. The notification is still handed on as it came.
+        match kind {
+            Some("bot_record_changed") => {
+                let changed = params.get("bot").and_then(|r| self.faces().record(r));
+                if let Some(bot) = changed {
+                    self.emit(ConnEvent::BotChanged { bot });
+                }
+            }
+            Some("bot_record_removed") => {
+                if let Some(id) = params.get("id").and_then(Value::as_str) {
+                    self.faces().removed(id);
+                }
+            }
+            _ => {}
         }
         // A screen session ended on the computer: the watch it names ends with its reason (`screen_watch.rs`). The
         // notification is still handed on as it came.
@@ -984,6 +1009,38 @@ impl Inner {
             return;
         }
         self.emit(ConnEvent::Notification { method: method.into(), params_json: params.to_string() });
+    }
+
+    fn faces(&self) -> std::sync::MutexGuard<'_, crate::engine::Faces> {
+        self.faces.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `bot.list` with the faces kept here. A `bot.records` that failed leaves the known faces, and is asked again once a
+    /// little later: the faces it brings that differ reach the app as `bot_changed`.
+    async fn bots(self: &Arc<Self>) -> Result<Vec<crate::engine::Bot>, CoreError> {
+        let (bots, failed) = crate::engine::bots_kept(&**self, &self.faces).await?;
+        if failed && !self.faces_retry.swap(true, Ordering::AcqRel) {
+            let me = self.clone();
+            crate::runtime::handle().spawn(async move {
+                for wait in [2u64, 8, 30] {
+                    tokio::time::sleep(Duration::from_secs(wait)).await;
+                    if me.closed.load(Ordering::Acquire) {
+                        break;
+                    }
+                    if let Ok(r) = me.call("bot.records", json!({})).await {
+                        if r.is_object() {
+                            let changed = me.faces().records(&r);
+                            for bot in changed {
+                                me.emit(ConnEvent::BotChanged { bot });
+                            }
+                            break;
+                        }
+                    }
+                }
+                me.faces_retry.store(false, Ordering::Release);
+            });
+        }
+        Ok(bots)
     }
 
     async fn session(&self, wait: Duration) -> Result<Arc<Session>, CoreError> {
@@ -1321,7 +1378,7 @@ impl Connection {
 
     /// `bot.list`, each bot with its face (`bot.records`).
     pub async fn bots(&self) -> Result<Vec<crate::engine::Bot>, CoreError> {
-        typed!(self, |i| crate::engine::bots(&*i))
+        typed!(self, |i| i.bots())
     }
     pub async fn bot_summaries(&self) -> Result<Vec<crate::engine::BotSummary>, CoreError> {
         typed!(self, |i| crate::engine::bot_summaries(&*i))

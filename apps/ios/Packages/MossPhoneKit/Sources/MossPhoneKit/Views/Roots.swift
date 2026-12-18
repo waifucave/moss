@@ -45,6 +45,7 @@ public struct AppLaunch {
             case "screenShare": l.scenario = .screenShare
             case "notices": l.scenario = .notices
             case "tabBar": l.scenario = .tabBar
+            case "longNames": l.scenario = .longNames
             case "tabBarMany": l.scenario = .tabBarMany
             default: break
             }
@@ -102,9 +103,11 @@ public struct AppLaunch {
     #if DEBUG
     var sendsOnOpen: String? { scenario == .sendFails ? "Can you also look at the invoice?" : nil }
     /// The bar the person already made (for the picture of a long bar).
-    var barSeed: [String]? { scenario == .tabBarMany ? ["c1", "c2", "c3", "c4", "c5", "m1", "m2"] : nil }
+    var barQuery: String { screen == .barEdit && scenario != .longNames ? "test" : "" }
+    var barSeed: [String]? { scenario == .tabBarMany ? ["c1", "c2", "c3", "c4", "c5", "m1", "m2"] : (scenario == .longNames ? SampleData.longNameBar : nil) }
     #else
     var sendsOnOpen: String? { nil }
+    var barQuery: String { "" }
     var barSeed: [String]? { nil }
     #endif
 }
@@ -118,8 +121,8 @@ enum Fake {
     static var now: Int64 { SampleData.now }
     static var computerName: String { SampleData.computerName }
     static var phoneName: String { SampleData.phoneName }
-    static var bots: [Bot] { SampleData.bots }
-    static var sessions: [SessionRow] { SampleData.sessions + SampleData.manySessions(60) }
+    static var bots: [Bot] { SampleData.bots + SampleData.longNameBots }
+    static var sessions: [SessionRow] { SampleData.sessions + SampleData.longNameSessions + SampleData.manySessions(60) }
     #else
     static func client(_ l: AppLaunch) -> any EngineClient { NoEngineClient() }
     static var pinned: [String] { [] }
@@ -387,7 +390,7 @@ public struct MossCodeRoot: View {
                                 onDone: { iconRow = nil })
             }
             .sheet(isPresented: $showEditor) {
-                BarEditorSheet(model: bar, query: launch.screen == .barEdit ? "test" : "", onDone: { showEditor = false })
+                BarEditorSheet(model: bar, query: launch.barQuery, onDone: { showEditor = false })
             }
     }
 
@@ -481,8 +484,30 @@ struct SessionConversationView: View {
     let session: SessionRow
     var body: some View {
         ConversationScreen(model: model, cards: cards)
+            // The title is the bar's own principal item (not the system's title): a long name fades out at its end like the Mac's,
+            // never ending in "…". The stack still carries the name (the back button's label, VoiceOver's heading).
             .navigationTitle(session.title ?? "Session")
-            .navigationSubtitle([AgentLook.of(session.backend).name, session.model].compactMap { $0 }.joined(separator: " · "))
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { AgentMarkView(backend: session.backend, size: 28) } }
+            .toolbar {
+                ToolbarItem(placement: .principal) { SessionTitle(title: session.title ?? "Session", subtitle: subtitle) }
+                ToolbarItem(placement: .topBarTrailing) { AgentMarkView(backend: session.backend, size: 28) }
+            }
+    }
+    private var subtitle: String { [AgentLook.of(session.backend).name, session.model].compactMap { $0 }.joined(separator: " · ") }
+}
+
+/// A coding session's name over the agent and model it runs, in the bar: each on one line, faded at its end when too long.
+struct SessionTitle: View {
+    let title: String
+    let subtitle: String
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(title).font(.headline).fadesWhenLong(wrapLines: 1)
+            if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(subtitle)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("session-title")
     }
 }

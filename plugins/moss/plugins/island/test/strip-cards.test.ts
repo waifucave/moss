@@ -23,4 +23,13 @@ describe("the island's strip", () => {
       { id: "card_2", kind: "link", issuedAt: 7 },
     ]);
   });
+
+  test("a pairing request is never on the island; an agent's or a routine's request still is", () => {
+    const meta: CardMeta = { id: "card_5", kind: "change", origin: "user", subject: "device-add", computer: null, issuedAt: 1, options: [{ id: "approve", kind: "approve" }, { id: "deny", kind: "deny" }] };
+    expect(islandCards([meta])).toEqual([]);
+    expect(islandCards([{ ...meta, subject: "plugin-load" }])).toHaveLength(1);
+    expect(islandCards([{ ...meta, id: "card_6", origin: "routine" }]).map((c) => c.id)).toEqual(["card_6"]);
+    expect(islandCards([{ ...meta, id: "card_7", kind: "tool", origin: "bot" }]).map((c) => c.id)).toEqual(["card_7"]);
+    expect(islandCards([meta, { ...meta, id: "card_8", origin: "agent" }]).map((c) => c.id)).toEqual(["card_8"]);
+  });
 });

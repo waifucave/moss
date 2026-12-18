@@ -38,12 +38,7 @@ public struct SessionsScreen: View {
     public var body: some View {
         let waiting = waiting
         List {
-            TopBar(waiting: cards.waitingCount, plusLabel: "New session", onSettings: onSettings, onBell: onBell, onSearch: { searching = true }, onPlus: onNew)
-                .listRow()
             if let notices, !notices.notices.isEmpty, !searching { NoticesRow(model: notices, onOpen: onNotices).listRow() }
-            if searching {
-                SearchField(text: $query, prompt: "Search sessions", onCancel: { searching = false; query = "" }).listRow(top: 8, bottom: 8)
-            }
             switch LinkNotice.of(connection: model.connection, loadFailed: model.loadFailed, reconnecting: reconnecting) {
             case .none: EmptyView()
             // Coming back: the rows as they were, with one quiet line.
@@ -55,6 +50,7 @@ public struct SessionsScreen: View {
                     ForEach(group.sessions) { s in
                         NavigationLink(value: s) { SessionListRow(session: s, now: now, waiting: waiting.contains(s.id)) }
                             .navigationLinkIndicatorVisibility(.hidden)
+                            .accessibilityIdentifier("list-row")
                             .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
@@ -90,6 +86,13 @@ public struct SessionsScreen: View {
             } else if searching, groups.isEmpty { ContentUnavailableView.search(text: query).padding(.top, 80) }
         }
         .toolbar(.hidden, for: .navigationBar)
+        // The top row stays in place while the list scrolls under it (and the search field with it while searching).
+        .listTop {
+            TopBar(waiting: cards.waitingCount, plusLabel: "New session", onSettings: onSettings, onBell: onBell, onSearch: { searching = true }, onPlus: onNew)
+            if searching {
+                SearchField(text: $query, prompt: "Search sessions", onCancel: { searching = false; query = "" }).padding(.vertical, 8)
+            }
+        }
         .task { model.start() }
     }
 }
@@ -104,7 +107,7 @@ struct SessionListRow: View {
             AgentMarkView(backend: session.backend, size: 48)
             VStack(alignment: .leading, spacing: 2) {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
-                    Text(session.title ?? "Untitled").font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    Text(session.title ?? "Untitled").font(.body.weight(.semibold)).fadesWhenLong()
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                     Text(TimeText.stamp(at: session.updatedAt, now: now)).font(.subheadline).foregroundStyle(.secondary)
                 }

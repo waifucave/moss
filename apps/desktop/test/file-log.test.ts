@@ -215,6 +215,9 @@ const KEPT: string[] = [
 
 /** Lines that carry someone else's text, as logged with the planted words, and what the file gets instead. */
 const REDUCED: [string, string][] = [
+  ["hang-stack: the watch could not start: PRIVATE", "hang-stack: (text not kept in the file)"],
+  ["hang-stack: the main thread's JavaScript stack is written on a stall (test build)", "hang-stack: (text not kept in the file)"],
+  ["appearance: telling wc3's card pages the scheme threw: PRIVATE", "appearance: (text not kept in the file)"],
   [`main: uncaught exception: Error: ${SECRET} for ${BOT}\nat run (/Users/someone/${SECRET}.ts:1:1)`, "main: uncaught exception (text not kept in the file)"],
   [`main: unhandled rejection: ${SECRET}`, "main: unhandled rejection (text not kept in the file)"],
   [`updater: ${SECRET}; quitting`, "updater: recovering (reason not kept); quitting"],
@@ -443,7 +446,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "index.ts": 189, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 196, "island-key.ts": 2, "overlap.ts": 1, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

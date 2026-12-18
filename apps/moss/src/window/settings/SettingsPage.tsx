@@ -214,7 +214,7 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
       ) : (
         <div role="status">
           {p.ended !== undefined ? <p>{p.ended}</p> : p.checking === true ? (
-            <p className="muted small" data-pair-checking>{p.peerName !== undefined ? `${p.peerName} is in. ` : ""}A card in this window asks you to compare four words with the other device's screen. The words are on the card, not on this page.</p>
+            <p className="muted small" data-pair-checking>Compare the four words on the card with {p.peerName ?? "the other device"}.</p>
           ) : lapsed ? (
             <p className="muted small" data-pair-lapsed>The code stopped working. Show a new one to try again.</p>
           ) : (

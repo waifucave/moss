@@ -4713,6 +4713,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     bundledStaged = bundled;
     stagingSettled();
+    // The engine is stopping: nothing more is written under the home for a start no one waits for.
+    if (partsStopping) return undefined;
     // The stage's evidence (time, files written and in place, memory): logged where the start goes on, behind its stopping check.
     if (bundled !== undefined) console.error(`[plugins] ${bundled.evidence}`);
     mkdirSync(join(mossHome, "plugins"), { recursive: true, mode: 0o700 });
@@ -4723,6 +4725,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     new PluginSecretFiles(mossHome).sweep();
     // No session runs yet: the copies a run before left of other computers' pictures and PDFs go, file by file (lane XC).
     sweepRemoteReads(mossHome, hostOs(), (line) => console.error(`[remote-reads] ${line}`));
+    if (partsStopping) return undefined;
     const opened = await during("registry: open", () => openPluginRegistry({
       mossHome, os: hostOs(), secrets: contractSecrets, ...(bundled !== undefined ? { bundledDirs: [bundled.dir] } : {}),
       broker: pluginsBroker,
@@ -4773,6 +4776,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     notifyService = notify;
     // What the plugin processes left in their temp folders before this start is cleared first, before any process starts.
+    // The engine is stopping (the registry's open took the time): no plugin process is started, nothing is cleared.
+    if (partsStopping) return opened.registry;
     clearPluginTemp(mossHome, (line) => console.error(line));
     pluginHost = await (opts.pluginHost ?? ((registry) => startPluginHost({
       home: mossHome, computer: hostComputer, registry, secrets: contractSecrets,
@@ -5667,7 +5672,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           mountStatusSource.current = tracker;
           settingsChangeListeners.add(() => tracker.settingsChanged());
           node?.registry.watch(() => tracker.computersChanged());
-          // Windows with by-folder in effect (the default included) and WinFsp missing: asked once, at this first moment it is needed.
+          // Windows with by-folder stored (the default is attached) and WinFsp missing: asked once, at this first moment it is needed.
           void tracker.start().catch((e: unknown) => mountLog(`WinFsp start check: ${e instanceof Error ? e.message : String(e)}`));
         }
         const sessionMounts: SessionMounts | undefined = mounts === undefined ? undefined : {
@@ -5947,11 +5952,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   }).finally(() => { stagingSettled(); pluginsDoorsIn(); });
   // Its first try's doors are in once it returns or fails (a retry's come when it succeeds).
   void pluginsStarted;
-  void pluginsStarted.then(async (registry) => {
+  // What the plugin side does once it is up (or gave up) is part of the start the stop waits for (`closeParts`).
+  const pluginsAfterStart = pluginsStarted.then(async (registry) => {
     // No registry (plugins off, it gave up, or the daemon stopping): no plugin hooks will come to wait for.
     if (registry === undefined) pluginsGaveUp = true;
     if (partsStopping) await closeStarted();
-  });
+  }).catch((err: unknown) => { console.error(`[plugins] the start's end failed: ${(err as Error)?.message ?? String(err)}`); });
   // However the links' start ends (none, local-only, stopped, failed), the renewal seams stop waiting for the sync.
   const settleSignInGate = (): void => signInGate.settleIfOpen();
   const partsReady = (async () => {
@@ -6347,7 +6353,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stopRequested();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settled = await tracked("the parts still starting", Promise.race([
-      partsReady.then(() => true),
+      // The plugin side's start too: it writes into the home (its run files, the registry) until it has finished or given up.
+      Promise.all([partsReady, pluginsAfterStart]).then(() => true),
       new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), PARTS_STOP_WAIT_MS); }),
     ]));
     clearTimeout(timer);

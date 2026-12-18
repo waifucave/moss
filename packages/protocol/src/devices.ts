@@ -18,6 +18,20 @@ import { SignedCardAnswer } from "./approvals";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { CommandApprovalNote, UserMessageInput } from "./sessions";
 
+/** The add card's sentence and rows (`device-add`, raised by the engine's `devices/rpc.ts`): the engine writes them and the app's sealed
+ *  pages read them back, so the four words are drawn large and numbered on the card the engine opens and nowhere else. The words are
+ *  carried by no new field: they stay in the card's `what` text, exactly as before. */
+export const ADD_CARD_WORDS_LEAD = "Check that these four words are the same on the other device's screen: ";
+/** The add card's rows: what the other device calls itself, what it says it is, and the computer it would join. */
+export const ADD_CARD_ROW_LABELS = { name: "The name it gives itself", kind: "What it says it is", joins: "It would join" } as const;
+/** The four words of an add card's `what` text, or `undefined` when the text is not the engine's own sentence with four words. */
+export function addCardWordsOf(what: unknown): readonly [string, string, string, string] | undefined {
+  if (typeof what !== "string" || !what.startsWith(ADD_CARD_WORDS_LEAD)) return undefined;
+  const words = what.slice(ADD_CARD_WORDS_LEAD.length).split(" ");
+  if (words.length !== 4 || !words.every((w) => /^[a-z]+(?:-[a-z]+)*$/.test(w) && w.length <= 24)) return undefined;
+  return [words[0]!, words[1]!, words[2]!, words[3]!];
+}
+
 export const DeviceKind = z.enum(["desktop", "server", "cloud", "phone", "browser"]);
 export type DeviceKind = z.infer<typeof DeviceKind>;
 

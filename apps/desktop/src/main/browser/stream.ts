@@ -81,6 +81,9 @@ interface Stream {
   /** JPEG: pictures wider than this are scaled down to it (stills for a relayed link). */
   maxWidth?: number;
   lastJpegAt: number;
+  /** JPEG: the newest picture the rate held back, sent when its gap has passed (the next picture replaces it). */
+  held?: NativeImage;
+  heldTimer?: ReturnType<typeof setTimeout>;
 }
 
 type PageOut =
@@ -149,6 +152,7 @@ export class TabStreamer {
     const stream = this.streams.get(id);
     if (stream === undefined) return;
     this.streams.delete(id);
+    this.dropHeld(stream);
     if (stream.mode === "video") this.toPage("stop", id);
     const source = stream.source;
     source.streams.delete(id);
@@ -292,11 +296,37 @@ export class TabStreamer {
     }
     const last = stream.stats.frames > 0 ? stream.stats.bytes / stream.stats.frames : 60_000;
     const fps = Math.max(1, Math.min(JPEG_MAX_FPS, (stream.kbps * 1000) / 8 / last));
-    if (stream.lastJpegAt !== 0 && now - stream.lastJpegAt < 1000 / fps) return;
+    const gap = 1000 / fps;
+    if (stream.lastJpegAt !== 0 && now - stream.lastJpegAt < gap) {
+      // Too soon: this picture waits for its turn, and a newer one replaces it. A page that paints twice and then stops (one that has just
+      // finished drawing) must still end on its last paint, whatever the rate (the bitrate's included).
+      this.hold(stream, whole, gap - (now - stream.lastJpegAt));
+      return;
+    }
+    this.dropHeld(stream);
     stream.lastJpegAt = now;
     const quality = stream.kbps >= 2000 ? 70 : stream.kbps >= 800 ? 55 : 40;
     const data = image.toJPEG(quality);
     this.emit(stream.id, { kind: "frame", key: true, timestamp: now * 1000, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
+  }
+
+  /** `picture` waits `wait` ms, then goes through `jpeg` again (which holds it again if the rate has slowed meanwhile). */
+  private hold(stream: Stream, picture: NativeImage, wait: number): void {
+    stream.held = picture;
+    if (stream.heldTimer !== undefined) return;
+    stream.heldTimer = setTimeout(() => {
+      stream.heldTimer = undefined;
+      const held = stream.held;
+      if (held === undefined || this.streams.get(stream.id) !== stream) return;
+      stream.held = undefined;
+      this.jpeg(stream, held);
+    }, Math.max(2, Math.ceil(wait) + 1));
+  }
+
+  private dropHeld(stream: Stream): void {
+    if (stream.heldTimer !== undefined) clearTimeout(stream.heldTimer);
+    stream.heldTimer = undefined;
+    stream.held = undefined;
   }
 
   private fromPage(msg: PageOut, bytes?: Uint8Array): void {
