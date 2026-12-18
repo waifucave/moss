@@ -164,6 +164,19 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(w.laptop.bots.records!.get(made.id)?.id).toBe(made.id);
   });
 
+  test("a bot's look, stored when it was made, is the same on the other computer, and a rename there keeps it on both", async () => {
+    const w = await computers();
+    const made = (await w.studio.call("bot.create", { name: "Nova" })).bot as { id: string; face: Record<string, string> };
+    expect(Object.keys(made.face).sort()).toEqual(["color", "eyes", "shape", "temper"]);
+    await until("Nova on Laptop", () => w.laptop.bots.records!.has(made.id));
+    expect(w.laptop.bots.records!.get(made.id)!.face).toEqual(made.face);
+    w.tick();
+    await w.laptop.call("bot.edit", { id: made.id, patch: { name: "Orbit" } });
+    await until("the new name on Studio", () => w.studio.bots.records!.get(made.id)?.name === "Orbit");
+    expect(w.studio.bots.records!.get(made.id)!.face).toEqual(made.face);
+    expect(w.laptop.bots.records!.get(made.id)!.face).toEqual(made.face);
+  });
+
   test("an archive arrives as an archive (nothing deleted), and bringing it back arrives after it", async () => {
     const w = await computers();
     const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "Kept." })).bot as { id: string };

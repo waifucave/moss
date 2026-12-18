@@ -686,13 +686,21 @@ describe("Settings", () => {
     expect(page.textContent).not.toContain("From the name");
     expect(page.textContent).not.toContain("Now:");
 
-    await act(async () => { fireEvent.click(page.querySelector("[data-shape=gem]")!); });
-    await until(() => callsOf(e, "bot.edit").length === 1);
-    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { face: { shape: "gem" } } });
+    // Pressing the shape already chosen does nothing; another is saved.
+    const shownShape = page.querySelector("[role=radiogroup][aria-label=Shape] [aria-checked=true]")!.getAttribute("data-shape")!;
+    const shape = shownShape === "gem" ? "ball" : "gem";
+    await act(async () => { fireEvent.click(page.querySelector(`[data-shape=${shownShape}]`)!); });
     await settle();
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-page=juniper] [data-temper=bright]")!); });
+    expect(callsOf(e, "bot.edit")).toEqual([]);
+    await act(async () => { fireEvent.click(page.querySelector(`[data-shape=${shape}]`)!); });
+    await until(() => callsOf(e, "bot.edit").length === 1);
+    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { face: { shape } } });
+    await settle();
+    const shownTemper = r.container.querySelector("[data-bot-page=juniper] [role=radiogroup][aria-label=Temper] [aria-checked=true]")!.getAttribute("data-temper")!;
+    const temper = shownTemper === "bright" ? "slow" : "bright";
+    await act(async () => { fireEvent.click(r.container.querySelector(`[data-bot-page=juniper] [data-temper=${temper}]`)!); });
     await until(() => callsOf(e, "bot.edit").length === 2);
-    expect(callsOf(e, "bot.edit")[1]).toEqual({ id: "juniper", patch: { face: { shape: "gem", temper: "bright" } } });
+    expect(callsOf(e, "bot.edit")[1]).toEqual({ id: "juniper", patch: { face: { shape, temper } } });
     // The model, on its own tab.
     await botTab(r, "model");
     await until(() => r.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
@@ -1290,6 +1298,10 @@ describe("a bot's own settings panel", () => {
     expect(checked("Temper", "data-temper")).toEqual([made.temper]);
     expect(r.container.querySelector(`[data-shape=${made.shape}]`)!.className).toContain("is-on");
     const other = (["ball", "gem"] as const).find((x) => x !== made.shape)!;
+    // The one already selected: nothing is saved.
+    await act(async () => { fireEvent.click(r.container.querySelector(`[data-shape=${made.shape}]`)!); });
+    await act(async () => { fireEvent.click(r.container.querySelector(`[data-temper=${made.temper}]`)!); });
+    expect(callsOf(e, "bot.edit")).toEqual([]);
     await act(async () => { fireEvent.click(r.container.querySelector(`[data-shape=${other}]`)!); });
     await until(() => callsOf(e, "bot.edit").length === 1);
     expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { face: { shape: other } } });

@@ -54,6 +54,7 @@ import { botStateFile } from "./paths";
 import { GREETING_MAX_CHARS, INSTRUCTIONS_MAX_CHARS } from "./plugin-bot";
 import { MODEL_ID_RE } from "./user-layer";
 import { markDefaultBotTouched } from "./default-bot-refresh";
+import { withCompleteFace } from "./face";
 
 /** A bot's definition as it crosses the person's computers (`sync/bots.ts`): its record's fields but the format, its id
  *  (the record's key) and when it was made here (each computer's own), and its instructions' text. */
@@ -370,8 +371,11 @@ export class BotRecordStore implements BotRecords {
 
   // ── Making and changing ─────────────────────────────────────────────────────────────────────────
 
-  /** Writes a new bot: its folders, its instructions, then its record (last). */
-  #write(record: BotRecord, instructions: string): void {
+  /** Writes a new bot: its folders, its instructions, then its record (last), with its look completed from its name
+   *  (`face.ts`): every door that makes a bot (the person's, a bot's yes'd MakeBot, the move, another computer's) ends
+   *  here, so a new bot always holds all four traits as its own. */
+  #write(made: BotRecord, instructions: string): void {
+    const record = withCompleteFace(made);
     checkRecordSize(record);
     const seg = botSegment(record.id);
     const root = plainFolders(this.#home, "bots", seg);
@@ -380,6 +384,38 @@ export class BotRecordStore implements BotRecords {
     writeTextAtomic(instructionsFile(this.#home, record.id), instructions);
     writeJsonAtomic(join(root, BOT_RECORD_FILE), record, { mode: 0o600 });
     this.#records.set(record.id, { record });
+  }
+
+  /** A record an earlier build wrote (one back from the archive, or held at the start) with its look completed from its
+   *  name and, when that added a trait, written once. A record that can't be written keeps the completed look in memory;
+   *  the next start tries again. */
+  #settleFace(record: BotRecord): BotRecord {
+    const full = withCompleteFace(record);
+    if (full === record) return record;
+    try {
+      writeJsonAtomic(recordFile(this.#home, record.id), full, { mode: 0o600 });
+    } catch (err) {
+      this.#warn(`${record.id}'s look wasn't stored: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return full;
+  }
+
+  /**
+   * Once at each start (the bot service's, after the move and the default bot's refresh, which still sees an earlier
+   * build's record as it was): every bot whose record leaves a trait of its face out takes the look its name gives now,
+   * stored as its own, and is told (so the bots' sync carries the stored look to the person's other computers). The ids
+   * it completed.
+   */
+  async completeFaces(): Promise<string[]> {
+    const done: string[] = [];
+    for (const [id, held] of this.#records) {
+      const full = this.#settleFace(held.record);
+      if (full === held.record) continue;
+      held.record = full;
+      done.push(id);
+      this.#emit(id);
+    }
+    return done;
   }
 
   /** A bot's folders as `#write` makes them: plain folders all the way, never through a link (refused otherwise). */
@@ -457,24 +493,28 @@ export class BotRecordStore implements BotRecords {
       if (v === null) delete next[k];
       else if (v !== undefined) (next as Record<string, unknown>)[k] = v;
     }
-    const parsedNext = BotRecord.parse(next);
+    // The look stays the bot's own: a rename keeps it, and a face that leaves a trait out keeps the one it had. Only a
+    // face cleared (`null`) takes the look the name gives now, stored again.
+    const settled = withCompleteFace(next, p.face === null ? undefined : held.record.face);
+    const parsedNext = BotRecord.parse(settled);
     checkRecordSize(parsedNext);
     this.#folders(id);
     if (p.instructions !== undefined) writeTextAtomic(instructionsFile(this.#home, id), p.instructions);
     writeJsonAtomic(recordFile(this.#home, id), parsedNext, { mode: 0o600 });
-    held.record = next;
+    held.record = settled;
     return this.#emit(id);
   }
 
   // ── From the person's other computers (sync/bots.ts) ───────────────────────────────────────────────
 
   /** The record's fields as a synced definition gives them, checked as a bot made here is; `createdAt` is this computer's. */
-  #syncedRecord(id: string, value: SyncedBotFields, createdAt: number): BotRecord {
+  #syncedRecord(id: string, value: SyncedBotFields, createdAt: number, prior?: BotRecord): BotRecord {
     const { instructions, ...fields } = value;
     this.#checkFields({ ...fields, instructions });
     // A model this computer doesn't offer is kept as it is: a turn falls back as it does for any record (the service's
-    // `#recordEffective`), and the record stays the person's choice for the computers that do.
-    const record = BotRecord.parse({ ...fields, record: 1, id, createdAt } satisfies BotRecord);
+    // `#recordEffective`), and the record stays the person's choice for the computers that do. A version from an earlier
+    // build that leaves traits of the face out keeps the ones this computer holds, else takes what its name gives now.
+    const record = withCompleteFace(BotRecord.parse({ ...fields, record: 1, id, createdAt } satisfies BotRecord), prior?.face);
     checkRecordSize(record);
     return record;
   }
@@ -504,7 +544,7 @@ export class BotRecordStore implements BotRecords {
    */
   takeSynced(id: string, value: SyncedBotFields, keep?: (replaced: string) => void): { view: BotRecordView; replaced?: string } {
     const held = this.#held(id);
-    const next = this.#syncedRecord(id, value, held.record.createdAt);
+    const next = this.#syncedRecord(id, value, held.record.createdAt, held.record);
     this.#folders(id);
     let before: string | undefined;
     try { before = this.#instructionsOf(held, true); } catch { before = undefined; }
@@ -681,7 +721,7 @@ export class BotRecordStore implements BotRecords {
     this.#archive.delete(id);
     const record = readRecordFile(recordFile(this.#home, id));
     if (record === undefined || record.id !== id) throw new ContractError("failed", `${id}'s record didn't come back readable; its folder is in bots/ as it was`);
-    this.#records.set(id, { record });
+    this.#records.set(id, { record: this.#settleFace(record) });
     return this.#emit(id);
   }
 
@@ -741,7 +781,7 @@ export class BotRecordStore implements BotRecords {
     if (!existsSync(recordFile(this.#home, id))) return { ...back, tell };
     const record = readRecordFile(recordFile(this.#home, id));
     if (record === undefined || record.id !== id) throw new ContractError("failed", `${id}'s record didn't come back readable; its folder is in bots/ as it was`);
-    this.#records.set(id, { record });
+    this.#records.set(id, { record: this.#settleFace(record) });
     return { view: this.#emit(id), ...back, tell };
   }
 
