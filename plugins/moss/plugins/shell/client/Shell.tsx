@@ -79,6 +79,8 @@ export interface ShellProps {
   report?: (report: { state: ShellState; apps: readonly ShellApp[]; account?: { name: string; detail?: string }; trail?: ShellTrail; tabs?: { panel: number; sessions: number } }) => void;
   /** A tab chord the app took (new, close, next, previous tab), applied once per `n` to the row the focus is in: the panel's tabs with the focus in the
    *  panel (`where: "panel"` for a browser page's, whose focus is in the native view), else the session strip's. */
+  /** Counts the Escape presses made inside a browser page of the panel (the page's keys never reach this document). */
+  panelEscape?: number;
   tabKey?: { n: number; chord: "new" | "close" | "next" | "prev"; where?: "panel" };
 }
 
@@ -667,6 +669,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [panelFull]);
+  // The same, when the key was pressed inside a browser page of the panel (the desktop app tells the shell; the page got the key too).
+  const escapeDone = useRef(props.panelEscape ?? 0);
+  useEffect(() => {
+    const n = props.panelEscape ?? 0;
+    if (n === escapeDone.current) return;
+    escapeDone.current = n;
+    if (panelFull) latest.current.setModel((m) => T.setFull(m, false));
+  }, [props.panelEscape, panelFull]);
 
   return (
     <>

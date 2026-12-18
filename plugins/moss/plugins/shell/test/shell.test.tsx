@@ -1395,6 +1395,16 @@ describe("the panel filling the area", () => {
     field.remove();
   });
 
+  test("Escape pressed inside a browser page of the panel (the desktop app counts it as panelEscape) puts the split back too, and does nothing while the split is showing", async () => {
+    const opened = await mount(code);
+    await opened.send({ panelEscape: 1 });
+    expect(filled()).toBe(false);
+    fireEvent.click(fillButton());
+    expect(filled()).toBe(true);
+    await opened.send({ panelEscape: 2 });
+    expect(filled()).toBe(false);
+  });
+
   test("a question or approval waiting in the conversation brings the split back at once and holds the button off; once answered, the panel fills the area again", async () => {
     const { approvals } = await mount(code);
     fireEvent.click(fillButton());

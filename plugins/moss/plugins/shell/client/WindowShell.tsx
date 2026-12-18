@@ -16,6 +16,7 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   const [provides, setProvides] = useState({ sidebar: false, drag: false });
   const [act, setAct] = useState<ShellProps["act"]>(undefined);
   const [tabKey, setTabKey] = useState<ShellProps["tabKey"]>(undefined);
+  const [escape, setEscape] = useState(0);
   const [at, setAt] = useState<{ n: number; start?: ShellStart }>({ n: 0 });
   const go = (start: ShellStart) => setAt((s) => ({ n: s.n + 1, start }));
   useLayerMessage((m) => {
@@ -29,6 +30,8 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
       setTabKey((k) => ({ n: (k?.n ?? 0) + 1, chord, ...(args.where === "panel" ? { where: "panel" as const } : {}) }));
       return;
     }
+    // Escape pressed in a browser page of the panel (its keys never reach this document): the shell may put the split back.
+    if (m.name === "panel-escape") { setEscape((n) => n + 1); return; }
     if (m.name === "open-settings") {
       go({ route: { route: "settings", params: { ...(args.section !== undefined ? { section: args.section } : {}), ...(args.item !== undefined ? { item: args.item } : {}) } } });
     }
@@ -40,6 +43,6 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
     }
   });
   const report = useShellReport();
-  const shell: ShellProps = { ...props, report, provides, translucent: ctx.material !== "none", ...(at.start !== undefined ? { start: at.start } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
+  const shell: ShellProps = { ...props, ...(escape > 0 ? { panelEscape: escape } : {}), report, provides, translucent: ctx.material !== "none", ...(at.start !== undefined ? { start: at.start } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
   return <Shell key={at.n} props={shell} tokens={tokens} entry={entry} />;
 }
