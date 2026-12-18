@@ -210,6 +210,26 @@ object SampleData {
         EngineNotice("n1", "A file was moved aside because another computer changed it too.", names = "\"Laptop\" · \"notes.md\"", more = 2, first = ago(86400), at = ago(5400), seen = true),
     )
 
+    /**
+     * A coding session's reasoning rows (`thinking` scenario): one titled by the provider's action and done, one done with no
+     * title, one the provider kept hidden, and one still running with a title longer than its row. The iPhone's, value for value.
+     */
+    fun thinkingConversation(): List<ChatMessage> {
+        fun row(at: Long, block: ThinkingBlock) = ChatMessage(ThinkingBlock.messageId("c1", block.blockId), MessageRole.thinking, "", at, thinking = block)
+        return listOf(
+            ChatMessage("t1", MessageRole.user, "The pairing test fails about one run in five. Find out why.", ago(1790)),
+            row(ago(1700), ThinkingBlock("th1", live = false, title = "Reading the pairing test and its fixtures",
+                text = "The test sends the pairing words and then waits 200 ms before it checks them.\n\nOn a busy runner the words can arrive later than that, which would explain one failure in five.",
+                durationMs = 6_200)),
+            ChatMessage("t2", MessageRole.agent, "The test waits a fixed 200 ms for the words to arrive. On a busy runner they come later. I will wait for the event instead.", ago(1500)),
+            row(ago(1000), ThinkingBlock("th2", live = false, hidden = true, durationMs = 3_000)),
+            ChatMessage("t3", MessageRole.note, "Edited pairing.test.ts", ago(900)),
+            row(ago(300), ThinkingBlock("th3", live = false, text = "Fifty runs should be enough to see a one-in-five failure if it is still there.", durationMs = 41_000)),
+            ChatMessage("t4", MessageRole.agent, "Fixed in the test; running it fifty times now.", ago(120)),
+            row(ago(60), ThinkingBlock("th4", live = true, title = "Checking that all fifty runs pass before the timeout and the retry budget run out")),
+        )
+    }
+
     /** A conversation with a message waiting for the next turn, one dropped with the engine's reason, and one the person's Stop dropped. */
     fun deliveryConversation(role: MessageRole): List<ChatMessage> = listOf(
         ChatMessage("d1", MessageRole.user, "Can you ship the docs fix tonight?", ago(900)),

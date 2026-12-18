@@ -257,6 +257,19 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var tabs: [ViewableTab] = []
     var watchOffered = false
     var watched: [String] = []
+    var helloFeatures: [String] = []
+    var settingsEnvironments: [SettingsComputerList] = []
+    var settingsChoicesList: [SettingChoice] = []
+    var settingsSetError: LinkError?
+    var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
+    func features() -> [String] { helloFeatures }
+    func settingsList(computer: String?) async throws -> [SettingsComputerList] { settingsEnvironments }
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { settingsChoicesList }
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
+        if let e = settingsSetError { throw e }
+        settingsSetCalls.append((computer, id, value, confirmed))
+        return SettingsEntry(id: id, section: "appearance", title: "Setting", kind: "text", value: value)
+    }
     func watchable() async throws -> [ViewableTab] {
         if watchOffered { return tabs }
         throw notOffered()
@@ -688,5 +701,84 @@ final class ClientTests: XCTestCase {
         let path = try await c.stageImage(session: "s1", data: Data([0x89, 0x50, 0x4E, 0x47]))
         XCTAssertEqual(path, "staged/1.png")
         do { _ = try await c.stageFile(session: "s1", name: "f", data: Data([1])); XCTFail("a file where only pictures are offered") } catch is NotAvailableYet {}
+    }
+
+    func testSettingsChecksHelloFeatureMapsRefusalsAndForwardsEvents() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        // Lacks "settings.list" in hello features -> older MOSS.
+        do { _ = try await c.settingsList(computer: nil); XCTFail("older MOSS must throw SettingsNotOffered") } catch is SettingsNotOffered {}
+
+        // With feature advertised: calls succeed and refusals surface the engine's words.
+        conn.helloFeatures = ["settings.list"]
+        let entry = SettingsEntry(id: "ui.appearance", section: "appearance", title: "Light or dark", kind: "choice", value: .text("dark"))
+        conn.settingsEnvironments = [SettingsComputerList(computer: "Studio", device: "studio0000000001", isSelf: true, online: true, asOf: 10, entries: [entry])]
+        conn.settingsChoicesList = [SettingChoice(value: .text("m1"), title: "M1")]
+
+        let list = try await c.settingsList(computer: nil)
+        XCTAssertEqual(list.map(\.computer), ["Studio"])
+        let choices = try await c.settingsChoices(computer: "Studio", list: "models")
+        XCTAssertEqual(choices.map(\.title), ["M1"])
+        let updated = try await c.settingsSet(computer: "Studio", id: "ui.appearance", value: .text("light"), confirmed: false)
+        XCTAssertEqual(updated.value, .text("light"))
+        XCTAssertEqual(conn.settingsSetCalls.count, 1)
+
+        conn.settingsSetError = .rpc(code: -32000, words: "Do this on Studio", dataJSON: nil)
+        do {
+            _ = try await c.settingsSet(computer: "Studio", id: "screen.permissions", value: .bool(true), confirmed: false)
+            XCTFail("refusal must throw SettingsRefused")
+        } catch let e as SettingsRefused {
+            XCTAssertEqual(e.words, "Do this on Studio")
+        }
+
+        // `settings_changed` reaches subscribers.
+        let stream = await c.events()
+        conn.push(.settingsChanged(computer: "Studio", ids: ["computer.level"]))
+        var it = stream.makeAsyncIterator()
+        var saw = false
+        while !saw, let ev = await it.next() {
+            if case .settingsChanged(let computer, let ids) = ev {
+                XCTAssertEqual(computer, "Studio")
+                XCTAssertEqual(ids, ["computer.level"])
+                saw = true
+            }
+        }
+        XCTAssertTrue(saw)
+    }
+
+    /// MOSS Code's reasoning rows: a coding session's are told (a live one only when its title changes, its close always);
+    /// a bot's conversation has none, live or on a page; what an older core or engine can't type (`.other`) tells nothing.
+    func testReasoningRowsReachACodingSessionOnlyAndRepeatsAreNotTold() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        func thinking(_ session: String, _ block: ThinkingBlock, at: Int64 = 5) -> LinkItem {
+            .message(ChatMessage(id: ThinkingBlock.messageID(session: session, block: block.blockId), role: .thinking, text: "", at: at, thinking: block))
+        }
+        conn.pages = [nil: LinkPage(session: "s1", items: [(3, thinking("s1", ThinkingBlock(blockId: "b0", live: false, text: "x"))),
+                                                         (4, .message(ChatMessage(id: "s1#4", role: .agent, text: "Hi", at: 1)))], hasMore: false)]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        let botPage = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        XCTAssertEqual(botPage.messages.map(\.id), ["s1#4"], "a bot's page has no reasoning row")
+        conn.push(.up)
+        conn.push(.sessionItem(session: "s1", seq: 5, item: thinking("s1", ThinkingBlock(blockId: "b1", live: true, title: "Reading"))))
+        conn.push(.sessionItem(session: "c9", seq: 5, item: thinking("c9", ThinkingBlock(blockId: "b2", live: true))))
+        conn.push(.sessionItem(session: "c9", seq: 5, item: thinking("c9", ThinkingBlock(blockId: "b2", live: true, title: "Reading the files"))))
+        conn.push(.sessionItem(session: "c9", seq: 5, item: thinking("c9", ThinkingBlock(blockId: "b2", live: true, title: "Reading the files"), at: 6)))
+        conn.push(.sessionItem(session: "c9", seq: 6, item: .other))
+        conn.push(.sessionItem(session: "c9", seq: 7, item: thinking("c9", ThinkingBlock(blockId: "b2", live: false, title: "Reading the files", text: "All of them.", durationMs: 900))))
+        conn.push(.sessionItem(session: "c9", seq: 8, item: .message(ChatMessage(id: "c9#8", role: .agent, text: "Done.", at: 9))))
+        var told: [ChatMessage] = []
+        var it = stream.makeAsyncIterator()
+        while !told.contains(where: { $0.id == "c9#8" }), let e = await it.next() {
+            if case .message(let subject, let m) = e { told.append(m); XCTAssertNotEqual(subject, "s1", "a bot's conversation has no reasoning rows") }
+        }
+        XCTAssertEqual(told.compactMap(\.thinking), [
+            ThinkingBlock(blockId: "b2", live: true),
+            ThinkingBlock(blockId: "b2", live: true, title: "Reading the files"),
+            ThinkingBlock(blockId: "b2", live: false, title: "Reading the files", text: "All of them.", durationMs: 900),
+        ], "an unchanged live title is told once")
+        XCTAssertEqual(Set(told.filter { $0.role == .thinking }.map(\.id)), ["c9#thinking:b2"])
     }
 }
