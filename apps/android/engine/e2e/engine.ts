@@ -244,7 +244,7 @@ async function coding(): Promise<string> {
 let testAgentCoding: string | undefined;
 async function agentCoding(): Promise<string> {
   if (testAgentCoding) return testAgentCoding;
-  const r = await ok<{ session: string }>("agent.start", { backend: "fake-agent", computer: "Studio", root: "home/Studio/project2" });
+  const r = await ok<{ session: string }>("agent.start", { backend: "fake-agent", computer: "Studio", root: "home/Studio/project1" });
   testAgentCoding = r.session;
   log(`agent coding session ${testAgentCoding} started`);
   return testAgentCoding;
