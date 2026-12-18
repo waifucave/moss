@@ -2,19 +2,22 @@
 // engine is reached by `call` (a v1 `cli` connection), so this runs with no engine under it in a test.
 //
 //   moss task start --bot <name|id> [--file <tree path>]... "<text>"
-//   moss task start --agent <backend> --folder <path> [--computer <Name>] [--model <id>] [--effort <e>] "<prompt>"
+//   moss task start --agent <backend> --folder <path> [--computer <Name>] [--model <id>] [--effort <e>] [--level <level>] "<prompt>"
 //   moss task status|result|cancel <id>      moss task wait <id> [--timeout <seconds>]
 //
 // Every verb takes --json (one JSON object on stdout). Exit codes: 0 done (start: started), 1 failed, refused or
 // cancelled, 2 timed out (wait) or not finished yet (result).
-import { TERMINAL_STATES, TaskError, cancelTask, startAgentTask, startBotTask, taskResult, taskStatus, waitTask, type Call, type TaskInfo } from "./core";
+import { TASK_LEVELS, TERMINAL_STATES, TaskError, cancelTask, isTaskLevel, startAgentTask, startBotTask, taskResult, taskStatus, unknownLevel, waitTask, type Call, type TaskInfo } from "./core";
 
 export const TASK_USAGE = `usage:
   moss task start --bot <name|id> [--file <path in the folder tree>]... "<text>"
-  moss task start --agent <backend> --folder <path> [--computer <Name>] [--model <id>] [--effort <e>] "<prompt>"
+  moss task start --agent <backend> --folder <path> [--computer <Name>] [--model <id>] [--effort <e>] [--level <level>] "<prompt>"
   moss task status <id> | result <id> | cancel <id>
   moss task wait <id> [--timeout <seconds>]      (default 600)
   add --json to any of them for one JSON object on stdout.
+--computer: left out, this computer when it is the only one (a folder home/<Name>/... names its own).
+--level: the coding session's approval level: ${TASK_LEVELS.join(", ")}. automatic needs your confirmation in MOSS:
+  moss task never gives it, so the task starts at the level it has and the level waits for you.
 A task that needs a card answered waits until you answer it in MOSS or on your phone: moss task never answers one.
 Exit codes: 0 done, 1 failed, refused or cancelled, 2 timed out or not finished (result and wait).
 status exits 0 for any task that is still going, a waiting card included: read its state; wait and result exit 2 for it.`;
@@ -34,7 +37,7 @@ export interface TaskCliDeps {
 
 interface Parsed { verb: string; flags: Map<string, string[]>; positional: string[]; json: boolean }
 
-const VALUE_FLAGS = new Set(["--bot", "--agent", "--folder", "--computer", "--model", "--effort", "--file", "--timeout"]);
+const VALUE_FLAGS = new Set(["--bot", "--agent", "--folder", "--computer", "--model", "--effort", "--level", "--file", "--timeout"]);
 
 function parse(argv: readonly string[]): Parsed | string {
   const flags = new Map<string, string[]>();
@@ -102,6 +105,9 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
         const agent = one("--agent");
         if ((bot === undefined) === (agent === undefined)) return fail(`name one of --bot or --agent\n${TASK_USAGE}`);
         if (text.trim() === "") return fail(`say what the task is\n${TASK_USAGE}`);
+        const level = one("--level");
+        if (level !== undefined && !isTaskLevel(level)) return fail(unknownLevel(level).message, "unknown_level");
+        if (bot !== undefined && level !== undefined) return fail("a bot uses its computer's level, set in Settings: --level is for an agent task");
         if (bot !== undefined) {
           const r = await startBotTask(td, { bot, text, ...(p.flags.has("--file") ? { files: p.flags.get("--file")! } : {}) });
           if (p.json) deps.log(JSON.stringify({ ok: true, ...r }));
@@ -112,10 +118,14 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
           const r = await startAgentTask(td, {
             backend: agent!, folder, prompt: text,
             ...(one("--computer") ? { computer: one("--computer")! } : {}), ...(one("--model") ? { model: one("--model")! } : {}), ...(one("--effort") ? { effort: one("--effort")! } : {}),
+            ...(level === undefined ? {} : { level }),
             ...(deps.cwd ? { cwd: deps.cwd } : {}), ...(deps.home ? { home: deps.home } : {}), ...(deps.env ? { env: deps.env } : {}),
           });
           if (p.json) deps.log(JSON.stringify({ ok: true, ...r }));
-          else deps.log(`Started ${r.task} (${r.backend}) in ${r.root}.`);
+          else {
+            deps.log(`Started ${r.task} (${r.backend}) in ${r.root}${r.level === undefined ? "" : ` at the level ${r.level}`}.`);
+            if (r.levelWaits !== undefined) deps.log(`The level ${r.levelWaits} waits for you: confirm it in MOSS. The task runs at the level it has until then.`);
+          }
         }
         return 0;
       }
