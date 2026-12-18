@@ -1,6 +1,7 @@
 // The acceptance run's result table: its steps, in order, and how a run's recorded results become one row per step.
 // Kept apart from run.ts (which starts a run when loaded) so the table can be unit-tested (steps.test.ts).
 import { SETUP_STEPS } from "./setup-step";
+import { SCROLL_BARS_STEP } from "./scroll-bars-step";
 import { CANVAS_STEPS } from "./canvas-step";
 import { MCP_APPS_STEPS } from "./mcp-apps-step";
 import { CANVAS_APP_STEPS } from "./canvas-app-step";
@@ -190,6 +191,8 @@ export const FULL_STEPS = [
   COLD_START_STEP,
   // Lane MR1's live-folder write rows (the `computers` unit, mount-step.ts): here so no row before them changes its number.
   ...MOUNT_WRITES_STEPS,
+  // Both apps' own scroll bars (scroll-bars-step.ts; the `setup` unit's last row): here so no row before it changes its number.
+  SCROLL_BARS_STEP,
   IDLE_STEP,
 ] as const;
 
