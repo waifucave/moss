@@ -139,6 +139,17 @@ for AP in light dark; do
   shoot $AP code $CODE bar-seven-scrolled -screen session -open m2 -scenario tabBarMany
   shoot $AP code $CODE bar-icons -screen barIcons -open c2 -scenario tabBar
   shoot $AP code $CODE bar-edit -screen barEdit -scenario tabBarMany
+  # The glass selection and the sessions sidebar: the selection on each of four items in turn (the glass moves between them); the
+  # app opened plainly (it opens on the latest session); the sidebar slid out over a session (search at its bottom); and no
+  # session at all (New session, the bar's one quiet add control).
+  shoot $AP code $CODE gate-bar-c1 -screen session -open c1 -scenario tabBar
+  shoot $AP code $CODE gate-bar-c3 -screen session -open c3 -scenario tabBar
+  shoot $AP code $CODE gate-bar-c4 -screen session -open c4 -scenario tabBar
+  shoot $AP code $CODE gate-bar-m2-scrolled -screen session -open m2 -scenario tabBarMany
+  shoot $AP code $CODE gate-opens-latest -scenario tabBar
+  shoot $AP code $CODE gate-sidebar -screen session -open c2 -scenario tabBar -sidebar
+  shoot $AP code $CODE gate-sidebar-largest -screen session -open c2 -scenario tabBar -sidebar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE gate-empty -scenario empty
   # The largest accessibility text size (AX5): the last answer is above the composer, which is above the bar.
   shoot $AP code $CODE bar-largest -screen session -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL

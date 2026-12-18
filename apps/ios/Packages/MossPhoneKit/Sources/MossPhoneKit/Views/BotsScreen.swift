@@ -37,7 +37,7 @@ public struct BotsScreen: View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return model.rows.filter { r in q.isEmpty || r.bot.name.lowercased().contains(q) || (r.summary?.last?.text.lowercased().contains(q) ?? false) }
     }
-    private var searchingNow: Bool { searching }
+    private var searchingNow: Bool { searching || !query.isEmpty }
 
     public var body: some View {
         let waiting = waitingBots
@@ -78,15 +78,14 @@ public struct BotsScreen: View {
             else if searchingNow, found.isEmpty { ContentUnavailableView.search(text: query).padding(.top, 80) }
         }
         .toolbar(.hidden, for: .navigationBar)
-        // The top row stays in place while the list scrolls under it (and the search field with it while searching).
+        // The top row stays in place while the list scrolls under it.
         .listTop {
-            TopBar(waiting: cards.waitingCount, plusLabel: "New bot", onSettings: onSettings, onBell: onBell,
-                   onSearch: { searching = true }, onPlus: onNew)
-            if searchingNow {
-                SearchField(text: $query, prompt: "Search bots and what was said", onCancel: { searching = false; query = "" })
-                    .padding(.vertical, 8)
-            }
+            TopBar(waiting: cards.waitingCount, plusLabel: "New bot", onSettings: onSettings, onBell: onBell, onSearch: nil, onPlus: onNew)
         }
+        // Search sits at the bottom: Apple's search button, which grows into the field when tapped.
+        .searchable(text: $query, isPresented: $searching, prompt: "Search bots and what was said")
+        .searchToolbarBehavior(.minimize)
+        .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
         .task { model.start() }
     }
 }

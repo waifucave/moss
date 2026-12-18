@@ -41,7 +41,8 @@ struct TopBar: View {
     let plusLabel: String
     let onSettings: () -> Void
     let onBell: () -> Void
-    let onSearch: () -> Void
+    /// Search, when this list searches from its top (MOSS Code's sidebar searches from its bottom).
+    let onSearch: (() -> Void)?
     let onPlus: () -> Void
     var body: some View {
         HStack(spacing: 6) {
@@ -53,7 +54,7 @@ struct TopBar: View {
             .buttonStyle(.plain).accessibilityLabel("Settings")
             Spacer(minLength: 8)
             if waiting > 0 { RoundButton(symbol: "bell", label: waiting == 1 ? "1 thing needs you" : "\(waiting) things need you", badge: waiting, action: onBell) }
-            RoundButton(symbol: "magnifyingglass", label: "Search", action: onSearch)
+            if let onSearch { RoundButton(symbol: "magnifyingglass", label: "Search", action: onSearch) }
             RoundButton(symbol: "plus", label: plusLabel, action: onPlus)
         }
         .padding(.top, 2)

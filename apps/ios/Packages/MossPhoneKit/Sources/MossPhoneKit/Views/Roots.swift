@@ -53,6 +53,7 @@ public struct AppLaunch {
         l.startNew = args.contains("-startNew")
         l.confirmUnpair = args.contains("-confirmUnpair")
         l.scrollTop = args.contains("-scrollTop")
+        l.sidebar = args.contains("-sidebar")
         if let i = args.firstIndex(of: "-open"), i + 1 < args.count { l.openID = args[i + 1] }
         if let i = args.firstIndex(of: "-draft"), i + 1 < args.count { l.composer.draft = args[i + 1] }
         l.pairLink = args.contains("-pairLink") || args.contains("-pairLinkOther")
@@ -66,7 +67,7 @@ public struct AppLaunch {
         l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-sidebar", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther"].contains($0) }
         return l
         #else
         return AppLaunch()
@@ -81,6 +82,8 @@ public struct AppLaunch {
     public var pairLinkOther = false
     /// Opens conversations at their first message (for the picture of the top).
     public var scrollTop = false
+    /// MOSS Code: open with the sessions list slid out (pictures and tests).
+    public var sidebar = false
     /// A message id to show at the bottom edge, under the composer (for pictures).
     public var scrollTo: String?
     /// For pictures and tests: then the content moves up by this many points (negative: down).
@@ -253,7 +256,14 @@ public struct MossCodeRoot: View {
     @State private var showSettings: Bool
     @State private var showNew: Bool
     @State private var newSession: NewSessionModel
+    /// The session on screen (its last element; empty: New session). The app opens on the last session shown.
     @State private var path: [SessionRow] = []
+    /// The sessions list, slid in from the left.
+    @State private var sidebarOpen: Bool
+    /// The sessions opened lately, kept alive under the one on screen (at most four), so each keeps its scroll place and draft.
+    @State private var kept: [SessionRow] = []
+    @State private var openedFirst = false
+    @AppStorage("moss.code.lastSession") private var lastSession = ""
     @State private var showCards = false
     @State private var checked: Bool
     /// The tab bar, its sheets, and the grace the app asks for when it is put away.
@@ -300,27 +310,61 @@ public struct MossCodeRoot: View {
         _showSettings = State(initialValue: launch.screen == .settings)
         _showNew = State(initialValue: launch.screen == .newSession)
         _showEditor = State(initialValue: launch.screen == .barEdit)
+        _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
         if [.session, .barIcons, .barEdit].contains(launch.screen), let s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
             _path = State(initialValue: [s])
+            _kept = State(initialValue: [s])
+            _openedFirst = State(initialValue: true)
             _iconRow = State(initialValue: launch.screen == .barIcons ? s : nil)
             tabBar.show(s.id)
         }
     }
 
-    /// The paired app: the stack and, under it, the tab bar (under the composer in a conversation, and under the list).
+    /// The paired app: the session on screen (or New session) with the sessions list sliding in from the left over it, and under
+    /// both the tab bar.
     private func pairedBody(_ paired: PairedComputer) -> some View {
         VStack(spacing: 0) {
-            NavigationStack(path: $path) {
-                SessionsScreen(model: sessions, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true }, onNew: { showNew = true },
-                               notices: notices, onNotices: { showNotices = true }, bar: bar)
-                    .navigationDestination(for: SessionRow.self) { s in
-                        SessionConversationView(model: bar.conversation(for: s, autoSend: launch.sendsOnOpen), cards: cards, session: s)
-                            .id(s.id)
+            SideDrawer(open: $sidebarOpen) {
+                SessionsSidebar(model: sessions, cards: cards, computer: paired.name, notices: notices, bar: bar, current: path.last?.id,
+                                onPick: { row in path = [row]; sidebarOpen = false },
+                                onSettings: { showSettings = true }, onBell: { showCards = true },
+                                onNew: { path = []; sidebarOpen = false }, onNotices: { showNotices = true })
+            } content: {
+                ZStack {
+                    ForEach(kept) { s in
+                        let on = s.id == path.last?.id
+                        if let model = on ? bar.conversation(for: s, autoSend: launch.sendsOnOpen) : bar.keptConversation(s.id) {
+                            NavigationStack {
+                                SessionConversationView(model: model, cards: cards, session: s)
+                                    .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
+                            }
+                            .opacity(on ? 1 : 0)
+                            .allowsHitTesting(on)
+                            .accessibilityHidden(!on)
+                        }
                     }
+                    if path.isEmpty {
+                        NewSessionScreen(model: newSession, onStarted: { id in
+                            Task { await sessions.load(); if let row = sessions.sessions.first(where: { $0.id == id }) { path = [row] } }
+                        }, onCancel: { sidebarOpen = true })
+                    }
+                }
             }
             if !keyboardUp { tabBar }
         }
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        .onChange(of: path) { _, p in
+            guard let s = p.last else { return }
+            kept = Array((kept.filter { $0.id != s.id } + [s]).suffix(4))
+            if real { lastSession = s.id }
+        }
+        // The app opens on the last session shown (or the latest, the first time); with none at all, on New session.
+        .onChange(of: sessions.loaded, initial: true) { _, loaded in
+            guard loaded, !openedFirst else { return }
+            openedFirst = true
+            let all = sessions.sessions
+            if let row = all.first(where: { $0.id == lastSession && real }) ?? all.max(by: { $0.updatedAt < $1.updatedAt }) { path = [row] }
+        }
     }
 
     private var tabBar: some View {

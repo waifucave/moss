@@ -232,6 +232,9 @@ public final class TabBarModel {
         return m
     }
     public func hasConversation(_ id: String) -> Bool { models[id] != nil }
+    /// A conversation already open (kept alive behind the one on screen, so its scroll place and draft stay), without making it the
+    /// one asked for.
+    public func keptConversation(_ id: String) -> ConversationModel? { models[id] }
 
     /// The session on screen changed (`nil`: the list).
     public func show(_ id: String?) {

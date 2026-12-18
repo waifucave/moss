@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// MOSS Code's tab bar: icons only, at the very bottom, four slots across; past four it scrolls (the fifth peeks).
-/// The selected item sits on a rounded neutral pill. A tap switches to the session; a long press opens a menu.
+/// The selected item sits on Apple's glass (neutral, untinted), which slides from item to item as the selection moves (one glass
+/// shape carried by `glassEffectID`, as the system tab bar's). A tap switches to the session; a long press opens a menu. An empty
+/// bar shows one quiet add control, which opens the bar's editor.
 struct TabBarView: View {
     @Bindable var model: TabBarModel
     /// The session on screen, if any (the list shows none).
@@ -9,10 +11,21 @@ struct TabBarView: View {
     let onSelect: (SessionRow) -> Void
     let onChangeIcon: (SessionRow) -> Void
     let onEdit: () -> Void
+    @Namespace private var glass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let items = model.items
-        if !items.isEmpty {
+        if items.isEmpty {
+            Button(action: onEdit) {
+                Image(systemName: "plus").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.subtle)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .accessibilityLabel("Add sessions to the bar")
+            .accessibilityIdentifier("bar-add")
+        } else {
             VStack(spacing: 0) {
                 if let line = model.errorLine {
                     Text(line).font(.footnote).foregroundStyle(Theme.subtle)
@@ -24,16 +37,19 @@ struct TabBarView: View {
                     let slot = TabBarModel.slotWidth(count: items.count, width: geo.size.width)
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 0) {
-                                ForEach(items) { item in
-                                    BarItemButton(item: item, selected: item.id == selected, model: model,
-                                                  onSelect: onSelect, onChangeIcon: onChangeIcon, onEdit: onEdit)
-                                        .frame(width: slot)
-                                        .id(item.id)
+                            GlassEffectContainer(spacing: 0) {
+                                HStack(spacing: 0) {
+                                    ForEach(items) { item in
+                                        BarItemButton(item: item, selected: item.id == selected, model: model, glass: glass,
+                                                      onSelect: onSelect, onChangeIcon: onChangeIcon, onEdit: onEdit)
+                                            .frame(width: slot)
+                                            .id(item.id)
+                                    }
                                 }
+                                // Fewer than four sit together in the middle.
+                                .frame(minWidth: geo.size.width)
                             }
-                            // Fewer than four sit together in the middle.
-                            .frame(minWidth: geo.size.width)
+                            .animation(reduceMotion ? .none : .smooth(duration: 0.32), value: selected)
                         }
                         .scrollBounceBehavior(.basedOnSize)
                         .onAppear { reveal(proxy, items) }
@@ -57,6 +73,7 @@ private struct BarItemButton: View {
     let item: BarItem
     let selected: Bool
     let model: TabBarModel
+    let glass: Namespace.ID
     let onSelect: (SessionRow) -> Void
     let onChangeIcon: (SessionRow) -> Void
     let onEdit: () -> Void
@@ -64,13 +81,18 @@ private struct BarItemButton: View {
     var body: some View {
         Button { onSelect(item.row) } label: {
             ZStack {
-                if selected { Capsule().fill(Theme.barPill).frame(width: 68, height: 44) }
+                if selected {
+                    // One glass shape for the whole bar: its id moves with the selection, so the glass slides and reshapes between items.
+                    Color.clear.frame(width: 68, height: 44)
+                        .glassEffect(.regular.interactive(), in: Capsule())
+                        .glassEffectID("bar-selection", in: glass)
+                }
                 SessionIconView(id: item.icon, size: 26)
                     .foregroundStyle(selected ? Color.primary : Theme.subtle)
                 if item.needsYou {
                     // The session needs the person: one small neutral dot, nothing else.
                     Circle().fill(Color.primary).frame(width: 9, height: 9)
-                        .overlay(Circle().stroke(selected ? Theme.barPill : Color(uiColor: .systemBackground), lineWidth: 1.5))
+                        .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
                         .offset(x: 17, y: -14)
                 }
             }
