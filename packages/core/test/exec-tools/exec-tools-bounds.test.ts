@@ -81,6 +81,25 @@ describe("the bounds of each wait", () => {
     expect(quiet.fake.inputs).toEqual([{ data: "hi\n", eof: false }]);
   });
 
+  test("an end of input with no characters waits as a poll does: a 1 s wait is raised to 5 s; a write of characters is not raised", async () => {
+    const clock = fakeClock();
+    const quiet = fakeStarter();
+    const t = createMossExecTools({ local: () => quiet.starter, clock, patch: { tempDir: () => "/tmp", home: "/tmp" } });
+    const s: ExecSession = { id: "s1", folder: process.cwd() };
+    const r = await t.exec_command(s, { cmd: "x", yield_time_ms: 250 }, signal());
+    const id = Number(/session ID (\d+)/.exec(r.text)![1]);
+    clock.t = 0;
+    await t.write_stdin(s, { session_id: id, chars: "line\n", yield_time_ms: 1_000 }, signal());
+    expect(clock.t).toBe(1_000);
+    clock.t = 0;
+    await t.write_stdin(s, { session_id: id, chars: "last\n", eof: true, yield_time_ms: 1_000 }, signal());
+    expect(clock.t).toBe(1_000);
+    clock.t = 0;
+    await t.write_stdin(s, { session_id: id, chars: "", eof: true, yield_time_ms: 1_000 }, signal());
+    expect(clock.t).toBe(5_000);
+    expect(quiet.fake.inputs).toEqual([{ data: "line\n", eof: false }, { data: "last\n", eof: true }, { data: "", eof: true }]);
+  });
+
   test("the answer's output is 10,000 tokens at most when none is named; 1 MiB of a command's output is kept", async () => {
     const clock = fakeClock();
     const big = fakeStarter((f) => f.emit("x".repeat(OUTPUT_KEEP + 500_000)));

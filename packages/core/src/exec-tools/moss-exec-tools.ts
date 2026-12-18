@@ -44,10 +44,10 @@ const CHARS_PER_TOKEN = 4;
 export const TTY_NOTE = "(tty isn't available here: the command ran without a terminal; run it with its non-interactive flag (-y, --no-input, CI=1) or pipe the input with write_stdin)";
 export const LOGIN_NOTE = "(login isn't available here: the command ran in a plain shell, not a login shell)";
 export const SHELL_NOTE = "(shell isn't selectable here: the command ran in this computer's own shell)";
-/** What a command that was still running is told when the call that started or polled it was interrupted. */
 /** Why the cap stops a command, in the lines the model reads. */
 const CAP_REASON = `this session had ${MAX_PROCESSES} commands; the oldest unused one is stopped first`;
 const prunedLine = (p: { id: number; command: string }): string => `session ${p.id} (${clip(p.command.replace(/\s+/g, " "), 60)}) was stopped: ${CAP_REASON}`;
+/** What a command that was still running is told when the call that started or polled it was interrupted. */
 const INTERRUPTED = "The call was interrupted; the command keeps running.";
 /** A link that dropped under a command on another computer (`TreeTools`): the plain line it ends with. */
 const LOST = /was lost; its command was stopped there$/;
@@ -62,7 +62,8 @@ export function execYieldMs(requested: number | undefined, platform: NodeJS.Plat
   return Math.min(Math.max(floored, MIN_YIELD_MS), MAX_YIELD_MS);
 }
 
-/** `write_stdin`'s wait in ms, as Codex bounds it: 250 ms when none is named; with input 250 ms to 30 s; an empty poll (no input) 5 s to 300 s. */
+/** `write_stdin`'s wait in ms, as Codex bounds it: 250 ms when none is named; with characters to write 250 ms to 30 s; a call that writes none
+ *  (a poll, or only an end of input) 5 s to 300 s, as Codex's empty write is. */
 export function writeYieldMs(requested: number | undefined, hasInput: boolean): number {
   const asked = requested === undefined || !Number.isFinite(requested) || requested < 0 ? DEFAULT_WRITE_YIELD_MS : Math.floor(requested);
   const atLeast = Math.max(asked, MIN_YIELD_MS);
@@ -157,7 +158,8 @@ class ExecTools implements MossExecTools {
     } else if (!command.running && chars.length > 0) {
       notes.push("The command had already ended; nothing was written.");
     }
-    if (command.running) await command.settle({ waitMs: writeYieldMs(input.yield_time_ms, chars.length > 0 || eof), signal, clock: this.#clock });
+    // Only characters count as input for the wait: an end of input alone (`eof` with no `chars`) waits as a poll does, as Codex's empty write does.
+    if (command.running) await command.settle({ waitMs: writeYieldMs(input.yield_time_ms, chars.length > 0), signal, clock: this.#clock });
     return this.#answer(command, { started, maxTokens: input.max_output_tokens, notes, interrupted: signal.aborted });
   }
 
