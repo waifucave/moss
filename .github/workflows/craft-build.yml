@@ -133,6 +133,50 @@ jobs:
             echo "--readme"; sed -n '15,45p' crates/web-host/README.md 2>/dev/null || true
             cd ..
           done
+      - name: Round 3 - root theme wiring, chrome, samples, libs sequential
+        run: |
+          set -uo pipefail
+          set +e
+          for spec in "vectorcraft storytold/vectorcraft v0.25.3" "pdfcraft storytold/pdfcraft v0.23.2" "lightcraft storytold/lightcraft v0.22.0"; do
+            set -- $spec; id=$1; repo=$2; tag=$3
+            echo "==R3 $id"
+            rm -rf "w-$id"; git init -q "w-$id"; cd "w-$id"
+            git fetch -q --depth 1 "https://github.com/$repo.git" "refs/tags/$tag"; git checkout -q FETCH_HEAD
+            echo "--rootenv"; grep -rn 'root_theme\|library_theme\|RootEnv\|frame_input\|ThemeId::\|ModeChoice' crates/ui-egui/src --include='*.rs' 2>/dev/null | grep -v 'tests\|#\[cfg(test)\]' | cut -c1-190 | head -55 || true
+            echo "--hosted"; grep -rn 'hosted\|page_host\|PAGE_HOST\|in_page\|embedded\|host_save\|host_dirty' crates/ui-egui/src/app.rs crates/ui-egui/src/state.rs crates/ui-egui/src/chrome.rs crates/ui-egui/src/home.rs crates/ui-egui/src/panels.rs 2>/dev/null | cut -c1-190 | head -45 || true
+            echo "--dark-choice"; grep -rn 'system_theme\|effective_dark\|ui\.dark\|dark_mode\|appearance' crates/ui-egui/src/app.rs crates/ui-egui/src/state.rs crates/ui-egui/src/theme.rs 2>/dev/null | cut -c1-190 | head -40 || true
+            if [ "$id" = vectorcraft ]; then
+              echo "--chrome-full"; nl -ba crates/ui-egui/src/chrome.rs | sed -n '1,180p'
+              echo "--edit-toolbar"; wc -l crates/ui-egui/src/edit_toolbar.rs; nl -ba crates/ui-egui/src/edit_toolbar.rs | sed -n '1,110p'
+              echo "--web-start"; grep -n 'pub fn start\|fn start\|Bridge\|connect\|data-host\|dataset\|Host::' apps/vectorcraft-web/src/web.rs | head -40
+              echo "--web-start-body"; nl -ba apps/vectorcraft-web/src/web.rs | sed -n '130,300p'
+            fi
+            if [ "$id" = pdfcraft ]; then
+              echo "--chrome-full"; nl -ba crates/ui-egui/src/chrome.rs | sed -n '1,146p'
+              echo "--home-head"; nl -ba crates/ui-egui/src/home.rs | sed -n '1,90p'
+              echo "--hotbar-rail"; nl -ba crates/ui-egui/src/hotbar.rs | sed -n '250,335p'
+              echo "--engine-cmds"; ls crates/engine/src/cmd 2>/dev/null | head -45; grep -rn 'pub fn specs\|pub fn commands' crates/engine/src/*.rs crates/engine/src/cmd/*.rs 2>/dev/null | head -15
+            fi
+            if [ "$id" = lightcraft ]; then
+              echo "--theme-rest"; nl -ba crates/ui-egui/src/theme.rs | sed -n '340,580p'
+              echo "--app-fns"; grep -n '^pub fn\|^fn\|^pub(crate) fn\|    fn \|    pub fn' crates/ui-egui/src/app.rs | head -70
+              echo "--panels-fns"; grep -n '^pub fn\|^fn\|^pub(crate) fn\|    fn \|    pub fn' crates/ui-egui/src/panels.rs crates/ui-egui/src/sidebar.rs | head -60
+              echo "--samples"; grep -rn 'demo\|sample\|procedural' crates/ui-egui/src/startup.rs apps/lightcraft-web/src/store.rs apps/lightcraft-web/src/web.rs 2>/dev/null | cut -c1-190 | head -45 || true
+              echo "--host-msgs"; grep -n 'enum \|Message\|CustomEvent\|addEventListener\|match ' apps/lightcraft-web/src/host.rs | cut -c1-190 | head -55 || true
+              echo "--web-transport"; grep -n 'transport_for\|pub fn start\|fn start\|PAGE_HOST\|host::' apps/lightcraft-web/src/web.rs | cut -c1-190 | head -40 || true
+              echo "--engine-text"; grep -rn 'watermark\|draw_text\|render_text\|TextOverlay\|caption' crates/engine/src/lib.rs crates/engine/src/fonts.rs 2>/dev/null | cut -c1-190 | head -30 || true
+            fi
+            cd ..
+          done
+          for rev in 22334cf00f062aa4a34d8a4a26257e4397f46cb7 9888a585552d872ec94734daf064f96a0a25c41e b2d2a1e948c43d95aa769d4f0a06fe6b869edc39; do
+            echo "==LIBSSEQ $rev"
+            rm -rf wl; git init -q wl; cd wl; git fetch -q --depth 1 https://github.com/storytold/craft-libs "$rev"; git checkout -q FETCH_HEAD
+            for p in "$GITHUB_WORKSPACE"/vendor/craft/libs/patches/*.patch; do if git apply --check "$p" 2>/tmp/e1 && git apply "$p" 2>/tmp/e1; then echo "SEQ-OK $(basename "$p")"; else echo "SEQ-FAIL $(basename "$p"): $(head -4 /tmp/e1 | tr '\n' ' ')"; fi; done
+            echo "--lib-greps"; grep -n 'appearance_is_dark\|MAX_THEME\|message_type\|fn parse_theme\|Theme {' crates/web-host/src/lib.rs | head -25 || true
+            echo "--themes-find"; git ls-files | grep -i 'artcraft.json\|themes/' | head -20 || true
+            echo "--theme-name-src"; grep -rn 'craft.artcraft\|"ArtCraft"' crates/theme crates/web-host 2>/dev/null | cut -c1-190 | head -20 || true
+            cd ..
+          done
 
   prepare:
     if: inputs.targets != 'b2-inputs'
