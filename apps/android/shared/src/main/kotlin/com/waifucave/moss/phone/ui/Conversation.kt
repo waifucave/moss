@@ -487,6 +487,7 @@ private fun MessageRow(message: ChatMessage, speaker: String, style: ReplyStyle,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
         }
         MessageRole.question -> message.question?.let { AskedQuestionRow(it, speaker, modifier) }
+        MessageRole.thinking -> message.thinking?.let { ThinkingRow(it, LocalReplyInterface.current?.running ?: false, modifier) }
     }
 }
 

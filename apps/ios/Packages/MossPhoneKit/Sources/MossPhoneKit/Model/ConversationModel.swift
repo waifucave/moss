@@ -152,7 +152,10 @@ public final class ConversationModel {
         switch event {
         case .message(let subject, let m) where subject == sessionID:
             if rereading { heardWhileRereading.append(m) }
-            if let held = messages.first(where: { $0.id == m.id }) {
+            if m.role == .thinking, let newer = m.thinking, let i = messages.firstIndex(where: { $0.id == m.id }) {
+                // A reasoning block's row, heard again (its title changed, or it closed): updated where it is.
+                messages[i].thinking = messages[i].thinking.map { $0.merged(with: newer) } ?? newer
+            } else if let held = messages.first(where: { $0.id == m.id }) {
                 // Another record at a place this conversation holds: the computer's log was set back there (what it held
                 // was set aside for the computer running it). The page is read again; what is shown stays until then.
                 if held.at != m.at || held.device != m.device { reread() }
