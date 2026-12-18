@@ -76,14 +76,14 @@ const DESIGN_FIGCRAFT = "Design.figcraft";
 const DESIGN_FIG = "Design-copy.fig";
 const DESIGN_COPY_FIGCRAFT = "Design-copy.figcraft";
 
-/** A small REST-API file JSON (what `GET /v1/files/:key` answers): a page, a frame, a rectangle and a text. Design opens it read-only. */
+/** A small REST-API file JSON (what `GET /v1/files/:key` answers): a page with no colour set (Design draws it in the theme's canvas colour), a frame, a rectangle and a text. Design opens it read-only. */
 export function designRestJson(name = "Design"): Uint8Array {
   const doc = {
     name, schemaVersion: 0, components: {}, styles: {},
     document: {
       id: "0:0", name: "Document", type: "DOCUMENT",
       children: [{
-        id: "0:1", name: "Page 1", type: "CANVAS", backgroundColor: { r: 1, g: 1, b: 1, a: 1 },
+        id: "0:1", name: "Page 1", type: "CANVAS",
         children: [{
           id: "1:1", name: "Frame A", type: "FRAME", absoluteBoundingBox: { x: 0, y: 0, width: 400, height: 300 },
           fills: [{ type: "SOLID", color: { r: 0.95, g: 0.95, b: 0.95, a: 1 } }], clipsContent: true,

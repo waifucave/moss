@@ -67,7 +67,8 @@
       "patches": {
         "0001-page-palette.patch": "a684186473e04336730e51c72f6b083f50077eda11079afbca56485209eda779",
         "0002-host-and-chrome.patch": "2327c36d4a2ea1cd41bd7ae3bff8177d6a38401ecfa7ced5c2c4d3e0e23c2914",
-        "0003-command-help.patch": "62115c5eb929803c437d33c9cdd17c78ada15c0a47575e1379e2f94c8057699f"
+        "0003-command-help.patch": "62115c5eb929803c437d33c9cdd17c78ada15c0a47575e1379e2f94c8057699f",
+        "0004-default-page-canvas.patch": "ec4314fe7179511ce5e13f384d5a930abcdc0e5158b5b4963146b6d524dfc272"
       }
     }
   },

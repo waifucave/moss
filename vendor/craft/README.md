@@ -61,6 +61,13 @@ the previous complete palette.
 help menu retains the keyboard reference and removes standalone help, update and product links. The command's
 implementation and the file format stay unchanged.
 
+`figcraft/patches/0004-default-page-canvas.patch` draws a page that is still on the default page colour (no colour
+set) in the host theme's canvas colour, in `crates/ui-egui/src/canvas.rs` and the render job of `canvas/render.rs`
+and `canvas/render_worker.rs`. It is drawing only: the document keeps the default colour, so a save writes no theme
+colour, and exports and thumbnails use the page's own colour. A page with a colour set is drawn exactly as set. The
+rule is `page_fill` in `moss.rs`, with four tests there (`moss::page_fill_tests`, run by craft-build); the three test
+files that build a render job name the new field.
+
 ### GridCraft
 
 `gridcraft/patches/0001-host-theme-and-canvas-chrome.patch`:

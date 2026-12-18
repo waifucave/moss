@@ -331,28 +331,14 @@ async function codingTab(ctx: ExampleCtx): Promise<Run> {
 }
 
 /** The file each opening editor shows: the name its header says once the document is in. */
+/** Design's own format: the pictures show the imported .json saved as this and opened. */
+const DESIGN_NATIVE = "Design.figcraft";
 const FILE_OF: Record<string, string> = { documents: DOCS.documents, sheets: DOCS.sheets, slides: DOCS.slides, vector: DOCS.vector, pdf: DOCS.pdf, design: DOCS.design };
 
 /** What the panel's header names now. */
 const nameIn = async (ctx: ExampleCtx, e: EditorSpec): Promise<string> => (await inLayer<string>(ctx, e.plugin, `(document.querySelector(${JSON.stringify(`${selectorsOf(e).root} ${selectorsOf(e).name}`)}) || {}).textContent || ''`)) ?? "";
 
 /** Opens the editor's small document through the coding session's own tool (as a bot does), and says what the panel then shows. */
-/** One Escape key press on an editor's canvas (focused first), in the plugin's layer that has it: what was done. */
-async function escapeOnCanvas(ctx: ExampleCtx, plugin: string, selector: string): Promise<string> {
-  await sleep(1_500);
-  for (const d of await layerDocs(ctx.cdp, plugin)) {
-    const c = await ctx.cdp.centerOf(d.session, selector).catch(() => undefined);
-    if (c === undefined) continue;
-    const send = (params: Record<string, unknown>) => ctx.cdp.send("Input.dispatchKeyEvent", params, d.session);
-    await ctx.cdp.send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(selector)})?.focus()` }, d.session).catch(() => undefined);
-    await send({ type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    await send({ type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    await sleep(1_000);
-    return "Escape pressed on the canvas";
-  }
-  return "no canvas found for Escape";
-}
-
 async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: string[]): Promise<string> {
   switch (e.open) {
     case "office": {
@@ -363,8 +349,15 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
     case "creative": {
       const opened = await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, FILE_OF[e.key]!), app: e.key, discard: true });
       if (!opened.text.startsWith("Opened")) fail(`CreativeOpen: ${opened.text.slice(0, 200)}`);
-      // Design opens the .json as an import and shows its import report over the canvas: Escape on the canvas closes it before the pictures.
-      if (e.key === "design") facts.push(`import report: ${await escapeOnCanvas(ctx, e.plugin, "#figcraft_canvas")}`);
+      if (e.key === "design") {
+        // The .json is an import (Design shows an import report for it); the pictures are of a normal open of Design's own
+        // format: the import saved as a .figcraft and that file opened.
+        const saved = await tool(ctx, run, "CreativeSave", { app: "design", path: await treePath(ctx, DESIGN_NATIVE) });
+        if (!saved.text.startsWith("Saved")) fail(`CreativeSave ${DESIGN_NATIVE}: ${saved.text.slice(0, 200)}`);
+        const native = await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, DESIGN_NATIVE), app: "design", discard: true });
+        if (!native.text.startsWith("Opened")) fail(`CreativeOpen ${DESIGN_NATIVE}: ${native.text.slice(0, 200)}`);
+        facts.push(`opened ${DESIGN_NATIVE}, saved from the imported ${DOCS.design}`);
+      }
       break;
     }
     case "library": {

@@ -110,6 +110,15 @@ jobs:
       - name: The editor's web shell
         working-directory: .craft-work/${{ env.EDITOR_ID }}
         run: cargo check -p "$EDITOR_ID-web" --target wasm32-unknown-unknown
+      - name: Design's MOSS patch tests (the default page's canvas colour)
+        if: env.EDITOR_ID == 'figcraft'
+        working-directory: .craft-work/figcraft
+        run: |
+          set -euo pipefail
+          # The packages upstream's own CI installs for the egui crates' native tests.
+          sudo apt-get update -q
+          sudo apt-get install -y -q libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+          cargo test -p figcraft-ui-egui --lib moss::page_fill_tests
 
   web:
     name: web (Trunk)
