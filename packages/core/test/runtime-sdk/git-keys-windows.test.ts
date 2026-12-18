@@ -2,8 +2,9 @@
 // For a plain repository, a linked worktree, a junction to a repository and an 8.3 short path, on the same folders:
 //   * `compatibilityKeys` (0.0.119) gives the very strings the git-spawning keys MOSS ran before gave (0.0.117's keys.ts, copied below, which
 //     asks `git rev-parse --git-common-dir`): the transcript, memory and temp keys name the folders a person's conversations and memory are in;
-//   * `gitDiscover` (0.0.119) gives the git dir, the common dir and the checkout's top folder `git rev-parse` gives, through the same realpath.
-// Each folder's strings are printed, equal or not. Windows only: the windows fence unit job runs it.
+//   * `gitDiscover` (0.0.119) names the same git dir, common dir and checkout top folder `git rev-parse` gives: the folders are compared
+//     after both sides are turned into their long form (GetLongPathName), since one side may spell a folder by its 8.3 short name.
+// Each folder's raw strings are printed, equal or not. Windows only: the windows fence unit job runs it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -73,13 +74,36 @@ function gitKeys(cwd: string): CompatibilityKeys {
 // ---------------------------------------------------------------------------------------------------------------------------------------
 
 /** What `git rev-parse` says of `cwd`, each path through the same realpath the keys use. */
-function gitSays(cwd: string): { gitDir: string; commonDir: string; worktreeRoot: string } {
+function gitSays(cwd: string): Folders {
   const at = (raw: string) => platformNormalize(realpathSync(isAbsolute(raw) ? raw : resolvePath(cwd, raw)));
   return {
     gitDir: at(runGit(["-C", cwd, "rev-parse", "--absolute-git-dir"])),
     commonDir: at(runGit(["-C", cwd, "rev-parse", "--git-common-dir"])),
     worktreeRoot: at(runGit(["-C", cwd, "rev-parse", "--show-toplevel"])),
   };
+}
+
+type Folders = { gitDir: string; commonDir: string; worktreeRoot: string };
+
+/** Each path in its long form, through kernel32's GetLongPathName in one Windows PowerShell call; a path it can't expand is kept as given. */
+function longForms(paths: readonly string[]): string[] {
+  const script = [
+    "$sig = '[DllImport(\"kernel32.dll\", CharSet = CharSet.Unicode, SetLastError = true)] public static extern uint GetLongPathName(string s, System.Text.StringBuilder b, uint n);'",
+    "Add-Type -MemberDefinition $sig -Name LongPath -Namespace MossGitKeys | Out-Null",
+    "$out = foreach ($p in (ConvertFrom-Json $env:MOSS_LONG_PATHS)) { $b = New-Object System.Text.StringBuilder 32768; $n = [MossGitKeys.LongPath]::GetLongPathName($p, $b, 32768); if ($n -gt 0 -and $n -lt 32768) { $b.ToString() } else { $p } }",
+    "ConvertTo-Json -Compress -InputObject @($out)",
+  ].join("\n");
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  const printed = execFileSync("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+    encoding: "utf8", env: { ...process.env, MOSS_LONG_PATHS: JSON.stringify(paths) }, stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+  const long = JSON.parse(printed) as unknown;
+  if (!Array.isArray(long) || long.length !== paths.length) throw new Error(`GetLongPathName answered ${printed}`);
+  return long.map(String);
+}
+function longFolders(f: Folders): Folders {
+  const [gitDir, commonDir, worktreeRoot] = longForms([f.gitDir, f.commonDir, f.worktreeRoot]);
+  return { gitDir: gitDir!, commonDir: commonDir!, worktreeRoot: worktreeRoot! };
 }
 
 describe.skipIf(process.platform !== "win32")("the runtime's path keys against real git on Windows", () => {
@@ -124,13 +148,15 @@ describe.skipIf(process.platform !== "win32")("the runtime's path keys against r
       expect(now).toEqual(before);
     });
 
-    test(`${label}: gitDiscover gives git rev-parse's git dir, common dir and top folder`, () => {
+    test(`${label}: gitDiscover names git rev-parse's git dir, common dir and top folder`, () => {
       const folder = folderOf();
       const said = gitSays(folder);
       const d = gitDiscover(folder);
-      const found = d === null ? null : { gitDir: d.gitDir, commonDir: d.commonDir, worktreeRoot: d.worktreeRoot };
-      console.log(`${label} (${JSON.stringify(folder)}) discovery: git ${JSON.stringify(said)} | 0.0.119 ${JSON.stringify(found)} | equal ${JSON.stringify(said) === JSON.stringify(found)}`);
-      expect(found).toEqual(said);
+      const found: Folders | null = d === null ? null : { gitDir: d.gitDir, commonDir: d.commonDir, worktreeRoot: d.worktreeRoot };
+      const saidLong = longFolders(said);
+      const foundLong = found === null ? null : longFolders(found);
+      console.log(`${label} (${JSON.stringify(folder)}) discovery: git ${JSON.stringify(said)} | 0.0.119 ${JSON.stringify(found)} | equal ${JSON.stringify(said) === JSON.stringify(found)} | long forms equal ${JSON.stringify(saidLong) === JSON.stringify(foundLong)}`);
+      expect(foundLong).toEqual(saidLong);
     });
   }
 });
