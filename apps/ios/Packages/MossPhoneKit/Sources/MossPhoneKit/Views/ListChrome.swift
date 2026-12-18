@@ -115,7 +115,7 @@ struct SearchField: View {
     }
 }
 
-/// The dot at a face's lower right: blue for unread.
+/// The dot at a face's lower right: ink, for unread.
 struct UnreadDot: View {
     let size: CGFloat
     var body: some View {
