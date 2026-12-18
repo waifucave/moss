@@ -763,7 +763,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       provides={props.provides}
       onSidebarWidth={setSidebarWidth}
       safeArea={safeArea}
-      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, onNotice: setSidebarCount, onClose: closeTab, ...(props.onWindow !== undefined ? { windows: [...new Set([...(props.elsewhere ?? []), ...(pinned !== undefined ? [pinned] : [])])], onOpenWindow: (id: string) => props.onWindow?.(pinned === id ? { op: "focus", session: id } : { op: "open", session: id }) } : {}) }} />}
+      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, onNotice: setSidebarCount, onClose: closeTab, windows: [...new Set([...(props.elsewhere ?? []), ...(pinned !== undefined ? [pinned] : [])])], ...(props.onWindow !== undefined ? { onOpenWindow: (id: string) => props.onWindow?.(pinned === id ? { op: "focus", session: id } : { op: "open", session: id }) } : {}) }} />}
       sidebarHidden={sidebarCollapsed}
       onShowSidebar={() => setCollapsed(false)}
       sidebarNotice={sidebarNotice}

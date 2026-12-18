@@ -191,6 +191,10 @@ interface ScreenConfig {
    *  `target` is a selector inside the story; `y` is where on it, as a share of its height (a divider is the window's height); `dx` drags that far.
    *  Named on the holder as `data-act`. */
   act?: { kind: "hover" | "drag" | "focus"; target: string; y?: number; dx?: number };
+  /** A session window (`app.root`'s `session`): the window shows this one session. */
+  windowSession?: string;
+  /** The sessions in windows of their own, as the app tells the main window's shell. */
+  elsewhere?: string[];
 }
 
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
@@ -230,7 +234,7 @@ function Screen({ config }: { config: ScreenConfig }) {
   return (
     <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})} {...(config.act !== undefined ? { "data-act": JSON.stringify(config.act) } : {})}>
       <TestLayer runtime={runtime}>
-        <Spot name="app.root" props={{ translucent: true, start: config.start }} />
+        <Spot name="app.root" props={{ translucent: true, start: config.start, ...(config.windowSession !== undefined ? { session: config.windowSession } : {}), ...(config.elsewhere !== undefined ? { elsewhere: config.elsewhere } : {}) }} />
       </TestLayer>
     </div>
   );
@@ -276,6 +280,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "own-panels-menu-1440": ".cl-panel-toggles--own", "own-panels-corner-office-1024": ".cl-panel-toggles--own", "own-panels-corner-creative-1024": ".cl-panel-toggles--own",
   "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
   "tabs-status": ".cl-agent-tab__status", "tabs-canvas": ".cl-new-session",
+  "session-window": ".cl-tabs", "session-window-main": ".cl-sidebar",
   "panel-edge-rest": ".cl-files", "panel-edge-focused": ".cl-files", "panel-edge-kept": ".cl-files", "panel-edge-narrow-680": ".cl-files",
 };
 const subjectOf = (id: string): string | readonly string[] => {
@@ -476,6 +481,8 @@ const TAB_SCREENS: { id: string; title: string; notes: string; config: ScreenCon
   { id: "tabs-many-middle", title: "Many session tabs, scrolled to the middle", notes: "The strip scrolled to its middle: the tabs fade into the bar on both sides, after the start tab and before the panel icons.", config: tabbed(MANY.map((m) => m.id), "many-0", { "many-0": { items: CODE_ITEMS } }, MANY, "middle") },
   { id: "tabs-many-end", title: "Many session tabs, scrolled to the end", notes: "The last tab selected, so the strip is scrolled to its end: the tabs fade into the bar after the start tab only.", config: tabbed(MANY.map((m) => m.id), "many-14", { "many-14": { items: CODE_ITEMS } }, MANY) },
   { id: "tabs-status", title: "The status line at the bottom of the transcript", notes: "Waiting for you is no longer in the bar: a dot, the state word and the agent's name sit as one quiet line just above the composer.", config: tabbed(FIVE, "session-docs", { "session-docs": { items: CODE_ITEMS, running: true } }) },
+  { id: "session-window", title: "A session in a window of its own", notes: "The window a session gets when its tab is dragged out (or shift-clicked, or opened from its menu): the same conversation, composer and side column, its bar holding that session's tab alone (no start tab, no close mark: the window's own close closes it; its menu says Move back to the main window). The sidebar starts hidden.", config: { ...tabbed(["session-docs"], "session-docs", { "session-docs": { items: CODE_ITEMS, running: true } }), windowSession: "session-docs", start: { route: { route: "agent", params: { session: "session-docs" } }, panels: ["session"] } } },
+  { id: "session-window-main", title: "The main window while a session is in a window of its own", notes: "One place at a time: the session in its own window has no tab here, and its row in the list wears a small window mark; a click on the row brings its window forward.", config: { ...tabbed(FIVE, "session-hub", { "session-hub": { items: CODE_ITEMS } }), elsewhere: ["session-docs"] } },
   { id: "tabs-canvas", title: "The start page's tab selected", notes: "The fixed first tab (the canvas mark) is the selected one; no session tab is. (The gallery's world has no canvas plugin, so the page itself is the shell's own new-session page.)", config: tabbed(FIVE, undefined, {}) },
 ];
 const TAB_SIZES = [
