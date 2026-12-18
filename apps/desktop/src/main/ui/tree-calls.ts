@@ -219,6 +219,13 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // the one call that does. The settings part holds `app.settings`; no other capability opens either.
   "screen.permissions": read(APP_SETTINGS),
   "screen.ask": press(APP_SETTINGS),
+  // The one settings list (G1, protocol/src/settings-list.ts; role app and userOnly): the settings part reads every environment's
+  // entries and a long choice list, and changes one entry on the person's own press. The engine holds each entry to its owner's
+  // rule; a raise to Fully automatic is sent `confirmed` only after the page's own confirmation (one, ruling 5). Only
+  // `app.settings` opens them: no other part of the app gains these calls.
+  "settings.list": read(APP_SETTINGS),
+  "settings.choices": read(APP_SETTINGS),
+  "settings.set": press(APP_SETTINGS),
   // Not served by the daemon.
   "models.catalog": { disposition: "unserved" },
   "session.changes": { disposition: "unserved" },

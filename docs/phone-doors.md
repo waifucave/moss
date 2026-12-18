@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 66 calls, the last seven being `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 70 calls, the last three being `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -118,10 +118,20 @@ at every call):
   rename moves the link itself, never what it leads to), and the delete is done there. If the rename cannot be done (the folder is gone, or
   the spool is on another volume) nothing is deleted. The same holds in the bot's scratch folder and on the placing's error path.
 
+## The one settings list (G1)
+
+A paired phone reads and changes the entries of the Settings pages through three calls: `settings.list` (every environment's entries, a
+key only as "set"), `settings.choices` (a long choice list, the models) and `settings.set` (one entry). The engine that runs the setting
+holds each change to the entry's own rule (`packages/core/src/settings-list/who.ts`): an entry that can only be changed on its own
+environment (the macOS grants of MOSS Screen, the Windows sandbox) is refused from the phone with "Do this on <Name>"; raising an
+environment's level to Fully automatic needs `confirmed: true`, which the phone's Settings sends after its own confirmation; lowering it
+needs nothing. A change for another environment goes to that environment over the link, live, and is refused at once when it is offline.
+The phone reaches nothing else of Settings through these: no plugin is installed, removed or switched on or off, and no device is paired.
+
 ## What a phone still cannot do
 
-Edit, remove, restore or move a bot; set a bot's user layer or plugin settings; install, remove or configure a plugin; change settings;
-pair a device; read or write the folder tree. (It can read any bot's instructions, `bot.instructions.get`; that is one of the older 47.)
+Edit, remove, restore or move a bot (its name, model and visual answers are entries of the settings list, above); set a bot's user layer;
+install, remove or switch on or off a plugin; pair a device; read or write the folder tree. (It can read any bot's instructions, `bot.instructions.get`; that is one of the older 47.)
 The remote role's list is the whole of it, and a test fails if a call is added to or taken from it.
 
 ## A lost phone
@@ -137,6 +147,8 @@ a person holding a paired, unlocked phone can:
 - run up the person's provider cost: change the model of a session or a bot to the dearest one (`session.setModel`), start coding sessions
   (`agent.start`) and send to bots, with no limit on how many messages;
 - start coding sessions in any folder of the home, make up to five bots a day, and send files and pictures within the limits below;
+- change any entry of the settings list the person could change in Settings at a computer, among them an environment's level, raised to
+  Fully automatic after the phone's own confirmation, and the keys of the person's providers (a key is written, never read back);
 - remove the person's other devices (`device.revoke`) and move the main computer (`main.set`). Each raises a card, and a phone answers
   cards with its own answer key, so **the card stops nobody who holds the unlocked phone** (a phone moving the main computer, or removing
   a device it asked to remove, answers its own card): it is a mis-tap check, and a notice on the person's other devices. The owner decided

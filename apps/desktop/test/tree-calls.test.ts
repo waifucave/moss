@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { LAYER_METHODS } from "../src/main/layer-links";
@@ -496,6 +496,9 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "screen.remote.stop": { needs: ["screen.remote"], gesture: false },
   "screen.permissions": { needs: ["app.settings"], gesture: false },
   "screen.ask": { needs: ["app.settings"], gesture: true },
+  "settings.list": { needs: ["app.settings"], gesture: false },
+  "settings.choices": { needs: ["app.settings"], gesture: false },
+  "settings.set": { needs: ["app.settings"], gesture: true },
   "agent.backends": { needs: ["sessions.read"], gesture: false },
   "agent.start": { needs: ["sessions.start"], gesture: true },
   "app.openIn": { needs: ["shell.control"], gesture: true },
@@ -587,6 +590,9 @@ const WORST: Record<string, Worst> = {
   "screen.remote.stop": "read", // ends one's own view session; nothing is opened
   "screen.permissions": "read", // what macOS has granted MOSS Screen: two booleans; never raises a macOS prompt
   "screen.ask": "user's permission press", // asks macOS for the two grants (its own prompts): the person's own press on Allow… in Settings
+  "settings.list": "read", // every environment's settings entries; a key only as set
+  "settings.choices": "read", // a long choice list (the models) of one environment
+  "settings.set": "user's permission press", // one entry of the one settings list, the person's own press in Settings; the engine holds it to the entry's rule, and a raise to Fully automatic needs the page's confirmation (confirmed)
   "agent.backends": "read", // the coding agents plugins bring and which computers have them
   "agent.start": "starts a model turn", // a coding session in a folder the person picked in main's dialog; a first message too with user.send
   "app.openSetup": "main-owned dialog", // the app's own setup guide page; the part is told only that it opened
@@ -669,6 +675,30 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return {};
   }
 }
+
+describe("the one settings list (G1) on the door", () => {
+  const SETTINGS_CALLS = ["settings.list", "settings.choices", "settings.set"] as const;
+  test("the settings part reaches settings.list and settings.choices as reads and settings.set on the person's press", () => {
+    for (const m of SETTINGS_CALLS) expect([m, verdict("moss/settings", m, {})]).toEqual([m, expect.objectContaining({ ok: true, by: "app.settings" })]);
+    expect(TREE_CALLS["settings.list"]!.disposition).toBe("read");
+    expect(TREE_CALLS["settings.choices"]!.disposition).toBe("read");
+    expect(TREE_CALLS["settings.set"]!.disposition).toBe("gesture");
+  });
+
+  test("no other part of the app gains these calls", () => {
+    const parts = readdirSync(BUNDLED).filter((n) => statSync(join(BUNDLED, n)).isDirectory()).map((n) => `moss/${n}`);
+    expect(parts.length).toBeGreaterThan(3);
+    // The bundled parts that hold app.settings: the settings part alone.
+    expect(parts.filter((p) => capsOf(p).has("app.settings"))).toEqual(["moss/settings"]);
+    for (const part of [...parts.filter((p) => p !== "moss/settings"), "bot-editor"]) {
+      for (const m of SETTINGS_CALLS) expect([part, m, verdict(part, m, {})]).toEqual([part, m, expect.objectContaining({ ok: false, owned: true })]);
+    }
+  });
+
+  test("the layer role has none of them", () => {
+    for (const m of SETTINGS_CALLS) expect([m, LAYER_METHODS.has(m)]).toEqual([m, false]);
+  });
+});
 
 describe("the door, table by table: what each entry needs, with what press", () => {
   test("every live entry is in the expectation table, and the table matches the door", () => {
