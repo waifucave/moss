@@ -7,6 +7,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -106,17 +109,25 @@ class BotTopEdgeTest(private val dark: Boolean) {
         println("EDGES last-above-composer ${if (dark) "dark" else "light"}: composer starts ${composer.top / density} dp, last row ends ${last.bottom / density} dp, gap $gap dp")
         assertTrue("the last message is never under the composer (gap $gap dp)", gap >= -0.5f)
         assertTrue("nothing is kept clear above the composer (gap $gap dp)", gap <= 16f)
+        // The last message's last text: its lowest text node that is not a button's label (a card's muted Deny is not its text).
+        val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        val text = compose.onAllNodes(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and hasAnyAncestor(hasTestTag("conversation-list")) and !button and !hasAnyAncestor(button),
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes().map { it.boundsInRoot }.filter { last.contains(it.center) && it.bottom <= composer.top }.maxBy { it.bottom }
         val px = compose.onRoot().captureToImage().toPixelMap()
         val page = px[px.width - 3, last.center.y.toInt()].luminance()
         var far = 0f
-        // Its lower 120 dp: a card ends in its own padding and a muted Deny button, so this reaches the full-ink button above it.
-        var y = maxOf(last.bottom - 120 * density, last.top).toInt()
-        while (y < last.bottom.toInt()) {
-            var x = last.left.toInt()
-            while (x < last.right.toInt()) { far = maxOf(far, abs(px[x, y].luminance() - page)); x += 2 }
+        var y = text.top.toInt()
+        while (y < text.bottom.toInt()) {
+            var x = text.left.toInt()
+            while (x < text.right.toInt()) { far = maxOf(far, abs(px[x, y].luminance() - page)); x += 1 }
             y += 1
         }
-        println("EDGES last-contrast ${if (dark) "dark" else "light"}: page ${"%.3f".format(page)}, farthest from the page ${"%.3f".format(far)}")
-        assertTrue("the last message's lower part reads at full contrast ($far)", far >= 0.6f)
+        // Full contrast: at least 90% of what the theme's quietest text colour (secondary, 0xFF8A8A8E / 0xFF8D8D93) gives on this page.
+        val secondary = androidx.compose.ui.graphics.Color(if (dark) 0xFF8D8D93 else 0xFF8A8A8E).luminance()
+        val need = 0.9f * abs(secondary - page)
+        println("EDGES last-contrast ${if (dark) "dark" else "light"}: last text ${text.top / density}-${text.bottom / density} dp, page ${"%.3f".format(page)}, farthest from the page ${"%.3f".format(far)}, needed ${"%.3f".format(need)}")
+        assertTrue("the last message's last text reads at full contrast ($far, needed $need)", far >= need)
     }
 }
