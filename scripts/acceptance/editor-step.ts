@@ -404,6 +404,11 @@ export async function editorEditStep(ctx: ExampleCtx): Promise<string> {
   if (!(await inTreeHas(ctx, VIEW))) await openOwnPanel(ctx.cdp, TITLE, 60_000);
   const session = await until("the editor's workbench drawn in the panel", 30_000, () => workbench(ctx), () => workbenchFacts(ctx));
   out(`workbench_drawn_ms=${Date.now() - t0}`);
+  // Evidence only (CE9): whether this first open of the unit, on a new server data folder, shows Restricted Mode and asks the trust
+  // question, so a later row's trust can be compared with it.
+  await sleep(3_000);
+  const trustNow = await ctx.cdp.evaluate(session, "(() => { const items = [...document.querySelectorAll('.part.statusbar .statusbar-item')]; const badge = items.some((i) => /restricted mode/i.test(i.innerText || i.getAttribute('aria-label') || '')); const banner = !!document.querySelector('.editor .banner, .monaco-workbench .banner') && /restricted mode/i.test((document.querySelector('.monaco-workbench .banner') || {}).innerText || ''); const dialog = [...document.querySelectorAll('.monaco-dialog-box')].map((d) => (d.innerText || '').replace(/\\s+/g, ' ').slice(0, 160)); return JSON.stringify({ badge, banner, dialog }); })()").catch((e: Error) => `unreadable: ${e.message.slice(0, 80)}`);
+  out(`first_open_trust=${String(trustNow)}`);
   await answerTrust(ctx, session);
   out(`file_opened_by=${await openFile(ctx, session)}`);
   await typeAndSave(ctx, session);
