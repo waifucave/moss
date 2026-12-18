@@ -357,7 +357,31 @@ const pressIn = (ctx: ExampleCtx) => (what: string, selector: string, text?: str
 
 /** The window's sidebar to a coding session: its row looked for again and again (a session just started reaches the list a moment
  *  later, and its project group may come folded: each look opens folded groups), pressed, and then the sidebar's current row. */
-async function toSession(ctx: ExampleCtx, session: string): Promise<void> {
+/** Whether MOSS asks before leaving a session whose editor holds unsaved work that hot exit already keeps ("Leave this tab? MOSS
+ *  Editor has changes that aren't saved."). Today it asks (run 50299595520), though nothing would be lost; the plugin's survivesQuit
+ *  is to end that, and then this flips to false: the switch must meet no card and the quit none, and the text still comes back. */
+export const LEAVE_CARD_EXPECTED = true;
+
+/** MOSS's leave card in the window now (not pressed). */
+async function leaveCardShown(ctx: ExampleCtx): Promise<boolean> {
+  for (const d of await treeDocs(ctx.cdp).catch(() => [])) {
+    if ((await ctx.cdp.centerOf(d.session, "button", "=Leave anyway").catch(() => undefined)) !== undefined) return true;
+  }
+  return false;
+}
+
+/** The switch away from the session with the unsaved untitled file: the card held to `LEAVE_CARD_EXPECTED`; shown, it is pressed
+ *  "Leave anyway" as a person does. */
+async function leaveCard(ctx: ExampleCtx, tag: string): Promise<void> {
+  const shown = LEAVE_CARD_EXPECTED
+    ? await pressInTree(ctx, "MOSS's leave card", "button", "=Leave anyway", 10_000).then(() => true, () => false)
+    : await until("MOSS's leave card", 5_000, async () => ((await leaveCardShown(ctx)) ? true : undefined)).then(() => true, () => false);
+  out(`state_leave_card_${tag} card_shown=${shown} expected=${LEAVE_CARD_EXPECTED}`);
+  if (shown !== LEAVE_CARD_EXPECTED) fail(LEAVE_CARD_EXPECTED ? "MOSS didn't ask before leaving the session with unsaved editor work" : "MOSS asked before leaving the session though hot exit keeps the unsaved work");
+  if (shown && !LEAVE_CARD_EXPECTED) await pressInTree(ctx, "MOSS's leave card", "button", "=Leave anyway", 5_000);
+}
+
+async function toSession(ctx: ExampleCtx, session: string, leaving?: string): Promise<void> {
   const at = await until(`the coding session ${session}'s row in the sidebar`, 90_000, async () => {
     for (const d of await treeDocs(ctx.cdp)) {
       const c = await ctx.cdp.sessionRowCenter(d.session, session).catch(() => undefined);
@@ -375,12 +399,14 @@ async function toSession(ctx: ExampleCtx, session: string): Promise<void> {
   });
   await ctx.cdp.click(at.d, at.c.x, at.c.y);
   await sleep(700);
+  // Leaving a session whose editor holds unsaved work (the backup row's untitled file): MOSS asks first (run 50299595520).
+  if (leaving !== undefined) await leaveCard(ctx, leaving);
   await toCodingSession(ctx.cdp, session, pressIn(ctx));
 }
 
 /** The panel open on a coding session's folder (one of the rows' own), and its workbench ready. */
-async function editorOn(ctx: ExampleCtx, session: string, folder: string): Promise<{ s: string; port: number | undefined }> {
-  await toSession(ctx, session);
+async function editorOn(ctx: ExampleCtx, session: string, folder: string, leaving?: string): Promise<{ s: string; port: number | undefined }> {
+  await toSession(ctx, session, leaving);
   await openFrame(ctx);
   const src = await until(`the panel's frame on ${folder}`, 60_000, async () => { const v = await frameSrc(ctx); return v !== undefined && v.includes(encodeURIComponent(folder)) ? v : undefined; }, async () => `the frame is on ${(await frameSrc(ctx)) ?? "nothing"}`);
   return { s: await readyWorkbench(ctx, folder), port: portOf(src) };
@@ -463,7 +489,7 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     // A second folder, opened in the editor and left untrusted.
     const other = await sessionIn(ctx, UNTRUSTED_FOLDER);
     st.untrusted = other;
-    const o = await editorOn(ctx, other, UNTRUSTED_FOLDER);
+    const o = await editorOn(ctx, other, UNTRUSTED_FOLDER, "to_untrusted");
     await declineStartupQuestion(ctx, o.s, "untrusted_folder");
     // As on the first folder, the badge shows a moment after the workbench draws (run 50296737940: a bare status bar): read until it
     // shows, within a bound; the editor's own trust page is the source of truth when it doesn't.
@@ -485,8 +511,13 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   const restart = ctx.restartApp ?? fail("this run's app can't be quit and started again");
   let opened = { s: "", port: undefined as number | undefined };
   for (let round = 1; round <= 2; round++) {
-    await restart();
-    out(`state_app_restarted=true round=${round}`);
+    // Evidence only: whether MOSS's leave card shows while the app quits (the untitled file's work is unsaved on the first round).
+    let quitCard = false;
+    let quitting = true;
+    const watching = (async () => { while (quitting && !quitCard) { quitCard = await leaveCardShown(ctx).catch(() => false); await sleep(300); } })();
+    await restart().finally(() => { quitting = false; });
+    await watching;
+    out(`state_app_restarted=true round=${round} leave_card_at_quit=${quitCard}`);
     opened = await editorOn(ctx, st.code!, TRUSTED_FOLDER);
     out(`state_port_after=${opened.port} before=${st.port}`);
     if (opened.port !== undefined && opened.port !== st.port) break;
