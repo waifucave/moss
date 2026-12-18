@@ -4,6 +4,8 @@
 // (the host half going, as when the app quits) and the engine's stop (`close`). After each, its child is gone too, and the
 // engine's stop settles only once it is. A child that ignores SIGTERM is ended with the SIGKILL after it.
 import { afterAll, describe, expect, test } from "bun:test";
+// It imports the darwin-only helper, so the core's macOS job runs this file too (scripts/platform-tests.ts), not only the Linux shards.
+import { darwinTest } from "../../../test/helpers/darwin-only";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,6 +88,17 @@ describe("a server's own children end with it (lane CE12)", () => {
     s.servers.stopPlugin(s.r.id, "its host half stopped");
     expect(await until(() => !alive(child))).toBe(true);
     await s.servers.close();
+  }, 30_000);
+
+  darwinTest("on macOS the server's child is in a process group of the server's, not the engine's", async () => {
+    const s = setup();
+    const child = await started(s, "plain");
+    const pgid = (pid: number) => Number(Bun.spawnSync(["ps", "-o", "pgid=", "-p", String(pid)]).stdout.toString().trim());
+    const group = pgid(child);
+    expect(group).toBeGreaterThan(0);
+    expect(group).not.toBe(pgid(process.pid));
+    await s.servers.close();
+    expect(await until(() => !alive(child), 2_000)).toBe(true);
   }, 30_000);
 
   test("the engine's stop: settles only once the server's child is gone, one that ignores SIGTERM included", async () => {
