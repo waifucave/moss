@@ -1,0 +1,15 @@
+Third-party notices
+
+The crates compiled into this build, grouped by licence, with each licence's text. The editor's own licence and notices
+are LICENSE-MIT, LICENSE-APACHE and NOTICE beside this file; the fonts embedded in a web build are in NOTICE (egui's
+faces) and OFL-Carlito.txt (Sheets only, the cell faces).
+{{#each licenses}}
+
+== {{name}} ({{id}})
+Used by:
+{{#each used_by}}
+  {{crate.name}} {{crate.version}}{{#if crate.repository}} {{crate.repository}}{{/if}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

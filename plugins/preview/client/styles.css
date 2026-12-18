@@ -44,12 +44,6 @@
   background: var(--moss-color-hover, #EFEFEF);
 }
 
-.pv__button:focus-visible,
-.pv__screen:focus-visible {
-  outline: 2px solid var(--moss-color-focus, currentColor);
-  outline-offset: 2px;
-}
-
 .pv__button:disabled {
   color: var(--moss-color-text-muted, #6B6B6B);
 }

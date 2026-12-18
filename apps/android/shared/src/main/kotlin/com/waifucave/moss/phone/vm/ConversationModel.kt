@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.client.LevelNotOffered
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.openui.ReplyBlocks
 import kotlinx.coroutines.CancellationException
@@ -26,8 +27,15 @@ class ConversationModel(
 
     var messages by mutableStateOf<List<ChatMessage>>(emptyList())
         private set
-    var statusLine by mutableStateOf<String?>(null)
+    /** The turn's own line ("Alpha is thinking"), as the computer says it. */
+    var turnLine by mutableStateOf<String?>(null)
         private set
+    /** The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it. */
+    var link: LinkKeeper? = null
+    /** The link is coming back: the screen shows "Reconnecting…" in a fixed place under its top. */
+    val reconnecting: Boolean get() = link?.reconnecting == true
+    /** The turn's line, or "Reconnecting…" while the link comes back (the conversation draws the two apart). */
+    val statusLine: String? get() = turnLine ?: if (link?.reconnecting == true) RECONNECTING_TEXT else null
     var hasEarlier by mutableStateOf(false)
         private set
     var errorText by mutableStateOf<String?>(null)
@@ -52,6 +60,20 @@ class ConversationModel(
     var browserTab by mutableStateOf<ViewableTab?>(null)
         private set
     private var turnRunning = false
+    /** The coding session's own approval level as the computer last said it (an id of [PermissionLevel]); `null`: it follows its computer's. */
+    var level by mutableStateOf((source as? Source.OfSession)?.session?.level?.takeIf { PermissionLevel.of(it) != null })
+        private set
+    /** The computer that runs the session: with no level given, the session follows that computer's level. */
+    var computerName by mutableStateOf((source as? Source.OfSession)?.session?.computer)
+        private set
+    /** What the last approval-level change said: it applies when the running turn ends, or why it could not be made. Cleared by the next. */
+    var permissionNote by mutableStateOf<String?>(null)
+        private set
+    /** What a change of model or effort made during a turn says: when it takes effect. Cleared by the next one. */
+    var changeNote by mutableStateOf<String?>(null)
+        private set
+    /** A read failed while the link was down: the conversation is read again when it is back. */
+    private var readAgain = false
 
     private var sessionID: String = when (source) {
         is Source.OfBot -> source.bot.mainSession
@@ -64,7 +86,7 @@ class ConversationModel(
         is Source.OfBot -> source.bot.name
         is Source.OfSession -> source.session.title ?: "Session"
     }
-    val isRunning: Boolean get() = statusLine != null
+    val isRunning: Boolean get() = turnLine != null
     val canSend: Boolean get() = draft.isNotBlank()
 
     /** What this conversation keeps of its replies' interfaces (the verdict on each block, what was typed in it); in memory only. */
@@ -94,7 +116,8 @@ class ConversationModel(
             val s = source
             if (s is Source.OfBot) runCatching { client.markRead(s.bot.id) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            errorText = UNREACHABLE_TEXT
+            // What it already shows stays, with no error under it: it is read again when the link is back.
+            if (messages.isEmpty()) errorText = UNREACHABLE_TEXT else readAgain = true
         }
     }
 
@@ -164,9 +187,14 @@ class ConversationModel(
                 }
             }
             is EngineEvent.EventsMissed -> reread()
+            // Back after a failed read: read now what was missed.
+            is EngineEvent.Connection -> if (event.state == ConnectionState.Connected && (readAgain || errorText == UNREACHABLE_TEXT)) {
+                readAgain = false
+                if (messages.isEmpty()) load() else reread()
+            }
             is EngineEvent.Delivered -> if (event.subject == sessionID) messages = messages.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
-                statusLine = event.line
+                turnLine = event.line
                 // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
                 if ((event.line != null) != turnRunning) {
                     turnRunning = event.line != null
@@ -175,6 +203,14 @@ class ConversationModel(
             }
             // Asked or closed here or on another device: the composer's place shows what is open now.
             is EngineEvent.QuestionChanged -> if (event.subject == sessionID) refreshQuestion()
+            // The computer's own answer for this session: the Mac and the phone show the same level and model.
+            is EngineEvent.SessionChanged -> if (source is Source.OfSession && event.session.id == sessionID) {
+                level = event.session.level?.takeIf { PermissionLevel.of(it) != null }
+                computerName = event.session.computer
+                val m = event.session.model
+                val o = offers
+                if (m != null && o != null && m != o.model) offers = o.copy(model = m, efforts = o.models.firstOrNull { it.id == m }?.efforts ?: o.efforts)
+            }
             else -> {}
         }
     }
@@ -241,16 +277,38 @@ class ConversationModel(
         question = try { client.pendingQuestion(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
     }
     suspend fun setEffort(effort: String) {
-        try { client.setModel(sessionID, null, effort); offers = offers?.copy(effort = effort) }
+        val running = isRunning
+        try { client.setModel(sessionID, null, effort); offers = offers?.copy(effort = effort); noteChange(running) }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
     }
     suspend fun setModel(choice: ModelChoice) {
+        val running = isRunning
         try {
             val current = offers?.effort
             val effort = if (current != null && current in choice.efforts) current else choice.efforts.firstOrNull()
             client.setModel(sessionID, choice.id, effort)
             offers = offers?.copy(model = choice.id, efforts = choice.efforts, effort = effort)
+            noteChange(running)
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
+    }
+    private fun noteChange(duringTurn: Boolean) { changeNote = if (duringTurn) PermissionLevel.TAKES_EFFECT_NEXT else null }
+
+    /**
+     * The phone sets the session's own approval level (`session.setLevel`). The computer's row comes back as `SessionChanged`; until
+     * it does the level is shown as chosen. "Applies when this turn ends." shows only when the engine says `at-turn-end`; an older
+     * engine says so plainly and nothing changes. Fully automatic is confirmed by the sheet first ([confirmed]): without that it is
+     * not sent at all, and with it the call carries `confirmed: true`; no other level does.
+     */
+    suspend fun setPermission(chosen: PermissionLevel, confirmed: Boolean = false) {
+        permissionNote = null
+        if (chosen.needsConfirmation && !confirmed) return
+        try {
+            val result = client.setSessionLevel(sessionID, chosen.id, chosen.needsConfirmation && confirmed)
+            level = chosen.id
+            if (result.appliesWhenTurnEnds) permissionNote = PermissionLevel.APPLIES_LATER
+        } catch (e: CancellationException) { throw e }
+        catch (e: LevelNotOffered) { permissionNote = PermissionLevel.UPDATE_LINE }
+        catch (e: Exception) { permissionNote = PermissionLevel.CHANGE_FAILED }
     }
     suspend fun run(command: PluginCommand) {
         try { client.runCommand(sessionID, command.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }

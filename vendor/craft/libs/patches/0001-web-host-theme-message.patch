@@ -1,0 +1,131 @@
+diff --git a/crates/web-host/README.md b/crates/web-host/README.md
+index 4da95b7..3c9ae6a 100644
+--- a/crates/web-host/README.md
++++ b/crates/web-host/README.md
+@@ -21,6 +21,7 @@ The crate has three parts:
+ | `failed` | app → host | `error`, `id?` | a document or a save could not be taken |
+ | `handoff` | app → host | `name`, and `bytes` or `file` + `size` | this file belongs to another app |
+ | `handoff-done` | host → app | `name`, `app` | the host gave it to the app that edits it |
++| `theme` | host → app | `theme`, `appearance` | draw with this `craft-design-theme` v1 file (JSON text, at most 256 KiB) in `light` or `dark`, over the app's own choice, until the next one |
+ 
+ With `?host=parent` a message is an object with `type` (`pdfcraft:open`) and the fields, sent with same-origin `postMessage`; `bytes` go as a transferred `ArrayBuffer`. With `data-host="page"` it is a `CustomEvent` of that type on the canvas, with the fields in `detail`.
+ 
+diff --git a/crates/web-host/src/lib.rs b/crates/web-host/src/lib.rs
+index 622577f..e0f0d2d 100644
+--- a/crates/web-host/src/lib.rs
++++ b/crates/web-host/src/lib.rs
+@@ -16,6 +16,7 @@
+ //! | `failed` | app → host | `error`, `id?` |
+ //! | `handoff` | app → host | `name`, and `bytes` or `file` + `size` |
+ //! | `handoff-done` | host → app | `name`, `app` |
++//! | `theme` | host → app | `theme` (a `craft-design-theme` v1 file, as JSON text), `appearance` (`light` or `dark`) |
+ //!
+ //! A host answers `saved` only for a `save` that carries an `id`; an app that sends none treats a
+ //! save as done once it is posted. Fields marked `?` are optional, so the bridges shipped before
+@@ -43,6 +44,9 @@ pub mod web;
+ /// field changes meaning; new optional fields keep it.
+ pub const VERSION: &str = "1";
+ 
++/// Largest theme a host may send (`theme`'s JSON text), in bytes: the theme file format's own limit.
++pub const MAX_THEME_BYTES: usize = 256 * 1024;
++
+ /// Longest file name taken from a host or put in a message, in characters.
+ pub const MAX_NAME_CHARS: usize = 255;
+ 
+@@ -99,6 +103,8 @@ pub enum Incoming {
+     Saved,
+     /// The host confirms a hand-off is complete.
+     HandoffDone,
++    /// The host supplies a theme and its appearance, drawn over the app's own choice until the next one.
++    Theme,
+ }
+ 
+ impl Outgoing {
+@@ -116,7 +122,7 @@ impl Outgoing {
+ 
+ impl Incoming {
+     /// Every incoming kind.
+-    pub const ALL: [Self; 5] = [Self::Host, Self::Open, Self::AttachPdf, Self::Saved, Self::HandoffDone];
++    pub const ALL: [Self; 6] = [Self::Host, Self::Open, Self::AttachPdf, Self::Saved, Self::HandoffDone, Self::Theme];
+ 
+     /// The message kind, the part of the `type` field after `<app>:`.
+     pub const fn kind(self) -> &'static str {
+@@ -126,6 +132,7 @@ impl Incoming {
+             Self::AttachPdf => "attach-pdf",
+             Self::Saved => "saved",
+             Self::HandoffDone => "handoff-done",
++            Self::Theme => "theme",
+         }
+     }
+ 
+@@ -137,6 +144,16 @@ impl Incoming {
+     }
+ }
+ 
++/// Whether a `theme` message's `appearance` asks for dark: `Some(true)` for `dark`, `Some(false)` for `light`, and
++/// `None` for anything else (the message is dropped).
++pub fn appearance_is_dark(appearance: &str) -> Option<bool> {
++    match appearance {
++        "dark" => Some(true),
++        "light" => Some(false),
++        _ => None,
++    }
++}
++
+ /// The `type` of a message: `<app>:<kind>`.
+ pub fn message_type(app: &str, kind: &str) -> String {
+     format!("{app}:{kind}")
+@@ -224,6 +241,16 @@ mod tests {
+         assert_eq!(dirty.get(), Some(true));
+     }
+ 
++    #[test]
++    fn theme_messages_are_heard_and_their_appearance_read() {
++        assert_eq!(Incoming::parse("gridcraft", "gridcraft:theme"), Some(Incoming::Theme));
++        assert_eq!(Incoming::parse("gridcraft", "deckcraft:theme"), None);
++        assert_eq!(appearance_is_dark("dark"), Some(true));
++        assert_eq!(appearance_is_dark("light"), Some(false));
++        assert_eq!(appearance_is_dark("Dark"), None);
++        assert_eq!(appearance_is_dark(""), None);
++    }
++
+     #[test]
+     fn host_file_names_with_hostile_parts_are_cleaned() {
+         // Only control characters, or only separators: nothing is left, so the fallback.
+diff --git a/crates/web-host/src/web.rs b/crates/web-host/src/web.rs
+index 7611662..b793c74 100644
+--- a/crates/web-host/src/web.rs
++++ b/crates/web-host/src/web.rs
+@@ -14,7 +14,7 @@ use wasm_bindgen::closure::Closure;
+ use wasm_bindgen::{JsCast as _, JsValue};
+ use web_sys::js_sys;
+ 
+-use crate::{Inbox, Incoming, Mode, Outgoing, VERSION, file_name, message_type};
++use crate::{Inbox, Incoming, MAX_THEME_BYTES, Mode, Outgoing, VERSION, appearance_is_dark, file_name, message_type};
+ 
+ /// A file the host passes in, not yet copied into the app's memory: check its size first.
+ pub enum FileData {
+@@ -47,6 +47,9 @@ pub enum Message {
+     Saved { id: String },
+     /// The host gave a handed-off file to the app that edits it.
+     HandoffDone { name: String, app: String },
++    /// Draw with this theme (a `craft-design-theme` v1 file as JSON text, at most [`MAX_THEME_BYTES`]) in this
++    /// appearance, over the app's own choice. Not parsed here: the app parses it and keeps its own theme on an error.
++    Theme { theme: String, dark: bool },
+ }
+ 
+ enum Transport {
+@@ -257,6 +260,13 @@ fn read(kind: Incoming, data: &JsValue) -> Option<Message> {
+         Incoming::HandoffDone => {
+             Message::HandoffDone { name: string(data, "name").unwrap_or_default(), app: string(data, "app").unwrap_or_default() }
+         }
++        Incoming::Theme => {
++            let theme = string(data, "theme")?;
++            if theme.len() > MAX_THEME_BYTES {
++                return None;
++            }
++            Message::Theme { theme, dark: appearance_is_dark(&string(data, "appearance")?)? }
++        }
+     })
+ }
+ 

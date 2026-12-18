@@ -38,7 +38,7 @@ import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { LEVELS, type Caller, type Level, type SessionKind } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
 import type { FencedSpawner } from "./spawn";
-import { blocking, count } from "../loop-watch";
+import { blocking, count, point } from "../loop-watch";
 import { SANDBOX_POOL_SIZE } from "./win-sandbox";
 import { NO_PERSON_READ_RULES, personReadDenies, personReadRulesNotice, type PersonReadRulesFor } from "./win-read-rules";
 
@@ -217,6 +217,9 @@ export interface WindowsShellToolsOptions {
   readonly cwd: () => string;
   /** The sandbox settings the runtime is given for this session now (the driver's `botSandbox(…)` of the host's). */
   readonly sandbox: () => SandboxSettingsConfig;
+  /** Made before each draw, off the event loop: what the draw would look up on the disk (its look for repositories), so
+   *  `sandbox()` finds it and holds the loop for none of it. */
+  readonly sandboxReady?: () => Promise<void>;
   /** For a command the user let out (rule E): the user's home and temp folder, and the MOSS home, which stays denied. */
   readonly userHome: string;
   readonly temp: string;
@@ -286,6 +289,10 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       const inBackground = i.run_in_background === true;
       if (inBackground && escape) return { text: `${name}: a command outside the sandbox runs in the foreground; run it without run_in_background`, isError: true };
       if (inBackground && o.wake === undefined) return { text: `${name}: this session can't be told when a background command ends; run it in the foreground`, isError: true };
+      // The draw's look made ready off the loop first, before the checks below: from them to the command's start (its
+      // background slot taken, its account asked) nothing waits, so two commands can't both pass a check meanwhile.
+      // With nothing to make ready, nothing is awaited at all.
+      if (o.sandboxReady !== undefined) await o.sandboxReady();
       if (inBackground && background.size >= WIN_SHELL_BACKGROUND_ENGINE) {
         return { text: `${name}: ${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this computer already, and no more can start: each one takes one of the sandbox's ${SANDBOX_POOL_SIZE} accounts for as long as it runs, and the rest are kept for ordinary commands. Run this one in the foreground, stop one of yours with TaskStop, or wait for one to end`, isError: true };
       }
@@ -305,6 +312,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       const person = personReadDenies(rules);
       if (o.onPersonReadRules !== undefined) { const n = personReadRulesNotice(rules, toldRules); if (n !== null) o.onPersonReadRules(n); }
       if (inBackground) return startBackground(name, shell, i.command, cwd, sandbox, person, i.description);
+      point("win shell tool: run asked");
       const r = await o.spawner.run({
         command: i.command, cwd, env: { TMPDIR: win32.normalize(cwd) }, timeoutMs: Math.min(asked, WIN_SHELL_MAX_TIMEOUT_MS),
         who: { caller: o.caller }, shell, sandbox, ...(o.personReadRules !== undefined ? { personReadDenies: person } : {}),
@@ -314,6 +322,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
         // (`runCommand` kills the broker, whose kill-on-close job takes the rest), never waiting for the time limit.
         ...(extra?.signal === undefined ? {} : { signal: extra.signal }),
       });
+      point("win shell tool: run answered");
       if (r.kind === "refused") return { text: `${name} was refused: ${r.reason}`, isError: true };
       if (extra?.signal?.aborted === true) return { text: `${name}: stopped`, isError: true };
       if (r.kind === "timeout") return { text: resultText({ ...r, timedOut: true }), isError: true };

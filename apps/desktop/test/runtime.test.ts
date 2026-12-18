@@ -19,10 +19,10 @@ function frame(url: string, parent: FrameRef | null = null, osPid = ++pid): Fram
   return { processId: osPid, routingId: ++pid, url, osPid, parent };
 }
 
-function setup(extra: UiPlugin[] = [], opts: { safeMode?: boolean; now?: () => number; log?: (line: string) => void; render?: boolean; windowChanged?: (windowId: number, closed: boolean) => void; later?: (fn: () => void, ms: number) => void } = {}) {
+function setup(extra: UiPlugin[] = [], opts: { safeMode?: boolean; now?: () => number; log?: (line: string) => void; render?: boolean; windowChanged?: (windowId: number, closed: boolean) => void; later?: (fn: () => void, ms: number) => void; onHoldChange?: () => void } = {}) {
   const sent: { to: string; m: LayerMessage }[] = [];
   let n = 0;
-  const rt = new UiRuntime({ os: "macos", platform: "darwin", ...(opts.safeMode ? { safeMode: true } : {}), ...(opts.now ? { now: opts.now } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.windowChanged ? { windowChanged: opts.windowChanged } : {}), ...(opts.later ? { later: opts.later } : {}), token: () => `t${++n}`, send: (f, m) => sent.push({ to: `${f.processId}:${f.routingId}`, m }) });
+  const rt = new UiRuntime({ os: "macos", platform: "darwin", ...(opts.safeMode ? { safeMode: true } : {}), ...(opts.now ? { now: opts.now } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.windowChanged ? { windowChanged: opts.windowChanged } : {}), ...(opts.later ? { later: opts.later } : {}), ...(opts.onHoldChange ? { onHoldChange: opts.onHoldChange } : {}), token: () => `t${++n}`, send: (f, m) => sent.push({ to: `${f.processId}:${f.routingId}`, m }) });
   const plugins = [...readUiPlugins([...mossViews(), alphaView()] as never), ...extra];
   rt.setRegistry(plugins);
   rt.openWindow(WIN, { material: "vibrancy", ...(opts.render ? { render: true } : {}) });
@@ -615,7 +615,7 @@ describe("what a conversation's inner spots need is the data's own kind (spec re
 });
 
 describe("sleeping frames, surfaces, and the brokers' part of the runtime", () => {
-  function withFixtureFrame(o: { now?: () => number; windowChanged?: (windowId: number, closed: boolean) => void; later?: (fn: () => void, ms: number) => void } = {}) {
+  function withFixtureFrame(o: { now?: () => number; windowChanged?: (windowId: number, closed: boolean) => void; later?: (fn: () => void, ms: number) => void; onHoldChange?: () => void } = {}) {
     const s = setup(composerFixture(), o);
     const shell = mountShell(s);
     const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
@@ -917,6 +917,28 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(() => s.rt.holdAwake(frame("moss-plugin://fixture-composer/?mount=none", shell.shellFrame), true)).toThrow();
   });
 
+  test("the app is told each time the held count changes: a frame held, let go, reloaded or removed while held (the unsaved report reads it); a repeat is no change", () => {
+    let told = 0;
+    const { s, shell, item, child } = withFixtureFrame({ onHoldChange: () => { told++; } });
+    s.rt.holdAwake(child, true);
+    expect(told).toBe(1);
+    s.rt.holdAwake(child, true);
+    expect(told).toBe(1);
+    s.rt.holdAwake(child, false);
+    expect(told).toBe(2);
+    s.rt.holdAwake(child, true);
+    expect(told).toBe(3);
+    expect(s.rt.reload(shell.shellFrame, item.mount)).toBeDefined();
+    expect(told).toBe(4);
+    expect(s.rt.heldTitles()).toEqual([]);
+    const again = withFixtureFrame({ onHoldChange: () => { told++; } });
+    again.s.rt.holdAwake(again.child, true);
+    told = 0;
+    again.s.rt.release(again.shell.shellFrame, [again.item.mount]);
+    expect(told).toBeGreaterThan(0);
+    expect(again.s.rt.heldTitles()).toEqual([]);
+  });
+
   test("the panels that hold unsaved work are named for Quit by the title they show, and none once they let go", () => {
     const { s, child } = withFixtureFrame();
     expect(s.rt.heldTitles()).toEqual([]);
@@ -928,6 +950,29 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(titles[0]).toBe(String(entry?.fields.title ?? s.rt.registry.find((p) => p.id === "fixture-composer")?.name ?? ""));
     s.rt.holdAwake(child, false);
     expect(s.rt.heldTitles()).toEqual([]);
+  });
+
+  test("a hold whose work survives a quit keeps the frame awake but is named to no one: not for Quit, and told as survivesQuit", () => {
+    const { s, shell, item, child } = withFixtureFrame();
+    const told = () => s.sent.filter((x) => x.m.type === "child-hold").map((x) => x.m);
+    s.rt.holdAwake(child, true, true);
+    expect(s.rt.heldTitles()).toEqual([]);
+    expect(told()).toEqual([{ type: "child-hold", child: item.mount, held: true, survivesQuit: true }, { type: "child-hold", child: shell.info.mount, held: true, survivesQuit: true }]);
+    // Still not put to sleep.
+    expect(s.rt.sleep(shell.shellFrame, item.mount)).toBe(false);
+    // The same frame's hold turns into one to ask about, and back: each change told, Quit names it only meanwhile.
+    s.sent.length = 0;
+    s.rt.holdAwake(child, true);
+    expect(s.rt.heldTitles()).toHaveLength(1);
+    expect(told()).toContainEqual({ type: "child-hold", child: item.mount, held: true });
+    s.sent.length = 0;
+    s.rt.holdAwake(child, true, true);
+    expect(s.rt.heldTitles()).toEqual([]);
+    expect(told()).toContainEqual({ type: "child-hold", child: item.mount, held: true, survivesQuit: true });
+    s.sent.length = 0;
+    s.rt.holdAwake(child, false);
+    expect(told()).toContainEqual({ type: "child-hold", child: item.mount, held: false });
+    expect(s.rt.sleep(shell.shellFrame, item.mount)).toBe(true);
   });
 
   test("a new document holds nothing: a reload lets the hold go, and a frame removed from its parent takes its hold with it", () => {

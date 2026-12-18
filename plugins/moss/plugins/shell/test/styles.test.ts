@@ -20,6 +20,8 @@ const LEAVES: string[] = [
  *    conversation's `scroll-margin-top`, and its sticky pending cards);
  *  - the dialog layer, which the frame never shows while any card it will draw waits. */
 const POSITIONED: string[] = [
+  // The show button of a hidden sidebar, and its dot: in the bar's first place, over the bar's own content (which starts after it).
+  ".cl-window__reveal", ".cl-window__reveal-mark",
   ".cl-window__bar", ".cl-window__dialog", ".cl-skin-paint", ".cl-skin-paint__layer",
   // A bot's shape (SHELL_SHAPE): the shell's own panel lifted over the page (shell over frames, never a frame over the shell),
   // and the no-bar fallback (a place to drag, the sidebar's button), all inside the window.
@@ -151,6 +153,12 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tabs__scroll", "min-width")).toBe("0");
   });
 
+  test("a split name's box clips only sideways, so its parts' descenders (g, p, y) are never cut", () => {
+    expect(decl(".cl-tab__title--split", "overflow-x")).toBe("clip");
+    expect(decl(".cl-tab__title--split", "overflow-y")).toBe("visible");
+    expect(decl(".cl-tab__stem", "padding-block")).toBe("0.6em");
+  });
+
   test("a tab's title takes the pill's room and fades when it does not fit, never an ellipsis; its status mark and close mark keep their size", () => {
     expect(decl(".cl-tab__title", "text-overflow")).toBe("clip");
     expect(decl(".cl-tab__title", "flex")).toBe("1 1 auto");
@@ -159,8 +167,8 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tab__title", "white-space")).toBe("nowrap");
     // Centred by its capital letters; the descenders stay inside the clip (padding given back by an equal negative margin).
     expect(decl(".cl-tab__title", "text-box")).toBe("trim-both cap alphabetic");
-    expect(decl(".cl-tab__title", "padding-block")).toBe("0.3em");
-    expect(decl(".cl-tab__title", "margin-block")).toBe("-0.3em");
+    expect(decl(".cl-tab__title", "padding-block")).toBe("0.6em");
+    expect(decl(".cl-tab__title", "margin-block")).toBe("-0.6em");
     expect(decl(".cl-tab__dot", "flex")).toBe("none");
     expect(decl(".cl-tab__close", "flex")).toBe("none");
     // The close mark keeps its room when it is not shown, so the title does not move on hover.
@@ -250,8 +258,58 @@ describe("the line and the handle (docs/brand.md)", () => {
   });
 
   test("the stock sidebar is as wide as the window says (the kept width or the default), and names fade over one constant", () => {
-    expect(decl(rules, ".cl-window__sidebar .cl-sidebar:not([data-collapsed])", "width")).toBe("var(--cl-sidebar-w)");
+    expect(decl(rules, ".cl-window__sidebar .cl-sidebar", "width")).toBe("var(--cl-sidebar-w)");
     expect(decl(rules, ".cl-window", "--cl-fade")).toBe("24px");
     expect(decl(rules, ".cl-window", "--cl-tab-hover-max")).toBe("320px");
+  });
+});
+
+describe("the panel filling the area", () => {
+  const rules = parseCss(css);
+  const tabsCss = parseCss(readFileSync(join(import.meta.dir, "../client/panel-tabs.css"), "utf8"));
+  const decl = (all: typeof rules, selector: string, property: string) => all.find((r) => r.prelude === selector)?.declarations.find((d) => d.property === property)?.value;
+
+  test("the panel spans the conversation's track and its own, and the conversation keeps its box and is only not drawn", () => {
+    expect(decl(rules, ".cl-window[data-panel-full] .cl-window__panel", "grid-column")).toBe("2 / -1");
+    expect(decl(rules, ".cl-window[data-panel-full] .cl-window__main", "grid-column")).toBe("2");
+    const hide = rules.find((r) => r.prelude.includes(".cl-window[data-panel-full] .cl-window__main *"));
+    expect(hide?.declarations.find((d) => d.property === "visibility")?.value).toBe("hidden !important");
+    // Never `display: none`, which would let go of its scroll place.
+    expect(rules.filter((r) => r.prelude.includes("[data-panel-full]")).flatMap((r) => r.declarations).map((d) => `${d.property}:${d.value}`)).not.toContain("display:none");
+  });
+
+  test("a panel tab is as wide as its name, 120 to 220 px, and the tabs give way together; the session strip's are unchanged", () => {
+    expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "flex")).toBe("0 1 auto");
+    expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "max-width")).toBe("220px");
+    expect(decl(rules, ".cl-tab", "min-width")).toBe("120px");
+  });
+
+  test("the button sticks to the row's right end, so it is reachable however many tabs there are, and only the column has it", () => {
+    expect(decl(tabsCss, ".cl-panel-tabs__expand", "position")).toBe("sticky");
+    expect(decl(tabsCss, ".cl-panel-tabs__expand", "right")).toBe("0");
+    expect(decl(tabsCss, ".cl-panel-tabs__expand", "margin-left")).toBe("auto");
+    expect(decl(tabsCss, '.cl-window:not([data-panel-mode="column"]) .cl-panel-tabs__expand', "display")).toBe("none");
+  });
+});
+
+describe("the sidebar hidden", () => {
+  const rules = parseCss(css);
+  const decl = (selector: string, property: string) => rules.find((r) => r.prelude === selector)?.declarations.find((d) => d.property === property)?.value;
+
+  test("the grid has no sidebar track, in the column and with a drawer, and the content takes the whole width", () => {
+    expect(decl('.cl-window[data-sidebar="hidden"]', "grid-template-columns")).toBe("minmax(0, 1fr)");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"]', "grid-template-columns")).toBe("minmax(360px, 2fr) minmax(0, 3fr)");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-panel="open"]:not([data-panel-mode="column"])', "grid-template-columns")).toBe("minmax(0, 1fr)");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-panel-full] .cl-window__panel', "grid-column")).toBe("1 / -1");
+  });
+
+  test("the show button starts after the window's own controls, and the bar's content after it", () => {
+    expect(decl(".cl-window__reveal", "left")).toBe("calc(var(--cl-safe-left, 0px) + var(--moss-space-s))");
+    expect(decl(".cl-window__reveal", "-webkit-app-region")).toBe("no-drag");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-reveal] .cl-window__bar', "padding-left")).toContain("var(--cl-safe-left, 0px)");
+  });
+
+  test("the mark is the text colour: a neutral dot, never a hue", () => {
+    expect(decl(".cl-window__reveal-mark", "background")).toBe("var(--moss-color-text)");
   });
 });

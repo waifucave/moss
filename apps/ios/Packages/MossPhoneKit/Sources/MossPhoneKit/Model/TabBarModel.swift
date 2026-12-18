@@ -222,6 +222,7 @@ public final class TabBarModel {
     private func makeModel(_ row: SessionRow, autoSend: String? = nil) -> ConversationModel {
         let m = ConversationModel(source: .session(sessions.sessions.first { $0.id == row.id } ?? row), client: client, autoSend: autoSend)
         m.ownerDriven = true
+        m.link = link
         models[row.id] = m
         Task { await m.prepare() }
         return m
@@ -230,6 +231,8 @@ public final class TabBarModel {
     /// A conversation already open (kept alive behind the one on screen, so its scroll place and draft stay), without making it the
     /// one asked for.
     public func keptConversation(_ id: String) -> ConversationModel? { models[id] }
+    /// The app's link, handed to each conversation kept here (its quiet line while the link comes back).
+    @ObservationIgnored public var link: LinkKeeper? { didSet { for m in models.values { m.link = link } } }
 
     /// The session on screen changed (`nil`: the list).
     public func show(_ id: String?) {

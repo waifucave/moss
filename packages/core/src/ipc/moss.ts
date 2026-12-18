@@ -32,6 +32,7 @@ import type { Clock } from "../contracts/clock";
 import { EngineCardRouter } from "../surfaces/card-router";
 import { EngineSurfaceDoor } from "../surfaces/door";
 import { EngineProgramOpener } from "./program-opener";
+import { OlderCopies } from "../update/older-copies";
 import { resolveMossProfile } from "../profile";
 import type { DaemonPair, PairStopReason } from "../platform/pair/policy";
 import type { DaemonPlatform } from "../platform/transport";
@@ -193,6 +194,9 @@ export interface MossServerDeps {
   hostOwnsScreen?(): boolean;
   /** lane HS: the engine gave up starting the host (`host_changed`'s `gaveUp`): no island anywhere. */
   hostGaveUp?(): boolean;
+  /** A window of MOSS or MOSS Code said hello (`isWindowConn`): this computer is a desktop for agents (`computers/environment-kind.ts`).
+   *  Told after the connection is registered; it must not throw or wait. */
+  windowConnected?(): void;
   /** Settles once the daemon's late doors are in: the parts that start after the socket listens (the plugin registry's
    *  `plugin.auth.*`, the links' `devices.*`, the computer node's and the bot side's methods) have each finished their
    *  first start or are waiting on something only the user can give (a locked secret store). A call to a method with no
@@ -323,6 +327,15 @@ export function createMossServer(deps: MossServerDeps): MossServer {
   const pipePeers = os === "win32" ? new WindowsPipePeers(deps.endpoint) : null;
   const spentAnswers = new Set<string>();
   const conns = new Map<number, MossConn>();
+  // An older copy of a window program that a newer one replaced asks its person about unsaved work before it leaves; kept open, the newer one is told.
+  const olderCopies = new OlderCopies({
+    ask: (id, method, params, ms) => {
+      const c = conns.get(id);
+      return c === undefined ? Promise.reject(new Error("that connection has closed")) : server.ask(c, method, params, ms);
+    },
+    tell: (id, params) => { conns.get(id)?.send("app.notify", params); },
+    log: (line) => deps.log?.(line),
+  });
   // Lane RT: the hello's surface and program (the door) and where each pending card is drawn (the router). The island is
   // live while a connection that draws it is (the host; until lane HS builds it, today's `code` window).
   // lane HS: start. A `code` window mounts the screen too only while no background host owns it (`host/mounts.ts`).
@@ -569,7 +582,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     conns.set(connId, conn);
     deps.log?.(`[moss] ${h.role} connection ${connId} (${h.clientName}) counts as ${caller.kind}${admitted.surface !== undefined ? ` (surface ${admitted.surface}, program ${admitted.program})` : ""}`);
     // An older copy of the same program goes: told the way the daemon tells an app to leave for an update.
-    if (admitted.surface !== undefined) for (const older of admitted.stop) conns.get(older)?.send("app.quit", { reason: "update" });
+    if (admitted.surface !== undefined) for (const olderId of admitted.stop) { const o = conns.get(olderId); if (o !== undefined) olderCopies.retire({ connId: olderId, program: o.program }, connId); }
     return {
       conn,
       result: {
@@ -806,6 +819,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       const hostImageId = hostImage.id;
       const r = register(connId, h, caller, write, { ...(hostProcess ? { hostProcess } : {}), ...(bridge ? { bridgeConnection: bridge.connection } : {}), ...(peer.pid !== null ? { peerPid: peer.pid } : {}), ...(hostImageId !== null ? { peerImageId: hostImageId } : {}), ...(hostImage.name !== undefined ? { peerImageName: hostImage.name } : {}) }, signed, verdict);
       if (end) ends.set(connId, end);
+      if (isWindowConn(r.conn)) { try { deps.windowConnected?.(); } catch { /* the kind is a fact for agents, never a reason a hello fails */ } }
       // The pair (`pair.*`, the heartbeat and the kill of a hung app) is today's one app, MOSS Code's window: a `moss` or
       // `host` connection is never taken for it (lanes RT, then HS and RL, retire the pair).
       // lane HS: start. A window that says hello while a background host owns the screen is no half of the pair: its
@@ -887,6 +901,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       stopBeat(conn.connId);
       inflight.delete(conn.connId);
       conns.delete(conn.connId);
+      olderCopies.closed(conn.connId);
       ends.delete(conn.connId);
       // Whatever the daemon still waited on from it gets no answer now.
       for (const [id, w] of [...asked]) if (w.connId === conn.connId) settleAsked(id, (x) => x.reject(new MossRpcError(ERR.RETRY, "the connection closed before it answered")));

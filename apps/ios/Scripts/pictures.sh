@@ -76,6 +76,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS home-empty -screen home -scenario empty
   shoot $AP moss $MOSS conversation-resting -screen conversation
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
+  shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
   shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
   shoot $AP moss $MOSS conversation-card-inline -screen conversation -scenario longCardChat
@@ -128,6 +129,8 @@ for AP in light dark; do
   shoot $AP code $CODE session-resting -screen session -open c3
   shoot $AP code $CODE session-waiting -screen session
   shoot $AP code $CODE session-running -screen session -open c1
+  # A long session (the visual replies) read from its top, its newest message far below.
+  shoot $AP code $CODE session-top-reconnecting -screen session -open c2 -scenario visualReply -scrollTop -reconnecting
   shoot $AP code $CODE session-question -screen session -open c4
   shoot $AP code $CODE session-long-question -screen session -open c5
   shoot $AP code $CODE composer-expanded -screen session -open c3 -draft "$LONG" -focus
@@ -165,6 +168,17 @@ for AP in light dark; do
   shoot $AP code $CODE gate-sidebar-largest -screen session -open c2 -scenario tabBar -sidebar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE gate-empty -scenario empty
   record $AP gate-recording 16 -screen session -open c1 -scenario tabBar -cycleTabs
+  # The composer's controls in MOSS Code: the model and effort and the approval level in the composer, the effort slider, the model
+  # sheet, the approval-level sheet (read only) and the confirmation before fully automatic (a mock).
+  shoot $AP code $CODE controls-resting -screen session -open c2 -scenario composerControls
+  shoot $AP code $CODE controls-resting-ask -screen session -open c3 -scenario composerControls
+  shoot $AP code $CODE controls-resting-accept-edits -screen session -open c1 -scenario composerControls
+  shoot $AP code $CODE controls-focused -screen session -open c2 -scenario composerControls -focus
+  shoot $AP code $CODE controls-slider -screen session -open c2 -scenario composerControls -controls slider
+  shoot $AP code $CODE controls-model -screen session -open c2 -scenario composerControls -controls model
+  shoot $AP code $CODE controls-permission -screen session -open c2 -scenario composerControls -controls permission
+  shoot $AP code $CODE controls-confirm -screen session -open c2 -scenario composerControls -controls confirm
+  shoot $AP code $CODE controls-largest -screen session -open c2 -scenario composerControls -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # The largest accessibility text size (AX5): the last answer is above the composer, which is above the bar.
   shoot $AP code $CODE bar-largest -screen session -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL

@@ -3,6 +3,7 @@
 // (apps/desktop/src/main/sealed-pages.ts) and the test layer's sealed frames (`ui/testing.tsx`) both draw from this module, so a test or
 // a gallery shows a sealed frame as the app does. Moved from sealed-pages.ts without a change.
 import type { TokenValue } from "./catalogs/tokens";
+import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "./scroll-bars";
 // A device's add card draws the four words the same way in both apps' own card pages and in the gallery's picture of it.
 export { pairWordsHtml, PAIR_WORDS_CSS, sealedEscape } from "@waifucave/moss-protocol";
 
@@ -246,16 +247,40 @@ body:has(.seal-button.glyph) .state { display: none }
 .own:has(.kids[data-cut="yes"]:not([data-read="yes"])) .seal-button[data-kind="approve"] { background: var(--seal-control); color: var(--seal-muted); cursor: not-allowed }
 `;
 
-export function sealedPage(input: { cardId: string; token: string; tokens?: Readonly<Record<string, TokenValue>> }, body: string, extraClass: string, script = false, extra = ""): string {
+// Only the sealed page knows the title. Keep reporting its natural height so opening the card restores
+// every line, even after the one-line frame has been resized.
+const TITLE_SCRIPT = `addEventListener("DOMContentLoaded", () => {
+  const title = document.querySelector("p.text");
+  if (!title) return;
+  const fit = () => {
+    title.style.whiteSpace = "";
+    const height = title.getBoundingClientRect().height;
+    const folded = innerHeight > 0 && innerHeight < height && innerHeight < 2 * parseFloat(getComputedStyle(title).lineHeight);
+    document.body.style.height = folded ? height + "px" : "";
+    document.documentElement.style.overflow = folded ? "hidden" : "";
+    if (folded) title.style.whiteSpace = "nowrap";
+  };
+  title.style.overflow = "hidden";
+  title.style.textOverflow = "ellipsis";
+  title.title = title.textContent;
+  addEventListener("resize", fit);
+  fit();
+});`;
+
+/** A sealed page. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the
+ *  page their rule, mixed from the card's own text colour (scroll-bars.ts); without it the page is what it always was. */
+export function sealedPage(input: { cardId: string; token: string; tokens?: Readonly<Record<string, TokenValue>>; bars?: boolean }, body: string, extraClass: string, script = false, extra = ""): string {
   const style = tokenCss(input.tokens);
+  const bars = input.bars === true;
   return `<!doctype html>
-<html lang="en" class="${extraClass}">
+<html lang="en" class="${extraClass}"${bars ? ` ${THIN_BARS_ATTRIBUTE}="${THIN_BARS_VALUE}"` : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
 ${style === "" ? "" : `<style>${style}</style>`}
 <style>${PAGE_CSS}</style>
-${script ? `<script>${extra}</script>` : ""}
+${bars ? `<style>${thinBarsCss(THIN_BAR_INKS.sealed)}</style>\n` : ""}${script ? `<script>${extra}</script>` : ""}
+${script && extraClass === "seal-title" ? `<script>${TITLE_SCRIPT}</script>` : ""}
 </head>
 <body data-token="${esc(input.token)}">
 ${body}

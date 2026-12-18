@@ -99,8 +99,11 @@ interface Mount {
   frame?: { key: string; processId: number; routingId: number; osPid?: number };
   /** A frame's document says it holds unsaved work (`useHoldAwake`): it isn't put to sleep while it, or a frame under it, does. */
   held?: true;
-  /** What its parent document was last told about that (`child-hold`): whether it, or a frame under it, holds. */
-  heldTold?: boolean;
+  /** Its hold is one whose work comes back by itself (`useHoldAwake(held, { survivesQuit: true })`): it keeps the frame awake
+   *  but is nothing to ask about before a quit, a restart or a close. */
+  heldSurvivesQuit?: true;
+  /** What its parent document was last told about that (`child-hold`): none, a hold to ask about, or only holds that survive a quit. */
+  heldTold?: "none" | "asks" | "survives";
   /** Children by place (`placeOf`: the `<Spot>` instance, the spot, its key, the entry ref). */
   children: Map<string, string>;
   /** Placed by the moss layer with a session kind (`when.session`). */
@@ -148,6 +151,9 @@ export interface RuntimeOptions {
   themes?: ThemeStore;
   /** A mount's document, or the mount itself, is gone (its native views go with it). */
   onGone?: (mount: string) => void;
+  /** Which frames hold unsaved work changed (a frame held or let go, or one that held went away): the app's main process
+   *  tells the engine the new count (`unsaved-report.ts`). Called after the change, with no argument: read `heldTitles()`. */
+  onHoldChange?: () => void;
   /** The system's language, until the user picks one in Settings. */
   systemLanguage?: string;
   /** The sealed frames' store (E-M3): the cards' own book, its mint and its serves. */
@@ -1102,7 +1108,9 @@ export class UiRuntime {
     // A new document holds nothing yet.
     if (m.held === true) {
       delete m.held;
+      delete m.heldSurvivesQuit;
       this.refreshHolds(m);
+      this.opts.onHoldChange?.();
     }
     if (m.frame !== undefined) this.byFrame.delete(m.frame.key);
     delete m.frame;
@@ -1130,6 +1138,7 @@ export class UiRuntime {
     this.mounts.delete(id);
     // A held frame gone from under a parent frame: the parent holds no more for it.
     if (top && m.parent !== undefined) this.refreshHolds(this.mounts.get(m.parent));
+    if (m.held === true) this.opts.onHoldChange?.();
   }
 
   /** Whether a frame holds itself awake, or any frame placed under it (or under its inline parts) does: a frame that sleeps
@@ -1143,29 +1152,42 @@ export class UiRuntime {
     return false;
   }
 
-  /** Tells each parent document, from `from` up, of a frame whose holding changed (`child-hold`). */
+  /** Whether a frame, or any frame placed under it, holds work to ask about before it goes (a hold without `survivesQuit`). */
+  private asksDeep(m: Mount): boolean {
+    if (m.held === true && m.heldSurvivesQuit !== true) return true;
+    for (const id of m.children.values()) {
+      const child = this.mounts.get(id);
+      if (child !== undefined && this.asksDeep(child)) return true;
+    }
+    return false;
+  }
+
+  /** Tells each parent document, from `from` up, of a frame whose holding changed (`child-hold`): `survivesQuit` when every
+   *  hold at or under it is one whose work comes back by itself. */
   private refreshHolds(from: Mount | undefined): void {
     let at = from;
     while (at !== undefined) {
       const doc = this.docOf(at);
       if (doc === undefined || doc.kind !== "frame" || doc.parent === undefined) return;
-      const now = this.heldDeep(doc);
-      if ((doc.heldTold ?? false) !== now) {
+      const held = this.heldDeep(doc);
+      const now = !held ? "none" : this.asksDeep(doc) ? "asks" : "survives";
+      if ((doc.heldTold ?? "none") !== now) {
         doc.heldTold = now;
         const parent = this.mounts.get(doc.parent);
         const parentDoc = parent === undefined ? undefined : this.docOf(parent);
-        if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-hold", child: doc.id, held: now });
+        if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-hold", child: doc.id, held, ...(now === "survives" ? { survivesQuit: true as const } : {}) });
       }
       at = this.mounts.get(doc.parent);
     }
   }
 
   /** The titles of the panels that hold unsaved work now (a frame that holds itself, by its entry's title, else its plugin's name):
-   *  what Quit says it would lose. One per frame, in no set order. */
+   *  what Quit says it would lose. One per frame, in no set order. A hold whose work comes back by itself (`survivesQuit`) is
+   *  not in it: nothing is lost. */
   heldTitles(): string[] {
     const out: string[] = [];
     for (const m of this.mounts.values()) {
-      if (m.kind !== "frame" || m.held !== true) continue;
+      if (m.kind !== "frame" || m.held !== true || m.heldSurvivesQuit === true) continue;
       const entry = this.plugins.find((p) => p.id === m.plugin?.id)?.entries.find((e) => e.id === m.entryId);
       out.push(String(entry?.fields.title ?? m.plugin?.name ?? ""));
     }
@@ -1173,16 +1195,22 @@ export class UiRuntime {
   }
 
   /** A frame holds itself awake (it has unsaved work) or lets go: its parent is told, and it isn't put to sleep meanwhile.
-   *  The frame is the caller's own document, never a child it names: no frame holds another's. */
-  holdAwake(frame: FrameRef, held: boolean): void {
+   *  `survivesQuit`: the work comes back by itself, so the hold keeps the frame awake but is nothing to ask about before a
+   *  quit, a restart or a close. The frame is the caller's own document, never a child it names: no frame holds another's. */
+  holdAwake(frame: FrameRef, held: boolean, survivesQuit = false): void {
     const doc = this.requireDoc(frame);
     if (doc.kind !== "frame" || doc.parent === undefined) return;
-    if ((doc.held === true) === held) return;
+    const survives = held && survivesQuit;
+    if ((doc.held === true) === held && (doc.heldSurvivesQuit === true) === survives) return;
+    const wasHeld = doc.held === true;
     if (held) doc.held = true;
     else delete doc.held;
+    if (survives) doc.heldSurvivesQuit = true;
+    else delete doc.heldSurvivesQuit;
     this.refreshHolds(doc);
+    this.opts.onHoldChange?.();
     // A change that came while it held (a plugin's new client) is taken now.
-    if (!held) this.syncFrames();
+    if (!held && wasHeld) this.syncFrames();
   }
 
   /** A frame far from the screen for a while sleeps (§5.5): its document and everything under it go, and its process
@@ -1648,7 +1676,9 @@ export class UiRuntime {
       m.children.clear();
       if (m.held === true) {
         delete m.held;
+        delete m.heldSurvivesQuit;
         this.refreshHolds(m);
+        this.opts.onHoldChange?.();
       }
       const parentDoc = m.parent === undefined ? undefined : this.docOf(this.mounts.get(m.parent)!);
       if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-gone", child: m.id, reason: "its layer stopped" });

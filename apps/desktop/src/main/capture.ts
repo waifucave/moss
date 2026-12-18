@@ -11,6 +11,7 @@
 // The frame list (`frames`) names each document by its origin, its part's mount id, its size and its visibility: ids and
 // sizes only, never a page's text. A frame is asked with no user gesture, so the question can't count as the user's.
 import type { AppCaptureParams, AppCaptureResult, CapturedWindow } from "@waifucave/moss-protocol";
+import { liveFrames } from "./live-frames";
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Size = { width: number; height: number };
@@ -75,32 +76,40 @@ const timeout = <T>(p: Promise<T>, ms: number): Promise<T | undefined> => Promis
 
 /** The frames of a page: origin, mount, surface, size and visibility, never text. */
 async function framesOf(contents: ContentsLike, ms: number): Promise<NonNullable<CapturedWindow["frames"]>> {
-  if (contents.isDestroyed() || contents.mainFrame === null) return [];
-  return Promise.all(contents.mainFrame.framesInSubtree.map(async (f) => {
-    let mount: string | undefined;
-    let surface: string | undefined;
-    let sealed: "card" | "placeholder" | undefined;
+  // A frame the page is removing (a panel just closed) is left out (live-frames.ts, lane CE12), and one that goes while it is read
+  // is too: the capture keeps the others instead of failing whole.
+  const read = await Promise.all(liveFrames(contents).map(async ({ frame: f, url }) => {
     try {
-      const u = new URL(f.url);
-      mount = u.searchParams.get("mount") ?? undefined;
-      surface = u.searchParams.get("surface") ?? undefined;
-      // A card's frame says which kind it is (its origin is opaque, its address holds its token): never more.
-      if (u.protocol === "moss-sealed:") sealed = u.host === "placeholder" ? "placeholder" : "card";
+      let mount: string | undefined;
+      let surface: string | undefined;
+      let sealed: "card" | "placeholder" | undefined;
+      try {
+        const u = new URL(url);
+        mount = u.searchParams.get("mount") ?? undefined;
+        surface = u.searchParams.get("surface") ?? undefined;
+        // A card's frame says which kind it is (its origin is opaque, its address holds its token): never more.
+        if (u.protocol === "moss-sealed:") sealed = u.host === "placeholder" ? "placeholder" : "card";
+      } catch {
+        // A frame with no URL yet.
+      }
+      const origin = f.origin;
+      const pid = f.osProcessId;
+      // No user gesture: the question must never count as the user's activation in that page.
+      const r = await timeout(f.executeJavaScript("[innerWidth, innerHeight, document.visibilityState]", false), ms) as [number, number, string] | undefined;
+      const sized = Array.isArray(r) && typeof r[0] === "number" && typeof r[1] === "number";
+      return {
+        origin: (origin || "null").slice(0, 512),
+        ...(mount !== undefined ? { mount: mount.slice(0, 128) } : {}),
+        ...(surface !== undefined ? { surface: surface.slice(0, 128) } : {}),
+        ...(sized ? { width: Math.max(0, Math.round(r[0])), height: Math.max(0, Math.round(r[1])), visibility: String(r[2]).slice(0, 32) } : { silent: true }),
+        ...(pid > 0 ? { pid } : {}),
+        ...(sealed !== undefined ? { sealed } : {}),
+      };
     } catch {
-      // A frame with no URL yet.
+      return undefined;
     }
-    // No user gesture: the question must never count as the user's activation in that page.
-    const r = await timeout(f.executeJavaScript("[innerWidth, innerHeight, document.visibilityState]", false), ms) as [number, number, string] | undefined;
-    const sized = Array.isArray(r) && typeof r[0] === "number" && typeof r[1] === "number";
-    return {
-      origin: (f.origin || "null").slice(0, 512),
-      ...(mount !== undefined ? { mount: mount.slice(0, 128) } : {}),
-      ...(surface !== undefined ? { surface: surface.slice(0, 128) } : {}),
-      ...(sized ? { width: Math.max(0, Math.round(r[0])), height: Math.max(0, Math.round(r[1])), visibility: String(r[2]).slice(0, 32) } : { silent: true }),
-      ...(f.osProcessId > 0 ? { pid: f.osProcessId } : {}),
-      ...(sealed !== undefined ? { sealed } : {}),
-    };
   }));
+  return read.filter((x): x is NonNullable<typeof x> => x !== undefined);
 }
 
 /** Copies `top` (BGRA) over `base` (BGRA) at (x, y), clipped to the base. */

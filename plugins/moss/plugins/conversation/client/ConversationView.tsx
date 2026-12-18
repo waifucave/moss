@@ -215,8 +215,10 @@ function MessageUnit({
 
 /** One row of the transcript, drawn again only when one of its props changed (`memo`): its unit (kept as the same object
  *  while its data is the same), the shared context, whether it is open, and the stable functions the view hands it. */
-const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, renderToolResult, renderMessageExtra }: {
+const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, keeps, renderToolResult, renderMessageExtra }: {
   unit: Exclude<Unit, { type: "day" }>;
+  /** In the stack of waiting cards: this one keeps its words when the room is short (the others fold to their title and buttons). */
+  keeps?: boolean;
   renderers: MessageRenderers;
   ctx: MessageContext;
   expanded: boolean;
@@ -233,6 +235,7 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
       data-unit={unit.type === "message" ? unit.item.kind : unit.type}
       data-key={unit.key}
       data-pending={unit.type === "message" && unit.item.kind === "approval" && unit.item.state === "pending" ? "" : undefined}
+      data-keeps={keeps === true ? "" : undefined}
     >
       <MessageUnit
         unit={unit}
@@ -466,6 +469,10 @@ export function ConversationView(props: ConversationViewProps) {
   };
 
   const status = workingText(turn, bot.name, units[units.length - 1]);
+  // The card that keeps its words when the stack's room is short: the one the person opened, else the oldest still waiting.
+  const [openCard, setOpenCard] = useState<string | undefined>(undefined);
+  const stackedKeys = units.flatMap((u) => (u.type !== "day" && isWaitingCard(u) ? [u.key] : []));
+  const keeper = openCard !== undefined && stackedKeys.includes(openCard) ? openCard : stackedKeys[0];
   const renderRow = (unit: Exclude<Unit, { type: "day" }>) => (
     <Row
       key={unit.key}
@@ -475,6 +482,7 @@ export function ConversationView(props: ConversationViewProps) {
       expanded={open.has(unit.key)}
       toggle={toggle}
       inline={inlineExtra(unit)}
+      keeps={unit.key === keeper}
       {...(toolResult !== undefined ? { renderToolResult: toolResult } : {})}
       {...(messageExtra !== undefined ? { renderMessageExtra: messageExtra } : {})}
     />
@@ -501,7 +509,16 @@ export function ConversationView(props: ConversationViewProps) {
             its own line about the wait ("Waiting to run a command"). The stack is as tall as its cards, up to the room; past that each
             card gives up its share by scrolling its words (title and buttons stay). */}
         {stacked.length > 0 && (
-          <div className="cl-conv__stack" data-count={stacked.length}>
+          <div
+            className="cl-conv__stack"
+            data-count={stacked.length}
+            onClick={(e) => {
+              // The press on a folded card's "Show what it asks": that card keeps its words, the others fold.
+              const open = (e.target as HTMLElement).closest("[data-open-card]");
+              const key = open?.closest<HTMLElement>("[data-key]")?.dataset.key;
+              if (key !== undefined) setOpenCard(key);
+            }}
+          >
             {stacked.map(renderRow)}
           </div>
         )}

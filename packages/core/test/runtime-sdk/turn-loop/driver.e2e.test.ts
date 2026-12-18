@@ -729,7 +729,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       const fenced = new BotSessionDriver(context(home, "winter-test/calls", { sessionId: "b_luna2", mayAct: () => false, whenMayAct: async () => { throw new Error("lease lost"); } }), deps(home, spawn, { coreTools: () => core }));
       try {
         const end2 = await fenced.turn(user("CALL ListAgents {}"), control());
-        expect(end2).toEqual({ reason: "stopped", text: "Stopped: this computer no longer runs the bot." });
+        expect(end2).toEqual({ reason: "stopped", text: "Stopped: this environment no longer runs the bot." });
         expect(ran).toEqual(["ListAgents"]);
       } finally {
         await fenced.stop();

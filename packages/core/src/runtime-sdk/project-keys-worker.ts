@@ -1,0 +1,27 @@
+// The thread a session's project keys are worked out on (`project-keys.ts`): the agent SDK's own `compatibilityKeys` and
+// MOSS's `repoRootFor` and `gitRootFor`'s git top, whose repository questions (git, or the files git reads) can wait on the disk for seconds. Off the
+// engine's main thread, so its loop keeps turning meanwhile. One question per Worker: the engine starts a fresh one for
+// each, so nothing is kept between starts. It says `ready` once loaded, so the engine tells a Worker that never loaded
+// (a build fault) from one that started and then failed.
+import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
+import { repoRootFor } from "../agent/memory-dir";
+import { askGitTop } from "./git-top";
+
+export interface ProjectKeysAnswer {
+  ok: boolean;
+  keys?: { transcriptProjectKey: string; memoryProjectKey: string; tempProjectKey: string; mossMemoryRoot: string; gitTop: string | null };
+  error?: string;
+}
+
+declare const self: { onmessage: ((e: { data: { cwd: string } }) => void) | null; postMessage(m: unknown): void };
+
+self.onmessage = (e) => {
+  try {
+    const k = compatibilityKeys(e.data.cwd);
+    const answer: ProjectKeysAnswer = { ok: true, keys: { transcriptProjectKey: k.transcriptProjectKey, memoryProjectKey: k.memoryProjectKey, tempProjectKey: k.tempProjectKey, mossMemoryRoot: repoRootFor(e.data.cwd), gitTop: askGitTop(e.data.cwd) } };
+    self.postMessage(answer);
+  } catch (err) {
+    self.postMessage({ ok: false, error: err instanceof Error ? err.message : String(err) } satisfies ProjectKeysAnswer);
+  }
+};
+self.postMessage({ ready: true });

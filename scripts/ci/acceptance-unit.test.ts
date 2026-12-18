@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { units } from "../acceptance/shards";
 import { MEASURED_ON_MAC_ONLY } from "../acceptance/measured";
 import { NOT_ON_MAC, NOT_ON_MAC_ROWS } from "../acceptance/not-on-linux";
-import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, endedInStep, journalTable, judge, parseRows, pressTimings } from "./acceptance-unit";
+import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, NAMED_BLOCK_CEILING_S, UNDER_WAY_AT_END, endedInStep, engineBlocks, journalTable, judge, lateSyncClocks, parseHarnessLate, SYNC_CLOCK_LATE, parseRows, pressTimings, renderHarnessLate, runnerStalls, startHarnessTicker } from "./acceptance-unit";
 import { ON_GITHUB } from "./acceptance-units";
 
 const TABLE = `
@@ -164,5 +164,107 @@ describe("the acceptance unit's verdict", () => {
     expect(said).toContain('"press again" words 2;');
     expect(said).toContain("landed first try 2; presses landed on a retry 3");
     expect(pressTimings([], "")).toContain("no fresh report logged");
+  });
+
+  test("each engine's longest main-thread block is said from its last records line; a block with over 5 s no named step fails", () => {
+    const rec = (when: string, longest: string, unnamed: number, step: string) => `2026-12-15T12:00:00Z [loop] the longest block ${when}: ${longest}; the most a block had with no named step: ${unnamed.toFixed(1)} s; the longest named step: ${step}`;
+    const logs = [
+      { file: "daemon-1.log", text: [rec("so far", "1.2 s, its longest named step look 1.0 s", 0.2, "1.0 s (look)"), rec("in this run", "2.0 s, its longest named step look 1.8 s", 0.2, "1.8 s (look)")].join("\n") },
+      { file: "own/daemon-beta.log", text: rec("so far", "40.3 s, no named step; the last point before it: live folders: end asked (0.2 s before it)", 40.3, "none") },
+      { file: "daemon-old.log", text: "an older engine's log" },
+      { file: "app.log", text: rec("so far", "99.0 s, no named step", 99, "none") },
+    ];
+    const b = engineBlocks(logs);
+    expect(b.lines).toEqual([
+      "the longest main-thread block of the run's engines: 40.3 s, no named step; the last point before it: live folders: end asked (0.2 s before it) (own/daemon-beta.log); the goal is 1 s",
+      "daemon-1.log: the longest block 2.0 s, its longest named step look 1.8 s; the most a block had with no named step 0.2 s; the longest named step 1.8 s (look)",
+      "own/daemon-beta.log: the longest block 40.3 s, no named step; the last point before it: live folders: end asked (0.2 s before it); the most a block had with no named step 40.3 s; the longest named step none",
+      "daemon-old.log: no records line (an engine that predates it, or one ended before it said one)",
+    ]);
+    expect(b.problems).toHaveLength(1);
+    expect(b.problems[0]).toStartWith("own/daemon-beta.log: the engine's main thread was held 40.3 s with no named step");
+    const v = judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs });
+    expect(v.ok).toBe(false);
+    expect(v.blocks).toEqual(b.lines);
+  });
+
+  test("a records line with the block's CPU (loop-watch.ts since the clock covers the whole class) is read the same way", () => {
+    const line = "[loop] the longest block in this run: 8.3 s (0.4 s CPU), no named step; a sync call was under way in it: sqlite sessions Statement.get 8.1 s at packages/core/src/sessions/store.ts:300; the most a block had with no named step: 8.3 s; the longest named step: none";
+    const b = engineBlocks([{ file: "daemon-1.log", text: line }]);
+    expect(b.lines[0]).toBe("the longest main-thread block of the run's engines: 8.3 s (0.4 s CPU), no named step; a sync call was under way in it: sqlite sessions Statement.get 8.1 s at packages/core/src/sessions/store.ts:300 (daemon-1.log); the goal is 1 s");
+    expect(b.problems).toHaveLength(1);
+    expect(b.problems[0]).toStartWith("daemon-1.log: the engine's main thread was held 8.3 s with no named step");
+  });
+
+  test("a named step over the ceiling fails; one under it and an unnamed 5 s pass", () => {
+    const line = (step: number, unnamed: number) => `[loop] the longest block in this run: ${step.toFixed(1)} s, its longest named step walk ${step.toFixed(1)} s; the most a block had with no named step: ${unnamed.toFixed(1)} s; the longest named step: ${step.toFixed(1)} s (walk)`;
+    expect(engineBlocks([{ file: "daemon-1.log", text: line(NAMED_BLOCK_CEILING_S, 5) }]).problems).toEqual([]);
+    const over = engineBlocks([{ file: "daemon-1.log", text: line(NAMED_BLOCK_CEILING_S + 0.5, 0) }]).problems;
+    expect(over).toHaveLength(1);
+    expect(over[0]).toContain(`the named step "walk" held the engine's main thread ${(NAMED_BLOCK_CEILING_S + 0.5).toFixed(1)} s, over the ceiling`);
+  });
+
+  test("a run that missed an answer says which engines ended with no records line: a block under way at the end, a print and no gate", () => {
+    const stopped = "[loop] the longest block in this run: 0.4 s, no named step, no point passed before it; the most a block had with no named step: 0.4 s; the longest named step: none";
+    const cut = "[loop] the longest block so far: 1.2 s, no named step; the last point before it: x (0.1 s before it); the most a block had with no named step: 1.2 s; the longest named step: none";
+    const logs = [{ file: "daemon-1.log", text: stopped }, { file: "daemon-beta.log", text: cut }];
+    const missed = engineBlocks(logs, true).lines;
+    expect(missed.find((l) => l.startsWith("daemon-1.log"))).not.toContain(UNDER_WAY_AT_END);
+    expect(missed.find((l) => l.startsWith("daemon-beta.log"))).toContain(UNDER_WAY_AT_END);
+    expect(engineBlocks(logs, false).lines.some((l) => l.includes(UNDER_WAY_AT_END))).toBe(false);
+    const v = judge({ exit: 1, table: TABLE, progress: `${OK_PROGRESS}acceptance: step 3: FAIL: session.send (no answer within 15000 ms)\n`, logs });
+    expect(v.blocks?.some((l) => l.startsWith("daemon-beta.log") && l.includes(UNDER_WAY_AT_END))).toBe(true);
+    expect(v.problems.some((p) => p.includes(UNDER_WAY_AT_END))).toBe(false);
+  });
+
+  test("a block the harness was also late in says the runner stalled too, beside it; a print only, never a pass", () => {
+    const at = Date.parse("2026-12-15T12:00:10.000Z");
+    const block = (s: number, from: string) => `[loop] the event loop was blocked ${s.toFixed(1)} s from ${from}; this process used 0.0 s of CPU in the time; no named step ran in it; no sync call`;
+    const rec = "[loop] the longest block in this run: 8.3 s, no named step, no point passed before it; the most a block had with no named step: 8.3 s; the longest named step: none";
+    const logs = [
+      { file: "daemon-alpha.log", text: [block(8.3, "2026-12-15T12:00:08.000Z"), block(1.6, "2026-12-15T12:01:00.000Z"), rec].join("\n") },
+      { file: "app.log", text: block(9, "2026-12-15T12:00:08.000Z") },
+    ];
+    // The harness was 2.5 s late from 12:00:10, inside the first block's window; a 0.9 s late tick is not counted.
+    const lates = parseHarnessLate(renderHarnessLate([{ at, ms: 2_500 }, { at: Date.parse("2026-12-15T12:01:00.500Z"), ms: 900 }]));
+    expect(lates).toEqual([{ at, ms: 2_500 }, { at: Date.parse("2026-12-15T12:01:00.500Z"), ms: 900 }]);
+    expect(runnerStalls(logs, lates)).toEqual(["daemon-alpha.log: a block of 8.3 s from 2026-12-15T12:00:08.000Z: the runner stalled too (the harness was late 2.5 s)"]);
+    expect(runnerStalls(logs, [{ at: Date.parse("2026-12-15T12:00:30.000Z"), ms: 5_000 }])).toEqual([]);
+    const v = judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs, harnessLate: lates });
+    expect(v.blocks).toContain("daemon-alpha.log: a block of 8.3 s from 2026-12-15T12:00:08.000Z: the runner stalled too (the harness was late 2.5 s)");
+    // The 8.3 s unnamed block still fails the unit: a runner stall explains a red, it never turns one green.
+    expect(v.ok).toBe(false);
+    expect(v.problems.some((p) => p.includes("8.3 s with no named step"))).toBe(true);
+  });
+
+  test("the harness ticker keeps a tick more than a second late, with its wall start", () => {
+    let t = 1_000_000;
+    let tick = () => {};
+    const written: string[] = [];
+    const ticker = startHarnessTicker(() => t, (fn) => { tick = fn; return () => {}; }, (l) => written.push(renderHarnessLate([l])));
+    for (const step of [100, 1_100, 100, 2_600, 100]) { t += step; tick(); }
+    // Written when seen, not at the end: a unit ended from outside still leaves it.
+    expect(written).toEqual([`${new Date(1_001_400).toISOString()} 2500\n`]);
+    expect(ticker.stop()).toEqual([{ at: 1_001_400, ms: 2_500 }]);
+  });
+
+  test("an engine whose sync-call clock came late fails the unit; one installed first, or a log with no clock line, does not", () => {
+    const rec = "[loop] the longest block in this run: 0.4 s, no named step, no point passed before it; the most a block had with no named step: 0.4 s; the longest named step: none";
+    const complete = "[loop] sync clock: installed before the program (complete)";
+    const logs = [
+      { file: "daemon-1.log", text: [complete, rec, complete].join("\n") },
+      { file: "own/daemon-beta.log", text: [SYNC_CLOCK_LATE, rec, SYNC_CLOCK_LATE].join("\n") },
+      { file: "daemon-old.log", text: rec },
+      { file: "app.log", text: SYNC_CLOCK_LATE },
+    ];
+    // The engine's own words (packages/core/src/sync-clock.ts syncClockLine; pinned there too).
+    expect(SYNC_CLOCK_LATE).toBe("[loop] sync clock: installed after the program loaded (late)");
+    const late = lateSyncClocks(logs);
+    expect(late).toHaveLength(1);
+    expect(late[0]).toStartWith("own/daemon-beta.log: the engine's sync-call clock was installed after its modules loaded");
+    const v = judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs });
+    expect(v.ok).toBe(false);
+    expect(v.problems).toContain(late[0]!);
+    expect(judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs: logs.filter((l) => l.file !== "own/daemon-beta.log") }).ok).toBe(true);
   });
 });

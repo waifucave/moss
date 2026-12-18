@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 mock.module("electron", () => ({ app: {}, nativeTheme: {} }));
-const { BAR_PROBE_TOLERANCE, SCENES, meanOf } = await import("../src/main/test-runs");
+const { BAR_PROBE_TOLERANCE, CONVERSATION_FLOOR_PX, SCENES, meanOf } = await import("../src/main/test-runs");
 
 const css = readFileSync(join(import.meta.dir, "..", "src", "window", "window.css"), "utf8");
 const rule = (selector: string): string => {
@@ -14,11 +14,22 @@ const rule = (selector: string): string => {
 };
 
 describe("the strip of cards", () => {
-  test("its height comes from its cards up to 60% of the column, then it scrolls inside itself", () => {
+  test("its height comes from its cards up to the whole column above the composer (the conversation gives way), then it scrolls inside itself", () => {
     const r = rule(".strip");
-    expect(r).toContain("flex: none");
-    expect(r).toContain("max-height: 60%");
+    expect(r).toContain("flex: 0 1 auto");
+    expect(r).not.toContain("max-height");
     expect(r).toContain("overflow-y: auto");
+  });
+  test("while no card is opened the conversation keeps its floor, the same number in the css, the layout code and the scenes' row; the strip is measured on the real layout, not a fixed composer height", () => {
+    expect(css).toContain(`.conversation:has(.strip:not([data-opened])) .messages { min-height: ${CONVERSATION_FLOOR_PX}px; }`);
+    const code = readFileSync(join(import.meta.dir, "..", "src", "window", "cards", "CardFrame.tsx"), "utf8");
+    expect(code).toContain(`CONVERSATION_FLOOR = ${CONVERSATION_FLOOR_PX}`);
+    expect(code).toContain("export function measureRoom");
+    expect(code).not.toMatch(/\b88\b[^;\n]*composer|composer[^;\n]*\b88\b/);
+  });
+  test("a folded card's press follows Open on the who line (no auto margin sending it to the strip's far edge)", () => {
+    const r = rule(".strip__who .strip__open");
+    expect(r).not.toContain("margin-left: auto");
   });
   test("its bottom edge is a rule in the line token and a short fade under it, from tokens only", () => {
     const r = rule(".strip");
@@ -34,6 +45,12 @@ describe("the renders", () => {
     expect(named("strip")[0]?.run).toContain("iframe[data-card-frame]");
     expect(named("strip-two")[0]?.go).toMatchObject({ bot: "maple" });
     expect(named("strip-two")[0]?.run).toContain(".strip");
+    expect(named("three-strip-closed")[0]?.cards).toBe("three");
+    expect(named("three-strip-opened")[0]?.cards).toBe("three");
+    expect(named("long-strip-open")[0]?.cards).toBe("long");
+    expect(named("strip-composer")[0]?.run).toContain("length: 6");
+    expect(named("strip-composer")[0]?.run).toContain("overlaps the composer");
+    expect(named("three-strip-closed")[0]?.run).toContain("under its floor");
     expect(named("bar-backing")[0]?.barProbe).toBe(true);
     expect(named("bar-backing-page")[0]?.go).toMatchObject({ page: "settings" });
   });

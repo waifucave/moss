@@ -172,7 +172,7 @@ export class CoreComputerRegistry implements ComputerRegistry {
 
   /** What another computer said about itself in its hello: its OS, display, agents and level (a copy; it enforces its
    *  own), and how the link reaches it. Never this computer's entry. */
-  update(name: string, patch: Partial<Pick<ComputerView, "os" | "hasDisplay" | "agents" | "level" | "link" | "isMain" | "secrets">>): void {
+  update(name: string, patch: Partial<Pick<ComputerView, "os" | "hasDisplay" | "kind" | "agents" | "level" | "link" | "isMain" | "secrets">>): void {
     const c = this.#must(name);
     if (c.name === this.#self) return;
     const next = { ...c, ...structuredClone(patch) };
@@ -182,7 +182,7 @@ export class CoreComputerRegistry implements ComputerRegistry {
   }
 
   /** This computer's own facts changed (an agent installed, the display): announced to the others by `peers.ts`. */
-  updateSelf(patch: Partial<Pick<ComputerView, "os" | "hasDisplay" | "agents" | "isMain" | "secrets">>): void {
+  updateSelf(patch: Partial<Pick<ComputerView, "os" | "hasDisplay" | "kind" | "agents" | "isMain" | "secrets">>): void {
     const c = this.#computers.get(this.#self)!;
     Object.assign(c, structuredClone(patch));
     this.#listeners.emit({ type: "computer", computer: structuredClone(c) });
@@ -388,7 +388,7 @@ export class CoreComputerRegistry implements ComputerRegistry {
 
   async #checkRaise(name: string, level: Level, proof: LevelRaiseProof | undefined): Promise<string | null> {
     if (!proof) return "no proof";
-    if (proof.via === "terminal") return null;
+    if (proof.via === "terminal" || proof.via === "confirmed") return null;
     const { method, params } = levelRaiseCall(name, level);
     if (proof.via === "signed") {
       if (!this.#devices) return "no device registry to check a signed answer";

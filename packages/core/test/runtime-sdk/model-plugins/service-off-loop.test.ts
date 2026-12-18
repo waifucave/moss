@@ -86,6 +86,13 @@ const shape = (p: ModelPlugins) => {
   };
 };
 
+/** Resolves when the step `name` next starts (the build is at that piece: what it is made of was taken before it). */
+function stepStarts(name: string): Promise<void> {
+  return new Promise((resolve) => {
+    const stop = observeNamedSteps((n) => { if (n === name) { stop(); resolve(); } });
+  });
+}
+
 describe("the catalog read off the event loop", () => {
   test("it equals the one read on it: the same set, refusals and key, for several plugins with a refused one", async () => {
     const registry = await registryOf();
@@ -161,12 +168,44 @@ describe("the catalog read off the event loop", () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
+  test("a start's build gives the loop a turn between its pieces: the identity, what the key is made of, the key, the set, the snapshot", async () => {
+    const registry = await registryOf();
+    const off = service(registry, { offLoop: true });
+    const seen: string[] = [];
+    const stop = observeNamedSteps((n) => seen.push(n));
+    // A turn of the loop, marked each time one comes, for as long as the build runs.
+    let ticking = true;
+    const tick = (): void => { if (!ticking) return; seen.push("<turn>"); setImmediate(tick); };
+    setImmediate(tick);
+    try {
+      await off.plugins.refresh();
+    } finally {
+      ticking = false;
+      stop();
+      off.plugins.stop();
+    }
+    // The top pieces in the order they ran, each with whether a turn came between it and the one before.
+    const pieces = seen.filter((n) => n === "<turn>" || /^model plugins: (sdk catalog identity|build the catalog|catalog read|snapshot)$/.test(n));
+    const between: string[] = [];
+    let turned = false;
+    for (const n of pieces) {
+      if (n === "<turn>") { turned = true; continue; }
+      between.push(`${turned ? "after a turn" : "at once"}: ${n}`);
+      turned = false;
+    }
+    console.log(`row: ${between.join(" | ")}`);
+    expect(between.length).toBeGreaterThanOrEqual(5);
+    expect(between.filter((b) => b.startsWith("at once"))).toEqual([]);
+  });
+
   test("a build started while one is being read is folded into one more, and the latest wins", async () => {
     const registry = await registryOf([]);
     const off = service(registry, { offLoop: true });
     try {
+      const reading = stepStarts("model plugins: catalog read");
       const first = off.plugins.refresh();
       expect(off.plugins.rebuilding).toBe(true);
+      await reading;
       // The registry moves while the first build reads; the calls that follow are one more run, not three.
       registry.put({ ...model("acme-models", "acme", { catalog: rowsFor("acme") }), approved: true });
       const second = off.plugins.refresh();
@@ -190,7 +229,9 @@ describe("the catalog read off the event loop", () => {
     const off = service(registry, { offLoop: true, changed: () => { seen.push(plugins!.snapshot!.set.byProvider.has("acme")); } });
     plugins = off.plugins;
     try {
+      const reading = stepStarts("model plugins: catalog read");
       const first = off.plugins.refresh();
+      await reading;
       registry.put({ ...model("acme-models", "acme", { catalog: rowsFor("acme") }), approved: true });
       const second = off.plugins.refresh();
       // The first publish, which the start waits for, is the rerun's.
@@ -354,7 +395,9 @@ describe("the catalog read off the event loop", () => {
       const registry = await registryOf([...devPlugins()]);
       const off = service(registry, { offLoop: true });
       try {
+        const reading = stepStarts("model plugins: catalog inputs");
         const first = off.plugins.refresh();
+        await reading;
         registry.put({ ...model("acme-models", "acme", { catalog: rowsFor("acme") }), approved: true });
         const second = off.plugins.refresh();
         const snaps = await Promise.all([first, second]);

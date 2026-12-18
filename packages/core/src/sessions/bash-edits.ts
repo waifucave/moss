@@ -38,6 +38,7 @@
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { statSync } from "node:fs";
+import { inLiveFolder } from "../fence/live-folder";
 import { COMMAND_PREFIXES, baseName, inPlaceFiles, nestedCommandStrings, quotedOperatorsAsText, shellSegments, shellWords } from "../runtime-sdk/shell-words";
 
 /** The longest path recorded (the same cap as `FileDiffSummary.path`). */
@@ -262,6 +263,8 @@ function isDirectory(path: string, cwd: string | undefined): boolean {
   if (abs === undefined) return false;
   const full = isAbsolute(abs) ? abs : cwd === undefined ? undefined : resolve(cwd, abs);
   if (full === undefined) return false;
+  // Another computer's files (a live folder) are never looked at by the engine: known by the path alone, not a folder here.
+  if (inLiveFolder(full)) return false;
   try { return statSync(full).isDirectory(); } catch { return false; }
 }
 

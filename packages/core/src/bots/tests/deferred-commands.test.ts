@@ -450,9 +450,9 @@ describe("how a running command ends", () => {
     await w.call("Bash", cmd("make"));
     await w.answer(w.cards()[0]!, "approve");
     await flush();
-    w.jobs[0]!.done({ kind: "refused", reason: "a fenced process can't be started on this computer", output: "" });
+    w.jobs[0]!.done({ kind: "refused", reason: "a fenced process can't be started in this environment", output: "" });
     await flush();
-    expect(w.results()[0]!.text).toStartWith("The Bash command the person allowed could not start (a fenced process can't be started on this computer); it did not run:");
+    expect(w.results()[0]!.text).toStartWith("The Bash command the person allowed could not start (a fenced process can't be started in this environment); it did not run:");
     await w.shutdown();
   });
 });

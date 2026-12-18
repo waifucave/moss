@@ -19,6 +19,19 @@ export async function readStill(page, id) {
       if (/…|\.\.\./.test(text)) out.problems.push(`a name holds an ellipsis: "${text}"`);
       const cs = getComputedStyle(el);
       if (cs.textOverflow === "ellipsis") out.problems.push(`a name is cut with an ellipsis by the stylesheet: ${el.className} "${text.slice(0, 40)}"`);
+      // 1b. A tab's name is never cut top or bottom: a box that clips it vertically holds its text's whole line (the font's ascent and
+      // descent, so every glyph, g p y included). Read from the text's own box: a name trimmed to its capitals always reports a scrollHeight
+      // over its clientHeight (the padding below counts after the text's overflow), so that measure cannot tell a cut from none.
+      const clipsY = cs.overflowY === "hidden" || cs.overflowY === "clip";
+      if (el.matches(".cl-tab__title, .cl-tab__stem, .cl-tab__tail") && clipsY && text.trim() !== "") {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const t = range.getBoundingClientRect();
+        const b = el.getBoundingClientRect();
+        if (t.height > 0 && (t.top < b.top - 0.5 || t.bottom > b.bottom + 0.5)) {
+          out.problems.push(`a tab's name is cut vertically (its line ${t.top.toFixed(1)} to ${t.bottom.toFixed(1)}, its box ${b.top.toFixed(1)} to ${b.bottom.toFixed(1)}): ${el.className} "${text.slice(0, 40)}"`);
+        }
+      }
       // 2. The fade only where the name does not fit, and always there.
       // (A sidebar row's second line is the bot's doing-now words, not a name: clipped, never an ellipsis, not checked for its fade.)
       if (el.matches(".cl-tab__title--split, .cl-sidebar__line")) continue;
@@ -71,7 +84,7 @@ export async function readStill(page, id) {
       // 4. Mac-shaped (the window's three buttons drawn at the top left): the first tab in the bar and the sidebar clear them.
       const controls = story.querySelector(".g-frame__controls");
       const firstTab = win.querySelector(".cl-window__bar .cl-tab");
-      const sidebar = win.querySelector(".cl-window__sidebar .cl-sidebar:not([data-collapsed])");
+      const sidebar = win.querySelector(".cl-window__sidebar .cl-sidebar");
       if (controls && firstTab) {
         const c = controls.getBoundingClientRect();
         const t = firstTab.getBoundingClientRect();
@@ -165,7 +178,7 @@ export async function readStill(page, id) {
       if (cut.length > 0 && shown.length > 0) out.problems.push(`${row.className}: "${cut[0].textContent}" is cut while "${shown.map((e) => e.textContent).join('", "')}" still shows (drop ${row.getAttribute("data-drop")})`);
     }
     // 8. The sidebar's account row: the person's name shows, the row's words end before the gear, and nothing passes the sidebar's edge.
-    const footer = story.querySelector(".cl-sidebar:not([data-collapsed]) .cl-sidebar__footer");
+    const footer = story.querySelector(".cl-sidebar .cl-sidebar__footer");
     if (footer) {
       const name = footer.querySelector(".cl-sidebar__account-names > .cl-sidebar__title");
       const gear = footer.querySelector(".cl-sidebar__icon-button");

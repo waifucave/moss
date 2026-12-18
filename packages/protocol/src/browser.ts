@@ -82,6 +82,18 @@ export type Viewport = z.infer<typeof Viewport>;
 /** The agent's own size, which a tab returns to when it leaves the view (§12.1). */
 export const AGENT_VIEWPORT: Viewport = { width: 1280, height: 800 };
 
+/** The most UTF-16 code units a tab's site icon may take: a `data:` URL of at most 16 KB. */
+export const TAB_ICON_MAX = 16 * 1024;
+/** The image types a tab's site icon may be. An SVG one is only ever drawn as an image (`<img src>`), where it runs nothing. */
+export const TAB_ICON_TYPES = ["png", "x-icon", "vnd.microsoft.icon", "svg+xml", "gif", "webp", "jpeg"] as const;
+const TAB_ICON_RE = new RegExp(`^data:image/(?:${TAB_ICON_TYPES.map((t) => t.replace(/[.+]/g, "\\$&")).join("|")});base64,[A-Za-z0-9+/]+={0,2}$`);
+/** Whether a value may be a tab's `icon`: a base64 `data:` URL of one of the image types, within the cap. */
+export function isTabIcon(value: unknown): value is string {
+  return typeof value === "string" && value.length <= TAB_ICON_MAX && TAB_ICON_RE.test(value);
+}
+/** A tab's site icon: the one its page declares, fetched once by the app through the tab's own session, as a `data:` URL. */
+export const TabIcon = z.string().max(TAB_ICON_MAX).refine(isTabIcon, { message: "a tab's icon is a base64 data: URL of an image, at most 16 KB" });
+
 export const TabView = z.object({
   id: utf16(128, 1),
   computer: ComputerName,
@@ -97,6 +109,9 @@ export const TabView = z.object({
   /** The view showing it live, when it is `shown`. Two panels showing one tab: the one the person used last has the
    *  live view, and any other shows its last still frame, marked paused (ruling R8). */
   view: utf16(256).optional(),
+  /** The site's own icon, once the page has declared one and it loaded (`TabIcon`); absent until then, after a navigation
+   *  to another document, and for a site with none. A client draws the tab's type icon meanwhile. */
+  icon: TabIcon.optional(),
 });
 export type TabView = z.infer<typeof TabView>;
 

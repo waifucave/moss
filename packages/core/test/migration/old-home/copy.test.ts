@@ -374,7 +374,7 @@ describe("the registry's carried records", () => {
     const tampered: string[] = [];
     const store = fileRegistryStore(join(home, "plugins-state"), { macKey: key, counters, onCounters: (c) => { counters = c; }, onTampered: (f) => tampered.push(f) });
     store.save({ v: 1, order: ["alpha"], plugins: { alpha: { enabled: true } }, dev: [] });
-    expect(applyCarry(home, store)).toBe(true);
+    expect(await applyCarry(home, store)).toBe(true);
     const reread = fileRegistryStore(join(home, "plugins-state"), { macKey: key, counters, onTampered: (f) => tampered.push(f) }).load();
     expect(tampered).toEqual([]);
     expect(reread.order).toEqual([NEW_ROOT_PLUGIN, `${NEW_ROOT_PLUGIN}/forwarder`, `${NEW_ROOT_PLUGIN}/voice`, "acceptance-echo", "alpha"]);
@@ -385,7 +385,7 @@ describe("the registry's carried records", () => {
     expect(reread.active).toEqual({ [`${NEW_ROOT_PLUGIN}/voice.provider`]: { pluginId: `${NEW_ROOT_PLUGIN}/voice`, entryId: "fish" } });
     // Once.
     expect(existsSync(oldHomePaths(home).carry)).toBe(false);
-    expect(applyCarry(home, memoryRegistryStore())).toBe(false);
+    expect(await applyCarry(home, memoryRegistryStore())).toBe(false);
   });
 });
 

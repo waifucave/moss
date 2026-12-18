@@ -40,7 +40,7 @@
             </intent-filter>
         </activity>
         <service
-            android:name=".KeepCurrentService"
+            android:name="com.waifucave.moss.phone.ui.KeepCurrentService"
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
     </application>

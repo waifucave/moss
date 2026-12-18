@@ -74,7 +74,7 @@ public struct ConversationScreen: View {
                             .padding(.top, 6)
                             .id(card.id)
                     }
-                    if let line = model.statusLine {
+                    if let line = model.turnLine {
                         StatusLineView(line).padding(.horizontal, 4).padding(.top, 2).id("status")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
@@ -111,7 +111,7 @@ public struct ConversationScreen: View {
             .task(id: scrollTarget) { if let t = scrollTarget { try? await Task.sleep(for: .seconds(1)); proxy.scrollTo(t, anchor: .top) } }
             // Never scrolled by itself while a card's buttons are on screen: nothing moves under the person's finger.
             .onChange(of: model.messages.count) { _, _ in if !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { withAnimation { proxy.scrollTo("end") } } }
-            .onChange(of: model.statusLine) { _, _ in if !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { withAnimation { proxy.scrollTo("end") } } }
+            .onChange(of: model.turnLine) { _, _ in if !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { withAnimation { proxy.scrollTo("end") } } }
             // A card that opens a cut list is shown from its top: the view keeps its bottom in view when content grows (iOS 27),
             // which would put the list's end on screen at once with its middle never seen. From the card's top the list is
             // read down to its end, which is what the model counts.
@@ -158,6 +158,9 @@ public struct ConversationScreen: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chrome-composer")
         }
+        // The link coming back: one quiet line in a fixed place under the top (the bot's top or the bar), wherever the person is
+        // in the conversation; the conversation is inset below it, so it never covers a message.
+        .safeAreaBar(edge: .top, spacing: 0) { if model.reconnecting { ReconnectingBar() } }
         .modifier(BotTopChrome(bot: topBot, onBack: { dismiss() }, onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

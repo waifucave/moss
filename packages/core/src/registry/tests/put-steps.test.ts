@@ -28,6 +28,27 @@ describe("registry: put names its parts", () => {
     expect(reg.list().map((r) => r.id).sort()).toEqual(["a", "b"]);
   });
 
+  test("each listener's call in the put's tell is its own step, named by where it was added", () => {
+    const reg = new RegistryCore({ catalog: catalogPointDecl, store: memoryRegistryStore() });
+    let told = 0;
+    const offA = reg.watch(() => told++);
+    const offB = reg.watchRecords(() => told++);
+    const names: string[] = [];
+    const stop = observeNamedSteps((n) => names.push(n));
+    try {
+      reg.putAll([{ id: "a", manifest: m("A"), treeHash: "sha256:a", approved: true }]);
+    } finally {
+      stop();
+      offA();
+      offB();
+    }
+    expect(told).toBeGreaterThanOrEqual(2);
+    const tells = names.filter((n) => n.startsWith(`${PUT_STEPS.tell}: `));
+    // This file and the line of each `watch` above.
+    expect(tells).toContain(`${PUT_STEPS.tell}: registry/tests/put-steps.test.ts:34`);
+    expect(tells).toContain(`${PUT_STEPS.tell}: registry/tests/put-steps.test.ts:35`);
+  });
+
   test("any other change of the registry runs as before, with no put name", () => {
     const reg = new RegistryCore({ catalog: catalogPointDecl, store: memoryRegistryStore() });
     reg.putAll([{ id: "a", manifest: m("A"), treeHash: "sha256:a", approved: true }]);

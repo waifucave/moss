@@ -38,6 +38,7 @@ import { lstat as lstatAsync, mkdir as mkdirAsync, readdir as readdirAsync, real
 import { dirname, join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { pathKey } from "../fence/fold";
+import { blocking, point as passed } from "../loop-watch";
 import type { LiveMounts } from "../fence/live-mounts";
 import type { MountInvalidators } from "./invalidators";
 import { validWalkStop } from "../runtime-sdk/embedded-path-protection";
@@ -354,7 +355,8 @@ export class MountManager implements SessionMounts {
     const key = this.#sessionPlace.get(session);
     const place = key === undefined ? undefined : this.#places.get(key);
     if (place === undefined) return [];
-    this.#leftovers(session, place);
+    passed("live folders: prepare");
+    blocking("live folders: leftovers look", () => this.#leftovers(session, place));
     // What the guard reads that needs a wait of its own (a connect to another engine's socket), freshly.
     if ("scope" in this.#o.support()) { try { await this.#o.beforePrepare?.(); } catch { /* the guard says no */ } }
     const support = this.#o.support();
@@ -397,7 +399,8 @@ export class MountManager implements SessionMounts {
       if (e !== undefined && e.state.kind === "live") {
         // Checked again before every command: the bot may have renamed `home` or put a link where a folder was since
         // (a command mounts anew on Linux; on macOS the mount would have moved with its folder, out of `LiveMounts`).
-        const again = this.#moved(place.scratch, c.name, e.state.point, e.handle !== undefined ? "session" : "command", e.handle, e.expect);
+        const livePoint = e.state.point;
+        const again = blocking("live folders: moved check", () => this.#moved(place.scratch, c.name, livePoint, e.handle !== undefined ? "session" : "command", e.handle, e.expect));
         if (!("why" in again)) { if (again.expect !== undefined) e.expect = again.expect; return; }
         const moved = again.why;
         await this.#end(place, c.name, moved);
@@ -423,6 +426,7 @@ export class MountManager implements SessionMounts {
       entry.starting = this.#start(place, c.name, entry, "scope" in support ? support.scope : "command").finally(() => { entry.starting = undefined; });
       await entry.starting;
     }));
+    passed("live folders: prepared");
     const out: { computer: string; point: string; expect?: string }[] = [];
     for (const [computer, e] of place.computers) if (e.state.kind === "live") out.push({ computer, point: e.state.point, ...(e.expect === undefined ? {} : { expect: e.expect }) });
     return out;
@@ -481,6 +485,7 @@ export class MountManager implements SessionMounts {
   /** The paired computers or their online state changed: a mount of a computer gone or off ends; an unavailable one is
    *  tried again at the next command. */
   async computersChanged(): Promise<void> {
+    passed("live folders: computers changed");
     const now = new Map(this.#o.others().map((c) => [c.name, c.online]));
     const ends: Promise<void>[] = [];
     for (const place of this.#places.values()) {
@@ -497,6 +502,7 @@ export class MountManager implements SessionMounts {
       }
     }
     await Promise.all(ends);
+    passed("live folders: computers changed, ends done");
   }
 
   /** Every mount ends (this computer stops being main; the engine stops). */
@@ -597,7 +603,7 @@ export class MountManager implements SessionMounts {
     }
     // Windows: the helper makes the point itself (a junction it creates in `home`, by handle): only the folders above it
     // here. A folder already at the point (the bot's own from before) is judged as anywhere: never mounted over.
-    const helperMakes = this.#o.os === "windows" && scope === "session" && !this.#plainAtPoint(place.scratch, computer);
+    const helperMakes = this.#o.os === "windows" && scope === "session" && !blocking("live folders: plain folder at the point", () => this.#plainAtPoint(place.scratch, computer));
     const made = helperMakes ? this.#point(place.scratch, computer, "above") : await this.#pointMade(place.scratch, computer);
     if ("why" in made) { entry.state = { kind: "unavailable", why: made.why }; return; }
     const point = made.point;
@@ -700,7 +706,8 @@ export class MountManager implements SessionMounts {
     }
     const point = e.state.point;
     const handle = e.handle;
-    e.unregister?.();
+    passed("live folders: end asked");
+    blocking("live folders: end, unregister", () => e.unregister?.());
     e.state = { kind: "ending", point };
     e.ending = (async () => {
       let failed = "";
@@ -709,14 +716,16 @@ export class MountManager implements SessionMounts {
       } catch (err) {
         failed = `; the helper's end failed: ${err instanceof Error ? err.message : String(err)}`;
       } finally {
+        passed("live folders: end, the helper's end returned");
         // Removed in the same step as the mount's end: the engine's walkers never meet a dead mount listed as live, nor
         // a live one unlisted. One line for the end, with its reason (and the helper's error, if it had one).
-        this.#o.live.remove(point);
+        blocking("live folders: end, live list changed", () => this.#o.live.remove(point));
         if (place.computers.get(computer) === e) place.computers.delete(computer);
         this.#o.log?.(`mount: ended ${computer} at ${point}: ${reason}${failed}`);
       }
     })();
     await e.ending;
+    passed("live folders: end done");
   }
 
   /** Why a live place's point is no longer where it was made (a part renamed, a link put in), or undefined. A
@@ -849,6 +858,10 @@ export class MountManager implements SessionMounts {
   }
 
   #point(scratch: string, computer: string, mode: "make" | "recheck" | "above" = "make"): { point: string; expect?: string } | { why: string } {
+    return blocking(`live folders: point look (${mode})`, () => this.#pointNow(scratch, computer, mode));
+  }
+
+  #pointNow(scratch: string, computer: string, mode: "make" | "recheck" | "above"): { point: string; expect?: string } | { why: string } {
     if (this.#fs === REAL_FS && process.platform === "linux" && this.#o.os === "linux") return this.#pointByHandle(scratch, computer, mode);
     const fs = this.#fs;
     let base: string;

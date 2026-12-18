@@ -60,6 +60,12 @@ const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const KEEPALIVE: Duration = Duration::from_secs(5);
 const IDLE: Duration = Duration::from_secs(20);
+/// How long a probe on a network change or a return waits for any frame from the computer before it closes the
+/// connection and dials again: on a direct path, and over a relay.
+const PROBE_DIRECT: Duration = Duration::from_secs(2);
+const PROBE_RELAY: Duration = Duration::from_secs(4);
+/// The probe's call: an existing read the computer answers to any phone, with a small answer (the main computer's lease).
+const PROBE_METHOD: &str = "main.get";
 /// The engine's redial backoff (`redialBackoffMs`).
 const BACKOFF_MS: [u64; 7] = [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000];
 const MAX_SEQ_JUMP: u64 = 1_000_000;
@@ -291,8 +297,13 @@ struct Session {
     queue_room: Arc<tokio::sync::Semaphore>,
     pending: Pending,
     next_id: AtomicU64,
-    started: Instant,
+    /// When it began, on the link's clock (`clock::now_ms`, which counts the phone's sleep).
+    started_ms: u64,
     last_in: AtomicU64,
+    /// Frames heard on this connection, counted: a probe (`probe`) looks only for one more than when it began.
+    heard_count: AtomicU64,
+    /// A probe on a network change or a return is under way: a second one does nothing.
+    probing: AtomicBool,
     last_out: AtomicU64,
     /// Why this side closed it, in the core's own words, for `Down`.
     failure: StdMutex<Option<&'static str>>,
@@ -330,10 +341,17 @@ async fn writer(s: std::sync::Weak<Session>, mut rx: tokio::sync::mpsc::Unbounde
 
 impl Session {
     fn now(&self) -> u64 {
-        self.started.elapsed().as_millis() as u64
+        crate::clock::now_ms().saturating_sub(self.started_ms)
     }
     fn heard(&self) {
         self.last_in.store(self.now(), Ordering::Relaxed);
+        self.heard_count.fetch_add(1, Ordering::Relaxed);
+    }
+    /// How long a probe waits for a frame: the path's round trip is longer over a relay.
+    fn probe_window(&self) -> Duration {
+        let paths = self.conn.paths();
+        let relayed = paths.iter().find(|p| p.is_selected()).map(|p| matches!(p.remote_addr(), iroh::TransportAddr::Relay(_))).unwrap_or(true);
+        if relayed { PROBE_RELAY } else { PROBE_DIRECT }
     }
     /// Closes the connection because of what the computer sent; the reason is shown as `Down`'s.
     fn fail(&self, why: &'static str) {
@@ -409,6 +427,9 @@ struct Inner {
     events: Events,
     closed: AtomicBool,
     wake: Notify,
+    /// The last probe closed a session that heard nothing in its window: the next probe only looks and never closes, so
+    /// a slow link that answers late is not torn down twice in a row. A probe that hears a frame clears it.
+    probe_closed_last: AtomicBool,
     last_seq: AtomicU64,
     state: StdMutex<LinkState>,
     /// This connection's own number: a `CardView` it issued names it, and only its own are answered here.
@@ -550,6 +571,7 @@ pub fn start(ep: iroh::Endpoint, identity: Arc<Identity>, computer: PairedComput
         events: Events { q: StdMutex::new(Queue { q: VecDeque::new(), bytes: 0, dropped: 0, closed: false }), notify: Notify::new() },
         closed: AtomicBool::new(false),
         wake: Notify::new(),
+        probe_closed_last: AtomicBool::new(false),
         last_seq: AtomicU64::new(0),
         state: StdMutex::new(LinkState::Connecting),
         serial: SERIAL.fetch_add(1, Ordering::Relaxed),
@@ -704,8 +726,10 @@ impl Inner {
             queue_room: Arc::new(tokio::sync::Semaphore::new(SEND_QUEUE_BYTES / 1024)),
             pending: StdMutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
-            started: Instant::now(),
+            started_ms: crate::clock::now_ms(),
             last_in: AtomicU64::new(0),
+            heard_count: AtomicU64::new(0),
+            probing: AtomicBool::new(false),
             last_out: AtomicU64::new(0),
             failure: StdMutex::new(None),
             watches: tab_watch::WatchBook::default(),
@@ -1031,6 +1055,44 @@ impl Inner {
         }
     }
 
+    /// One probe of a live session (`network_changed`): alive when any frame is heard within the window.
+    async fn probe(&self, s: Arc<Session>) {
+        if s.probing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let window = s.probe_window();
+        let before = s.heard_count.load(Ordering::Relaxed);
+        let asked = s.clone();
+        // The answer is not what counts (any frame does): the call only makes the computer send one.
+        let call = crate::runtime::handle().spawn(async move { asked.request(PROBE_METHOD, json!({}), Some(window)).await });
+        let end = tokio::time::Instant::now() + window;
+        let alive = loop {
+            if s.heard_count.load(Ordering::Relaxed) > before {
+                break true;
+            }
+            if tokio::time::Instant::now() >= end || s.conn.close_reason().is_some() {
+                break false;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        call.abort();
+        s.probing.store(false, Ordering::Release);
+        if alive {
+            self.probe_closed_last.store(false, Ordering::Relaxed);
+            return;
+        }
+        if s.conn.close_reason().is_some() || self.closed.load(Ordering::Acquire) {
+            return;
+        }
+        // Closed by the last probe already: this one leaves the connection to the silence rule.
+        if self.probe_closed_last.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        s.failure.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert("nothing heard from the computer after a network change");
+        s.conn.close(VarInt::from_u32(CLOSE_SUPERSEDED), b"nothing heard after a network change");
+        self.wake.notify_one();
+    }
+
     async fn call(&self, method: &str, params: Value) -> Result<Value, CoreError> {
         let s = self.session(DIAL_TIMEOUT + HELLO_TIMEOUT).await?;
         let t = self.options.call_timeout_ms;
@@ -1348,6 +1410,10 @@ impl Connection {
     pub async fn set_session_icon(&self, session: String, icon: Option<String>) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::set_session_icon(&*i, &session, icon))
     }
+    /// `session.setLevel`: a coding session's approval level (`read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`).
+    pub async fn set_session_level(&self, session: String, level: String, confirmed: bool) -> Result<crate::engine::LevelOutcome, CoreError> {
+        typed!(self, |i| crate::engine::set_session_level(&*i, &session, &level, confirmed))
+    }
     /// `session.composerOffers`.
     pub async fn composer_offers(&self, session: String) -> Result<crate::engine::ComposerOffers, CoreError> {
         typed!(self, |i| crate::engine::composer(&*i, &session))
@@ -1469,11 +1535,17 @@ impl Connection {
         *self.inner.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The OS reported a network change or a wake: re-dial now instead of waiting out the backoff.
+    /// The OS reported a network change or a wake, or the app came back to the front: re-dial now instead of waiting out
+    /// the backoff. A connection that has heard nothing for two keep-alive intervals is closed at once; one that has is
+    /// probed: the computer is asked for a small existing read, and if no frame at all comes back within the window
+    /// (2 s direct, 4 s over a relay) the connection is closed and dialled again, once.
     pub fn network_changed(&self) {
         if let Some(s) = self.inner.session.borrow().clone() {
             if s.now().saturating_sub(s.last_in.load(Ordering::Relaxed)) > 2 * KEEPALIVE.as_millis() as u64 {
                 s.conn.close(VarInt::from_u32(CLOSE_SUPERSEDED), b"stale after a network change");
+            } else {
+                let inner = self.inner.clone();
+                crate::runtime::handle().spawn(async move { inner.probe(s).await });
             }
         }
         self.inner.wake.notify_one();

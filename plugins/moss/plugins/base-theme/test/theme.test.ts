@@ -115,6 +115,9 @@ describe("contrast", () => {
     ["state.selected.text", "state.selected.background", 7],
     ["focus.ring.color", "color.surface", 3],
     ["focus.ring.color", "color.canvas", 3],
+    ["focus.ring.color", "color.raised", 3],
+    ["focus.ring.color", "state.selected.background", 3],
+    ["focus.ring.color", "state.pressed.background", 3],
   ];
   for (const [appearance, tokens] of [["light", light], ["dark", dark]] as const) {
     for (const [fg, bg, floor] of floors) {
@@ -278,8 +281,8 @@ describe("the OS accent colour (lane B's rule)", () => {
   test("the base theme's accent is a plain neutral, the same as MOSS's: black in light, near-white in dark, never the OS accent", () => {
     // The primary action is black in light and near-white in dark with its text inverted; a focus ring stays clearly visible.
     const want = {
-      light: { "color.accent": "#0A0A0A", "color.accent.fill": "#0A0A0A", "color.focus": "#0A0A0A", "card.approve.background": "#0A0A0A", "island.accept": "#F2F2F2", "pill.accept": "#F2F2F2", "color.accent.contrast": "#FFFFFF", "card.approve.text": "#FFFFFF" },
-      dark: { "color.accent": "#F2F2F2", "color.accent.fill": "#F2F2F2", "color.focus": "#F2F2F2", "card.approve.background": "#F2F2F2", "island.accept": "#F2F2F2", "pill.accept": "#F2F2F2", "color.accent.contrast": "#111111", "card.approve.text": "#111111" },
+      light: { "color.accent": "#0A0A0A", "color.accent.fill": "#0A0A0A", "color.focus": "#7A7A7A", "card.approve.background": "#0A0A0A", "island.accept": "#F2F2F2", "pill.accept": "#F2F2F2", "color.accent.contrast": "#FFFFFF", "card.approve.text": "#FFFFFF" },
+      dark: { "color.accent": "#F2F2F2", "color.accent.fill": "#F2F2F2", "color.focus": "#8C8C8C", "card.approve.background": "#F2F2F2", "island.accept": "#F2F2F2", "pill.accept": "#F2F2F2", "color.accent.contrast": "#111111", "card.approve.text": "#111111" },
     };
     for (const [appearance, tokens] of [["light", light], ["dark", dark]] as const) {
       for (const [name, value] of Object.entries(want[appearance])) expect(tokens[name], `${appearance} ${name}`).toBe(value);
@@ -290,12 +293,10 @@ describe("the OS accent colour (lane B's rule)", () => {
       }
       // The focus ring reaches 3:1 on the planes it is drawn on (WCAG 1.4.11).
       for (const plane of ["color.surface", "color.canvas", "color.raised"]) expect(contrast(hex(tokens, "color.focus"), hex(tokens, plane)), `${appearance} focus on ${plane}`).toBeGreaterThanOrEqual(3);
-      // The two-tone ring (theme.css: the outline in `color.focus`, a halo in `color.surface`): on the black island, where
-      // the dark outline alone would vanish, the halo or the outline shows at 3:1 or more.
-      for (const ground of ["#000000", hex(tokens, "island.surface"), hex(tokens, "pill.surface")]) {
-        const ring = Math.max(contrast(hex(tokens, "color.focus"), ground), contrast(hex(tokens, "color.surface"), ground));
-        expect(ring, `${appearance} ring on ${ground}`).toBeGreaterThanOrEqual(3);
-      }
+      // The ring is a soft neutral grey, not the accent's black or near-white, and thin: the one rule in theme.css draws it.
+      expect(hex(tokens, "focus.ring.color"), `${appearance} ring colour`).toBe(hex(tokens, "color.focus"));
+      expect(["#0A0A0A", "#F2F2F2", "#000000", "#FFFFFF"], `${appearance} ring is not ink`).not.toContain(hex(tokens, "color.focus"));
+      expect(parseFloat(String(tokens["focus.ring.width"])), `${appearance} ring width`).toBeLessThanOrEqual(2);
 
     }
     // The tokens an OS accent could follow are plain values here, so a mac's accent colour changes nothing.
@@ -304,7 +305,7 @@ describe("the OS accent colour (lane B's rule)", () => {
     expect(SYSTEM_ACCENT_TOKENS).toEqual(["color.accent", "color.accent.fill", "color.focus", "card.approve.background", "island.accept", "pill.accept"]);
     const withOs = resolveTokens("light", [tokensFor(BASE_THEME, "light")], { systemAccent: "#007AFF" });
     expect(withOs["color.accent"]).toBe("#0A0A0A");
-    expect(withOs["color.focus"]).toBe("#0A0A0A");
+    expect(withOs["color.focus"]).toBe("#7A7A7A");
   });
 
   test("on the island an accept and a refuse read apart: light against dark, neither a hue", () => {
@@ -433,5 +434,24 @@ describe("every possible OS accent (the review's sweep: 52 steps a channel, 140,
       expect(hex(tokens, "color.accent")).toBe("#007AFF");
       expect(hex(tokens, "color.accent.glyph")).toBe("#FFFFFF");
     }
+  });
+});
+
+describe("the one focus rule (theme.css)", () => {
+  const css = readFileSync(join(import.meta.dir, "../theme.css"), "utf8");
+  const body = (selector: string) => css.slice(css.indexOf(selector)).match(/\{([^}]*)\}/)?.[1] ?? "";
+
+  test("a button, tab, row or link reached by keyboard gets a thin ring in the theme's focus ring tokens", () => {
+    const rule = body("\n:focus-visible {");
+    expect(rule).toContain("outline: var(--moss-focus-ring-width");
+    expect(rule).toContain("var(--moss-focus-ring-color");
+    expect(rule).toContain("var(--moss-focus-ring-offset");
+    expect(rule).not.toMatch(/box-shadow|2px solid|#0A0A0A|#F2F2F2|auto/);
+  });
+
+  test("a text field draws no outline: the caret is its focus", () => {
+    const selector = css.match(/:where\(([^{]*)\):focus-visible \{\s*outline: none;/)?.[1] ?? "";
+    for (const kind of ["textarea", "contenteditable", "input"]) expect(selector).toContain(kind);
+    for (const type of ["checkbox", "radio", "range", "button", "submit"]) expect(selector).toContain(`[type="${type}"]`);
   });
 });

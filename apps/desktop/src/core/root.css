@@ -60,7 +60,8 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-page__link { border: none !important; background: none !important; padding: 0 !important; color: var(--moss-color-accent-text, CanvasText) !important; text-decoration: underline; align-self: flex-start; }
 /* The guide's checkboxes and focus ring follow the theme's neutral accent, never the OS's. */
 .moss-page, .moss-notices__panel { accent-color: var(--moss-color-accent, CanvasText); }
-.moss-page :focus-visible, .moss-notices__panel :focus-visible, .moss-notices__pill:focus-visible { outline: 2px solid var(--moss-color-focus, CanvasText); outline-offset: 2px; }
+.moss-page :focus-visible, .moss-notices__panel :focus-visible, .moss-notices__pill:focus-visible { outline: var(--moss-focus-ring-width, 1.5px) solid var(--moss-focus-ring-color, var(--moss-color-focus, CanvasText)); outline-offset: var(--moss-focus-ring-offset, -2px); }
+.moss-page :where(textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"], [type="image"])):focus-visible, .moss-notices__panel :where(textarea, input:not([type="checkbox"], [type="radio"], [type="button"])):focus-visible { outline: none; }
 
 /* The engine's notices (notices.ts): a small quiet pill while there are notices, a short list above it. They live in a strip of their own
    BELOW the stage, in the flow: the stage gives up the strip's height while it shows and takes the whole window again when it is
@@ -86,3 +87,13 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-notices__meta { margin: 2px 0 0; color: var(--moss-color-text-muted, GrayText); font-size: 12px; overflow-wrap: anywhere; }
 .moss-notices__x { position: absolute; top: 5px; right: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--moss-color-text-muted, GrayText); font: inherit; line-height: 1; cursor: default; }
 .moss-notices__x:hover { color: var(--moss-color-text, CanvasText); background: color-mix(in srgb, CanvasText 8%, transparent); }
+
+/* MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows; macOS keeps its own overlay bars): the one rule of
+   packages/plugin-sdk/src/scroll-bars.ts, thinBarsCss(THIN_BAR_INKS.layer), on when the root carries data-moss-bars="thin". A test holds
+   this block to that function: change it there. */
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-track, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-track, :where(:root[data-moss-bars="thin"])::-webkit-scrollbar-corner, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-corner { background: transparent; }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-button, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 10px; background-clip: padding-box; background-color: color-mix(in srgb, var(--moss-color-text, CanvasText) 26%, transparent); }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb:hover, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--moss-color-text, CanvasText) 42%, transparent); }
+:where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb:active, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb:active { background-color: color-mix(in srgb, var(--moss-color-text, CanvasText) 54%, transparent); }

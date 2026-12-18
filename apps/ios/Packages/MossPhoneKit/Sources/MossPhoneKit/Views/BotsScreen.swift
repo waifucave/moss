@@ -5,6 +5,7 @@ public struct BotsScreen: View {
     @Bindable var model: BotsListModel
     let cards: CardsModel
     @Environment(\.nowMs) private var nowOverride
+    @Environment(\.linkReconnecting) private var reconnecting
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var searching = false
     @State private var query = ""
@@ -43,8 +44,11 @@ public struct BotsScreen: View {
         let waiting = waitingBots
         List {
             if let notices, !notices.notices.isEmpty, !searchingNow { NoticesRow(model: notices, onOpen: onNotices).listRow() }
-            if model.loadFailed || model.connection != .connected {
-                UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
+            switch LinkNotice.of(connection: model.connection, loadFailed: model.loadFailed, reconnecting: reconnecting) {
+            case .none: EmptyView()
+            // Coming back: the rows as they were, with one quiet line.
+            case .reconnecting: ReconnectingLine().padding(.horizontal, 4).listRow(top: 10, bottom: 10)
+            case .unreachable: UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
             }
             if !searchingNow, !model.pinned.isEmpty {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: typeSize.isAccessibilitySize ? 1 : 3), spacing: 16) {

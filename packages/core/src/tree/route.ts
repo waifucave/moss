@@ -20,7 +20,7 @@
 // and for Bash only while its shell is still there (no command of the session's has changed folder yet).
 //
 // TWO MODES (`ShellMode`). `attached` (the default for a session that starts now) and `by-folder` (the option "Beta 1";
-// what a session recorded before attaching existed stays, and what the rest of this header describes). `attached`: a session has ONE current computer, the one it runs on until `attach_computer` moves it
+// what a session recorded before attaching existed stays, and what the rest of this header describes). `attached`: a session has ONE current computer, the one it runs on until `attach_environment` moves it
 // (`attach`), and Bash and the file tools act there; a leading `cd home/<Computer>/…` does not move execution (it is the
 // command's own text, and the other computers' files stay readable through the live folder); a tree path in a file tool's
 // path still names its computer; a relative path is the attached computer's. Files move between computers with
@@ -88,7 +88,7 @@ type Place = { here: string } | { other: string; online: boolean } | { refused: 
 
 const LOCAL: TreeRoute = { kind: "local" };
 
-/** How a session's calls pick their computer: `attached` (one current computer, moved by `attach_computer`) or `by-folder`
+/** How a session's calls pick their computer: `attached` (one current computer, moved by `attach_environment`) or `by-folder`
  *  (the folder a call names decides; the option "Beta 1"). */
 export type ShellMode = "attached" | "by-folder";
 /** The mode a new session gets when nothing says otherwise. One line: the product's default (a saved session without a
@@ -134,18 +134,47 @@ export class TreeRouter {
    *  anywhere, after a command of the bot's own that may have moved it. */
   #shellAt: "start" | "tree" | "moved" = "start";
   readonly #shell: ShellMode;
-  /** Attached mode: the computer every call acts on (this computer until `attach` says otherwise). */
-  #attached: string;
-  /** Attached mode: where a command starts there when `attach` named a folder (a tree path on that computer); its home otherwise. */
-  #folder: string | undefined;
+  /** Attached mode: the computer every call acts on (this computer until `attach` says otherwise), BY ITS DEVICE ID when the
+   *  directory knows it: a rename between two calls, a restart or a takeover keeps the session on the same computer. Its name as
+   *  last known stands in when the directory knows no device (`#attachedName`). */
+  #attachedDevice: string | undefined;
+  #attachedName: string;
+  /** Attached mode: where a command starts there when `attach` named a folder: its path below that computer's home (`""` for the
+   *  home itself), so a rename of the computer keeps it; undefined: its home. */
+  #folderRest: string | undefined;
 
   /** `o.shell`: how calls pick their computer (`DEFAULT_SHELL_MODE`). `o.attached`: the computer an attached session starts
-   *  on (a child starts on its parent's current computer); this computer when left out. */
-  constructor(deps: TreeRouteDeps, as: Caller, o: { shell?: ShellMode; attached?: string } = {}) {
+   *  on (a child starts on its parent's current computer), by name; `o.attachedDevice`, by device id, wins when the directory
+   *  knows it. This computer when both are left out. */
+  constructor(deps: TreeRouteDeps, as: Caller, o: { shell?: ShellMode; attached?: string; attachedDevice?: string } = {}) {
     this.#d = deps;
     this.#as = as;
     this.#shell = o.shell ?? DEFAULT_SHELL_MODE;
-    this.#attached = o.attached ?? deps.directory.self();
+    const byDevice = o.attachedDevice === undefined ? undefined : deps.directory.byDevice?.(o.attachedDevice);
+    const named = byDevice ?? deps.directory.get(o.attached ?? deps.directory.self());
+    this.#attachedName = named?.name ?? o.attached ?? deps.directory.self();
+    this.#attachedDevice = named?.device ?? o.attachedDevice;
+  }
+
+  /** The attached computer's name now: by its device when the directory knows it (a rename is followed), else as last known. */
+  get #attached(): string {
+    if (this.#attachedDevice !== undefined) {
+      const c = this.#d.directory.byDevice?.(this.#attachedDevice);
+      if (c !== undefined) return c.name;
+    }
+    return this.#d.directory.get(this.#attachedName)?.name ?? this.#attachedName;
+  }
+
+  /** Where a command starts on the attached computer when `attach` named a folder (a tree path), in the computer's name now. */
+  get #folder(): string | undefined {
+    const rest = this.#folderRest;
+    if (rest === undefined) return this.#folderKept;
+    return rest === "" ? `home/${this.#attached}` : `home/${this.#attached}/${rest}`;
+  }
+
+  /** Attached mode: the device id of the computer the session acts on, when the directory knows it. */
+  get attachedDevice(): string | undefined {
+    return this.#attachedDevice;
   }
 
   get shell(): ShellMode {
@@ -166,14 +195,27 @@ export class TreeRouter {
   /** Attached mode: the session acts on `computer` from now on (the caller checked it is there and online), starting in
    *  `folder`, a tree path on it (its home when left out). */
   attach(computer: string, folder?: string): void {
-    this.#attached = computer;
-    this.#folder = folder;
+    const c = this.#d.directory.get(computer);
+    const name = c?.name ?? computer;
+    this.#attachedName = name;
+    this.#attachedDevice = c?.device;
+    // The folder below that computer's home, so it follows a rename; a folder spelt another way is kept as given.
+    const home = `home/${name}`;
+    this.#folderRest = folder === undefined ? undefined : folder === home ? "" : folder.startsWith(`${home}/`) ? folder.slice(home.length + 1) : undefined;
+    if (folder !== undefined && this.#folderRest === undefined) this.#folderKept = folder;
+    else this.#folderKept = undefined;
   }
+
+  /** A folder `attach` was given that isn't spelt under the computer's current name (an old name of it): kept as given. */
+  #folderKept: string | undefined;
 
   /** A copy with this router's state, to ask a question of `route` without changing what a later call meets. */
   #clone(): TreeRouter {
-    const c = new TreeRouter(this.#d, this.#as, { shell: this.#shell, attached: this.#attached });
-    c.#folder = this.#folder;
+    const c = new TreeRouter(this.#d, this.#as, { shell: this.#shell });
+    c.#attachedName = this.#attachedName;
+    c.#attachedDevice = this.#attachedDevice;
+    c.#folderRest = this.#folderRest;
+    c.#folderKept = this.#folderKept;
     c.#treeCwd = this.#treeCwd;
     c.#keptHere = this.#keptHere;
     c.#shellAt = this.#shellAt;
@@ -254,7 +296,7 @@ export class TreeRouter {
     if (spelt === "unknown") {
       const name = path.split("/")[1]!;
       const names = this.#d.names?.() ?? [this.#d.directory.self()];
-      return { refused: `${path}: no computer is called ${name} (the computers: ${names.join(", ")}). A folder of your own goes in your scratch folder under another name.` };
+      return { refused: `${path}: no environment is called ${name} (the environments: ${names.join(", ")}). A folder of your own goes in your scratch folder under another name.` };
     }
     if (splitTreePath(spelt) === null) return { refused: `${path}: a path in the folder tree takes no "." or ".." parts, empty parts or backslashes; name the folder itself` };
     let at: { computer: string; path: string };
@@ -265,7 +307,7 @@ export class TreeRouter {
         const named = (e.detail as { computer?: unknown } | undefined)?.computer;
         const computer = typeof named === "string" ? named : spelt.split("/")[1]!;
         // This computer's own home not known yet is no offline computer: say so.
-        if (computer === this.#d.directory.self()) return { refused: `${path}: this computer's home folder isn't known to MOSS yet; try again in a moment` };
+        if (computer === this.#d.directory.self()) return { refused: `${path}: this environment's home folder isn't known to MOSS yet; try again in a moment` };
         // Its link up but its hello not in yet (it says where its home is there): not offline, and said so.
         if (this.#d.directory.get(computer)?.online === true) return { refused: `${computer} hasn't said where its home is yet; try again in a moment` };
         return { other: computer, online: false };
@@ -314,7 +356,7 @@ export class TreeRouter {
         const p = this.#place(workdir);
         if (p === null || "refused" in p) return { kind: "refused", reason: `cd to '${workdir}' was refused: ${p === null ? "it isn't in the folder tree" : p.refused}` };
         const on = "other" in p ? p.other : this.#d.directory.self();
-        if (on !== at) return { kind: "refused", reason: `cd to '${workdir}' was refused: it is on ${on}, and this call runs on ${at}; a workdir is a folder of the computer the call runs on and never moves it (attach to ${on}, or name that computer for this call)` };
+        if (on !== at) return { kind: "refused", reason: `cd to '${workdir}' was refused: it is on ${on}, and this call runs on ${at}; a workdir is a folder of the environment the call runs on and never moves it (attach to ${on} with attach_environment to work there, or use transfer_files)` };
         cwd = workdir.replace(/\/+$/, "");
       } else if (isAbsoluteish(workdir)) {
         const m = this.#attachedReal(workdir, at, "workdir");
@@ -378,9 +420,9 @@ export class TreeRouter {
     if (input === null || typeof input !== "object" || Array.isArray(input)) return LOCAL;
     const i = input as Record<string, unknown>;
     if (o.computer !== undefined) {
-      if (this.#shell !== "attached") return { kind: "refused", reason: "a call's own computer is for a session attached to a computer; here a command picks its computer with `cd home/<Computer>/…`" };
+      if (this.#shell !== "attached") return { kind: "refused", reason: "a call's own environment_id is for a session attached to an environment; here a command picks where it runs with `cd home/<Computer>/…`" };
       const c = this.#d.directory.get(o.computer);
-      if (c === undefined) return { kind: "refused", reason: `no computer is called ${o.computer} (the computers: ${(this.#d.names?.() ?? [this.#d.directory.self()]).join(", ")})` };
+      if (c === undefined) return { kind: "refused", reason: `no environment is called ${o.computer} (the environments: ${(this.#d.names?.() ?? [this.#d.directory.self()]).join(", ")})` };
       return this.#attachedRoute(tool, i, c.name);
     }
     if (this.#shell === "attached") return this.#attachedRoute(tool, i, this.#attached);
@@ -535,7 +577,7 @@ export class TreeRouter {
   #elsewhere(cwd: string): TreeRoute {
     const p = this.#place(cwd);
     if (p === null || "refused" in p) return { kind: "refused", reason: p !== null && "refused" in p ? p.refused : `${cwd} isn't in the folder tree` };
-    if ("here" in p) return { kind: "refused", reason: `${cwd} is on this computer now; cd into it again` };
+    if ("here" in p) return { kind: "refused", reason: `${cwd} is in this environment now; cd into it again` };
     return { kind: "other", computer: p.other, online: p.online, cwd };
   }
 
@@ -599,7 +641,7 @@ export function elsewhereHint(command: string, here: string, names: readonly str
     const path = m[1]!.replace(/\/+$/, "");
     const parts = path.split("/");
     const folder = parts.length > 3 ? parts.slice(0, -1).join("/") : path;
-    if (shell === "attached") return `${path} is on ${name}; this command ran on ${here}, where you are attached. Attach to ${name} (attach_computer) to run it there, name the computer for that call, or use transfer_files.`;
+    if (shell === "attached") return `${path} is on ${name}; this command ran on ${here}, the environment you are attached to. Attach to ${name} (attach_environment) to run it there, or use transfer_files.`;
     return `${path} is on ${name}; this command ran on ${here}. Run it there (\`cd ${folder} && <command>\`) or copy the files here first (\`cp ${path} <a folder here>\`).`;
   }
   return undefined;

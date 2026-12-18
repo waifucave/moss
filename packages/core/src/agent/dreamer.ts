@@ -99,6 +99,10 @@ interface DreamState { watermarkSeq: number; lastDreamAt: number }
 export class Dreamer {
   private timer: ReturnType<typeof setInterval> | null = null;
   private inFlight = false;
+  /** Set by `stop()`: no pass starts, and one under way applies and records nothing (the engine's home is not written after its stop). */
+  private stopped = false;
+  /** The provider call under way, ended by `stop()`. */
+  private calling: AbortController | null = null;
   private readonly now: () => number;
   private readonly timeoutMs: number;
   constructor(private readonly deps: DreamerDeps) {
@@ -126,7 +130,7 @@ export class Dreamer {
    *  own, so a bad dream cannot stop the cleaner and an exploding cleaner cannot stop dreams. The
    *  re-entrancy guard spans both, so a slow slot is never re-entered by the next timer fire. */
   async tick(): Promise<void> {
-    if (this.inFlight) return;
+    if (this.inFlight || this.stopped) return;
     this.inFlight = true;
     try {
       // B-1 (2026-09-19): the scheduler's slot is the natural place to reconcile the internal-jobs
@@ -135,8 +139,8 @@ export class Dreamer {
       // non-blocking inside `refreshSoon`, so this is a no-op on the overwhelming majority of ticks.
       this.deps.refreshCredentials?.();
       try { await this.dreamPass(); }
-      catch (e) { console.error(`[dreamer] tick failed: ${String(e)}`); }
-      if (this.deps.cleaner) {
+      catch (e) { if (!this.stopped) console.error(`[dreamer] tick failed: ${String(e)}`); }
+      if (this.deps.cleaner && !this.stopped) {
         try { await this.deps.cleaner.runPass(); }
         catch (e) { console.error(`[dreamer] cleaner pass failed: ${String(e)}`); }
       }
@@ -223,6 +227,7 @@ export class Dreamer {
     // leaking a connection every tick. `ac` ties the provider call's lifetime to the race: aborted
     // in the SAME finally that clears the timer, whichever side of the race wins.
     const ac = new AbortController();
+    this.calling = ac;
     // 2026-09-18: the EFFECTIVE tag this cycle actually runs on — `dreamModel` above is already the
     // bare id verified to name `boundProviderId`, so recomposing the qualified tag here is exactly
     // the daemon's own `liveModel` recomposition (daemon.ts), just local to this call.
@@ -258,7 +263,9 @@ export class Dreamer {
     })();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error("dream timed out")), this.timeoutMs); });
-    try { await Promise.race([run, timeout]); } finally { clearTimeout(timer); ac.abort(); }
+    try { await Promise.race([run, timeout]); } finally { clearTimeout(timer); ac.abort(); if (this.calling === ac) this.calling = null; }
+    // Stopped while the call was under way: its answer is not applied (nothing of a stopped engine is written to its home).
+    if (this.stopped) return;
 
     const m = text.match(/\{[\s\S]*\}/); // reviewer.ts's greedy-brace idiom
     if (!m) throw new Error(`dream returned no JSON: ${text.slice(0, 120)}`);
@@ -274,7 +281,10 @@ export class Dreamer {
     this.timer = setInterval(() => { void this.tick(); }, intervalMs);
     this.timer.unref?.(); // never keeps the daemon alive on its own
   }
+  /** No pass starts from here on; one under way has its provider call ended, and applies and records nothing. */
   stop(): void {
+    this.stopped = true;
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    this.calling?.abort();
   }
 }

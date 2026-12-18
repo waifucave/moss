@@ -244,10 +244,13 @@ class TabBarModel(
         return makeModel(row, autoSend)
     }
     fun hasConversation(id: String): Boolean = id in kept
+    /** The app's link, handed to each conversation kept here (its quiet line while the link comes back). */
+    var link: LinkKeeper? = null
 
     private fun makeModel(row: SessionRow, autoSend: String? = null): ConversationModel {
         val m = ConversationModel(ConversationModel.Source.OfSession(sessions.sessions.firstOrNull { it.id == row.id } ?: row), client, autoSend = autoSend)
         m.ownerDriven = true
+        m.link = link
         // Each kept conversation hears the events in order, on its own, so a slow call of one (a tab read) holds up no other.
         val ch = Channel<EngineEvent>(Channel.UNLIMITED)
         val job = scope.launch { for (e in ch) m.apply(e) }

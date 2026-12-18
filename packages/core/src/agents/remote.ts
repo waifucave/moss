@@ -78,7 +78,7 @@ const Prompt = z.object({
 
 const OpenParams = z.object({
   id: AgentId, backend: z.string().min(1).max(128), root: TreePath,
-  bot: BotId.optional(), parent: SessionId.optional(), level: Level.optional(),
+  bot: BotId.optional(), parent: SessionId.optional(), level: Level.optional(), chosen: Level.optional(),
   model: Model.optional(), effort: Model.optional(), reattach: z.string().min(1).max(256).optional(),
   /** On a re-open: the plugin whose backend ran it, which must still be the one (#233's review). */
   pluginId: z.string().min(1).max(256).optional(), visual: z.literal(true).optional(),
@@ -95,6 +95,7 @@ const TruncatedParams = z.object({ id: AgentId, turn: z.number().int().positive(
  *  (B keeps each agent's last end), or unknown (B no longer has the agent or that turn: it restarted). */
 const TurnStateParams = z.object({ id: AgentId, turn: z.number().int().positive(), ...Run, ...Fence });
 const ModelParams = z.object({ id: AgentId, model: Model, effort: Model.optional(), ...Fence });
+const LevelParams = z.object({ id: AgentId, level: Level, ...Fence });
 const PauseParams = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence });
 const StateReply = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64) });
 const EventParams = z.object({ id: AgentId, turn: z.number().int().positive(), event: z.record(z.string(), z.unknown()), ...Run, ...Fence });
@@ -367,6 +368,14 @@ export class AgentPeers {
       this.#own(p.id, from);
       await this.#manager.setModel(p.id, p.model, p.effort);
       return { ok: true };
+    }));
+    this.#offs.push(t.handle("agent.setLevel", async (raw, from) => {
+      guard(from);
+      const p = parse(LevelParams, raw, "agent.setLevel");
+      checkActFence(o.fence, p.fence, "agent.setLevel", from);
+      this.#heard(from);
+      this.#own(p.id, from);
+      return { ok: true, applies: await this.#manager.setLevel(p.id, p.level) };
     }));
     this.#offs.push(t.handle("agent.turnState", (raw, from) => {
       guard(from);
@@ -1150,7 +1159,7 @@ export class RemoteAgentDriver implements SessionDriver {
     const reply = await this.#peers.request<{ pluginId?: unknown }>(this.device, "agent.open", {
       id: e.id, backend: e.backend, root: e.root,
       ...(e.bot === undefined ? {} : { bot: e.bot }), ...(e.parent === undefined ? {} : { parent: e.parent }),
-      ...(e.level === undefined ? {} : { level: e.level }),
+      ...(e.level === undefined ? {} : { level: e.level }), ...(e.daemon.chosen === undefined ? {} : { chosen: e.daemon.chosen }),
       ...(e.model === undefined ? {} : { model: e.model }), ...(e.effort === undefined ? {} : { effort: e.effort }),
       ...(e.daemon.agentSessionId === undefined ? {} : { reattach: e.daemon.agentSessionId }),
       ...(e.daemon.pluginId === undefined ? {} : { pluginId: e.daemon.pluginId }), ...(e.daemon.visual === true ? { visual: true } : {}),
@@ -1428,6 +1437,12 @@ export class RemoteAgentDriver implements SessionDriver {
 
   async setModel(model: string, effort?: string): Promise<void> {
     await this.#peers.request(this.device, "agent.setModel", { id: this.#e.id, model, ...(effort === undefined ? {} : { effort }) });
+  }
+
+  /** The approval level the person chose: judged where the agent runs, which says when it applies. */
+  async setLevel(level: Level): Promise<"now" | "at-turn-end"> {
+    const reply = await this.#peers.request<{ applies?: unknown }>(this.device, "agent.setLevel", { id: this.#e.id, level });
+    return reply?.applies === "at-turn-end" ? "at-turn-end" : "now";
   }
 
   async stop(): Promise<void> {

@@ -10,7 +10,7 @@ export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sou
 
 export const settingKey = (group: "appearance" | "notifications", field: string): string => `${group}.${field}`;
 
-/** Every key this part touches. */
+/** This manifest retains hidden notification keys for upgrades from older desktops. */
 export const OWN_SETTING_KEYS: readonly string[] = [
   ...APPEARANCE_KEYS.map((k) => settingKey("appearance", k)),
   ...NOTIFICATION_KEYS.map((k) => settingKey("notifications", k)),

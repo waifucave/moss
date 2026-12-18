@@ -8,7 +8,7 @@ import type { DeviceKind } from "@waifucave/moss-protocol";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { SystemClock } from "../../clock/system-clock";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
@@ -24,6 +24,8 @@ import { validatePluginFolder } from "../validate";
 import type { IndexFetch } from "../indexes/client";
 import { unpackTarGz } from "../indexes/unpack";
 import { canonicalJson, type SyncedPlugin } from "../synced-list";
+import { fsWriteIo } from "../../file-writes";
+import type { RecordIo } from "../state";
 import { tgz, type TarEntry } from "../indexes/tests/tar-fixture";
 
 setDefaultTimeout(30_000);
@@ -106,13 +108,13 @@ async function world(names: string[], others: { name: string; kind: DeviceKind }
   // Each computer's secret store, kept across its restarts (the registry's signing key and the stream's digest key).
   const secretsOf = new Map<string, MemorySecretStore>();
   /** `background`: started as the daemon starts it (its first look not waited for). */
-  const open = async (name: string, home = temp(`moss-sync-${name}-`), o: { background?: boolean } = {}): Promise<Computer> => {
+  const open = async (name: string, home = temp(`moss-sync-${name}-`), o: { background?: boolean; recordIo?: RecordIo } = {}): Promise<Computer> => {
     const d = c.devices.get(name)!;
     const broker = new FakeApprovalBroker({ clock: new FakeClock() });
     const secrets = secretsOf.get(name) ?? new MemorySecretStore();
     secretsOf.set(name, secrets);
     const opened = await openPluginRegistry({
-      mossHome: home, os: "macos", broker, secrets, unsigned: false, settleMs: 50,
+      mossHome: home, os: "macos", broker, secrets, unsigned: false, settleMs: 50, ...(o.recordIo ? { recordIo: o.recordIo } : {}),
       indexes: { cacheDir: join(home, "plugins-state", "index-cache"), fetch },
     });
     if (!opened.indexes!.urls().includes(INDEX)) opened.indexes!.add(INDEX);
@@ -795,6 +797,39 @@ describe("the person's OK carried with the record", () => {
     expect(c.opened.registry.get("luna")!.okHash).toBeUndefined();
   });
 
+  test("a switch the person makes while a record is still being applied is kept and sent", async () => {
+    const w = await world(["Alpha", "Beta", "Gamma"]);
+    const luna = await onIndex(w, "luna", tree("luna"));
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna] }] });
+    // Beta's OK records are held on their way to disk until let go: the apply of the record that carries Alpha's OK waits
+    // there, at its end, after the record's switches went in.
+    let letGo!: () => void;
+    const gate = new Promise<void>((resolve) => (letGo = resolve));
+    const held: string[] = [];
+    const recordIo: RecordIo = {
+      ...fsWriteIo,
+      writeFile: async (file, text, mode) => {
+        if (file.includes(`${sep}oks${sep}`)) {
+          held.push(file);
+          await gate;
+        }
+        return fsWriteIo.writeFile(file, text, mode);
+      },
+    };
+    const [a, b, c] = [await w.open("Alpha"), await w.open("Beta", undefined, { recordIo }), await w.open("Gamma")];
+    await w.link(a, b);
+    const hash = await installOn(a, "luna");
+    await waitFor("Beta's apply waits on its OK record", () => held.length > 0 && b.opened.registry.get("luna")?.okHash === hash);
+    b.opened.registry.setSwitches("luna", { enabled: false });
+    letGo();
+    await b.sync.list.settled("luna");
+    console.log(`row: switched off on Beta during the apply's end: Beta ${b.opened.registry.get("luna")!.enabled ? "on" : "off"}, its list ${b.sync.list.read("luna")!.enabled ? "on" : "off"}`);
+    expect([b.opened.registry.get("luna")!.enabled, b.sync.list.read("luna")!.enabled]).toEqual([false, false]);
+    await w.link(b, c);
+    await waitFor("luna on C, off", () => c.opened.registry.get("luna")?.enabled === false && c.sync.list.read("luna")?.enabled === false);
+    await waitFor("luna off on A", () => a.opened.registry.get("luna")?.enabled === false);
+  });
+
   test("only an OK travels: a refusal or a held card on one computer is not carried", async () => {
     const { a, b } = await twoWithLuna();
     await installOn(a, "luna", false);
@@ -842,6 +877,7 @@ describe("the person's OK carried with the record", () => {
     const { a, b } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
     const hash = await installOn(a, "luna");
     await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === hash);
+    await b.sync.list.settled("luna");
     const view = async (c: Computer) => ((await c.m["plugin.get"]!({ id: "luna" }, APP)) as { plugin: { okFrom?: string } }).plugin.okFrom;
     console.log(`row: the page's view: desktop okFrom ${await view(b)}, laptop okFrom ${await view(a)}`);
     expect([await view(b), await view(a)]).toEqual(["Laptop", undefined]);

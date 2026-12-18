@@ -11,7 +11,7 @@ const noop = new Proxy({}, { get: () => () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const { act, render } = await import("@testing-library/react");
+const { act, render, fireEvent } = await import("@testing-library/react");
 const { App } = await import("../src/window/App");
 const { createElement: h } = await import("react");
 
@@ -40,6 +40,7 @@ let viewTo: ((v: MossView) => void)[] = [];
 let pendingBot: { bot: string } | undefined;
 let showTo: ((w: import("../src/shared/view").ShowWhat) => void)[] = [];
 let saidTo: ((cardId: string, words: string) => void)[] = [];
+let heightTo: ((cardId: string, height: number) => void)[] = [];
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
   return {
@@ -48,12 +49,12 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     editRoutine: async () => ({ ok: false, why: "no" }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
-    cardFrame: async () => undefined, onCardHeight: none, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
+    cardFrame: async () => undefined, onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
-    botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
+    botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, appearance: async () => ({ theme: "system" as const }), setAppearance: async () => false, notifications: async () => ({ waiting: true as const }), setNotification: async () => ({ ok: false as const, why: "no" }), relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
     setPermission: async () => false, signIn: async () => ({ ok: false, why: "no" }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "no" }), accountSignOut: async () => ({ ok: false, why: "no" }),
     botRecord: async () => ({ waiting: true }), botInstructions: async () => ({ waiting: true }), editBot: async () => false, models: async () => ({ waiting: true }),
-    setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), openTerms: async () => false, setDefaultModel: async () => ({ ok: false, why: "no" }), skipSetup: async () => false, sandbox: async () => ({ waiting: true }), setUpSandbox: async () => ({ waiting: true }), screenGrants: async () => ({ waiting: true }), askScreenGrants: async () => ({ waiting: true }),
+    setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), openTerms: async () => false, setDefaultModel: async () => ({ ok: false, why: "no" }), skipSetup: async () => false, sandbox: async () => ({ waiting: true }), setUpSandbox: async () => ({ waiting: true }), screenGrants: async () => ({ waiting: true }), askScreenGrants: async () => ({ waiting: true }), cliPath: async () => ({ waiting: true }), setCliPath: async () => ({ waiting: true }),
     archiveBot: async () => false, deleteBot: async () => false, deleteConversation: async () => false, deleteAccount: async () => false, eraseEverything: async () => false, archivedBots: async () => [], restoreBot: async () => false, retry: async (bot) => { retried.push(bot); return { ok: true }; }, pictureInput: () => {},
     skipQuestion: async (bot, callId) => { answered.push({ bot, callId, answers: {}, skipped: true }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
     answer: async (bot, callId, answers, notes) => { answered.push({ bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
@@ -87,6 +88,39 @@ describe("MOSS's window", () => {
     const r = await draw(view(), { bot: "kite", hasMore: false, messages: [] });
     await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
     expect(r.container.querySelector("[data-page=settings]")).not.toBeNull();
+    r.unmount();
+  });
+
+  test("Settings opened while a card waits is shown; a card that comes while it is open moves it aside until answered", async () => {
+    viewTo = [];
+    const waiting = { id: "k0", bot: "juniper", kind: "approval", place: "conversation" } as const;
+    const r = await draw(view({ cards: [waiting] }), { bot: "kite", hasMore: false, messages: [] });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    const layer = () => r.container.querySelector("[data-settings-layer]") as HTMLElement | null;
+    expect(layer()?.hidden).toBe(false);
+    await act(async () => { for (const f of viewTo) f(view({ cards: [waiting, { id: "k1", bot: "juniper", kind: "approval", place: "conversation" }] })); await new Promise((res) => setTimeout(res, 10)); });
+    expect(layer()?.hidden).toBe(true);
+    await act(async () => { for (const f of viewTo) f(view({ cards: [waiting] })); await new Promise((res) => setTimeout(res, 10)); });
+    expect(layer()?.hidden).toBe(false);
+    r.unmount();
+  });
+
+  test("a routine written while the bot panel is open is listed in the side panel after the panel closes", async () => {
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
+    const bridgeNow = (window as unknown as { moss: MossBridge }).moss;
+    const row = (id: string, name: string) => ({ id, name, schedule: "Every day at 9:00", paused: false, state: "active" }) as unknown as import("../src/shared/view").RoutineRow;
+    let listed = [row("r1", "Morning notes")];
+    bridgeNow.routines = async () => listed;
+    await act(async () => { fireEvent.click(r.container.querySelector('button[aria-label="Open Juniper\'s screen and routines"]')!); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector(".panel [data-routine=r1]")).not.toBeNull();
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-settings]")!); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector("[data-bot-panel=juniper]")).not.toBeNull();
+    listed = [row("r1", "Morning notes"), row("r2", "Written by hand")];
+    await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector(".panel [data-routine=r2]")).toBeNull();
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-panel-close]")!); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector("[data-bot-panel]")).toBeNull();
+    expect(r.container.querySelector(".panel [data-routine=r2]")).not.toBeNull();
     r.unmount();
   });
 
@@ -361,6 +395,35 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector(".strip [data-card=card_d4e5f6]")).not.toBeNull();
     expect(r.container.querySelector(".strip")?.textContent).toContain("Kite needs you");
     r.unmount();
+  });
+
+  test("the strip folds by the frames' real heights: a card that does not fit what is left of the room folds to its line, with no frame in the page; the press gives that card its frame and folds the other", async () => {
+    const realHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 820 });
+    heightTo = [];
+    try {
+      const r = await draw(view({ cards: [{ id: "card_s1", bot: "juniper", kind: "tool", place: "strip" }, { id: "card_s2", bot: "kite", kind: "tool", place: "strip" }] }), { bot: "maple", hasMore: false, messages: [] });
+      const items = () => [...r.container.querySelectorAll(".strip__item")];
+      // Heights not reported yet: every card is drawn (that is how a frame reports one).
+      expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([false, false]);
+      // Reported (no layout here, so the room is the window's less 294 = 526): 300 + 41 fits, a second 300 does not.
+      await act(async () => { for (const f of heightTo) { f("card_s1", 300); f("card_s2", 300); } });
+      expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([false, true]);
+      expect(r.container.querySelector(".strip [data-card=card_s1]")).not.toBeNull();
+      expect(r.container.querySelector("[data-card=card_s2]")).toBeNull();
+      expect(items()[1]!.textContent).toContain("Kite needs you");
+      expect([...items()[1]!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Open", "Show what it asks"]);
+      await act(async () => { (items()[1]!.querySelector("[data-open-card]") as HTMLButtonElement).click(); });
+      expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([true, false]);
+      expect(r.container.querySelector("[data-card=card_s1]")).toBeNull();
+      expect(r.container.querySelector(".strip [data-card=card_s2]")).not.toBeNull();
+      // Short cards both fit: nothing folds.
+      await act(async () => { for (const f of heightTo) { f("card_s1", 150); f("card_s2", 150); } });
+      expect(items().map((e) => e.hasAttribute("data-folded"))).toEqual([false, false]);
+      r.unmount();
+    } finally {
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: realHeight });
+    }
   });
 
   test("a change the person made themselves (a device added) stands in the strip with no \"needs you\" over it", async () => {

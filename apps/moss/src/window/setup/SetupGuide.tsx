@@ -79,7 +79,6 @@ const WORDS = {
   relayCustom: "A server of your own",
   relayCustomDetail: "Your own relay server's address.",
   relayCustomLabel: "Relay server's address",
-  relayPluginDetail: "Coming in a later version.",
   relayOff: "No relay",
   relayOffDetail: "Devices that can't reach each other directly won't connect at all. A small share of pairs are like that.",
   relaySave: "Save",
@@ -380,10 +379,9 @@ function Relay(props: { onBack: () => void }) {
   const [url, setUrl] = useState("");
   const [note, setNote] = useState<string | undefined>(undefined);
   const touched = useRef(false);
-  const [plugins, setPlugins] = useState<NonNullable<RelayRow["plugins"]>>([]);
   useEffect(() => {
     // What the engine has kept, unless the person has already started choosing.
-    void bridge().relay().then((r) => { if ("waiting" in r) { setNote(WORDS.failed); return; } setSaved(r); setPlugins(r.plugins ?? []); if (!touched.current) { setMode(r.mode); setUrl(r.url ?? ""); } });
+    void bridge().relay().then((r) => { if ("waiting" in r) { setNote(WORDS.failed); return; } setSaved(r); if (!touched.current) { setMode(r.mode); setUrl(r.url ?? ""); } });
   }, []);
   const save = async (): Promise<void> => {
     const r = await bridge().setRelay({ mode, ...(mode === "custom" ? { url: url.trim() } : {}) });
@@ -405,7 +403,6 @@ function Relay(props: { onBack: () => void }) {
         {choice("n0", WORDS.relayN0, WORDS.relayN0Detail)}
         {choice("custom", WORDS.relayCustom, WORDS.relayCustomDetail)}
         {mode === "custom" ? <input className="ma2-field" type="url" placeholder="https://relay.example.com" aria-label={WORDS.relayCustomLabel} value={url} onChange={(e) => { touched.current = true; setNote(undefined); setUrl(e.target.value); }} data-setup-relay-url /> : null}
-        {plugins.map((r) => choice(`plugin:${r.id}`, r.name, `${WORDS.relayPluginDetail}${r.why !== undefined ? ` (${r.why})` : ""}`, true))}
         {choice("off", WORDS.relayOff, WORDS.relayOffDetail)}
       </fieldset>
       {note !== undefined ? <p className="muted small" role="status" data-setup-relay-note>{note}</p> : null}

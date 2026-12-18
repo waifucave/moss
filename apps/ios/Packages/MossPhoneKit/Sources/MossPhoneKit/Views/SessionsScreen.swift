@@ -14,6 +14,7 @@ public struct SessionsScreen: View {
     /// MOSS Code's tab bar: a long press on a session offers Add to bar (or Remove from bar).
     let bar: TabBarModel?
     @Environment(\.nowMs) private var nowOverride
+    @Environment(\.linkReconnecting) private var reconnecting
     @State private var searching = false
     @State private var query = ""
 
@@ -38,8 +39,11 @@ public struct SessionsScreen: View {
         let waiting = waiting
         List {
             if let notices, !notices.notices.isEmpty, !searching { NoticesRow(model: notices, onOpen: onNotices).listRow() }
-            if model.loadFailed || model.connection != .connected {
-                UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
+            switch LinkNotice.of(connection: model.connection, loadFailed: model.loadFailed, reconnecting: reconnecting) {
+            case .none: EmptyView()
+            // Coming back: the rows as they were, with one quiet line.
+            case .reconnecting: ReconnectingLine().padding(.horizontal, 4).listRow(top: 10, bottom: 10)
+            case .unreachable: UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
             }
             ForEach(groups) { group in
                 Section {

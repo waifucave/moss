@@ -11,6 +11,9 @@
     }
   },
   "linuxSkips": {
+    "src/agents/tests/bridge-proof.e2e.test.ts": "runs only with MOSS_BRIDGE_PROOF=1, in the bridge-proof job",
+    "test/cli-path/handler.test.ts": "the Windows row (moss.cmd and the user's Path, written with Windows paths) runs in ci.yml | core · Use moss in the terminal on Windows; the zsh row on macOS runs in the macOS job (the darwin-only helper); zsh and fish rows on Linux run only where the runner has them",
+    "test/cli-path/windows-path.test.ts": "the registry row (a scratch value of HKCU\\Environment through PowerShell) runs in ci.yml | core · Use moss in the terminal on Windows",
     "test/fence/local-ports.apparmor.test.ts": "the stock-Ubuntu-24.04 AppArmor rows run only with MOSS_APPARMOR_ROW=1, in .github/workflows/local-ports-apparmor.yml (the restriction on, only MOSS's own entry loaded); in the ordinary jobs every row skips",
     "test/mount/linux-launcher.e2e.test.ts": "the real-bubblewrap live-folder rows need lane FS's mount launcher installed (MOSS_TEST_MOUNT_LAUNCHER, core · linux's install step) and agent runtime 0.0.101 or later (the write rows 0.0.102 or later, the read-only row below it); the file prints one line naming which is missing and which half runs",
     "test/fence/fold-paths.test.ts": "one case needs a real 8.3 short name on the way (the runner's TEMP, `diskSpelling`): Windows only (the windows-fence unit jobs run it there)",
@@ -63,6 +66,8 @@
     "test/fence/win-bots-read-rules.e2e.test.ts": "the person's Read deny rules in the Windows shells of bots, their children, a routine and another computer on a real Windows account (srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-read-rules.e2e.test.ts": "the person's Read deny rules in a coding session's Bash on a real Windows account (srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-loopback.e2e.test.ts": "a pool account's loopback and nothing else on a real account (srt-win --allow-loopback): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
+    "test/exec-tools/exec-shells-windows.test.ts": "exec_command's Git Bash and Windows PowerShell in real shells: Windows only (runs in windows-fence.yml | Core · exec_command's shells and the runtime's path keys against real git on Windows)",
+    "test/runtime-sdk/git-keys-windows.test.ts": "the runtime's path keys against real git rev-parse on a plain repository, a linked worktree, a junction and an 8.3 short path: Windows only (runs in windows-fence.yml | Core · exec_command's shells and the runtime's path keys against real git on Windows)",
     "test/fence/win-path.e2e.test.ts":"facts on a fenced command's PATH on Windows (real pool principals through srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-peer-folder-probe.e2e.test.ts": "the Windows peer folder's probe (NTFS file identity, links, a pool account's writes, the quarantine): Windows only, with MOSS_WIN_PEER_PROBE=1, which the win-peer-probe job sets after sandbox setup",
     "test/ipc/session-set-model-review.test.ts": "one live model-convergence case runs only with its env, on every OS",

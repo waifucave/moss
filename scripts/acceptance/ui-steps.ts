@@ -289,6 +289,12 @@ export async function failureShot(cdp: Cdp, n: number | string): Promise<string>
     }
     writeFileSync(join(dir, `failed-step-${n}.txt`), `${lines.join("\n")}\n`);
     kept.push(`failed-step-${n}.txt`);
+    // The same lines in the job's log, so a failure reads without the run's files (a grouped block, cut to 40 KB).
+    // A page that threw names the throw: its uncaught errors and console errors, the latest 30 (each cut to 600 characters).
+    const errors = cdp.console.filter((e) => e.level === "exception" || e.level === "error" || e.level === "log.error").slice(-30);
+    if (errors.length > 0) lines.push("errors (latest last):", ...errors.map((e) => `  ${e.level} ${e.url.slice(0, 80)}: ${e.text.slice(0, 600)}`));
+    const text = lines.join("\n").slice(0, 40_000);
+    console.error(`::group::failed-step-${n}.txt\n${text}\n::endgroup::`);
   } catch { /* the window is gone */ }
   return kept.length === 0 ? "" : ` [kept: ${kept.join(", ")}]`;
 }
@@ -700,7 +706,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     for (const end = Date.now() + scaled(15_000); flipped.on === first.on && Date.now() < end;) { await sleep(300); flipped = await readSwitch(); }
     if (flipped.on === first.on) fail(`the switch didn't flip (still ${first.on})`);
     // The daemon has it.
-    const readKept = async (): Promise<unknown> => (await rpc.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/settings" })).settings.find((s) => s.key === "notifications.needsYou")?.value;
+    const readKept = async (): Promise<unknown> => (await rpc.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" })).settings.find((s) => s.key === "needsYou")?.value;
     let kept = await readKept();
     for (const end = Date.now() + scaled(10_000); kept !== flipped.on && Date.now() < end;) { await sleep(300); kept = await readKept(); }
     if (kept !== flipped.on) fail(`the daemon keeps notifications.needsYou = ${String(kept)}, the switch shows ${flipped.on}`);
@@ -1947,14 +1953,12 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       if (herTab >= 1000 && (roomSaid !== "wide" || leadShown !== true)) fail(`her tab is ${herTab} px (the window ${inner} less the sidebar ${sideWidth}), her wide room's width, but her room says ${roomSaid} and her layout ${leadShown ? "wide" : "not wide"}`);
       if (inset !== "16px") fail(`her controls start ${inset} in from her tab's edge beside the open sidebar, not her 16 px margin`);
       const sizeSaid = `her ${herTab} px tab (the window ${inner} less the sidebar's measured ${sideWidth}) drawn as her ${roomSaid} room by her room and her layout alike, her controls ${inset} in`;
-      // 2. Her toggle folds the window's own sidebar to its rail and opens it again (shell.setSidebar, given the state she read).
+      // 2. Her toggle hides the window's own sidebar (no element, no strip) and shows it again (shell.setSidebar, given the state she read).
       const collapsed = async () => (await win("w.dataset.collapsed === 'true'")) === "true";
       await press("her sidebar toggle", ".ac__btn", "Hide the sidebar");
-      await until("the stock sidebar folded", 10_000, async () => ((await collapsed()) && (await inTree<boolean>(cdp, "!!document.querySelector('.cl-sidebar[data-collapsed]')")) !== undefined ? true : undefined));
-      const railWidth = Number(await win("Math.round(document.querySelector('.cl-window__sidebar').getBoundingClientRect().width)"));
-      if (!(railWidth > 0 && railWidth <= 100)) fail(`the folded sidebar is ${railWidth} px wide, not the stock rail`);
+      await until("the stock sidebar hidden", 10_000, async () => ((await collapsed()) && (await win("document.querySelector('.cl-window__sidebar') === null && document.querySelector('.cl-sidebar') === null")) === "true" ? true : undefined));
       await press("her sidebar toggle again", ".ac__btn", "Show the sidebar");
-      await until("the stock sidebar open again", 10_000, async () => (!(await collapsed()) && (await inTree<boolean>(cdp, "!!document.querySelector('.cl-sidebar:not([data-collapsed])')")) !== undefined ? true : undefined));
+      await until("the stock sidebar open again", 10_000, async () => (!(await collapsed()) && (await inTree<boolean>(cdp, "!!document.querySelector('.cl-sidebar')")) !== undefined ? true : undefined));
       // (2b and 2c, her bubble placed from the figure's box and her stage tools drawn from its catalogue, left with the figure:
       // the platform has no figure API, and the avatar plugin's figure stands beside a session; the figure rows prove it.)
       // 3. Her panel control opens the panel sheet and closes it: the Browser panel, which the bundled browser view fills (her
@@ -2015,7 +2019,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       if (stageIn(plain.tools).length > 0) fail(`${name}'s turn was offered Alpha's stage tools: ${stageIn(plain.tools).join(", ")}`);
       const toolsSaid = `her stage tools (${STAGE_TOOLS.join(", ")}) were offered to her turn and none to ${name}'s (offered ${plain.tools.length} others)`;
       const rows = (JSON.parse(herSide) as { rows: string[] }).rows.length;
-      return `${side}; ${toolsSaid}; on Alpha's tab no stock bar (bar-mode none), her own controls, ${sizeSaid}, and the window's own sidebar beside it exactly as beside ${name}'s (box, ground, rule, material, its accent and text tokens and ${rows} rows the same; her skin "${skin}" reaches the bar and panels only); her toggle folded the stock sidebar to its ${railWidth} px rail and opened it again; ${panels}; more scoped wins: her composer kept her own color.surface (${herTokens.surface}) and composer.background (${herTokens.composer}) against an all-bots style, which ${name}'s composer took (${plainTokens.surface}, ${plainTokens.composer}); ${name}'s tab kept the stock bar, and Alpha's brought her chrome back`;
+      return `${side}; ${toolsSaid}; on Alpha's tab no stock bar (bar-mode none), her own controls, ${sizeSaid}, and the window's own sidebar beside it exactly as beside ${name}'s (box, ground, rule, material, its accent and text tokens and ${rows} rows the same; her skin "${skin}" reaches the bar and panels only); her toggle hid the stock sidebar entirely and opened it again; ${panels}; more scoped wins: her composer kept her own color.surface (${herTokens.surface}) and composer.background (${herTokens.composer}) against an all-bots style, which ${name}'s composer took (${plainTokens.surface}, ${plainTokens.composer}); ${name}'s tab kept the stock bar, and Alpha's brought her chrome back`;
     } finally {
       for (const pid of installed.reverse()) await rpc.request("plugin.remove", { id: pid }).catch(() => undefined);
       rmSync(parent, { recursive: true, force: true });
