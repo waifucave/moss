@@ -357,10 +357,12 @@ const pressIn = (ctx: ExampleCtx) => (what: string, selector: string, text?: str
 
 /** The window's sidebar to a coding session: its row looked for again and again (a session just started reaches the list a moment
  *  later, and its project group may come folded: each look opens folded groups), pressed, and then the sidebar's current row. */
-/** Whether MOSS asks before leaving a session whose editor holds unsaved work that hot exit already keeps ("Leave this tab? MOSS
- *  Editor has changes that aren't saved."). Today it asks (run 50299595520), though nothing would be lost; the plugin's survivesQuit
- *  is to end that, and then this flips to false: the switch must meet no card and the quit none, and the text still comes back. */
-export const LEAVE_CARD_EXPECTED = true;
+/** Whether MOSS must ask before leaving a session while its editor holds unsaved work that hot exit already keeps ("Leave this tab?
+ *  MOSS Editor has changes that aren't saved."). Today it is not held to anything: over the same steps it asked in run 50302388349
+ *  and not in run 50305118496, and it also asked on leaving a session whose own editor held nothing unsaved (the vscode plugin's
+ *  hold counts the whole server's backups). So today the card is logged and, shown, pressed "Leave anyway". The plugin's
+ *  survivesQuit is to end the card for the editor; then this flips to false and both switches and the quit must meet no card. */
+export const LEAVE_CARD_EXPECTED: boolean | "evidence" = "evidence";
 
 /** MOSS's leave card in the window now (not pressed). */
 async function leaveCardShown(ctx: ExampleCtx): Promise<boolean> {
@@ -370,25 +372,18 @@ async function leaveCardShown(ctx: ExampleCtx): Promise<boolean> {
   return false;
 }
 
-/** The switch away from the session with the unsaved untitled file: the card held to `LEAVE_CARD_EXPECTED`; shown, it is pressed
- *  "Leave anyway" as a person does. */
-async function leaveCard(ctx: ExampleCtx, tag: string, evidenceOnly = false): Promise<void> {
-  if (evidenceOnly && LEAVE_CARD_EXPECTED) {
-    // Leaving a session whose own editor holds nothing unsaved: MOSS asks there too today (run 50302388349), which is the wrong
-    // behaviour, so it is logged and not pinned; pressed "Leave anyway" when it shows.
-    const asked = await pressInTree(ctx, "MOSS's leave card", "button", "=Leave anyway", 10_000).then(() => true, () => false);
-    out(`state_leave_card_${tag} card_shown=${asked} (evidence: the session left holds nothing unsaved)`);
-    return;
-  }
-  const shown = LEAVE_CARD_EXPECTED
-    ? await pressInTree(ctx, "MOSS's leave card", "button", "=Leave anyway", 10_000).then(() => true, () => false)
-    : await until("MOSS's leave card", 5_000, async () => ((await leaveCardShown(ctx)) ? true : undefined)).then(() => true, () => false);
+/** A switch away from a session after the untitled file's work: the card held to `LEAVE_CARD_EXPECTED` (logged only while it is
+ *  "evidence"); shown, it is pressed "Leave anyway" as a person does. */
+async function leaveCard(ctx: ExampleCtx, tag: string): Promise<void> {
+  const shown = LEAVE_CARD_EXPECTED === false
+    ? await until("MOSS's leave card", 5_000, async () => ((await leaveCardShown(ctx)) ? true : undefined)).then(() => true, () => false)
+    : await pressInTree(ctx, "MOSS's leave card", "button", "=Leave anyway", 10_000).then(() => true, () => false);
   out(`state_leave_card_${tag} card_shown=${shown} expected=${LEAVE_CARD_EXPECTED}`);
-  if (shown !== LEAVE_CARD_EXPECTED) fail(LEAVE_CARD_EXPECTED ? "MOSS didn't ask before leaving the session with unsaved editor work" : "MOSS asked before leaving the session though hot exit keeps the unsaved work");
-  if (shown && !LEAVE_CARD_EXPECTED) await pressInTree(ctx, "MOSS's leave card", "button", "=Leave anyway", 5_000);
+  if (LEAVE_CARD_EXPECTED !== "evidence" && shown !== LEAVE_CARD_EXPECTED) fail(LEAVE_CARD_EXPECTED ? "MOSS didn't ask before leaving the session with unsaved editor work" : "MOSS asked before leaving the session though hot exit keeps the unsaved work");
+  if (shown && LEAVE_CARD_EXPECTED === false) await pressInTree(ctx, "MOSS's leave card", "button", "=Leave anyway", 5_000);
 }
 
-async function toSession(ctx: ExampleCtx, session: string, leaving?: string, leavingClean = false): Promise<void> {
+async function toSession(ctx: ExampleCtx, session: string, leaving?: string): Promise<void> {
   const at = await until(`the coding session ${session}'s row in the sidebar`, 90_000, async () => {
     for (const d of await treeDocs(ctx.cdp)) {
       const c = await ctx.cdp.sessionRowCenter(d.session, session).catch(() => undefined);
@@ -407,7 +402,7 @@ async function toSession(ctx: ExampleCtx, session: string, leaving?: string, lea
   await ctx.cdp.click(at.d, at.c.x, at.c.y);
   await sleep(700);
   // Leaving a session whose editor holds unsaved work (the backup row's untitled file): MOSS asks first (run 50299595520).
-  if (leaving !== undefined) await leaveCard(ctx, leaving, leavingClean);
+  if (leaving !== undefined) await leaveCard(ctx, leaving);
   await toCodingSession(ctx.cdp, session, pressIn(ctx));
 }
 
@@ -505,7 +500,7 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     out(`state_untrusted_before restricted_badge=${fo.restrictedBadge} trust_page_restricted=${otherRestricted}`);
     if (!otherRestricted) fail("the second folder isn't in Restricted Mode though no one trusted it");
     // Back to the first session, as the person leaves it (the session left holds nothing unsaved).
-    await toSession(ctx, code, "back_to_trusted", true);
+    await toSession(ctx, code, "back_to_trusted");
     return `editor ${osName()}: the session's folder showed Restricted Mode and was trusted with the trust page's Trust button; ${STATE_SETTING.key}: ${STATE_SETTING.value} and the ${STATE_KEY.key} keybinding were typed into the editor's own settings and keybindings files and saved (both in the server's user data); ${EDITOR_FILE} was left open and the side bar widened ${w0}→${f1.sidebar} px; a second folder was opened and left in Restricted Mode (the editor's server on port ${port})`;
   } catch (e) {
     st.failed = "set";
