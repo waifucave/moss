@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describeDevAppPlan, DEV_APP_BUNDLE, devAppPlan, devAppSignSteps, devAppStale, electronBinaryMissing } from "./dev-app";
+import { describeDevAppPlan, DEV_APP_BUNDLE, devAppPaths, devAppPlan, devAppSignSteps, devAppStale, electronBinaryMissing } from "./dev-app";
+import { appPeerRequirement } from "../packages/core/src/platform/peer-signature";
 import { hostRequirement } from "../packages/core/src/host/world";
 import { appRequirement } from "../packages/core/src/bundled-identities";
 
@@ -121,4 +122,23 @@ test("the dev app carries the host's dev helper: made inside the copy, signed in
   // The app itself is signed after (it seals the helper), then checked.
   expect(steps.at(-2)!.at(-1)).toBe(T);
   expect(devAppStale(JSON.stringify({ electron: "45.2.3", identity: hash }), { electron: "45.2.3", identity: hash, host: 1 })).toBe(true);
+});
+
+test("MOSS Dev's signed copy: com.waifucave.moss.dev named MOSS Dev, checked against the engine's requirement for the moss program", () => {
+  const hash = "A".repeat(40);
+  const T = "/r/dist/dev/app/MOSS Dev.app";
+  expect(devAppPaths("moss")).toEqual({ bundle: "dist/dev/app/MOSS Dev.app", stamp: "dist/dev/app/signed-moss.json" });
+  expect(devAppPaths("code")).toEqual({ bundle: DEV_APP_BUNDLE, stamp: "dist/dev/app/signed.json" });
+  const steps = devAppSignSteps({ source: "/n/Electron.app", target: T, identityHash: hash, teamId: "37N77U9RSZ", entitlements: "/e", nested: ["Electron Framework.framework"], program: "moss" });
+  expect(steps.slice(3, 6)).toEqual([
+    ["plutil", "-replace", "CFBundleIdentifier", "-string", "com.waifucave.moss.dev", `${T}/Contents/Info.plist`],
+    ["plutil", "-replace", "CFBundleName", "-string", "MOSS Dev", `${T}/Contents/Info.plist`],
+    ["plutil", "-replace", "CFBundleDisplayName", "-string", "MOSS Dev", `${T}/Contents/Info.plist`],
+  ]);
+  const app = steps.at(-2)!;
+  expect(app[app.indexOf("--identifier") + 1]).toBe("com.waifucave.moss.dev");
+  expect(steps.at(-1)).toEqual(["codesign", "--verify", "--deep", "--strict", `-R=${appPeerRequirement("dev", () => false, "moss")}`, T]);
+  // No host helper unless asked; a copy made with the host's layout is made again without it, and the other way round.
+  expect(steps.some((s) => s.includes("make-dev"))).toBe(false);
+  expect(devAppStale(JSON.stringify({ electron: "45.2.3", identity: hash, host: 1 }), { electron: "45.2.3", identity: hash })).toBe(true);
 });
