@@ -183,8 +183,12 @@ describe("the settings window", () => {
     expect(screen.getByRole("status").textContent).toContain("KQ7-M2P");
     // Another device is in: the page says a card has the words; it has none to show and no button that confirms.
     rerender(<SettingsModal {...props} onPairBegin={onPairBegin} pairing={{ checking: true, peerName: "Pixel" }} />);
-    expect(screen.getByRole("status").textContent).toContain("Pixel is in");
-    expect(screen.getByRole("status").textContent).toContain("The words are on the card, not on this page");
+    expect(screen.getByRole("status").textContent).toContain("with Pixel.");
+    expect(screen.getByRole("status").textContent).toContain("Compare the four words on the card with Pixel.");
+    // A long name is whole in the line (the page wraps it, never cuts it) and the line is the one sentence.
+    const long = "Anastasia's travelling phone with the cracked blue case, the old one";
+    rerender(<SettingsModal {...props} onPairBegin={onPairBegin} pairing={{ checking: true, peerName: long }} />);
+    expect(screen.getByRole("status").textContent).toContain(`Compare the four words on the card with ${long}.`);
     expect(screen.queryByRole("button", { name: "They match" })).toBeNull();
   });
 });

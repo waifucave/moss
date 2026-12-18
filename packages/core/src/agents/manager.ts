@@ -33,7 +33,7 @@
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
 import { MOSS_CODE_ID } from "./moss-code/backend";
-import { DEFAULT_SHELL_MODE, shellModeOf } from "../tree/route";
+import { newSessionShellMode } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { extname, isAbsolute, join, relative } from "node:path";
@@ -588,7 +588,7 @@ export class AgentManager {
     if (req.title !== undefined) entry.title = req.title.slice(0, 120);
     // MOSS's own coding agent records how its calls pick their computer when it is first made, and, attached, where it starts:
     // its delegating session's current computer.
-    const shellMode = backend.id === MOSS_CODE_ID ? (this.#o.shellMode === undefined ? undefined : shellModeOf(this.#o.shellMode() ?? DEFAULT_SHELL_MODE)) : undefined;
+    const shellMode = backend.id === MOSS_CODE_ID ? (this.#o.shellMode === undefined ? undefined : newSessionShellMode(this.#o.shellMode())) : undefined;
     const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
     this.#o.host.open({
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,

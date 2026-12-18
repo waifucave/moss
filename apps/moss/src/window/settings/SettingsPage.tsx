@@ -166,12 +166,13 @@ function seenWords(d: { here?: boolean; online?: boolean; lastSeen?: number }): 
 /** The picture of a pairing's text a phone can scan, drawn here from the text. */
 function QrPicture(props: { text: string }) {
   let drawn: { viewBox: string; d: string } | undefined;
-  try { drawn = qrPath(qrEncode(props.text), 2); } catch { drawn = undefined; }
+  try { drawn = qrPath(qrEncode(props.text), 4); } catch { drawn = undefined; }
   if (drawn === undefined) return null;
   return (
     <svg className="ma2-pair__qr" role="img" aria-label="Scan this with the other device's camera" viewBox={drawn.viewBox} shapeRendering="crispEdges" data-pair-qr data-qr-text={props.text}>
-      <rect width="100%" height="100%" fill="#fff" />
-      <path d={drawn.d} fill="#000" />
+      {/* No outline: the window draws its icons' svgs with a stroke (window.css), which would fill the gaps a camera reads. */}
+      <rect width="100%" height="100%" fill="#fff" stroke="none" />
+      <path d={drawn.d} fill="#000" stroke="none" />
     </svg>
   );
 }
@@ -213,7 +214,7 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
       ) : (
         <div role="status">
           {p.ended !== undefined ? <p>{p.ended}</p> : p.checking === true ? (
-            <p className="muted small" data-pair-checking>{p.peerName !== undefined ? `${p.peerName} is in. ` : ""}A card in this window asks you to compare four words with the other device's screen. The words are on the card, not on this page.</p>
+            <p className="muted small" data-pair-checking>Compare the four words on the card with {p.peerName ?? "the other device"}.</p>
           ) : lapsed ? (
             <p className="muted small" data-pair-lapsed>The code stopped working. Show a new one to try again.</p>
           ) : (

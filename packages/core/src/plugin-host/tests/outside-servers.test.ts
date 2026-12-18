@@ -3,13 +3,13 @@
 // used: the check that a server answers on no other address of this computer is given a fake address list.
 import { afterAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OUTSIDE_SERVER_RESTARTED_EVENT } from "@waifucave/moss-plugin-sdk/api-calls";
 import type { PluginRecord, RegistryChange } from "../../contracts/plugin-registry";
 import { DOWNLOAD_STAMP, downloadFolder, PluginDownloads } from "../../plugin-downloads";
-import { outsideApi, outsideServersApi } from "../api/outside";
+import { outsideApi, outsideServersApi, type StagedPrograms } from "../api/outside";
 import { uiPluginViews } from "../ui";
 import { spawnPlan } from "../../agents/process/spawn-plan";
 import { PluginServers, realServerWorld, type ServerChild, type ServerWorld } from "../api/outside-servers";
@@ -94,7 +94,7 @@ function world(o: { others?: string[]; elsewhere?: (host: string) => boolean } =
   };
 }
 
-function setup(records: PluginRecord[], o: { world?: ServerWorld & { started: ServerChild[] }; downloads?: PluginDownloads; home?: string } = {}) {
+function setup(records: PluginRecord[], o: { world?: ServerWorld & { started: ServerChild[] }; downloads?: PluginDownloads; home?: string; staged?: StagedPrograms } = {}) {
   const home = o.home ?? temp("moss-servers-home-");
   const userHome = temp("moss-servers-user-");
   const registry = registryOf(...records);
@@ -105,6 +105,7 @@ function setup(records: PluginRecord[], o: { world?: ServerWorld & { started: Se
     home, userHome, registry, log: (l) => lines.push(l), world: w, notify: (pluginId, event, value) => heard.push({ pluginId, event, value }),
     readyMs: 15_000, restart: { delaysMs: [50, 100], crashLimit: 3, crashWindowMs: 10_000 }, stopGraceMs: 200,
     ...(o.downloads !== undefined ? { downloads: o.downloads } : {}),
+    ...(o.staged !== undefined ? { staged: o.staged } : {}),
   });
   return { home, userHome, registry, lines, heard, world: w, servers };
 }
@@ -409,4 +410,134 @@ test("the plugin's UI view says it serves pages only when its manifest declares 
   expect(view({ servers: [{ name: "web", program: "/usr/bin/true" }] })?.servesPages).toBe(true);
   expect(view({ programs: ["/usr/bin/true"] })?.servesPages).toBeUndefined();
   expect(view({ servers: [] })?.servesPages).toBeUndefined();
+});
+
+describe("a server whose program is a file the build staged", () => {
+  // A POSIX shell script stands in for the editor's node: it starts bun on the files beside it, given by a relative path.
+  const posix = process.platform !== "win32";
+  function stagedTree(id: string) {
+    const dir = temp("moss-servers-bundled-");
+    const folder = join(dir, id, "server");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "node"), `#!/bin/sh\nexec "${bun}" "$@"\n`, { mode: 0o700 });
+    writeFileSync(join(folder, "echo.js"), ECHO);
+    const files = [join(folder, "node"), join(folder, "echo.js")];
+    const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
+    const digests = new Map(files.map((p) => [p, sha(p)]));
+    const staged: StagedPrograms = { dir, digests, built: (pid) => pid === id };
+    const listing = () => files.map((p) => `${p}:${statSync(p).size}:${sha(p)}`).concat(readdirSync(folder).sort()).join("|");
+    return { dir, folder, files, staged, listing };
+  }
+
+  test.skipIf(!posix)("it starts from its program's folder, answers, and writes nothing in that folder", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: "staged:server/node" }] });
+    const t = stagedTree("editor");
+    const cwds: string[] = [];
+    const base = world();
+    const w = { ...base, spawn: (argv: readonly string[], opts: { cwd: string; env: Record<string, string> }) => { cwds.push(opts.cwd); return base.spawn(argv, opts); } };
+    const { servers } = setup([r], { world: w, staged: t.staged });
+    const before = t.listing();
+    const answer = await servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { readyLine: "echo listening", name: "web" });
+    expect((await fetch(answer.url, { headers: { "x-token": answer.token } })).status).toBe(200);
+    expect(cwds).toEqual([t.folder]);
+    servers.close();
+    expect(await ended(w.started[0]!)).toBe(true);
+    expect(t.listing()).toBe(before);
+  });
+
+  test.skipIf(!posix)("a plugin that is not of the build's copy, and a file changed since staging, are refused; nothing starts", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: "staged:server/node" }] });
+    const t = stagedTree("editor");
+    const other = record("other", { servers: [{ name: "web", program: "staged:server/node" }] });
+    const { servers, world: w } = setup([r, other], { staged: t.staged });
+    await expect(servers.serve(ctxOf(other), "staged:server/node", ["echo.js", ...ARGS], { name: "web" })).rejects.toThrow("isn't of MOSS's verified build");
+    // A first start checks every file; a second start of the unchanged folder is let through again.
+    const a = await servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { readyLine: "echo listening", name: "web" });
+    servers.stop("editor", "web", "test");
+    expect(a.url).toMatch(/^http/);
+    // A file whose bytes changed (its size changed too) is hashed again and refused.
+    writeFileSync(t.files[1]!, `${ECHO}\n// changed`);
+    await expect(servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { name: "web" })).rejects.toThrow("echo.js isn't what the build shipped");
+    expect(w.started.length).toBe(1);
+    servers.close();
+  });
+
+  test("with no staged copy a staged program is refused", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: "staged:server/node" }] });
+    const { servers, world: w } = setup([r]);
+    await expect(servers.serve(ctxOf(r), "staged:server/node", [...ARGS], { name: "web" })).rejects.toThrow("isn't of MOSS's verified build");
+    expect(w.started.length).toBe(0);
+  });
+});
+
+describe("a server whose program is in a placed folder (registry/placed.ts)", () => {
+  const posix = process.platform !== "win32";
+  test.skipIf(!posix)("starts where the build's copy keeps it; before an update's rename it is stopped and has exited; the next serve starts it again", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: "staged:server/node" }] });
+    const home = temp("moss-servers-placed-");
+    const dir = join(home, "run", "bundled-plugins");
+    mkdirSync(join(dir, "editor"), { recursive: true });
+    const tree = join(home, "bin", "plugins", "editor");
+    const folder = join(tree, "server");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "node"), `#!/bin/sh\nexec "${bun}" "$@"\n`, { mode: 0o700 });
+    writeFileSync(join(folder, "echo.js"), ECHO);
+    const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
+    const digests = new Map([join(folder, "node"), join(folder, "echo.js")].map((p) => [p, sha(p)]));
+    const staged: StagedPrograms = { dir, digests, built: (pid) => pid === "editor", inPlace: new Map([["editor", { tree, folders: ["server"] }]]) };
+    const { servers, world: w, lines } = setup([r], { staged, home });
+    const a = await servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { readyLine: "echo listening", name: "web" });
+    expect((await fetch(a.url, { headers: { "x-token": a.token } })).status).toBe(200);
+    // A cold open says what its first-use check cost and how long the program took to be ready.
+    expect(lines.some((l) => /editor: server web: its folder checked in \d+ ms \(2 files, 2 read and hashed, /.test(l))).toBe(true);
+    expect(lines.some((l) => /editor: server web started \(pid \d+\) on 127\.0\.0\.1:\d+, ready \d+ ms after its launch/.test(l))).toBe(true);
+    // A server elsewhere is not stopped; this one is, and has exited by the time the promise settles.
+    expect(servers.stopUnder([join(home, "elsewhere")], "test").names).toEqual([]);
+    const stop = servers.stopUnder([folder], "MOSS is updating");
+    expect(stop.names).toEqual(["editor/web"]);
+    await stop.exited;
+    expect(await ended(w.started[0]!, 100)).toBe(true);
+    expect(lines.some((l) => l.includes("server web stopped") && l.includes("MOSS is updating"))).toBe(true);
+    const b = await servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { readyLine: "echo listening", name: "web" });
+    expect(w.started.length).toBe(2);
+    expect(b.url).toMatch(/^http/);
+    // The second check of the unchanged folder reads nothing.
+    expect(lines.filter((l) => l.includes("its folder checked in")).at(-1)).toContain("(2 files, 0 read and hashed, 0.0 MB)");
+    servers.close();
+  });
+
+  test.skipIf(!posix)("an update whose swap failed: the stopped server starts again on its port with its token, and an open panel's next request reaches it", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: "staged:server/node" }] });
+    const home = temp("moss-servers-placed-again-");
+    const dir = join(home, "run", "bundled-plugins");
+    mkdirSync(join(dir, "editor"), { recursive: true });
+    const tree = join(home, "bin", "plugins", "editor");
+    const folder = join(tree, "server");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "node"), `#!/bin/sh\nexec "${bun}" "$@"\n`, { mode: 0o700 });
+    writeFileSync(join(folder, "echo.js"), ECHO);
+    const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
+    const digests = new Map([join(folder, "node"), join(folder, "echo.js")].map((p) => [p, sha(p)]));
+    const staged: StagedPrograms = { dir, digests, built: (pid) => pid === "editor", inPlace: new Map([["editor", { tree, folders: ["server"] }]]) };
+    const { servers, world: w, lines, heard } = setup([r], { staged, home });
+    const a = await servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { readyLine: "echo listening", name: "web" });
+    const stop = servers.stopUnder([folder], "MOSS is updating");
+    await stop.exited;
+    // The panel's beat while it is stopped finds nothing on the port.
+    expect(await fetch(a.url, { headers: { "x-token": a.token } }).then(() => true, () => false)).toBe(false);
+    // The swap failed: what was stopped starts again, nothing asked of the person or the plugin.
+    expect(stop.restart("the update's swap failed")).toEqual(["editor/web"]);
+    await until(() => lines.some((l) => l.includes("server web started again")));
+    expect(w.started.length).toBe(2);
+    expect((await fetch(a.url, { headers: { "x-token": a.token } })).status).toBe(200);
+    expect(heard.some((h) => h.pluginId === "editor" && h.event === OUTSIDE_SERVER_RESTARTED_EVENT)).toBe(true);
+    // A serve now answers the same running server.
+    const b = await servers.serve(ctxOf(r), "staged:server/node", ["echo.js", ...ARGS], { readyLine: "echo listening", name: "web" });
+    expect([b.url, b.token, w.started.length]).toEqual([a.url, a.token, 2]);
+    // Once MOSS is stopping, nothing starts again.
+    const again = servers.stopUnder([folder], "MOSS is updating");
+    await again.exited;
+    servers.close();
+    expect(again.restart("late")).toEqual([]);
+  });
 });

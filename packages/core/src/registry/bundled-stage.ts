@@ -1,8 +1,15 @@
-// The bundled plugins the registry loads (#259's rule; B-M2's dev layout): never a folder read in place. Each bundled
-// top-level plugin is read once through `readBundledPlugin` (every file's size and hash against the manifest, and
-// nothing in its folder the manifest doesn't name), and the verified bytes are written into a private copy under the
-// MOSS home's `run/` (which no runner writes). The registry's `bundledDirs` is that copy, so a file swapped in the
-// app's resources after the check changes nothing that runs.
+// The bundled plugins the registry loads (#259's rule; B-M2's dev layout). Each bundled top-level plugin is read once through
+// `readBundledPlugin` (every file's size and hash against the manifest, and nothing in its folder the manifest doesn't name),
+// and the verified bytes are written into a private copy under the MOSS home's `run/` (which no runner writes). The
+// registry's `bundledDirs` is that copy, so a file swapped in the app's resources after the check changes nothing that runs.
+//
+// The one exception is a plugin's PLACED folders (registry/placed.ts): the folders its build staged from another project
+// (an editor's server, an editor's web build), which its own list `moss.placed.json` names. They are used where the build's
+// copy keeps them (`<home>/bin/plugins/<id>/…`, read-only to every runner: fence/layout.ts `selfUpdateDirs`; or the dev
+// stage under `run/`) and are never opened, read or copied at a start: their files keep the digests the compiled-in
+// manifest has, under their real paths there, and whatever uses one checks it against those (a server's or a spawn's
+// program folder on its first start, `resolveStagedProgramAsync`). So a start costs the same with them as without them,
+// and their bytes are in the home once.
 //
 // Where the manifest comes from:
 // * an installed core (compiled, the dist profile): the one compiled into it (`bundledManifest()`), over the folder
@@ -14,12 +21,13 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import {
-  BUNDLED_MANIFEST_FILE, bundledPluginIds, formatBundledManifest, measureBundledTree, parseBundledManifest, readBundledPlugin, readBundledPluginAsync,
-  type BundledManifest,
+  BUNDLED_MANIFEST_FILE, bundledPluginIds, formatBundledManifest, measureBundledTree, parseBundledManifest, readBundledFile, readBundledFileAsync, readBundledPlugin, readBundledPluginAsync,
+  type BundledManifest, type BundledRead,
 } from "../bundled-plugins-dir";
-import { buildPluginForShipping, hostShipTarget } from "./ship";
+import { inPlaced, parsePlacedList, PLACED_FILE } from "./placed";
+import { buildPluginForShipping, hostShipTarget, type StagedFolder } from "./ship";
 import { parseJsonc } from "@waifucave/moss-plugin-sdk";
 
 /** The private copy of the verified bundled plugins (the registry's `bundledDirs`). */
@@ -32,26 +40,105 @@ export function devBundledDir(mossHome: string): string {
   return join(mossHome, "run", "dev-bundled");
 }
 
+/** What a staging did: the copy's folder (undefined when the manifest names no plugin), the plugins staged and refused, every
+ *  verified file's digest by its real path (a copied file's in the copy, a placed file's where it is used: the compiled-in
+ *  manifest's), what it read and wrote (each copied file is read once and written once), what it left in place (not read),
+ *  and, by top plugin, the folders used in place and the real path of the tree they are in. */
+export interface StageResult {
+  dir: string | undefined;
+  staged: string[];
+  refused: string[];
+  digests: ReadonlyMap<string, string>;
+  written: { files: number; bytes: number };
+  placed: { files: number; bytes: number };
+  /** By top plugin id: its folders used in place (relative to its top folder) and the real path of its tree there. */
+  inPlace: ReadonlyMap<string, { tree: string; folders: readonly string[] }>;
+}
+
+/** A plugin's list, as read: its folders, nothing (no list, or one that can't be read: copied as before, said in the log),
+ *  or a refusal of the plugin (a list that isn't one). */
+type ListOf = { folders: string[]; note?: string } | { refusal: string };
+
+function listFrom(id: string, read: BundledRead | undefined): ListOf {
+  if (read === undefined) return { folders: [], note: "no list" };
+  if (!read.ok) return { folders: [], note: `its list can't be read (${read.refusal})` };
+  const list = parsePlacedList(read.bytes);
+  if (!list.ok) return { refusal: `${id}: ${list.reason}` };
+  return { folders: list.folders };
+}
+
+const listRel = (id: string): string => `${id}/${PLACED_FILE}`;
+
+/** Every staging's bookkeeping: the plugins, the copy's files, the placed ones' digests (from the manifest, never read). */
+class Tally {
+  constructor(readonly manifest: BundledManifest) {}
+  readonly digests = new Map<string, string>();
+  readonly written = { files: 0, bytes: 0 };
+  readonly placed = { files: 0, bytes: 0 };
+  readonly inPlace = new Map<string, { tree: string; folders: readonly string[] }>();
+  readonly verified: string[] = [];
+  readonly staged: string[] = [];
+  readonly refused: string[] = [];
+  readonly notes: string[] = [];
+  readonly placedNames: string[] = [];
+  /** Plugins that name no list: copied whole, as every plugin was before. */
+  unlisted = 0;
+
+  /** A placed folder's files: their digests from the compiled-in manifest, by their real path in `source`, never read. */
+  place(id: string, folders: readonly string[], manifest: BundledManifest, source: string): void {
+    if (folders.length === 0) return;
+    const tree = join(source, id);
+    this.inPlace.set(id, { tree, folders: [...folders] });
+    for (const [rel, e] of Object.entries(manifest.files)) {
+      if (!rel.startsWith(`${id}/`) || !inPlaced(folders, rel.slice(id.length + 1))) continue;
+      this.digests.set(join(source, ...rel.split("/")), e.sha256);
+      this.placed.files++;
+      this.placed.bytes += e.size;
+    }
+    this.placedNames.push(...folders.map((f) => `${id}/${f}`));
+  }
+
+  result(dir: string | undefined, out: string | undefined): StageResult {
+    if (out !== undefined) for (const rel of this.verified) this.digests.set(join(out, ...rel.split("/")), this.manifest.files[rel]!.sha256);
+    return { dir, staged: this.staged, refused: this.refused, digests: this.digests, written: this.written, placed: this.placed, inPlace: this.inPlace };
+  }
+
+  /** One line for the log when a folder is used in place or a list couldn't be read: what is in place, how many plugins name no
+   *  list (copied whole, as before), and the lists not read. A plugin whose build stages folders always ships its list
+   *  (ship.ts `placedListProblems`), so a missing list is the common case and says nothing on its own. */
+  line(): string | undefined {
+    if (this.placedNames.length === 0 && this.notes.length === 0) return undefined;
+    return `in place: ${this.placedNames.join(", ") || "none"} (${this.placed.files} files, not read); no list: ${this.unlisted} plugins, copied whole${this.notes.length > 0 ? `; a list not read, copied whole: ${this.notes.join(", ")}` : ""}`;
+  }
+}
+
 /** Copies every bundled plugin that verifies against `manifest` into `out`, replacing what was there, and returns `out`
  *  (undefined when the manifest names none). A plugin that fails is left out with its refusal, never copied in part.
  *  `digests` holds each copied file's SHA-256 by its real path, as verified: the plugin host runs a bundled plugin's
- *  entry only from bytes that match it (#322's review, S2), so a file rewritten after staging doesn't run. */
-export function stageBundledPlugins(o: { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void }): { dir: string | undefined; staged: string[]; refused: string[]; digests: ReadonlyMap<string, string> } {
+ *  entry only from bytes that match it (#322's review, S2), so a file rewritten after staging doesn't run. A plugin's
+ *  placed folders (`moss.placed.json`) are not read or copied: their digests are the manifest's, under `root`. */
+export function stageBundledPlugins(o: { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void }): StageResult {
   const ids = bundledPluginIds(o.manifest);
   rmSync(o.out, { recursive: true, force: true });
-  const digests = new Map<string, string>();
-  if (ids.length === 0) return { dir: undefined, staged: [], refused: [], digests };
-  const verified: string[] = [];
+  const t = new Tally(o.manifest);
+  if (ids.length === 0) return t.result(undefined, undefined);
   const tmp = `${o.out}.tmp-${process.pid}`;
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true, mode: 0o700 });
-  const staged: string[] = [];
-  const refused: string[] = [];
+  let source: string | undefined;
   try {
     for (const id of ids) {
-      const read = readBundledPlugin(o.root, id, o.manifest);
+      const list = listFrom(id, Object.hasOwn(o.manifest.files, listRel(id)) ? readBundledFile(o.root, listRel(id), o.manifest) : undefined);
+      if ("refusal" in list) {
+        t.refused.push(list.refusal);
+        o.log?.(`bundled plugin refused: ${list.refusal}`);
+        continue;
+      }
+      if (list.note === "no list") t.unlisted++;
+      else if (list.note !== undefined) t.notes.push(`${id} (${list.note})`);
+      const read = readBundledPlugin(o.root, id, o.manifest, list.folders.length === 0 ? undefined : (rel) => inPlaced(list.folders, rel.slice(id.length + 1)));
       if (!read.ok) {
-        refused.push(read.refusal);
+        t.refused.push(read.refusal);
         o.log?.(`bundled plugin refused: ${read.refusal}`);
         continue;
       }
@@ -60,38 +147,48 @@ export function stageBundledPlugins(o: { root: string; manifest: BundledManifest
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
         // A file that is executable in the bundled tree (a helper app's binary) stays executable for its owner.
         writeFileSync(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
-        verified.push(rel);
+        t.written.files++;
+        t.written.bytes += bytes.length;
+        t.verified.push(rel);
       }
-      staged.push(id);
+      if (list.folders.length > 0) t.place(id, list.folders, o.manifest, (source ??= realpathSync(o.root)));
+      t.staged.push(id);
     }
     renameSync(tmp, o.out);
   } catch (err) {
     rmSync(tmp, { recursive: true, force: true });
     throw err;
   }
-  const out = realpathSync(o.out);
-  for (const rel of verified) digests.set(join(out, ...rel.split("/")), o.manifest.files[rel]!.sha256);
-  return { dir: o.out, staged, refused, digests };
+  const line = t.line();
+  if (line !== undefined) o.log?.(line);
+  return t.result(o.out, realpathSync(o.out));
 }
 
 /** `stageBundledPlugins` on node:fs/promises, for the daemon's start: the same order, the same all-or-nothing tmp folder,
- *  the same modes, refusals, log lines and `digests`, but each file's I/O yields the event loop instead of holding it. */
-export async function stageBundledPluginsAsync(o: { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void }): Promise<{ dir: string | undefined; staged: string[]; refused: string[]; digests: ReadonlyMap<string, string> }> {
+ *  the same modes, refusals, log lines, `digests` and placed folders, but each file's I/O yields the event loop instead of
+ *  holding it. */
+export async function stageBundledPluginsAsync(o: { root: string; manifest: BundledManifest; out: string; log?: (line: string) => void }): Promise<StageResult> {
   const ids = bundledPluginIds(o.manifest);
   await rm(o.out, { recursive: true, force: true });
-  const digests = new Map<string, string>();
-  if (ids.length === 0) return { dir: undefined, staged: [], refused: [], digests };
-  const verified: string[] = [];
+  const t = new Tally(o.manifest);
+  if (ids.length === 0) return t.result(undefined, undefined);
   const tmp = `${o.out}.tmp-${process.pid}`;
   await rm(tmp, { recursive: true, force: true });
   await mkdir(tmp, { recursive: true, mode: 0o700 });
-  const staged: string[] = [];
-  const refused: string[] = [];
+  let source: string | undefined;
   try {
     for (const id of ids) {
-      const read = await readBundledPluginAsync(o.root, id, o.manifest);
+      const list = listFrom(id, Object.hasOwn(o.manifest.files, listRel(id)) ? await readBundledFileAsync(o.root, listRel(id), o.manifest) : undefined);
+      if ("refusal" in list) {
+        t.refused.push(list.refusal);
+        o.log?.(`bundled plugin refused: ${list.refusal}`);
+        continue;
+      }
+      if (list.note === "no list") t.unlisted++;
+      else if (list.note !== undefined) t.notes.push(`${id} (${list.note})`);
+      const read = await readBundledPluginAsync(o.root, id, o.manifest, list.folders.length === 0 ? undefined : (rel) => inPlaced(list.folders, rel.slice(id.length + 1)));
       if (!read.ok) {
-        refused.push(read.refusal);
+        t.refused.push(read.refusal);
         o.log?.(`bundled plugin refused: ${read.refusal}`);
         continue;
       }
@@ -99,18 +196,21 @@ export async function stageBundledPluginsAsync(o: { root: string; manifest: Bund
         const file = join(tmp, ...rel.split("/"));
         await mkdir(dirname(file), { recursive: true, mode: 0o700 });
         await writeFile(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
-        verified.push(rel);
+        t.written.files++;
+        t.written.bytes += bytes.length;
+        t.verified.push(rel);
       }
-      staged.push(id);
+      if (list.folders.length > 0) t.place(id, list.folders, o.manifest, (source ??= await realpath(o.root)));
+      t.staged.push(id);
     }
     await rename(tmp, o.out);
   } catch (err) {
     await rm(tmp, { recursive: true, force: true });
     throw err;
   }
-  const out = await realpath(o.out);
-  for (const rel of verified) digests.set(join(out, ...rel.split("/")), o.manifest.files[rel]!.sha256);
-  return { dir: o.out, staged, refused, digests };
+  const line = t.line();
+  if (line !== undefined) o.log?.(line);
+  return t.result(o.out, await realpath(o.out));
 }
 
 /** The dev stage's root and manifest, or undefined when there is none (or it's unreadable). */
@@ -128,7 +228,7 @@ export function devBundledSource(mossHome: string): { root: string; manifest: Bu
 /** Builds the dev stage from the repository's `plugins/`: each of `ids` built for this computer as a release would
  *  build it (`dev: true` lets it copy natives from this checkout), then measured into the manifest beside them.
  *  Replaces the stage whole, or leaves the old one when a build fails. Returns how long it took and what it built. */
-export async function buildDevBundledPlugins(o: { sources: string; ids: readonly string[]; mossHome: string }): Promise<{ ms: number; built: string[] }> {
+export async function buildDevBundledPlugins(o: { sources: string; ids: readonly string[]; mossHome: string; /** Folders a plugin's source has that the release would have staged (a pinned fetch's output), by plugin id: copied as they are. */ staged?: Readonly<Record<string, readonly StagedFolder[]>> }): Promise<{ ms: number; built: string[] }> {
   const started = performance.now();
   const target = hostShipTarget();
   if (target === undefined) throw new Error(`no release target builds for ${process.platform}-${process.arch}`);
@@ -138,7 +238,7 @@ export async function buildDevBundledPlugins(o: { sources: string; ids: readonly
   mkdirSync(join(tmp, "plugins"), { recursive: true, mode: 0o700 });
   try {
     for (const id of o.ids) {
-      await buildPluginForShipping(join(o.sources, id), { target, out: join(tmp, "plugins", id), dev: true, bundled: true });
+      await buildPluginForShipping(join(o.sources, id), { target, out: join(tmp, "plugins", id), dev: true, bundled: true, ...(o.staged?.[id] !== undefined ? { staged: o.staged[id]! } : {}) });
     }
     writeFileSync(join(tmp, BUNDLED_MANIFEST_FILE), formatBundledManifest(measureBundledTree(join(tmp, "plugins"))), { mode: 0o600 });
     rmSync(dir, { recursive: true, force: true });
@@ -194,4 +294,38 @@ export function stagedBotChoice(o: { folder: string; stagedDir: string; digests:
   } catch {
     return undefined;
   }
+}
+
+const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+/** The start's one evidence line for the staging (beside the step "plugins: stage the bundled trees", whose name stays as it
+ *  is): how long it took, what it read and wrote, and this engine's memory (its peak so far and now). Cheap: counters the
+ *  staging kept and the process's own figures, nothing read from the disk. */
+export function stageEvidence(ms: number, r: Pick<StageResult, "written" | "placed">, mem: { peak?: number; now: number } = engineMemory()): string {
+  return `stage evidence: ${ms} ms; read and wrote ${r.written.files} files (${mb(r.written.bytes)}); in place, not read: ${r.placed.files} files (${mb(r.placed.bytes)}); memory peak ${mem.peak === undefined ? "unknown" : mb(mem.peak)}, now ${mb(mem.now)}`;
+}
+
+function engineMemory(): { peak?: number; now: number } {
+  let peak: number | undefined;
+  // `maxRSS` is in kilobytes on every system.
+  try { peak = process.resourceUsage().maxRSS * 1024; } catch { /* not given here */ }
+  return { ...(peak !== undefined ? { peak } : {}), now: process.memoryUsage().rss };
+}
+
+/** A bundled plugin's placed folders as its UI view names them (`UiPluginView.placed`): each relative to the plugin's own
+ *  folder in the staged copy (a child of a tree sees the ones inside its own folder), with where it is used. None for a
+ *  plugin that isn't of the staged copy or has none. */
+export function placedViewOf(r: { id: string; folder: string; source: string }, stagedDir: string, inPlace: StageResult["inPlace"]): { folder: string; at: string }[] {
+  if (r.source !== "bundled") return [];
+  const top = r.id.split("/")[0] ?? "";
+  const info = inPlace.get(top);
+  if (info === undefined) return [];
+  const rel = relative(join(stagedDir, top), r.folder).split(sep).join("/");
+  if (rel.startsWith("..") || isAbsolute(rel)) return [];
+  const out: { folder: string; at: string }[] = [];
+  for (const f of info.folders) {
+    if (rel === "") out.push({ folder: f, at: join(info.tree, ...f.split("/")) });
+    else if (f.startsWith(`${rel}/`)) out.push({ folder: f.slice(rel.length + 1), at: join(info.tree, ...f.split("/")) });
+  }
+  return out;
 }

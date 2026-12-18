@@ -24,7 +24,7 @@ import { builtClientUrl } from "./files";
 import { StringStore, stringTable } from "./strings";
 import { CORE_STRINGS } from "./core-strings";
 import { isSealedLookAllowed } from "@waifucave/moss-plugin-sdk";
-import { fieldPage, buttonPage, ownCardPage, placeholderPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
+import { fieldPage, pairFieldPage, buttonPage, ownCardPage, placeholderPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
 import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import { homedir } from "node:os";
 import { sealHeaders } from "./documents";
@@ -249,10 +249,17 @@ export class UiRuntime {
     this.themes.clear();
     this.strings.clear();
     this.changed(true);
-    // A frame's document served to load another module than its plugin has now (a client the core built at load that
-    // landed after the frame was served, or built again): it loads again, so its boot loads the module there is now.
-    // A frame loading again already (its token issued, not yet served) isn't reloaded again: it takes the plugin as it
-    // is now, and is served the module there is then.
+    this.syncFrames();
+  }
+
+  /** A frame's document served to load another module than its plugin has now (a client the core built at load that
+   *  landed after the frame was served, or built again): it loads again, so its boot loads the module there is now.
+   *  A frame loading again already (its token issued, not yet served) isn't reloaded again: it takes the plugin as it
+   *  is now, and is served the module there is then.
+   *  A frame that holds unsaved work (`holdAwake`), or has a frame under it that does, is NOT loaded again: that would drop
+   *  what the person has not saved. It keeps its document, and takes the new version when it lets go (`holdAwake(false)`
+   *  looks again) or the next time it is opened. */
+  private syncFrames(): void {
     for (const m of [...this.mounts.values()]) {
       if (m.kind !== "frame" || m.plugin === undefined) continue;
       const now = this.plugins.find((p) => p.id === m.plugin!.id);
@@ -270,6 +277,7 @@ export class UiRuntime {
         continue;
       }
       if (micChanged) {
+        if (this.heldDeep(m)) continue;
         m.plugin = now;
         m.servedModule = this.assets({ ...m, plugin: now }).module;
         this.refreshDocument(m, "its plugin's hold on the microphone changed");
@@ -277,6 +285,10 @@ export class UiRuntime {
       }
       const module = this.assets({ ...m, plugin: now }).module;
       if (module === m.servedModule) continue;
+      if (this.heldDeep(m)) {
+        this.log(`layers: ${m.id} (${m.plugin.id}): its client changed, but it holds unsaved work; it keeps its document until it lets go`);
+        continue;
+      }
       m.plugin = now;
       m.servedModule = module;
       this.refreshDocument(m, "its plugin's client changed");
@@ -1148,6 +1160,18 @@ export class UiRuntime {
     }
   }
 
+  /** The titles of the panels that hold unsaved work now (a frame that holds itself, by its entry's title, else its plugin's name):
+   *  what Quit says it would lose. One per frame, in no set order. */
+  heldTitles(): string[] {
+    const out: string[] = [];
+    for (const m of this.mounts.values()) {
+      if (m.kind !== "frame" || m.held !== true) continue;
+      const entry = this.plugins.find((p) => p.id === m.plugin?.id)?.entries.find((e) => e.id === m.entryId);
+      out.push(String(entry?.fields.title ?? m.plugin?.name ?? ""));
+    }
+    return out;
+  }
+
   /** A frame holds itself awake (it has unsaved work) or lets go: its parent is told, and it isn't put to sleep meanwhile.
    *  The frame is the caller's own document, never a child it names: no frame holds another's. */
   holdAwake(frame: FrameRef, held: boolean): void {
@@ -1157,6 +1181,8 @@ export class UiRuntime {
     if (held) doc.held = true;
     else delete doc.held;
     this.refreshHolds(doc);
+    // A change that came while it held (a plugin's new client) is taken now.
+    if (!held) this.syncFrames();
   }
 
   /** A frame far from the screen for a while sleeps (§5.5): its document and everything under it go, and its process
@@ -1579,6 +1605,11 @@ export class UiRuntime {
       const summary = this.summaryOf(card);
       if (summary === undefined || (element === "field:preview" && summary.preview === undefined)) return undefined;
       return summaryFieldPage({ cardId: card.id, token, field: element === "field:summary" ? "summary" : "preview", summary, tokens });
+    }
+    if (element === "field:what") {
+      // A device's add card: the words block with the device's name and kind, in the one frame a part places for what the card says.
+      const pair = pairFieldPage({ cardId: card.id, token, fields: card.fields, tokens });
+      if (pair !== undefined) return pair;
     }
     if (element.startsWith("field:")) {
       const value = card.fields[element.slice("field:".length)];

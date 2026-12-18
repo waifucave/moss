@@ -3,6 +3,8 @@
 // (apps/desktop/src/main/sealed-pages.ts) and the test layer's sealed frames (`ui/testing.tsx`) both draw from this module, so a test or
 // a gallery shows a sealed frame as the app does. Moved from sealed-pages.ts without a change.
 import type { TokenValue } from "./catalogs/tokens";
+// A device's add card draws the four words the same way in both apps' own card pages and in the gallery's picture of it.
+export { pairWordsHtml, PAIR_WORDS_CSS, sealedEscape } from "@waifucave/moss-protocol";
 
 /** The card's own tokens as the page's custom properties: `card.*` alone (§5.5 "sealed frames take only these"), and
  *  only values of the kinds the catalog lets a card take. Anything else — tags, `/*` comments, `url(`/`var(`, values

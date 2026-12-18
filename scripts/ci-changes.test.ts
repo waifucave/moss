@@ -6,7 +6,7 @@ import { units } from "./acceptance/shards";
 import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
 import { COVERED } from "./ci/lane-runs";
 import { planForFiles } from "./ci/plan";
-import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea } from "./ci-changes";
+import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea, windowsUnitsFor } from "./ci-changes";
 
 const on = (changed: string[]): CiArea[] => CI_AREA_NAMES.filter((a) => areasFor(changed)[a]);
 /** Every area but the PARKED ones: what a run of everything takes (the parked ones only for their own sources). */
@@ -102,7 +102,7 @@ describe("ci-changes", () => {
     };
     // The machine job runs every machine, macOS among them, and never on a pull request.
     expect((jobs.machine!.strategy!.matrix!.include as Array<{ runner: string }>).map((r) => r.runner)).toContain("macos-latest");
-    expect(jobs.machine!.if).toStartWith("github.event_name != 'pull_request' && ");
+    expect(jobs.machine!.if).toContain("github.event_name != 'pull_request' && ");
     expect(macJobs(["packages/core/src/daemon.ts"])).toEqual(["machine", "sealed-core", "macos"]);
     expect(macJobs(["bun.lock"])).toEqual(["machine", "sealed-core", "macos"]);
     expect(macJobs([".github/workflows/ci.yml"])).toEqual(["machine", "sealed-core", "macos"]);
@@ -412,6 +412,36 @@ describe("CI for the lanes", () => {
     expect(ci.jobs["parity"]!.if).toContain("needs.changes.outputs.corelinux == 'true'");
   });
 
+  test("a head that does not typecheck starts no macOS job: each job with a macOS leg waits for the typecheck, runs when it was skipped, and a queue group runs it whatever the typecheck did", () => {
+    // (`parity` calls a workflow with one macOS leg among its Windows ones: a called workflow cannot need a job of this one, so it is left as it was; `transfer-speed` is a manual measurement run (`only=transfer-speed`) that runs no typecheck at all)
+    const mac = Object.keys(ci.jobs).filter((id) => id !== "parity" && id !== "transfer-speed" && runnersOf(ci.jobs[id]!).some((r) => r.startsWith("macos")));
+    expect(mac.sort()).toEqual(["acceptance", "acceptance-packaged", "installers", "machine", "macos", "mount-tests", "preview-device", "sealed-core", "swift", "swift-cowork-launcher"]);
+    for (const id of mac) {
+      expect(needsOf(id), id).toEqual(["changes", "typecheck"]);
+      // `!cancelled()` keeps a job whose typecheck need was SKIPPED (an area run without it) running; a plain `if:` over a skipped need skips it.
+      expect(ci.jobs[id]!.if, id).toStartWith("${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (");
+    }
+    // The Windows jobs (and the parity workflow's) do not wait for it.
+    for (const id of Object.keys(ci.jobs).filter((x) => runnersOf(ci.jobs[x]!).some((r) => r.startsWith("windows")))) expect([id, needsOf(id).includes("typecheck")]).toEqual([id, false]);
+  });
+
+  test("a red typecheck with the macOS legs skipped is NOT passed, in `gate` and in the lane gate", () => {
+    const stepOf = (id: string) => (ci.jobs[id] as unknown as { steps: Array<{ name?: string; run?: string }> }).steps.find((st) => st.name === "Every job passed, or was not needed")!.run!;
+    const needs = { changes: "success", names: "success", typecheck: "failure", machine: "skipped", macos: "skipped", acceptance: "skipped", "sealed-core": "skipped" };
+    const exit = (run: string, own: string, n: Record<string, string>) => Bun.spawnSync(["bash", "-c", run], { stdout: "pipe", stderr: "pipe", env: { ...process.env, OWN: own, NEEDS: JSON.stringify(Object.fromEntries(Object.entries(n).map(([k, v]) => [k, { result: v }]))) } }).exitCode;
+    for (const [id, own] of [["gate", ""], ["lane-gate", "true"], ["lane-gate", ""]] as const) {
+      expect([id, own, exit(stepOf(id), own, needs)]).toEqual([id, own, 1]);
+      expect([id, own, exit(stepOf(id), own, { ...needs, typecheck: "success" })]).toEqual([id, own, 0]);
+    }
+  });
+
+  test("the shell's code and the base theme also start the moss unit on Windows (acceptance-windows, which a run starts only when asked); tests, the gallery and the rest do not", () => {
+    expect(windowsUnitsFor(["plugins/moss/plugins/shell/client/Divider.tsx"])).toEqual(["moss"]);
+    expect(windowsUnitsFor(["plugins/moss/plugins/base-theme/theme.css"])).toEqual(["moss"]);
+    expect(windowsUnitsFor(["plugins/moss/plugins/shell/test/tab-pill.test.tsx", "plugins/moss/plugins/shell/gallery/screens.tsx", "packages/core/src/a.ts"])).toEqual([]);
+    expect(windowsUnitsFor(undefined)).toEqual([]);
+  });
+
   test("the lane gate is the gate without the Windows jobs, plus the acceptance run and the fence's guard", () => {
     const windows = Object.keys(ci.jobs).filter((id) => runnersOf(ci.jobs[id]!).some((r) => r.startsWith("windows")));
     expect(windows.sort()).toEqual(["acceptance-windows", "cli-windows", "computers-windows", "computers-windows-packaged", "installers-windows","link-windows", "machine-windows", "parity", "sealed-core-windows", "transfer-speed", "tree-windows", "win-peer-probe", "windows-fence", "windows-fence-guard"]);
@@ -451,7 +481,8 @@ describe("CI for the lanes", () => {
     expect(acceptance.strategy!.matrix!.unit).toBe("${{ fromJSON(needs.changes.outputs.acceptance_units) }}");
     expect(ci.jobs["acceptance-linux"]!.strategy!.matrix!.unit).toBe("${{ fromJSON(needs.changes.outputs.acceptance_units) }}");
     for (const id of ["acceptance", "acceptance-linux"]) {
-      expect(needsOf(id), id).toEqual(["changes"]);
+      // (the macOS one also waits for the typecheck, see "a head that does not typecheck starts no macOS job")
+      expect(needsOf(id), id).toEqual(id === "acceptance" ? ["changes", "typecheck"] : ["changes"]);
       expect(ci.jobs[id]!.if, id).toContain("needs.changes.outputs.acceptance == 'true'");
     }
     // The units a run can start are ON_GITHUB: the line a new unit is added to.
@@ -706,15 +737,15 @@ describe("the scope a run states", () => {
 
   test("a scoped run says SCOPED RUN, how many areas ran and were skipped, and the acceptance units; a full one says FULL RUN", () => {
     const s = all(["apps/ios/project.yml"]);
-    expect(s.scope).toBe("SCOPED RUN: 1 of 27 areas ran, 26 skipped as untouched; 0 of 29 acceptance units (1 file(s) changed since 8ce5aef0b; a manual scoped run)");
+    expect(s.scope).toBe("SCOPED RUN: 1 of 27 areas ran, 26 skipped as untouched; 0 of 30 acceptance units (1 file(s) changed since 8ce5aef0b; a manual scoped run)");
     expect(s.ran).toEqual(["scripts"]);
     expect(s.skipped).toContain("acceptance");
-    expect(all(undefined).scope).toStartWith("FULL RUN: every area, 29 of 29 acceptance units");
+    expect(all(undefined).scope).toStartWith("FULL RUN: every area, 30 of 30 acceptance units");
     // ... and it says the parked areas stayed out, and how to run them.
     expect(all(undefined).scope).toContain("parked, not run (none of their own sources changed): swift cowork previewdevice; lane start --parked runs them");
     // CI's own definition runs every area but the installers and the parked ones: still a scoped run, which says so.
-    expect(all([".github/workflows/ci.yml"]).scope).toStartWith("SCOPED RUN: 23 of 27 areas ran, 4 skipped as untouched; 29 of 29 acceptance units");
-    expect(all([".github/workflows/ci.yml", "packaging/linux/after-install.sh"]).scope).toStartWith("FULL RUN: every area, 29 of 29 acceptance units, as the 2 file(s) changed since 8ce5aef0b touched them all");
+    expect(all([".github/workflows/ci.yml"]).scope).toStartWith("SCOPED RUN: 23 of 27 areas ran, 4 skipped as untouched; 30 of 30 acceptance units");
+    expect(all([".github/workflows/ci.yml", "packaging/linux/after-install.sh"]).scope).toStartWith("FULL RUN: every area, 30 of 30 acceptance units, as the 2 file(s) changed since 8ce5aef0b touched them all");
     // A change to a parked area's own sources runs it, and the full run then has nothing left out but the installers' kind of skips.
     expect(all(["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"]).ran).toContain("swift");
     expect(all(["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"]).scope).not.toContain("parked, not run");
@@ -746,7 +777,7 @@ describe("the scope a run states", () => {
 
   test("an acceptance-only run says so", () => {
     const areas = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, a === "acceptance"])) as Record<CiArea, boolean>;
-    expect(scopeOf({ changed: [], areas, units: ON_GITHUB, why: "a manual run of only: acceptance", onlyAcceptance: true }).scope).toBe("ACCEPTANCE ONLY: 29 of 29 acceptance units; no other area (a manual run of only: acceptance)");
+    expect(scopeOf({ changed: [], areas, units: ON_GITHUB, why: "a manual run of only: acceptance", onlyAcceptance: true }).scope).toBe("ACCEPTANCE ONLY: 30 of 30 acceptance units; no other area (a manual run of only: acceptance)");
   });
 
   test("the CLI prints the same lines the workflow's outputs carry", () => {
@@ -754,11 +785,11 @@ describe("the scope a run states", () => {
     const out = run(["--all", "--why", "a push to an integration branch runs everything"]);
     expect(out).toContain("acceptance=true");
     expect(out).toContain(`acceptance_units=${JSON.stringify([...ON_GITHUB])}`);
-    expect(out).toContain("scope=FULL RUN: every area, 29 of 29 acceptance units (a push to an integration branch runs everything; parked, not run");
+    expect(out).toContain("scope=FULL RUN: every area, 30 of 30 acceptance units (a push to an integration branch runs everything; parked, not run");
     expect(out).toContain("swift=false\n");
     expect(out).toContain("cowork=false\n");
     // `--parked` runs them; `--parked-base` runs them for the lane's own diff (the base is read from this repository's history).
-    expect(run(["--all", "--parked", "--why", "x"])).toContain("scope=FULL RUN: every area, 29 of 29 acceptance units (x)");
+    expect(run(["--all", "--parked", "--why", "x"])).toContain("scope=FULL RUN: every area, 30 of 30 acceptance units (x)");
     expect(run(["--all", "--parked-base", "0000000000000000000000000000000000000000", "--why", "x"])).toContain("cowork=true\n");
     expect(run(["--only-acceptance", "--why", "x"])).toContain("workspaces=false\n");
     // A base that cannot be read here runs every area, and the scope says why.

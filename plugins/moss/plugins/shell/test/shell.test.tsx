@@ -953,7 +953,7 @@ describe("the shell", () => {
   });
 
 
-  test("Settings opens as a dialog over the tab; a card with no session (one Settings raised) closes it", async () => {
+  test("Settings opens as a dialog over the tab; a card with no session (one Settings raised) leaves it open, on the same tab, with no note", async () => {
     const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } });
     fireEvent.click(screen.getByRole("button", { name: "go settings" }));
     await act(() => settle());
@@ -961,10 +961,30 @@ describe("the shell", () => {
     expect(stubText("conversation")).toContain('"session":"code-1"');
     act(() => approvals.set([card("card-level")]));
     await act(() => settle());
-    expect(document.querySelector(".cl-window__dialog")).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("Answer the waiting card first, then open it again.");
+    expect(document.querySelector(".cl-window__dialog [data-stub='main:settings']")).toBeTruthy();
+    expect(stubText("conversation")).toContain('"session":"code-1"');
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 
+  test("Settings opened from the start page stays open when a card comes: no jump to the start page", async () => {
+    const { approvals } = await mount({ route: { route: "settings", params: {} } });
+    await act(() => settle());
+    expect(document.querySelector(".cl-window__dialog [data-stub='main:settings']")).toBeTruthy();
+    act(() => approvals.set([card("card-add")]));
+    await act(() => settle());
+    expect(document.querySelector(".cl-window__dialog [data-stub='main:settings']")).toBeTruthy();
+  });
+
+
+  test("a change the person made themselves (a card with its subject) never holds Settings shut: Settings places it", async () => {
+    const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } });
+    act(() => approvals.set([card("card-add", { subject: "device-add" })]));
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "go settings" }));
+    await act(() => settle());
+    expect(document.querySelector(".cl-window__dialog [data-stub='main:settings']")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
 
   test("a card in a session this window doesn't show holds nothing", async () => {
     const { approvals } = await mount({ route: { route: "settings", params: {} }, under: { route: "agent", params: { session: "code-1" } } });
