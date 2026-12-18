@@ -19,7 +19,7 @@ export const EDITOR_OPEN_STEP = "editor: MOSS Editor opens in the coding session
 export const EDITOR_EDIT_STEP = "editor: the editor's workbench is drawn in the panel, a file of the session's folder is opened in it, edited and saved, and the new text is on disk";
 export const EDITOR_FOLDER_STEP = "editor: after the open, the edit and the panel's close, the editor server's own folder in MOSS's build holds the same files: the same names, sizes and SHA-256 as before it was opened";
 /** MOSS's look a default, the person's own settings winning (editor-look-step.ts runs it; the name lives here so the unit lists it). */
-export const EDITOR_LOOK_STEP = "editor: MOSS's look is a default and the person's own settings win: the person turns the minimap on and picks another colour theme in their own settings.json; after the app and its engine are quit and started again, both are the person's (the minimap shown, their theme drawn without MOSS's colours), a look key they didn't set keeps MOSS's value (MOSS's editor font), and their file is as they left it";
+export const EDITOR_LOOK_STEP = "editor: MOSS's look is a default and the person's own settings win: the person turns the minimap on and picks another colour theme in their own settings.json; after the app and its engine are quit and started again, both are the person's (the minimap shown, their theme drawn without MOSS's colours), a look key they didn't set keeps MOSS's value (MOSS's editor font), and their own values in their file are as they set them";
 export const EDITOR_STEPS = [EDITOR_OPEN_STEP, EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, PANEL_CLOSE_HANG_STEP, EDITOR_LOOK_STEP] as const;
 
 export const PLUGIN_ID = "vscode";

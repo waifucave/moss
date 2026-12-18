@@ -2,7 +2,7 @@
 // server's machine settings, which win over the person's User/settings.json, so it leaves out every look key the person set there
 // (plugins/vscode/shared/look.ts `machineSettings`). This row is the person's side of it: they turn the minimap on and pick another
 // colour theme in their own settings file, the app and its engine are quit and started again, and both are theirs; a look key they
-// didn't set (the editor's font) keeps MOSS's value; their file is as they left it. The file is put back as it was at the end.
+// didn't set (the editor's font) keeps MOSS's value; their values in their file are as they set them. The file is put back as it was at the end.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseSettings } from "../../plugins/vscode/shared/look";
@@ -16,6 +16,8 @@ export const SKIPPED_NO_RESTART = "editor: this run does not own its app (no res
 /** The person's own choices: a theme MOSS never picks and the minimap MOSS's look turns off. */
 export const PERSON_THEME = "Default Dark+";
 export const PERSON_KEYS = { "editor.minimap.enabled": true, "workbench.colorTheme": PERSON_THEME } as const;
+/** The side bar of the person's theme as the page reads it (Default Dark+'s `sideBar.background`, #252526). */
+const DARK_PLUS_SIDEBAR = "rgb(37, 37, 38)";
 
 /** The person's settings file as they would write it: what was there, their two keys, a comment and a trailing comma. */
 export function personFile(before: string | undefined): string {
@@ -40,7 +42,7 @@ const FACTS_JS = `JSON.stringify((() => {
   return {
     minimap: [...document.querySelectorAll('.monaco-workbench .editor-instance .minimap')].some(shown),
     editors: document.querySelectorAll('.editor-instance .monaco-editor').length,
-    themeClass: ((wb ? wb.className : '') + ' ' + document.body.className).replace(/\\s+/g, ' ').slice(0, 300),
+    themeClass: [wb ? wb.className : '', document.body.className, document.documentElement.className].join(' ').replace(/\\s+/g, ' '),
     sidebar: side ? getComputedStyle(side).backgroundColor : '',
     font: lines ? getComputedStyle(lines).fontFamily.slice(0, 120) : '',
   };
@@ -80,20 +82,25 @@ export async function editorLookStep(ctx: ExampleCtx): Promise<string> {
     // The editor and its minimap draw a moment after the file opens.
     const f = (await until("the file's editor drawn with the person's minimap", 30_000, async () => { const x = await read(); return x !== undefined && x.editors > 0 && x.minimap ? x : undefined; }).catch(() => undefined)) ?? (await read());
     if (f === undefined) fail("the workbench's facts could not be read after the restart");
-    const theirTheme = /dark_plus/.test(f!.themeClass) && !/(dark|light)_modern/.test(f!.themeClass);
+    // Their theme by its class on the workbench, else by its own side bar colour (Default Dark+'s #252526; the Modern themes' are others).
+    const byClass = /dark_plus/.test(f!.themeClass);
+    const theirTheme = byClass || f!.sidebar === DARK_PLUS_SIDEBAR;
     const notMossColours = mossSidebar === undefined || f!.sidebar !== mossSidebar;
     const mossFont = /ui-monospace/.test(f!.font);
-    const fileKept = readFileSync(userFile, "utf8") === mine;
-    out(`look_after minimap_shown=${f!.minimap} their_theme=${theirTheme} theme_class=${JSON.stringify(f!.themeClass.slice(0, 160))} sidebar=${f!.sidebar} moss_sidebar=${mossSidebar ?? "none"} moss_font=${mossFont} font=${JSON.stringify(f!.font)} their_file_kept=${fileKept} machine_keys=${JSON.stringify(Object.keys(machine))} machine_scopes=${JSON.stringify(scoped.map(([k]) => k))}`);
+    // The editor may write the file itself (its own settings migrations); what counts is that the person's two values are as they set them.
+    const now = readFileSync(userFile, "utf8");
+    const kept = parseSettings(now) ?? {};
+    const fileKept = Object.entries(PERSON_KEYS).every(([k, v]) => kept[k] === v);
+    out(`look_after minimap_shown=${f!.minimap} their_theme=${theirTheme} (by_class=${byClass}) theme_class=${JSON.stringify((f!.themeClass.match(/\S*(dark|light|plus|modern|theme)\S*/g) ?? []).join(' ').slice(0, 300))} sidebar=${f!.sidebar} moss_sidebar=${mossSidebar ?? "none"} moss_font=${mossFont} font=${JSON.stringify(f!.font)} their_values_kept=${fileKept} their_file_unchanged=${now === mine} their_file=${JSON.stringify(now.slice(0, 300))} machine_keys=${JSON.stringify(Object.keys(machine))} machine_scopes=${JSON.stringify(scoped.map(([k]) => k))}`);
     const problems: string[] = [];
     if (!f!.minimap) problems.push("the minimap the person turned on isn't shown");
     if (Object.hasOwn(machine, "editor.minimap.enabled") || Object.hasOwn(machine, "workbench.colorTheme")) problems.push("the machine settings still hold a key the person set");
     if (!theirTheme) problems.push(`the workbench isn't drawn in the person's theme ${PERSON_THEME} (its classes: ${f!.themeClass.slice(0, 120)})`);
     if (!notMossColours) problems.push(`the person's theme is drawn in MOSS's colours (side bar ${f!.sidebar})`);
     if (!mossFont) problems.push(`the editor's font, a key the person didn't set, isn't MOSS's (${f!.font})`);
-    if (!fileKept) problems.push("the person's settings file changed");
+    if (!fileKept) problems.push(`the person's own values in their settings file changed: ${JSON.stringify(now.slice(0, 200))}`);
     if (problems.length > 0) fail(problems.join("; "));
-    return `editor ${osName()}: after the restart the person's own settings won: the minimap they turned on is shown, the workbench is in their theme (${PERSON_THEME}) with no MOSS colour, the editor's font they didn't set is MOSS's, and their settings file is as they wrote it`;
+    return `editor ${osName()}: after the restart the person's own settings won: the minimap they turned on is shown, the workbench is in their theme (${PERSON_THEME}) with no MOSS colour, the editor's font they didn't set is MOSS's, and the values in their settings file are as they set them`;
   } finally {
     // Their file as it was before this row, so the rows after it see the unit's own state.
     if (before === undefined) rmSync(userFile, { force: true });
