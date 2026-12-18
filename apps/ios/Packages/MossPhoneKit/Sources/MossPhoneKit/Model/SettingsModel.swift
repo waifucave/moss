@@ -1,16 +1,60 @@
 import Foundation
 import Observation
 
-/// The Settings screen: the paired computer, Unpair behind a confirmation, and the app's version.
+/// One ordered section of the selected environment's settings list.
+public struct SettingsSectionGroup: Identifiable, Hashable, Sendable {
+    public var id: String
+    public var title: String
+    public var entries: [SettingsEntry]
+    public init(id: String, title: String, entries: [SettingsEntry]) {
+        self.id = id
+        self.title = title
+        self.entries = entries
+    }
+}
+
+/// A choice marked `confirm` waiting for the person's one plain confirmation alert before `settings.set` is sent.
+public struct PendingSettingConfirmation: Identifiable, Hashable, Sendable {
+    public var id: String { "\(computer)|\(entry.id)|\(choice.id)" }
+    public var computer: String
+    public var entry: SettingsEntry
+    public var choice: SettingChoice
+    public init(computer: String, entry: SettingsEntry, choice: SettingChoice) {
+        self.computer = computer
+        self.entry = entry
+        self.choice = choice
+    }
+}
+
+/// The Settings screen: every environment's settings from the engine's one settings list, plus this phone's pairing and about rows.
 @MainActor @Observable
 public final class SettingsModel {
     public private(set) var computer: PairedComputer?
     public private(set) var connection: ConnectionState = .connected
+    public private(set) var environments: [SettingsComputerList] = []
+    public var selectedEnvironment: String = ""
+    public private(set) var olderMoss = false
+    public private(set) var loadedSettings = false
+    public private(set) var pendingConfirmation: PendingSettingConfirmation?
+    public private(set) var rowErrors: [String: String] = [:]
+    /// Editable drafts for `number` and `text` fields only; secrets are never stored in this model.
+    public var drafts: [String: String] = [:]
+    public private(set) var remoteChoices: [String: [SettingChoice]] = [:]
+    public private(set) var loadingChoices: Set<String> = []
+    public private(set) var choicesErrors: [String: String] = [:]
     public var confirmingUnpair = false
+    public let app: PhoneApp
     public let version: String
+    @ObservationIgnored public private(set) var reloadTask: Task<Void, Never>?
     @ObservationIgnored private let client: EngineClient
 
-    public init(client: EngineClient, version: String = SettingsModel.bundleVersion()) { self.client = client; self.version = version }
+    public let olderMossLine = "Update MOSS on this environment to view and change its settings here."
+
+    public init(client: EngineClient, app: PhoneApp = .moss, version: String = SettingsModel.bundleVersion()) {
+        self.client = client
+        self.app = app
+        self.version = version
+    }
 
     nonisolated public static func bundleVersion(_ bundle: Bundle = .main) -> String {
         let v = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -18,12 +62,280 @@ public final class SettingsModel {
         return "\(v) (\(b))"
     }
 
+    public var selectedList: SettingsComputerList? {
+        if let found = environments.first(where: { $0.computer == selectedEnvironment }) { return found }
+        return environments.first(where: \.isSelf) ?? environments.first
+    }
+
+    /// Sections in the list's order, filtered to this app and known kinds; empty sections are omitted.
+    public var sections: [SettingsSectionGroup] {
+        guard let list = selectedList else { return [] }
+        var order: [String] = []
+        var grouped: [String: [SettingsEntry]] = [:]
+        for entry in list.entries {
+            guard entry.shown(in: app), entry.knownKind != nil else { continue }
+            if grouped[entry.section] == nil { order.append(entry.section) }
+            grouped[entry.section, default: []].append(entry)
+        }
+        return order.compactMap { sectionId in
+            guard let items = grouped[sectionId], !items.isEmpty else { return nil }
+            return SettingsSectionGroup(id: sectionId, title: Self.sectionTitle(for: sectionId, entries: items), entries: items)
+        }
+    }
+
+    public func entry(id: String) -> SettingsEntry? {
+        selectedList?.entries.first { $0.id == id }
+    }
+
+    public func canEdit(_ entry: SettingsEntry) -> Bool {
+        guard let list = selectedList, list.online, !list.older else { return false }
+        guard let kind = entry.knownKind, kind != .state else { return false }
+        return entry.change == .yes || entry.change == .confirm
+    }
+
     public func load() async {
         computer = await client.pairedComputer
         connection = await client.connectionState()
+        await reloadSettings()
     }
 
-    /// "Seen now", "Seen 2 h ago": when the link last carried anything.
+    /// Loads and listens to live events while the Settings screen is open (cancelled automatically when the sheet closes).
+    public func run() async {
+        let stream = await client.events()
+        await load()
+        for await event in stream {
+            if Task.isCancelled { break }
+            apply(event)
+        }
+    }
+
+    public func reloadSettings() async {
+        do {
+            let list = try await client.settingsList(computer: nil)
+            olderMoss = false
+            environments = list
+            if selectedEnvironment.isEmpty || !list.contains(where: { $0.computer == selectedEnvironment }) {
+                selectedEnvironment = list.first(where: \.isSelf)?.computer ?? list.first?.computer ?? ""
+            }
+        } catch is SettingsNotOffered {
+            olderMoss = true
+            environments = []
+        } catch {
+            // Keep the last list shown if a refresh fails while offline or reconnecting.
+        }
+        loadedSettings = true
+    }
+
+    public func apply(_ event: EngineEvent) {
+        switch event {
+        case .settingsChanged:
+            reloadTask?.cancel()
+            reloadTask = Task { await self.reloadSettings() }
+        case .eventsMissed:
+            reloadTask?.cancel()
+            reloadTask = Task { await self.reloadSettings() }
+        case .connection(let state):
+            connection = state
+            if case .connected = state {
+                reloadTask?.cancel()
+                reloadTask = Task { await self.reloadSettings() }
+            }
+        default:
+            break
+        }
+    }
+
+    // MARK: Row errors, drafts, and choices
+
+    private func rowKey(computer: String, id: String) -> String { "\(computer)|\(id)" }
+
+    private func choicesKey(computer: String, list: String) -> String { "\(computer)|\(list)" }
+
+    public func error(for entry: SettingsEntry) -> String? {
+        guard let env = selectedList?.computer else { return nil }
+        return rowErrors[rowKey(computer: env, id: entry.id)]
+    }
+
+    public func draft(for entry: SettingsEntry) -> String {
+        guard let env = selectedList?.computer else { return entry.value?.editableText ?? "" }
+        return drafts[rowKey(computer: env, id: entry.id)] ?? (entry.value?.editableText ?? "")
+    }
+
+    public func setDraft(_ text: String, for entry: SettingsEntry) {
+        guard entry.knownKind == .text || entry.knownKind == .number, let env = selectedList?.computer else { return }
+        drafts[rowKey(computer: env, id: entry.id)] = text
+    }
+
+    public func choices(for entry: SettingsEntry) -> [SettingChoice] {
+        if let inline = entry.choices { return inline }
+        if let list = entry.choicesFrom, let env = selectedList?.computer {
+            return remoteChoices[choicesKey(computer: env, list: list)] ?? []
+        }
+        return []
+    }
+
+    public func isLoadingChoices(for entry: SettingsEntry) -> Bool {
+        guard let list = entry.choicesFrom, let env = selectedList?.computer else { return false }
+        return loadingChoices.contains(choicesKey(computer: env, list: list))
+    }
+
+    public func choicesError(for entry: SettingsEntry) -> String? {
+        guard let list = entry.choicesFrom, let env = selectedList?.computer else { return nil }
+        return choicesErrors[choicesKey(computer: env, list: list)]
+    }
+
+    public func displayTitle(forChoice entry: SettingsEntry) -> String {
+        guard let current = entry.value, current != .null else { return "None" }
+        if let match = choices(for: entry).first(where: { $0.value == current }) {
+            return match.title
+        }
+        return current.displayText
+    }
+
+    public func loadChoices(for entry: SettingsEntry) async {
+        guard let list = entry.choicesFrom, let env = selectedList?.computer else { return }
+        let key = choicesKey(computer: env, list: list)
+        loadingChoices.insert(key)
+        choicesErrors[key] = nil
+        defer { loadingChoices.remove(key) }
+        do {
+            remoteChoices[key] = try await client.settingsChoices(computer: env, list: list)
+        } catch let refused as SettingsRefused {
+            choicesErrors[key] = refused.words
+        } catch {
+            choicesErrors[key] = error.localizedDescription
+        }
+    }
+
+    // MARK: Edits
+
+    public func setToggle(_ entry: SettingsEntry, to value: Bool) async {
+        guard canEdit(entry), entry.knownKind == .toggle else { return }
+        await sendSet(entry, value: .bool(value), confirmed: false)
+    }
+
+    public func choose(_ entry: SettingsEntry, value: SettingValue, choice: SettingChoice? = nil) async {
+        guard canEdit(entry), entry.knownKind == .choice else { return }
+        if entry.value == value { return }
+        let matched = choice ?? choices(for: entry).first(where: { $0.value == value })
+        if entry.change == .confirm, let matched, matched.confirm {
+            guard let env = selectedList?.computer else { return }
+            pendingConfirmation = PendingSettingConfirmation(computer: env, entry: entry, choice: matched)
+            return
+        }
+        await sendSet(entry, value: value, confirmed: false)
+    }
+
+    public func confirmPending() async {
+        guard let pending = pendingConfirmation else { return }
+        pendingConfirmation = nil
+        await sendSet(pending.entry, computer: pending.computer, value: pending.choice.value, confirmed: true)
+    }
+
+    public func cancelConfirmation() {
+        pendingConfirmation = nil
+    }
+
+    public func setNumber(_ entry: SettingsEntry, text: String) async {
+        guard canEdit(entry), entry.knownKind == .number, let env = selectedList?.computer else { return }
+        let key = rowKey(computer: env, id: entry.id)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let number = Double(trimmed), number.isFinite else {
+            rowErrors[key] = "\(entry.title) takes a number"
+            return
+        }
+        await sendSet(entry, computer: env, value: .number(number), confirmed: false)
+    }
+
+    public func setText(_ entry: SettingsEntry, text: String) async {
+        guard canEdit(entry), entry.knownKind == .text else { return }
+        await sendSet(entry, value: .text(text), confirmed: false)
+    }
+
+    /// Sends a secret directly to the environment (or `nil` to remove it). Never keeps the secret string in this model.
+    public func setSecret(_ entry: SettingsEntry, value: String?) async {
+        guard canEdit(entry), entry.knownKind == .secret else { return }
+        let payload: SettingValue
+        if let value {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            payload = .text(trimmed)
+        } else {
+            payload = .null
+        }
+        await sendSet(entry, value: payload, confirmed: false)
+    }
+
+    private func sendSet(_ entry: SettingsEntry, computer givenComputer: String? = nil, value: SettingValue, confirmed: Bool) async {
+        guard let env = givenComputer ?? selectedList?.computer else { return }
+        let key = rowKey(computer: env, id: entry.id)
+        rowErrors[key] = nil
+        do {
+            let updated = try await client.settingsSet(computer: env, id: entry.id, value: value, confirmed: confirmed)
+            replace(updated, in: env)
+            if entry.knownKind != .secret {
+                drafts[key] = nil
+            }
+        } catch let refused as SettingsRefused {
+            rowErrors[key] = refused.words
+        } catch {
+            rowErrors[key] = error.localizedDescription
+        }
+    }
+
+    private func replace(_ entry: SettingsEntry, in computer: String) {
+        guard let ci = environments.firstIndex(where: { $0.computer == computer }),
+              let ei = environments[ci].entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        environments[ci].entries[ei] = entry
+        environments[ci].asOf = max(environments[ci].asOf ?? 0, entry.asOf)
+    }
+
+    // MARK: Formatting
+
+    /// Offline banner line for the selected environment: `"Offline · as of <time>"`, or `nil` when online.
+    public func offlineAsOfText(now: Int64) -> String? {
+        guard let list = selectedList, !list.online else { return nil }
+        if let asOf = list.asOf {
+            return "Offline · as of \(TimeText.divider(at: asOf, now: now))"
+        }
+        return "Offline"
+    }
+
+    /// Older-MOSS line for a remote environment in the picker, or `nil` when current.
+    public func olderEnvironmentText() -> String? {
+        guard let list = selectedList, list.older else { return nil }
+        return "Update MOSS on \(list.computer) to change its settings here."
+    }
+
+    public static func sectionTitle(for sectionId: String, entries: [SettingsEntry] = []) -> String {
+        switch sectionId {
+        case "account": return "Account"
+        case "keys": return "Keys"
+        case "devices": return "Devices"
+        case "appearance": return "Appearance"
+        case "notifications": return "Notifications"
+        case "plugins": return "Plugins"
+        case "tools": return "Tools"
+        case "levels": return "Approval level"
+        default:
+            if sectionId.hasPrefix("bot:") {
+                if let first = entries.first?.title, let colon = first.range(of: ": ") {
+                    let prefix = String(first[..<colon.lowerBound])
+                    if !prefix.isEmpty { return prefix }
+                }
+                let raw = String(sectionId.dropFirst(4))
+                return raw.prefix(1).uppercased() + raw.dropFirst()
+            }
+            if sectionId.hasPrefix("plugin:") {
+                var raw = String(sectionId.dropFirst(7))
+                if raw.hasPrefix("moss/") { raw = String(raw.dropFirst(5)) }
+                return raw.prefix(1).uppercased() + raw.dropFirst()
+            }
+            return sectionId.prefix(1).uppercased() + sectionId.dropFirst()
+        }
+    }
+
+    /// "Connected now", "Last seen 2 hours ago": when the link last carried anything.
     public func lastSeenText(now: Int64) -> String {
         if case .connected = connection { return "Connected now" }
         let at: Int64? = { if case .unreachable(let s) = connection { return s ?? computer?.lastSeen } else { return nil } }()
@@ -33,13 +345,14 @@ public final class SettingsModel {
         return "Last seen \(s)"
     }
 
-    /// The computer's displays, to watch and drive one (Screen).
+    /// The paired environment's displays, to watch and drive one (Screen).
     public func displaysModel() -> ScreenDisplaysModel { ScreenDisplaysModel(client: client) }
 
-    /// The person confirmed. Forgets this computer; the app goes back to the pairing screen.
+    /// The person confirmed. Forgets this environment; the app goes back to the pairing screen.
     public func unpair() async {
         await client.unpair()
         computer = nil
+        environments = []
         confirmingUnpair = false
     }
 }

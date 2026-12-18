@@ -1626,6 +1626,290 @@ impl Notice {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The one settings list (`settings.list`, `settings.choices`, `settings.set`, `settings_changed`)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Features named in `protocol.hello`'s result (`features`).
+pub fn hello_features(v: &Value) -> Vec<String> {
+    strings(v, "features", 64).into_iter().take(64).collect()
+}
+
+/// A setting's value: a toggle's boolean, a finite number, text, or null for none. Never a secret in a read.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum SettingValue {
+    Bool { value: bool },
+    Number { value: f64 },
+    Text { value: String },
+    Null,
+}
+
+/// One of a choice's options (`SettingChoice`). `confirm`: choosing it needs the person's one plain confirmation on this device.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SettingChoice {
+    pub value: SettingValue,
+    pub title: String,
+    pub confirm: bool,
+}
+
+/// What this caller may do to a setting (`SettingChange`). An unknown value reads as `No`.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum SettingChange {
+    Yes,
+    Confirm,
+    Here,
+    No,
+}
+
+/// Whose a setting is (`SettingBelongs`).
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum SettingBelongs {
+    Computer,
+    Person,
+    Bot { id: String },
+}
+
+/// One entry of an environment's settings list (`SettingsEntry`). `kind` is an open string; the app skips an unknown kind.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SettingsEntry {
+    pub id: String,
+    pub section: String,
+    pub title: String,
+    pub help: Option<String>,
+    pub apps: Vec<String>,
+    pub kind: String,
+    pub choices: Option<Vec<SettingChoice>>,
+    pub choices_from: Option<String>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    /// Never populated on a `secret` entry.
+    pub value: Option<SettingValue>,
+    /// A `secret` entry's state: whether a key is stored.
+    pub set: Option<bool>,
+    pub belongs: SettingBelongs,
+    pub here_line: Option<String>,
+    pub change: SettingChange,
+    pub as_of: i64,
+}
+
+/// One environment's settings list (`SettingsComputerList`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SettingsComputerList {
+    pub computer: String,
+    pub device: String,
+    pub is_self: bool,
+    pub online: bool,
+    pub older: bool,
+    pub as_of: Option<i64>,
+    pub entries: Vec<SettingsEntry>,
+}
+
+fn setting_value_of(v: &Value, display_only: bool) -> Option<SettingValue> {
+    match v {
+        Value::Null => Some(SettingValue::Null),
+        Value::Bool(b) => Some(SettingValue::Bool { value: *b }),
+        Value::Number(n) => n.as_f64().filter(|f| f.is_finite()).map(|value| SettingValue::Number { value }),
+        Value::String(s) => {
+            if display_only {
+                Some(SettingValue::Text { value: sealed_escape(&s.chars().take(8192).collect::<String>(), false) })
+            } else {
+                (!s.chars().any(prose_unshown) && s.encode_utf16().count() <= 8192).then(|| SettingValue::Text { value: s.clone() })
+            }
+        }
+        _ => None,
+    }
+}
+
+fn setting_value_to_json(v: &SettingValue) -> Result<Value, CoreError> {
+    match v {
+        SettingValue::Bool { value } => Ok(json!(*value)),
+        SettingValue::Number { value } => {
+            if !value.is_finite() {
+                return Err(CoreError::invalid("not a finite number"));
+            }
+            Ok(json!(*value))
+        }
+        SettingValue::Text { value } => {
+            if value.encode_utf16().count() > 8192 {
+                return Err(CoreError::invalid("setting value is too long"));
+            }
+            Ok(json!(value))
+        }
+        SettingValue::Null => Ok(Value::Null),
+    }
+}
+
+pub fn setting_choice(v: &Value) -> Option<SettingChoice> {
+    let val = match v.get("value")? {
+        Value::Bool(b) => SettingValue::Bool { value: *b },
+        Value::Number(n) => SettingValue::Number { value: n.as_f64().filter(|f| f.is_finite())? },
+        Value::String(s) if !s.is_empty() && s.encode_utf16().count() <= 256 && !s.chars().any(unshown) => SettingValue::Text { value: s.clone() },
+        _ => return None,
+    };
+    let title = text(v, "title", 200).filter(|t| !t.trim().is_empty())?;
+    Some(SettingChoice { value: val, title, confirm: boolean(v, "confirm").unwrap_or(false) })
+}
+
+fn setting_belongs(v: Option<&Value>) -> Option<SettingBelongs> {
+    match v? {
+        Value::String(s) if s == "computer" => Some(SettingBelongs::Computer),
+        Value::String(s) if s == "person" => Some(SettingBelongs::Person),
+        Value::Object(m) => m.get("bot").and_then(Value::as_str).filter(|b| is_bot_id(b)).map(|id| SettingBelongs::Bot { id: id.to_string() }),
+        _ => None,
+    }
+}
+
+pub fn settings_entry(v: &Value) -> Option<SettingsEntry> {
+    let id = value(v, "id", 300)?;
+    let section = value(v, "section", 128)?;
+    let title = text(v, "title", 200).filter(|t| !t.trim().is_empty())?;
+    let mut apps: Vec<String> = Vec::new();
+    for a in arr(v, "apps").iter().filter_map(Value::as_str) {
+        if matches!(a, "moss" | "moss-code") && !apps.iter().any(|x| x == a) {
+            apps.push(a.to_string());
+        }
+    }
+    if apps.is_empty() {
+        return None;
+    }
+    let kind = value(v, "kind", 32)?;
+    let belongs = setting_belongs(get(v, "belongs"))?;
+    let as_of = int(v, "asOf")?;
+    let choices = get(v, "choices").and_then(Value::as_array).map(|a| a.iter().filter_map(setting_choice).take(64).collect());
+    let choices_from = value(v, "choicesFrom", 64);
+    let min = get(v, "min").and_then(Value::as_f64).filter(|n| n.is_finite());
+    let max = get(v, "max").and_then(Value::as_f64).filter(|n| n.is_finite());
+    // A secret entry never carries a value.
+    let val = if kind == "secret" { None } else { v.get("value").and_then(|x| setting_value_of(x, kind == "state")) };
+    let change = match raw_str(v, "change").unwrap_or("no") {
+        "yes" => SettingChange::Yes,
+        "confirm" => SettingChange::Confirm,
+        "here" => SettingChange::Here,
+        _ => SettingChange::No,
+    };
+    Some(SettingsEntry {
+        id,
+        section,
+        title,
+        help: text(v, "help", 1000).filter(|t| !t.trim().is_empty()),
+        apps,
+        kind,
+        choices,
+        choices_from,
+        min,
+        max,
+        value: val,
+        set: boolean(v, "set"),
+        belongs,
+        here_line: text(v, "hereLine", 300).filter(|t| !t.trim().is_empty()),
+        change,
+        as_of,
+    })
+}
+
+pub fn settings_computer(v: &Value) -> Option<SettingsComputerList> {
+    let computer = value(v, "computer", 63)?;
+    let device = value(v, "device", 64)?;
+    let is_self = boolean(v, "self")?;
+    let online = boolean(v, "online")?;
+    Some(SettingsComputerList {
+        computer,
+        device,
+        is_self,
+        online,
+        older: boolean(v, "older").unwrap_or(false),
+        as_of: int(v, "asOf"),
+        entries: arr(v, "entries").iter().filter_map(settings_entry).take(512).collect(),
+    })
+}
+
+pub fn settings_list_of(v: &Value) -> Result<Vec<SettingsComputerList>, CoreError> {
+    answer_of(v, "settings.list")?;
+    Ok(arr(v, "computers").iter().filter_map(settings_computer).take(64).collect())
+}
+
+pub fn settings_choices_of(v: &Value) -> Result<Vec<SettingChoice>, CoreError> {
+    answer_of(v, "settings.choices")?;
+    Ok(arr(v, "choices").iter().filter_map(setting_choice).take(10_000).collect())
+}
+
+pub fn settings_set_of(v: &Value) -> Result<SettingsEntry, CoreError> {
+    answer_of(v, "settings.set")?;
+    if boolean(v, "applied") != Some(true) {
+        return Err(CoreError::protocol("settings.set did not confirm it applied"));
+    }
+    get(v, "entry").and_then(settings_entry).ok_or_else(|| CoreError::protocol("settings.set answered no entry"))
+}
+
+/// A `settings_changed` event's params: the environment name and the changed entry ids (may be empty).
+pub fn settings_change(params: &Value) -> Option<(String, Vec<String>)> {
+    let computer = value(params, "computer", 63)?;
+    let ids = arr(params, "ids")
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|s| !s.is_empty() && s.encode_utf16().count() <= 300 && !s.chars().any(unshown))
+        .take(512)
+        .map(str::to_string)
+        .collect();
+    Some((computer, ids))
+}
+
+fn need_computer(computer: &str) -> Result<(), CoreError> {
+    if computer.is_empty() || computer.encode_utf16().count() > 63 || computer.chars().any(unshown) {
+        return Err(CoreError::invalid("not an environment name"));
+    }
+    Ok(())
+}
+
+fn need_setting_id(id: &str) -> Result<(), CoreError> {
+    if id.is_empty() || id.encode_utf16().count() > 300 || id.chars().any(unshown) {
+        return Err(CoreError::invalid("not a setting id"));
+    }
+    Ok(())
+}
+
+fn need_choice_list(list: &str) -> Result<(), CoreError> {
+    if list.is_empty() || list.encode_utf16().count() > 64 || list.chars().any(unshown) {
+        return Err(CoreError::invalid("not a choice list"));
+    }
+    Ok(())
+}
+
+/// `settings.list`: every environment's settings (or one's).
+pub async fn settings_list(c: &impl Caller, computer: Option<String>) -> Result<Vec<SettingsComputerList>, CoreError> {
+    let p = match computer {
+        Some(name) => {
+            need_computer(&name)?;
+            json!({ "computer": name })
+        }
+        None => json!({}),
+    };
+    let r = c.call_json("settings.list", p).await?;
+    settings_list_of(&r)
+}
+
+/// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
+pub async fn settings_choices(c: &impl Caller, computer: &str, list: &str) -> Result<Vec<SettingChoice>, CoreError> {
+    need_computer(computer)?;
+    need_choice_list(list)?;
+    let r = c.call_json("settings.choices", json!({ "computer": computer, "list": list })).await?;
+    settings_choices_of(&r)
+}
+
+/// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
+/// Never logs `value` (it may be a secret).
+pub async fn settings_set(c: &impl Caller, computer: &str, id: &str, value: SettingValue, confirmed: bool) -> Result<SettingsEntry, CoreError> {
+    need_computer(computer)?;
+    need_setting_id(id)?;
+    let val = setting_value_to_json(&value)?;
+    let mut p = json!({ "computer": computer, "id": id, "value": val });
+    if confirmed {
+        p["confirmed"] = json!(true);
+    }
+    let r = c.call_json("settings.set", p).await?;
+    settings_set_of(&r)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Sizes, for the event queue's byte cap: every string a record holds, plus a little for the rest. Written out, so a
 // new field is counted where it is added.
 // ---------------------------------------------------------------------------------------------------------------

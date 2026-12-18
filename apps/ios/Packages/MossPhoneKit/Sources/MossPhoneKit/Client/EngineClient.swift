@@ -98,6 +98,13 @@ public protocol EngineClient: AnyObject, Sendable {
     func noticesSeen(id: String?) async throws
     func noticesDismiss(id: String?) async throws
 
+    /// `settings.list`: every environment's settings list (or one's). Throws `SettingsNotOffered` on an older MOSS.
+    func settingsList(computer: String?) async throws -> [SettingsComputerList]
+    /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
+    /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
+
     /// The state of the link now (`events()` tells the changes), and forgetting this computer.
     func connectionState() async -> ConnectionState
     func unpair() async
@@ -159,4 +166,8 @@ public extension EngineClient {
     func notices() async throws -> [EngineNotice] { [] }
     func noticesSeen(id: String?) async throws {}
     func noticesDismiss(id: String?) async throws {}
+    /// A client that doesn't offer the one settings list reads as an older MOSS.
+    func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
 }
