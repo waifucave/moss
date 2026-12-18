@@ -1,0 +1,71 @@
+{
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): MOSS's own GridCraft build (vendor/craft), from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. Read only by the release and build scripts, never by the engine.",
+  "build": 1,
+  "fetch": {
+    "all": [
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.0.0/gridcraft-0.20.0-web.zip",
+        "sha256": "6a71d9b7d8ed1b5fced839359f09fc55fc9811756b329ac6e4a1b123bc9ffb21",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/gridcraft-web"
+      }
+    ],
+    "darwin-arm64": [
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.0.0/gridcraft-0.20.0-darwin-arm64.zip",
+        "sha256": "9ac3ccf5e411668d3bb8ed877026321313acbf8dd6ba13970cc4d286e4920a03",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/gridcraft-cli",
+        "executables": {
+          "gridcraft-cli": {
+            "entitlements": []
+          }
+        }
+      }
+    ],
+    "linux-arm64": [
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.0.0/gridcraft-0.20.0-linux-arm64.zip",
+        "sha256": "6e44661c387dc8cea901edf442de0222c08ae638729101f00ed2bb4e8af1559b",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/gridcraft-cli",
+        "executables": {
+          "gridcraft-cli": {
+            "entitlements": []
+          }
+        }
+      }
+    ],
+    "linux-x64": [
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.0.0/gridcraft-0.20.0-linux-x64.zip",
+        "sha256": "cce2463434d7cf64eb772e62bcd0f73d597d6fefe37c4faec00455202e56a11b",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/gridcraft-cli",
+        "executables": {
+          "gridcraft-cli": {
+            "entitlements": []
+          }
+        }
+      }
+    ],
+    "windows-x64": [
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.0.0/gridcraft-0.20.0-windows-x64.zip",
+        "sha256": "07269e4f5184e88c2856aed0e9509eb709a90c0153c0da35cb92ebaa83cf2236",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/gridcraft-cli",
+        "executables": {
+          "gridcraft-cli.exe": {
+            "entitlements": []
+          }
+        }
+      }
+    ]
+  }
+}

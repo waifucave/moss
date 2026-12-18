@@ -2,7 +2,9 @@
 
 Documents, Sheets and Slides: three panels beside a session in MOSS Code, for .docx, .xlsx and .pptx files.
 
-Documents, Sheets and Slides run WordCraft, GridCraft and DeckCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from their GitHub releases. Their licence and notice texts are in `LICENSES/`.
+Documents and Slides run WordCraft and DeckCraft by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from their GitHub releases. Sheets runs MOSS's own build of GridCraft by the ArtCraft team (MIT or Apache-2.0), from its pinned source with MOSS's changes (`vendor/craft/README.md` lists them), in MOSS's look; it comes with MOSS in `editors/gridcraft-web/`, with its licence and notice files. Their licence and notice texts are in `LICENSES/`.
+
+Sheets is always drawn in MOSS's look (MOSS's tokens become GridCraft's theme). Its command bar is a device setting (`sheetsLook`): MOSS's toolbar (the default), with GridCraft's title row, ribbon and File tab off, or GridCraft's own ribbon. MOSS's toolbar holds the file's actions, undo and redo, font and size, bold, italic, underline, text and fill colour, borders, alignment, wrap, merge, number formats, inserting and deleting rows and columns, and a More menu with the rest of GridCraft's commands from its own command list; each runs one of GridCraft's commands by id.
 
 - Each editor is downloaded once, when the person presses "Get the editor" in its panel (the manifest's `downloads`, pinned by URL, size and SHA-256; the engine fetches and checks it).
 - Files open from the Files panel's preview ("Open in Sheets"), from Open…, or by a bot (`OfficeOpen`), and save through MOSS's files: never the browser's picker or a download.

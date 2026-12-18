@@ -1,0 +1,13 @@
+diff --git a/crates/theme/themes/artcraft.json b/crates/theme/themes/artcraft.json
+index aec135d..848e251 100644
+--- a/crates/theme/themes/artcraft.json
++++ b/crates/theme/themes/artcraft.json
+@@ -2,7 +2,7 @@
+   "schema": "craft-design-theme",
+   "schema_version": 1,
+   "id": "craft.artcraft",
+-  "name": "ArtCraft",
++  "name": "Suite",
+   "version": 1,
+   "variants": "both",
+   "contrast_intent": "standard",

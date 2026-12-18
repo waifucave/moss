@@ -70,6 +70,8 @@ describe("moss.json", () => {
       const pin = lock.platforms[platform]!;
       expect(entries).toHaveLength(1);
       expect([platform, entries[0]!.url, entries[0]!.sha256, entries[0]!.into, entries[0]!.format, entries[0]!.strip]).toEqual([platform, pin.url, pin.sha256, "server", pin.unpack, undefined]);
+      // The one file left out of the staged server on every system (the bundled debugger's readme; see moss.build.json).
+      expect((entries[0] as { exclude?: string[] }).exclude).toEqual(["extensions/ms-vscode.js-debug/readme.md"]);
     }
     expect(JSON.stringify(build)).not.toContain("darwin-x64");
     // The node binary: on macOS signed again with exactly what V8 needs (it writes machine code and runs it); nowhere else an entitlement.
