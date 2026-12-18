@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { BlockView, type BlockReaction, type Port } from "./Block";
 import { LINE_LIGHT, lightPieces, planMessage, ringStartAt, type MessagePlan, type Reaction } from "./message";
-import { bounds, EMPTY_LAYOUT, place, rectOf, SIZE, type Layout, type Point, type Rect } from "./layout";
+import { bounds, EMPTY_LAYOUT, OPEN_GROW, openRoom, place, rectOf, SIZE, type Layout, type Point, type Rect } from "./layout";
 import { livePeers, type LinkState, type Wave } from "./links";
 import type { BackendLook, BotState } from "./look";
 import { buildModel, type Block, type BotFacePins, type CanvasModel, type Edge } from "./model";
@@ -206,6 +206,10 @@ export function Canvas(p: CanvasProps) {
 
   // ---- Opening a block; clicking elsewhere closes it ----
   const [open, setOpen] = useState<string | undefined>(p.initial?.open);
+  // The room around the open block: the card fits it (layout.ts), so it never covers another block's head and nothing is moved for it.
+  const openShown = open === undefined ? undefined : shown.find((b) => b.id === open);
+  const openRoomNow = openShown === undefined ? undefined : openRoom(rects.get(openShown.id)!, rects.get(openShown.id)!.w + OPEN_GROW[openShown.type], [...rects].filter(([id]) => id !== openShown.id).map(([, r]) => r));
+
   // Its last line: read each time a block is opened, and again when its session changes while it is open.
   const [lines, setLines] = useState<Record<string, string | null>>({});
   const openBlock = open === undefined ? undefined : model.byId.get(open);
@@ -397,6 +401,7 @@ export function Canvas(p: CanvasProps) {
                 rect={rects.get(b.id)!}
                 {...(b.backend !== undefined && p.backends.has(b.backend) ? { look: p.backends.get(b.backend)! } : {})}
                 open={open === b.id}
+                {...(open === b.id && openRoomNow !== undefined ? { room: openRoomNow } : {})}
                 joined={joined.get(b.id) ?? NONE}
                 dragging={drag?.id === b.id}
                 {...(p.links.heard[`to:${b.id}`] !== undefined ? { heard: p.links.heard[`to:${b.id}`]! } : {})}
