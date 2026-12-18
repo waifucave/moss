@@ -34,7 +34,7 @@ export interface SettingsSources {
   /** Calls one of this engine's methods as the person's app on this environment: the handler that owns the value. */
   call(method: string, params: unknown): Promise<unknown>;
   /** Changes this environment's own level. A raise carries its proof: the person's terminal, or the list's confirmed press. */
-  setLevel(level: Level, proof: "terminal" | "confirmed" | undefined): Promise<void>;
+  setLevel(level: Level, proof: "terminal" | "confirmed"): Promise<void>;
   /** The person's stored `computers.mode` (settings.ts's one reader), and its writer (settings.json). */
   attach(): string | undefined;
   setAttach(mode: "attached" | "by-folder"): Promise<void>;
@@ -267,7 +267,9 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
     value: self.level, belongs: "computer", rule: "level",
   }, async (value, how) => {
     const level = value as Level;
-    await s.setLevel(level, how.terminal ? "terminal" : how.confirmed ? "confirmed" : undefined);
+    // The list has judged this change for its caller (who.ts: Fully automatic only with `confirmed`, or from the terminal
+    // here), so every raise it lets through carries the list's proof; a lowering needs none.
+    await s.setLevel(level, how.terminal ? "terminal" : "confirmed");
   });
   const attach = s.attach() === "by-folder" ? "by-folder" : "attached";
   put({

@@ -18,7 +18,7 @@ import type { SecretStore } from "../contracts/secret-store";
 import { RecordStream } from "../sync/record-stream";
 import type { SettingsSources } from "./entries";
 import { mountSettingsLink } from "./rpc";
-import { SettingsList, type SettingsRecordStore } from "./service";
+import { SettingsList, type SettingsRecordStore, type StoredSettingsRecord } from "./service";
 
 /** The records' file: `<home>/settings/settings-lists.json`, one text per environment by device id. Never a secret. */
 export function fileRecordStore(home: string): SettingsRecordStore {
@@ -28,7 +28,12 @@ export function fileRecordStore(home: string): SettingsRecordStore {
       try {
         const v: unknown = JSON.parse(readFileSync(file, "utf8"));
         if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
-        return Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string"));
+        const out: Record<string, StoredSettingsRecord> = {};
+        for (const [id, r] of Object.entries(v as Record<string, unknown>)) {
+          const x = r as { text?: unknown; at?: unknown } | null;
+          if (x !== null && typeof x === "object" && typeof x.text === "string" && typeof x.at === "number" && Number.isSafeInteger(x.at) && x.at >= 0) out[id] = { text: x.text, at: x.at };
+        }
+        return out;
       } catch {
         return {};
       }
@@ -116,7 +121,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     },
     mainName: () => o.node()?.registry.list().find((c) => c.isMain)?.name,
     call: (method, params) => o.dispatch(method, params),
-    setLevel: (level, proof) => node().registry.setLevel(node().registry.self().name, level, proof === undefined ? undefined : { via: proof }),
+    setLevel: (level, proof) => node().registry.setLevel(node().registry.self().name, level, { via: proof }),
     attach: () => o.attach(),
     setAttach: (mode) => o.setAttach(mode),
     pluginsWithSettings: () => o.plugins().filter((r) => r.enabled && r.manifest?.settings !== undefined && Object.keys(r.manifest.settings).length > 0).map((r) => r.id),
@@ -194,13 +199,13 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
           isPairedComputer: (device) => { const d = l.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
           peerFeatures: (device) => l.transport.links().find((v) => v.peer === device && v.up)?.features,
         });
+        // This environment's record is built first, so the stream's first look finds it.
+        await list.refresh().catch((e: unknown) => o.log(`[settings list] build: ${e instanceof Error ? e.message : String(e)}`));
         stream?.close();
         stream = await RecordStream.start<string>({
           home: o.home, prefix: SETTINGS_LIST_STREAM_PREFIX, fileName: "settings-list-records", self: l.key.id, key: l.key, store, transport: l.transport, registry: l.registry,
-          now: () => l.clock.now(), scanEveryMs: 60_000, firstScanInBackground: true, source: list.recordSource(), log: (line) => o.log(`[settings list] ${line}`),
+          now: () => l.clock.now(), scanEveryMs: 60_000, firstScanInBackground: true, source: list.recordSource(), log: (line) => o.log(line),
         });
-        // This environment's record as soon as it is built.
-        void list.refresh().catch((e: unknown) => o.log(`[settings list] build: ${e instanceof Error ? e.message : String(e)}`));
       } finally {
         starting = false;
       }

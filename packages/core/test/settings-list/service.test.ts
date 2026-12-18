@@ -2,8 +2,10 @@
 import { describe, expect, test } from "bun:test";
 import { LINK_FEATURE_SETTINGS, type Level, type SettingsRecordEntry } from "@waifucave/moss-protocol";
 import { isContractError } from "../../src/contracts/common";
+import { FakeClock } from "../../src/contracts/fakes/clock";
+import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
 import type { SettingsSources } from "../../src/settings-list/entries";
-import { SettingsList, recordEntries, type SettingsComputer } from "../../src/settings-list/service";
+import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import type { SettingsCaller } from "../../src/settings-list/who";
 
 const SELF = "a".repeat(32);
@@ -13,12 +15,14 @@ const SECRET = "sk-test-dummy123";
 
 function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } = {}) {
   const calls: { method: string; params: unknown }[] = [];
-  let level: Level = "ask-risky";
+  // The level goes to the environments' registry (the contract fake), which refuses a raise without a proof.
+  const registry = new FakeComputerRegistry({ clock: new FakeClock(), self: { name: "Studio", device: SELF } });
+  void registry.setLevel("Studio", "ask-risky");
   const levelProofs: (string | undefined)[] = [];
   let appearance = "system";
   let attach: string | undefined;
   const sources: SettingsSources = {
-    self: () => ({ name: "Studio", device: SELF, os: "macos", level }),
+    self: () => ({ name: "Studio", device: SELF, os: "macos", level: registry.self().level }),
     mainName: () => "Studio",
     async call(method, params) {
       calls.push({ method, params });
@@ -38,7 +42,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } 
         default: return {};
       }
     },
-    async setLevel(l, proof) { levelProofs.push(proof); level = l; },
+    async setLevel(l, proof) { levelProofs.push(proof); await registry.setLevel("Studio", l, { via: proof }); },
     attach: () => attach,
     async setAttach(m) { attach = m; },
     pluginsWithSettings: () => ["moss/voice"],
@@ -47,7 +51,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } 
   };
   const events: { computer: string; ids: string[] }[] = [];
   const requests: { device: string; method: string; params: unknown }[] = [];
-  let records: Record<string, string> = {};
+  let records: Record<string, StoredSettingsRecord> = {};
   const computers: SettingsComputer[] = [
     { name: "Studio", device: SELF, self: true, online: true },
     { name: "Beta", device: BETA, self: false, online: o.betaOnline ?? true },
@@ -64,7 +68,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } 
     emit: (e) => events.push({ computer: e.computer, ids: e.ids }),
     now: () => 1_000,
   });
-  return { list, calls, events, requests, levelProofs, get level() { return level; }, get records() { return records; }, set records(r) { records = r; } };
+  return { list, calls, events, requests, levelProofs, registry, get level(): Level { return registry.self().level; }, get records() { return records; }, set records(r) { records = r; } };
 }
 
 const app: SettingsCaller = { kind: "app" };
@@ -146,10 +150,22 @@ describe("settings.set on this environment", () => {
     expect([w.level, w.levelProofs]).toEqual(["automatic", ["terminal"]]);
   });
 
-  test("lowering, or a raise below Fully automatic, needs nothing", async () => {
+  test("lowering, or a raise below Fully automatic, needs nothing, from the app, a phone and another environment", async () => {
+    for (const c of [app, phone, { kind: "peer", device: BETA } as SettingsCaller]) {
+      const w = world();
+      await w.list.set(c, { computer: "Studio", id: "computer.level", value: "read-only" });
+      expect(w.level).toBe("read-only");
+      // A raise the list lets through reaches the registry with the list's proof, and the registry takes it.
+      await w.list.set(c, { computer: "Studio", id: "computer.level", value: "accept-edits" });
+      expect(w.level).toBe("accept-edits");
+    }
+  });
+
+  test("a confirmation is judged on the level as it is now, not as it was last built", async () => {
     const w = world();
-    await w.list.set(phone, { computer: "Studio", id: "computer.level", value: "accept-edits" });
-    await w.list.set(phone, { computer: "Studio", id: "computer.level", value: "read-only" });
+    await w.list.set(cli, { computer: "Studio", id: "computer.level", value: "automatic" });
+    await w.registry.setLevel("Studio", "read-only");
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "computer.level", value: "automatic" }))).code).toBe("refused");
     expect(w.level).toBe("read-only");
   });
 
@@ -194,7 +210,7 @@ describe("another environment", () => {
 
   test("its last record is listed, and each change worked out as the link will carry it: even the cli needs the confirmation there", async () => {
     const w = world();
-    w.records = { [BETA]: JSON.stringify(betaRecord) };
+    w.records = { [BETA]: { text: JSON.stringify(betaRecord), at: 777 } };
     const [beta] = await w.list.list(cli, "Beta");
     const change = Object.fromEntries(beta!.entries.map((e) => [e.id, e.change]));
     expect(change).toEqual({ "ui.appearance": "yes", "computer.level": "confirm", "screen.permissions": "here", "future.thing": "no" });
@@ -202,9 +218,12 @@ describe("another environment", () => {
 
   test("when it is off: listed with its last record, nothing changeable, and a change is refused at once", async () => {
     const w = world({ betaOnline: false });
-    w.records = { [BETA]: JSON.stringify(betaRecord) };
+    w.records = { [BETA]: { text: JSON.stringify(betaRecord), at: 777 } };
     const [beta] = await w.list.list(phone, "Beta");
     expect(beta!.online).toBe(false);
+    // Shown with when its record was taken, each entry too.
+    expect(beta!.asOf).toBe(777);
+    expect(beta!.entries.every((e) => e.asOf === 777)).toBe(true);
     expect(beta!.entries.every((e) => e.change === "no")).toBe(true);
     const r = await refusal(w.list.set(phone, { computer: "Beta", id: "ui.appearance", value: "dark" }));
     expect([r.code, r.message]).toEqual(["computer_offline", "Beta is offline"]);
@@ -251,10 +270,12 @@ describe("the record stream's source", () => {
   test("a record about an environment written by another one is not applied", async () => {
     const w = world();
     const src = w.list.recordSource();
-    await src.apply(BETA, JSON.stringify([]), { writer: GAMMA, via: GAMMA });
+    expect(() => src.apply(BETA, JSON.stringify([]), { writer: GAMMA, via: GAMMA })).toThrow();
     expect(w.records[BETA]).toBeUndefined();
     await src.apply(BETA, JSON.stringify([]), { writer: BETA, via: GAMMA });
-    expect(w.records[BETA]).toBe("[]");
+    expect(w.records[BETA]).toEqual({ text: "[]", at: 1_000 });
+    // A look here never makes a version of another environment's record.
+    expect([src.offers!(BETA), src.offers!(SELF)]).toEqual([false, true]);
   });
 
   test("this environment's record is never taken from elsewhere, and isn't read before its first build", async () => {
@@ -262,6 +283,7 @@ describe("the record stream's source", () => {
     const src = w.list.recordSource();
     expect(() => src.read(SELF)).toThrow();
     await src.apply(SELF, JSON.stringify([]), { writer: SELF, via: BETA });
+    expect(() => src.apply(SELF, JSON.stringify([]), { writer: GAMMA, via: GAMMA })).toThrow();
     await w.list.refresh();
     expect(recordEntries((await src.read(SELF)) as string).length).toBeGreaterThan(5);
   });

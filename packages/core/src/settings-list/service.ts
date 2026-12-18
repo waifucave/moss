@@ -48,10 +48,16 @@ export interface SettingsListOptions {
   log?(line: string): void;
 }
 
+/** One other environment's last record: its text, and when it was taken here. */
+export interface StoredSettingsRecord {
+  text: string;
+  at: number;
+}
+
 /** Where the records' texts are kept: one per environment, by device id. */
 export interface SettingsRecordStore {
-  read(): Record<string, string>;
-  write(all: Record<string, string>): void;
+  read(): Record<string, StoredSettingsRecord>;
+  write(all: Record<string, StoredSettingsRecord>): void;
 }
 
 /** The most bytes a record's text may have (the stream's own cap is 64 KiB). */
@@ -87,7 +93,6 @@ const PeerChoicesParams = z.object({ list: z.string().min(1).max(64) });
 
 export class SettingsList {
   readonly #o: SettingsListOptions;
-  #own: OwnSetting[] | undefined;
   #ownText: string | undefined;
   #publishedAt = 0;
   #building: Promise<OwnSetting[]> | undefined;
@@ -146,7 +151,6 @@ export class SettingsList {
     }
     const text = JSON.stringify(entries);
     const before = this.#ownText === undefined ? [] : recordEntries(this.#ownText);
-    this.#own = own;
     if (text === this.#ownText) return;
     this.#ownText = text;
     this.#publishedAt = this.#o.now();
@@ -158,10 +162,6 @@ export class SettingsList {
     const ids = now.filter((e) => was.get(e.id) !== JSON.stringify(e)).map((e) => e.id);
     for (const id of was.keys()) if (!now.some((e) => e.id === id)) ids.push(id);
     this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: self.name, ids: ids.slice(0, 512) });
-  }
-
-  async #ownList(): Promise<OwnSetting[]> {
-    return this.#own ?? (await this.refresh());
   }
 
   /** Every environment's list (or one's), for this caller. */
@@ -178,8 +178,9 @@ export class SettingsList {
         out.push({ computer: c.name, device: c.device, self: true, online: true, asOf, entries: shown.map((e) => entryFor(e, caller, asOf)) });
         continue;
       }
-      const text = records[c.device];
-      const asOf = this.#o.recordTime?.(c.device);
+      const text = records[c.device]?.text;
+      // When the record was written (the stream's time), else when it was taken here.
+      const asOf = this.#o.recordTime?.(c.device) ?? records[c.device]?.at;
       // An environment that is off can't be changed; one that is on but older takes no change from here either.
       const features = this.#o.peerFeatures(c.device);
       const older = c.online && features !== undefined && !features.includes(LINK_FEATURE_SETTINGS);
@@ -224,8 +225,8 @@ export class SettingsList {
 
   /** One change on this environment. The who-may-change rule (who.ts), the value, then the owning handler. */
   async setHere(caller: SettingsCaller, p: { id: string; value: SettingValue; confirmed?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
-    const own = await this.#ownList();
-    const found = own.find((o) => o.entry.id === p.id) ?? (await this.refresh()).find((o) => o.entry.id === p.id);
+    // Judged on the list as it is now (a fresh build), never on a value kept from before.
+    const found = (await this.refresh()).find((o) => o.entry.id === p.id);
     if (found === undefined) throw new ContractError("not_found", `There is no setting ${p.id} on ${this.#self().name}`);
     const e = found.entry;
     const chosen = e.choices?.find((x) => x.value === p.value);
@@ -289,14 +290,20 @@ export class SettingsList {
           if (this.#ownText === undefined) throw new ContractError("failed", "this environment's list isn't built yet");
           return this.#ownText;
         }
-        return this.#o.store.read()[id];
+        return this.#o.store.read()[id]?.text;
       },
       apply: (id, value, from: RecordFrom) => {
-        // Only an environment writes its own record; this one's is built here, never taken from elsewhere.
-        if (id === self() || from.writer !== id) return;
+        // This environment's own record is built here: an old version of it that comes back is let go (the next look
+        // makes a new one from the list as it is).
+        if (id === self()) {
+          if (from.writer === id) return;
+          throw new ContractError("refused", "only an environment writes its own settings record");
+        }
+        // Only an environment writes its own record: another's version is left untaken.
+        if (from.writer !== id) throw new ContractError("refused", "only an environment writes its own settings record");
         const all = this.#o.store.read();
         if (value === undefined) delete all[id];
-        else all[id] = value;
+        else all[id] = { text: value, at: this.#o.now() };
         this.#o.store.write(all);
         const c = this.#o.computers().find((x) => x.device === id);
         if (c !== undefined) this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: c.name, ids: value === undefined ? [] : recordEntries(value).map((e) => e.id).slice(0, 512) });
@@ -304,6 +311,8 @@ export class SettingsList {
       encode: (value) => value,
       decode: (text) => (bytes(text) <= 64 * 1024 && RecordText.safeParse((() => { try { return JSON.parse(text); } catch { return undefined; } })()).success ? text : undefined),
       accepts: (id) => /^[a-z0-9]{16,64}$/.test(id),
+      // A look here makes a version of this environment's own record only; the others' only take what they wrote.
+      offers: (id) => id === self(),
     };
   }
 }
