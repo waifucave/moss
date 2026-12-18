@@ -22,6 +22,9 @@ final class ComposerControlsTests: XCTestCase {
         XCTAssertNil(PermissionLevel.of(level: m.level))
         XCTAssertFalse(ComposerControls.phoneMaySetPermission && PermissionLevel.of(level: m.level) != nil)
         XCTAssertFalse(ComposerControls.permissionReadOnlyLine.isEmpty)
+        XCTAssertEqual(m.computerName, row.computer)
+        XCTAssertEqual(ComposerControls.followsLine("Studio"), "Follows Studio's level")
+        XCTAssertEqual(ComposerControls.followsLine(nil), "Follows your computer's level")
         row.level = "ask"
         let known = ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .composerControls))
         XCTAssertEqual(PermissionLevel.of(level: known.level), .ask)

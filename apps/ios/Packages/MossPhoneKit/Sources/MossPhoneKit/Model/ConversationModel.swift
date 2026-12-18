@@ -32,6 +32,8 @@ public final class ConversationModel {
     public private(set) var gone = false
     /// The session's approval level as the computer last said it (`session.list`), read only; `nil` until known.
     public private(set) var level: String?
+    /// The computer that runs the session: with no level given, the session follows that computer's level.
+    public private(set) var computerName: String?
     /// What a change of model or effort made during a turn says: when it takes effect. Cleared by the next one.
     public private(set) var changeNote: String?
     public var kind: ConversationKind { if case .bot = source { return .bot } else { return .codingSession } }
@@ -49,7 +51,7 @@ public final class ConversationModel {
         self.source = source; self.client = client; self.makeID = makeID
         switch source {
         case .bot(let b): sessionID = b.mainSession
-        case .session(let s): sessionID = s.id; level = s.level
+        case .session(let s): sessionID = s.id; level = s.level; computerName = s.computer
         }
     }
 
@@ -167,7 +169,7 @@ public final class ConversationModel {
             if let i = messages.firstIndex(where: { $0.question?.callId == callId }) { messages[i].question?.state = state }
         case .sessionChanged(let row) where row.id == sessionID:
             // The computer's own answer for this session: the Mac and the phone show the same values.
-            level = row.level
+            level = row.level; computerName = row.computer
             if let m = row.model, m != offers?.model { offers?.model = m; if let o = offers, let c = o.models.first(where: { $0.id == m }) { offers?.efforts = c.efforts } }
         case .sessionRemoved(let id) where id == sessionID:
             markGone()

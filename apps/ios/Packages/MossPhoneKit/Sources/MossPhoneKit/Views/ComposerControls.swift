@@ -57,6 +57,11 @@ enum ComposerControls {
     /// Whether the phone may set the approval level (the controller ruled on 2026-12-16 that it may). With an engine that does not offer the call the sheet
     /// says so plainly; off, the sheet is read only. The one switch: the rows, ticks and explanations are the same either way.
     static let phoneMaySetPermission = true
+    /// What the sheet says when the session carries no level it knows.
+    static func followsLine(_ computer: String?) -> String {
+        guard let computer, !computer.isEmpty else { return "Follows your computer's level" }
+        return "Follows \(computer)'s level"
+    }
     static let permissionReadOnlyLine = "You can't change this from the phone yet. Change it on your computer."
 }
 
@@ -218,6 +223,9 @@ struct PermissionSheet: View {
     var canChange = ComposerControls.phoneMaySetPermission
     /// The level picked; `confirmed` is true only for fully automatic, after its confirmation.
     var onPick: (PermissionLevel, _ confirmed: Bool) -> Void = { _, _ in }
+    /// The computer that runs the session. With no level shown (an older engine, or a value this phone does not know) the sheet says
+    /// the session follows that computer's level, read only.
+    var computerName: String?
     /// What the last change said (applies when the turn ends; or why it could not be made), under the rows.
     var note: String?
     let onDone: () -> Void
@@ -245,7 +253,13 @@ struct PermissionSheet: View {
                             .padding(.top, 14).padding(.horizontal, 12)
                             .accessibilityIdentifier("permission-note")
                     }
-                    if !canChange {
+                    if current == nil {
+                        Text(ComposerControls.followsLine(computerName))
+                            .font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                            .padding(.top, 14).padding(.horizontal, 12)
+                            .accessibilityIdentifier("permission-follows-line")
+                    }
+                    if !canChange && current != nil {
                         Text(ComposerControls.permissionReadOnlyLine)
                             .font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                             .padding(.top, 14).padding(.horizontal, 12)
