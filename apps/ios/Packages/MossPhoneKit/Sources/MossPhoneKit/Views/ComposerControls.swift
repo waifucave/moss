@@ -75,10 +75,10 @@ struct ModelEffortChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Text(model).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                Text(model).font(.subheadline.weight(.medium)).foregroundStyle(.primary).fadesWhenLong(wrapLines: 1, alwaysFade: true)
                 if let effort { Text(effort.capitalized).font(.subheadline).foregroundStyle(Theme.subtle) }
             }
-            .lineLimit(1).minimumScaleFactor(0.75)
+            .lineLimit(1)
             .dynamicTypeSize(...ComposerMetrics.fieldCap)
             .padding(.horizontal, 10).frame(minHeight: 44)
             .contentShape(.rect)
@@ -90,20 +90,22 @@ struct ModelEffortChip: View {
     }
 }
 
-/// The approval level as a shield (a stronger mark for the fully automatic level), opening the level sheet.
+/// The session's approval level shown by its own icon (the sheet's: eye, hand, shield with a check, clipboard, bolt), opening the
+/// level sheet. With no level this phone knows, a plain shield that says the session follows its computer's level.
 struct PermissionButton: View {
     let level: PermissionLevel?
+    var computerName: String?
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: level == .automatic ? "exclamationmark.shield" : "shield")
+            Image(systemName: level?.symbol ?? "shield")
                 .font(.body.weight(.medium)).foregroundStyle(.primary)
                 .dynamicTypeSize(...ComposerMetrics.iconCap)
                 .frame(width: 44, height: 44).contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Approval level")
-        .accessibilityValue(level?.title ?? "")
+        .accessibilityLabel(level?.title ?? ComposerControls.followsLine(computerName))
+        .accessibilityHint("Approval level")
         .accessibilityIdentifier("composer-permission")
     }
 }
@@ -309,7 +311,7 @@ struct AutomaticConfirmation: View {
         VStack(spacing: 16) {
             Image(systemName: "exclamationmark.shield").font(.system(size: 40, weight: .regular)).foregroundStyle(.primary).padding(.top, 24)
             Text("Switch to fully automatic?").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
-            Text("This session will stop asking before it acts: it can run commands and change files without you seeing a card first. The fences around your folders and secrets still hold. You can lower it again at any time.")
+            Text("This session will run commands and change files without asking; the fences around your folders and secrets still hold.")
                 .font(.subheadline).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.horizontal, 8)
             VStack(spacing: 10) {
                 Button(action: onConfirm) {

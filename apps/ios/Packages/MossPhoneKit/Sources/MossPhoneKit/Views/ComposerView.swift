@@ -163,7 +163,7 @@ struct ComposerView: View {
                     if hasRows { attachmentMenu }
                     if hasControls {
                         if let name = modelName { ModelEffortChip(model: name, effort: offers.effort) { openControls() } }
-                        if twoRow { PermissionButton(level: permission) { showPermissionSheet = true } }
+                        if twoRow { PermissionButton(level: permission, computerName: model.computerName) { showPermissionSheet = true } }
                     }
                     Spacer(minLength: 8)
                     trailingControls

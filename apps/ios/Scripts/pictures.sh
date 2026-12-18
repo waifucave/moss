@@ -142,6 +142,8 @@ for AP in light dark; do
   # The composer's controls in MOSS Code: the model and effort and the approval level in the composer, the effort slider, the model
   # sheet, the approval-level sheet (read only) and the confirmation before fully automatic (a mock).
   shoot $AP code $CODE controls-resting -screen session -open c2 -scenario composerControls
+  shoot $AP code $CODE controls-resting-ask -screen session -open c3 -scenario composerControls
+  shoot $AP code $CODE controls-resting-accept-edits -screen session -open c1 -scenario composerControls
   shoot $AP code $CODE controls-focused -screen session -open c2 -scenario composerControls -focus
   shoot $AP code $CODE controls-slider -screen session -open c2 -scenario composerControls -controls slider
   shoot $AP code $CODE controls-model -screen session -open c2 -scenario composerControls -controls model
