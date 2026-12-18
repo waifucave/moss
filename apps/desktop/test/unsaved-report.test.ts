@@ -2,7 +2,7 @@
 // name), when, and what an update that would lose the work asks first. Nothing here touches a real engine or a window.
 import { describe, expect, test } from "bun:test";
 import { UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
-import { UnsavedReporter, withLocalUnsaved, type UnsavedReportClient } from "../src/main/unsaved-report";
+import { UnsavedReporter, UpdateConsent, withLocalUnsaved, type UnsavedReportClient } from "../src/main/unsaved-report";
 import { CATCH_UP_RETRY_MS, ReleaseCatchUp, type ReleaseNotice, type UpdateOutcome } from "../src/main/release";
 import { mayLeave, unsavedQuitQuestion } from "../src/main/pair/quit";
 import { CLIENT_ERR } from "../src/main/protocol/client";
@@ -134,6 +134,49 @@ describe("the app reports unsaved work to the engine", () => {
     expect(w.sent).toHaveLength(2);
   });
 
+  test("an update that failed or did not start: the panels are held again at once, for the other planned restarts", async () => {
+    const w = world();
+    w.panels = 2;
+    w.r.connected(w.client, w.features);
+    await settle();
+    await w.r.release();
+    expect(w.live()).toBe(0);
+    w.r.resume();
+    await settle();
+    expect(w.sent.map((s) => (s as { params: { held: number } }).params.held)).toEqual([2, 0, 2]);
+    expect(w.lastMs()).toBe(10_000); // renewing again
+    w.panels = 3; w.r.changed(); await settle();
+    expect(w.sent.at(-1)).toEqual({ method: "app.unsavedHold", params: { held: 3 } });
+    // Nothing was released: nothing to take back.
+    const n = w.sent.length;
+    w.r.resume();
+    await settle();
+    expect(w.sent).toHaveLength(n);
+  });
+
+  test("a failed send with nothing held leaves no renewal running", async () => {
+    const w = world([UNSAVED_HOLD_FEATURE], { fail: () => Object.assign(new Error("timeout"), { code: CLIENT_ERR.TIMEOUT }) });
+    w.r.connected(w.client, w.features); // nothing held
+    await settle();
+    expect(w.sent).toEqual([]);
+    expect(w.live()).toBe(0);
+  });
+
+  test("the engine still holding a count that could not be taken back is told again; once told, no timer", async () => {
+    let failNext = false;
+    const w = world([UNSAVED_HOLD_FEATURE], { fail: () => (failNext ? Object.assign(new Error("timeout"), { code: CLIENT_ERR.TIMEOUT }) : undefined) });
+    w.panels = 1;
+    w.r.connected(w.client, w.features);
+    await settle();
+    failNext = true;
+    w.panels = 0; w.r.changed(); await settle(); // the 0 did not arrive: the engine still holds 1
+    expect(w.live()).toBe(1);
+    failNext = false;
+    await w.fire();
+    expect(w.sent.map((s) => (s as { params: { held: number } }).params.held)).toEqual([1, 0]);
+    expect(w.live()).toBe(0);
+  });
+
   test("the idle install never asks: a held panel makes this app's status busy, with a count", () => {
     expect(withLocalUnsaved({ idle: true, busy: [] }, 0)).toEqual({ idle: true, busy: [] });
     expect(withLocalUnsaved({ idle: true, busy: [] }, 2)).toEqual({ idle: false, busy: ["unsaved:2"] });
@@ -152,6 +195,53 @@ describe("update now with unsaved work", () => {
     expect(asked).toEqual([]);
     expect(await run("cancel")).toBe(false);
     expect(await run("quit")).toBe(true);
+  });
+
+  test("one question for one update: a yes stands through an install that fails and goes round again, until nothing is held or the connection changes; a no is not asked again", async () => {
+    let panels = 2, asks = 0, released = 0;
+    let answer = true;
+    const c = new UpdateConsent({ panels: () => panels, ask: async () => { asks++; return answer; }, release: async () => { released++; } });
+    expect(await c.mayGo()).toBe(true);
+    expect(await c.mayGo()).toBe(true); // the install failed, the catch-up went round again
+    expect(asks).toBe(1);
+    expect(released).toBe(1);
+    c.reset(); // the connection changed
+    expect(await c.mayGo()).toBe(true);
+    expect(asks).toBe(2);
+    panels = 0; // nothing held: no question, and the answers are forgotten
+    expect(await c.mayGo()).toBe(true);
+    expect(asks).toBe(2);
+    panels = 1; answer = false;
+    expect(await c.mayGo()).toBe(false);
+    expect(await c.mayGo()).toBe(false); // waits, with no second question
+    expect(asks).toBe(3);
+    c.fresh(); // a fresh press of "Switch now"
+    answer = true;
+    expect(await c.mayGo()).toBe(true);
+    expect(asks).toBe(4);
+  });
+
+  test("an install that did not start tells the app (what a yes released is held again), and the catch-up goes round without asking afresh", async () => {
+    let installs = 0, failed = 0, asks = 0;
+    const waits: Array<() => void> = [];
+    const consent = new UpdateConsent({ panels: () => 1, ask: async () => { asks++; return true; }, release: async () => {} });
+    const c = new ReleaseCatchUp({
+      check: async () => ({ kind: "ready", version: "2.0.0" }),
+      install: () => { installs++; return installs > 1; },
+      mayInstall: () => consent.mayGo(),
+      installFailed: () => { failed++; },
+      notice: () => {},
+      after: (_ms, fn) => { waits.push(fn); },
+      log: () => {},
+    });
+    c.start("2.0.0");
+    await settle();
+    expect(installs).toBe(1);
+    expect(failed).toBe(1);
+    waits.shift()!();
+    await settle();
+    expect(installs).toBe(2);
+    expect(asks).toBe(1);
   });
 
   test("an app behind its engine asks before its install quits it; a no waits and asks again later, never twice in a row", async () => {

@@ -32,7 +32,8 @@ export class UnsavedReporter {
   #client: UnsavedReportClient | undefined;
   #renewMs = DEFAULT_RENEW_MS;
   #cancel: (() => void) | undefined;
-  #lastSent: number | undefined;
+  /** The count the engine last took (a new connection holds none: 0). */
+  #acked = 0;
   #sending = false;
   #again: "none" | "changed" | "renew" = "none";
   /** The person said yes to going on with an update (`release`): nothing is reported again on this connection. */
@@ -57,7 +58,7 @@ export class UnsavedReporter {
   /** The count may have changed: the new value goes at once. */
   changed(): void {
     if (this.#client === undefined || this.#released) return;
-    if (this.d.count() === this.#lastSent) return;
+    if (this.d.count() === this.#acked) return;
     void this.#send(false);
   }
 
@@ -68,13 +69,21 @@ export class UnsavedReporter {
     this.#released = true;
     this.#cancel?.();
     this.#cancel = undefined;
-    if (client === undefined || this.#lastSent === 0) return;
+    if (client === undefined || this.#acked === 0) return;
     try {
       await client.request("app.unsavedHold", { held: 0 }, REQUEST_TIMEOUT_MS);
-      this.#lastSent = 0;
+      this.#acked = 0;
     } catch {
       this.d.log("unsaved: the engine could not be told nothing is held");
     }
+  }
+
+  /** The update that `release` was for failed or did not start: the panels are held again, and the engine is told so at once (for the
+   *  other planned restarts that still must not cut them). */
+  resume(): void {
+    if (!this.#released) return;
+    this.#released = false;
+    if (this.#client !== undefined) void this.#send(true);
   }
 
   stop(): void {
@@ -85,7 +94,7 @@ export class UnsavedReporter {
     this.#client = undefined;
     this.#cancel?.();
     this.#cancel = undefined;
-    this.#lastSent = undefined;
+    this.#acked = 0;
     this.#sending = false;
     this.#again = "none";
     this.#released = false;
@@ -100,7 +109,7 @@ export class UnsavedReporter {
       return;
     }
     const held = this.d.count();
-    if (!always && held === this.#lastSent && this.#again === "none") {
+    if (!always && held === this.#acked && this.#again === "none") {
       this.#schedule(held);
       return;
     }
@@ -108,7 +117,7 @@ export class UnsavedReporter {
     try {
       const r = await client.request<{ renewEveryMs?: unknown }>("app.unsavedHold", { held }, REQUEST_TIMEOUT_MS);
       if (this.#client !== client) return;
-      this.#lastSent = held;
+      this.#acked = held;
       if (typeof r?.renewEveryMs === "number" && Number.isFinite(r.renewEveryMs) && r.renewEveryMs >= 1000 && r.renewEveryMs <= 600_000) this.#renewMs = r.renewEveryMs;
     } catch (err) {
       if (this.#client !== client) return;
@@ -120,7 +129,6 @@ export class UnsavedReporter {
         return;
       }
       this.d.log("unsaved: the report did not reach the engine; trying again");
-      this.#lastSent = undefined;
     } finally {
       if (this.#client === client) this.#sending = false;
     }
@@ -134,11 +142,12 @@ export class UnsavedReporter {
     this.#schedule(this.d.count());
   }
 
-  /** The next renewal, only while something is held (nothing held: nothing to keep alive, and no timer). */
+  /** The next renewal, only while something is held or the engine still holds a count to be told is gone (nothing held and the engine
+   *  holding none: nothing to keep alive, and no timer, also after a failed send). */
   #schedule(held: number): void {
     this.#cancel?.();
     this.#cancel = undefined;
-    if (held <= 0 && this.#lastSent === 0) return;
+    if (held <= 0 && this.#acked === 0) return;
     if (this.#client === undefined || this.#released) return;
     this.#cancel = this.d.after(this.#renewMs, () => {
       this.#cancel = undefined;
@@ -160,4 +169,29 @@ export function withLocalUnsaved(status: { idle: boolean; busy: string[] }, pane
   if (panels <= 0) return status;
   const busy = status.busy.some((b) => b.startsWith("unsaved:")) ? status.busy : [...status.busy, `unsaved:${panels}`];
   return { idle: false, busy };
+}
+
+/** Whether an update that restarts the app or its engine may go on while a panel holds unsaved work. Nothing held: yes, no question. Else
+ *  the one question; a yes is remembered (so an install that fails and goes round again never asks a second time) until nothing is held or
+ *  the connection changes (`reset`); a no waits without asking again until nothing is held, and a fresh press (`fresh`) asks afresh. */
+export class UpdateConsent {
+  #yes = false;
+  #no = false;
+  constructor(private readonly d: { panels(): number; ask(): Promise<boolean>; release(): Promise<void> }) {}
+
+  async mayGo(): Promise<boolean> {
+    if (this.d.panels() === 0) { this.reset(); return true; }
+    if (this.#yes) return true;
+    if (this.#no) return false;
+    if (!(await this.d.ask())) { this.#no = true; return false; }
+    this.#yes = true;
+    await this.d.release();
+    return true;
+  }
+
+  /** The person pressed "Switch now" again: a no no longer stands. */
+  fresh(): void { this.#no = false; }
+
+  /** The connection changed: neither answer stands. */
+  reset(): void { this.#yes = false; this.#no = false; }
 }
