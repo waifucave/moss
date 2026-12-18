@@ -59,6 +59,8 @@ async function checkCard(page, id) {
       if (at === max && box.top - barBottom < 12 && viewport.scrollTop > 0) pinned = true;
       // A sealed button is a frame of the app's own (`iframe[data-moss-sealed="button:<name>"]`): a click at its centre must reach that frame.
       for (const button of card.querySelectorAll('iframe[data-moss-sealed^="button:"]')) {
+        // A card folded to one line (title and the press that opens it) draws no button frame.
+        if (button.getClientRects().length === 0) continue;
         const r = button.getBoundingClientRect();
         const x = r.left + r.width / 2;
         const y = r.top + r.height / 2;
@@ -107,30 +109,27 @@ async function checkLayers(page, id) {
     const room = viewport.clientHeight - bar.getBoundingClientRect().height - 8;
     let straddled = 0;
     let buttonsChecked = 0;
-    // The three card stories are shot at a rest position where no line of the transcript is cut by the stack's bottom edge: a line the edge
-    // passes through is scrolled fully under the stack (a line cannot be scrolled further at the transcript's end: it then counts as a fault below).
+    // The real rest position of the card stories (1024, the side panel open): the conversation scrolled to its end, as the app leaves it. The room
+    // under the stack holds at least the conversation's floor (120 px), and the conversation's last line stands whole in it, never under the stack.
     const stackEl = viewport.querySelector(".cl-conv__stack");
-    const linesAtEdge = () => {
-      const edge = stackEl ? stackEl.getBoundingClientRect().bottom : 0;
-      const out = [];
+    if (/^screen\/(cards-two|cards-three|card-long)-1024$/.test(id) && stackEl) {
+      viewport.scrollTop = viewport.scrollHeight;
+      await settle();
+      const edge = stackEl.getBoundingClientRect().bottom;
+      const vb = viewport.getBoundingClientRect().bottom;
+      if (vb - edge < 120 - 1) failures.push(`at the end of the conversation only ${(vb - edge).toFixed(1)} px are left under the card stack (the floor is 120)`);
+      let last = null;
       for (const other of viewport.querySelectorAll(".cl-conv__unit:not([data-pending])")) {
         const walker = document.createTreeWalker(other, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (!n.textContent || n.textContent.trim() === "") continue;
           const range = document.createRange();
           range.selectNodeContents(n);
-          for (const r of range.getClientRects()) if (r.height > 0 && r.top < edge - 0.5 && r.bottom > edge + 0.5) out.push(r.bottom - edge);
+          for (const r of range.getClientRects()) if (r.height > 0 && (last === null || r.bottom >= last.bottom)) last = r;
         }
       }
-      return out;
-    };
-    const restChecked = /^screen\/(cards-two|cards-three|card-long)-1024$/.test(id);
-    if (restChecked && stackEl) {
-      for (let i = 0; i < 6 && linesAtEdge().length > 0; i++) {
-        viewport.scrollTop += Math.max(...linesAtEdge()) + 1;
-        await settle();
-      }
-      const cutByStack = linesAtEdge().length;
-      if (cutByStack > 0) failures.push(`${cutByStack} line(s) of the conversation are partly covered by the card stack's bottom edge`);
+      if (!last) failures.push("no line of the conversation is drawn at its end");
+      else if (last.top < edge - 0.5 || last.bottom > vb + 0.5) failures.push(`the conversation's last line (${last.top.toFixed(1)}-${last.bottom.toFixed(1)}) is not whole above the foot of the view (${vb.toFixed(1)}) and under the card stack (${edge.toFixed(1)})`);
     }
     const at0 = viewport.scrollTop;
     // A card opens at the top of its words (the app never scrolls them): the checks before this one scrolled sealed frames into view, which moved
@@ -152,8 +151,9 @@ async function checkLayers(page, id) {
       await settle();
       const box0 = unit.getBoundingClientRect();
       const view = viewport.getBoundingClientRect();
-      const buttons = [...unit.querySelectorAll('iframe[data-moss-sealed^="button:"]')];
-      if (buttons.length === 0) failures.push("a waiting card has no sealed button to check");
+      const oneLine = unit.querySelector('iframe[data-moss-sealed^="button:"]')?.getClientRects().length === 0;
+      const buttons = [...unit.querySelectorAll('iframe[data-moss-sealed^="button:"]')].filter((b) => b.getClientRects().length > 0);
+      if (buttons.length === 0 && !oneLine) failures.push("a waiting card has no sealed button to check");
       for (const b of buttons) {
         buttonsChecked++;
         const r = b.getBoundingClientRect();
@@ -240,7 +240,7 @@ async function checkLayers(page, id) {
         await settle();
         const view = viewport.getBoundingClientRect();
         for (const [n, unit] of units.entries()) {
-          const parts = [["title row", unit.querySelector(".cl-conv-approval__head")], ["bottom border", unit.querySelector(".cl-conv-approval__card")], ...[...unit.querySelectorAll('iframe[data-moss-sealed^="button:"]')].map((b) => [b.getAttribute("data-moss-sealed"), b])];
+          const parts = [["title row", unit.querySelector(".cl-conv-approval__head")], ["bottom border", unit.querySelector(".cl-conv-approval__card")], ...[...unit.querySelectorAll('iframe[data-moss-sealed^="button:"]')].filter((b) => b.getClientRects().length > 0).map((b) => [b.getAttribute("data-moss-sealed"), b])];
           for (const [what, el] of parts) {
             if (!el) { failures.push(`card ${n + 1} has no ${what}`); continue; }
             const r = el.getBoundingClientRect();

@@ -155,7 +155,7 @@ describe("the window's title bar over the view", () => {
   });
   test("the stack is as tall as its cards up to the room under the bar; past that each card shrinks to its share and only its words scroll (the title, the buttons, the border and the corners stay)", () => {
     expect(decl(".cl-conv__viewport", "container-type")).toBe("size");
-    expect(decl(".cl-conv__stack", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - var(--moss-space-s) - var(--moss-space-l) - var(--moss-space-xl) - var(--moss-space-xs) - var(--moss-space-s))");
+    expect(decl(".cl-conv__stack", "max-height")).toBe("calc(100cqh - var(--cl-inset-top, 0px) - 120px)");
     expect(decl(".cl-conv__stack", "display")).toBe("flex");
         // Every card in the chain may shrink (its words give way first), so all the cards stay inside the room, but never below its title row,
     // two lines of words and its buttons (the floor; a card that cannot have it folds, below).
@@ -175,8 +175,15 @@ describe("the window's title bar over the view", () => {
   test("when the room cannot hold every card at its floor the later ones fold to their title and buttons, with a press that opens them; the oldest (or the opened) one keeps its words", () => {
     const rules = parseCss(css);
     const folded = (count: number) => rules.find((r) => r.prelude.includes(`.cl-conv__stack[data-count="${count}"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body`) && r.context.some((c) => c.startsWith("@container")));
-    // Two cards need a view of 670px, three 957px, four 1244px, five 1531px (a typical card is 270px, 17px between cards, 113px of the view's own).
-    for (const [count, height] of [[2, 669], [3, 956], [4, 1243], [5, 1530]] as const) expect(folded(count)?.context.join(" ")).toContain(`(max-height: ${height}px)`);
+    // Whole cards need 722px (two), 1009, 1296, 1583 in a wide column (810, 1137, 1464, 1791 in a narrow one): the room for each, the bar and the conversation's 120px floor.
+    for (const [count, wide, narrow] of [[2, 721, 809], [3, 1008, 1136], [4, 1295, 1463], [5, 1582, 1790]] as const) {
+      const ctx = rules.filter((r) => r.prelude.includes(`.cl-conv__stack[data-count="${count}"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body`) && r.context.some((c) => c.startsWith("@container"))).map((r) => r.context.join(" "));
+      expect(ctx.some((c) => c.includes(`(min-width: 801px) and (max-height: ${wide}px)`))).toBe(true);
+      expect(ctx.some((c) => c.includes(`(max-width: 800px) and (max-height: ${narrow}px)`))).toBe(true);
+    }
+    // When even a folded card and the keeper's floor do not fit, every card but the keeper is one line: its title and the press that opens it.
+    const oneLine = rules.filter((r) => r.prelude.includes('.cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open)'));
+    expect(oneLine.some((r) => r.context.join(" ").includes("(max-width: 800px) and (max-height: 676px)") && r.declarations.some((d) => d.property === "display" && d.value === "none"))).toBe(true);
     const body = rules.find((r) => r.prelude.includes('.cl-conv__stack:not([data-count="1"]') && r.prelude.includes(".cl-conv-approval__body"));
     expect(body?.declarations.find((d) => d.property === "display")?.value).toBe("none");
     // Six or more fold at any size; the press that opens one is drawn only while it is folded.

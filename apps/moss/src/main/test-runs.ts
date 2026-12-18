@@ -221,6 +221,24 @@ const STRIP_FOLD_CHECK = `(async () => {
     const list0 = document.querySelector(".messages");
     if (list0 && list0.getBoundingClientRect().height < ${CONVERSATION_FLOOR} - 1) throw new Error("the waiting cards take the conversation: it shows " + list0.getBoundingClientRect().height + " px, under its floor of ${CONVERSATION_FLOOR}");
   }
+  // At the real rest position (the conversation scrolled to its end, as the app leaves it) its last line stands whole in the room under the strip.
+  const list1 = document.querySelector(".messages");
+  if (list1) {
+    list1.scrollTop = list1.scrollHeight;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const lb = list1.getBoundingClientRect();
+    if (lb.top < strip.getBoundingClientRect().bottom - 1) throw new Error("the conversation (top " + lb.top + ") starts under the strip (bottom " + strip.getBoundingClientRect().bottom + ")");
+    let last = null;
+    const walker = document.createTreeWalker(list1, NodeFilter.SHOW_TEXT);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (!t.textContent || t.textContent.trim() === "") continue;
+      const range = document.createRange();
+      range.selectNodeContents(t);
+      for (const r of range.getClientRects()) if (r.height > 0 && (last === null || r.bottom >= last.bottom)) last = r;
+    }
+    if (!last) throw new Error("no line of the conversation is drawn at its end");
+    if (last.top < lb.top - 0.5 || last.bottom > lb.bottom + 0.5) throw new Error("the conversation's last line (" + last.top + "-" + last.bottom + ") is not whole in the room under the strip (" + lb.top + "-" + lb.bottom + ")");
+  }
   for (const e of items()) {
     if (e.hasAttribute("data-folded")) {
       if (e.querySelector("iframe")) throw new Error("a folded card still has its frame in the page");
