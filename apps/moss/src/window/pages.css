@@ -178,5 +178,4 @@
 .ma2-row + .ma2-row { margin-top: var(--moss-space-s); }
 .ma2-row__label { flex: none; font-size: var(--moss-font-size-control); font-weight: var(--moss-font-weight-regular); line-height: var(--moss-font-line-tight); color: var(--text); }
 .ma2-row .ma2-pick { flex: 0 1 auto; min-width: 0; }
-.ma2-row .ma2-pick select { text-overflow: ellipsis; }
 .ma2-swatch--name { font-size: var(--moss-font-size-caption); font-weight: var(--moss-font-weight-medium); }
