@@ -332,7 +332,8 @@ export class WebViews {
     } catch {
       // The window went first.
     }
-    v.view.webContents.close();
+    // A view whose page is already gone (lane CE12): closing it again would throw out of the caller.
+    if (!v.view.webContents.isDestroyed()) v.view.webContents.close();
   }
 
   dropWindow(windowId: number): void {

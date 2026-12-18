@@ -110,6 +110,19 @@ jobs:
           for i in $(seq 1 120); do grep -q "engine ready" "$RUNNER_TEMP/engine.log" && break; sleep 1; done
           cat "$RUNNER_TEMP/engine.log"
           grep -q "engine ready" "$RUNNER_TEMP/engine.log"
+      # A second engine for the keep-alive timing through a relay (KeepAliveTimingTests): n0's public relays, and a link with no IP
+      # transport (the link's own test switch, MOSS_LINK_TEST_NO_IP, set by this wrapper since the engine passes the link no
+      # environment), so the relay is its only path. Control on 8791.
+      - name: Start the relay engine (keep-alive timing)
+        env:
+          LINK: ${{ github.workspace }}/native/link/target/release/moss-link
+        run: |
+          printf '#!/bin/sh\nMOSS_LINK_TEST_NO_IP=1 exec "%s" "$@"\n' "$LINK" > "$RUNNER_TEMP/moss-link-relay-only"
+          chmod +x "$RUNNER_TEMP/moss-link-relay-only"
+          MOSS_LINK_BIN="$RUNNER_TEMP/moss-link-relay-only" nohup bun --preload ./packages/core/test/preload.ts apps/ios/EngineTests/harness/engine.ts --relay default --control-port 8791 --bind 127.0.0.1:47812 > "$RUNNER_TEMP/engine-relay.log" 2>&1 &
+          for i in $(seq 1 120); do grep -q "engine ready" "$RUNNER_TEMP/engine-relay.log" && break; sleep 1; done
+          cat "$RUNNER_TEMP/engine-relay.log"
+          grep -q "engine ready" "$RUNNER_TEMP/engine-relay.log"
       - name: Runner load (MOSS hosted test)
         if: success()
         run: apps/ios/Scripts/runner-load.sh
@@ -160,3 +173,4 @@ jobs:
         if: always()
         run: |
           echo "--- engine"; cat "$RUNNER_TEMP/engine.log" || true
+          echo "--- relay engine"; cat "$RUNNER_TEMP/engine-relay.log" || true

@@ -21,7 +21,6 @@
   cursor: pointer;
 }
 .media button:hover:not(:disabled) { background: var(--moss-color-hover, rgba(127, 127, 127, 0.12)); }
-.media button:focus-visible { outline: 2px solid var(--moss-color-focus, #888); outline-offset: 1px; }
 .media button:disabled { opacity: 0.5; cursor: default; }
 .media__primary { font-weight: 600; }
 .media__quiet { border-color: transparent !important; }

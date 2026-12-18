@@ -1,3 +1,7 @@
 // The marker the signed-out Account scene of the renders writes in the render folder while it is drawn (test-runs.ts); the fake engine's
 // `account.status` reads it (scripts/render.ts passes its path). Its own file so the render script can import it without Electron.
 export const ACCOUNT_SIGNED_OUT_FILE = ".account-signed-out";
+
+/** The marker a scene with its own set of waiting cards writes in the render folder ("three", "long" or "default"); the render script watches it and has the fake
+ *  engine raise and resolve cards to match (so every scene draws the same way in a run of one scene and in a full run). */
+export const CARD_SET_FILE = ".card-set";
