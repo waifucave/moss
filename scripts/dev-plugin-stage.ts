@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ShipTarget, StagedFolder } from "../packages/core/src/registry/ship";
-import { BUILD_FILE, declaredFor, downloadPinned, FETCH_STAMP, type FetchDecl, unpackFetched } from "./release/plugin-staging";
+import { declaredFor, downloadPinned, FETCH_STAMP, type FetchDecl, unpackFetched } from "./release/plugin-staging";
 
 /** The plugin ids under `sources` (each folder with a moss.json), sorted. */
 export function bundledPluginIds(sources: string): string[] {
@@ -83,19 +83,6 @@ async function cachedPinned(decl: FetchDecl, cacheDir: string, get: typeof fetch
   writeFileSync(tmp, bytes);
   renameSync(tmp, file);
   return bytes;
-}
-
-/** The build files under `sources` (top folders and their children), each with its SHA-256: what the stage depends on. */
-export function buildFileHashes(sources: string): Record<string, string> {
-  const hashes: Record<string, string> = {};
-  for (const id of bundledPluginIds(sources)) {
-    const dirs = [id, ...(existsSync(join(sources, id, "plugins")) ? readdirSync(join(sources, id, "plugins")).map((c) => `${id}/plugins/${c}`) : [])];
-    for (const d of dirs) {
-      const file = join(sources, ...d.split("/"), BUILD_FILE);
-      if (existsSync(file)) hashes[`${d}/${BUILD_FILE}`] = createHash("sha256").update(readFileSync(file)).digest("hex");
-    }
-  }
-  return hashes;
 }
 
 /**

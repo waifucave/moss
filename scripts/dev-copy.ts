@@ -35,7 +35,7 @@ import { devBundledDir } from "../packages/core/src/registry/bundled-stage";
 import { resolveEndpoint } from "../packages/core/src/platform/transport";
 import { SCREEN_APP_FILE } from "../packages/core/src/bundled-identities";
 import { bunPinProblem } from "./bun-pin";
-import { describeDevCopyPlan, devCopyAppEnv, devCopyEngineEnv, devCopyLayout, devCopyMark, devCopyRefusal, humanSize, identityLine, LEFT_OUT, parseDevCopyArgs, parsePidRecords, parseStamps, pidsToStop, refPlan, seconds, STEP_INPUTS, stepKey, stepRuns, TRANSITION_LINE, transitionNeeded, type DevCopyLayout, type DevCopyStep, type PidRecord, type PsFacts, type Stamps } from "./dev-copy-lib";
+import { describeDevCopyPlan, devCopyAppEnv, devCopyEngineEnv, devCopyLayout, devCopyMark, devCopyRefusal, humanSize, identityLine, LEFT_OUT, OLDER_COMMIT_LINE, parseDevCopyArgs, parsePidRecords, parseStamps, pidsToStop, refPlan, seconds, STEP_INPUTS, stepKey, stepRuns, TRANSITION_LINE, transitionNeeded, type DevCopyLayout, type DevCopyStep, type PidRecord, type PsFacts, type Stamps } from "./dev-copy-lib";
 import { devDaemonPlan, devLinkSidecarPlan } from "./dev-daemon-lib";
 import { buildDevEngine, buildDevPlugins, DevBuildError, devEngineEnv, devSigningIdentity, run, stageDevPluginBun, stageHolder, stageLinkSidecar, stageScreenApp, type DevBuildContext } from "./dev-engine";
 import { electronFor, ensureDevSignedApp, type DevAppProgram } from "./dev-app";
@@ -187,6 +187,12 @@ async function main(): Promise<void> {
   const mark = devCopyMark(sha, ref.branch);
   say(`commit ${sha}${ref.branch !== undefined ? ` (${ref.branch})` : ""}`);
 
+  // Refused before anything is stopped: the commit's pinned Bun isn't this one.
+  const pinned = run("git", ["show", `${sha}:.bun-version`], { cwd: layout.mainCheckout }).stdout.trim();
+  if (pinned !== "" && pinned !== Bun.version) die(`this is Bun ${Bun.version}, but the commit pins ${pinned}: run it with the pinned Bun, scripts/pinned-bun run dev:copy <ref>`);
+  const older = run("git", ["cat-file", "-e", `${sha}:packages/core/src/dev-copy.ts`], { cwd: layout.mainCheckout }).status !== 0;
+  if (older) say(OLDER_COMMIT_LINE);
+
   // 2. The Keychain: stop before anything is built while the dev items are still bun's.
   if (transitionNeeded({ macos: true, defaultHome: isDefaultMossHome(layout.home, "dev"), unlocked: () => keychainUnlocked(null), bunOwnsItems: () => oldCreatorStillOwnsItems({ keychain: null, service: DEV_KEYCHAIN_SERVICE }) })) {
     console.error(TRANSITION_LINE);
@@ -197,6 +203,10 @@ async function main(): Promise<void> {
   mkdirSync(join(layout.home, "run"), { recursive: true, mode: 0o700 });
   mkdirSync(layout.logs, { recursive: true });
   mkdirSync(join(layout.home, "dev-copy"), { recursive: true });
+  // Another engine on the dev home (a `dev:daemon` the command didn't start) is never stopped from here: refused before anything is.
+  const socket = resolveEndpoint(join(layout.home, "run")).path;
+  const ourEngine = pidsToStop(parsePidRecords(existsSync(layout.pids) ? readFileSync(layout.pids, "utf8") : undefined), ps).stop.some((r) => r.name === "engine");
+  if (!ourEngine && existsSync(socket) && (await answers(socket))) die(`an engine the dev copy didn't start already runs on ${layout.home} (its socket answers): stop it yourself, then dev:copy again`);
   await timed("stop", () => stopPrevious(layout));
 
   // 4. The build worktree, at the commit.
@@ -206,7 +216,7 @@ async function main(): Promise<void> {
     else git(["checkout", "--quiet", "--detach", "--force", sha], tree);
   });
   const pin = bunPinProblem(tree);
-  if (pin !== null) die(`${pin} — run it with the pinned Bun: scripts/pinned-bun run dev:copy`);
+  if (pin !== null) die(`${pin} — run it with the pinned Bun: scripts/pinned-bun run dev:copy <ref>`);
 
   // 5. What changed.
   const stamps: Stamps = parseStamps(existsSync(layout.stamps) ? readFileSync(layout.stamps, "utf8") : undefined);
@@ -274,10 +284,8 @@ async function main(): Promise<void> {
 
     // 6. Start: the engine, its socket, then the apps.
     const records: PidRecord[] = [];
-    const socket = resolveEndpoint(join(layout.home, "run")).path;
     const engineEnv = devEngineEnv(tree, devCopyEngineEnv(process.env, layout.home) as NodeJS.ProcessEnv, {}, (l) => say(`  ${l}`));
-    // Another engine on the dev home (a `dev:daemon` the command didn't start) is never stopped from here.
-    if (existsSync(socket) && (await answers(socket))) die(`an engine the dev copy didn't start already runs on ${layout.home} (its socket answers): stop it yourself, then dev:copy again`);
+    if (existsSync(socket) && (await answers(socket))) die(`an engine still answers on ${layout.home} after the stop: stop it yourself, then dev:copy again`);
     await timed("start engine", async () => {
       const since = Date.now() - 1000;
       const pid = startDetached("engine", binary, engine.args, { cwd: tree, env: engineEnv, log: join(layout.logs, "dev-copy-engine.log") }, records, layout);
@@ -309,6 +317,7 @@ async function main(): Promise<void> {
   say(`total ${seconds(total)}`);
   say(`disk: ${humanSize(sizeKiB([tree]))} in ${tree} (the worktree, its node_modules, builds and the plugin download cache)`);
   for (const line of LEFT_OUT) say(line);
+  if (older) say(OLDER_COMMIT_LINE);
 }
 
 await main();

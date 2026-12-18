@@ -8,11 +8,9 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathS
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { MOSS_TEAM_ID } from "../packages/core/src/auth/app-token-acl";
 import { pluginBunDigest } from "../packages/core/src/registry/plugin-run";
 import { hostShipTarget } from "../packages/core/src/registry/ship";
-import { resolvePlatformPackageWinter } from "../packages/core/src/runtime-sdk/executable";
 import { hostTarget, runScriptLine } from "./build-daemon";
 import { BUNDLED_IDENTIFIERS, buildHolder, buildScreenApp, HOLDER_FILE, holderSource, PLUGIN_BUN_ENTITLEMENTS, RESTRICTED_SIGN_OPTIONS, SCREEN_APP_FILE, SCREEN_IDENTIFIER, screenDevSignArgs } from "./bundled-binaries";
 import { LINK_BUILD, LINK_OUTPUT } from "./build-packages";
@@ -246,13 +244,10 @@ export function devEngineEnv(root: string, base: NodeJS.ProcessEnv, planEnv: Rec
   // A test preload's override has no business here (and a default home ignores it anyway).
   delete env.MOSS_KEYCHAIN_SERVICE;
   if (!env.MOSS_RUNTIME_EXECUTABLE) {
-    // Resolved from `root`'s own packages/core, so the checkout built runs its own pinned runtime.
-    let moss: string | undefined;
-    try {
-      moss = resolvePlatformPackageWinter(pathToFileURL(join(root, "packages", "core", "src", "index.ts")).href);
-    } catch (err) {
-      log(`the runtime package: ${(err as Error).message}`);
-    }
+    // Resolved by `root`'s own core in a child, so the checkout built runs the runtime its own pin names.
+    const r = spawnSync(process.execPath, ["-e", `const { resolvePlatformPackageWinter } = await import(${JSON.stringify(join(root, "packages", "core", "src", "runtime-sdk", "executable.ts"))}); console.log(resolvePlatformPackageWinter() ?? "");`], { cwd: root, encoding: "utf8" });
+    if (r.status !== 0) log(`the runtime package: ${(r.stderr ?? "").trim().split("\n").slice(-1)[0] ?? ""}`);
+    const moss = r.status === 0 && (r.stdout ?? "").trim() !== "" ? (r.stdout ?? "").trim() : undefined;
     if (moss !== undefined) env.MOSS_RUNTIME_EXECUTABLE = moss;
     else log("no `moss` runtime found (npm platform package) — code sessions will refuse until MOSS_RUNTIME_EXECUTABLE is set");
   }

@@ -175,8 +175,7 @@ describe("only what changed is rebuilt", () => {
 
   test("each step's inputs are named: bun install on bun.lock, the apps on their own folder and the packages", () => {
     expect(STEP_INPUTS.install).toContain("bun.lock");
-    expect(STEP_INPUTS.desktop).toEqual(["apps/desktop", "packages", "bun.lock"]);
-    expect(STEP_INPUTS.moss).toEqual(["apps/moss", "packages", "bun.lock"]);
+    for (const app of ["desktop", "moss"] as const) expect(STEP_INPUTS[app]).toEqual([`apps/${app}`, "packages", "bun.lock", "plugins", "native/input", "scripts/test-build.ts"]);
     expect(STEP_INPUTS.plugins).toContain("plugins");
   });
 });

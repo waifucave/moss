@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildFileHashes, devBundledBuildSource, fetchInPlace, stageDevPluginFetches } from "./dev-plugin-stage";
+import { devBundledBuildSource, fetchInPlace, stageDevPluginFetches } from "./dev-plugin-stage";
 
 const root = mkdtempSync(join(tmpdir(), "moss-dev-stage-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -72,12 +72,5 @@ describe("the dev stage of the plugins' pinned fetches", () => {
     expect(src).toContain(JSON.stringify("/r/packages/core/src/registry/bundled-stage.ts"));
     expect(src).toContain(`staged: ${JSON.stringify({ withbuild: [{ folder: "bin/tool", kind: "fetch" }] })}`);
     expect(src).toContain(`mossHome: ${JSON.stringify("/h")}`);
-  });
-
-  test("the build files' hashes key the stage", () => {
-    const s = sources();
-    const h = buildFileHashes(s);
-    expect(Object.keys(h)).toEqual(["withbuild/moss.build.json"]);
-    expect(h["withbuild/moss.build.json"]).toMatch(/^[0-9a-f]{64}$/);
   });
 });
