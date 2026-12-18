@@ -16,7 +16,7 @@ export interface DeviceNameKind { name: string; kind: string }
 
 /** A name is one short line of plain text: no control characters, no brackets that would end the line early. */
 function plain(name: string): string {
-  return name.replace(/[\p{Cc}\p{Cf}  \[\]]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60).toWellFormed();
+  return name.replace(/[\p{Cc}\p{Cf}\u2028\u2029\[\]]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60).toWellFormed();
 }
 
 /** The line itself. */
