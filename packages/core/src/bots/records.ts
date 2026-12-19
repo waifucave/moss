@@ -34,7 +34,7 @@ import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
-  BOT_ARCHIVE_DIR, BOT_INSTRUCTIONS_FILE, BOT_MOVE_JOURNAL, BOT_RECORD_FILE, BotFace, BotId, BotMoveJournal, BotPatch, BotRecord, MakeBotInput,
+  BOT_ARCHIVE_DIR, BOT_INSTRUCTIONS_FILE, BOT_MOVE_JOURNAL, BOT_RECORD_FILE, BotFace, BotFaceInput, BotId, BotMoveJournal, BotPatch, BotRecord, MakeBotInput,
   type ArchivedBot, type BotMaker, type BotMoveOutcome, type BotRecordView, type MakeBotResult, type Text,
 } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
@@ -413,14 +413,15 @@ export class BotRecordStore implements BotRecords {
     plainFolders(root, "instructions");
   }
 
-  #checkFields(f: { name?: Text; instructions?: string; model?: string | null; effort?: string | null; greeting?: string | null; face?: unknown }): void {
+  #checkFields(f: { name?: Text; instructions?: string; model?: string | null; effort?: string | null; greeting?: string | null; face?: unknown }, syncedFace = false): void {
     if (f.name !== undefined && textOf(f.name).trim() === "") throw new ContractError("invalid", "a bot needs a name");
     if (f.name !== undefined && textOf(f.name).length > 200) throw new ContractError("invalid", "a bot's name is at most 200 characters");
     if (typeof f.instructions === "string" && f.instructions.length > INSTRUCTIONS_MAX_CHARS) throw new ContractError("invalid", `a bot's instructions are at most ${INSTRUCTIONS_MAX_CHARS} characters`);
     if (typeof f.model === "string" && !MODEL_ID_RE.test(f.model)) throw new ContractError("invalid", `"${f.model.slice(0, 200)}" is not a qualified model id (<provider>/<model>)`);
     if (typeof f.effort === "string" && !EFFORT_RE.test(f.effort)) throw new ContractError("invalid", `"${f.effort.slice(0, 32)}" is not an effort`);
     if (typeof f.greeting === "string" && f.greeting.length > GREETING_MAX_CHARS) throw new ContractError("invalid", `a greeting is at most ${GREETING_MAX_CHARS} characters`);
-    if (f.face !== undefined && f.face !== null && !BotFace.safeParse(f.face).success) throw new ContractError("invalid", "a face pins a shape and a colour only");
+    // A face being given here pins only the kit's traits (strict); a face that arrived by sync is kept as it came (loose).
+    if (f.face !== undefined && f.face !== null && !(syncedFace ? BotFace : BotFaceInput).safeParse(f.face).success) throw new ContractError("invalid", "a face pins a shape and a colour only");
   }
 
   async create(input: { name: Text; instructions?: string; model?: string; effort?: string; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
@@ -501,7 +502,7 @@ export class BotRecordStore implements BotRecords {
   /** The record's fields as a synced definition gives them, checked as a bot made here is; `createdAt` is this computer's. */
   #syncedRecord(id: string, value: SyncedBotFields, createdAt: number): BotRecord {
     const { instructions, ...fields } = value;
-    this.#checkFields({ ...fields, instructions });
+    this.#checkFields({ ...fields, instructions }, true);
     // A model this computer doesn't offer is kept as it is: a turn falls back as it does for any record (the service's
     // `#recordEffective`), and the record stays the person's choice for the computers that do. The face is kept as it
     // came, so the record is the stream's value and nothing echoes back; one that leaves part of the look out is
