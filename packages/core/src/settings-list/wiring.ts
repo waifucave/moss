@@ -73,7 +73,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "appearance" | "defaultModel" | "toolRows"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -116,6 +116,9 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
   };
   const name = (r: PluginRecord): string => (typeof r.name === "string" ? r.name : r.name.en);
   const sources: SettingsSources = {
+    ...(o.appearance ? { appearance: o.appearance } : {}),
+    ...(o.toolRows ? { toolRows: o.toolRows } : {}),
+    ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
     self() {
       const s = node().registry.self();
       return { name: s.name, device: s.device, os: s.os, level: s.level };
@@ -130,14 +133,15 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       keys ??= (async () => {
         const out: { pluginId: string; index: number; name: string }[] = [];
         const withKeys = o.plugins().filter((r) => r.enabled && (r.manifest?.auth ?? []).some((a) => a.method === "api-key"));
-        await Promise.all(withKeys.map(async (r) => {
+        for (const r of withKeys) {
+          await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
           try {
             const res = (await o.dispatch("plugin.auth.list", { id: r.id })) as { auth?: { index: number; method: string; state: string }[] };
             for (const a of res.auth ?? []) if (a.method === "api-key" && a.state === "signed-in") out.push({ pluginId: r.id, index: a.index, name: name(r) });
           } catch {
             /* a plugin whose sign-ins can't be read now: none listed */
           }
-        }));
+        }
         return out.sort((a, b) => a.name.localeCompare(b.name) || a.pluginId.localeCompare(b.pluginId) || a.index - b.index);
       })();
       return keys;
