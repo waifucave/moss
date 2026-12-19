@@ -119,7 +119,7 @@ export interface DoorHost {
   hereHint?(path: string): Promise<string | undefined>;
   /** The session attached to another computer (its device id): the host records it. */
   attachedChanged?(device: string): void;
-<  /** The session's start folder on this computer (its root), for a relative `send_file` path; its home folder when left out. */
+  /** The session's start folder on this computer (its root), for a relative `send_file` path; its home folder when left out. */
   folder?: string;
   /** This session's reply-file checks (`sessions/reply-files.ts`), for `send_file`; without it the tool is not offered. */
   replyFiles?(): ReplyFilesDeps | undefined;

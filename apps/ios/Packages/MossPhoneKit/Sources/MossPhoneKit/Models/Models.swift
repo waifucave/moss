@@ -153,7 +153,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var approval: CommandApproval?
     /// The person's own message: it waits for the next turn, or it was dropped. `nil`: nothing is drawn.
     public var delivery: Delivery?
-<    /// The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words.
+    /// The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words.
     public var files: [ChatReplyFile] = []
     /// The one short line a `send_file` call gave over its files, when it gave one.
     public var replyCaption: String?
@@ -166,7 +166,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
         self.approval = approval
         self.delivery = delivery
-<        self.files = files
+        self.files = files
         self.replyCaption = replyCaption
         self.thinking = thinking
     }
