@@ -97,7 +97,7 @@ export interface SettingsComputerLevel {
 
 export interface SettingsValues {
   account: { name: string; main: string };
-  appearance: { theme: "light" | "dark" | "system"; textSize: "small" | "default" | "large" };
+  appearance: { theme: "light" | "dark" | "system"; textSize: "small" | "default" | "large"; appIcon: "auto" | "1" | "2" | "3" | "4" | "5" | "6" };
   language: { id: string; name: string };
   notifications: { needsYou: boolean; agentDone: boolean; routineFailed: boolean; sounds: boolean };
   plugins: SettingsPlugin[];
@@ -171,7 +171,7 @@ export interface SettingsModalProps {
   onKeyDialog?: (id: string) => Promise<string | undefined>;
   onKeyRemove?: (id: string) => Promise<string | undefined>;
   /** Account rows this app has no setting for (MOSS keeps no name of yours and names no main computer): left out. */
-  hideRows?: readonly ("main" | "themePlugin" | "textSize")[];
+  hideRows?: readonly ("main" | "themePlugin" | "textSize" | "appIcon")[];
   /** Watch another computer's screen, from its row on Approval level (MOSS's side panel shows it); none: no button. */
   onWatchScreen?: (computer: string) => void;
   /** The core's call for the Windows sandbox row (`sandbox.state`, `sandbox.setup`); none: no row. */

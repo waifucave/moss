@@ -625,6 +625,18 @@ function Page({ props }: { props: SettingsModalProps }) {
               <Choice wrap label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
             </Row>
           )}
+          {props.hideRows?.includes("appIcon") ? null : (
+            <Row label={S.appIcon} help={S.appIconDetail}>
+              <Choice
+                label={S.appIcon}
+                value={values.appearance.appIcon ?? "auto"}
+                options={["auto", "1", "2", "3", "4", "5", "6"] as const}
+                labels={S.appIcons}
+                onChange={(v) => onChange("appearance.appIcon", v)}
+                path="appearance.appIcon"
+              />
+            </Row>
+          )}
           {props.hideRows?.includes("textSize") ? null : (
             <Row label={S.textSize}>
               <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />

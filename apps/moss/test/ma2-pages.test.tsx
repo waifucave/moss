@@ -87,7 +87,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     settings: () => engine.settings(), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l), setAttachMode: (m) => engine.setAttachMode(m),
-    appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t),
+    appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
     notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
     pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),
@@ -378,18 +378,23 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("Appearance: the look is a choice of light, dark or the system's, read from the engine and kept there on a press; no theme plugin or text size row", async () => {
+  test("Appearance: the look is a choice of light, dark or the system's, read from the engine and kept there on a press, and the app icon is automatic or one face, kept by main on a press; no theme plugin or text size row", async () => {
     const { e } = await setup();
     const r = render(h(SettingsPage, { bots: [], section: "appearance" }));
     await until(() => r.container.querySelector('[role=radiogroup][aria-label="Light or dark"]') !== null);
     const theme = r.container.querySelector('[role=radiogroup][aria-label="Light or dark"]')!;
     await until(() => callsOf(e, "ui.settings").length >= 1);
     expect(theme.querySelector("[aria-checked=true]")?.textContent).toBe("System");
-    expect(r.container.querySelectorAll("[role=radiogroup]")).toHaveLength(1);
+    // Two choices on this page: the look, and the app icon (automatic, or one face kept by main).
+    expect(r.container.querySelectorAll("[role=radiogroup]")).toHaveLength(2);
+    const icon = r.container.querySelector('[role=radiogroup][aria-label="App icon"]')!;
+    expect(icon.querySelector("[aria-checked=true]")?.textContent).toBe("Changes on its own");
     await act(async () => { fireEvent.click([...theme.querySelectorAll("button")].find((b) => b.textContent === "Dark")!); });
     await until(() => callsOf(e, "ui.set").length === 1);
     expect(callsOf(e, "ui.set")[0]).toEqual({ patch: { appearance: "dark" } });
     expect(theme.querySelector("[aria-checked=true]")?.textContent).toBe("Dark");
+    await act(async () => { fireEvent.click([...icon.querySelectorAll("button")].find((b) => b.textContent === "Wink")!); });
+    await until(() => icon.querySelector("[aria-checked=true]")?.textContent === "Wink");
     r.unmount();
   });
 
