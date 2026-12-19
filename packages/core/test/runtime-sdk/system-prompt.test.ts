@@ -350,7 +350,7 @@ describe("dispatch's base prompt follows which environment tool was built", () =
   test("the legacy Environment (computerUse.legacyComputer): named instead, never ComputerV2", () => {
     const text = dispatchSystemPrompt({ computerOffered: "Computer" });
     expect(text).toContain("< Bash < Computer < SpawnSession.");
-    expect(text).toContain("`select:Environment` loads Environment by name");
+    expect(text).toContain("`select:Computer` loads Computer by name");
     expect(text).not.toContain("ComputerV2");
   });
 

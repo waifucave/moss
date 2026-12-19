@@ -197,7 +197,7 @@ test("a server whose program is also listed is merged the same way and keeps its
   const lines = ok.filter((l) => l.includes("bin/web"));
   expect(lines).toHaveLength(1);
   expect(lines[0]).toStartWith("Careful: it downloads");
-  expect(lines[0]).toContain('keeps it running as its server "web" on this computer');
+  expect(lines[0]).toContain('keeps it running as its server "web" on this environment');
   expect(lines[0]).toContain("whatever arguments it chooses");
   expect(ok).toContain("Its panel shows pages its own servers serve on this computer.");
   expect(naming(ok, "Baguette")).toHaveLength(1);
@@ -232,7 +232,7 @@ test("one program with two spawns, or a spawn and a server, is one merged line w
   expect(count(both)).toHaveLength(1);
   const b = count(both)[0]!;
   expect(b).toContain('It keeps it running as its process "stream" and talks to it through its input and output.');
-  expect(b).toContain('It keeps it running as its server "web" on this computer.');
+  expect(b).toContain('It keeps it running as its server "web" on this environment.');
   expect(both.some((l) => l.startsWith("It downloads"))).toBe(false);
   expect(both.filter((l) => l.includes("Its panel shows"))).toHaveLength(1);
 });
