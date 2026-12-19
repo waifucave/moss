@@ -3,7 +3,7 @@
 // (the root's CSP), and the daemon only through the main process's checked calls (`mossRoot.call`). A key the user
 // pastes goes from its field to that call and nowhere else: never stored here, never shown again, never logged.
 
-import { levels, paths, reactionFor, sunrise, supportsPath, type Path } from "@waifucave/moss-plugin-sdk/daybreak";
+import { levels, paths, reactionFor, sharedStep, sunrise, supportsPath, type Path } from "@waifucave/moss-plugin-sdk/daybreak";
 import { relativeTime, renewsKind } from "./key-origin-text";
 import { orderProviders, SEARCH_FROM } from "@waifucave/moss-protocol/provider-order";
 
@@ -74,6 +74,9 @@ function frame(host: HTMLElement, title: string, onClose: (() => void) | undefin
 // -------------------------------------------------------------------------------------------------
 
 interface SetupView {
+  shared?: boolean;
+  paired?: number;
+  signedOut?: string;
   ready: boolean;
   missing: ("provider" | "model" | "default-provider")[];
   providers: string[];
@@ -186,6 +189,15 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       if (s.signedOutAs === undefined) return;
       signedOut.textContent = t(s.signedOutWhy === "not-running" ? "welcome.not-running" : "welcome.signed-out", { model: s.signedOutAs.model, provider: s.signedOutAs.provider });
       signedOut.hidden = false;
+      signedOut.append(" ", button(s.signedOutWhy ? "Check again" : "Repair sign-in", () => {
+        const id = s.signedOut?.split("/")[0];
+        const provider = all.find(p => id && p.providers?.includes(id));
+        if (!provider || s.signedOutWhy) return draw();
+        path = undefined;
+        search.value = provider.name;
+        opened.add(provider.id);
+        show();
+      }));
     }, () => undefined);
     let all: ProviderView[] = [];
     // The engine's setup state, read with the rows: it asks the local servers (on demand), so one that answers is added.
@@ -555,6 +567,26 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
 
   if (firstRun) {
     const state = await call("welcome.setup").catch(() => undefined) as SetupView | undefined;
+    if (state?.shared) {
+      const page = guideFrame("inherit", "Welcome to MOSS Code");
+      const level = await call("welcome.level").catch(() => undefined) as { level: string } | undefined;
+      const label = levels.find(([value]) => value === level?.level)?.[1] ?? level?.level;
+      page.body.append(el("p", {}, "MOSS shares its sign-ins, default model, approval level and paired devices here."),
+        el("p", {}, [state.default?.model, label, state.paired === undefined ? undefined : `Paired devices · ${state.paired}`].filter(Boolean).join(" · ")));
+      page.actions.append(skipButton(), button("Meet your shard", async () => {
+        try {
+          const fresh = await call("welcome.setup") as SetupView;
+          const { models } = await call("welcome.models") as { models: PickView[] };
+          const model = models.find(m => m.id === fresh.default?.model);
+          const next = sharedStep(fresh, !!model, !!level);
+          if (next === "providers") return providersStep();
+          if (next === "model" || !model) return modelStep();
+          if (sandboxStepOn) return sandboxStep(model.id, model, fresh.default?.effort);
+          return next === "level" ? review(model.id, model, fresh.default?.effort) : doneStep(model.id, model, fresh.default?.effort);
+        } catch { page.status.textContent = "Couldn’t check your setup. Try again."; }
+      }, { class: "moss-page__primary" }));
+      return;
+    }
     const resume = await call("welcome.step");
     if (state?.ready && state.default && (resume === "level" || resume === "done" || resume === "model" || resume === "sandbox")) {
       const { model, effort } = state.default;

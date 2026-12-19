@@ -62,6 +62,7 @@ export interface NoticeRow {
 export interface MossView {
   firstRun?: boolean;
   checkpoint?: string;
+  sharedSetup?: boolean;
   connection: { kind: ConnectionKind; reason?: string };
   pieces: Partial<Record<Piece, PieceState>>;
   /** The bots list has not been read yet on this connection (the engine is slow to answer, or not ready): the window says

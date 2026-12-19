@@ -96,11 +96,11 @@ export function App() {
   const resume = useRef<SetupStep | undefined>(undefined);
   const [guideStep, setGuideStep] = useState<SetupStep | undefined>(undefined);
   useEffect(() => {
-    if (guide === "auto" && view.setup !== undefined && !view.setup.ready && !view.setup.dismissed) {
-      setGuideStep(view.firstRun && !view.setup.signedOut && !view.setup.providers.length ? "welcome" : "providers");
+    if (guide === "auto" && view.setup !== undefined && (!view.setup.ready || view.sharedSetup) && !view.setup.dismissed) {
+      setGuideStep(view.sharedSetup && view.setup.ready ? "inherit" : view.firstRun && !view.setup.signedOut && !view.setup.providers.length ? "welcome" : "providers");
       setGuide("open");
     }
-  }, [guide, view.setup?.ready, view.setup?.dismissed]);
+  }, [guide, view.setup?.ready, view.setup?.dismissed, view.sharedSetup]);
   /** The test build's renders may draw a page without the strip, so the page itself shows whole. */
   const [stripShown, setStripShown] = useState(true);
   const edges = useEdges();

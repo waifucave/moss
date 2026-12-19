@@ -750,7 +750,7 @@ const talk = new Talk(async (held) => {
 }, log);
 
 function wireBridge(): void {
-  handle("moss:view", () => ({ ...engine.view(), firstRun: guideProgress.current !== "finished", checkpoint: guideProgress.current }));
+  handle("moss:view", () => ({ ...engine.view(), firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current }));
   handle("moss:guide-step", (_w, a) => { guideProgress.save(a.step); });
   // The page's start: what is behind it (sync, so its first paint is the right one). Only MOSS's own page is told.
   ipcMain.on("moss:material", (event) => { event.returnValue = fromPage(event) !== undefined ? windowMaterial : "none"; });
@@ -1146,7 +1146,7 @@ function wireBridge(): void {
 
   engine.onView((v) => {
     const w = mainWindow;
-    if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", { ...v, firstRun: guideProgress.current !== "finished", checkpoint: guideProgress.current });
+    if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", { ...v, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current });
     pushPresence();
   });
   engine.onMessage((bot, m) => mainWindow?.webContents.send("moss:message", bot, m));

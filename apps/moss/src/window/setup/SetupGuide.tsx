@@ -6,14 +6,14 @@
 // MOSS's plain look: neutral greys, the primary action black (light) or near-white (dark), no tint.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { orderProviders, SEARCH_FROM } from "@waifucave/moss-protocol/provider-order";
-import { levels, paths, reactionFor, sunrise, supportsPath, type Path } from "@waifucave/moss-plugin-sdk/daybreak";
+import { levels, paths, reactionFor, sharedStep, sunrise, supportsPath, type Path } from "@waifucave/moss-plugin-sdk/daybreak";
 import { Face } from "../faces/Face";
 import { bridge } from "../bridge";
 import { SignInRow } from "../settings/SettingsPage";
 import { SandboxPanel } from "./SandboxPanel";
 import type { ModelRow, ProviderRow, RelayRow, SetupRow } from "../../shared/view";
 
-export type SetupStep = "welcome" | "level" | "face" | "providers" | "model" | "sandbox" | "done" | "relay";
+export type SetupStep = "inherit" | "welcome" | "level" | "face" | "providers" | "model" | "sandbox" | "done" | "relay";
 
 /** A model as the guide names it: "Claude Opus 5.5 · medium" when it has an effort. */
 function withEffort(name: string, effort: string | undefined): string {
@@ -147,9 +147,10 @@ export function SetupGuide(props: { onStep?(step: SetupStep): void; firstRun?: b
     <div className="setup day-guide" role="dialog" aria-modal="true" aria-labelledby="setup-title" data-setup-step={step}>
       <div className="day-illustration" ref={scene} />
       <section className="setup__card">
-        <p className="setup__step muted small">{props.firstRun ? ({ welcome: "Welcome", providers: "Provider", model: "Default model", level: "This computer", sandbox: "Protection", done: "First bot", face: "New bot", relay: "Devices" })[step] : WORDS.step(n, total)}</p>
+        <p className="setup__step muted small">{props.firstRun ? ({ inherit: "Already set up", welcome: "Welcome", providers: "Provider", model: "Default model", level: "This computer", sandbox: "Protection", done: "First bot", face: "New bot", relay: "Devices" })[step] : WORDS.step(n, total)}</p>
         {["relay", "done"].includes(step) && <button className="setup__link" data-setup="skip" onClick={skip}>Skip</button>}
-        {step === "welcome" ? <>
+        {step === "inherit" ? <Inherited onNext={s => setStep(s === "done" && sandboxStep ? "sandbox" : s)} onSkip={skip} />
+          : step === "welcome" ? <>
           <h1 id="setup-title" tabIndex={-1}>Hi, I’m MOSS.</h1><p>I live on your computer. Give me a model and we can talk.</p>
           <Actions onSkip={skip} next={{ label: "Get started", data: "begin", run: () => setStep("providers") }} />
         </> : step === "level" ? <Approval onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onSkip={skip} onNext={() => setStep("done")} />
@@ -218,7 +219,13 @@ function Providers(props: { setup: SetupRow | undefined; reaskMs: (tries: number
   const count = rows === undefined || rows === "waiting" ? 0 : rows.filter((r) => added(r, setup)).length;
   return (
     <>
-      <h1 id="setup-title">{WORDS.welcome}</h1>
+      <h1 id="setup-title">{setup?.signedOut ? "Reconnect your provider" : WORDS.welcome}</h1>
+      {setup?.signedOut && <button className="day-choice" onClick={() => {
+        const provider = providerOf(setup.signedOut);
+        const row = Array.isArray(rows) && rows.find(r => provider && r.providers?.includes(provider));
+        if (row) { setPath(undefined); setQuery(row.name); setOpen(row.pluginId); }
+        else load();
+      }}>{setup.signedOutWhy === "not-running" ? "Check again" : "Repair sign-in"}</button>}
       <p>Use your provider. Eligible keys and supported sign-ins sync to paired computers.</p>
       <div className="day-paths">{paths.map(([id, label, help]) =>
         <button key={id} title={help} aria-pressed={id === path} onClick={() => { setPath(id === path ? undefined : id); setQuery(""); }}>{label}</button>)}</div>
@@ -498,5 +505,35 @@ function FirstBot(props: { onDone(id: string): void; onSkip(): void; onBack(): v
     <p>Your computer’s existing tool permissions and approval rules apply.</p>
     {failed && <p role="alert">Couldn’t create this bot. Check its name and try again.</p>}
     <Actions {...props} next={{ label: "Create bot", disabled: busy || !name.trim(), run: create, data: "create" }} />
+  </>;
+}
+
+function Inherited(props: { onNext(step: SetupStep): void; onSkip(): void }) {
+  const [detail, setDetail] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void bridge().settings().then(({ computers, devices }) => {
+      if (!live) return;
+      const level = computers === "waiting" ? undefined : computers.find(c => c.self)?.level;
+      setDetail([levels.find(([value]) => value === level)?.[1] ?? level,
+        devices === "waiting" ? undefined : `Paired devices · ${devices.filter(d => !d.here).length}`].filter(Boolean).join(" · "));
+    }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const check = async () => {
+    setBusy(true);
+    try {
+      const [state, models, settings] = await Promise.all([bridge().setup(), bridge().models(), bridge().settings()]);
+      if ("waiting" in state || "waiting" in models) { setDetail("Still checking your model. Try again."); return; }
+      props.onNext(sharedStep(state, models.some(m => m.ready && m.id === state.default?.model),
+        settings.computers !== "waiting" && settings.computers.some(c => c.self && c.level)));
+    } catch { setDetail("Couldn’t check your setup. Try again."); } finally { setBusy(false); }
+  };
+  return <>
+    <h1 id="setup-title">Welcome to MOSS</h1>
+    <p>MOSS Code shares its sign-ins, default model, approval level and paired devices here.</p>
+    <p role="status">{detail}</p>
+    <Actions onSkip={props.onSkip} next={{ label: "Meet your bot", data: "inherit", run: check, disabled: busy }} />
   </>;
 }

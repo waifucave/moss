@@ -2379,6 +2379,7 @@ const pageDeps = {
     else await shell.openExternal(url);
   },
   // The guide finished: the window lands on the coding side, a new code session when there's none (the shell's own act).
+  siblingSetup: () => guideProgress.shared,
   checkpoint: (step) => {
     if (guideProgress.current !== "finished") guideProgress.save(step);
     return guideProgress.current;
@@ -2437,7 +2438,7 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
     }
     state = { ready: false, dismissed: false };
   }
-  if (!guideOpens(state)) return;
+  if (!guideOpens(state) && !(state.ready && !state.dismissed && guideProgress.shared)) return;
   // The engine's offer to copy an old install's home comes first: the guide waits until it is answered.
   const copyOffered = [...homeCopyCards].some((id) => cardArrived.has(id));
   if (copyOffered) {

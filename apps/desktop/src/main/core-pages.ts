@@ -150,6 +150,7 @@ export interface PageDeps {
   /** Opens a page in the user's own browser (a provider's sign-in or terms). */
   openExternal(url: string): Promise<void>;
   /** The guide is finished: the window lands on a new code session (the coding side). */
+  siblingSetup?(): boolean;
   checkpoint?(step?: unknown): string | undefined;
   welcomeDone(): void;
   /** The page the root should show now, and closing it. */
@@ -244,7 +245,11 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   }
   if (name === "welcome.setup") {
     const state = await client.request<SetupState>("setup.state", {});
-    if (state.signedOut === undefined) return state;
+    if (state.signedOut === undefined) {
+      if (!state.ready || !deps.siblingSetup?.()) return state;
+      const devices = await client.request<{ devices: { isThis?: boolean }[] }>("device.list", {}).catch(() => undefined);
+      return { ...state, shared: true, paired: devices?.devices.filter(d => !d.isThis).length };
+    }
     // The default model's provider is signed out: the guide says so, in the provider's and the model's own names (any provider).
     const row = await client.request<{ models: ModelListing[] }>("models.list", {}).then((r) => r.models.find((m) => m.id === state.signedOut), () => undefined);
     const lang = deps.lang();

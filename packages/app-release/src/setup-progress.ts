@@ -1,6 +1,6 @@
 // Only the app's place in the guide lives here. Credentials, model, levels, devices and
 // dismissal always come from the engine. A checkpoint never authorizes an action.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const steps = ["welcome", "providers", "model", "sandbox", "level", "done", "face", "relay", "join", "inherit", "finished"] as const;
@@ -18,9 +18,14 @@ export function setupProgress(home: string, app: "moss" | "code") {
     } catch { return undefined; }
   };
   let current = read(app);
+  const sibling = app === "moss" ? "code" : "moss";
+  // A pre-Daybreak installation has no checkpoint. Only infer the other app on
+  // a genuinely new installation, before this client writes its install record.
+  const secondInstall = !existsSync(join(home, "apps", app + ".json")) && existsSync(join(home, "apps", sibling + ".json"));
+  const shared = read(sibling) === "finished" || secondInstall;
   return {
     get current() { return current; },
-    siblingFinished() { return read(app === "moss" ? "code" : "moss") === "finished"; },
+    get shared() { return shared && (current === undefined || current === "inherit"); },
     save(step: unknown) {
       if (!valid(step) || step === current) return;
       current = step;

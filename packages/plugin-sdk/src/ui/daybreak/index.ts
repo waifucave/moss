@@ -200,3 +200,22 @@ export function reactionFor(step: string): Reaction {
   if (step === "welcome" || step === "inherit") return "welcome";
   return "choice";
 }
+
+export interface SharedSetup {
+  ready: boolean;
+  providers: string[];
+  default?: { model: string };
+  signedOut?: string;
+  signedOutAs?: unknown;
+  local?: Record<string, number>;
+}
+
+/** A sibling's checkpoint alone says nothing about credentials on this launch. */
+export function sharedStep(state: SharedSetup, modelAvailable: boolean, hasLevel: boolean) {
+  if (state.signedOut || state.signedOutAs || !state.providers.length) return "providers";
+  const model = state.default?.model;
+  if (!model || !state.ready || !modelAvailable) return "model";
+  const provider = model.split("/")[0]!;
+  if (state.local?.[provider] === 0) return "providers";
+  return hasLevel ? "done" : "level";
+}

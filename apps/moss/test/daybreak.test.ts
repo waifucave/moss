@@ -41,3 +41,13 @@ test("the three paths reflect installed provider methods", async () => {
     expect(rows.filter(row => supportsPath(row, path))).toEqual([rows[i]!]);
   }
 });
+
+test("the second app skips only working choices and offers repair for expired sign-ins", async () => {
+  const { sharedStep } = await import("@waifucave/moss-plugin-sdk/daybreak");
+  const ready = { ready: true, providers: ["studio"], default: { model: "studio/text" } };
+  expect(sharedStep(ready, true, true)).toBe("done");
+  expect(sharedStep(ready, true, false)).toBe("level");
+  expect(sharedStep(ready, false, true)).toBe("model");
+  expect(sharedStep({ ...ready, signedOut: "studio/text" }, true, true)).toBe("providers");
+  expect(sharedStep({ ...ready, local: { studio: 0 } }, true, true)).toBe("providers");
+});
