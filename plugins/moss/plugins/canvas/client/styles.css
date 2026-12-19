@@ -305,6 +305,19 @@
   animation-timeline: scroll(self inline);
 }
 
+.cv-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.cv-meta-row .cv-meta {
+  min-width: 0;
+  margin-top: 0;
+}
+
 .cv-meta {
   margin-top: 2px;
   overflow: hidden;
@@ -317,6 +330,7 @@
   animation-timeline: scroll(self inline);
 }
 
+.cv-shardwrap,
 .cv-markwrap {
   display: flex;
   flex: none;

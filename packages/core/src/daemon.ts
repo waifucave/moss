@@ -223,6 +223,7 @@ import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
 import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
 import { treePathFor } from "./tree/tools";
+import { shellModeOf } from "./tree/route";
 import { homedir, hostname, tmpdir } from "node:os";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
@@ -376,6 +377,7 @@ import { createSinkCallStore, sinksFor } from "./runtime-sdk/sinks";
 import { sessionHooksFor } from "./runtime-sdk/hooks";
 import { buildCapabilitiesFor, type CapabilityDeps, type CapabilityServerRecord, type CapabilitySession } from "./capabilities";
 import { createComputerUseRuntime, type ComputerUseInjection } from "./computer-use/wiring";
+import { helperAppPresent } from "./computer-use/helper-client";
 import { PlanWindowReports } from "./usage/codex-windows";
 import { createUsageService, type UsageInjection, type UsageSources } from "./usage/wiring";
 import type { MossApprovalBroker } from "./approvals/broker";
@@ -1298,7 +1300,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // router applies run homes — on the old layout `sdk/` is not the skill store, and a copy there would only
   // confuse Migration C). Never throws, never overwrites the user's own or edited copy, never re-creates a
   // deleted one (`migration/builtin-skills.ts`).
-  if (linkedRouterSupportsRunHome()) seedBuiltinSkills(home, { log: (line) => console.error(line) });
+  // The `computer-use` skill describes the script computer tool, so it is kept only where that tool's helper is
+  // present (a MOSS that ships none removes its own untouched copy); a daemon with an injected helper asks that one.
+  // The tool itself is re-read live at each session's build, so a helper installed while the engine runs is
+  // offered from the next session; this skill copy is seeded or retired here, at engine start only.
+  if (linkedRouterSupportsRunHome()) {
+    seedBuiltinSkills(home, {
+      ...(helperAppPresent(profile, opts.computerUse?.launcher) ? {} : { retire: ["computer-use"] }),
+      log: (line) => console.error(line),
+    });
+  }
 
   // ── The runtime spine (P8a, WS-16) ────────────────────────────────────────────────────────────
   // Open `runtimes/runtime-state.db`, run §13's twelve recovery steps, catch the §17 backfill up,
@@ -2092,6 +2103,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // picks the old tool for an A/B.
     computerV2: { service: computerUseRuntime.service },
     legacyComputer: () => computerUseLegacyComputerFrom(computerUseRuntime.settings()),
+    // Offered only where its helper is present (a MOSS that ships none offers no computer tool).
+    computerV2Present: () => computerUseRuntime.helper.present(),
     // THE SAME four closures `registerBrowserTool` gets below — `mintPanelTab` and
     // `panelCommands.dispatch` are what emit `panel_tab_opened`/`panel_tab_activated`/
     // `panel_command`, so a capability with its own would open tabs nobody can see and dispatch
@@ -2817,6 +2830,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     checkpoints: runtime?.checkpoints,
     store, hub, secrets,
     buildSessionCapabilities,
+    // Is the computer tool's helper here, read live at each incarnation (one stat): dispatch's standing
+    // text says a tool is unavailable only when this answers false and no computer server was built.
+    computerHelperPresent: () => computerUseRuntime.helper.present(),
     approvals: approvalBroker,
     elicitations: elicitationBroker,
     // SendMessage/ListAgents across sessions (agent SDK 0.0.39 `Options.hostMessaging`), late-bound.
@@ -4727,6 +4743,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     known: (plugin: string, name: string) => mcp.known(plugin, name),
     fields: (server: string, _session: string, tool: string) => mcp.fields(server, tool),
     call: mcp.call,
+    // The person's Tools-tab choice here for another environment's call of a tool here (`run_tool`, a tool following an attach).
+    setting: (tool: string) => toolSettingFor(connectorPermissions, mcp.toolListing(), tool, (server, name) => toolSettings.availabilityOf(server, name)),
     scratch: (session: string) => {
       const bots = daemonParts?.bots?.bots;
       if (bots === undefined) throw new ContractError("not_found", "the bot side isn't running here");
@@ -5198,6 +5216,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The computers that tick each per-computer server (lane J's node), read late: with no node yet, or a node without
       // the ticks, the list is empty and no per-computer server starts here (fail closed).
       computers: (server) => (daemonParts?.node as { mcpComputers?(server: string): readonly string[] } | undefined)?.mcpComputers?.(server) ?? [],
+      // The other computers' own tools, each with its own schema, read late: an attached session finds them through Glossary
+      // and runs them with run_tool; they are never registered as its tools (the owner's decision of 2026-12-18).
+      otherServers: (kind, bot) => (daemonParts?.node as { mcpRemoteServers?(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string, o?: { raw?: boolean }): import("./runtime-sdk/turn-loop/servers").BotMcpServer[] } | undefined)?.mcpRemoteServers?.(kind, bot, { raw: true }) ?? [],
       // A server whose plugin needs the network can't work while net.fetch can't cross the plugin host: it isn't
       // offered (nor started, nor waited for at a turn's start), and its plugin's log, on its Settings page, says why.
       notServed: ({ pluginId }) => {
@@ -5405,7 +5426,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         userEndpoint: (provider) => providerBaseUrlFor(settings, provider) !== undefined,
       }),
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
-      drivers: ({ side, node, main, broker, fence, agents, attachments }) => {
+      // The tools only other computers have, for an attached agent session's attach answer (`tree/run-tool.ts`).
+      otherTools: (kind, bot) => pluginMcp?.remoteOnly(kind, undefined, bot) ?? [],
+      drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
         sessionsOf = () => side()?.host;
         deviceLineTold = new DeviceLineTold({
           history: (id) => side()?.host.history(id) ?? [],
@@ -5472,9 +5495,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             pathFolders,
           }];
         };
+        // The held-link targets the off-the-loop look hands over for a session's next draw, once: `sandboxLookOf`
+        // puts the value here and `sandboxOf` takes it (and passes it into the draw), so the draw the look was made
+        // for reads no link and gets exactly the settings computed. A draw with nothing handed over looks itself.
+        const handedHeldLinks = new Map<string, readonly string[]>();
         const sandboxOf = (ctx: BotSessionContext) => {
           const [policy, o] = drawArgsOf(ctx);
-          return blocking("bot sandbox: draw", () => botSandboxSettings(policy, o));
+          const heldLinks = handedHeldLinks.get(ctx.sessionId);
+          handedHeldLinks.delete(ctx.sessionId);
+          return blocking("bot sandbox: draw", () => botSandboxSettings(policy, heldLinks === undefined ? o : { ...o, heldLinks }));
         };
         // The draw's look for repositories made ahead off the event loop (`botSandboxLookOffLoop`): an async caller awaits it,
         // and the synchronous draw right after finds it and walks nothing. A failure leaves the draw to look itself.
@@ -5482,8 +5511,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Never a throw, synchronous or not: what waits on it goes on, and the draw after it answers as it did before.
           try {
             const [policy, o] = drawArgsOf(ctx);
-            await botSandboxLookOffLoop(policy, o);
-          } catch { /* the draw looks itself */ }
+            const heldLinks = await botSandboxLookOffLoop(policy, o);
+            handedHeldLinks.delete(ctx.sessionId);
+            handedHeldLinks.set(ctx.sessionId, heldLinks);
+            while (handedHeldLinks.size > 64) handedHeldLinks.delete(handedHeldLinks.keys().next().value!);
+          } catch { handedHeldLinks.delete(ctx.sessionId); /* the draw looks itself */ }
         };
         // Windows (lane WS): a bot's Bash and PowerShell are the core's (fence/win-shell-tools.ts), run through the fence's
         // Windows leg and held to the same settings the runtime gets (`sandboxOf`, under the driver's floors), since the
@@ -5701,6 +5733,28 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           mcpApps: { service: mcpApps, ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
           // What a code session's (or a bot's agent's) plugin call saw, kept as a bot's call's is.
           observeResult: (ctx, tool, response, toolInput) => observeToolResult(ctx, tool, response, toolInput),
+          // An attached session's environments (`tree/run-tool.ts`): where it is, where it has been, the tools only others have.
+          ...(node === undefined ? {} : {
+            environments: {
+              of: (sessionId: string) => {
+                // Attached by its record (`shellMode`) from its start, or by the book once its routing was made.
+                if (!attachments.isAttached(sessionId) && shellModeOf(side()?.host.get(sessionId)?.shellMode) !== "attached") return undefined;
+                const self = node.registry.self().name;
+                const nameOf = (at: string): { name: string; phone?: true } | undefined => {
+                  const phone = phones?.().find((p) => p.device === at || p.name === at);
+                  if (phone !== undefined) return { name: phone.name, phone: true };
+                  const c = node.registry.byDevice(at) ?? node.registry.get(at);
+                  return c === undefined ? undefined : { name: c.name };
+                };
+                const at = attachments.get(sessionId);
+                const now = at === undefined ? { name: self } : nameOf(at) ?? { name: self };
+                const visited = attachments.seen(sessionId).map((v) => nameOf(v)?.name).filter((n): n is string => n !== undefined);
+                return { attached: now.name, ...(now.phone === true ? { phone: now.name } : {}), visited };
+              },
+              tree: { directory: node.peers.directory(), names: () => node.registry.list().map((c) => c.name), ...(phones === undefined ? {} : { phones }) },
+              remoteOnly: (kind: "agent" | "coding", backend: string, bot?: string) => mcp.remoteOnly(kind, backend, bot),
+            },
+          }),
           log: (line) => console.error(`[agents] ${line}`),
         };
         // Lane XC: the other computers' live folders in a bot's shell (mount/engine-mounts.ts); the manager follows the registry.
@@ -5869,7 +5923,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // (an unusable run folder) they're skipped and reported, and a hook that can deny denies: never unfenced.
           ...(pluginRun !== undefined ? { commandSpawner: pluginHookSpawner({ guard: pluginRun, pluginRoot: (id) => registry.get(id)?.folder, settings: host.settings }) } : {}),
         })),
-        mcp: { servers: (ctx) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx) }), level: levelOfSession, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: (signal) => mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
+        mcp: { servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: levelOfSession, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: (signal) => mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
           ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
         mcpApps,
         // A's file fence over this computer's ONE MossFence (the parts', with the parts' user home), never a second one.
@@ -5902,6 +5956,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             toDiskPath: (computer: string, real: string) => node.tree.toDiskPath(computer, real),
             // The attached computer of each session, for a side thread to begin on its bot conversation's.
             attachments,
+            // The person's phones that serve their browser: environments with the Browser only (`tree/route.ts`).
+            ...(phones === undefined ? {} : { phones }),
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).
             mountTreePath: (path: string) => windowsMountTreePath(liveMounts, hostOs(), path),
             // This computer's floor before a call goes to another (lane XC): a file tool's write to a place that runs
@@ -6455,11 +6511,23 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       }
       // The activity feed reads the session host: its sessions' states, tools and cards, never their words. A session that
       // stops takes its live pictures with it.
-      const sessionHost = daemonParts?.bots?.host;
-      if (sessionHost !== undefined) {
+      const botsSide = daemonParts?.bots;
+      if (botsSide !== undefined) {
         activityTracker = new ActivityTracker({
-          host: sessionHost, feed: activityFeed, now: () => Date.now(),
-          botName: (id) => { const name = daemonParts?.bots?.bots.get(id)?.name; return typeof name === "string" ? name : undefined; },
+          host: botsSide.host, feed: activityFeed, now: () => Date.now(),
+          botName: (id) => { const name = botsSide.bots.get(id)?.name; return typeof name === "string" ? name : undefined; },
+          botIds: () => botsSide.bots.list().map((b) => b.id),
+          isPaused: () => botsSide.gate.paused,
+          isBotAsleep: (id) => {
+            const b = botsSide.bots.get(id);
+            if (b === undefined) return false;
+            return b.state === "paused" || b.state === "asleep" || botsSide.host.isAsleep(b.mainSession);
+          },
+          watchAvailability: (fn) => {
+            const offGate = botsSide.gate.watch(fn);
+            const offBots = botsSide.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bots_paused") fn(); });
+            return () => { offGate(); offBots(); };
+          },
           onSessionEnded: (id) => { browserDrives.sessionEnded(id); livePictures.sessionEnded(id); void endWindowsBackgroundOf(id, "its conversation ended"); },
         });
         const tracker = activityTracker;

@@ -125,6 +125,10 @@ object Typed {
             }
             is ItemKind.QuestionResolved -> ChatMessage(i.id, MessageRole.question, "", i.at,
                 question = AskedQuestion(k.callId, text = "", state = questionState(k.end), closing = true))
+            // A reasoning block: one row by its block id, live and closed alike (a live event's seq is not its own place). A
+            // bot's conversation has none.
+            is ItemKind.Thinking -> if (bot) null else ChatMessage(ThinkingBlock.messageId(i.session, k.blockId), MessageRole.thinking, "", i.at,
+                thinking = ThinkingBlock(k.blockId, k.live, k.title, k.text, k.hidden, k.truncated, k.durationMs))
             else -> null
         }
     }

@@ -4,6 +4,7 @@
 import { BotFace as BotFaceSchema, instructionsEditRule, MakeBotInput, type ArchivedBot, type BotFace, type BotMaker, type BotMoveJournal, type BotMoveOutcome, type BotPatch, type BotRecord, type BotRecordView, type MakeBotResult, type Text } from "@waifucave/moss-protocol";
 import type { Clock } from "../clock";
 import { ContractError, Listeners, type Unsubscribe } from "../common";
+import { withCompleteFace } from "../../bots/face";
 import { botIdFromName, type BotPluginSettings, type BotProposal, type BotRecords, type InstructionsEditor, type PluginBotForMove } from "../bot-records";
 
 const textOf = (t: Text): string => (typeof t === "string" ? t : t.en);
@@ -68,7 +69,8 @@ export class FakeBotRecords implements BotRecords {
       ...(input.model !== undefined ? { model: input.model } : {}), ...(input.effort !== undefined ? { effort: input.effort } : {}),
       ...(input.face !== undefined ? { face: input.face } : {}),
     };
-    this.#records.set(id, { record, instructions: input.instructions ?? "" });
+    // As the real store: a new bot's look is worked out from its name once and kept as its own (bots/face.ts).
+    this.#records.set(id, { record: withCompleteFace(record), instructions: input.instructions ?? "" });
     return this.#emit(id);
   }
 
@@ -106,7 +108,7 @@ export class FakeBotRecords implements BotRecords {
       if (v === null) delete next[k];
       else if (v !== undefined) (next as Record<string, unknown>)[k] = v;
     }
-    held.record = next;
+    held.record = withCompleteFace(next, patch.face === null ? undefined : held.record.face);
     if (patch.instructions !== undefined) held.instructions = patch.instructions;
     return this.#emit(id);
   }

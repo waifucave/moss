@@ -7,7 +7,7 @@ description: A bot's name makes its face, and the face shows what the bot is doi
 
 ## A name makes a face
 
-Every bot is one flat shape in one colour, with two eyes. Its name sets four traits, and the same name always makes the same face, on every computer:
+Every bot is one flat shape in one colour, with two eyes. When you make a bot, its name sets four traits, and the same name always makes the same face. The bot keeps those four as its own, on every computer:
 
 | Trait | Choices |
 | :- | :- |
@@ -22,7 +22,7 @@ The faces are alive: they blink and look about. With your system's *reduce motio
 
 ## Pinning a face
 
-To change how a bot looks, open its settings and find **Face**. Pick a shape, a colour, eyes or a temper, and that trait stays as you chose it, whatever the name makes. **From the name** puts a trait back.
+To change how a bot looks, open its settings: they open on **Face**, with the shape, colour, eyes and temper the bot has now selected. Pick another to change it. Renaming a bot keeps its shape, colour, eyes and temper.
 
 ## Moods
 

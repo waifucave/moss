@@ -49,8 +49,8 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => t * t * (3 - 2 * t);
 
-function hashText(text) {
-  let h = 2166136261;
+function hashText(text, from = 2166136261) {
+  let h = from;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
     h = Math.imul(h, 16777619);
@@ -58,8 +58,12 @@ function hashText(text) {
   return h >>> 0;
 }
 
-function seeded(key) {
-  let s = hashText(key) || 1;
+// A bot's seed is the hash of 'flat/' and its name. The hash runs one character at a time, so going on from the seed
+// with '/body' gives what hashing 'flat/<name>/body' whole gives: a stored seed draws exactly the bot its name drew.
+const seedOk = (n) => Number.isInteger(n) && n >= 0 && n <= 4294967295;
+
+function seeded(key, from) {
+  let s = hashText(key, from) || 1;
   const f = () => {
     s = (s + 0x6d2b79f5) | 0;
     let t = Math.imul(s ^ (s >>> 15), 1 | s);
@@ -142,18 +146,21 @@ const TEMPER_ODDS = ['steady', 'steady', 'restless', 'slow', 'bright'];
  * options.color   a name from PALETTE or any '#RRGGBB'
  * options.eyes    one of EYES
  * options.temper  one of TEMPERS
+ * options.seed    the number the rest is drawn from (a bot's `hash`, kept so a rename keeps the same drawing)
  */
 export function makeBot(name, options = {}) {
   const key = String(name == null ? '' : name).trim().toLowerCase() || 'bot';
-  const picked = seeded('flat/' + key + '/body').pick(SHAPES);
+  const hash = seedOk(options.seed) ? options.seed : hashText('flat/' + key);
+  const from = (part) => seeded(part, hash);
+  const picked = from('/body').pick(SHAPES);
   const shape = BODIES[options.shape] ? options.shape : picked;
-  let tone = seeded('flat/' + key + '/colour').pick(PALETTE);
+  let tone = from('/colour').pick(PALETTE);
   if ((AVOID[shape] || []).includes(tone[0])) tone = PALETTE[(PALETTE.indexOf(tone) + 1) % PALETTE.length];
   const asked = typeof options.color === 'string' ? options.color.trim() : '';
   const named = PALETTE.find((p) => p[0] === asked.toLowerCase());
   if (named) tone = named;
   else if (/^#[0-9a-f]{6}$/i.test(asked)) tone = ['custom', asked.toUpperCase()];
-  const spec = BODIES[shape](seeded('flat/' + key + '/' + shape));
+  const spec = BODIES[shape](from('/' + shape));
 
   // fit: every body gets about the same area, and none grows past the frame
   let unit = wrap(spec.circles), area = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -183,7 +190,7 @@ export function makeBot(name, options = {}) {
   // the room to either side of the middle for something h tall centred at height y, clear of the edge
   const fitAt = (y, h) => Math.min(widthAt(y - h), widthAt(y - h / 2), widthAt(y), widthAt(y + h / 2), widthAt(y + h)) - EDGE;
 
-  const e = seeded('flat/' + key + '/eyes'), drawnEyes = e.pick(EYE_ODDS), faceY = 500 + (spec.face - my) * s;
+  const e = from('/eyes'), drawnEyes = e.pick(EYE_ODDS), faceY = 500 + (spec.face - my) * s;
   const kind = EYES.includes(options.eyes) ? options.eyes : drawnEyes;
   const want = e.range(0.255, 0.3) * (kind === 'dot' ? 0.78 : 1);
   const tall = kind === 'tall' ? e.range(1.22, 1.34) : kind === 'dot' ? 1 : e.range(1, 1.1);
@@ -200,10 +207,10 @@ export function makeBot(name, options = {}) {
   const roomy = (y) => fitAt(y, size * tall * 0.64) >= 0.64 * g * size;
   while (lo - 6 > top && roomy(lo - 6)) lo -= 6;
   while (hi + 6 < foot && roomy(hi + 6)) hi += 6;
-  const t = seeded('flat/' + key + '/temper'), drawnTemper = t.pick(TEMPER_ODDS);
+  const t = from('/temper'), drawnTemper = t.pick(TEMPER_ODDS);
   const temper = TEMPERS.includes(options.temper) ? options.temper : drawnTemper;
   return {
-    seed: key, version: 1, shape, colorName: tone[0], color: tone[1],
+    seed: key, hash, version: 1, shape, colorName: tone[0], color: tone[1],
     outline, top, foot, ax, ay, widthAt, fitAt,
     face: { y: faceY, reach: spec.reach * s, lo, hi },
     eye: { kind, r: size, tall, apart, rest, g },
@@ -223,7 +230,7 @@ export function makeBot(name, options = {}) {
 
 /** Start a life for a bot: everything that moves. Keep one for each place the bot is shown. */
 export function wake(B, mood = 'idle') {
-  const r = seeded('flat/' + B.seed + '/life'), t0 = r.range(0, 20);
+  const r = seedOk(B.hash) ? seeded('/life', B.hash) : seeded('flat/' + B.seed + '/life'), t0 = r.range(0, 20);
   return {
     mood: MOODS.includes(mood) ? mood : 'idle', moodTime: 0, t: t0, r,
     tx: B.home[0], ty: B.home[1], jx: 0, jy: 0, nextDrift: t0, yaw: B.home[0] * YAW, vYaw: 0, pitch: B.home[1] * PITCH, vPitch: 0, roll: B.home[0] * B.tilt, vRoll: 0,

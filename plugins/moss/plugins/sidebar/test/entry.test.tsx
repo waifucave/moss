@@ -265,7 +265,7 @@ describe("the sidebar lists its sessions again when the first listing fails", ()
 describe("the link to the main computer", () => {
   const laptop = computerView("Laptop", { device: "d1", link: "self", isMain: false });
   const studio = (extra: Partial<ComputerView>) => computerView("Studio", { device: "d2", link: "lan", isMain: true, ...extra });
-  const banner = () => screen.queryByText(/Can't reach your main computer/);
+  const banner = () => screen.queryByText(/Paused: can't reach/);
 
   test("the main computer offline shows its name, and the banner goes when it is back", async () => {
     let push: (c: ComputerView) => void = () => undefined;
@@ -273,6 +273,7 @@ describe("the link to the main computer", () => {
     expect(banner()?.textContent).toContain("Studio");
     await act(async () => { push(studio({ state: "online" })); await settle(); });
     expect(banner()).toBeNull();
+    expect(screen.queryByText("Running on Studio")).toBeTruthy();
   });
 
   test("a main that goes offline while the window is open shows the banner; asleep reads the same", async () => {

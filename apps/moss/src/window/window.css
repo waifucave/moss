@@ -212,6 +212,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .mood--asking::before { background: var(--warn); }
 .mood--stuck::before { background: var(--danger); }
 .list__empty { margin: 14px 18px; color: var(--muted); font-size: 13px; }
+/* Who runs the bots, when it isn't this computer: one quiet line under the search, never a banner. */
+.list__bots-run { margin: 0 18px 8px; color: var(--muted); font-size: 12.5px; }
 .list__bottom { display: grid; gap: 2px; padding: 10px 8px 12px; border-top: 1px solid var(--line); }
 .nav-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; text-align: left; font-weight: 500; }
 .nav-item:hover { background: var(--hover); }

@@ -446,6 +446,21 @@ describe("thinking", () => {
     expect(live.disabled).toBe(true);
     expect(live.closest(".cl-conv-thinking")?.getAttribute("data-running")).toBe("true");
   });
+
+  test("the thinking and working line draws the session's own animated shard", () => {
+    const { container, rerenderWith } = renderView({
+      session: "s_code_42",
+      items: [user(at(0, 1, 0), "Check the build")],
+      turn: { running: true, phase: "thinking" },
+    });
+    expect(container.querySelector('.cl-conv-working [data-shard="s_code_42"][data-mood="thinking"]')).not.toBeNull();
+    rerenderWith({
+      session: "s_code_42",
+      items: [user(at(0, 1, 0), "Check the build")],
+      turn: { running: true, phase: "working" },
+    });
+    expect(container.querySelector('.cl-conv-working [data-shard="s_code_42"][data-mood="working"]')).not.toBeNull();
+  });
 });
 
 describe("tool runs", () => {

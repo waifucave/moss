@@ -80,8 +80,8 @@ describe("whose tabs", () => {
     await h.call({ verb: "open", url: "https://example.com" }, codingCaller);
     const opens = h.browser.calls.filter((c) => c.name === "open").map((c) => c.args[0]);
     expect(opens).toEqual([
-      { owner: { kind: "bot", bot: "alpha" }, url: "https://example.com/", computer: "Studio" },
-      { owner: { kind: "session", session: "s-code" }, url: "https://example.com/", computer: "Studio" },
+      { owner: { kind: "bot", bot: "alpha" }, url: "https://example.com/" },
+      { owner: { kind: "session", session: "s-code" }, url: "https://example.com/" },
     ]);
   });
 
@@ -91,7 +91,7 @@ describe("whose tabs", () => {
     expect(alpha).toContain("a1:");
     expect(alpha).not.toContain("l1");
     expect(alpha).not.toContain("u1");
-    expect(h.browser.calls.find((c) => c.name === "tabs")!.args[0]).toEqual({ owner: ALPHA, computer: "Studio" });
+    expect(h.browser.calls.find((c) => c.name === "tabs")!.args[0]).toEqual({ owner: ALPHA });
     const coding = await h.text({ verb: "tabs" }, codingCaller);
     expect(coding).toContain("c1:");
     expect(coding).not.toContain("u1");

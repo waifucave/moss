@@ -112,6 +112,8 @@ export interface WorldOptions {
   modeConfirmMs?: number;
   readOnlyMode?: { option: string; values: readonly string[] };
   askDuringReplay?: boolean;
+  /** How the scripted agent answers a steer (`FakeAcpConfig.steer`). */
+  steer?: "injected" | "startedNewTurn" | "failed" | "hang";
   selections?: UserSelections;
   pause?: AgentPauseGate;
   /** The bridge tokens' life, on the world's clock. */
@@ -119,6 +121,8 @@ export interface WorldOptions {
   /** More backends beside the scripted one (MOSS's coding agent), given the manager's wire. */
   /** Whether the bot holds its agent's root (a grant covering it): the manager's `childCommandsHeld`. */
   childCommandsHeld?: (child: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => boolean;
+  /** The manager's `pathFolders`: the PATH folders a bot's agent's exec sandbox holds by name. */
+  pathFolders?: () => readonly string[];
   /** The real session host (on disk) in place of the fake one, for rows about stopping and resuming. */
   durableHost?: boolean;
   extraBackends?: (wire: (sessionId: string) => ReturnType<AgentManager["wire"]>, world: World) => AgentBackend[];
@@ -199,7 +203,7 @@ export class World {
     const quirks = fakeLaunch(o.quirks ?? WELL_BEHAVED_QUIRKS);
     this.agent = writeFakeAgent(join(this.root, "agent"), {
       quirks, script: o.script ?? [], ...(o.history ? { history: o.history } : {}), version: "fake-agent 1.0.0",
-      ...(o.modes ? { modes: o.modes } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}),
+      ...(o.modes ? { modes: o.modes } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}),
       ...(o.acpModes ? { acpModes: o.acpModes } : {}), ...(o.silentSetMode ? { silentSetMode: true } : {}), ...(o.editsFollowMode ? { editsFollowMode: true } : {}),
     });
     const sock = socketPath(this.root);
@@ -236,6 +240,7 @@ export class World {
       ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
       ...(o.hooks ? { hooks: o.hooks } : {}),
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
+      ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),
       levelOf: () => this.level,
       watchLevels: (fn) => {
         this.#levelWatchers.add(fn);

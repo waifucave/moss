@@ -117,6 +117,9 @@ export const OWED_RETRY_MAX_MS = 600_000;
 const UNFOLDED_NOTE_WHY = "this agent takes no notes while it works";
 /** The label of the message a sender gets when its message was not delivered. */
 export const NOT_DELIVERED_LABEL = "Not delivered";
+/** Why a message steered into a running turn is marked not delivered when the agent never answered the steer. */
+export const STEER_UNCLEAR_WHY = "The agent didn't answer whether it took this message into its turn, so MOSS didn't send it again; ask it if it saw it.";
+
 /** The start of every delivery id the engine makes (reports, "not delivered" messages): no other sender may use it. */
 export const ENGINE_DELIVERY_PREFIX = "engine:";
 /** The refusals of an owed delivery that won't pass by trying again: it is given up, logged. Any other is tried again. */
@@ -222,6 +225,10 @@ export interface SessionMeta {
   /** `SessionView.attachedComputer`: the device an attached session acts on. Absent: its own computer. Kept as it is when
    *  the meta is saved again, an unknown id included. */
   attachedComputer?: string;
+  /** The environments an attached session has been attached to, kept with `attachedComputer` (device ids; a name where none was
+   *  known), so after a restart the tool search still finds the tools only those environments have (`tree/run-tool.ts`). This
+   *  computer's own: never in the view, never copied. At most `ATTACHED_VISITED_MAX`. */
+  attachedVisited?: string[];
   /** `SessionView.level`: an agent's or coding session's own approval level, written when the person picks it. A plain string, kept
    *  as it is when the meta is saved again (a value a later release wrote stays). Absent: it follows its computer's level. */
   level?: string;
@@ -253,6 +260,16 @@ export type SessionSpecPatch = { computer?: string; attachedComputer?: string; l
 
 /** The most bots a session remembers having written to it (`SessionMeta.wroteBy`). */
 export const WROTE_BOTS_MAX = 64;
+
+/** The most environments a session remembers having been attached to (`SessionMeta.attachedVisited`): the latest kept. */
+export const ATTACHED_VISITED_MAX = 32;
+
+/** A list of environments as `attachedVisited` keeps it: plain, short strings, each once, the latest `ATTACHED_VISITED_MAX`. */
+export function attachedVisitedList(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out = [...new Set(v.filter((x): x is string => typeof x === "string" && x !== "" && x.length <= 200))];
+  return out.slice(Math.max(0, out.length - ATTACHED_VISITED_MAX));
+}
 
 export interface DurableSessionHostOptions {
   /** The MOSS home: `~/.moss`, `~/.moss-dev`, or a test's temp home. */
@@ -916,6 +933,11 @@ function readMeta(path: string): SessionMeta | undefined {
   if (meta.shellMode !== undefined && (typeof meta.shellMode !== "string" || meta.shellMode.length === 0 || meta.shellMode.length > 32)) delete meta.shellMode;
   if (meta.attachedComputer !== undefined && (typeof meta.attachedComputer !== "string" || meta.attachedComputer.length === 0 || meta.attachedComputer.length > 200)) delete meta.attachedComputer;
   if (meta.level !== undefined && (typeof meta.level !== "string" || meta.level.length === 0 || meta.level.length > 32)) delete meta.level;
+  if (meta.attachedVisited !== undefined) {
+    const visited = attachedVisitedList(meta.attachedVisited);
+    if (visited.length === 0) delete meta.attachedVisited;
+    else meta.attachedVisited = visited;
+  }
   // A damaged or edited record never widens who may reach a bot: only plain bot ids are kept, at most `WROTE_BOTS_MAX`.
   if (meta.wroteBy !== undefined) {
     const ids = Array.isArray(meta.wroteBy) ? [...new Set(meta.wroteBy.filter((b): b is string => typeof b === "string" && b !== "" && b.length <= 200))].slice(0, WROTE_BOTS_MAX) : [];
@@ -1160,6 +1182,12 @@ export class DurableSessionHost implements SessionHost {
     }
     // The user's message drops a cache-timed compaction, which is tried again later (§6.3).
     if (s.compacting?.reason === "cache") s.compacting.abort.abort("the user's message");
+    // To an agent that takes a message mid-turn (Codex's steering), it joins the running turn.
+    if (s.running && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
+      const steered = this.#steer(s, s.driver, full);
+      this.#link(undefined, id, "message");
+      return steered;
+    }
     const accepted = this.#accept(s, full);
     this.#link(undefined, id, "message");
     return accepted;
@@ -1314,6 +1342,25 @@ export class DurableSessionHost implements SessionHost {
   /** The bots whose conversation or side thread has delivered a message to the session (see `SessionMeta.wroteBy`). */
   botsThatWrote(id: string): readonly string[] {
     return [...(this.#sessions.get(id)?.meta.wroteBy ?? [])];
+  }
+
+  /** The environments an attached session has been attached to, as its record keeps them (`SessionMeta.attachedVisited`). */
+  attachedVisited(id: string): readonly string[] {
+    return [...(this.#sessions.get(id)?.meta.attachedVisited ?? [])];
+  }
+
+  /** Records them (the session's attach state, beside `attachedComputer`); the view doesn't change. A session not known records nothing. */
+  setAttachedVisited(id: string, visited: readonly string[]): void {
+    const s = this.#sessions.get(id);
+    if (s === undefined) return;
+    const list = attachedVisitedList(visited);
+    const was = s.meta.attachedVisited ?? [];
+    if (list.length === was.length && list.every((v, i) => was[i] === v)) return;
+    const next: SessionMeta = { ...s.meta };
+    if (list.length === 0) delete next.attachedVisited;
+    else next.attachedVisited = list;
+    writeJsonAtomic(sessionMetaPath(this.#home, next.bot, next.id), next);
+    s.meta = next;
   }
 
   /** The link of a delivery that was recorded here; one this host can't name (an end it doesn't know, a session to
@@ -1708,10 +1755,23 @@ export class DurableSessionHost implements SessionHost {
     return this.#viewOf(s);
   }
 
+  readonly #asleepListeners = new Set<() => void>();
+
+  /** Fires whenever any session's asleep flag changes (without emitting a synthetic session_changed event). */
+  watchAsleep(fn: () => void): () => void {
+    this.#asleepListeners.add(fn);
+    return () => {
+      this.#asleepListeners.delete(fn);
+    };
+  }
+
   /** The device lost (or regained) its connection to the computer running this session (§6.4). */
   setAsleep(id: string, asleep: boolean): void {
     const s = this.#sessions.get(id);
-    if (s) s.asleep = asleep;
+    if (s && s.asleep !== asleep) {
+      s.asleep = asleep;
+      for (const fn of this.#asleepListeners) fn();
+    }
   }
 
   isAsleep(id: string): boolean {
@@ -2314,6 +2374,29 @@ export class DurableSessionHost implements SessionHost {
     if (input.from === "user") rememberClientId(s.clientIds, input.clientMessageId, { seq: record.seq, disposition: "queued" });
     enqueue(s.queue, { seq: record.seq, input }, false);
     return { disposition: "queued", seq: record.seq };
+  }
+
+  /** The person's message steered into an agent's running turn (`SessionDriver.steer`): recorded as joining it (`folded`; it is
+   *  never handed to the turn's folds, which the driver doesn't read, so nothing puts it back at the turn's end). What the agent
+   *  answers decides the rest, once: taken, nothing more; refused (it took nothing), put in line for the next turn, which
+   *  the conversation shows as waiting; no answer, never sent again, and marked not delivered with why. */
+  #steer(s: Hosted, driver: SessionDriver, input: UserInput): { disposition: Disposition; seq: number } {
+    const record = this.#record(s, { type: "input", input, disposition: "folded" });
+    rememberClientId(s.clientIds, input.clientMessageId, { seq: record.seq, disposition: "folded" });
+    const item: QueueItem = { seq: record.seq, input };
+    void driver.steer!(input)
+      .catch(() => "unclear" as const)
+      .then((outcome) => {
+        if (outcome === "delivered" || s.driver !== driver || s.stopping || isEnded(s.view.status)) return;
+        if (outcome === "refused") {
+          this.#putBack(s, [item]);
+          if (!s.running) this.#pump(s);
+          return;
+        }
+        this.#dropItems(s, [item], STEER_UNCLEAR_WHY);
+      })
+      .catch((err: unknown) => this.#warn(`session ${s.meta.id}: a message steered into its turn wasn't settled: ${errorText(err)}`));
+    return { disposition: "folded", seq: record.seq };
   }
 
   /** A note, or a routine's result in a bot's main conversation: it never starts a turn. */

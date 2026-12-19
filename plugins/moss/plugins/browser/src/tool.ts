@@ -28,6 +28,13 @@ export interface ToolResult {
   isError?: boolean;
 }
 
+/** Where the session is now, as the core says with each tool call (`browser.toolCaller`): the environment it is attached to
+ *  (absent: this computer) and the names of the person's phones that serve their browser. */
+export interface Where {
+  attached?: string;
+  phones?: readonly string[];
+}
+
 export interface BrowserToolOptions {
   /** The browser runs on a Mac, so key presses carry AppKit's editing commands. Default: this computer's platform
    *  (the server is per computer, and so is the browser it drives). */
@@ -118,7 +125,7 @@ export class BrowserTool {
   }
 
   /** One `tools/call`. Never throws: every failure is a result with `isError`. */
-  async call(rawArgs: unknown, caller: Caller | undefined, signal: AbortSignal = new AbortController().signal, checkedHost?: string): Promise<ToolResult> {
+  async call(rawArgs: unknown, caller: Caller | undefined, signal: AbortSignal = new AbortController().signal, checkedHost?: string, where: Where = {}): Promise<ToolResult> {
     let verb = "do that";
     try {
       const acting = actingFor(caller);
@@ -126,7 +133,7 @@ export class BrowserTool {
       this.browser();
       const args = parseArgs(rawArgs);
       verb = args.verb;
-      return await this.run(args, acting, signal, checkedHost);
+      return await this.run(args, acting, signal, checkedHost, where);
     } catch (e) {
       return failure(describeError(e, verb));
     }
@@ -169,13 +176,22 @@ export class BrowserTool {
     }
   }
 
-  /** The caller's tabs on this computer. The owner filter is checked again here, so a tab of anyone else's never
+  /** The caller's tabs, wherever they are. The owner filter is checked again here, so a tab of anyone else's never
    *  reaches a verb even if the API's filter let it through. */
   private async tabsOf(who: Acting): Promise<TabView[]> {
-    const computer = this.computer;
-    const views = await this.browser().tabs({ owner: who.owner, ...(computer === undefined ? {} : { computer }) });
-    // Its own tabs, wherever they are: on this computer or on the person's phone (the core returns this tool's own only).
+    const views = await this.browser().tabs({ owner: who.owner });
+    // Its own tabs, wherever they are: here, on another of the person's computers or on their phone (the core returns this tool's own only).
     return views.filter((v) => sameOwner(v.owner, who.owner));
+  }
+
+  /** The environment the session is attached to now, by name, when known. */
+  private here(where: Where): string | undefined {
+    return where.attached ?? this.computer;
+  }
+
+  /** Whether a tab is on one of the person's phones. */
+  private onPhone(tab: TabView, where: Where): boolean {
+    return where.phones?.includes(tab.computer) === true;
   }
 
   private async resolveTab(a: BrowserArgs, who: Acting): Promise<TabView> {
@@ -224,18 +240,21 @@ export class BrowserTool {
 
   // ---- the verbs ------------------------------------------------------------------------------------------------------
 
-  private async run(a: BrowserArgs, who: Acting, signal: AbortSignal, checkedHost?: string): Promise<ToolResult> {
-    if (a.verb === "tabs") return await this.tabsVerb(who);
-    if (a.verb === "open") return await this.openVerb(a, who);
+  private async run(a: BrowserArgs, who: Acting, signal: AbortSignal, checkedHost: string | undefined, where: Where): Promise<ToolResult> {
+    if (a.verb === "tabs") return await this.tabsVerb(who, where);
+    if (a.verb === "open") return await this.openVerb(a, who, where);
     if (a.verb === "close" && a.tab === undefined) throw new ToolFailure('close needs the tab, like {"verb":"close","tab":"tab_1"}.');
     if (a.verb === "navigate") {
       if (a.url === undefined) throw new ToolFailure('navigate needs a url, like {"verb":"navigate","url":"https://example.com"}.');
       this.checkUrl(a.url);
     }
     const tab = await this.resolveTab(a, who);
-    return await this.locked(tab.id, async () => {
+    // A tab stays where it was opened: an answer about one that isn't where the session is attached now says where it is.
+    const here = this.here(where);
+    const away = here !== undefined && tab.computer !== here ? `(Tab ${tab.id} is on ${tab.computer}, not where you are attached: calls on it still go there.)` : undefined;
+    const result = await this.locked(tab.id, async () => {
       // Looking stays open while the person holds the tab; everything else waits for them (the core refuses it too).
-      if (tab.heldByUser && a.verb !== "screenshot") throw new ToolFailure(this.computer !== undefined && tab.computer !== this.computer ? HELD_PHONE_SENTENCE : HELD_SENTENCE);
+      if (tab.heldByUser && a.verb !== "screenshot") throw new ToolFailure(this.onPhone(tab, where) ? HELD_PHONE_SENTENCE : HELD_SENTENCE);
       // The approval was for the site the tab was on when it was checked: a page can move itself before the act runs.
       if (checkedHost !== undefined && ACTING_VERBS.has(a.verb)) {
         const now = (await this.tabsOf(who)).find((t) => t.id === tab.id);
@@ -259,10 +278,16 @@ export class BrowserTool {
         default: throw new ToolFailure(`Unknown verb ${String(a.verb)}.`);
       }
     });
+    if (away === undefined) return result;
+    const first = result.content.findIndex((c) => c.type === "text");
+    if (first < 0) return { ...result, content: [{ type: "text", text: away }, ...result.content] };
+    const content = result.content.map((c, i) => (i === first && c.type === "text" ? { type: "text" as const, text: `${c.text} ${away}` } : c));
+    return { ...result, content };
   }
 
-  private async tabsVerb(who: Acting): Promise<ToolResult> {
+  private async tabsVerb(who: Acting, where: Where): Promise<ToolResult> {
     const views = await this.tabsOf(who);
+    const here = this.here(where);
     if (views.length === 0) return ok("You have no tabs open. Use open to start one.");
     const current = this.lastTab.get(who.key);
     const lines = views.map((v) => {
@@ -270,7 +295,7 @@ export class BrowserTool {
         v.id === current ? "your current tab" : "",
         v.loading ? "loading" : "",
         v.heldByUser ? "the person has taken it over" : v.place === "shown" ? "shown in the browser view" : "",
-        this.computer !== undefined && v.computer !== this.computer ? "on the phone" : "",
+        here !== undefined && v.computer !== here ? (this.onPhone(v, where) ? `on the phone ${v.computer}` : `on ${v.computer}`) : "",
       ].filter((s) => s !== "");
       const title = v.title.trim() === "" ? "(no title)" : `"${cut(v.title.trim(), 120)}"`;
       return `${v.id}: ${title} at ${shortUrl(v.url)}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
@@ -278,19 +303,20 @@ export class BrowserTool {
     return ok(`Your tabs:\n${lines.join("\n")}`);
   }
 
-  private async openVerb(a: BrowserArgs, who: Acting): Promise<ToolResult> {
+  private async openVerb(a: BrowserArgs, who: Acting, where: Where): Promise<ToolResult> {
     const url = a.url === undefined ? undefined : this.checkUrl(a.url);
-    const computer = a.computer ?? this.computer;
-    const view = await this.browser().open({ owner: who.owner, ...(url === undefined ? {} : { url }), ...(computer === undefined ? {} : { computer }) });
+    // No place is named: the core opens the tab where the session is attached.
+    const view = await this.browser().open({ owner: who.owner, ...(url === undefined ? {} : { url }) });
     this.lastTab.set(who.key, view.id);
     // A tab on the phone: its limits are said once to each session.
-    const phone = this.computer !== undefined && view.computer !== this.computer;
+    const phone = this.onPhone(view, where);
     const limits = phone && !this.limitsTold.has(who.key) ? ` ${PHONE_BROWSER_LIMITS}` : "";
     if (phone) this.limitsTold.add(who.key);
     const landed = await this.guardLanding(view);
     if (landed !== undefined) return failure(`Opened tab ${view.id}, but: ${landed}`);
-    const where = url === undefined ? `Opened a blank tab, ${view.id}.` : `Opened ${this.describe(view)}.`;
-    return ok(`${where} It's your current tab now: to go somewhere else, navigate it rather than opening another.${limits}`);
+    const opened = url === undefined ? `Opened a blank tab, ${view.id}` : `Opened ${this.describe(view)}`;
+    const on = this.computer !== undefined && view.computer !== this.computer ? ` on ${view.computer}` : "";
+    return ok(`${opened}${on}. It's your current tab now: to go somewhere else, navigate it rather than opening another.${limits}`);
   }
 
   private async closeVerb(tab: TabView): Promise<ToolResult> {

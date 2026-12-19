@@ -12,6 +12,7 @@
 // the view's top (`--cl-inset-top`): a card that starts waiting is brought into view below it, and while
 // it waits it pins below it rather than scroll under it (styles.css).
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { SessionShard } from "@waifucave/moss-plugin-sdk/ui";
 import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
@@ -551,7 +552,11 @@ export function ConversationView(props: ConversationViewProps) {
           {status && (
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <span className="cl-conv-working__glyph" aria-hidden="true">
-                <IconMoss />
+                {props.session !== undefined && props.session !== "" ? (
+                  <SessionShard id={props.session} mood={turn?.phase === "working" ? "working" : "thinking"} size={18} />
+                ) : (
+                  <IconMoss />
+                )}
               </span>
               <span className="cl-conv-working__text">{status}</span>
             </div>

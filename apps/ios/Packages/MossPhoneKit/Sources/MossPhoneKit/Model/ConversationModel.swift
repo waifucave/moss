@@ -23,7 +23,13 @@ public final class ConversationModel {
     public private(set) var errorText: String?
     /// A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice).
     public private(set) var failedSend: (text: String, id: String)?
-    public var draft = ""
+    public var draft = "" {
+        didSet {
+            if draft != oldValue {
+                draftStore?.setDraft(draft, host: hostID, session: draftSessionID)
+            }
+        }
+    }
     /// What the composer's picker may offer here; `nil` until read.
     public private(set) var offers: ComposerOffers?
     /// The question waiting in this conversation: the composer's place is taken by it.
@@ -47,6 +53,9 @@ public final class ConversationModel {
 
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored private var sessionID: String
+    @ObservationIgnored private let draftSessionID: String
+    @ObservationIgnored private let hostID: String
+    @ObservationIgnored private let draftStore: HostDraftStore?
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private let makeID: () -> String
     @ObservationIgnored private let autoSend: String?
@@ -55,12 +64,17 @@ public final class ConversationModel {
     /// A read failed while the link was down: the conversation is read again when it is back.
     @ObservationIgnored private var readAgain = false
 
-    public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil) {
+    public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil, hostID: String = "default", draftStore: HostDraftStore? = nil) {
         self.autoSend = autoSend
         self.source = source; self.client = client; self.makeID = makeID
+        self.hostID = hostID; self.draftStore = draftStore
         switch source {
         case .bot(let b): sessionID = b.mainSession
         case .session(let s): sessionID = s.id; level = s.level; computerName = s.computer
+        }
+        self.draftSessionID = sessionID
+        if let saved = draftStore?.draft(host: hostID, session: draftSessionID), !saved.isEmpty {
+            self.draft = saved
         }
     }
 
@@ -162,7 +176,10 @@ public final class ConversationModel {
         switch event {
         case .message(let subject, let m) where subject == sessionID:
             if rereading { heardWhileRereading.append(m) }
-            if let held = messages.first(where: { $0.id == m.id }) {
+            if m.role == .thinking, let newer = m.thinking, let i = messages.firstIndex(where: { $0.id == m.id }) {
+                // A reasoning block's row, heard again (its title changed, or it closed): updated where it is.
+                messages[i].thinking = messages[i].thinking.map { $0.merged(with: newer) } ?? newer
+            } else if let held = messages.first(where: { $0.id == m.id }) {
                 // Another record at a place this conversation holds: the computer's log was set back there (what it held
                 // was set aside for the computer running it). The page is read again; what is shown stays until then.
                 if held.at != m.at || held.device != m.device { reread() }

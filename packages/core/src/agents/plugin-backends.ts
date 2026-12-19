@@ -68,6 +68,7 @@ export const AgentQuirksSchema = z.strictObject({
     cancelLeavesToolCallsOpen: z.boolean(),
     reportsUsage: z.boolean(),
     quotaErrorsAsText: z.boolean(),
+    steering: z.literal("_session/steering").optional(),
   }),
   permissions: z.strictObject({
     optionKinds: z.array(z.enum(["allow_once", "allow_always", "reject_once", "reject_always"])).max(4),

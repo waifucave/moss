@@ -12,15 +12,22 @@ export interface CardMeta {
   /** Who raised it (`user`: the person's own change); absent in a meta that doesn't say. */
   origin?: string;
   subject?: string;
+  bot?: string;
   computer: string | null;
   issuedAt: number;
   options: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[];
 }
 
+export interface StripBotInfo {
+  id: string;
+  name: string;
+  face?: { shape?: string; color?: string; eyes?: string; temper?: string };
+}
+
 /** A pending card as the island draws it: a subset of the island's `IslandCard`, kept in sync by the layer build. */
 export type IslandStripCard =
-  | { id: string; kind: "approval"; tool?: boolean; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] }
-  | { id: string; kind: "link"; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] };
+  | { id: string; kind: "approval"; tool?: boolean; source?: StripBotInfo; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] }
+  | { id: string; kind: "link"; source?: StripBotInfo; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] };
 
 /** Pairing words belong in a local window. */
 export function isOwnChange(c: { kind: string; origin?: string; subject?: string }): boolean {
@@ -28,14 +35,17 @@ export function isOwnChange(c: { kind: string; origin?: string; subject?: string
 }
 
 /** The island's strip from the pending cards' metas. */
-export function islandCards(cards: readonly CardMeta[]): IslandStripCard[] {
+export function islandCards(cards: readonly CardMeta[], bots: readonly StripBotInfo[] = []): IslandStripCard[] {
   // Other approvals keep their usual placement.
   return cards.filter((c) => !isOwnChange(c)).map((c) => {
     const options = c.options.length > 0
       ? { options: c.options.map((o) => ({ id: o.id, kind: o.kind, ...(o.remember !== undefined ? { remember: o.remember } : {}) })) }
       : {};
+    const matched = c.bot !== undefined ? bots.find((b) => b.id === c.bot) : undefined;
+    const source: StripBotInfo | undefined = matched ?? (c.bot !== undefined ? { id: c.bot, name: c.bot } : undefined);
     const base = {
       id: c.id,
+      ...(source !== undefined ? { source } : {}),
       ...(c.computer !== null ? { computer: c.computer } : {}),
       issuedAt: c.issuedAt,
       ...options,

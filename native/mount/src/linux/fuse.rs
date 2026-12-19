@@ -116,6 +116,8 @@ const AHEAD: u64 = 4;
 const CHUNKS_MAX: usize = 64;
 /// A folder's subtree is fetched whole in at most this many pages of 10,000 (MOUNT_TREE_MAX); a larger one is known
 /// one name at a time.
+/// A subtree walk slower than this is not repeated soon (`walk_backoff`).
+const WALK_SLOW: Duration = Duration::from_millis(300);
 const TREE_PAGES: usize = 5;
 const TREE_LIMIT: u64 = 10_000;
 const TREE_DEPTH: u64 = 64;
@@ -166,6 +168,10 @@ pub struct Server {
     next_fh: AtomicU64,
     /// One subtree walk at a time; the others wait and then find it done.
     tree_lock: Mutex<()>,
+    /// Roots whose whole-subtree walk took long (the walk costs as much as the folder is big): not walked again until the
+    /// instant here, a lookup of a name the mirror lacks asks the other computer for that one name instead (never "not
+    /// there" from the mirror). A copy into a growing folder otherwise re-walked everything copied so far, on every new name.
+    walk_backoff: Mutex<HashMap<String, Instant>>,
     /// Folders whose listing pages were fetched for their small files' data (`siblings`) in this window.
     data_walks: Mutex<HashMap<String, DataWalk>>,
     /// The kernel's caches are invalidated on their own thread: an invalidation can wait on a page a request holds,
@@ -251,6 +257,7 @@ impl Server {
             pages_from: Mutex::new(HashMap::new()),
             next_fh: AtomicU64::new(1),
             tree_lock: Mutex::new(()),
+            walk_backoff: Mutex::new(HashMap::new()),
             data_walks: Mutex::new(HashMap::new()),
             kernel_notes: Mutex::new(tx),
             debug,
@@ -497,19 +504,46 @@ impl Server {
             Some((r, _)) => r,
             None => folder.to_string(),
         };
+        if self.walk_backed_off(&root) {
+            return;
+        }
         let _one = self.tree_lock.lock().unwrap();
         if let Some((r, c)) = self.mirror.cover_of(folder) {
             if self.mirror.cover_fresh(&r, &c) {
                 return;
             }
         }
-        if let Err(e) = self.tree(&root) {
+        if self.walk_backed_off(&root) {
+            return;
+        }
+        let began = Instant::now();
+        let walked = self.tree(&root);
+        self.note_walk(&root, began.elapsed());
+        if let Err(e) = walked {
             if self.debug {
                 eprintln!("moss-mount: walking {root}: errno {e}");
             }
             // Known one name at a time there from now on; never walked again on every lookup.
             self.mirror.put_cover(&root, true);
         }
+    }
+
+    /// Whether `root` was walked lately at a cost that makes another walk worse than asking for single names.
+    fn walk_backed_off(&self, root: &str) -> bool {
+        self.walk_backoff.lock().unwrap().get(root).is_some_and(|until| Instant::now() < *until)
+    }
+
+    /// A walk of `root` that took long isn't repeated for twenty times as long (at least ten seconds).
+    fn note_walk(&self, root: &str, took: Duration) {
+        if took < WALK_SLOW {
+            return;
+        }
+        let mut b = self.walk_backoff.lock().unwrap();
+        if b.len() >= 256 {
+            let now = Instant::now();
+            b.retain(|_, until| now < *until);
+        }
+        b.insert(root.to_string(), Instant::now() + (took * 20).max(Duration::from_secs(10)));
     }
 
     fn tree(&self, root: &str) -> Result<(), i32> {
@@ -1315,6 +1349,32 @@ mod tests {
                     let size = files.get(i).map(|f| f.1).unwrap_or(0);
                     obj(vec![("data", s(&b64_encode(&vec![b'x'; size as usize]))), ("eof", J::Bool(true)), ("attr", Fake::attr(10 + i as u64, false, size))])
                 }
+                "mount.getattr" => {
+                    let (folder, name) = split(&path);
+                    let files = self.folders.lock().unwrap().get(folder).cloned().unwrap_or_default();
+                    match files.iter().position(|(nm, _)| nm == name) {
+                        Some(i) => obj(vec![("attr", Fake::attr(10 + i as u64, false, files[i].1))]),
+                        None => obj(vec![("attr", J::Null)]),
+                    }
+                }
+                "mount.tree" => {
+                    // The whole subtree in one page (no cookie): every folder at or under the root and its files.
+                    let all = self.folders.lock().unwrap().clone();
+                    let mut entries = Vec::new();
+                    let mut next_id = 10_000u64;
+                    let mut folders: Vec<&String> = all.keys().filter(|f| under(f, &path)).collect();
+                    folders.sort();
+                    for folder in folders {
+                        if folder != &path {
+                            entries.push(obj(vec![("path", s(folder)), ("attr", Fake::attr(next_id, true, 0))]));
+                            next_id += 1;
+                        }
+                        for (i, (name, size)) in all[folder].iter().enumerate() {
+                            entries.push(obj(vec![("path", s(&join(folder, name))), ("attr", Fake::attr(10 + i as u64, false, *size))]));
+                        }
+                    }
+                    obj(vec![("entries", J::Array(entries)), ("watched", J::Bool(false))])
+                }
                 _ => obj(vec![("ok", J::Bool(true))]),
             }
         }
@@ -1340,6 +1400,11 @@ mod tests {
     }
 
     fn rig(folders: Vec<(&str, usize, u64)>) -> (Arc<Server>, Arc<Fake>) {
+        // Attributes and listings kept 5 s where unwatched, so a slow runner's rows don't cross a lifetime.
+        rig_mirror(folders, Duration::from_secs(5))
+    }
+
+    fn rig_mirror(folders: Vec<(&str, usize, u64)>, short: Duration) -> (Arc<Server>, Arc<Fake>) {
         let mut map = HashMap::new();
         for (folder, count, size) in folders {
             map.insert(folder.to_string(), (0..count).map(|i| (format!("f{i:04}"), size)).collect::<Vec<_>>());
@@ -1368,8 +1433,7 @@ mod tests {
             }
         });
         let link = Link::start(ours, Duration::from_secs(5), 32);
-        // Attributes and listings kept 5 s where unwatched, so a slow runner's rows don't cross a lifetime.
-        let mirror = Mirror::new(Duration::from_secs(5), Duration::from_secs(300), false);
+        let mirror = Mirror::new(short, Duration::from_secs(300), false);
         let srv = Server::new(-1, link.clone(), mirror, 1000, 1000, 1 << 20, true, false);
         let notes = srv.clone();
         link.on_note(move |n| notes.note(n));
@@ -1473,5 +1537,37 @@ mod tests {
         read_all(&srv, &["big/f2400".to_string()]);
         assert_eq!(fake.count("mount.readdir", "big"), (1, 1), "one page with data, never the whole folder");
         assert_eq!(fake.count("mount.read", "big/f2400").0, 1, "then the file by itself");
+    }
+
+    #[test]
+    fn creating_200_files_walks_the_folder_once_not_200_times() {
+        // The mirror's short lifetime is zero, so a fetched-whole cover is stale at once: without the walk
+        // backoff every new name below re-walks the whole (growing) folder. The backoff is seeded through
+        // `note_walk` — the seam for "the walk just taken was slow" — so the row asserts counts, never times.
+        let (srv, fake) = rig_mirror(vec![("d", 0, 10)], Duration::from_millis(0));
+        let parent = srv.nodes.remember("d");
+        let lookup = |name: &str| {
+            let mut body = name.as_bytes().to_vec();
+            body.push(0);
+            srv.lookup(parent, &body)
+        };
+        // The first new name walks the folder (and is not there yet, as a create's lookup finds it: an
+        // unwatched folder answers ENOENT, never a kept "not there").
+        assert_eq!(lookup("f0000"), Err(libc::ENOENT), "the first lookup: not there yet");
+        assert_eq!(fake.count("mount.tree", "d").0, 1, "the folder walked once");
+        srv.note_walk("d", Duration::from_secs(1));
+        // Creating 200 small files there: each name is made on the engine, then looked up here. Every lookup
+        // asks for that one name on the engine (`mount.getattr`) and finds it; none walks the folder again.
+        for i in 0..200 {
+            let name = format!("f{i:04}");
+            fake.folders.lock().unwrap().get_mut("d").unwrap().push((name.clone(), 10));
+            let out = lookup(&name).unwrap_or_else(|e| panic!("lookup {name}: errno {e}"));
+            assert!(get64(&out, 0).is_some_and(|id| id > 1), "lookup {name} found the file it just made");
+        }
+        let trees = fake.count("mount.tree", "d").0;
+        let singles = fake.count("mount.getattr", "*").0;
+        assert_eq!(trees, 1, "200 creates walked the folder {trees} times, with {singles} single-name asks");
+        println!("creating 200 files in one folder: mount.tree walks {trees}, mount.getattr single-name asks {singles}");
+        assert_eq!(singles, 201, "every new name asked for by itself (the first lookup included)");
     }
 }

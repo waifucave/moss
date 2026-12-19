@@ -114,6 +114,8 @@ describe("daemon IPC", () => {
     daemon = await startDaemon({
       home, secrets, server: serverOpts,
       agentProvider: provider ? { provider, model: "fake-1" } : null,
+      // The helper the computer tool drives is present (a fake): the tool and its seeded skill are offered only where it is.
+      computerUse: { launcher: { installed: () => true, launch: async () => {} } },
     });
     harnessToken = daemon.tokens.harness;
   }
@@ -734,7 +736,9 @@ describe("daemon IPC", () => {
     mkdirSync(join(storeHomeFor(home), "skills", "greet"), { recursive: true });
     writeFileSync(join(storeHomeFor(home), "skills", "greet", "SKILL.md"), "---\nname: greet\ndescription: Say hi\n---\nSay hello warmly.\n");
     const secrets = new FileSecretStore(join(home, "test-secrets"));
-    daemon = await startDaemon({ home, secrets, agentProvider: null });
+    daemon = await startDaemon({ home, secrets, agentProvider: null,
+      // The helper the computer tool drives is present (a fake): its seeded skill copy is listed only where it is.
+      computerUse: { launcher: { installed: () => true, launch: async () => {} } } });
     harnessToken = daemon.tokens.harness;
 
     const c = await TestClient.connect(daemon.socketPath);

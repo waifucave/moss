@@ -193,6 +193,14 @@ export const ISLAND_STORIES: Story[] = [
     render: () => <Desktop shape={NOTCH} width={W} height={200}><Strip shape={NOTCH} counts={{ waiting: 1, working: 1 }} /><MeasuredCard content={<SealedCardContent card={APPROVAL} />} /></Desktop>,
   },
   {
+    id: "island/card-approval-dark",
+    title: "Card on top on a dark desktop: living bot face asking",
+    width: W,
+    height: 200,
+    sealed: { visible: 5 },
+    render: () => <Desktop shape={NOTCH} width={W} height={200} dark><Strip shape={NOTCH} counts={{ waiting: 1, working: 1 }} /><MeasuredCard content={<SealedCardContent card={APPROVAL} />} /></Desktop>,
+  },
+  {
     id: "island/card-approval-hovered",
     title: "Card on top: hovered, ✓ under the pointer",
     width: W,
@@ -281,6 +289,21 @@ export const ISLAND_STORIES: Story[] = [
     sealed: { visible: 5, scrolled: 6 },
     render: () => (
       <Desktop shape={NOTCH} width={W} height={220}>
+        <Strip shape={NOTCH} counts={{ waiting: 3, working: 1 }} />
+        <OpenIsland shape={NOTCH} tabs={tabState(TABS)} count={3}>
+          <NeedsYou cards={[LINK, QUESTION, { ...APPROVAL, issuedAt: 6 }]} scrolls={false} />
+        </OpenIsland>
+      </Desktop>
+    ),
+  },
+  {
+    id: "island/open-needs-you-dark",
+    title: "Open island on a dark desktop: Needs you with living bot faces",
+    width: W,
+    height: 220,
+    sealed: { visible: 5, scrolled: 6 },
+    render: () => (
+      <Desktop shape={NOTCH} width={W} height={220} dark>
         <Strip shape={NOTCH} counts={{ waiting: 3, working: 1 }} />
         <OpenIsland shape={NOTCH} tabs={tabState(TABS)} count={3}>
           <NeedsYou cards={[LINK, QUESTION, { ...APPROVAL, issuedAt: 6 }]} scrolls={false} />

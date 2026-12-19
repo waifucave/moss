@@ -18,7 +18,8 @@ import { sessionScratchDir } from "../../bots/paths";
 import { insideEnginePlace } from "../../tree/engine-places";
 import type { Os } from "@waifucave/moss-protocol";
 import { NO_HOOKS, type TurnHooks } from "../../runtime-sdk/turn-loop/hooks";
-import type { CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
+import type { BotMcpServer, CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
+import { otherToolsOf } from "../../tree/run-tool";
 import { TreeDoor, type DoorTreeDeps } from "../../tree/door";
 import type { HereJudge } from "../../tree/here-judge";
 import { isAbsolute, join } from "node:path";
@@ -49,6 +50,9 @@ export interface AgentRoutingSession {
   /** Waits while the pause holds; true when the call may go on (the backend's `holdWhilePaused`). */
   hold(signal: AbortSignal): Promise<boolean>;
   attachedChanged?(device: string): void;
+  /** Every environment it has been attached to, as its attach record keeps them, and where a change is recorded (`TreeRouter.visitedRecord`). */
+  attachedVisited?: readonly string[];
+  visitedChanged?(visited: readonly string[]): void;
   /** The session is a coding harness's (Codex, Claude Code, …): its attach and detach results add a clause about its built-in tools. */
   harness?: true;
   /** This computer's judgement of what a call does on its own disk (`tree/here-judge.ts`), for a transfer that reads or writes it. Without
@@ -103,6 +107,8 @@ export interface AgentRoutingDeps {
   pluginFolders?(): readonly string[];
   /** The plugins' hooks for a direct call through the door; none without them. */
   hooks?: TurnHooks;
+  /** The tools only other computers have (`PluginMcp.remoteOnly`): an attach answer says how many the environment has. */
+  otherTools?(kind: "agent" | "coding", bot?: string): readonly BotMcpServer[];
   log?(line: string): void;
 }
 
@@ -121,7 +127,10 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
     let attached: string | undefined;
     let attachedDevice: string | undefined;
     let lost = false;
-    if (s.attachedComputer !== undefined && tree.nameOfDevice !== undefined) {
+    // A phone the session was attached to (its device recorded): it starts there again, with the Browser only.
+    const onPhone = s.attachedComputer === undefined ? undefined : tree.phones?.().find((p) => p.device === s.attachedComputer);
+    const phone = onPhone === undefined ? undefined : { device: onPhone.device, name: onPhone.name };
+    if (phone === undefined && s.attachedComputer !== undefined && tree.nameOfDevice !== undefined) {
       attached = tree.nameOfDevice(s.attachedComputer);
       if (attached !== undefined) attachedDevice = s.attachedComputer;
       else {
@@ -134,7 +143,13 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       }
     }
     const caller = { kind: "session" as const, sessionId: s.sessionId, sessionKind: s.kind, ...(s.bot === undefined ? {} : { bot: s.bot }) };
-    const router = new TreeRouter(tree, caller, { shell: "attached", ...(attached === undefined ? {} : { attached }), ...(attachedDevice === undefined ? {} : { attachedDevice }) });
+    const router = new TreeRouter(tree, caller, { shell: "attached", ...(attached === undefined ? {} : { attached }), ...(attachedDevice === undefined ? {} : { attachedDevice }), ...(phone === undefined ? {} : { phone }), ...(s.attachedVisited === undefined ? {} : { visited: s.attachedVisited }) });
+    // The book says where the session is from its start (the Browser opens its tabs there), not only after its first attach, and
+    // every environment its record says it was attached to before (a restart keeps what its tool search finds).
+    for (const v of router.visitedRecord) tree.attachments?.saw(s.sessionId, v);
+    const startsOn = phone?.device ?? attachedDevice ?? attached;
+    if (startsOn !== undefined) tree.attachments?.set(s.sessionId, startsOn);
+    else tree.attachments?.markAttached(s.sessionId);
     const door = new TreeDoor({
       sessionId: s.sessionId, sessionKind: s.kind, ...(s.bot === undefined ? {} : { bot: s.bot }), computer: s.computer, ...(s.level === undefined ? {} : { level: s.level }),
       gate: async (signal) => ((await s.hold(signal)) ? undefined : PAUSED),
@@ -146,6 +161,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       hooks: d.hooks ?? NO_HOOKS,
       hookSession: { id: s.sessionId, kind: s.kind, caller, ...(s.bot === undefined ? {} : { bot: s.bot }), computer: s.computer },
       ...(s.attachedChanged === undefined ? {} : { attachedChanged: s.attachedChanged }),
+      ...(s.visitedChanged === undefined ? {} : { visitedChanged: s.visitedChanged }),
       // A READ that missed on the attached computer: where this computer holds that path (the hint a bot's session gets too).
       hereHint: (path) => hereHintOf(path, tree, d.os),
       ...(s.folder === undefined ? {} : { folder: s.folder }),
@@ -210,7 +226,9 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       }],
     }];
 
-    const tools = door.computerTools(s.harness === true ? { builtIns: true } : {});
+    // An attach answer says in one line how many tools that environment has that this one lacks (`tree/run-tool.ts`).
+    const otherToolsOn = d.otherTools === undefined ? undefined : (computer: string): number => otherToolsOf(d.otherTools!(s.kind, s.bot)).filter((t) => t.computers.includes(computer)).length;
+    const tools = door.computerTools({ ...(s.harness === true ? { builtIns: true as const } : {}), ...(otherToolsOn === undefined ? {} : { otherToolsOn }) });
     const names = new Set(tools.map((t) => t.name));
     const note = lost ? ` The environment you were attached to is no longer one of the user's, so you are attached to ${s.computer}, where this session runs.` : "";
     return {
@@ -221,6 +239,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
         const device = router.attachedDevice ?? tree.deviceOf?.(computer);
         tree.attachments?.set(s.sessionId, device ?? computer);
         if (device !== undefined) s.attachedChanged?.(device);
+        try { s.visitedChanged?.(router.visitedRecord); } catch { /* recorded at the next attach */ }
       },
       hooks: { route, handOff },
       tools,

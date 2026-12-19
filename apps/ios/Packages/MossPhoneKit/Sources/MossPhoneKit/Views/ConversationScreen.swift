@@ -356,6 +356,8 @@ struct MessageRow: View {
             }
         case .question:
             if let q = message.question { AskedQuestionRow(question: q, asker: botName) }
+        case .thinking:
+            if let t = message.thinking { ThinkingRow(block: t, turnRunning: visual?.running ?? false) }
         }
     }
 }

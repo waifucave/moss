@@ -125,6 +125,8 @@ pub enum ConnEvent {
     SessionEvent { item: crate::engine::SessionItem },
     /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
     NoticeChanged { notices: Vec<crate::engine::Notice>, gone: bool },
+    /// Settings of one environment changed (`settings_changed`): re-read `settings.list`.
+    SettingsChanged { computer: String, ids: Vec<String> },
     /// A message from the engine larger than the phone takes was read and dropped (`bytes` long); the link stays.
     MessageDropped { bytes: u64 },
     /// Any other notification from the engine: `core.event` (params is the event) or a session's `event`.
@@ -158,6 +160,7 @@ impl ConnEvent {
             ConnEvent::SessionChanged { session } => session.size(),
             ConnEvent::SessionEvent { item } => item.size(),
             ConnEvent::NoticeChanged { notices, .. } => notices.iter().map(|n| n.size()).sum(),
+            ConnEvent::SettingsChanged { computer, ids } => computer.len() + ids.iter().map(|i| i.len() + 8).sum::<usize>(),
             ConnEvent::Notification { method, params_json } => method.len() + params_json.len(),
             ConnEvent::Down { reason } => reason.len(),
         }
@@ -311,6 +314,8 @@ struct Session {
     watches: tab_watch::WatchBook,
     /// The displays this phone watches over this connection (`screen_watch.rs`).
     screens: screen_watch::ScreenBook,
+    /// Features named in `protocol.hello`'s result (for example `"settings.list"`).
+    features: StdMutex<Vec<String>>,
 }
 
 /// One frame waiting for the writer, holding its room in the queue until written or dropped.
@@ -493,6 +498,9 @@ enum End {
     Unpaired,
     Shutdown,
     Lost(String),
+    /// A network change or a return to the front woke the dial: the attempt still under way (dialling, or in its hello)
+    /// was given up and is dialled again at once, with no backoff and no `Down` in between.
+    Retry,
 }
 
 static SERIAL: AtomicU64 = AtomicU64::new(1);
@@ -650,6 +658,11 @@ impl Inner {
             let end = self.clone().session_once().await;
             let _ = self.session.send_replace(None);
             match end {
+                // Woken mid-attempt: dial again now, from the start of the backoff.
+                End::Retry => {
+                    attempt = 0;
+                    continue;
+                }
                 End::Revoked => {
                     self.emit(ConnEvent::Revoked);
                     break;
@@ -688,12 +701,27 @@ impl Inner {
     }
 
     async fn session_once(self: Arc<Self>) -> End {
-        let conn = match net::dial(&self.ep, &self.target, ALPN_LINK, DIAL_TIMEOUT).await {
-            Ok(c) => c,
-            Err(_) => return End::Lost("the computer can't be reached".into()),
+        // Until the session is up, a wake (`network_changed`) ends the attempt at once: a dial started against a computer
+        // that was unreachable burns its whole timeout otherwise (the hello's stages theirs), and the return to the front
+        // waits for it. Once serving, a wake is the probe's business, not this race's.
+        let conn = tokio::select! {
+            _ = self.wake.notified() => return End::Retry,
+            r = net::dial(&self.ep, &self.target, ALPN_LINK, DIAL_TIMEOUT) => match r {
+                Ok(c) => c,
+                Err(_) => return End::Lost("the computer can't be reached".into()),
+            },
         };
         let failure: Arc<StdMutex<Option<&'static str>>> = Arc::default();
-        match self.clone().hello(&conn, failure.clone()).await {
+        let hello = self.clone().hello(&conn, failure.clone());
+        tokio::pin!(hello);
+        let helloed = tokio::select! {
+            _ = self.wake.notified() => {
+                conn.close(VarInt::from_u32(CLOSE_SUPERSEDED), b"dialled again after a network change");
+                return End::Retry;
+            }
+            r = &mut hello => r,
+        };
+        match helloed {
             Ok(s) => self.serve(s).await,
             Err(e) => {
                 // The computer's door closes an unknown or revoked key at once: that close is the answer.
@@ -734,6 +762,7 @@ impl Inner {
             failure: StdMutex::new(None),
             watches: tab_watch::WatchBook::default(),
             screens: screen_watch::ScreenBook::default(),
+            features: StdMutex::new(Vec::new()),
         });
         // A failure seen before the session is handed out is reported through this too.
         let report = {
@@ -783,12 +812,14 @@ impl Inner {
             tokio::spawn(self.clone().rpc_reader(s.clone(), rpc_recv));
             tokio::spawn(keepalive(s.clone()));
             let timeout = Some(Duration::from_secs(30));
-            s.request(
-                "protocol.hello",
-                json!({ "protocolVersion": MOSS_PROTOCOL_VERSION, "role": "remote", "clientName": self.options.client_name, "features": [] }),
-                timeout,
-            )
-            .await?;
+            let hello_res = s
+                .request(
+                    "protocol.hello",
+                    json!({ "protocolVersion": MOSS_PROTOCOL_VERSION, "role": "remote", "clientName": self.options.client_name, "features": [] }),
+                    timeout,
+                )
+                .await?;
+            *s.features.lock().unwrap_or_else(PoisonError::into_inner) = crate::engine::hello_features(&hello_res);
             if !self.options.areas.is_empty() {
                 if let Err(e) = s.request("events.subscribe", json!({ "areas": self.options.areas }), timeout).await {
                     // An engine older than the screen area refuses the whole list: the rest is subscribed without it (a
@@ -955,6 +986,7 @@ impl Inner {
             Some("session_changed") => params.get("session").and_then(crate::engine::session_row).map(|session| ConnEvent::SessionChanged { session }),
             Some("session_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_session_id(i)).map(|id| ConnEvent::SessionRemoved { id: id.to_string() }),
             Some("notice_changed") => crate::engine::notice_change(&params).map(|(notices, gone)| ConnEvent::NoticeChanged { notices, gone }),
+            Some("settings_changed") => crate::engine::settings_change(&params).map(|(computer, ids)| ConnEvent::SettingsChanged { computer, ids }),
             _ => None,
         };
         if let Some(e) = typed {
@@ -1502,6 +1534,35 @@ impl Connection {
     pub async fn notices_dismiss(&self, id: Option<String>) -> Result<u32, CoreError> {
         typed!(self, |i| crate::engine::notices_dismiss(&*i, id))
     }
+    /// The features the paired environment named in `protocol.hello` (for example `"settings.list"`).
+    pub fn features(&self) -> Vec<String> {
+        self.inner
+            .session
+            .borrow()
+            .as_ref()
+            .map(|s| s.features.lock().unwrap_or_else(PoisonError::into_inner).clone())
+            .unwrap_or_default()
+    }
+    /// `settings.list`: every environment's settings (or one's). Refused as not offered when the engine's hello lacks `"settings.list"`.
+    pub async fn settings_list(&self, computer: Option<String>) -> Result<Vec<crate::engine::SettingsComputerList>, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move {
+            let s = inner.session(DIAL_TIMEOUT + HELLO_TIMEOUT).await?;
+            if !s.features.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|f| f == "settings.list") {
+                return Err(CoreError::Rpc { code: -32601, computers_words: "this MOSS does not offer settings.list".into(), data_json: None });
+            }
+            crate::engine::settings_list(&*inner, computer).await
+        })
+        .await
+    }
+    /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
+    pub async fn settings_choices(&self, computer: String, list: String) -> Result<Vec<crate::engine::SettingChoice>, CoreError> {
+        typed!(self, |i| crate::engine::settings_choices(&*i, &computer, &list))
+    }
+    /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
+    pub async fn settings_set(&self, computer: String, id: String, value: crate::engine::SettingValue, confirmed: bool) -> Result<crate::engine::SettingsEntry, CoreError> {
+        typed!(self, |i| crate::engine::settings_set(&*i, &computer, &id, value, confirmed))
+    }
     /// The ids of the cards pending now (`card.list`).
     pub async fn pending_card_ids(&self) -> Result<Vec<String>, CoreError> {
         typed!(self, |i| crate::engine::pending_card_ids(&*i))
@@ -1583,9 +1644,10 @@ impl Connection {
     }
 
     /// The OS reported a network change or a wake, or the app came back to the front: re-dial now instead of waiting out
-    /// the backoff. A connection that has heard nothing for two keep-alive intervals is closed at once; one that has is
-    /// probed: the computer is asked for a small existing read, and if no frame at all comes back within the window
-    /// (2 s direct, 4 s over a relay) the connection is closed and dialled again, once.
+    /// the backoff — an attempt still dialling or saying its hello is given up at once and dialled again. A connection
+    /// that has heard nothing for two keep-alive intervals is closed at once; one that has is probed: the computer is
+    /// asked for a small existing read, and if no frame at all comes back within the window (2 s direct, 4 s over a
+    /// relay) the connection is closed and dialled again, once.
     pub fn network_changed(&self) {
         if let Some(s) = self.inner.session.borrow().clone() {
             if s.now().saturating_sub(s.last_in.load(Ordering::Relaxed)) > 2 * KEEPALIVE.as_millis() as u64 {

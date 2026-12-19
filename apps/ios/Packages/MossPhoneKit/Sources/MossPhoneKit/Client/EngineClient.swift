@@ -100,9 +100,23 @@ public protocol EngineClient: AnyObject, Sendable {
     func noticesSeen(id: String?) async throws
     func noticesDismiss(id: String?) async throws
 
+    /// `settings.list`: every environment's settings list (or one's). Throws `SettingsNotOffered` on an older MOSS.
+    func settingsList(computer: String?) async throws -> [SettingsComputerList]
+    /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
+    /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
+
     /// The state of the link now (`events()` tells the changes), and forgetting this computer.
     func connectionState() async -> ConnectionState
     func unpair() async
+
+    /// Every paired host kept by this app, in order, with the active one marked.
+    func hosts() async -> [PairedHost]
+    /// Switches the active host: disconnects the previous host's link and connects only to `id`.
+    func selectHost(id: String) async throws -> PairedComputer
+    /// Removes one host (active or inactive) and wipes its keys. Returns the newly active host, or `nil` when none remain.
+    func removeHost(id: String) async -> PairedComputer?
 
     /// `events.subscribe`: what happens next, until the stream is dropped.
     func events() async -> AsyncStream<EngineEvent>
@@ -161,4 +175,21 @@ public extension EngineClient {
     func notices() async throws -> [EngineNotice] { [] }
     func noticesSeen(id: String?) async throws {}
     func noticesDismiss(id: String?) async throws {}
+    /// A client that doesn't offer the one settings list reads as an older MOSS.
+    func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
+    /// Single-host fallback for clients that do not track multiple hosts.
+    func hosts() async -> [PairedHost] {
+        guard let c = await pairedComputer else { return [] }
+        return [PairedHost(id: c.id, name: c.name, deviceName: c.deviceName, lastSeen: c.lastSeen, isActive: true)]
+    }
+    func selectHost(id: String) async throws -> PairedComputer {
+        guard let c = await pairedComputer, c.id == id else { throw PairingError.unreachable }
+        return c
+    }
+    func removeHost(id: String) async -> PairedComputer? {
+        await unpair()
+        return nil
+    }
 }

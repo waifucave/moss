@@ -16,7 +16,7 @@ const said = (seq: number, text: string) => ev(seq, "assistant_message", { text 
 const ended = (seq: number, stopReason = "end_turn") => ev(seq, "turn_completed", { stopReason });
 
 /** A fake engine: sessions with a log and a view; records every call. */
-function engine(opts: { logs?: Record<string, Log>; views?: Record<string, Record<string, unknown>>; sendSeq?: number; sendError?: Error; startSession?: string } = {}) {
+function engine(opts: { logs?: Record<string, Log>; views?: Record<string, Record<string, unknown>>; sendSeq?: number; sendError?: Error; startSession?: string; computers?: { name: string; link?: string }[] } = {}) {
   const calls: [string, any][] = [];
   const call: Call = async (method, params: any) => {
     calls.push([method, params]);
@@ -24,6 +24,8 @@ function engine(opts: { logs?: Record<string, Log>; views?: Record<string, Recor
       case "bot.list": return { bots: BOTS };
       case "session.send": if (opts.sendError) throw opts.sendError; return { seq: opts.sendSeq ?? 5 };
       case "agent.start": return { session: opts.startSession ?? "agent_1" };
+      case "computer.list": return { computers: opts.computers ?? [{ name: "Studio", link: "self" }] };
+      case "session.setLevel": return { ok: true, applies: "now" };
       case "session.get": {
         const v = opts.views?.[params.id];
         if (!v) throw new Error(`no session ${params.id}`);
@@ -127,7 +129,15 @@ describe("matching the bot's reply to our message", () => {
     expect(botVerdict(log, OUR)).toEqual({ state: "cancelled", reason: "a message the person wrote stopped it; the next reply is theirs", text: "starting" });
   });
 
-  test("a subagent's thread is not the bot's reply", () => {
+  test("a message steered into the running turn (disposition folded) is answered by that turn, not a later one", () => {
+    const steered = ev(OUR, "user_message", { text: "also this", disposition: "folded" });
+    expect(botVerdict([started(8), said(9, "before"), steered, said(11, "took it"), ended(12), started(13), said(14, "someone else's"), ended(15)], OUR)).toEqual({ state: "done", text: "took it" });
+    expect(botVerdict([started(8), steered, said(11, "still going")], OUR)).toEqual({ state: "running" });
+    // A message queued as before keeps the old rule: the running turn is someone else's.
+    expect(botVerdict([started(8), user(OUR), said(11, "not ours"), ended(12), started(13), said(14, "ours"), ended(15)], OUR)).toEqual({ state: "done", text: "ours" });
+  });
+
+    test("a subagent's thread is not the bot's reply", () => {
     const log = [user(OUR), started(11), ev(12, "tool_call", { threadId: "toolu_1" }), said(13, "bot says"), ev(14, "assistant_message", { text: "subagent says", threadId: "toolu_1" }), ended(15)];
     expect(botVerdict(log, OUR)).toEqual({ state: "done", text: "bot says" });
   });
@@ -288,6 +298,64 @@ describe("the command line", () => {
     expect(h.e.calls[0]).toEqual(["agent.start", { backend: "cursor", computer: "Studio", root: "home/Studio/proj", prompt: "do it", effort: "low" }]);
     const j = await run(["start", "--agent", "cursor", "--folder", "proj", "--json", "do it"]);
     expect(JSON.parse(j.out[0]!)).toEqual({ ok: true, task: "agent:agent_1", kind: "agent", session: "agent_1", backend: "cursor", root: "home/Studio/proj" });
+  });
+
+  /** The command with no MOSS_COMPUTER set, on an engine that knows these environments. */
+  async function bare(argv: string[], computers: { name: string; link?: string }[]) {
+    const e = engine({ computers, views: { agent_1: {} } });
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runTaskCommand(argv, { call: e.call, log: (l) => out.push(l), error: (l) => err.push(l), cwd: "/Users/me", home: "/Users/me", env: {}, sleep: async () => {}, now: () => 0 });
+    return { code, out, err, e };
+  }
+
+  test("start --agent without --computer: on a home with one environment it runs on this computer", async () => {
+    const h = await bare(["start", "--agent", "cursor", "--folder", "proj", "do it"], [{ name: "Studio", link: "self" }]);
+    expect(h.code).toBe(0);
+    expect(h.out).toEqual(["Started agent:agent_1 (cursor) in home/Studio/proj."]);
+    expect(h.e.calls.map((c) => c[0])).toEqual(["computer.list", "agent.start"]);
+    expect(h.e.calls[1]).toEqual(["agent.start", { backend: "cursor", computer: "Studio", root: "home/Studio/proj", prompt: "do it" }]);
+  });
+
+  test("start --agent without --computer: with several environments it says their names in one line; a folder home/<Name>/... needs none", async () => {
+    const several = [{ name: "Studio", link: "self" }, { name: "Box", link: "lan" }];
+    const h = await bare(["start", "--agent", "cursor", "--folder", "proj", "do it"], several);
+    expect(h.code).toBe(1);
+    expect(h.err).toEqual(["moss task: name the environment to run on with --computer <Name>: Studio (this computer), Box"]);
+    expect(h.e.calls.map((c) => c[0])).toEqual(["computer.list"]);
+    const tree = await bare(["start", "--agent", "cursor", "--folder", "home/Box/proj", "do it"], several);
+    expect(tree.code).toBe(0);
+    expect(tree.e.calls).toEqual([["agent.start", { backend: "cursor", computer: "Box", root: "home/Box/proj", prompt: "do it" }]]);
+  });
+
+  test("start --agent --level: the session takes its level before the prompt is sent; a name not known is refused in one line", async () => {
+    const h = await run(["start", "--agent", "cursor", "--folder", "proj", "--level", "accept-edits", "do it"]);
+    expect(h.code).toBe(0);
+    expect(h.out).toEqual(["Started agent:agent_1 (cursor) in home/Studio/proj at the level accept-edits."]);
+    expect(h.e.calls.map((c) => c[0])).toEqual(["agent.start", "session.setLevel", "session.send"]);
+    expect(h.e.calls[0]).toEqual(["agent.start", { backend: "cursor", computer: "Studio", root: "home/Studio/proj" }]);
+    expect(h.e.calls[1]).toEqual(["session.setLevel", { id: "agent_1", level: "accept-edits" }]);
+    expect(h.e.calls[2]![1]).toMatchObject({ id: "agent_1", message: { text: "do it" } });
+    const j = await run(["start", "--agent", "cursor", "--folder", "proj", "--level", "read-only", "--json", "do it"]);
+    expect(JSON.parse(j.out[0]!)).toEqual({ ok: true, task: "agent:agent_1", kind: "agent", session: "agent_1", backend: "cursor", root: "home/Studio/proj", level: "read-only" });
+    const bad = await run(["start", "--agent", "cursor", "--folder", "proj", "--level", "yolo", "do it"]);
+    expect(bad.code).toBe(1);
+    expect(bad.err).toEqual(["moss task: no level yolo (the levels: read-only, ask, ask-risky, accept-edits, automatic)"]);
+    expect(bad.e.calls).toEqual([]);
+    const forBot = await run(["start", "--bot", "luna", "--level", "ask", "hello"]);
+    expect(forBot.code).toBe(1);
+    expect(forBot.e.calls).toEqual([]);
+  });
+
+  test("start --agent --level automatic: never confirmed by the command; the level waits for the person and the task starts at the level it has", async () => {
+    const h = await run(["start", "--agent", "cursor", "--folder", "proj", "--level", "automatic", "do it"]);
+    expect(h.code).toBe(0);
+    expect(h.out).toEqual(["Started agent:agent_1 (cursor) in home/Studio/proj.", "The level automatic waits for you: set it in the session's level control in MOSS. The task runs at the level it has until then."]);
+    expect(h.e.calls.map((c) => c[0])).toEqual(["agent.start", "session.send"]);
+    expect(h.e.calls.some((c) => c[0] === "session.setLevel")).toBe(false);
+    const j = await run(["start", "--agent", "cursor", "--folder", "proj", "--level", "automatic", "--json", "do it"]);
+    expect(JSON.parse(j.out[0]!)).toMatchObject({ ok: true, task: "agent:agent_1", levelWaits: "automatic" });
+    expect(JSON.parse(j.out[0]!).level).toBeUndefined();
   });
 
   test("start needs one target, words and, for an agent, a folder", async () => {

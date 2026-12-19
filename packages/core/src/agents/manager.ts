@@ -89,7 +89,7 @@ import { hereJudgeForHarness, type HereJudgeOp } from "../tree/here-judge";
 import { agentCheckContext } from "./plugin-reach";
 import { remoteReadsFolder, rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { writable } from "./sandbox/writers";
-import { UNCLASSIFIED_TOOL_KIND } from "../contracts/agent-backend";
+import { UNCLASSIFIED_TOOL_KIND, stallLimitFor } from "../contracts/agent-backend";
 import { titleWithName } from "../approvals/title-name";
 
 const hostOsOf = (): "macos" | "windows" | "linux" => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
@@ -176,6 +176,9 @@ export interface AgentManagerOptions {
    *  Otherwise, and without this, every command a bot's agent asks to run asks on a card (the coordinator's ruling on
    *  stage 2's review: a child is never wider than its bot). Asked at each command. */
   childCommandsHeld?: (child: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => boolean;
+  /** Test seam: the PATH folders a bot's agent's exec sandbox holds by name (`execSandboxOf`). Default: this machine's, read at each draw
+   *  (agents/bot-child.ts `hostShellHeldFolders`). */
+  pathFolders?: () => readonly string[];
   /** Whether a bot's agent's file change to `path` is a run-later place (agents/bot-child.ts `botChildRunsLater`):
    *  refused before any card, as the bot's own. Without it the run-later names alone are refused. */
   childRunsLater?: (child: { bot: string; rootPath: string; level: Level | undefined; fence: SandboxPolicy }, path: string) => boolean;
@@ -1193,6 +1196,9 @@ export class AgentManager {
       computer: e.computer, kind: e.bot === undefined ? "coding" : "agent",
       ...(view?.shellMode === undefined ? {} : { shellMode: view.shellMode }), ...(view?.attachedComputer === undefined ? {} : { attachedComputer: view.attachedComputer }),
       attachedChanged: (device) => { try { host.update?.(e.id, { attachedComputer: device }); } catch { /* an ended session records nothing */ } },
+      // Every environment it has been attached to, kept with the attach record: the tool search finds their tools after a restart.
+      ...((): { attachedVisited?: readonly string[] } => { const v = this.#o.host.attachedVisited?.(e.id) ?? []; return v.length === 0 ? {} : { attachedVisited: v }; })(),
+      visitedChanged: (visited) => { try { this.#o.host.setAttachedVisited?.(e.id, visited); } catch { /* an ended session records nothing */ } },
     };
   }
 
@@ -1627,9 +1633,11 @@ export class AgentManager {
       busy: () => e.driver.busy(),
       waitingOnUser: () => e.held > 0 || (s.waitingOnUser?.() ?? false),
       runningCommands: () => (s.openCalls?.() ?? []).filter((c) => c.kind === "execute"),
-    }, () => {
-      this.#o.log?.(`agents: ${e.id} made no progress for 10 minutes; stopping it`);
-      void e.driver.stall();
+      // The session's effort sets how long a turn may be quiet (`stallLimitFor`): none at a persistent one.
+      stallMs: () => stallLimitFor(e.effort),
+    }, (limitMs) => {
+      this.#o.log?.(`agents: ${e.id} made no progress for ${Math.round(limitMs / 60_000)} minutes; stopping it`);
+      void e.driver.stall(limitMs);
     });
     return session;
   }
@@ -2223,7 +2231,7 @@ export class AgentManager {
       return botSandbox({ filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [e.rootPath], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] } });
     }
     const real = (p: string): string => { try { return realpathSync.native(p); } catch { return p; } };
-    return botSandbox(botChildSandboxSettings(fence, { mossHome: real(this.#o.home), userHome: real(this.#o.userHome ?? homedir()), os: hostOsOf(), root: e.rootPath, level: this.#levelOf(e) }));
+    return botSandbox(botChildSandboxSettings(fence, { mossHome: real(this.#o.home), userHome: real(this.#o.userHome ?? homedir()), os: hostOsOf(), root: e.rootPath, level: this.#levelOf(e), ...(this.#o.pathFolders === undefined ? {} : { pathFolders: this.#o.pathFolders }) }));
   }
 
   /** The person picks a computer for a harness session (MOSS Code's computer choice): the same state the model's `attach_environment` sets. */

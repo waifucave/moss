@@ -30,7 +30,7 @@ import { pressMatchesPlacement, type CardPlacement } from "@waifucave/moss-proto
 import type { SealedFrames, AnswerSigner } from "./sealed";
 import { PRESS_BOUND_MS, type PressRef } from "./press-bound";
 import { STALL_CREDIT_MAX_MS } from "@waifucave/moss-app-release/stall-watch";
-import type { KeyState } from "./answer-key";
+import { KEY_WAITING_PRESS_WORDS, OWN_KEY_CARD_WORDS, type KeyState } from "./answer-key";
 
 /** How long after the press main saw the answer it carries may still be taken (the page asks for its fresh reading
  *  first, up to 400 ms, then answers). */
@@ -323,7 +323,9 @@ export async function answerPress(d: PressDeps, a: { token: string; option: stri
   if (cover !== undefined) return refuse(`a window lies over the button: ${cover}`, `${cover.startsWith("one of MOSS's own") ? "one of MOSS's own windows" : "another MOSS window"} lies over the button: move it away and press again`, true);
   // 5. The key.
   const key = await d.keyReady(2_000);
-  if (key.kind !== "registered") return refuse(`MOSS's answer key isn't registered (${key.kind === "refused" || key.kind === "waiting" ? key.why : key.kind})`, "this computer's answer key for MOSS isn't registered yet");
+  // Its new key waiting on the engine's card (the earlier one lost): the words say where that card is answered, never "try again".
+  const keyWords = key.kind === "waiting" && key.card !== undefined ? (key.card === cardId ? OWN_KEY_CARD_WORDS : KEY_WAITING_PRESS_WORDS) : "this computer's answer key for MOSS isn't registered yet";
+  if (key.kind !== "registered") return refuse(`MOSS's answer key isn't registered (${key.kind === "refused" || key.kind === "waiting" ? key.why : key.kind})`, keyWords);
   const device = d.device();
   if (device === undefined) return refuse("no device");
   const option = a.option ?? d.sealed.optionOf(a.token);

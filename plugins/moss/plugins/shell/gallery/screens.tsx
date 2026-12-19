@@ -191,6 +191,10 @@ interface ScreenConfig {
    *  `target` is a selector inside the story; `y` is where on it, as a share of its height (a divider is the window's height); `dx` drags that far.
    *  Named on the holder as `data-act`. */
   act?: { kind: "hover" | "drag" | "focus"; target: string; y?: number; dx?: number };
+  /** A session window (`app.root`'s `session`): the window shows this one session. */
+  windowSession?: string;
+  /** The sessions in windows of their own, as the app tells the main window's shell. */
+  elsewhere?: string[];
 }
 
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
@@ -230,7 +234,7 @@ function Screen({ config }: { config: ScreenConfig }) {
   return (
     <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})} {...(config.act !== undefined ? { "data-act": JSON.stringify(config.act) } : {})}>
       <TestLayer runtime={runtime}>
-        <Spot name="app.root" props={{ translucent: true, start: config.start }} />
+        <Spot name="app.root" props={{ translucent: true, start: config.start, ...(config.windowSession !== undefined ? { session: config.windowSession } : {}), ...(config.elsewhere !== undefined ? { elsewhere: config.elsewhere } : {}) }} />
       </TestLayer>
     </div>
   );
@@ -276,6 +280,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "own-panels-menu-1440": ".cl-panel-toggles--own", "own-panels-corner-office-1024": ".cl-panel-toggles--own", "own-panels-corner-creative-1024": ".cl-panel-toggles--own",
   "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
   "tabs-status": ".cl-agent-tab__status", "tabs-canvas": ".cl-new-session",
+  "session-window": ".cl-tabs", "session-window-main": ".cl-sidebar",
   "panel-edge-rest": ".cl-files", "panel-edge-focused": ".cl-files", "panel-edge-kept": ".cl-files", "panel-edge-narrow-680": ".cl-files",
 };
 const subjectOf = (id: string): string | readonly string[] => {
@@ -470,12 +475,14 @@ const tabbed = (tabs: string[], session: string | undefined, transcripts: Record
 });
 const TAB_SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "tabs-one", title: "One session tab", notes: "The start page's fixed tab (the canvas mark, no title), then the one open session's tab, selected, with its close mark. The panel toggles at the right are as they were.", config: tabbed(["session-panels"], "session-panels", { "session-panels": { items: CODE_ITEMS } }) },
-  { id: "tabs-five", title: "Five session tabs", notes: "The second one selected; its neighbours show their title and the sidebar's status mark (needs you, working, failed).", config: tabbed(FIVE, "session-hub", { "session-hub": { items: CODE_ITEMS }, "session-docs": { items: CODE_ITEMS, running: true } }) },
+  { id: "tabs-five", title: "Five session tabs", notes: "The second one selected; its neighbours show each session's shard across the five moods (done, thinking + needs you, working, idle, asleep + failed).", config: { ...tabbed(FIVE, "session-hub", { "session-hub": { items: CODE_ITEMS }, "session-docs": { items: CODE_ITEMS, running: true } }), world: { transcripts: { "session-hub": { items: CODE_ITEMS }, "session-docs": { items: CODE_ITEMS, running: true } }, sessionStates: { "session-panels": "done", "session-hub": "thinking", "session-docs": "working", "session-spread": "idle", "session-icons": "asleep" } } } },
   { id: "tabs-many", title: "Many session tabs, narrowed and scrolled", notes: "Fifteen tabs: each narrowed to its floor, the strip scrolled sideways so that the selected tab (the twelfth) is in view.", config: tabbed(MANY.map((m) => m.id), "many-11", { "many-11": { items: CODE_ITEMS } }, MANY) },
   { id: "tabs-many-rest", title: "Many session tabs, at rest", notes: "Fifteen tabs, the first selected, the strip not scrolled: the tabs fade into the bar before the panel icons, and not after the start tab.", config: tabbed(MANY.map((m) => m.id), "many-0", { "many-0": { items: CODE_ITEMS } }, MANY) },
   { id: "tabs-many-middle", title: "Many session tabs, scrolled to the middle", notes: "The strip scrolled to its middle: the tabs fade into the bar on both sides, after the start tab and before the panel icons.", config: tabbed(MANY.map((m) => m.id), "many-0", { "many-0": { items: CODE_ITEMS } }, MANY, "middle") },
   { id: "tabs-many-end", title: "Many session tabs, scrolled to the end", notes: "The last tab selected, so the strip is scrolled to its end: the tabs fade into the bar after the start tab only.", config: tabbed(MANY.map((m) => m.id), "many-14", { "many-14": { items: CODE_ITEMS } }, MANY) },
   { id: "tabs-status", title: "The status line at the bottom of the transcript", notes: "Waiting for you is no longer in the bar: a dot, the state word and the agent's name sit as one quiet line just above the composer.", config: tabbed(FIVE, "session-docs", { "session-docs": { items: CODE_ITEMS, running: true } }) },
+  { id: "session-window", title: "A session in a window of its own", notes: "The window a session gets when its tab is dragged out (or shift-clicked, or opened from its menu): the same conversation, composer and side column, its bar holding that session's tab alone (no start tab, no close mark: the window's own close closes it; its menu says Move back to the main window). The sidebar starts hidden.", config: { ...tabbed(["session-docs"], "session-docs", { "session-docs": { items: CODE_ITEMS, running: true } }), windowSession: "session-docs", start: { route: { route: "agent", params: { session: "session-docs" } }, panels: ["session"] } } },
+  { id: "session-window-main", title: "The main window while a session is in a window of its own", notes: "One place at a time: the session in its own window has no tab here, and its row in the list wears a small window mark; a click on the row brings its window forward.", config: { ...tabbed(FIVE, "session-hub", { "session-hub": { items: CODE_ITEMS } }), elsewhere: ["session-docs"] } },
   { id: "tabs-canvas", title: "The start page's tab selected", notes: "The fixed first tab (the canvas mark) is the selected one; no session tab is. (The gallery's world has no canvas plugin, so the page itself is the shell's own new-session page.)", config: tabbed(FIVE, undefined, {}) },
 ];
 const TAB_SIZES = [
@@ -571,14 +578,15 @@ const POLISH: { id: string; title: string; notes: string; config: ScreenConfig }
 
 // Panel tabs titled with what they show (lane g5-tab-titles): a sheet, a design and the editor (each its plugin's real panel entry and
 // icon; the panels are stand-ins that say what they show with useTabTitle, as the editors do), a browser page with its site's icon and
-// one with none, and the real terminal in the session's folder. The sheet is in front: its header keeps the file's name beside Save,
-// the line that now repeats the tab. A document's area stays light in dark mode (the owner's ruling).
-const DocStub = (name: string | undefined, kind: string): EntryComponent => function Doc() {
+// one with none, and the real terminal in the session's folder. The sheet is in front. Its header keeps its file line beside Save, and
+// that line is the file's folder only: the tab just above already shows the name, and the name drawn again about 40 px under it, in a
+// second style, read twice (the owner's ruling: the line stays; the tab's name is kept). A document's area stays light in dark mode.
+const DocStub = (name: string | undefined, kind: string, folder?: string): EntryComponent => function Doc() {
   useTabTitle(name);
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 12px", borderBottom: "var(--moss-line-width) solid var(--moss-color-hairline)" }}>
-        <span style={{ fontWeight: 600 }}>{name ?? kind}</span>
+        <span data-doc-head={kind} style={name !== undefined && folder !== undefined ? { opacity: 0.7 } : { fontWeight: 600 }}>{name !== undefined && folder !== undefined ? folder : name ?? kind}</span>
         <span style={{ marginLeft: "auto", opacity: 0.7 }}>Save</span>
       </div>
       <div data-doc-area={kind} style={{ flex: 1, margin: 12, background: "#ffffff", color: "#1f1f1f", borderRadius: 6, backgroundImage: "linear-gradient(#e6e6e6 1px, transparent 1px), linear-gradient(90deg, #e6e6e6 1px, transparent 1px)", backgroundSize: "88px 24px" }} />
@@ -593,7 +601,7 @@ const SITE_ICON = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5
 const TAB_TITLES: { id: string; title: string; notes: string; width: number; height: number; config: ScreenConfig }[] = [1024, 1440].map((width) => ({
   id: `tab-titles-${width}`,
   title: `Panel tabs named after what they show, a ${width} window`,
-  notes: "Five tabs, each as wide as its name (at 1440 the panel fills the area, so every name shows whole; at 1024 each tab is its icon): the terminal named after its folder, a page with its site's icon, the editor with no file of its own (its panel's name), a design and a sheet named after their files with their type's icons. The sheet's header repeats the tab's name beside Save. Its document stays light in dark mode.",
+  notes: "Five tabs, each as wide as its name (at 1440 the panel fills the area, so every name shows whole; at 1024 each tab is its icon): the terminal named after its folder, a page with its site's icon, the editor with no file of its own (its panel's name), a design and a sheet named after their files with their type's icons. The sheet's header line beside Save is its folder only: the tab above already shows its name. Its document stays light in dark mode.",
   width,
   height: width === 1024 ? 700 : 900,
   config: {
@@ -603,8 +611,8 @@ const TAB_TITLES: { id: string; title: string; notes: string; width: number; hei
       transcripts: { "session-panels": { items: CODE_ITEMS } },
       browserTabs: [{ title: "Example Domain", url: "https://example.com/", icon: SITE_ICON }],
       extra: [
-        titledPanels("office", officeManifest, "sheets", DocStub("Budget.xlsx", "Sheets")),
-        titledPanels("creative", creativeManifest, "design", DocStub("Spring campaign poster.design", "Design")),
+        titledPanels("office", officeManifest, "sheets", DocStub("Budget.xlsx", "Sheets", "moss / finance")),
+        titledPanels("creative", creativeManifest, "design", DocStub("Spring campaign poster.design", "Design", "moss / marketing")),
         titledPanels("vscode", vscodeManifest, "vscode", DocStub(undefined, "MOSS Editor")),
         REAL_BROWSER_PLUGIN,
       ],
