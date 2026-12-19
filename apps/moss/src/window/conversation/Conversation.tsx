@@ -40,13 +40,32 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
   /** How many times the engine said this conversation must be read again whole (its log was set back on this computer). */
   const [rereads, setRereads] = useState(0);
-  const end = useRef<HTMLDivElement>(null);
+  // A scroll event records the reader's position before a later render changes scrollHeight.
+  const following = useRef(true);
+  const [jump, setJump] = useState<"end" | "answer" | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
   /** Where paging back goes on from (the engine's `before`), and whether anything is older. */
   const more = useRef<{ before?: number; hasMore: boolean; loading: boolean; gen: number }>({ hasMore: false, loading: false, gen: 0 });
   /** The scroll height and position before older messages went in above: the same message stays under the eye. */
   const anchor = useRef<{ height: number; top: number } | undefined>(undefined);
-  const lastId = useRef<string | undefined>(undefined);
+  const followEnd = useCallback(() => {
+    const el = scroller.current;
+    if (el && following.current) el.scrollTop = el.scrollHeight;
+  }, []);
+  const jumpToEnd = () => {
+    following.current = true;
+    setJump(undefined);
+    followEnd();
+  };
+  useLayoutEffect(() => {
+    following.current = true;
+    setJump(undefined);
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(followEnd);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [props.bot.id, followEnd]);
   const id = props.bot.id;
   /** Why a press in a reply's interface did not go (the send's own refusal), told under the messages. */
   const [pressWhy, setPressWhy] = useState<string | undefined>(undefined);
@@ -77,7 +96,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
     more.current = { hasMore: false, loading: false, gen };
     anchor.current = undefined;
     if (!again) {
-      lastId.current = undefined;
+      anchor.current = undefined;
       setState("loading");
       setOlder("idle");
       setMessages([]);
@@ -93,6 +112,12 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
     });
     const off = bridge().onMessage((bot, m) => {
       if (bot !== id) return;
+      if (!known.current.has(m.id)) {
+        if (m.from === "user") {
+          following.current = true;
+          setJump(undefined);
+        } else if (m.from === "bot" && !following.current) setJump("answer");
+      }
       // A question comes again with the same id when it is answered (here or elsewhere), runs out or is withdrawn, and a message when a
       // turn takes it or it is dropped (its Queued or Not delivered mark changes): it changes in place.
       setMessages((now) => {
@@ -132,25 +157,27 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   };
   const onScroll = (): void => {
     const el = scroller.current;
-    if (el !== null && el.scrollTop < OLDER_AT) void loadOlder();
+    if (!el) return;
+    following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 12;
+    if (following.current) setJump(undefined);
+    else setJump((was) => was ?? "end");
+    if (el.scrollTop < OLDER_AT) void loadOlder();
   };
   useLayoutEffect(() => {
     const el = scroller.current;
     const a = anchor.current;
-    if (el !== null && a !== undefined) {
+    if (el !== null && a !== undefined && !following.current) {
       // Older messages went in above: the one that was under the eye stays there.
       anchor.current = undefined;
       el.scrollTop = el.scrollHeight - a.height + a.top;
-    } else if (messages.at(-1)?.id !== lastId.current) {
-      end.current?.scrollIntoView({ block: "end" });
+    } else {
+      anchor.current = undefined;
+      followEnd();
     }
-    lastId.current = messages.at(-1)?.id;
     // A first page too short to scroll can't be scrolled up: the next one is read at once.
     if (el !== null && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + OLDER_AT && more.current.hasMore) void loadOlder();
-  }, [messages]);
-  useLayoutEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
-  }, [props.cards.length]);
+  }, [messages, followEnd]);
+  useLayoutEffect(followEnd, [props.cards.length, followEnd]);
   // A card in this conversation grows to its own height once its frame has drawn: keep the end, with the card's
   // buttons, in view.
   // The status line: what the bot is doing while its turn runs. It goes when the turn ends (the feed leaves thinking and
@@ -172,22 +199,21 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   useEffect(() => { if (replied !== undefined && replied !== runKey) setReplied(undefined); }, [runKey, replied]);
   const phrase = replied === runKey ? undefined : bot.mood === "asking" ? MOOD_WORDS.asking : statusPhrase({ state: bot.mood, ...(bot.tool !== undefined ? { tool: bot.tool } : {}), ...(bot.detail !== undefined ? { detail: bot.detail } : {}), ...(bot.title !== undefined ? { title: bot.title } : {}) });
   const showing = phrase !== undefined;
-  useLayoutEffect(() => {
-    if (showing) end.current?.scrollIntoView({ block: "end" });
-  }, [showing]);
+  const busy = showing && (bot.mood === "thinking" || bot.mood === "working");
+  useLayoutEffect(followEnd, [showing, followEnd]);
   const cardIds = props.cards.map((c) => c.id).join(",");
   useLayoutEffect(() => {
     if (cardIds === "") return;
     // The initial frame replaces a short loading line. A card that fits its default
     // height never sends a growth event, so follow the rendered box as it mounts too.
-    const follow = () => end.current?.scrollIntoView({ block: "end" });
+    const follow = followEnd;
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(follow) : undefined;
     scroller.current?.querySelectorAll(":scope > [data-card]").forEach((card) => observer?.observe(card));
     const off = bridge().onCardHeight((id) => {
       if (cardIds.split(",").includes(id)) requestAnimationFrame(follow);
     });
     return () => { observer?.disconnect(); off(); };
-  }, [cardIds]);
+  }, [cardIds, followEnd]);
   // The settled card of a question is not drawn once the person's answer bubble (Q and A) is there.
   const shown = withoutAnsweredCards(messages);
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
@@ -224,8 +250,15 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map((c) => <CardFrame key={c.id} card={c} />)}
         {phrase !== undefined ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
-        <div ref={end} />
+        <div />
       </div>
+      {jump && <div className="conversation__return">
+        <button type="button" className="jump-end" data-jump={busy ? "busy" : jump} onClick={jumpToEnd}
+          aria-label={busy ? "Jump to latest activity" : jump === "answer" ? "Jump to answer" : "Jump to latest message"}>
+          {busy ? <TurnDots /> : jump === "answer" ? "Answer" : null}
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11m-5-5 5 5 5-5" /></svg>
+        </button>
+      </div>}
       <Composer bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
@@ -440,7 +473,66 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   );
 }
 
-/** A small living face, with the spoken description throttled independently of the animation. */
+/** A tiny transparent canvas over the bubble's own fill. No layout reads per frame.
+ *  The bubble and the return pill use the same phase even when one scrolls out of sight. */
+function TurnDots() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const scheme = window.matchMedia("(prefers-color-scheme: dark)");
+    let visible = typeof IntersectionObserver !== "function";
+    let frame = 0;
+    let last = -1;
+    let ink = "";
+    const draw = (t: number) => {
+      const tick = Math.floor(t * 12 / 1000);
+      if (tick !== last) {
+        last = tick;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = ink;
+        for (let i = 0; i < 3; i++) {
+          const phase = (tick + 12 - i * 2) % 12;
+          const rise = reduced.matches || phase > 5 ? 0 : 10 * Math.sin(Math.PI * phase / 5);
+          ctx.beginPath();
+          ctx.arc(9 + 22 * i, 23 - rise, 6.5, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+      }
+      if (!reduced.matches) frame = requestAnimationFrame(draw);
+    };
+    const sync = () => {
+      cancelAnimationFrame(frame);
+      if (!visible || document.visibilityState === "hidden" || document.documentElement.hasAttribute("data-moss-paused")) return;
+      ink = getComputedStyle(canvas).color;
+      last = -1;
+      draw(performance.now());
+    };
+    const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(([entry]) => {
+      visible = entry?.isIntersecting === true;
+      sync();
+    }) : undefined;
+    observer?.observe(canvas);
+    document.addEventListener("visibilitychange", sync);
+    document.addEventListener("moss:visibilitychange", sync);
+    reduced.addEventListener("change", sync);
+    scheme.addEventListener("change", sync);
+    sync();
+    return () => {
+      observer?.disconnect();
+      cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", sync);
+      document.removeEventListener("moss:visibilitychange", sync);
+      reduced.removeEventListener("change", sync);
+      scheme.removeEventListener("change", sync);
+    };
+  }, []);
+  return <canvas ref={ref} data-turn-dots width={62} height={36} aria-hidden="true" />;
+}
+
+/** The spoken description is throttled independently of the animation. */
 function StatusLine(props: { bot: BotRow; phrase: string }) {
   const [told, setTold] = useState(props.phrase);
   const last = useRef(0);
@@ -450,7 +542,9 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
   }, [props.phrase]);
   return (
     <div className="status-line" data-status-line>
-      <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={32} surface="page" />
+      {props.bot.mood === "asking"
+        ? <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood="asking" size={32} surface="page" />
+        : <div className="bubble bubble--bot"><TurnDots /></div>}
       <span className="visually-hidden" role="status" aria-live="polite" data-status-text data-status-told>{told}</span>
     </div>
   );

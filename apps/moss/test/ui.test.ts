@@ -191,8 +191,8 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       expect(m.idle.faces).toBeGreaterThanOrEqual(9);
       console.log(`THINKING-MEASURE [${m.platform}] ${m.thinking.framesPerSec} fps, paints ${JSON.stringify(m.thinking.thinkingDraws)}, CPU seconds ${JSON.stringify(m.thinking.cpuByType20s)}`);
       expect(m.thinking.visible).toBe(true);
-      for (const surface of ["list", "header", "page"]) {
-        expect((m.thinking.thinkingDraws[`face face--${surface}`] ?? 0) / m.thinking.seconds).toBeGreaterThanOrEqual(10);
+      for (const surface of ["face face--list", "face face--header", "dots"]) {
+        expect((m.thinking.thinkingDraws[surface] ?? 0) / m.thinking.seconds).toBeGreaterThanOrEqual(10);
       }
       expect(m.thinking.framesPerSec).toBeGreaterThanOrEqual(10);
       expect((m.thinking.cpuByType20s.GPU ?? 0) / m.thinking.seconds).toBeLessThanOrEqual(0.25);

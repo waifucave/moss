@@ -204,7 +204,8 @@ describe("MOSS's window", () => {
     const lines = r.container.querySelectorAll("[data-status-line]");
     expect(lines.length).toBe(1);
     expect(lines[0]?.querySelector(".visually-hidden[data-status-text]")?.textContent).toBe("Reading notes.txt");
-    expect(lines[0]?.querySelector('canvas[data-face="Juniper"][data-mood="working"]')).not.toBeNull();
+    expect(lines[0]?.querySelector('.bubble--bot canvas[data-turn-dots]')).not.toBeNull();
+    expect(lines[0]?.querySelector("[data-face]")).toBeNull();
     expect(r.container.querySelector('.conversation__head canvas[data-mood="working"]')).not.toBeNull();
     expect(lines[0]?.querySelector("button, a, input, [tabindex], [role=button]")).toBeNull();
     expect(lines[0]?.querySelector("[role=status][aria-live=polite]")).not.toBeNull();
@@ -217,7 +218,7 @@ describe("MOSS's window", () => {
     idle.unmount();
   });
 
-  test("the same pinned face follows the feed in the list, header and active turn", async () => {
+  test("the same pinned face follows the feed in the list and header, with dots during work", async () => {
     viewTo = [];
     const current = (mood: "thinking" | "asking" | "working" | "done" | "asleep") => view({ bots: [{ id: "juniper", name: "Juniper", mood, face: { shape: "cup", color: "violet" }, unread: false }] });
     const r = await draw(current("thinking"), { bot: "juniper", hasMore: false, messages: [] });
@@ -226,8 +227,41 @@ describe("MOSS's window", () => {
       const face = `canvas[data-face="Juniper"][data-pin-shape="cup"][data-pin-color="violet"][data-mood="${mood}"]`;
       for (const place of ["[data-bot-row=juniper]", ".conversation__head"]) expect(r.container.querySelector(`${place} ${face}`)).not.toBeNull();
       if (mood === "done" || mood === "asleep") expect(r.container.querySelector("[data-status-line]")).toBeNull();
-      else expect(r.container.querySelector(`[data-status-line] ${face}`)).not.toBeNull();
+      else if (mood === "asking") expect(r.container.querySelector(`[data-status-line] ${face}`)).not.toBeNull();
+      else expect(r.container.querySelector("[data-status-line] .bubble--bot [data-turn-dots]")).not.toBeNull();
     }
+    r.unmount();
+  });
+
+  test("reading history keeps the scroll position until a jump or the person's own message", async () => {
+    messageTo = []; viewTo = [];
+    const current = (mood: "idle" | "thinking") => view({ bots: [{ id: "juniper", name: "Juniper", mood, unread: false }] });
+    const r = await draw(current("idle"), { bot: "juniper", hasMore: false, messages: [] });
+    const log = r.container.querySelector(".messages") as HTMLElement;
+    let top = 800;
+    Object.defineProperties(log, {
+      clientHeight: { value: 500 }, scrollHeight: { value: 2000 },
+      scrollTop: { get: () => top, set: (y: number) => { top = Math.min(y, 1500); } },
+    });
+    const button = () => r.container.querySelector<HTMLButtonElement>("[data-jump]");
+    const send = async (id: string, from: "bot" | "user") => {
+      await act(async () => { for (const f of messageTo) f("juniper", { from, id, text: id, at: Date.now() }); });
+    };
+    fireEvent.scroll(log);
+    expect(button()?.dataset.jump).toBe("end");
+    await act(async () => { for (const f of viewTo) f(current("thinking")); });
+    expect(button()?.querySelector("[data-turn-dots]")).toBeTruthy();
+    await send("a1", "bot");
+    expect(top).toBe(800);
+    expect(button()?.textContent).toBe("Answer");
+    fireEvent.click(button()!);
+    expect(top).toBe(1500);
+    expect(button()).toBeNull();
+    top = 900;
+    fireEvent.scroll(log);
+    await send("u1", "user");
+    expect(top).toBe(1500);
+    expect(button()).toBeNull();
     r.unmount();
   });
 

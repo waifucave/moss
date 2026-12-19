@@ -218,29 +218,31 @@ const SHOW_OPEN_QUESTION = `(async () => {
 })()`;
 
 /** Compare actual frames, so a still canvas carrying the right mood label cannot pass. */
-function turnFaces(name: string, mood: "thinking" | "working" | "asking"): string {
+function turnMotion(name: string, mood: "thinking" | "working" | "asking"): string {
   return `(async () => {
     const faces = [".conversation__head", ".messages [data-status-line]"].map((where) => {
-      const c = document.querySelector(where + ' canvas[data-face="${name}"][data-mood="${mood}"]');
+      const c = document.querySelector(where + (where.startsWith(".messages") && "${mood}" !== "asking"
+        ? " .bubble--bot canvas[data-turn-dots]"
+        : ' canvas[data-face="${name}"][data-mood="${mood}"]'));
       if (!c) throw new Error("Missing ${mood} face at " + where);
       const b = c.getBoundingClientRect();
       if (!b.width || b.top < 0 || b.bottom > innerHeight) throw new Error("Face outside the window at " + where);
       return c;
     });
-    const line = faces[1].parentElement;
+    const line = faces[1].closest('[data-status-line]');
     if (!line.querySelector(".visually-hidden[role=status]")?.textContent || line.children.length !== 2)
-      throw new Error("Expected one face and its spoken status");
+      throw new Error("Expected one animated indicator and its spoken status");
     const first = faces.map((c) => c.toDataURL());
     const moved = [false, false];
     for (let frame = 0; frame < 5; frame++) {
       await new Promise((resolve) => setTimeout(resolve, 130));
       faces.forEach((c, i) => { if (c.toDataURL() !== first[i]) moved[i] = true; });
     }
-    if (!moved.every(Boolean)) throw new Error("A ${mood} face stood still");
+    if (!moved.every(Boolean)) throw new Error("A ${mood} indicator stood still");
   })()`;
 }
 
-/** The README's conversation has the open question and turn face in view. */
+/** The README's conversation has the open question and turn bubble in view. */
 const README_CONVERSATION = `(async () => {
   await new Promise((r) => setTimeout(r, 1200));
   const inView = (e) => { const b = e.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.bottom <= window.innerHeight; };
@@ -578,10 +580,10 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-tab-bot-menu", go: { bot: "juniper", botPanel: false, panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 400)); const row = document.querySelector('[data-bot-row="juniper"]'); if (!row) throw new Error("no Juniper in the list"); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + 30 })); await new Promise((r2) => setTimeout(r2, 200)); if (!document.querySelector("[data-bot-menu]")) throw new Error("no menu on a secondary click"); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
   // The bot's living face in the header and at the end of the conversation.
-  { name: "status-thinking", go: { bot: "maple", panel: false, strip: false, calm: false }, run: turnFaces("Maple", "thinking") },
-  { name: "status-asking", go: { bot: "kite", panel: false, strip: false, calm: false }, run: turnFaces("Kite", "asking") },
-  { name: "status-file", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnFaces("Brook", "working") },
-  { name: "status-web", go: { bot: "ada", panel: false, strip: false, calm: false }, run: turnFaces("Ada", "working") },
+  { name: "status-thinking", go: { bot: "maple", panel: false, strip: false, calm: false }, run: turnMotion("Maple", "thinking") },
+  { name: "status-asking", go: { bot: "kite", panel: false, strip: false, calm: false }, run: turnMotion("Kite", "asking") },
+  { name: "status-file", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnMotion("Brook", "working") },
+  { name: "status-web", go: { bot: "ada", panel: false, strip: false, calm: false }, run: turnMotion("Ada", "working") },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   { name: "routine-edit", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-routine-edit]").click()` },
   { name: "memory", go: { page: "settings", bot: "juniper", botTab: "memory", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
@@ -856,7 +858,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   app.exit(ready ? 0 : 1);
 }
 
-/** Page script: wraps `CanvasRenderingContext2D.prototype.clearRect` to count real face canvas paints (`draws`) and
+/** Page script: wraps `CanvasRenderingContext2D.prototype.clearRect` to count real face and dot canvas paints (`draws`) and
  *  distinct paint ticks (`frames`, grouping canvases painted in the same animation tick within 8 ms). */
 const FACE_COUNTER_INSTALL = `(() => {
   if (window.__mossFaceMeasure) return true;
@@ -865,14 +867,14 @@ const FACE_COUNTER_INSTALL = `(() => {
   let byFace = Object.create(null), thinkingDraws = Object.create(null);
   CanvasRenderingContext2D.prototype.clearRect = function(...args) {
     const c = this.canvas;
-    if (c && c.hasAttribute && c.hasAttribute("data-face")) {
+    if (c && c.hasAttribute && (c.hasAttribute("data-face") || c.hasAttribute("data-turn-dots"))) {
       const now = performance.now();
       draws++;
       if (now - lastFrameAt > 8) { frames++; lastFrameAt = now; }
       const who = c.getAttribute("data-face") || "?";
       byFace[who] = (byFace[who] || 0) + 1;
-      if (c.dataset.mood === "thinking") {
-        const surface = c.className;
+      if (c.dataset.mood === "thinking" || c.hasAttribute("data-turn-dots")) {
+        const surface = c.hasAttribute("data-turn-dots") ? "dots" : c.className;
         thinkingDraws[surface] = (thinkingDraws[surface] || 0) + 1;
       }
     }
@@ -959,10 +961,10 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   const idle = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   const idleCpu = diffCpu(cpuBefore, cpuAfter);
 
-  // One thinking bot appears in the list, header and conversation. Measure all three together.
+  // Count the list and header faces and the three-dot bubble together.
   const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
   writeFileSync(workMarker, "thinking");
-  const thinkingVisible = await until(async () => await win.webContents.executeJavaScript(`["[data-bot-row=juniper]", ".conversation__head", "[data-status-line]"].every((place) => document.querySelector(place + ' canvas[data-face="Juniper"][data-mood="thinking"]'))`) as boolean, 10_000);
+  const thinkingVisible = await until(async () => await win.webContents.executeJavaScript(`["[data-bot-row=juniper]", ".conversation__head"].every((place) => document.querySelector(place + ' canvas[data-face="Juniper"][data-mood="thinking"]')) && !!document.querySelector('[data-status-line] .bubble--bot canvas[data-turn-dots]')`) as boolean, 10_000);
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
   const thinkingBefore = snapshotCpu();
   await sleep(20_000);
