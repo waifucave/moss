@@ -93,9 +93,34 @@ final class BotTopUITests: XCTestCase {
         XCTAssertFalse(element(app, "settings-tab-phone").exists)
     }
 
-    func testTurnFaceKeepsItsSpokenStatus() {
+    func testScrollingUpShowsJumpAndReturningHidesIt() {
+        let app = launch(["-scenario", "visualReply"])
+        let transcript = app.scrollViews["conversation-transcript"].firstMatch
+        XCTAssertTrue(transcript.waitForExistence(timeout: 30))
+        let jump = app.buttons["jump-to-end"]
+        XCTAssertFalse(jump.exists)
+        transcript.swipeDown()
+        XCTAssertTrue(jump.waitForExistence(timeout: 10))
+        let bar = element(app, "chrome-composer")
+        XCTAssertLessThan(jump.frame.maxY, bar.frame.minY)
+        XCTAssertEqual(jump.frame.midX, bar.frame.midX, accuracy: 2)
+        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(jump.isHittable)
+        transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.35)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        jump.tap()
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 10))
+        transcript.swipeDown()
+        XCTAssertTrue(jump.waitForExistence(timeout: 10))
+        transcript.swipeUp(velocity: .fast)
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 10))
+    }
+
+    func testThinkingDotsShowWithSpokenStatus() {
         let app = launch(["-scenario", "midTurn"])
-        let face = element(app, "bot-turn-face")
+        let face = element(app, "bot-turn-dots")
         XCTAssertTrue(face.waitForExistence(timeout: 30))
         XCTAssertEqual(face.label, "Alpha is working")
         XCTAssertFalse(app.staticTexts["Alpha is working"].exists)

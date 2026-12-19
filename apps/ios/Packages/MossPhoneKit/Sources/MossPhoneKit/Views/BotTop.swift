@@ -6,7 +6,6 @@ struct BotControls {
     let routines: () -> Void
     let settings: () -> Void
     let open: () -> Void
-    let search: () -> Void
     let bell: () -> Void
     let notices: () -> Void
     let count: Int
@@ -77,10 +76,6 @@ struct BotTopChrome: ViewModifier {
                         ToolbarItem(placement: .topBarLeading) {
                             Button("Open the side panel", systemImage: "chevron.backward.2", action: controls.open)
                                 .accessibilityIdentifier("drawer-open")
-                        }
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button("Search bots and what was said", systemImage: "magnifyingglass", action: controls.search)
-                                .accessibilityIdentifier("bot-search")
                         }
                         ToolbarItem(placement: .topBarTrailing) {
                             Button(controls.count > 0 ? "\(controls.count) need you" : "Notices", systemImage: "bell", action: controls.bell)

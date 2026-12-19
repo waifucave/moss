@@ -43,8 +43,8 @@ enum ComposerMetrics {
 ///
 /// The send contract: the field clears only when the send was accepted (`ConversationModel.send`); a refused prompt stays in it.
 struct ComposerView: View {
-    /// The idle waveform control is a touch smaller than the functional send/stop slot; its hit frame stays 44 pt.
-    private static let waveformButtonDiameter: CGFloat = 34
+    /// Posted by the conversation when the person taps it.
+    static let closeRequest = Notification.Name("moss.composer.close")
     /// The resting pill's height.
     static let restingHeight: CGFloat = 48
     /// Under the open coding card's glass: near white in light, a dark grey in dark.
@@ -91,6 +91,8 @@ struct ComposerView: View {
                    || sliderOpen || showModelSheet || showPermissionSheet || showConfirmMock)
     }
     private var wide: Bool { isExpanded || (keptOpen && !compacted) }
+    /// Only a coding session's composer grows taller when open (its second row). A bot keeps its row and width.
+    private var tall: Bool { wide && twoRow }
     private var permission: PermissionLevel? { PermissionLevel.of(level: model.level) }
     /// The model's own name as the engine lists it (its speed is chosen in the sheet, not spelled in the label).
     private var modelName: String? {
@@ -160,14 +162,15 @@ struct ComposerView: View {
     private var composerBody: some View {
         fieldBody
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
-        .frame(minHeight: wide ? nil : Self.restingHeight)
+        .frame(minHeight: tall ? nil : Self.restingHeight)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
         // A coding session's open card reads as one solid card (the conversation does not show through its glass), as the
         // question box does; at rest it is the bots' pill.
         .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
-        .modifier(ComposerChrome(horizontal: wide ? 12 : 36, bottom: wide ? 12 : 6, radius: wide ? 28 : 999))
+        // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
+        .modifier(ComposerChrome(horizontal: tall ? 12 : 22, bottom: wide ? 12 : 6, radius: tall ? 28 : 999))
         // The system's spring as it opens and closes (none with Reduce Motion in a coding session; the bots' composer as before).
-        .animation(twoRow && reduceMotion ? nil : .snappy(duration: 0.25), value: wide)
+        .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
         .background {
             if twoRow {
@@ -193,6 +196,16 @@ struct ComposerView: View {
             focused = false
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         })
+        // A tap on the conversation closes the open composer, as the downward swipe does.
+        .onReceive(NotificationCenter.default.publisher(for: ComposerView.closeRequest)) { _ in
+            guard wide || focused || keyboardUp else { return }
+            compacted = true
+            isPickerPresented = false
+            sliderOpen = false
+            refocusAfterSheet = false
+            focused = false
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
         .onChange(of: focused) { _, active in if active { compacted = false } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true; compacted = false }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
@@ -218,17 +231,17 @@ struct ComposerView: View {
     }
 
     private var fieldBody: some View {
-        VStack(alignment: .leading, spacing: wide ? 10 : 0) {
+        VStack(alignment: .leading, spacing: tall ? 10 : 0) {
             HStack(spacing: 8) {
-                if !wide, hasRows { attachmentMenu() }
+                if !tall, hasRows { attachmentMenu() }
                 composerField
-                if !wide { trailingControls }
+                if !tall { trailingControls }
             }
-            .padding(.top, wide ? 18 : 0)
-            .padding(.leading, wide ? 16 : (hasRows ? 6 : 18))
-            .padding(.trailing, wide ? 16 : 2)
+            .padding(.top, tall ? 18 : 0)
+            .padding(.leading, tall ? 16 : (hasRows ? 6 : 18))
+            .padding(.trailing, tall ? 16 : 2)
 
-            if wide && twoRow {
+            if tall && twoRow {
                 // A coding session's second row: the plus, the model and effort as one label; then the approval level, the
                 // microphone and, once there is something to send, the send button (Stop while a turn runs).
                 HStack(spacing: 0) {
@@ -242,15 +255,6 @@ struct ComposerView: View {
                     codingTrailing
                 }
                 .padding(.leading, hasRows ? 4 : 10)
-                .padding(.trailing, 4)
-                .padding(.bottom, 4)
-            } else if wide {
-                HStack(spacing: 4) {
-                    if hasRows { attachmentMenu() }
-                    Spacer(minLength: 8)
-                    trailingControls
-                }
-                .padding(.leading, 8)
                 .padding(.trailing, 4)
                 .padding(.bottom, 4)
             }
@@ -275,7 +279,8 @@ struct ComposerView: View {
     private var composerField: some View {
         // The hint is drawn here, not as the field's own prompt: that one can only end in "…" (mid-word, "Messa…"). Here it is one
         // line faded out at its end, and at the accessibility sizes it wraps to two lines (the pill grows with it).
-        ZStack(alignment: .leading) {
+        // At rest the hint sits in the pill's middle; once the composer opens it moves to where the text will start.
+        ZStack(alignment: wide ? .leading : .center) {
             if model.draft.isEmpty {
                 Text(hint).font(.body).foregroundStyle(Theme.subtle)
                     .fadesWhenLong(wrapLines: 2)
@@ -284,7 +289,7 @@ struct ComposerView: View {
             TextField("", text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.body)
-                .lineLimit(1...5)
+                .lineLimit(1...(twoRow ? 5 : 1))
                 .focused($focused)
                 // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
                 .submitLabel(twoRow ? .return : .send)
@@ -436,12 +441,8 @@ struct ComposerView: View {
             .disabled(!canSend).opacity(canSend ? 1 : 0.5)
             .accessibilityLabel("Send")
         } else {
-            darkCircle(diameter: Self.waveformButtonDiameter) {
-                Image(systemName: "waveform").font(Font.body.weight(.bold)).foregroundStyle(Color(uiColor: .systemBackground))
-            }
-            .dynamicTypeSize(...ComposerMetrics.iconCap)
-            .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot)
-            .accessibilityHidden(true)   // the voice orb is visual only
+            // Nothing while the field is empty: the picture-only voice orb is gone (the owner, 2026-12-19); the microphone stays.
+            EmptyView()
         }
     }
 

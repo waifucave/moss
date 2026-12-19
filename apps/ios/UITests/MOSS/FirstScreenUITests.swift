@@ -112,6 +112,9 @@ final class FirstScreenUITests: XCTestCase {
 
     func testSearchOpensTheMessageItFound() {
         let app = launch(["-screen", "home"])
+        XCTAssertTrue(app.buttons["drawer-open"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["bot-search"].exists)
+        app.buttons["drawer-open"].tap()
         let search = app.buttons["bot-search"]
         XCTAssertTrue(search.waitForExistence(timeout: 30))
         search.tap()

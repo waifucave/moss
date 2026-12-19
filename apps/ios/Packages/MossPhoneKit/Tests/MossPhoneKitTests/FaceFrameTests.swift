@@ -8,8 +8,8 @@ import XCTest
 @MainActor
 final class FaceFrameTests: XCTestCase {
     func testSettledFacesRestAndActiveFacesMoveAtFullRate() {
-        XCTAssertEqual(BotFaceView.frameInterval(mood: .idle), 0.5)
-        XCTAssertEqual(BotFaceView.frameInterval(mood: .asleep), 1)
+        XCTAssertEqual(BotFaceView.frameInterval(mood: .idle), 1.0 / 30, accuracy: 1e-9)
+        XCTAssertEqual(BotFaceView.frameInterval(mood: .asleep), 1.0 / 15, accuracy: 1e-9)
         XCTAssertEqual(BotFaceView.frameInterval(mood: .working), 1.0 / 60, accuracy: 1e-9)
         XCTAssertEqual(BotState.paused.mood(waiting: true, working: true), .asleep)
         XCTAssertEqual(BotState.idle.mood(waiting: true, working: true), .asking)

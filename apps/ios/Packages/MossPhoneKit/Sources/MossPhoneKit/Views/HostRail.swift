@@ -59,8 +59,8 @@ struct HostMark: View {
 struct ProfileMark: View {
     var size: CGFloat = 40
     var body: some View {
-        Image(systemName: "person.fill").font(.system(size: size * 0.48, weight: .medium)).foregroundStyle(Color(uiColor: .systemBackground))
-            .frame(width: size, height: size).background(Color.primary, in: Circle())
+        Image(systemName: "person").font(.system(size: size * 0.46, weight: .medium)).foregroundStyle(.primary)
+            .frame(width: size, height: size).background(Color.primary.opacity(0.1), in: Circle())
             .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }
@@ -102,6 +102,9 @@ struct HostRail: View {
     let onNew: () -> Void
     let onSettings: () -> Void
     static let width: CGFloat = 76
+    let onSearch: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var pick
 
     private func face(_ row: BotRow) -> some View {
         let waiting = cards.cards.contains { ($0.bot == row.id || $0.session == row.bot.mainSession) && cards.note(for: $0) == nil }
@@ -111,11 +114,20 @@ struct HostRail: View {
         return Button { onPick(row.bot) } label: {
             BotFaceView(name: row.bot.name, face: row.bot.face, mood: mood, size: 40)
                 .frame(width: 56, height: 56)
-                .overlay { if selected { Circle().strokeBorder(Theme.drawerRim, lineWidth: 1) } }
                 .overlay(alignment: .topTrailing) {
                     if waiting { Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.panel, lineWidth: 2)) }
                 }
                 .overlay(alignment: .bottomTrailing) { if row.unread { UnreadDot(size: 10) } }
+                .frame(width: Self.width, height: 56)
+                // The selected bot: a short bar in its colour at the panel's edge, which slides to the next pick.
+                .overlay(alignment: .leading) {
+                    if selected {
+                        UnevenRoundedRectangle(bottomTrailingRadius: 3, topTrailingRadius: 3, style: .continuous)
+                            .fill(CardPalette.botAccent(name: row.bot.name, face: row.bot.face).map { CardPalette.color($0) } ?? Color.primary)
+                            .frame(width: 4, height: 30)
+                            .matchedGeometryEffect(id: "pick", in: pick)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -138,12 +150,21 @@ struct HostRail: View {
                         LazyVStack(spacing: 10) {
                             ForEach(model.pinned + model.others) { row in face(row) }
                         }.padding(.vertical, 8)
+                        .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: current)
                     }
                     .scrollIndicators(.hidden)
-                    Button(action: onSettings) { ProfileMark() }
-                        .buttonStyle(.plain)
-                        .railButton("Settings", id: "rail-settings")
+                    .scrollEdgeEffectStyle(.soft, for: .vertical)
+                    .safeAreaBar(edge: .bottom, spacing: 0) {
+                        VStack(spacing: 4) {
+                            Button(action: onSearch) { Image(systemName: "magnifyingglass") }
+                                .buttonStyle(.plain)
+                                .railButton("Search bots and messages", id: "bot-search")
+                            Button(action: onSettings) { ProfileMark() }
+                                .buttonStyle(.plain)
+                                .railButton("Settings", id: "rail-settings")
+                        }
                         .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["question-actions"] ?? metrics["bottom"] ?? frame.maxY - 22) - 22)))
+                    }
                 }
                 .containerBackground(Theme.panel, for: .navigation)
                 .navigationBarTitleDisplayMode(.inline)

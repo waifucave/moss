@@ -35,7 +35,7 @@ public struct BotFaceView: View {
     private var reduceMotion: Bool { systemReduceMotion || Motion.stillForTests }
 
     static func frameInterval(mood: Mood) -> Double {
-        switch mood { case .asleep: return 1; case .idle: return 0.5; default: return 1.0 / 60 }
+        switch mood { case .asleep: return 1.0 / 15; case .idle: return 1.0 / 30; default: return 1.0 / 60 }
     }
     /// No frames are asked for while the face is off screen, the app is not in front, or Reduce Motion is on.
     static func paused(reduceMotion: Bool, onScreen: Bool, active: Bool) -> Bool { reduceMotion || !onScreen || !active }

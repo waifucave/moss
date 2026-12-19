@@ -283,7 +283,8 @@ public struct MossRoot: View {
                      onPick: { select($0, on: host) },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
                      onNew: { railOpen = false; showNewBot = true },
-                     onSettings: { railOpen = false; showSettings = true })
+                     onSettings: { railOpen = false; showSettings = true },
+                     onSearch: { railOpen = false; showSearch = true })
         } content: {
             NavigationStack {
                 if let bot = bots.rows.first(where: { $0.id == selectedID })?.bot {
@@ -291,7 +292,7 @@ public struct MossRoot: View {
                         .id("\(host.id)::\(bot.id)")
                         .environment(\.conversationScrollTo, searchTarget ?? launch.scrollTo)
                         .environment(\.botControls, BotControls(bot: bot, activity: bots.activity[bot.id],
-                            routines: { routineBot = bot }, settings: { settingsBot = bot }, open: { railOpen = true }, search: { showSearch = true },
+                            routines: { routineBot = bot }, settings: { settingsBot = bot }, open: { railOpen = true },
                             bell: { if cards.waitingCount > 0 { showCards = true } else { showNotices = true } },
                             notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty))
                 } else if !bots.loaded || !bots.rows.isEmpty {
