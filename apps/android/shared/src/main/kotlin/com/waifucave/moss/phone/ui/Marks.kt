@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
-import kotlinx.coroutines.delay
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.lifecycle.Lifecycle
@@ -88,8 +87,21 @@ internal fun Modifier.trackVisibility(change: (Boolean) -> Unit) = onGloballyPos
     change(it.isAttached && !it.boundsInWindow().isEmpty)
 }
 
-/** Resting faces wake three times per second, with shorter intervals during a blink. */
-internal fun faceFrameIntervalNanos(px: Double): Long = if (px < 32) 400_000_000L else 350_000_000L
+/** Schedule on display frames and retain the deadline across refresh-rate changes and missed frames. */
+internal fun faceFrameIntervalNanos(mood: FaceMood): Long = 1_000_000_000L / when (mood) {
+    FaceMood.idle -> 30
+    FaceMood.asleep -> 15
+    else -> 60
+}
+
+internal class FaceClock(start: Long) {
+    private var due = start
+    fun advance(now: Long, interval: Long): Boolean {
+        if (now < due) return false
+        due = now + interval - (now - due) % interval
+        return true
+    }
+}
 
 /** No frames are asked for while animations are off (or in a picture), or while the app is not in front. A face scrolled off a
  *  list is not composed, so it asks for none either. */
@@ -136,17 +148,13 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
     if (visible && !faceFramesPaused(still, front)) {
         LaunchedEffect(life, mood, reaction) {
             var last = withFrameNanos { it }
+            val clock = FaceClock(last)
             while (coroutineContext.isActive) {
-                val rest = mood == FaceMood.idle || mood == FaceMood.asleep
-                val reacting = android.os.SystemClock.uptimeMillis() - reaction < 1400
-                if (rest && life.blink < 0 && !reacting) {
-                    val wait = if (mood == FaceMood.asleep) 950L else
-                        min(faceFrameIntervalNanos(px) / 1_000_000, ((life.nextBlink - life.t) * 1000).toLong().coerceAtLeast(16L))
-                    delay(wait)
-                }
                 val now = withFrameNanos { it }
-                if (now - last < 15_000_000L) continue
-                var elapsed = min(1.0, (now - last) / 1e9)
+                val reacting = reaction != 0L && android.os.SystemClock.uptimeMillis() - reaction < 1400
+                val interval = faceFrameIntervalNanos(if (reacting) FaceMood.working else mood)
+                if (!clock.advance(now, interval)) continue
+                var elapsed = min(.15, (now - last) / 1e9)
                 while (elapsed > 0) {
                     val dt = min(elapsed, .025)
                     LivingBots.step(bot, life, dt)

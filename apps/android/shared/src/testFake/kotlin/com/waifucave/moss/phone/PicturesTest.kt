@@ -60,7 +60,11 @@ val PICTURES = listOf(
     moss("70-message-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "hold-message"),
     moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "bot-top-face"),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
-    moss("67-thinking-face", FakeLaunch.of(Screen.conversation, scenario = Scenario.midTurn)),
+    moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
+    moss("72-jump-thinking", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
+    moss("73-jump-answer", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
+    moss("74-selected-edge", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Open the side panel"),
+    moss("67-thinking-dots", FakeLaunch.of(Screen.conversation, scenario = Scenario.midTurn)),
     moss("64-eight-moods", FakeLaunch.of(scenario = Scenario.multiHost)),
     code("54-reply-files", FakeLaunch.of(Screen.session, openID = "c1")),
     code("52-script-closed", FakeLaunch.of(Screen.session, openID = "c1")),
@@ -243,6 +247,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
     @Test fun picture() {
         // The test activity has a title bar; a phone app has none.
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val sampleClient = picture.launch.client()
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 Themed(dark, picture.fontScale) {
@@ -263,7 +268,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         return@Themed
                     }
                     val client = remember {
-                        picture.launch.client().also { fake ->
+                        sampleClient.also { fake ->
                             if (picture.name == "moss-68-quoted") {
                                 fake.setConversation("s_alpha", listOf(
                                     ChatMessage("s_alpha#1", MessageRole.bot, "Should I send the report now?", 1000),
@@ -300,6 +305,12 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
         }
         compose.waitForIdle()
+        if (picture.name in setOf("moss-72-jump-thinking", "moss-73-jump-answer")) {
+            compose.runOnIdle { sampleClient.startTurn("s_alpha") }
+            compose.waitForIdle()
+            if (picture.name == "moss-73-jump-answer") compose.runOnIdle { sampleClient.finishTurn("s_alpha") }
+            compose.waitForIdle()
+        }
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let {
             when (it) {
