@@ -4076,11 +4076,20 @@ async function main(): Promise<void> {
         if (result === undefined) fail(`the bot called ${called} but no tool result came back (stop ${stopOf(events)}${errorsOf(events).length ? `: ${errorsOf(events)[0]}` : ""})`);
         return { called: called!, result: result!, cards: carded };
       };
-      // WebFetch saves each address whole as a document file and names it: the page's words are read back from that file.
+      // WebFetch saves each address whole as a document file and names it: the page's words are read back from that
+      // file (the core renames a tool's files into the session's scratch, so the saved-to line is tried too).
       const docTextOf = (result: { text: string }): string => {
+        const tried: string[] = [];
         const m = /saved as a document file: (\S+)/.exec(result.text);
-        if (m === null) return "";
-        try { return readFileSync(m[1]!, "utf8"); } catch { return ""; }
+        if (m !== null) tried.push(m[1]!);
+        const s = /Saved a file to (\S+)/.exec(result.text);
+        if (s !== null) {
+          tried.push(s[1]!);
+          const rel = s[1]!.replace(/^home\/[^/]+\//, "");
+          tried.push(join(userHome, rel), join(root, rel));
+        }
+        for (const f of tried) { try { return readFileSync(f, "utf8"); } catch { /* the next */ } }
+        return "";
       };
       // The address is in the user's message: it runs with no card at ask for risky actions (§9.1).
       const page = await fetchTurn(`https://${FAKE_PUBLIC_SITE}/article`);

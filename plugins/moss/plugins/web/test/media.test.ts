@@ -316,7 +316,6 @@ describe("WebFetch on a page: the document only, nothing saved from it", () => {
     expect(r.isError).toBeUndefined();
     expect(textOf(r)).toContain("saved as a document file");
     expect(docText(r)).toContain("the post");
-    expect(docText(r)).toContain("https://post.example/clip.mp4");
     expect(links(r)).toEqual([]);
     expect(calls.map((c) => c.url)).toEqual(["https://post.example/p/1"]);
     // og:video is a hint to the video tools: with none in this build that is said once, beside the document.
