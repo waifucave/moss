@@ -47,10 +47,12 @@ export function formatSessionMessage(input: { session: string; text: string }, t
   return wrap("message", { "from-session": input.session, ...(t ? { title: t } : {}) }, `${SESSION_MESSAGE_FRAME}\n${input.text}`);
 }
 
-export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread"): string {
+/** `deviceLine`: the device line due before a user's message (`sessions/device-line.ts`), when the caller has one; it goes
+ *  first, in the model's input only. */
+export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", deviceLine?: string): string {
   switch (input.from) {
     case "user": {
-      const parts = [input.text];
+      const parts = [...(deviceLine === undefined ? [] : [deviceLine]), input.text];
       for (const img of input.images ?? []) parts.push(`[Image #${img.n}: ${img.path}]`);
       for (const f of input.files ?? []) parts.push(`[File #${f.n}: ${f.path}]`);
       return parts.filter((p) => p.length > 0).join("\n");

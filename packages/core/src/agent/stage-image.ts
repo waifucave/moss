@@ -421,7 +421,7 @@ function homeSpellings(home: string): string[] {
  * refused: `<home>/outputs/<session>/…`, the agent's own outbox, is an ordinary place to drag an image from.
  * Compared case-folded, like the hook, and for every spelling of the home.
  */
-function readDeniedByRuntime(path: string, home: string): boolean {
+export function readDeniedByRuntime(path: string, home: string): boolean {
   const lower = path.toLowerCase();
   for (const h of homeSpellings(home)) {
     if (protectedReadDenial("Read", { file_path: path }, { home: h }) !== undefined) return true;

@@ -648,6 +648,14 @@ class FakeEngineClient(
         stagedFiles.add(path)
         return StagedFile(path, name, data.size.toLong())
     }
+    /** Bytes a test stages for `replyFile`, keyed `"session#seq#n"`. */
+    val replyFileBytes = mutableMapOf<String, ByteArray>()
+    val replyFileRequests = mutableListOf<Triple<String, Long, Int>>()
+    override suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray {
+        maybeFail()
+        replyFileRequests.add(Triple(session, seq, n))
+        return replyFileBytes["$session#$seq#$n"] ?: "file $n".toByteArray()
+    }
     val botsCreated = mutableListOf<Pair<String, String?>>().also { list ->
         if (scenario == Scenario.botLimit) repeat(BOTS_PER_DAY) { list.add("Earlier $it" to null) }
     }

@@ -71,6 +71,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func stageImage(session: String, data: Data) async throws -> String
     /// A file for the next message, up to the engine's limit (`FileTooLarge` when over it). The shape follows the engine's door.
     func stageFile(session: String, name: String, data: Data) async throws -> StagedFile
+    /// A file a reply listed (`session.replyFile`): only one an entry in this conversation lists, fetched whole.
+    func replyFile(session: String, seq: Int64, n: Int) async throws -> Data
     /// Making a bot from the phone: the models on offer, and the new bot (its conversation opens next).
     func newBotOptions() async throws -> NewBotOptions
     func createBot(name: String, model: String?) async throws -> Bot

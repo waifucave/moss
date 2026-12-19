@@ -68,7 +68,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   clampSentAt, pluginIdToSegment, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
-  type Caller, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type TurnOrigin,
+  type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type TurnOrigin,
 } from "@waifucave/moss-protocol";
 import type { TitleSource } from "../contracts/session-titles";
 import type { ApprovalBroker } from "../contracts/approval-broker";
@@ -83,6 +83,7 @@ import {
 } from "../contracts/session-host";
 import { readJson, writeJsonAtomic } from "./atomic-file";
 import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
+import { finalReplyText, hasLocalFileTargets, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
 import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
@@ -306,6 +307,9 @@ export interface DurableSessionHostOptions {
   /** Titles a code session after a turn of it ends (§9.5 "Titles"): the titler, on a model tag, and the light model of a
    *  session's model's family. Without it no session is titled by the engine. */
   titles?: { titler: Titler; lightModelFor: (model: string | undefined) => string };
+  /** A session's reply-file checks (`sessions/reply-files.ts`), made per session from its meta; without it a reply's
+   *  Markdown pictures are recorded without entries (the text stands as written). */
+  replyFiles?: (meta: SessionMeta) => ReplyFilesDeps | undefined;
 }
 
 /** What `deliver` answers: the disposition and the record's seq, and, when the delivery waits for another computer to come
@@ -475,6 +479,10 @@ interface Hosted {
   /** Each set-aside run's records a person could be shown, read from its file once: the file never changes after
    *  `setAside` wrote it. */
   earlierFiles?: Map<string, SessionRecord[]>;
+  /** A finished reply naming Markdown pictures, held while its files are checked (`reply-files.ts`): records after
+   *  it wait in `replyQueued`, in order, until it lands. */
+  replyPending?: Promise<void>;
+  replyQueued: ({ event: { type: string; [key: string]: unknown }; running: Running } | { replyFiles: { type: string; [key: string]: unknown } })[];
 }
 
 /** The late records a log holds: by where they first came from, as `appendLate` keeps them once (`seen`), and by their
@@ -972,6 +980,8 @@ export class DurableSessionHost implements SessionHost {
   readonly depths = new ExchangeDepths();
   /** The engine's titles of code sessions, when a titler is given. */
   readonly titles: EngineSessionTitles | undefined;
+  /** A session's reply-file checks, when wired (`sessions/reply-files.ts`). */
+  readonly #replyFiles: DurableSessionHostOptions["replyFiles"];
 
   constructor(opts: DurableSessionHostOptions) {
     this.#home = opts.home;
@@ -985,6 +995,7 @@ export class DurableSessionHost implements SessionHost {
     this.#forwardStop = opts.forwardStop;
     this.#botLetGoOf = opts.botLetGo;
     this.#warn = opts.warn ?? (() => {});
+    this.#replyFiles = opts.replyFiles;
     // Its record of links between sessions beside the transcripts, so a restart keeps it (§9.5).
     const linksFile = join(transcriptsDir(this.#home), SESSION_LINKS_FILE);
     this.graph = new EngineSessionGraph(() => this.#clock.now(), {
@@ -2483,26 +2494,7 @@ export class DurableSessionHost implements SessionHost {
       origin,
       signal: running.abort.signal,
       onFold: (fn) => running.folds.subscribe(fn),
-      record: (event) => {
-        // A turn the host has already ended (a release records its end before the driver's interrupt) says nothing
-        // more: a late call or delta after its end would read as a turn still running.
-        if (s.running !== running) return;
-        // A call the core already closed as interrupted (before a restart, most often: an agent resumed reporting the
-        // call it was cut off in) stays closed: what the driver says of it later is dropped.
-        const callId = callIdOf(event);
-        if (callId !== undefined && s.closedCalls.has(callId)) {
-          this.#warn(`session ${s.meta.id}: its driver's ${event.type} for call ${callId}, which MOSS had closed as interrupted, was dropped`);
-          return;
-        }
-        if (TRANSIENT_EVENT_TYPES.has(event.type as never)) s.transient.emit(structuredClone(event));
-        else if (CORE_ONLY_EVENT_TYPES.has(event.type)) this.#warn(`session ${s.meta.id}: its driver's ${event.type} event was dropped; only the core records those`);
-        else {
-          this.#tryRecord(s, { type: "driver", event: structuredClone(event) });
-          trackCall(running.openCalls, event);
-          this.#trackSubagent(s, event, this.#clock.now());
-          if (s.running === running) this.#trackTurnCompaction(s, event);
-        }
-      },
+      record: (event) => this.#recordDriver(s, running, event),
       inputsTaken: (count) => {
         if (!running.acks || typeof count !== "number" || !Number.isFinite(count)) return;
         // After a release or an engine stop recorded the turn's end: what the model took meanwhile comes back out of line.
@@ -2656,6 +2648,12 @@ export class DurableSessionHost implements SessionHost {
 
   #ended(s: Hosted, running: Running, end: TurnEnd): void {
     if (s.running !== running) return;
+    // A reply held for its file checks lands first, with everything queued behind it: the turn's end after them.
+    if (s.replyPending !== undefined) {
+      const held = s.replyPending;
+      void held.then(() => this.#ended(s, running, end));
+      return;
+    }
     // A turn the person stopped puts none of their own messages back (they stay in the conversation as sent, not run
     // again: the Stop holds), and what other sessions sent waits for the next turn instead of starting one.
     const stopped = running.stoppedByUser === true;
@@ -2995,6 +2993,7 @@ export class DurableSessionHost implements SessionHost {
       closedCalls: new Set(),
       cards: 0,
       deferredCompact: [],
+      replyQueued: [],
       turnCompaction: false,
       interruptAfterCompaction: false,
     };
@@ -3125,6 +3124,80 @@ export class DurableSessionHost implements SessionHost {
     } catch (err) {
       this.#warn(`session ${s.meta.id}: its last question wasn't read for asking again: ${errorText(err)}`);
     }
+  }
+
+  /** A driver's event to the log (`TurnControl.record`). A finished reply naming Markdown pictures is held while
+   *  its files are checked (`reply-files.ts`, bounded, off the main loop): records after it wait in the session's
+   *  queue, in order, and the turn's end waits too (`#ended`), so the log keeps the order the driver said. */
+  #recordDriver(s: Hosted, running: Running, event: { type: string; [key: string]: unknown }): void {
+    if (s.replyPending !== undefined) {
+      s.replyQueued.push({ event: structuredClone(event), running });
+      return;
+    }
+    const text = finalReplyText(event);
+    const deps = text === undefined || !hasLocalFileTargets(text) ? undefined : this.#replyFiles?.(s.meta);
+    if (deps === undefined || text === undefined) {
+      this.#recordDriverNow(s, running, event);
+      return;
+    }
+    const held = structuredClone(event);
+    s.replyPending = (async () => {
+      let enriched = held;
+      try {
+        const files = await replyFilesOf(text, deps);
+        if (files !== undefined && files.length > 0) enriched = { ...held, files };
+      } catch { /* stands as written */ }
+      s.replyPending = undefined;
+      this.#recordDriverNow(s, running, enriched);
+      this.#drainReplyQueue(s);
+    })();
+  }
+
+  /** What waits behind a held reply, oldest first; a queued picture reply may hold the rest behind its own check. */
+  #drainReplyQueue(s: Hosted): void {
+    while (s.replyQueued.length > 0 && s.replyPending === undefined) {
+      const q = s.replyQueued.shift()!;
+      if ("replyFiles" in q) this.#tryRecord(s, { type: "driver", event: q.replyFiles }, true);
+      else this.#recordDriver(s, q.running, q.event);
+    }
+  }
+
+  /** Records one driver event now: the checks and tracking `ctl.record` always did. */
+  #recordDriverNow(s: Hosted, running: Running, event: { type: string; [key: string]: unknown }): void {
+    // A turn the host has already ended (a release records its end before the driver's interrupt) says nothing
+    // more: a late call or delta after its end would read as a turn still running.
+    if (s.running !== running) return;
+    // A call the core already closed as interrupted (before a restart, most often: an agent resumed reporting the
+    // call it was cut off in) stays closed: what the driver says of it later is dropped.
+    const callId = callIdOf(event);
+    if (callId !== undefined && s.closedCalls.has(callId)) {
+      this.#warn(`session ${s.meta.id}: its driver's ${event.type} for call ${callId}, which MOSS had closed as interrupted, was dropped`);
+      return;
+    }
+    if (TRANSIENT_EVENT_TYPES.has(event.type as never)) s.transient.emit(structuredClone(event));
+    else if (CORE_ONLY_EVENT_TYPES.has(event.type)) this.#warn(`session ${s.meta.id}: its driver's ${event.type} event was dropped; only the core records those`);
+    else {
+      this.#tryRecord(s, { type: "driver", event: structuredClone(event) });
+      trackCall(running.openCalls, event);
+      this.#trackSubagent(s, event, this.#clock.now());
+      if (s.running === running) this.#trackTurnCompaction(s, event);
+    }
+  }
+
+  /** Records the files one `send_file` call showed, at the call's place in the conversation (`reply_files`), durable
+   *  like an input. Behind a held reply it waits its turn, so the log keeps its order. False when the session is
+   *  unknown or no file went. */
+  recordReplyFiles(id: string, files: readonly ReplyFile[], caption?: string): boolean {
+    if (files.length === 0) return false;
+    const s = this.#sessions.get(id);
+    if (s === undefined) return false;
+    const event: { type: string; [key: string]: unknown } = { type: "reply_files", threadId: id, files: structuredClone(files), ...(caption === undefined || caption === "" ? {} : { caption }) };
+    if (s.replyPending !== undefined) {
+      s.replyQueued.push({ replyFiles: event });
+      return true;
+    }
+    this.#tryRecord(s, { type: "driver", event }, true);
+    return true;
   }
 
   #record(s: Hosted, body: SessionRecordBody, durableDriver = false): SessionRecord {
