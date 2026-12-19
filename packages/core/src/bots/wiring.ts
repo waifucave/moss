@@ -565,6 +565,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     },
     methods: (deps) => {
       const sessions = sessionsMethods({
+        ...(deps.composer ? { composerModels: deps.composer.models } : {}),
         home: o.home, computer: o.computer, bots, host, clock: deps.clock ?? o.clock, localDevice: deps.localDevice,
         ...(updates === undefined ? {} : { updateGate: updates }),
         ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level) => hooks.setAgentLevel!(id, level) }) }),

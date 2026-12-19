@@ -23,6 +23,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { planFor } from "./ci/plan";
 import { legacyAreasFor } from "./ci/queue-map";
 import { acceptanceUnitsFor, ACCEPTANCE_ALL } from "./ci/acceptance-scope";
 import { ON_GITHUB } from "./ci/acceptance-units";
@@ -356,18 +357,29 @@ export function scopeOf(input: { changed: readonly string[] | undefined; areas: 
  *   workspaceslinux  'true': `workspaces-pr` (the workspaces' tests on linux-x64) runs on this manual run too
  *   macos_legs       'false': the `macos` job stays out (no changed file names macOS)
  *   windows_legs     'false': the Windows twins of Linux jobs stay out (machine-windows, link-windows, tree-windows, cli-windows)
+ *   windows_suite    run the installed launcher and standard-user suites as well as the Windows unit tests
  *   windows_fence    'false': the Windows fence workflow stays out (none of its own sources, no core or CLI file that names Windows)
  *   parity_rows      'false': the parity workflow stays out (none of its own sources)
  *   corelinux_reads  'true': `core · linux` runs as ONE job of the core test files that read, import or sit beside the change (scripts/ci/plan.ts
  *                    `--core-reads`), not the three shards: the core's own sources are not in the diff, and the core's scans of the plugins, the
  *                    scripts, the examples and the guides are why the area is on at all; the full run and the queue run the three shards */
-export const OWN_OUTPUTS = ["own", "workspaceslinux", "macos_legs", "windows_legs", "windows_fence", "parity_rows", "corelinux_reads"] as const;
+export const OWN_OUTPUTS = ["own", "windows_suite", "workspaceslinux", "macos_legs", "windows_legs", "windows_fence", "parity_rows", "corelinux_reads"] as const;
 export type OwnOutput = (typeof OWN_OUTPUTS)[number];
 
 /** What builds, packages or seals, and the workflows an own run takes only for their OWN sources (rule 4). An own run keeps an area of
  *  this list only when the scoped map takes it AND a changed path is in its list here. */
-export const OWN_SOURCES: Readonly<Partial<Record<CiArea | "parity", readonly Pattern[]>>> = {
-  // the daemon's build and seal (the machines' daemon steps and the sealed core): the build scripts, the compiled entry points, the seal
+export const OWN_SOURCES: Readonly<Partial<Record<CiArea | "parity" | "windows_suite", readonly Pattern[]>>> = {
+  // The installed launcher, Bash and PowerShell, startup tasks and interactive refusal. Other Windows consumers need the unit jobs only.
+  windows_suite: [...CI_AREAS.fenceguard, ...WINDOWS_CI, "vendor/srt-win/", "packages/core/test/fence/", "packages/cli/src/sandbox/", "packages/core/src/platform/win-", "native/win-launch/"],
+  // The guard checks setup, command refusals and removal for each fence or approval change.
+  fenceguard: CI_AREAS.fenceguard,
+  // The sidecar exercises pairing, the transport and its wire protocol. Unrelated schemas and contract fakes stay in the unit suites.
+  link: ["native/link/", "services/handshake/", "packages/core/src/links/", "packages/core/src/devices/", "packages/core/src/identity/", "packages/core/src/clock/",
+    "packages/core/src/contracts/link-transport.ts", "packages/core/src/contracts/device-registry.ts", "packages/core/src/contracts/clock.ts",
+    ...["devices", "pair-words-card", "rendezvous", "reach", "roles", "rpc", "events", "methods", "moss", "jsonrpc", "ndjson", "conn-writer", "common", "index"].map((name) => "packages/protocol/src/" + name + ".ts")],
+  // Installer layouts and their native helpers on macOS and Windows.
+  installers: CI_AREAS.installers,
+  // The daemon's build and seal (the machines' daemon steps and the sealed core): the build scripts, the compiled entry points, the seal
   daemon: ["scripts/build-daemon.ts", "scripts/seal-bun-doors.ts", "scripts/verify-sealed-core.ts", "scripts/moss-core.entitlements", "scripts/ci/unhandled-rejection-compiled.ts",
     "packages/cli/package.json", "packages/cli/src/main.ts", "packages/cli/src/*-worker.ts", "packages/cli/src/*-worker.source.ts", "native/screen/"],
   // the app's build (the machines' app steps): the builder configs, the app manifests and their build folders and scripts
@@ -645,7 +657,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     const touches = (patterns: readonly Pattern[], only?: (p: string) => boolean) => files.some((p) => (only === undefined || only(p)) && matchesAny(p, patterns));
     const namesIn = (a: CiArea, sys: "mac" | "windows") => files.some((p) => named.get(p)![sys] && matchesAny(p, a === "workspaces" ? WORKSPACE_FILES : CI_AREAS[a]));
     // Rule 2: the Linux test jobs a scoped run takes, as they are.
-    for (const a of ["corelinux", "cli", "scripts", "extension", "tree", "link", "linuxrepo", "adapters", "gallery", "mount", "windows", "fenceguard", ...PARKED] as CiArea[]) areas[a] = scoped[a];
+    for (const a of ["corelinux", "cli", "scripts", "extension", "tree", "linuxrepo", "adapters", "gallery", "mount", "windows", ...PARKED] as CiArea[]) areas[a] = scoped[a];
     // The core's tests: its Linux shards; its macOS legs when a core file names macOS.
     if (scoped.core) { areas.corelinux = true; areas.core = namesIn("core", "mac"); }
     areas.scriptsmac = scoped.scriptsmac && namesIn("scriptsmac", "mac");
@@ -654,7 +666,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     areas.workspaces = scoped.workspaces && (namesIn("workspaces", "mac") || namesIn("workspaces", "windows"));
     // Rule 4: builds, packages and the compiled gates for their own sources only (the installers' area is only that already).
     for (const a of ["daemon", "app", "packages", "verify"] as CiArea[]) areas[a] = scoped[a] && touches(OWN_SOURCES[a]!);
-    areas.installers = scoped.installers;
+    for (const a of ["installers", "fenceguard", "link"] as const) areas[a] = touches(OWN_SOURCES[a]!);
     outputs.parity_rows = touches(OWN_SOURCES.parity!);
     // The macOS job: a core, CLI, link or adapters file that names macOS, the scripts' macOS tests, or the compiled gates.
     outputs.macos_legs = areas.core || areas.scriptsmac || areas.verify || ["cli", "link", "adapters"].some((a) => scoped[a as CiArea] && namesIn(a as CiArea, "mac"));
@@ -663,6 +675,9 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     // The Windows fence workflow runs the core's Windows-only tests: its own sources (the `windows` area), or a core or CLI file that names Windows.
     outputs.windows_fence = areas.windows || ((scoped.core || scoped.cli) && (namesIn("core", "windows") || namesIn("cli", "windows")));
   }
+  outputs.windows_suite = force.includes("windows") || files.some((p) => matchesAny(p, OWN_SOURCES.windows_suite!));
+  if (outputs.windows_suite) outputs.windows_fence = true;
+  // The computers step selects both Windows layouts. A shared acceptance helper selects every unit.
   // Rule 4's acceptance: the harness and step files (acceptance-scope.ts) and OWN_UNITS; none for the engine, the app or the plugins at large.
   const harness = files.filter((p) => !TEST_FILE.test(p) && matchesAny(p, ACCEPTANCE_OWN));
   const units = new Set<string>([...(harness.length > 0 ? acceptanceUnitsFor(harness) : []), ...(opts.units ?? [])]);
@@ -670,10 +685,12 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
   // What the lane names: those areas with the legs their jobs need (as a scoped run would start them), and parity by name.
   for (const a of force) {
     if (a === "parity") { outputs.parity_rows = true; continue; }
+    // A package name requests its Linux suite. Platform-specific files still add their own legs above.
+    if (a === "core") { areas.corelinux = true; continue; }
     areas[a as CiArea] = true;
-    if (["core", "cli", "scriptsmac", "verify", "link", "adapters"].includes(a)) outputs.macos_legs = true;
-    if (["workspaces", "link", "tree", "cli", "daemon", "app"].includes(a)) outputs.windows_legs = true;
-    if (["core", "cli", "windows"].includes(a)) outputs.windows_fence = true;
+    if (["scriptsmac", "verify", "link", "adapters"].includes(a)) outputs.macos_legs = true;
+    if (["workspaces", "link", "tree", "daemon", "app"].includes(a)) outputs.windows_legs = true;
+    if (a === "windows") outputs.windows_fence = true;
     if (a === "workspaces") outputs.workspaceslinux = true;
   }
   if (areas.daemon || areas.app) outputs.windows_legs = true;
@@ -808,6 +825,23 @@ if (import.meta.main) {
     `scope_skipped=${skipped.join(" ")}`,
   ];
   console.log(changed === undefined ? "ci-changes: every area" : `ci-changes: ${changed.length} file(s) changed`);
+  if (own) {
+    const plan = planFor({ ...areas, ...own.outputs }, units, "workflow_dispatch");
+    const omitted = plan.skipped.map((job) => {
+      const reason = ["acceptance-upgrade", "bridge-proof", "transfer-speed", "win-peer-probe", "acceptance-windows"].includes(job) ? "separate manual dispatch"
+        : job.includes("computers") || job.endsWith("-packaged") ? "computers unit not selected"
+        : job.startsWith("acceptance") ? "no acceptance unit selected"
+        : job === "core-linux-old-bwrap" && own.outputs.corelinux_reads ? "only core scans read this change"
+        : "no matching source, platform or explicit request";
+      return "Left out " + job + " — " + reason;
+    });
+    if (own.outputs.windows_fence && !own.outputs.windows_suite) {
+      for (const job of ["e2e", "first-run", "standard-user", "standard-user-interactive"]) omitted.push("Left out windows-fence/" + job + " — Windows unit tests only");
+    }
+    for (const unit of ON_GITHUB) if (!units.includes(unit)) omitted.push("Left out acceptance and acceptance-linux / " + unit + " — no matching step, shared harness change or request");
+    for (const line of omitted) console.log(line);
+    if (process.env.GITHUB_OUTPUT && process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, ["### Own run omissions", ...omitted.map((line) => "- " + line), ""].join("\n"));
+  }
   for (const l of lines) console.log(l);
   const out = process.env.GITHUB_OUTPUT;
   if (out !== undefined && out !== "") appendFileSync(out, `${lines.join("\n")}\n`);

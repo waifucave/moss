@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { FileMcpTicks, mcpTicksPath } from "../../src/computers/mcp-ticks";
-import { kindServed, MCP_LIST_MAX_BYTES, MCP_LIST_MAX_TOOLS, MCP_LIST_SCHEMA_MAX_BYTES, MCP_LIST_SERVER_TEXT_MAX, parseMcpList, RemoteMcpListings, servedKinds, type KnownMcpPlugin, type McpListing } from "../../src/computers/mcp-listing";
+import { botServer, kindServed, MCP_LIST_MAX_BYTES, MCP_LIST_MAX_TOOLS, MCP_LIST_SCHEMA_MAX_BYTES, MCP_LIST_SERVER_TEXT_MAX, parseMcpList, RemoteMcpListings, servedKinds, type KnownMcpPlugin, type McpListing } from "../../src/computers/mcp-listing";
 import type { DeviceChange, DeviceRegistry } from "../../src/contracts/device-registry";
 import type { LinkTransport } from "../../src/contracts/link-transport";
 import { mcpToolName, parseMcpToolName, type McpResult, type McpServerPlacement } from "../../src/computers/mcp";
@@ -98,8 +98,32 @@ describe("parseMcpList", () => {
   });
 });
 
+describe("a listing's readOnlyHint annotation", () => {
+  test("parseMcpList keeps only that one boolean word (true or false), in the ordinary list and the foreign one alike; botServer carries it", () => {
+    const raw = {
+      servers: [
+        entry("blender", { tools: [tool("Render", { annotations: { readOnlyHint: true, destructiveHint: true } }), tool("Paint", { annotations: { readOnlyHint: false } }), tool("Plain")] }),
+        { ...entry("forge", { tools: [tool("Build", { annotations: { readOnlyHint: true } })] }), plugin: "kit/forge" },
+      ],
+    };
+    const ordinary = parseMcpList(raw, ["blender", "forge"], known);
+    expect(ordinary[0]!.tools.map((t) => t.annotations)).toEqual([{ readOnlyHint: true }, { readOnlyHint: false }, undefined]);
+    const foreign = parseMcpList(raw, ["blender", "forge"], known, undefined, { foreign: true });
+    expect(foreign.map((l) => [l.server, l.tools[0]!.annotations])).toEqual([["forge", { readOnlyHint: true }]]);
+    expect(botServer(foreign[0]!, ["Beta"], true).tools[0]!.annotations).toEqual({ readOnlyHint: true });
+    expect(botServer(ordinary[0]!, ["Studio"]).tools.map((t) => t.annotations)).toEqual([{ readOnlyHint: true }, { readOnlyHint: false }, undefined]);
+  });
+
+  test("a readOnlyHint that is not a boolean leaves its tool out, the rest of the listing stays", () => {
+    const raw = { servers: [entry("blender", { tools: [tool("Bad", { annotations: { readOnlyHint: "yes" } }), tool("Render")] })] };
+    const out = parseMcpList(raw, ["blender"], known);
+    expect(out[0]!.tools.map((t) => t.name)).toEqual(["Render"]);
+  });
+});
+
 describe("a plugin installed only on another environment (run_tool's listing)", () => {
   test("parseMcpList's foreign list holds only the servers of plugins this environment doesn't know; the ordinary list is unchanged by them", () => {
+
     const raw = { servers: [entry("blender"), { ...entry("forge"), plugin: "kit/forge" }] };
     const ordinary = parseMcpList(raw, ["blender", "forge"], known);
     expect(ordinary).toEqual(parseMcpList({ servers: [entry("blender")] }, ["blender", "forge"], known));

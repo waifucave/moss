@@ -24,6 +24,13 @@ export interface CoreToolDef {
   inputSchema: Record<string, unknown>;
   /** The tool changes nothing (no write, send, start or stop): listed with `readOnlyHint`, so the runtime runs its calls of one round together. */
   readOnly?: boolean;
+  /** Agent SDK 0.0.120: a PER-CALL concurrency answer for this tool (`McpSdkServerConfig.concurrentCalls`, keyed by
+   *  this tool's name on its server): a synchronous pure function of one call's input, in memory only, returning
+   *  exactly `true` only when THAT call may run beside the round's other calls. `coreToolsServer` asks it for the
+   *  server's config and never lets a throw or any other answer out as concurrent. A scheduling statement only:
+   *  it never marks the tool read-only anywhere (no `readOnlyHint` is listed for it). Only `run_tool` carries one
+   *  today (`tree/run-tool.ts`), because whether its call may run beside others depends on the inner tool it names. */
+  concurrentWhen?: (input: unknown) => boolean;
   /** `signal`: the runtime's abort of this call (the user's stop, a pause, the turn's end), for a tool whose work can
    *  be stopped part way (the Windows Bash and PowerShell). A tool may ignore it. */
   run(input: unknown, extra?: { signal?: AbortSignal; callId?: string }): Promise<CoreToolResult>;
@@ -62,6 +69,11 @@ export interface BotMcpTool {
   title?: string;
   /** MCP Apps: the page this tool names (its `_meta.ui`), when it has one. */
   ui?: ToolUi;
+  /** The owning computer's listing marks this tool read-only (`annotations.readOnlyHint`, reduced to that one
+   *  word; `computers/mcp-listing.ts`'s `botServer` carries it from a remote listing). It decides only whether a
+   *  `run_tool` call naming this tool may run beside a round's other calls (`tree/run-tool.ts`): a tool registered
+   *  as a session's own still lists no annotation, as before. */
+  annotations?: { readOnlyHint?: boolean };
   /** A built-in tool that acts on its own machine's screen (a bundled plugin that brings a native helper: computer use): an
    *  attached session's call runs on the environment it is attached to, by that environment's engine and helper, under its
    *  rules; the schema is the one loaded at the start (`PluginMcp.servers`, `oneHome`). Every other plugin tool answers
@@ -106,7 +118,24 @@ export const SERVER_CALL_LIMIT_MS = 2_147_483_647;
 export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServerConfigWithInstance {
   const initial = tools();
   const toolNames: Record<string, string> = {};
-  for (const t of initial) toolNames[t.name] = t.name;
+  // Agent SDK 0.0.120 (`McpSdkServerConfig.concurrentCalls`, keyed by the server's own tool name): each tool that
+  // carries a per-call answer (`CoreToolDef.concurrentWhen`) declares one here. The answer is asked again here at
+  // scheduling time, and only an exact `true` is concurrent: a throw, any other answer, or a tool that has since
+  // gone from the list is serial, so a predicate that cannot answer never fails the call it was judging (the
+  // runtime swallows the same way). The tools are read once, as `toolNames` is: a tool that joins the list later
+  // reaches the runtime when its server is rebuilt, as its listing does.
+  const concurrentCalls: Record<string, (input: unknown) => boolean> = {};
+  for (const t of initial) {
+    toolNames[t.name] = t.name;
+    if (t.concurrentWhen === undefined) continue;
+    concurrentCalls[t.name] = (input) => {
+      try {
+        return tools().find((d) => d.name === t.name)?.concurrentWhen?.(input) === true;
+      } catch {
+        return false;
+      }
+    };
+  }
   const instance: WinterMcpServerInstance = {
     listTools: () => tools().map((t) => ({
       name: t.name, description: t.description, inputSchema: t.inputSchema,
@@ -127,7 +156,7 @@ export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServ
       }
     },
   };
-  return { type: "sdk", name: CORE_TOOLS_SERVER, instance, toolNames, timeout: SERVER_CALL_LIMIT_MS };
+  return { type: "sdk", name: CORE_TOOLS_SERVER, instance, toolNames, timeout: SERVER_CALL_LIMIT_MS, ...(Object.keys(concurrentCalls).length > 0 ? { concurrentCalls } : {}) };
 }
 
 /** The key the agent runtime (0.0.93) puts the call's own id under in a tool call's `_meta`: the `tool_use_id` its

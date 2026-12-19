@@ -40,6 +40,7 @@ import { MOSS_CODE_ID } from "./moss-code/backend";
 import { newSessionShellMode, shellModeOf } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { botSandbox } from "../runtime-sdk/turn-loop/driver";
@@ -547,6 +548,24 @@ export class AgentManager {
     return real;
   }
 
+  /** Async version of `#rootPath` for `start()`, avoiding synchronous `realpathSync` on the main loop. */
+  async #rootPathAsync(root: string): Promise<string> {
+    const asked = this.#rootAsAsked(root);
+    const verdict = this.#o.fence.checkAgentRoot(asked);
+    if (!verdict.allowed) throw new ContractError("fenced", `an agent's root may not hold MOSS's own folders (${verdict.reason})`, { path: verdict.path });
+    let real: string;
+    try {
+      real = await realpath(asked);
+    } catch {
+      throw new ContractError("not_found", `the agent's root folder ${root.slice(0, 200)} isn't there`);
+    }
+    if (real !== asked) {
+      const where = this.#o.fence.checkAgentRoot(real);
+      if (!where.allowed) throw new ContractError("fenced", `an agent's root may not hold MOSS's own folders (${where.reason})`, { path: where.path });
+    }
+    return real;
+  }
+
   /** The root's folder as the tree names it (a lexical join, links not followed): looked at again at each command, so
    *  a root that now leads somewhere other than where it led at the start is no longer held (`#childCommandsHeld`). */
   #rootAsAsked(root: string): string {
@@ -599,12 +618,12 @@ export class AgentManager {
     if (backend.quirks.placement !== "local") {
       throw new ContractError("refused", `${req.backend} runs in its vendor's cloud, which doesn't start yet: whether MOSS's bridge reaches a cloud session, and what the root folder means there, are still to be settled`);
     }
-    const rootPath = this.#rootPath(req.root);
+    const rootPath = await this.#rootPathAsync(req.root);
     // A root a bot names (model text) holds to `botRootRefusal`: a folder of the user's own, never their whole home.
     if (req.caller.kind === "bot") {
       // The folder as the bot named it against the home as written, and where it really is against the home as it
       // really is (`rootPath`, the real path, is that same folder's).
-      const why = botRootRefusalOnDisk(this.#rootAsAsked(req.root), this.#o.userHome, hostOsOf());
+      const why = await botRootRefusalOnDiskAsync(this.#rootAsAsked(req.root), this.#o.userHome, hostOsOf());
       if (why !== undefined) throw new ContractError("refused", `an agent a bot starts works in a folder of your own inside your home; ${req.root.slice(0, 200)} ${why}`);
     }
 
@@ -1175,10 +1194,10 @@ export class AgentManager {
 
   /** Whether every path is inside the folders the agent's sandbox writes (`writable`: its policy's, or its root), by real
    *  paths. Fails closed: false when they can't be worked out. */
-  #insideWriteRoots(e: Entry, paths: readonly string[]): boolean {
+  async #insideWriteRoots(e: Entry, paths: readonly string[]): Promise<boolean> {
     try {
-      const real = (p: string) => { try { return realpathSync.native(p); } catch { return p; } };
-      const roots = writable(agentPolicyOf(this.#o.fence.policy()), e.rootPath).map(real);
+      const real = (p: string) => realpath(p).catch(() => p);
+      const roots = await Promise.all(writable(agentPolicyOf(this.#o.fence.policy()), e.rootPath).map(real));
       return paths.length > 0 && paths.every((p) => rootCovered(p, roots, hostOsOf()));
     } catch { return false; }
   }
@@ -1785,11 +1804,11 @@ export class AgentManager {
     // A bot's agent's command asks on a card every time unless its backend draws the child by the bot's builder and the
     // bot holds the child's root (a grant covering it), asked now: a grant withdrawn mid-run cards again. Fails closed.
     // A built-in tool the in-process backend can't classify: a card every time, for every agent (never "other").
-    const alwaysCard = ask.toolKind === UNCLASSIFIED_TOOL_KIND || (e.bot !== undefined && effect === "execute" && !this.#childCommandsHeld(e));
+    const alwaysCard = ask.toolKind === UNCLASSIFIED_TOOL_KIND || (e.bot !== undefined && effect === "execute" && !(await this.#childCommandsHeld(e)));
     // At accept edits a coding session's file edit is free only where its sandbox writes (the owner's ruling, 2026-12-01):
     // a path outside those folders asks on a card (the broker, `outsideWriteRoots`). A bot's OWN coding agent is judged the same way,
     // against its sandbox's write folders (`writable`: its policy's, or its root), as the owner's "tie them" ruling reaches it too.
-    const outsideRoots = effect === "edit" && !unlisted && ask.paths.length > 0 && this.#levelOf(e) === "accept-edits" && !this.#insideWriteRoots(e, ask.paths);
+    const outsideRoots = effect === "edit" && !unlisted && ask.paths.length > 0 && this.#levelOf(e) === "accept-edits" && !(await this.#insideWriteRoots(e, ask.paths));
     const req: ApprovalRequest & { pathsUnresolved?: boolean; pathsUnlisted?: boolean; cardAlways?: boolean; outsideWriteRoots?: boolean } = {
       ...(unlisted ? { pathsUnresolved: true, pathsUnlisted: true } : {}),
       ...(outsideRoots ? { outsideWriteRoots: true } : {}),
@@ -1885,14 +1904,14 @@ export class AgentManager {
 
   /** Whether a bot's agent's commands run without a card (`childCommandsHeld`): only a backend that draws the child by
    *  the bot's builder (`drawsBotChildSandbox`), and only while the bot holds its root. False on any doubt. */
-  #childCommandsHeld(e: Entry): boolean {
+  async #childCommandsHeld(e: Entry): Promise<boolean> {
     if (e.bot === undefined) return false;
     if ((e.backend as { drawsBotChildSandbox?: boolean }).drawsBotChildSandbox !== true) return false;
     try {
       // The root still leads where it led at the start: its real path recorded then is still a real path, and the
       // folder the bot named still resolves to it. Re-pointed or swapped: not held (its working folder stays the one
       // fixed at the start).
-      if (realpathSync.native(e.rootPath) !== e.rootPath || realpathSync.native(this.#rootAsAsked(e.root)) !== e.rootPath) return false;
+      if ((await realpath(e.rootPath)) !== e.rootPath || (await realpath(this.#rootAsAsked(e.root))) !== e.rootPath) return false;
       return this.#o.childCommandsHeld?.({ bot: e.bot, ...(e.parent === undefined ? {} : { parent: e.parent }), rootPath: e.rootPath, level: this.#levelOf(e) }) === true;
     } catch {
       return false;
@@ -2521,6 +2540,20 @@ export function botRootRefusalOnDisk(rootPath: string, userHome: string | undefi
   }
   let realHome = userHome;
   try { realHome = realpathSync.native(userHome); } catch { /* the home as written */ }
+  const onDisk = botRootRefusal(real, realHome, os);
+  return onDisk === undefined ? undefined : `leads to ${real}, which ${onDisk}`;
+}
+
+async function botRootRefusalOnDiskAsync(rootPath: string, userHome: string | undefined, os: Os): Promise<string | undefined> {
+  const first = botRootRefusal(rootPath, userHome, os);
+  if (first !== undefined || userHome === undefined) return first;
+  let real: string;
+  try {
+    real = await realpath(rootPath);
+  } catch {
+    return "isn't there";
+  }
+  const realHome = await realpath(userHome).catch(() => userHome);
   const onDisk = botRootRefusal(real, realHome, os);
   return onDisk === undefined ? undefined : `leads to ${real}, which ${onDisk}`;
 }

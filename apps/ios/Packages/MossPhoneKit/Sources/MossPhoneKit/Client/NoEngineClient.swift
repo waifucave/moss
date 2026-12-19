@@ -26,6 +26,7 @@ public final class NoEngineClient: EngineClient, @unchecked Sendable {
     public func recentStart() async throws -> RecentStart { throw NoEngine() }
     public func startSession(_ request: StartRequest) async throws -> String { throw NoEngine() }
     public func composerOffers(session: String, kind: ConversationKind) async throws -> ComposerOffers { throw NoEngine() }
+    public func setMode(session: String, option: String, mode: String) async throws { throw NoEngine() }
     public func setModel(session: String, model: String?, effort: String?) async throws { throw NoEngine() }
     public func stageImage(session: String, data: Data) async throws -> String { throw NoEngine() }
     public func stageFile(session: String, name: String, data: Data) async throws -> StagedFile { throw NoEngine() }

@@ -302,9 +302,11 @@ export class PluginSettings {
   async views(pluginId: string, bot?: string): Promise<PluginSettingView[]> {
     await this.scrubSecrets(pluginId);
     const values = this.#o.backend.read(pluginId);
-    const stored = new Set((this.#o.secrets ? await this.#o.secrets.list({ kind: "plugin", pluginId }) : []).map((m) => m.ref.name));
+    const fields = this.fields(pluginId);
+    const stored = new Set((this.#o.secrets && fields.some(([, f]) => f.type === "secret")
+      ? await this.#o.secrets.list({ kind: "plugin", pluginId }) : []).map((m) => m.ref.name));
     const manifest = this.#o.registry.get(pluginId)?.manifest;
-    return this.fields(pluginId).map(([key, f]) => {
+    return fields.map(([key, f]) => {
       const scope = f.scope ?? "account";
       // Its title and description as the manifest has them (a language map included); an enum's choices and a number's
       // bounds, for a control; `asks` when the value feeds what the plugin runs or reaches (`settingTemplated`), so the

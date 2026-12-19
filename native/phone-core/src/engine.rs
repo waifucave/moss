@@ -122,11 +122,18 @@ pub struct BotFace {
     pub color: Option<String>,
     pub eyes: Option<String>,
     pub temper: Option<String>,
+    pub seed: Option<u32>,
 }
 
 fn face(v: Option<&Value>) -> Option<BotFace> {
     let v = v?;
-    v.is_object().then(|| BotFace { shape: value(v, "shape", 32), color: value(v, "color", 64), eyes: value(v, "eyes", 32), temper: value(v, "temper", 32) })
+    v.is_object().then(|| BotFace {
+        shape: value(v, "shape", 32),
+        color: value(v, "color", 64),
+        eyes: value(v, "eyes", 32),
+        temper: value(v, "temper", 32),
+        seed: int(v, "seed").and_then(|n| u32::try_from(n).ok()),
+    })
 }
 
 /// A bot (`BotView` from `bot.list` and `bot_changed`; `BotRecordView` from `bot.create`).
@@ -396,7 +403,7 @@ pub enum ItemKind {
     /// A message from another bot (`bot_message`).
     FromBot { bot: Option<String>, text: String },
     /// A message from another session (`session_message`).
-    FromSession { text: String },
+    FromSession { session: Option<String>, text: String },
     /// A plugin's message (`plugin_message`).
     FromPlugin { text: String },
     /// A background agent's message while it works (`agent_message`): `agent` is its session id. It has no end.
@@ -405,7 +412,7 @@ pub enum ItemKind {
     /// the app names it), how it ended and its report (empty when it left none).
     AgentFinished { agent: Option<String>, backend: Option<String>, end: AgentEnd, text: String },
     /// A routine's result (`routine_result`).
-    Routine { name: Option<String>, text: String },
+    Routine { name: Option<String>, text: String, failed: bool },
     /// A note (`note`). `approval` is the structured outcome of a bot's command that waited for the person (the core's
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
@@ -683,7 +690,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v) },
         "assistant_message" => ItemKind::Assistant { text: msg("text")? },
         "bot_message" => ItemKind::FromBot { bot: raw_str(v, "from").filter(|b| is_bot_id(b)).map(str::to_string), text: msg("text")? },
-        "session_message" => ItemKind::FromSession { text: msg("text")? },
+        "session_message" => ItemKind::FromSession { session: raw_str(v, "fromSession").filter(|id| is_session_id(id)).map(str::to_string), text: msg("text")? },
         "plugin_message" => ItemKind::FromPlugin { text: msg("text")? },
         "agent_message" => ItemKind::Agent { agent: agent_id(v), text: msg("text").unwrap_or_default() },
         "agent_finished" => ItemKind::AgentFinished {
@@ -692,7 +699,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             end: agent_end(raw_str(v, "stopReason")),
             text: msg("text").unwrap_or_default(),
         },
-        "routine_result" => ItemKind::Routine { name: text(v, "name", 200), text: msg("text").unwrap_or_default() },
+        "routine_result" => ItemKind::Routine { name: text(v, "name", 200), text: msg("text").unwrap_or_default(), failed: boolean(v, "failed").unwrap_or(false) },
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         "agent_error" => ItemKind::TurnError { text: text(v, "message", 2000).unwrap_or_default() },
         "turn_completed" => ItemKind::TurnEnded { reason: raw_str(v, "stopReason").map(other).unwrap_or_default() },
@@ -829,6 +836,8 @@ fn variant_of(m: &Value) -> Option<VariantOf> {
 /// A model on offer, with its effort levels.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModelOption {
+    pub short_name: Option<String>,
+    pub usual: Option<bool>,
     pub id: String,
     pub name: String,
     pub efforts: Vec<String>,
@@ -840,6 +849,8 @@ pub struct ModelOption {
 fn model_option(m: &Value) -> Option<ModelOption> {
     let id = value(m, "id", 200)?;
     Some(ModelOption {
+        short_name: text(m, "shortName", 200).filter(|s| !s.trim().is_empty()),
+        usual: boolean(m, "usual"),
         name: text(m, "name", 200).unwrap_or_else(|| id.clone()),
         efforts: strings(m, "efforts", 32),
         default_effort: value(m, "defaultEffort", 32),
@@ -984,9 +995,18 @@ pub struct PictureLimits {
     pub chunk_bytes: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ComposerMode {
+    pub option: String,
+    pub id: String,
+    pub name: String,
+    pub selected: bool,
+}
+
 /// What a conversation's composer offers (`session.composerOffers`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ComposerOffers {
+    pub modes: Vec<ComposerMode>,
     pub kind: ConversationKind,
     pub pictures: bool,
     pub picture_chunks: Option<PictureLimits>,
@@ -1011,6 +1031,12 @@ fn commands_of(r: &Value) -> Vec<PluginCommand> {
 pub fn composer_offers(r: &Value) -> Result<ComposerOffers, CoreError> {
     answer_of(r, "session.composerOffers")?;
     Ok(ComposerOffers {
+        modes: arr(r, "modes").iter().take(200).filter_map(|m| Some(ComposerMode {
+            option: value(m, "option", 128)?,
+            id: value(m, "id", 200)?,
+            name: text(m, "name", 200)?,
+            selected: boolean(m, "selected")?,
+        })).collect(),
         kind: match raw_str(r, "kind").unwrap_or("") {
             "bot" => ConversationKind::Bot,
             "coding" => ConversationKind::Coding,
@@ -1199,6 +1225,11 @@ pub async fn set_model(c: &impl Caller, session: &str, model: &str, effort: Opti
         p["effort"] = json!(e);
     }
     c.call_json("session.setModel", p).await.map(|_| ())
+}
+
+pub async fn set_mode(c: &impl Caller, session: &str, option: &str, mode: &str) -> Result<(), CoreError> {
+    need_session(session)?;
+    c.call_json("session.setConfig", json!({ "id": session, "option": option, "value": mode })).await.map(|_| ())
 }
 
 /// `session.setIcon`: the person's icon for a session; `None` clears it.
@@ -2038,12 +2069,13 @@ impl SessionItem {
         let kind = match &self.kind {
             ItemKind::User { text, device, answers_question, disposition } =>
                 text.len() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
-            ItemKind::Assistant { text } | ItemKind::FromSession { text } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::Assistant { text } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::FromSession { session, text } => opt(session) + text.len(),
             ItemKind::Agent { agent, text } => opt(agent) + text.len(),
             ItemKind::AgentFinished { agent, backend, end, text } =>
                 opt(agent) + opt(backend) + text.len() + if let AgentEnd::Other { value } = end { value.len() } else { 0 },
             ItemKind::FromBot { bot, text } => opt(bot) + text.len(),
-            ItemKind::Routine { name, text } => opt(name) + text.len(),
+            ItemKind::Routine { name, text, .. } => opt(name) + text.len(),
             ItemKind::Note { label, text, approval } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
             ItemKind::TurnEnded { reason } => reason.len(),
             ItemKind::QuestionAsked { question } => question.size(),

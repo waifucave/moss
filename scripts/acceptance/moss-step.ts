@@ -367,30 +367,38 @@ class MossWindow {
     // A card grows to its own height once its frame draws, and a list that scrolls may move under it: the person waits
     // for it to settle, scrolls the button into view and presses.
     for (let attempt = 0; attempt < 2; attempt++) {
-      let last = -1;
-      await this.x.until("the card's frame at its own height", 10_000, async () => {
-        const h = await this.eval<number>(`document.querySelector('iframe[data-card-frame=${JSON.stringify(cardId)}]')?.getBoundingClientRect().height ?? -1`);
-        const steady = h > 0 && h === last;
-        last = h;
-        return steady ? true : undefined;
-      }, 300).catch(() => undefined);
-      const inFrame = await this.x.until("the card's Approve button", 15_000, () => this.cdp.centerOf(doc.session, sel), 250);
-      await this.eval(`((id, y) => {
-        const f = document.querySelector('iframe[data-card-frame="' + id + '"]');
-        if (!f) return false;
-        let p = f.parentElement;
-        while (p && !(p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
-        if (!p) return true;
-        const pr = p.getBoundingClientRect(), fr = f.getBoundingClientRect();
-        p.scrollTop += (fr.top + y) - (pr.top + pr.height / 2);
-        return true;
-      })(${JSON.stringify(cardId)}, ${inFrame.y})`);
-      await sleep(400);
-      const btn = await this.x.until("the card's Approve button", 15_000, () => this.cdp.centerOf(doc.session, sel), 250);
+      // The first two height readings can both be the placeholder. A late resize moves the sticky
+      // footer below the strip even though the frame's centre still shows. Recheck after the pointer
+      // enters and the page is ready, before sending any press into the child frame.
+      const btn = await this.x.until("Approve steady and fully visible in MOSS", 20_000, async () => {
+        const at = await this.cdp.centerOf(doc.session, sel);
+        if (!at) return undefined;
+        await this.eval(`((id, y) => {
+          const f = document.querySelector('iframe[data-card-frame="' + id + '"]');
+          if (!f) return;
+          let p = f.parentElement;
+          while (p && !(p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
+          if (!p) return;
+          const pr = p.getBoundingClientRect(), fr = f.getBoundingClientRect();
+          p.scrollTop += fr.top + y - (pr.top + pr.height / 2);
+        })(${JSON.stringify(cardId)}, ${at.y})`);
+        await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, button: "none", buttons: 0 }, doc.session);
+        const visible = await this.cdp.evaluate(doc.session, `new Promise(resolve => {
+          const button = document.querySelector(${JSON.stringify(sel)});
+          if (!button) return resolve(false);
+          const observer = new IntersectionObserver(([entry]) => {
+            observer.disconnect();
+            clearTimeout(timer);
+            const r = button.getBoundingClientRect();
+            resolve(document.body.dataset.ready === "yes" && entry.isVisible && entry.intersectionRatio === 1 &&
+              r.left + r.width / 2 === ${at.x} && r.top + r.height / 2 === ${at.y});
+          }, { trackVisibility: true, delay: 100, threshold: 1 });
+          const timer = setTimeout(() => { observer.disconnect(); resolve(false); }, 1000);
+          observer.observe(button);
+        })`);
+        return visible === true ? at : undefined;
+      }, 250);
       const from = this.x.readLog(this.log).length;
-      await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn.x, y: btn.y, button: "none", buttons: 0 }, doc.session).catch(() => undefined);
-      await this.x.until("the sealed page's ready-to-answer mark", 15_000, async () => ((await this.cdp.evaluate(doc.session, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) === "yes" ? true : undefined), 100);
-      await sleep(200);
       await this.cdp.click(doc.session, btn.x, btn.y);
       const said = await this.x.until(`MOSS's answer for the card ${cardId}`, 15_000, () => {
         const text = this.x.readLog(this.log).slice(from);
@@ -410,12 +418,12 @@ class MossWindow {
         continue;
       }
       if (said === "covered") {
-        // What lay over the button: the main document's topmost element at the frame's centre, the app's own press lines and its latest window moves.
-        const top = await this.eval<string>(`(() => { const f = document.querySelector('iframe[data-card-frame=${JSON.stringify(cardId)}]'); if (!f) return 'no frame'; const r = f.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return (e ? e.tagName + '.' + String(e.className).slice(0, 60) : 'none') + (e === f ? ' (the frame itself)' : ' (not the frame)') + ' window ' + innerWidth + 'x' + innerHeight + ' frame ' + [r.x, r.y, r.width, r.height].map(Math.round).join(','); })()`).catch(() => "unreadable");
+        // What lay over the button: the main document's topmost element at the button's centre, the app's own press lines and its latest window moves.
+        const top = await this.eval<string>(`(() => { const f = document.querySelector('iframe[data-card-frame=${JSON.stringify(cardId)}]'); if (!f) return 'no frame'; const r = f.getBoundingClientRect(); const e = document.elementFromPoint(r.x + ${btn.x}, r.y + ${btn.y}); return (e ? e.tagName + '.' + String(e.className).slice(0, 60) : 'none') + (e === f ? ' (the frame itself)' : ' (not the frame)') + ' window ' + innerWidth + 'x' + innerHeight + ' frame ' + [r.x, r.y, r.width, r.height].map(Math.round).join(','); })()`).catch(() => "unreadable");
         const lines = this.x.readLog(this.log).slice(from).split("\n");
         const press = lines.filter((l) => l.includes(`press on ${cardId}`)).slice(-3).map((l) => l.replace(/^\S+\s+/, "").slice(0, 200)).join(" | ") || "no press line";
         const wins = this.x.readLog(this.log).split("\n").filter((l) => /surface: .*(bounds|sized|summoned|put away|back)|window: .*(bounds|shown|moved)/.test(l)).slice(-6).map((l) => l.replace(/^\S+\s+/, "").slice(0, 120)).join(" | ") || "none";
-        this.x.fail(`the press on the card's Approve in MOSS was read as covered (never pressed again)${tried.length > 0 ? `; the press before it said ${tried.join(", ")}` : ""} [the topmost element at the card's centre: ${top}; the app's press lines: ${press}; its latest window lines: ${wins}]`);
+        this.x.fail(`the press on the card's Approve in MOSS was read as covered (never pressed again)${tried.length > 0 ? `; the press before it said ${tried.join(", ")}` : ""} [the topmost element at Approve's centre: ${top}; the app's press lines: ${press}; its latest window lines: ${wins}]`);
       }
       if (tried.length > 0) this.x.fail(`the card's Approve in MOSS said press again twice (${tried.join(", ")}, then ${said}): ${said}`);
       this.x.fail(`the press on the card's Approve in MOSS: ${said}`);
@@ -1169,6 +1177,7 @@ async function routineFailRow(s: UnitState): Promise<string> {
   const fid = randomBytes(3).toString("hex").toUpperCase();
   const rid = `r_fail${randomBytes(4).toString("hex")}`;
   const name = `Acceptance failing ${fid}`;
+  mkdirSync(join(s.x.home, "routines", "alpha"), { recursive: true });
   writeFileSync(join(s.x.home, "routines", "alpha", `acceptance-failing-${fid.toLowerCase()}.md`), `---\nid: ${rid}\nname: "${name}"\ntriggers:\n  - schedule: "every 24h"\n---\nACCEPTANCE-FAIL-${fid}\n`);
   try {
     await s.x.until("the failing routine listed", 30_000, async () => ((await routineOf(s, rid))?.state === "active" ? true : undefined), 300);

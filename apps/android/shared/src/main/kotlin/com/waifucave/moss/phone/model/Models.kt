@@ -4,8 +4,14 @@ package com.waifucave.moss.phone.model
 // `approvals.ts`). Names and cases follow the protocol and the iPhone's `Models.swift`; times are epoch milliseconds, as on
 // the wire.
 
-/** A bot's face pins (`BotFace`): a trait left out comes from the bot's name, in the kit. */
-data class BotFaceSpec(val shape: String? = null, val color: String? = null, val eyes: String? = null, val temper: String? = null)
+/** A bot's face pins (`BotFace`): a trait left out comes from the bot's name (or its stored `seed`), in the kit. */
+data class BotFaceSpec(
+    val shape: String? = null,
+    val color: String? = null,
+    val eyes: String? = null,
+    val temper: String? = null,
+    val seed: Long? = null,
+)
 
 enum class BotState { idle, thinking, asleep, paused }
 
@@ -42,7 +48,11 @@ data class AskedQuestion(
     val state: QuestionState = QuestionState.Open,
     /** This record only closes a question asked earlier (a `question_resolved`): its state goes onto that question's row. */
     val closing: Boolean = false,
-)
+    /** Every question of the call, in order. */
+    val parts: List<Part> = if (text.isNotEmpty()) listOf(Part(header, text, options)) else emptyList(),
+) {
+    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList())
+}
 
 /** How an asked question stands. */
 sealed class QuestionState {
@@ -100,8 +110,21 @@ data class ChatMessage(
     val delivery: Delivery? = null,
     /** A reasoning block (`role == thinking`): its row's title, state and text. */
     val thinking: ThinkingBlock? = null,
+    /** For a `user` message that answers (or skips) an open question: that question's `callId`. */
+    val answersQuestion: String? = null,
+    /** The answered question's text when the question itself was asked before this page. */
+    val answersQuestionText: String? = null,
+    val markdownOnly: Boolean = false,
 ) {
     companion object {
+        fun report(id: String, title: String, text: String, at: Long) =
+            ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true)
+
+        fun routine(id: String, name: String?, text: String, failed: Boolean, at: Long): ChatMessage {
+            val title = name.orEmpty().trim().ifBlank { "Routine" } + if (failed) " failed" else ""
+            return report(id, title, text.ifBlank { "No result was returned." }, at)
+        }
+
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
         fun agentTitle(backend: String?, end: AgentEnd?): String {
             val name = com.waifucave.moss.phone.ui.AgentLook.of(backend).name
@@ -285,7 +308,23 @@ data class CardChild(val id: String, val label: String, val checked: Boolean) {
 // Pairing and events
 
 /** The computer a phone is paired with. */
-data class PairedComputer(val name: String, val deviceName: String, /** When the link last carried anything (epoch ms). */ val lastSeen: Long? = null)
+data class PairedComputer(
+    val name: String,
+    val deviceName: String,
+    /** When the link last carried anything (epoch ms). */
+    val lastSeen: Long? = null,
+    /** Stable slot id on this phone (`"default"` for a single or upgraded pairing). */
+    val id: String = "default",
+)
+
+/** One host in this phone's list of paired hosts (Settings -> Hosts). Never merged with another host. */
+data class PairedHost(
+    val id: String,
+    val name: String,
+    val deviceName: String,
+    val lastSeen: Long? = null,
+    val isActive: Boolean = false,
+)
 
 /** What a scanned code starts: the id of the pairing and the four words both screens show. */
 data class PairingProposal(val pairingId: String, val computer: String, val words: List<String>)
@@ -300,6 +339,7 @@ class PairingException(val error: PairingError) : Exception(error.name)
 sealed class EngineEvent {
     data class BotChanged(val bot: Bot) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
+    data class BotRemoved(val id: String) : EngineEvent()
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
     data class StatusLine(val subject: String, val line: String?) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
@@ -308,6 +348,7 @@ sealed class EngineEvent {
     /** A question was asked or closed in this session: an open conversation reads its open question again. */
     data class QuestionChanged(val subject: String) : EngineEvent()
     data class SessionChanged(val session: SessionRow) : EngineEvent()
+    data class SessionRemoved(val id: String) : EngineEvent()
     data class CardRequested(val card: Card) : EngineEvent()
     data class CardResolved(val id: String) : EngineEvent()
     data class Connection(val state: ConnectionState) : EngineEvent()
@@ -315,6 +356,10 @@ sealed class EngineEvent {
     data class NoticesChanged(val notices: List<EngineNotice>, val gone: Boolean) : EngineEvent()
     /** The whole list as it stands, read again after a connect (`notices.list`). */
     data class NoticesListed(val notices: List<EngineNotice>) : EngineEvent()
+    /** One environment's settings changed (`settings_changed`): re-read `settings.list`. */
+    data class SettingsChanged(val computer: String, val ids: List<String>) : EngineEvent()
+    /** The active host changed (switched, added, or removed); `null` when no paired host remains. */
+    data class HostChanged(val active: PairedComputer?) : EngineEvent()
     /** Events were dropped before this phone read them (the core's queue overflowed, `Lagged`): an open conversation reads its page again. */
     data object EventsMissed : EngineEvent()
 }
@@ -379,7 +424,10 @@ class StartException(val error: StartError) : Exception(error.name)
 data class PluginCommand(val id: String, val title: String)
 
 /** A model a session lets the person switch to (`models.list {session}`, `session.setModel`). */
-data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList(), val variantOf: ModelVariant? = null)
+data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList(), val variantOf: ModelVariant? = null,
+                       val shortName: String? = null, val usual: Boolean? = null)
+
+data class ComposerMode(val option: String, val id: String, val name: String, val selected: Boolean)
 
 /** `variantOf`: the base model's id and the provider's own word for the mode ("fast"). */
 data class ModelVariant(val model: String, val label: String)
@@ -459,8 +507,9 @@ data class ComposerOffers(
     val fileLimit: Long? = null,
     /** How many files one message may carry. */
     val fileCount: Int? = null,
+    val modes: List<ComposerMode> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = !pictures && !files && commands.isEmpty() && efforts.isEmpty() && models.isEmpty()
+    val isEmpty: Boolean get() = !pictures && !files && commands.isEmpty() && efforts.isEmpty() && models.isEmpty() && modes.isEmpty()
 }
 
 enum class ConversationKind { bot, codingSession }

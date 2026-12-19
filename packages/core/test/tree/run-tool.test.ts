@@ -1,12 +1,14 @@
 // `run_tool` and the tools only another environment has (`tree/run-tool.ts`), in memory: the check of a call's arguments
 // against the tool's real schema, where a built-in that follows the attach runs (`followPlace`), the transcript row of a
-// `run_tool` call, and the agents' bridge (`agents/plugin-reach.ts`): one home's list when attached, `run_tool` through the same
+// `run_tool` call, the per-call concurrency answer (`runToolConcurrent`, agent SDK 0.0.120: a call beside the round's
+// others only when the owning environment's listing marks its inner tool read-only), and the agents' bridge
+// (`agents/plugin-reach.ts`): one home's list when attached, `run_tool` through the same
 // hooks and judge as the inner tool, and its tool search. The rows over two engines are in
 // `test/runtime-sdk/turn-loop/tools-across-env.test.ts`.
 import { expect, test } from "bun:test";
 import type { Level } from "@waifucave/moss-protocol";
 import {
-  RUN_TOOL_SCHEMA, innerOfRunTool, isRunTool, otherToolItems, otherToolsLine, otherToolsOf, prepareRunTool, schemaError, withInnerArguments,
+  RUN_TOOL_SCHEMA, innerOfRunTool, isRunTool, otherToolItems, otherToolsLine, otherToolsOf, prepareRunTool, runToolConcurrent, runToolDef, schemaError, withInnerArguments,
 } from "../../src/tree/run-tool";
 import { followPlace } from "../../src/tree/route";
 import type { TreeComputer } from "../../src/tree/tree";
@@ -15,6 +17,9 @@ import { agentGlossary, agentPluginTools, type AgentPluginReachDeps } from "../.
 import type { AgentSessionFacts, BridgeCallContext } from "../../src/agents/bridge/tools";
 import { NO_HOOKS } from "../../src/runtime-sdk/turn-loop/hooks";
 import type { BotMcpServer } from "../../src/runtime-sdk/turn-loop/servers";
+import { inProcessBridgeServer } from "../../src/agents/bridge/in-process";
+import type { BridgeHandlers } from "../../src/agents/bridge/handlers";
+import type { BridgeToolDef } from "../../src/agents/bridge/tools";
 
 const NESTED = {
   type: "object",
@@ -75,6 +80,8 @@ test("a built-in that follows the attach: there when that environment runs it; o
 });
 
 const FORGE: BotMcpServer = { server: "forge", plugin: "forge-kit", computers: ["Beta"], reachable: true, tools: [{ name: "build", description: "Builds the project with the forge.", inputSchema: NESTED as BotMcpServer["tools"][number]["inputSchema"] }] };
+/** The same server as Beta's listing gives it when its tool is marked read-only there. */
+const FORGE_RO: BotMcpServer = { ...FORGE, tools: [{ ...FORGE.tools[0]!, annotations: { readOnlyHint: true } }] };
 
 test("run_tool's checks: a home tool, a phone, the wrong environment, an offline one, bad arguments; nothing is sent for any", () => {
   const dir = directory([computer("Alpha"), computer("Beta"), computer("Gamma", false)]);
@@ -93,6 +100,46 @@ test("run_tool's checks: a home tool, a phone, the wrong environment, an offline
   expect((prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Beta", arguments: { target: "app", options: {} } }) as { error: string }).error)
     .toStartWith("mcp__forge__build wasn't run: arguments.options.depth is required. Its input schema: ");
   expect(prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Beta" })).toEqual({ error: "run_tool takes arguments: an object with the tool's own arguments." });
+});
+
+test("the per-call concurrency answer: a read-only inner tool runs beside the round, everything else alone, and it never throws out", () => {
+  const dir = directory([computer("Alpha"), computer("Beta"), computer("Gamma", false)]);
+  const writeForge: BotMcpServer = { ...FORGE, server: "kiln", tools: [{ ...FORGE.tools[0]!, annotations: { readOnlyHint: false } }] };
+  const deps = {
+    self: () => "Alpha",
+    home: () => new Set(["mcp__notes__write"]),
+    others: () => otherToolsOf([FORGE_RO, { ...writeForge, computers: ["Beta"] }, { ...FORGE, server: "mill", computers: ["Gamma"] }]),
+    environment: (named: string) => (named === "Pixel" ? { phone: "Pixel" } as const : dir.get(named) === undefined ? { refused: "no such environment" } as const : { computer: dir.get(named)!.name, online: dir.get(named)!.online }),
+  };
+  const call = (tool: string, environment: string) => ({ tool, environment, arguments: { target: "app", options: { depth: 1 } } });
+  // The other environments' listing carries its read-only marking into the tools above.
+  expect(otherToolsOf([FORGE_RO])[0]).toMatchObject({ readOnlyHint: true });
+  expect(otherToolsOf([FORGE])[0]!.readOnlyHint).toBeUndefined();
+  // A read-only inner tool on the environment that has it: concurrent.
+  expect(runToolConcurrent(deps, call("mcp__forge__build", "Beta"))).toBe(true);
+  // A writing inner tool (marked false, or unmarked), serial.
+  expect(runToolConcurrent(deps, call("mcp__kiln__build", "Beta"))).toBe(false);
+  expect(runToolConcurrent(deps, call("mcp__mill__build", "Gamma"))).toBe(false);
+  // An unknown inner tool, and a tool on an environment that does not have it, serial.
+  expect(runToolConcurrent(deps, call("mcp__forge__nope", "Beta"))).toBe(false);
+  expect(runToolConcurrent(deps, call("mcp__forge__build", "Gamma"))).toBe(false);
+  // An unknown environment, a phone, this environment itself, an offline one: serial.
+  expect(runToolConcurrent(deps, call("mcp__forge__build", "Nowhere"))).toBe(false);
+  expect(runToolConcurrent(deps, call("mcp__forge__build", "Pixel"))).toBe(false);
+  expect(runToolConcurrent(deps, call("mcp__forge__build", "Alpha"))).toBe(false);
+  expect(runToolConcurrent({ ...deps, others: () => otherToolsOf([{ ...FORGE_RO, computers: ["Gamma"] }]) }, call("mcp__forge__build", "Gamma"))).toBe(false);
+  // No listing loaded yet: nothing is among the others, so serial.
+  expect(runToolConcurrent({ ...deps, others: () => [] }, call("mcp__forge__build", "Beta"))).toBe(false);
+  // A call without the shape is serial, and a deps that cannot answer is serial: neither throws out.
+  for (const bad of [null, undefined, "run_tool", [], {}, { tool: "mcp__forge__build" }, { tool: "mcp__forge__build", environment: "Beta", arguments: [] }]) {
+    expect(runToolConcurrent(deps, bad)).toBe(false);
+  }
+  expect(runToolConcurrent({ ...deps, others: () => { throw new Error("no listing"); } }, call("mcp__forge__build", "Beta"))).toBe(false);
+  expect(runToolConcurrent({ ...deps, environment: () => { throw new Error("no tree"); } }, call("mcp__forge__build", "Beta"))).toBe(false);
+  // The core tool carries the same answer.
+  const def = runToolDef({ ...deps, run: async () => ({ content: [], isError: false }) });
+  expect(def.concurrentWhen!(call("mcp__forge__build", "Beta"))).toBe(true);
+  expect(def.concurrentWhen!(call("mcp__kiln__build", "Beta"))).toBe(false);
 });
 
 test("the tool search finds a tool only another environment has only on one the session attached to; the attach answer's line", () => {
@@ -116,7 +163,7 @@ test("a run_tool call's transcript row is the inner tool's, with its own argumen
 
 const SESSION: AgentSessionFacts = { id: "a1", kind: "coding", backend: "moss-code", computer: "Alpha", root: "/tmp/agent-root" };
 
-function bridge(o: { attached?: string; phone?: string; visited?: string[] } = {}) {
+function bridge(o: { attached?: string; phone?: string; visited?: string[]; remote?: BotMcpServer[] } = {}) {
   const seen = { servers: [] as ({ keepOff?: boolean; oneHome?: boolean } | undefined)[], judged: [] as { served: string; input: unknown }[], hooked: [] as { name: string; input: unknown }[], ran: [] as { server: string; tool: string; at?: string; input: unknown }[] };
   const dir = directory([computer("Alpha"), computer("Beta")]);
   const home: BotMcpServer[] = [
@@ -138,7 +185,7 @@ function bridge(o: { attached?: string; phone?: string; visited?: string[] } = {
       environments: {
         of: (id: string) => (id === SESSION.id ? { attached: o.attached!, ...(o.phone === undefined ? {} : { phone: o.phone }), visited: o.visited ?? [o.attached!] } : undefined),
         tree: { directory: dir, names: () => ["Alpha", "Beta"] },
-        remoteOnly: () => [FORGE],
+        remoteOnly: () => o.remote ?? [FORGE],
       },
     }),
   };
@@ -182,6 +229,40 @@ test("bridge: run_tool goes through the plugins' hooks and the judge as the INNE
   const bad = await b.tools.call(SESSION.id, { callId: "c3", tool: "run_tool", input: { tool: "mcp__forge__build", environment: "Beta", arguments: { target: "app", options: { depth: "x" } } } }, b.ctx);
   expect((bad.content[0] as { text: string }).text).toStartWith("mcp__forge__build wasn't run: arguments.options.depth must be an integer, not string.");
   expect(b.seen.ran.length).toBe(1);
+});
+
+test("bridge: run_tool's listed def carries the per-call answer for the in-process bridge (a read-only inner tool concurrent, a writing one serial)", async () => {
+  const ro = bridge({ attached: "Beta", remote: [FORGE_RO] });
+  const def = (await ro.tools.tools(SESSION.id, SESSION)).find((t) => t.name === "run_tool")!;
+  expect(def.concurrentWhen).toBeDefined();
+  const call = (tool: string, environment: string) => ({ tool, environment, arguments: { target: "app", options: { depth: 1 } } });
+  expect(def.concurrentWhen!(call("mcp__forge__build", "Beta"))).toBe(true);
+  expect(def.concurrentWhen!(call("mcp__forge__nope", "Beta"))).toBe(false);
+  expect(def.concurrentWhen!(call("mcp__forge__build", "Nowhere"))).toBe(false);
+  const writing = bridge({ attached: "Beta" });
+  const writingDef = (await writing.tools.tools(SESSION.id, SESSION)).find((t) => t.name === "run_tool")!;
+  expect(writingDef.concurrentWhen!(call("mcp__forge__build", "Beta"))).toBe(false);
+});
+
+test("the in-process bridge server declares concurrentCalls from its listed tools, and a throwing answer is serial", async () => {
+  const handlers = (tools: BridgeToolDef[]): BridgeHandlers => ({
+    sessionInfo: () => ({}),
+    tools: async () => ({ tools, instructions: "" }),
+    call: async () => ({ content: [{ type: "text", text: "ok" }], isError: false }),
+    sendMessage: async () => {},
+    listSessions: async () => ({ sessions: [] }),
+    glossary: async () => ({ results: [], loaded: [] }),
+  });
+  const runTool: BridgeToolDef = { name: "run_tool", description: "runs on another environment", inputSchema: { type: "object" }, concurrentWhen: (input) => (input as { yes?: unknown })?.yes === true };
+  const boom: BridgeToolDef = { name: "Boom", description: "throws", inputSchema: { type: "object" }, concurrentWhen: () => { throw new Error("cannot answer"); } };
+  const server = await inProcessBridgeServer(handlers([runTool, boom, { name: "Plain", description: "plain", inputSchema: { type: "object" } }]), { name: "moss_x", sessionId: "a1", live: () => true });
+  const calls = (server as { concurrentCalls?: Record<string, (input: unknown) => boolean> }).concurrentCalls;
+  expect(Object.keys(calls ?? {}).sort()).toEqual(["Boom", "run_tool"]);
+  expect(calls!.run_tool!({ yes: true })).toBe(true);
+  expect(calls!.run_tool!({ yes: false })).toBe(false);
+  expect(calls!.Boom!({})).toBe(false);
+  const plain = await inProcessBridgeServer(handlers([{ name: "Plain", description: "plain", inputSchema: { type: "object" } }]), { name: "moss_x", sessionId: "a1", live: () => true });
+  expect((plain as { concurrentCalls?: unknown }).concurrentCalls).toBeUndefined();
 });
 
 test("bridge Glossary: a tool only Beta has, once the session attached there, with its schema; never loaded", async () => {

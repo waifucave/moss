@@ -15,6 +15,7 @@ import type { DeviceChange, DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import type { SecretStore } from "../contracts/secret-store";
+import { during } from "../loop-watch";
 import { RecordStream } from "../sync/record-stream";
 import type { SettingsSources } from "./entries";
 import { mountSettingsLink } from "./rpc";
@@ -72,7 +73,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "appearance" | "defaultModel" | "toolRows"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -115,6 +116,9 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
   };
   const name = (r: PluginRecord): string => (typeof r.name === "string" ? r.name : r.name.en);
   const sources: SettingsSources = {
+    ...(o.appearance ? { appearance: o.appearance } : {}),
+    ...(o.toolRows ? { toolRows: o.toolRows } : {}),
+    ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
     self() {
       const s = node().registry.self();
       return { name: s.name, device: s.device, os: s.os, level: s.level };
@@ -129,14 +133,15 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       keys ??= (async () => {
         const out: { pluginId: string; index: number; name: string }[] = [];
         const withKeys = o.plugins().filter((r) => r.enabled && (r.manifest?.auth ?? []).some((a) => a.method === "api-key"));
-        await Promise.all(withKeys.map(async (r) => {
+        for (const r of withKeys) {
+          await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
           try {
             const res = (await o.dispatch("plugin.auth.list", { id: r.id })) as { auth?: { index: number; method: string; state: string }[] };
             for (const a of res.auth ?? []) if (a.method === "api-key" && a.state === "signed-in") out.push({ pluginId: r.id, index: a.index, name: name(r) });
           } catch {
             /* a plugin whose sign-ins can't be read now: none listed */
           }
-        }));
+        }
         return out.sort((a, b) => a.name.localeCompare(b.name) || a.pluginId.localeCompare(b.pluginId) || a.index - b.index);
       })();
       return keys;
@@ -199,8 +204,12 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
           isPairedComputer: (device) => { const d = l.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
           peerFeatures: (device) => l.transport.links().find((v) => v.peer === device && v.up)?.features,
         });
+        // Yield one loop turn before building this environment's record so start-up handlers don't pile into one tick.
+        await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+        if (links !== l) return;
         // This environment's record is built first, so the stream's first look finds it.
-        await list.refresh().catch((e: unknown) => o.log(`[settings list] build: ${e instanceof Error ? e.message : String(e)}`));
+        await during("settings list: initial refresh", () => list.refresh()).catch((e: unknown) => o.log(`[settings list] build: ${e instanceof Error ? e.message : String(e)}`));
+        if (links !== l) return;
         stream?.close();
         stream = await RecordStream.start<string>({
           home: o.home, prefix: SETTINGS_LIST_STREAM_PREFIX, fileName: "settings-list-records", self: l.key.id, key: l.key, store, transport: l.transport, registry: l.registry,

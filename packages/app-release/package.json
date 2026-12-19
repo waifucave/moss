@@ -14,7 +14,8 @@
     "./stall-watch": "./src/stall-watch.ts",
     "./gpu-guard": "./src/gpu-guard.ts",
     "./start-time": "./src/start-time.ts",
-    "./dev-copy": "./src/dev-copy.ts"
+    "./dev-copy": "./src/dev-copy.ts",
+    "./window-pause": "./src/window-pause.ts"
   },
   "scripts": {
     "test": "bun test",

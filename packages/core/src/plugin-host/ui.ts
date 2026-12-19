@@ -158,6 +158,18 @@ export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<Clien
   };
 }
 
+/** Settings needs only active themes and languages. Avoid building client views and scanning data files for every plugin. */
+export function appearancePlugins(registry: Pick<PluginRegistry, "list" | "entries">) {
+  const themes = registry.entries("themes").filter((c) => c.state === "active");
+  const locales = registry.entries("locales").filter((c) => c.state === "active");
+  return registry.list().filter((r) => r.manifest !== undefined && r.enabled && SHOWN.has(r.state) && r.treeHash !== undefined)
+    .map((r) => ({
+      pluginId: r.id, name: r.name,
+      themes: themes.filter((c) => c.pluginId === r.id).map((c) => ({ id: (c.value as { id: string }).id })),
+      locales: locales.filter((c) => c.pluginId === r.id).map((c) => ({ lang: (c.value as { lang: string }).lang })),
+    })).filter((p) => p.themes.length > 0 || p.locales.length > 0);
+}
+
 export function uiPluginViews(registry: Pick<PluginRegistry, "list" | "entries"> & Partial<Pick<PluginRegistry, "points">>, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf, downloadFolders?: DownloadFolders, platform?: string, placedOf?: PlacedFoldersOf): UiPluginView[] {
   const out: UiPluginView[] = [];
   for (const r of registry.list()) {

@@ -15,11 +15,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.*
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,24 +70,26 @@ fun RoundButton(icon: ImageVector, label: String, badge: Int = 0, onClick: () ->
     }
 }
 
-/** The top row of both apps: the person's initial (Settings) at the left; the bell (only while something waits), search and plus at the right. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TopBar(waiting: Int, plusLabel: String, onSettings: () -> Unit, onBell: () -> Unit, onSearch: () -> Unit, onPlus: () -> Unit) {
+fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () -> Unit, onPlus: () -> Unit) {
     val c = MossTheme.colors
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(48.dp).clickable(role = Role.Button, onClick = onSettings).semantics { contentDescription = "Settings" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.size(40.dp).background(c.text, CircleShape), contentAlignment = Alignment.Center) {
-                Text("Y", color = c.background, style = MossType.title)
+    TopAppBar(
+        title = {},
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = c.background),
+        navigationIcon = {
+            if (onDrawer != null) IconButton(onClick = onDrawer) { Icon(Icons.Filled.Menu, "Computers", tint = c.text) }
+        },
+        actions = {
+            if (waiting > 0) IconButton(onClick = onBell) {
+                BadgedBox(badge = { Badge { Text(waiting.toString()) } }) {
+                    Icon(Icons.Outlined.Notifications, if (waiting == 1) "1 thing needs you" else "$waiting things need you", tint = c.text)
+                }
             }
-        }
-        Spacer(Modifier.weight(1f))
-        if (waiting > 0) RoundButton(Icons.Outlined.Notifications, if (waiting == 1) "1 thing needs you" else "$waiting things need you", waiting, onBell)
-        RoundButton(Icons.Filled.Search, "Search", onClick = onSearch)
-        RoundButton(Icons.Filled.Add, plusLabel, onClick = onPlus)
-    }
+            IconButton(onClick = onPlus) { Icon(Icons.Filled.Add, plusLabel, tint = c.text) }
+        },
+    )
 }
 
 @Composable
@@ -113,7 +117,7 @@ fun SearchField(text: String, onText: (String) -> Unit, prompt: String, onCancel
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
-/** The dot at a face's lower right: blue for unread. */
+/** The dot at a face's lower right: ink, for unread. */
 @Composable
 fun UnreadDot(size: Dp, modifier: Modifier = Modifier) {
     val c = MossTheme.colors

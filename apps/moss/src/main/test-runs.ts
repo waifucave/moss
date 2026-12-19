@@ -4,10 +4,10 @@
 // PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
 import { app, nativeTheme, type BrowserWindow } from "electron";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, LEASE_FILE, LONG_MODELS_FILE } from "./render-marker";
+import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -542,7 +542,7 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-tab-keys", go: { page: "settings", section: "keys", strip: false } },
   { name: "settings-tab-keys-add", go: { page: "settings", section: "keys", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const b = document.querySelector("[data-keys-add-open]"); if (!b) throw new Error("no Add a provider on Keys and sign-ins"); b.click(); })()` },
   { name: "settings-tab-devices", go: { page: "settings", section: "devices", strip: false } },
-  { name: "settings-tab-devices-attach", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-item='environments.mode']"); if (!c) throw new Error("no how-agents-reach row on the Devices page"); c.scrollIntoView({ block: "center" }); })()` },
+  { name: "settings-tab-devices-attach", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-item='computers.mode']"); if (!c) throw new Error("no how-agents-reach row on the Devices page"); c.scrollIntoView({ block: "center" }); })()` },
   { name: "settings-tab-appearance", go: { page: "settings", section: "appearance", strip: false } },
   { name: "settings-tab-notifications", go: { page: "settings", section: "notifications", strip: false } },
   { name: "settings-tab-levels", go: { page: "settings", section: "levels", strip: false } },
@@ -817,4 +817,155 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   if (process.env.MOSS_RENDER_MEASURE === "1") writeFileSync(join(o.dir, "measure.json"), JSON.stringify(measured, null, 2));
   writeFileSync(join(o.dir, "render-run.json"), JSON.stringify({ ok: ready && !scriptFailed, written, log: o.logLines.slice(-120) }, null, 2));
   app.exit(ready ? 0 : 1);
+}
+
+/** Page script: wraps `CanvasRenderingContext2D.prototype.clearRect` to count real face canvas paints (`draws`) and
+ *  distinct paint ticks (`frames`, grouping canvases painted in the same animation tick within 8 ms). */
+const FACE_COUNTER_INSTALL = `(() => {
+  if (window.__mossFaceMeasure) return true;
+  const orig = CanvasRenderingContext2D.prototype.clearRect;
+  let frames = 0, draws = 0, lastFrameAt = -1e9, startedAt = performance.now();
+  let byFace = Object.create(null);
+  CanvasRenderingContext2D.prototype.clearRect = function(...args) {
+    const c = this.canvas;
+    if (c && c.hasAttribute && c.hasAttribute("data-face")) {
+      const now = performance.now();
+      draws++;
+      if (now - lastFrameAt > 8) { frames++; lastFrameAt = now; }
+      const who = c.getAttribute("data-face") || "?";
+      byFace[who] = (byFace[who] || 0) + 1;
+    }
+    return orig.apply(this, args);
+  };
+  let hiddenOverride = false;
+  const origVis = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState") || Object.getOwnPropertyDescriptor(document, "visibilityState");
+  window.__mossFaceMeasure = {
+    reset() { frames = 0; draws = 0; lastFrameAt = -1e9; startedAt = performance.now(); byFace = Object.create(null); },
+    read() {
+      const ms = Math.max(1, performance.now() - startedAt);
+      const seconds = ms / 1000;
+      return {
+        seconds: Math.round(seconds * 100) / 100,
+        frames,
+        framesPerSec: Math.round((frames / seconds) * 100) / 100,
+        draws,
+        drawsPerSec: Math.round((draws / seconds) * 100) / 100,
+        faces: document.querySelectorAll("canvas[data-face]").length,
+        byFace,
+      };
+    },
+    setDocHidden(hidden) {
+      hiddenOverride = hidden;
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => (hiddenOverride ? "hidden" : (origVis && origVis.get ? origVis.get.call(document) : "visible")),
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+  };
+  return true;
+})()`;
+
+interface CpuSnapshot { total: number; byType: Record<string, number>; byPid: Map<number, { type: string; sec: number }> }
+function snapshotCpu(): CpuSnapshot {
+  const byPid = new Map<number, { type: string; sec: number }>();
+  const byType: Record<string, number> = {};
+  let total = 0;
+  for (const m of app.getAppMetrics()) {
+    const sec = typeof m.cpu.cumulativeCPUUsage === "number" && Number.isFinite(m.cpu.cumulativeCPUUsage) ? m.cpu.cumulativeCPUUsage : 0;
+    byPid.set(m.pid, { type: m.type, sec });
+    byType[m.type] = (byType[m.type] ?? 0) + sec;
+    total += sec;
+  }
+  return { total, byType, byPid };
+}
+function diffCpu(a: CpuSnapshot, b: CpuSnapshot): { total: number; byType: Record<string, number> } {
+  const byType: Record<string, number> = {};
+  let total = 0;
+  for (const [pid, after] of b.byPid) {
+    const prev = a.byPid.get(pid)?.sec ?? 0;
+    const d = Math.max(0, after.sec - prev);
+    byType[after.type] = Math.round(((byType[after.type] ?? 0) + d) * 1000) / 1000;
+    total += d;
+  }
+  return { total: Math.round(total * 1000) / 1000, byType };
+}
+
+/** Offscreen measure of face drawing rates: idle bot list (20 s + CPU seconds), hidden window (3 s), and one bot working (3 s). */
+export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine; file: string; log: (l: string) => void; logLines: string[] }): Promise<void> {
+  const { win, engine } = o;
+  const ready = await until(async () => {
+    const v = engine.view();
+    if (v.connection.kind !== "connected" || v.bots.length === 0) return false;
+    return (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0;
+  }, 30_000);
+  if (!ready) {
+    writeFileSync(o.file, JSON.stringify({ ok: false, log: o.logLines.slice(-80) }, null, 2));
+    app.exit(1);
+    return;
+  }
+  win.webContents.setFrameRate(60);
+  await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go({ bot: "juniper", panel: false, strip: false, calm: false })`).catch(() => undefined);
+  await win.webContents.executeJavaScript(FACE_COUNTER_INSTALL);
+  // Let mount transitions settle before measuring idle.
+  await sleep(1_500);
+
+  // Phase 1: visible, all bots idle/asleep, 20 s (measures frame rate AND 20 s cumulative Electron CPU seconds).
+  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+  const cpuBefore = snapshotCpu();
+  await sleep(20_000);
+  const cpuAfter = snapshotCpu();
+  const idle = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
+  const idleCpu = diffCpu(cpuBefore, cpuAfter);
+
+  // Phase 2a: hidden via main-process `hide` event (`data-moss-paused` / `moss:visibilitychange`), 2 s.
+  win.emit("hide");
+  await sleep(400);
+  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+  await sleep(2_000);
+  const hiddenMain = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
+  win.emit("show");
+
+  // Phase 2b: hidden via Page Visibility API (`document.visibilityState === "hidden"`), 2 s.
+  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.setDocHidden(true)`);
+  await sleep(400);
+  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+  await sleep(2_000);
+  const hiddenDoc = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
+  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.setDocHidden(false)`);
+
+  const hiddenSeconds = Number(hiddenMain.seconds ?? 0) + Number(hiddenDoc.seconds ?? 0);
+  const hiddenFrames = Number(hiddenMain.frames ?? 0) + Number(hiddenDoc.frames ?? 0);
+  const hiddenDraws = Number(hiddenMain.draws ?? 0) + Number(hiddenDoc.draws ?? 0);
+  const hidden = {
+    seconds: Math.round(hiddenSeconds * 100) / 100,
+    frames: hiddenFrames,
+    framesPerSec: hiddenSeconds > 0 ? Math.round((hiddenFrames / hiddenSeconds) * 100) / 100 : 0,
+    draws: hiddenDraws,
+    drawsPerSec: hiddenSeconds > 0 ? Math.round((hiddenDraws / hiddenSeconds) * 100) / 100 : 0,
+    mainFrames: Number(hiddenMain.frames ?? 0),
+    docFrames: Number(hiddenDoc.frames ?? 0),
+  };
+
+  // Phase 3: switch one bot (Juniper) to working via marker file, 3 s.
+  const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
+  writeFileSync(workMarker, "working");
+  await until(async () => (await win.webContents.executeJavaScript(`document.querySelector('[data-bot-row="juniper"] canvas[data-mood="working"]') !== null`).catch(() => false)) as boolean, 10_000);
+  await sleep(400);
+  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+  await sleep(3_000);
+  const working = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
+
+  const result = {
+    ok: true,
+    platform: process.platform,
+    visibleWindows: win.isVisible() ? 1 : 0,
+    idle: { ...idle, cpuSeconds20s: idleCpu.total, cpuByType20s: idleCpu.byType },
+    hidden,
+    working,
+    log: o.logLines.slice(-80),
+  };
+  console.log(`moss: IDLE-MEASURE ${process.platform} idle=${String(idle.framesPerSec)}fps (${String(idle.drawsPerSec)} draws/s, cpu20s=${idleCpu.total}s ${JSON.stringify(idleCpu.byType)}) hidden=${String(hidden.framesPerSec)}fps (${String(hidden.draws)} draws) working=${String(working.framesPerSec)}fps (${String(working.drawsPerSec)} draws/s)`);
+  writeFileSync(o.file, JSON.stringify(result, null, 2));
+  app.exit(0);
 }

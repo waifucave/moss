@@ -20,7 +20,7 @@ import java.util.Locale
 
 /**
  * The desktop's plain theme on Material 3: neutral greys, no blue accent and no wallpaper colours (dynamic colour is off, as
- * the owner wants no blue). The only blues are the unread dot and a link. The values follow the iPhone's `Theme`.
+ * the owner wants no blue). The unread dot is ink; a link is the text colour, underlined. The values follow the iPhone's `Theme`.
  */
 @Immutable
 data class MossColors(
@@ -59,14 +59,14 @@ private val Light = MossColors(
     dark = false, background = Color.White, text = Color(0xFF111111), secondary = Color(0xFF8A8A8E), tertiary = Color(0xFFC4C4C7),
     userBubble = Color(0xFF121212), userBubbleText = Color.White, botBubble = Color(0xFFF0F0F0),
     inverse = Color(0xFF121212), onInverse = Color.White, softButton = Color(0xFFF3F3F3),
-    unreadDot = Color(0xFF007AFF), link = Color(0xFF0D85A3), waiting = Color(0xFFFF9500),
+    unreadDot = Color(0xFF111111), link = Color(0xFF111111), waiting = Color(0xFFFF9500),
     card = Color.White, stroke = Color(0x24000000), code = Color(0xFFF2F2F4), grouped = Color(0xFFF2F2F7), destructive = Color(0xFFE5372B), success = Color(0xFF34C759), barPill = Color(0xFFECECEC),
 )
 private val Dark = MossColors(
     dark = true, background = Color.Black, text = Color(0xFFF2F2F2), secondary = Color(0xFF8D8D93), tertiary = Color(0xFF48484A),
     userBubble = Color(0xFFEDEDED), userBubbleText = Color(0xFF121212), botBubble = Color(0xFF2B2B2B),
     inverse = Color(0xFFEDEDED), onInverse = Color(0xFF121212), softButton = Color(0xFF2B2B2B),
-    unreadDot = Color(0xFF0A84FF), link = Color(0xFF4DBFD9), waiting = Color(0xFFFF9F0A),
+    unreadDot = Color(0xFFEDEDED), link = Color(0xFFF2F2F2), waiting = Color(0xFFFF9F0A),
     card = Color(0xFF1C1C1E), stroke = Color(0x24FFFFFF), code = Color(0xFF2C2C2E), grouped = Color(0xFF000000), destructive = Color(0xFFFF453A), success = Color(0xFF30D158), barPill = Color(0xFF383838),
 )
 

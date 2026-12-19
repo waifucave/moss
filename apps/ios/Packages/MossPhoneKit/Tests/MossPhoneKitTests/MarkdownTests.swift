@@ -58,6 +58,14 @@ final class MarkdownTests: XCTestCase {
         XCTAssertEqual(links, [URL(string: "https://example.com/notes")])
     }
 
+    func testALinkIsUnderlinedAndPlainWordsAreNot() {
+        let blocks = Markdown.blocks("Read [the notes](https://example.com/notes) or https://example.com/b today.")
+        let runs = Array(blocks[0].text.runs)
+        XCTAssertEqual(runs.filter { $0.link != nil }.count, 2, "both links")
+        XCTAssertTrue(runs.filter { $0.link != nil }.allSatisfy { $0.underlineStyle == .single }, "a link is set apart by an underline")
+        XCTAssertTrue(runs.filter { $0.link == nil }.allSatisfy { $0.underlineStyle == nil }, "other words are not underlined")
+    }
+
     func testACodeFenceKeepsItsWordsAndAnyLanguageIsOnlyAName() {
         let blocks = Markdown.blocks("```openui\nroot = Stack([])\n**not bold**\n```")
         XCTAssertEqual(blocks.count, 1)
@@ -143,6 +151,12 @@ extension MarkdownTests {
 }
 
 final class AgentReportTests: XCTestCase {
+    func testFailedRoutineWithoutWordsStillNamesTheRun() {
+        let result = ChatMessage.routine(id: "failed", name: "Morning brief", text: "", failed: true, at: 0)
+        XCTAssertEqual(result.title, "Morning brief failed")
+        XCTAssertFalse(result.text.isEmpty)
+    }
+
     func testTheTitleNamesTheAgentAndHowItEnded() {
         XCTAssertEqual(AgentReport.title(backend: "codex", end: .finished), "Codex finished")
         XCTAssertEqual(AgentReport.title(backend: "claude-code", end: .signIn), "Claude Code needs sign-in")

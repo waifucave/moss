@@ -1,0 +1,59 @@
+package com.waifucave.moss.phone.engine
+
+import com.waifucave.moss.phone.model.MessageRole
+import com.waifucave.moss.phonecore.AskQuestion
+import com.waifucave.moss.phonecore.ItemKind
+import com.waifucave.moss.phonecore.Question
+import com.waifucave.moss.phonecore.QuestionOption
+import com.waifucave.moss.phonecore.SessionItem
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/**
+ * Open-question fields from the phone core (`ItemKind.User.answersQuestion` and multi-part `ItemKind.QuestionAsked`)
+ * reach Android's `ChatMessage` intact.
+ */
+class QuestionMappingTest {
+    @Test fun userAnswerCarriesAnswersQuestionCallId() {
+        val item = SessionItem(
+            id = "s_luna#9",
+            session = "s_luna",
+            seq = 9uL,
+            at = 2_000L,
+            late = false,
+            kind = ItemKind.User(text = "Taxes", device = null, answersQuestion = "ask_2", disposition = null),
+        )
+        val mapped = Typed.message(item, bot = true) { null }!!
+        assertEquals(MessageRole.user, mapped.role)
+        assertEquals("Taxes", mapped.text)
+        assertEquals("ask_2", mapped.answersQuestion)
+
+        val plain = Typed.message(
+            item.copy(kind = ItemKind.User(text = "Hello", device = null, answersQuestion = null, disposition = null)),
+            bot = true,
+        ) { null }!!
+        assertNull(plain.answersQuestion)
+    }
+
+    @Test fun multiPartQuestionAskedKeepsEveryPart() {
+        val ask = AskQuestion(
+            callId = "ask_multi",
+            questions = listOf(
+                Question("Which day?", "Day", listOf(QuestionOption("Mon", null, null), QuestionOption("Fri", null, null)), false, null),
+                Question("What time?", "Time", listOf(QuestionOption("AM", null, null)), true, null),
+            ),
+            seq = 8uL,
+            askedAt = 1_500L,
+        )
+        val item = SessionItem("s_luna#8", "s_luna", 8uL, 1_500L, false, ItemKind.QuestionAsked(ask))
+        val mapped = Typed.message(item, bot = true) { null }!!
+        val q = mapped.question!!
+        assertEquals("ask_multi", q.callId)
+        assertEquals(2, q.parts.size)
+        assertEquals("Which day?", q.parts[0].text)
+        assertEquals(listOf("Mon", "Fri"), q.parts[0].options)
+        assertEquals("What time?", q.parts[1].text)
+        assertEquals("Time", q.parts[1].header)
+    }
+}

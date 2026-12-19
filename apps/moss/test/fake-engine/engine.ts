@@ -661,7 +661,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { computers: [{ computer: "Studio", device: FAKE_DEVICE, self: true, online: true, asOf: now, entries: [entry] }] };
       }
       case "settings.set": {
-        if (params.id !== "computers.mode" || (params.value !== "attached" && params.value !== "by-folder")) throw new RpcError(-32600, "environments.mode takes attached or by-folder");
+        if (params.id !== "computers.mode" || (params.value !== "attached" && params.value !== "by-folder")) throw new RpcError(-32600, "computers.mode takes attached or by-folder");
         attachMode = params.value;
         const entry = { id: "computers.mode", section: "devices", title: "How agents reach your other environments", help: "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.", apps: ["moss", "moss-code"], kind: "choice", choices: [{ value: "attached", title: "Attached" }, { value: "by-folder", title: "By folder (Beta 1)" }], value: attachMode, belongs: "person", change: "yes", asOf: now };
         return { applied: true, entry };

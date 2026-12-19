@@ -314,6 +314,8 @@ export type SessionDiff = z.infer<typeof SessionDiff>;
 
 /** A model as a picker lists it (`models.list`). */
 export const ModelListing = z.object({
+  shortName: Text.optional(),
+  usual: z.boolean().optional(),
   /** The model id `session.setModel` takes: a qualified catalog id, or, for a session on an ACP agent (`provider` is then
    *  the agent's backend id), the agent's own model id as it reported it. */
   id: utf16(200, 1),
@@ -574,10 +576,10 @@ export const SESSIONS_METHODS = {
     doc: "Sets the icon the person chose for a session, or clears it (`icon: null`): the person's own app, terminal or phone only (a bot, a plugin's page or another session is refused). The icon is one record on a signed record stream of its own, so every computer and phone shows it; it may be set for a copy of a session another computer runs.",
   }),
   sessionSetConfig: defineMethod({
-    name: "session.setConfig", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.setConfig", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({ id: SessionId, option: utf16(128, 1), value: utf16(200, 1) }),
     result: Ok,
-    doc: "Sets one of an agent session's other options (`models.list {session}`'s `options`) to one of its listed values: the person's own app or CLI only (a bot, a plugin's page or another session is refused). The agent may refuse it.",
+    doc: "Sets one of an agent session's other options (`models.list {session}`'s `options`) to one of its listed values: the person's app or CLI, or a paired phone choosing an offered mode in a local coding session. The agent may refuse it.",
   }),
   sessionStageImage: defineMethod({
     name: "session.stageImage", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
@@ -658,9 +660,11 @@ export const SESSIONS_METHODS = {
       /** A coding session's models it may be switched to (`session.setModel`), those whose provider is signed in; empty for a bot (its model is its user layer). */
       models: z.array(z.object({
         id: utf16(200, 1), name: Text, efforts: z.array(utf16(32, 1)).max(16),
+        shortName: Text.optional(), usual: z.boolean().optional(),
         /** A faster mode of another listed model (as `models.list`'s `variantOf`, never read from the id's ending): `model` is the base model's id and `label` the provider's own word for the mode ("fast"). A picker shows the base once and offers its modes; picking one sets the model to this row's id. */
         variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
       })).max(300),
+      modes: z.array(z.object({ option: utf16(128, 1), id: utf16(200, 1), name: Text, selected: z.boolean() })).max(200).optional(),
       /** The session's model now, always given with `models` (`session.setModel` needs it). */
       model: utf16(200, 1).optional(),
       /** The effort levels of that model and the one set now; empty for a bot. */
