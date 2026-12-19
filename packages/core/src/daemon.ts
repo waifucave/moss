@@ -5497,16 +5497,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // One source on every system (the security reviewer's should-fix 3): Windows' registry read, as the card's and the draw's.
           pathFolders: hostShellHeldFolders(hostOs(), userHome),
         });
-        // A folder outside the ordinary ones (another disk, /srv/site, a dot-folder) that the person's decision opens: it must still pass the never-list at each look (macOS and Linux; Windows' fence is another lane's).
+        // A folder outside the ordinary ones (another disk, /srv/site, D:\work, a dot-folder) that the person's decision opens: it must still pass the never-list at each look.
         // The person's read rules are a hook of the never-list (`personRule`): a folder a rule names (or one inside it, or one that holds a ruled-out place) is never given to a shell, by path comparison alone: no walk runs here. A folder that only holds files a pattern rule names is given, and the rule holds inside it through the sandbox and the file tools.
         const personRule = (f: string): string | undefined => {
           try { return personReadDeniedForGrant(f, personReads(), { userHome }); } catch { return "its read rules could not be checked"; }
         };
         // A folder given with no card is judged whole at each draw (a share it moved onto, or a look through it that is now cut short, ends it); one a card answered keeps the person's yes.
         const outsideOk = (f: string, o?: { auto: boolean }) => {
-          if (hostOs() === "windows") return false;
           const v = outsideFolderVerdict(f, {
-            home: realOrSelfPath(userHome), mossHome: realOrSelfPath(mossHome), os: hostOs() === "macos" ? "macos" : "linux",
+            home: realOrSelfPath(userHome), mossHome: realOrSelfPath(mossHome), os: hostOs() === "macos" ? "macos" : hostOs() === "windows" ? "windows" : "linux",
             heldFolders: () => hostShellHeldFolders(hostOs(), userHome), pathClass: folderClass, personRule, ...(o?.auto === true ? {} : { recheck: true }),
           });
           return v.ok && (o?.auto !== true || v.card === undefined);
