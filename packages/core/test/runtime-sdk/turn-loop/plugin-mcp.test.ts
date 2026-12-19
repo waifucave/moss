@@ -22,7 +22,7 @@ afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, f
 const BOT: Caller = { kind: "session", sessionId: "b_alpha", botId: "alpha" } as unknown as Caller;
 
 /** A plugin's MCP server behind a channel, as the plugin host gives it: records what it was sent and with whom. */
-function fakeHost(toolsOf?: (server: string) => string[], apps?: { meta: Record<string, unknown>; read: (uri: string) => unknown }) {
+function fakeHost(toolsOf?: (server: string) => string[], apps?: { meta: Record<string, unknown>; read: (uri: string) => unknown; annotations?: Record<string, unknown> }) {
   const opened: { plugin: string; server: string; channel: McpChannel & { kill(): void } }[] = [];
   const calls: { tool: string; args: unknown; as?: Caller }[] = [];
   let hang = false;
@@ -42,7 +42,7 @@ function fakeHost(toolsOf?: (server: string) => string[], apps?: { meta: Record<
         send(m: Record<string, unknown>, as?: Caller) {
           if (closed) throw new Error("closed");
           if (m.method === "initialize") reply({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: server, version: "1" } } });
-          else if (m.method === "tools/list") reply({ jsonrpc: "2.0", id: m.id, result: { tools: toolsOf !== undefined ? toolsOf(server).map((name) => ({ name, inputSchema: { type: "object" }, ...(apps?.meta[name] === undefined ? {} : { _meta: apps.meta[name] }) })) : [
+          else if (m.method === "tools/list") reply({ jsonrpc: "2.0", id: m.id, result: { tools: toolsOf !== undefined ? toolsOf(server).map((name) => ({ name, inputSchema: { type: "object" }, ...(apps?.meta[name] === undefined ? {} : { _meta: apps.meta[name] }), ...(apps?.annotations?.[name] === undefined ? {} : { annotations: apps.annotations[name] }) })) : [
             { name: "WebSearch", description: "Search the web.", inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
             { name: "WebFetch", description: "Fetch a page.", inputSchema: { type: "object", properties: { url: { type: "string" } } } },
             { name: "Later", inputSchema: { type: "object" } },
@@ -250,6 +250,26 @@ test("remote servers fill only names this computer doesn't list; listing() gives
     expect(listing[0]!.scope).toBe("agents");
     expect(listing[0]!.tools.map((t) => [t.name, t.load])).toEqual([["WebSearch", "preload"], ["WebFetch", "on-demand"], ["Later", "on-demand"]]);
     expect(Object.keys(listing[0]!.tools[0]!.inputSchema.properties ?? {})).not.toContain("computer");
+  } finally {
+    mcp.close();
+  }
+});
+
+test("a listing keeps a tool's readOnlyHint annotation, true only and reduced to that word, for another computer's run_tool", async () => {
+  const registry = fakeRegistry([
+    entry("acme", "blender", { type: "host", perComputer: true }),
+  ], { acme: "/nonexistent" });
+  const host = fakeHost(() => ["WebSearch", "WebFetch", "Later"], { meta: {}, read: () => ({}), annotations: { WebSearch: { readOnlyHint: true, destructiveHint: true }, WebFetch: { readOnlyHint: false } } });
+  const mcp = new PluginMcp({ registry, host: host.host, self: () => "Studio", computers: () => ["Studio"] });
+  try {
+    await mcp.refresh();
+    const listing = mcp.listing();
+    expect(listing.map((l) => l.server)).toEqual(["acme-blender"]);
+    expect(listing[0]!.tools.map((t) => [t.name, t.annotations])).toEqual([
+      ["WebSearch", { readOnlyHint: true }],
+      ["WebFetch", undefined],
+      ["Later", undefined],
+    ]);
   } finally {
     mcp.close();
   }

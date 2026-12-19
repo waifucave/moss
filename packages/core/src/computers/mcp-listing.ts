@@ -63,6 +63,10 @@ const ListedTool = z.object({
   // Kept as sent (no copy by assignment), held to its size.
   inputSchema: z.custom<Record<string, unknown>>((v) => plainObject(v) && JSON.stringify(v).length <= MCP_LIST_SCHEMA_MAX_BYTES),
   load: Load.optional(),
+  // The owning computer's `readOnlyHint` annotation, reduced to that one boolean word: the only annotation a
+  // listing keeps, because it alone decides whether a `run_tool` call of this tool may run beside a round's
+  // other calls on the computer that asked (`tree/run-tool.ts`). Anything else in `annotations` is dropped.
+  annotations: z.object({ readOnlyHint: z.boolean().optional() }).optional(),
 });
 
 const ListedServer = z.object({
@@ -181,6 +185,7 @@ export function parseMcpList(raw: unknown, named: readonly string[], known: Know
         ...(tp.data.description === undefined ? {} : { description: tp.data.description }),
         inputSchema: { ...tp.data.inputSchema, type: "object" },
         load: "on-demand",
+        ...(tp.data.annotations?.readOnlyHint === undefined ? {} : { annotations: { readOnlyHint: tp.data.annotations.readOnlyHint } }),
       });
     }
     if (text > MCP_LIST_SERVER_TEXT_MAX || schemas > MCP_LIST_SERVER_SCHEMAS_MAX_BYTES) {
@@ -224,6 +229,7 @@ export function botServer(l: McpListing, computers: readonly string[], raw = fal
       ...(t.description === undefined ? {} : { description: t.description }),
       inputSchema: t.inputSchema as BotMcpServer["tools"][number]["inputSchema"],
       load: "on-demand" as const,
+      ...(t.annotations?.readOnlyHint === undefined ? {} : { annotations: { readOnlyHint: t.annotations.readOnlyHint } }),
     })),
     ...(l.instructions === undefined ? {} : { instructions: l.instructions }),
     computers,
