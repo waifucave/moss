@@ -115,6 +115,30 @@
   }
 }
 
+/* The menu always uses the dark HUD material, independent of the full window's theme. */
+.bot-menu {
+  --text: #fff;
+  --muted: #fffc;
+  --faint: #fff9;
+  --surface: #393939;
+  --bot-bg: #ffffff19;
+  --user-bg: var(--menu-edge);
+  --user-text: var(--text);
+  --bot-text: var(--text);
+  --hover: #ffffff1a;
+  --line: #ffffff20;
+  --link: var(--text);
+  --menu-top: #36363666;
+  --menu-bottom: #24242450;
+  --menu-edge: #ffffff30;
+  --menu-fill: #ffffff1e;
+  --menu-glint: #ffffff38;
+  --menu-shadow: #0005;
+  --menu-hover: #fff3;
+  --menu-note: #ffffff18;
+  --menu-key: #fff2;
+}
+
 * { box-sizing: border-box; }
 html, body, #moss { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
@@ -418,10 +442,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 /* The native window carries the material and alpha. Keep one layout as its frame changes. */
 .menu-window body { background: transparent; }
 .bot-menu {
-  --text: #fff; --muted: #fffc; --faint: #fff9; --surface: #393939; --bot-bg: #ffffff19;
-  --user-bg: #ffffff30; --user-text: white; --bot-text: white; --hover: #ffffff1a; --line: #ffffff20;
   color-scheme: dark; color: var(--text); width: 340px; padding: 3px 9px 9px; text-align: center;
-  background: linear-gradient(160deg, #36363666, #24242450); border: 1px solid #ffffff30; border-radius: 28px;
+  background: linear-gradient(160deg, var(--menu-top), var(--menu-bottom)); border: 1px solid var(--menu-edge); border-radius: 28px;
   transform-origin: top left; position: relative; overflow: hidden;
 }
 .menu-window .bot-menu { transform: scale(calc(100vw / 340px)); }
@@ -429,18 +451,18 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-face { margin: 0 auto -6px; width: 44px; height: 44px; filter: drop-shadow(0 0 15px color-mix(in srgb, var(--tint) 75%, transparent)); }
 .menu-face canvas { display: block; }
 .menu-full.icon-button, .menu-name, .menu-field, .menu-bots {
-  background: #ffffff1e; box-shadow: inset 0 1px 1px #ffffff38, 0 1px 2px #0005; border: 0;
+  background: var(--menu-fill); box-shadow: inset 0 1px 1px var(--menu-glint), 0 1px 2px var(--menu-shadow); border: 0;
 }
 .menu-full.icon-button { position: absolute; right: 9px; top: 9px; border-radius: 50%; width: 36px; height: 36px; }
 .menu-name { height: 28px; border-radius: 16px; padding: 0 12px; max-width: 210px; font-size: 15px; font-weight: 600; }
 .menu-bots { max-height: 116px; overflow: auto; margin: 6px 0; border-radius: 15px; }
 .menu-bots button { display: flex; justify-content: center; padding: 5px 12px; width: 100%; background: none; border: none; }
-.menu-bots button:hover, .menu-name:hover, .menu-full:hover { background: #fff3; }
+.menu-bots button:hover, .menu-name:hover, .menu-full:hover { background: var(--menu-hover); }
 .menu-bots span, .menu-name span { display: block; overflow: hidden; white-space: nowrap; padding-right: 8px; margin-right: -8px; mask-image: linear-gradient(to left, transparent, black 8px); }
 .menu-field { margin-top: 12px; padding: 6px 6px 2px; border-radius: 20px; text-align: left; }
-.menu-tip { display: flex; align-items: flex-start; gap: 7px; padding: 6px 7px; border-radius: 14px; background: #ffffff18; color: var(--faint); font-size: 13px; line-height: 21px; }
-.menu-tip strong { color: white; }
-.menu-tip kbd { display: inline-block; font: inherit; line-height: 19px; text-align: center; min-width: 20px; border-radius: 5px; background: #fff2; margin-right: 2px; }
+.menu-tip { display: flex; align-items: flex-start; gap: 7px; padding: 6px 7px; border-radius: 14px; background: var(--menu-note); color: var(--faint); font-size: 13px; line-height: 21px; }
+.menu-tip strong { color: var(--text); }
+.menu-tip kbd { display: inline-block; font: inherit; line-height: 19px; text-align: center; min-width: 20px; border-radius: 5px; background: var(--menu-key); margin-right: 2px; }
 .menu-tip button { border: none; background: none; padding: 0; text-decoration: underline; }
 .menu-tip > button { text-decoration: none; font-size: 18px; width: 18px; }
 .bot-menu:has(.menu-bots) .messages { max-height: 190px; }
@@ -452,7 +474,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .bot-menu .composer { padding: 0; }
 .bot-menu .composer__box { padding: 2px 0; border: none; box-shadow: none; background: transparent; align-items: center; }
 .bot-menu .composer__box textarea { min-width: 0; padding-inline: 0; font-size: 15px; }
-.bot-menu .composer .mic { background: transparent; color: white; }
+.bot-menu .composer .mic { background: transparent; color: var(--text); }
 .bot-menu .send { background: var(--tint); width: 27px; height: 27px; }
 .bot-menu .send:disabled { opacity: .48; }
 .menu-thinking { background: var(--bot-bg); border-radius: 14px; padding: 3px 9px; letter-spacing: 3px; align-self: flex-start; }
