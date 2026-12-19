@@ -41,7 +41,7 @@ test("when it waits, the script runs the first simulator listing to completion a
   const text = readFileSync(join(root, "scripts", "ci", "mac-quiet.sh"), "utf8");
   expect(text).toContain("bounded 180 xcrun simctl runtime list");
   expect(text).toContain("MOSS_QUIET_NAMED_CPU");
-  for (const name of ["simdiskimaged", "diskimagesiod", "mds_stores", "corespotlightd"]) expect(text).toContain(name);
+  for (const name of ["simdiskimaged", "diskimagesiod", "mds_stores", "corespotlightd", "mdworker_shared"]) expect(text).toContain(name);
 });
 
 test("the script asks sudo without a prompt, refuses before any other command, and bounds its read-only listings", () => {
