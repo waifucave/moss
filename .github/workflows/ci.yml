@@ -2804,6 +2804,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # Defender's real-time scanning holds a fresh executable (or a first read of the program file) for seconds at almost no CPU, which
+      # fails only on the main-thread line with every row passing. On this runner only, win-quiet takes scanning off the checkout (the
+      # built engine is dist\daemon\windows-x64 inside it), the temp folder and the packaged engine's folder, turns real-time monitoring
+      # off for the job, and prints the Defender status before and after (scripts/ci/win-quiet.ps1).
+      - name: Windows Defender off the work folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-quiet.ps1
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -3068,6 +3076,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # Defender's real-time scanning holds a fresh executable (or a first read of the program file) for seconds at almost no CPU, which
+      # fails only on the main-thread line with every row passing. On this runner only, win-quiet takes scanning off the checkout (the
+      # built engine is dist\daemon\windows-x64 inside it), the temp folder and the packaged engine's folder, turns real-time monitoring
+      # off for the job, and prints the Defender status before and after (scripts/ci/win-quiet.ps1).
+      - name: Windows Defender off the work folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-quiet.ps1
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -3182,6 +3198,14 @@ jobs:
       MOSS_ACCEPT_MEASURE: "mac-only"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Defender's real-time scanning holds a fresh executable (or a first read of the program file) for seconds at almost no CPU, which
+      # fails only on the main-thread line with every row passing. On this runner only, win-quiet takes scanning off the checkout (the
+      # built engine is dist\daemon\windows-x64 inside it), the temp folder and the packaged engine's folder, turns real-time monitoring
+      # off for the job, and prints the Defender status before and after (scripts/ci/win-quiet.ps1).
+      - name: Windows Defender off the work folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-quiet.ps1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:

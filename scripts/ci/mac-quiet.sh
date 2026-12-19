@@ -14,7 +14,8 @@
 #      documented way to stop simdiskimaged/diskimagesiod short of letting the walk finish, so finishing it is the point. A listing that
 #      does not finish in 180 s is left to the wait below, which watches those services by name.
 #   3. The wait: until the one-minute load is under its bound AND the named background services (simdiskimaged, diskimagesiod, mds,
-#      mds_stores, corespotlightd, mdbulkimport, Spotlight) sum to under their bound, three samples (10 s apart) running, at most the limit.
+#      mds_stores, mdworker, mdworker_shared, corespotlightd, mdbulkimport, Spotlight) sum to under their bound, three samples (10 s
+#      apart) running, at most the limit.
 #      The load alone is a lagging decay and an idle instant alone is a gap between bursts, so quiet needs both. When the limit runs out it
 #      says so loudly and the job goes on (the unit then fails honestly on its own checks if the machine is still starved).
 #
@@ -59,7 +60,7 @@ named_cpu() {
   ps -Ao pcpu=,comm= 2>/dev/null | awk '
     {
       name = $NF; sub(/.*\//, "", name)
-      if (name == "simdiskimaged" || name == "diskimagesiod" || name == "mds" || name == "mds_stores" || name == "corespotlightd" || name == "mdbulkimport" || name == "Spotlight") sum += $1
+      if (name == "simdiskimaged" || name == "diskimagesiod" || name == "mds" || name == "mds_stores" || name == "mdworker" || name == "mdworker_shared" || name == "corespotlightd" || name == "mdbulkimport" || name == "Spotlight") sum += $1
     }
     END { printf "%.1f", sum + 0 }
   '
