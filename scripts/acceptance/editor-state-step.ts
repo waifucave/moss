@@ -229,6 +229,22 @@ async function trustPage(ctx: ExampleCtx, s: string): Promise<string> {
   });
 }
 
+/** The panel filled with the window, or the split back, by the panel tab row's own button, as a person presses it. The editor's
+ *  trust page and the modal editor its settings and keybindings files open in lay out wider than the panel a person starts with
+ *  (398 px in this window: the Trust button past its right edge, not within 45 s in run 50394632771; the modal's close mark at
+ *  420 px, off screen, in run 50410359792): filling the window is how a person reaches them, and the split goes back after. */
+async function fillPanel(ctx: ExampleCtx, s: string, filled: boolean): Promise<void> {
+  const width = async (): Promise<number> => Number(await ctx.cdp.evaluate(s, "window.innerWidth").catch(() => NaN));
+  const before = await width();
+  await pressInTree(ctx, filled ? "the panel's Fill button" : "the panel's Back button", "button", filled ? "=Fill the window with the panel" : "=Back to the conversation and the panel", 30_000);
+  const after = await until(filled ? "the editor's frame filled wide" : "the editor's frame back in the panel", 15_000, async () => {
+    const w = await width();
+    return Number.isFinite(w) && (filled ? w > before + 100 : w < before) ? w : undefined;
+  }).catch(() => undefined);
+  out(`state_panel_${filled ? "fill" : "split_back"} width=${before}->${after ?? "unread"}`);
+  if (after === undefined) fail(`the panel didn't ${filled ? "fill the window" : "split back"} (the editor's frame stayed ${before} px wide)`);
+}
+
 /** The ctrl+alt+shift+J chord pressed in the page, as the editor's keybinding service sees a key. */
 async function pressStateKey(ctx: ExampleCtx, s: string): Promise<void> {
   const base = { key: "J", code: "KeyJ", windowsVirtualKeyCode: 74, nativeVirtualKeyCode: 74, modifiers: 1 | 2 | 8 };
@@ -478,13 +494,40 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     const header0 = await trustPage(ctx, s);
     out(`state_trust_page_before=${JSON.stringify(header0)} says=${trustPageSays(header0)}`);
     if (trustPageSays(header0) !== "restricted") fail(`the editor's trust page doesn't say Restricted Mode before the trust: ${header0}`);
-    // The person trusts the folder: the trust page's own "Trust" button (never "Trust Parent").
-    const button = await until("the trust page's Trust button", 15_000, () => ctx.cdp.centerOf(s, ".workspace-trust-editor .workspace-trust-buttons-row .monaco-button", "=Trust"));
-    await ctx.cdp.click(s, button.x, button.y);
-    const header1 = await until("the trust page saying the folder is trusted", 20_000, async () => {
+    // The person trusts the folder: first the panel fills the window (its own button), since the trust page's Trust button and
+    // the modal its settings files open in sit past the 398 px panel's right edge; the split goes back below, after both files.
+    await fillPanel(ctx, s, true);
+    // The trust page's own "Trust" button (never "Trust Parent"), pressed at its centre while the page still says Restricted
+    // and that centre is really the button (elementFromPoint says so, after scrolling it into view as a person scrolls):
+    // a press that lands while the workbench is still laying out after the fill takes no effect (windows, run 50415067068:
+    // filled 398->758, pressed, the page still Restricted 60 s later), and centerOf found no pressable centre at all in run
+    // 50455967587 at the same width. Each attempt logs the button's rect and what is at its centre; the page saying trusted
+    // is the only pass.
+    const trustedHeader = async (): Promise<string | undefined> => {
       const t = await ctx.cdp.evaluate(s, "(() => { const h = document.querySelector('.workspace-trust-editor .workspace-trust-header'); return h ? (h.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 200) : ''; })()").catch(() => "");
       return typeof t === "string" && trustPageSays(t) === "trusted" ? t : undefined;
-    });
+    };
+    const trustButton = `(() => { const btns = [...document.querySelectorAll('.workspace-trust-editor .workspace-trust-buttons-row .monaco-button')];
+      const el = btns.find((b) => (b.innerText || '').split('\\n').some((l) => l.trim() === 'Trust') || b.getAttribute('aria-label') === 'Trust');
+      if (!el) return JSON.stringify({ seen: 'no Trust button', buttons: btns.map((b) => (b.innerText || '').trim().slice(0, 40)) });
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      const r = el.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return JSON.stringify({ x: Math.round(x), y: Math.round(y), left: Math.round(r.left), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), iw: window.innerWidth, ih: window.innerHeight, hit: hit ? hit.tagName + '.' + String(hit.className).slice(0, 60) : 'null', on: !!hit && (hit === el || el.contains(hit)) }); })()`;
+    let header1: string | undefined;
+    let seen = "";
+    for (let press = 1; press <= 10 && header1 === undefined; press++) {
+      const at = JSON.parse(String(await ctx.cdp.evaluate(s, trustButton).catch(() => "{}"))) as { x?: number; y?: number; on?: boolean; hit?: string; seen?: string };
+      seen = JSON.stringify(at).slice(0, 300);
+      out(`state_trust_press n=${press} ${seen}`);
+      if (at.on === true && at.x !== undefined && at.y !== undefined) {
+        await ctx.cdp.click(s, at.x, at.y).catch(() => undefined);
+        header1 = await until("the trust page saying the folder is trusted", 5_000, trustedHeader).catch(() => undefined);
+      } else {
+        await sleep(1_000);
+      }
+    }
+    if (header1 === undefined) fail(`the trust page doesn't say the folder is trusted after presses on its Trust button (last look: ${seen})`);
     out(`state_trust_page_after_press=${JSON.stringify(header1)}`);
     // The person clicks back into the editor, on its active tab, before the next command: the press left the key focus on the trust
     // page's button, which keeps F1 (run 50283161501).
@@ -494,7 +537,7 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     // A setting and a keybinding, in the editor's own files.
     await writeOwnFile(ctx, s, "Preferences: Open User Settings (JSON)", `{ "${STATE_SETTING.key}": ${STATE_SETTING.value}, "editor.minimap.enabled": true }`, join(userDir(ctx), "settings.json"), STATE_SETTING.key);
     await writeOwnFile(ctx, s, "Preferences: Open Keyboard Shortcuts (JSON)", `[{ "key": "${STATE_KEY.key}", "command": "${STATE_KEY.command}" }]`, join(userDir(ctx), "keybindings.json"), STATE_KEY.command);
-    // The editors closed but the file, left open; then the side bar widened.
+    // The editors closed but the file, left open; then the side bar widened (still filled: below).
     await palette(ctx, s, "View: Close All Editors");
     out(`state_file_reopened_by=${await openFile(ctx, s)}`);
     await until(`${EDITOR_FILE}'s tab`, 20_000, async () => ((await facts(ctx, s)).tabs.some((t) => t.includes(EDITOR_FILE)) ? true : undefined));
@@ -510,6 +553,10 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     if (f1.sidebar - w0 < WIDEN_BY / 2) fail(`the side bar didn't widen (${w0} px, then ${f1.sidebar} px)`);
     if (f1.restrictedBadge) fail("the folder still shows Restricted Mode after the Trust button");
     if (f1.breadcrumbs) fail("the breadcrumbs are still shown after the setting");
+    // The split back, as the person leaves the panel: the widening above was done filled because at the panel's own width the
+    // workbench's grid squeezes the side bar back to its minimum (the editor pane keeps its minimum width; windows, run
+    // 50458636650: filled 398->758 for the trust, split back, then the drag left it at 170 px).
+    await fillPanel(ctx, s, false);
     // Text typed in the open file and NOT saved (the backup row's; its failure is that row's alone).
     st.backup = await typeUnsaved(ctx, s).catch((e: Error) => `not typed: ${e.message.slice(0, 200)}`);
     out(`state_unsaved=${st.backup}`);
