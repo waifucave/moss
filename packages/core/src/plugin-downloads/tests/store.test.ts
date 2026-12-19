@@ -494,6 +494,7 @@ test("the meter sees a held copy: holding the 256 MiB at once reads as at least 
   // resident until touched, and the allocator's accounting can lag the allocation, so one read right after the
   // allocation (and one touched byte) could read under the held size on a loaded runner (run 50479968328).
   for (let at = 0; at < held.byteLength; at += 4096) held[at] = 1;
+  held[1] = 1;
   Bun.gc(true);
   let seen = process.memoryUsage().external - start;
   for (let i = 0; i < 100 && seen < 255 * 1024 * 1024; i++) {
