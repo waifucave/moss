@@ -89,7 +89,7 @@ describe("model.complete", () => {
     const { call, inCall } = setup(fakeRouter(callFor(fakeProvider("x"))));
     expect(await say(call({ caller: { kind: "plugin", pluginId: "luna" } }))).toContain("tool call");
     expect(await say(call({ invocation: undefined }))).toContain("tool call");
-    expect(await say(call({ process: "ui" }))).toContain("component");
+    expect(await say(call({ process: "ui" }))).toContain("host code");
     expect(inCall.caller.kind).toBe("session");
   });
 
