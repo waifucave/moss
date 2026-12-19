@@ -29,3 +29,16 @@ export function otherToolsLine(environment: string, count: number): string | und
   if (count <= 0) return undefined;
   return `${environment} has ${count} tool${count === 1 ? "" : "s"} this environment doesn't: the tool search finds ${count === 1 ? "it" : "them"} (with ${count === 1 ? "its" : "their"} input schema), and run_tool runs ${count === 1 ? "it" : "them"} there.`;
 }
+
+/** A tool's name as a row shows it: its `mcp__<server>__` prefix left off (a server name never holds `__`). */
+export function shortToolName(tool: string): string {
+  return tool.replace(/^mcp__(?:(?!__).)+__/, "");
+}
+
+/** The title a transcript row of a `run_tool` call shows: the inner tool (its declared title when known) "on <Environment>"; none
+ *  when the input hasn't the shape. The bot's row (`projector/conversation.ts`) and a coding agent's (`agents/tool-shows.ts`). */
+export function runToolRowTitle(input: unknown, titleOf?: (tool: string) => string | undefined): string | undefined {
+  const inner = innerOfRunTool(input);
+  if (inner === undefined) return undefined;
+  return `${titleOf?.(inner.tool) ?? shortToolName(inner.tool)} on ${inner.environment}`;
+}

@@ -2,7 +2,7 @@ import { takeFileDiff } from "../runtime-sdk/diff-attach";
 import { siteIconsForResult } from "../runtime-sdk/site-icons";
 import type { ToolApp, ToolDisplay } from "@waifucave/moss-protocol";
 import type { ProjectedEvent, ProtocolSdkMessage } from "./types";
-import { innerOfRunTool, isRunTool } from "../tree/run-tool-call";
+import { innerOfRunTool, isRunTool, runToolRowTitle } from "../tree/run-tool-call";
 import { toolDisplayTitle } from "../runtime-sdk/tool-display";
 
 /**
@@ -154,7 +154,7 @@ export function toolCalls(
     // `run_tool` (`tree/run-tool.ts`): the row is the INNER tool's, with its own arguments, and says where it ran.
     const wrapped = isRunTool(name) ? innerOfRunTool(b.input) : undefined;
     if (wrapped !== undefined) {
-      const where = toolDisplayTitle(`${displayTitle?.(wrapped.tool) ?? wrapped.tool.replace(/^mcp__[^_]+__/, "")} on ${wrapped.environment}`);
+      const where = toolDisplayTitle(runToolRowTitle(b.input, displayTitle));
       out.push({ type: "tool_call", sessionId, threadId, callId, name: wrapped.tool, argsJson: JSON.stringify(wrapped.arguments), ...(where === undefined ? {} : { displayTitle: where }) });
       continue;
     }

@@ -97,8 +97,9 @@ export interface AgentDriverOptions {
 
 /** How a session's agent calls find their plugin tool's display (the manager's, from the bridge). */
 export interface AgentToolShows {
-  /** The plugin tool's declared title for a call titled so (`mcp__moss_<hex>__<tool>`, …), or none. */
-  title(callTitle: string): string | undefined;
+  /** The plugin tool's declared title for a call titled so (`mcp__moss_<hex>__<tool>`, …), or none; a `run_tool` call's is its
+   *  inner tool "on <Environment>" (read from `rawInput`). */
+  title(callTitle: string, rawInput?: unknown): string | undefined;
   /** What the call's result showed, by its title and input, taken once; none for a call with no display. */
   take(callTitle: string, rawInput: unknown): ToolDisplay | undefined;
   /** MCP Apps: the page a plugin tool's call named, bound under the agent's call id; taken once. */
@@ -302,7 +303,7 @@ export class AgentDriver implements SessionDriver {
         this.#calls.delete(e.id);
         this.#calls.set(e.id, { title: e.title, rawInput: e.rawInput });
         while (this.#calls.size > CALLS_KEPT) this.#calls.delete(this.#calls.keys().next().value!);
-        const title = shows.title(e.title);
+        const title = shows.title(e.title, e.rawInput);
         return title === undefined ? e : { ...e, displayTitle: title };
       }
       if (e.type === "agent_tool_call_update" && (e.status === "completed" || e.status === "failed")) {
