@@ -166,6 +166,7 @@ val PICTURES = listOf(
     code("36-bar-home-largest", FakeLaunch.of(scenario = Scenario.tabBar), fontScale = 2f),
     // The composer's controls in MOSS Code: the model with its effort and the approval level in the composer (at two levels), the effort
     // slider, the model sheet, the level sheet, the confirmation before fully automatic, the largest text; and a session with no level.
+    code("48-controls-open", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2", composer = FakeComposer(focus = true))),
     code("38-controls-resting", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2")),
     code("39-controls-resting-ask", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c3")),
     code("40-controls-slider", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2", composer = FakeComposer(controls = "slider"))),

@@ -87,6 +87,7 @@ interface EngineClient {
     /** The composer's rows: what this conversation or session offers through the doors a phone may call. */
     suspend fun composerOffers(session: String, kind: ConversationKind): ComposerOffers
     /** `session.setModel` (a bot's effort too). */
+    suspend fun setMode(session: String, option: String, mode: String)
     suspend fun setModel(session: String, model: String?, effort: String?)
     /** `session.stageImage`: the staged picture's path, for `send(images)`. */
     suspend fun stageImage(session: String, data: ByteArray): String

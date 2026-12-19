@@ -311,6 +311,14 @@ class ConversationModel(
         offers = try { client.composerOffers(sessionID, kind) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         question = try { client.pendingQuestion(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
     }
+    suspend fun setMode(mode: ComposerMode) {
+        if (kind != ConversationKind.codingSession || mode.selected || offers?.modes?.contains(mode) != true) return
+        try {
+            client.setMode(sessionID, mode.option, mode.id)
+            offers = client.composerOffers(sessionID, kind)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "Couldn’t change mode." }
+    }
+
     suspend fun setEffort(effort: String) {
         val running = isRunning
         try { client.setModel(sessionID, null, effort); offers = offers?.copy(effort = effort); noteChange(running) }

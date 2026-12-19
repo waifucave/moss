@@ -41,6 +41,19 @@ class ComposerControlsLogicTest {
     private fun model(c: FakeEngineClient, mutate: (com.waifucave.moss.phone.model.SessionRow) -> com.waifucave.moss.phone.model.SessionRow = { it }) =
         ConversationModel(ConversationModel.Source.OfSession(mutate(SampleData.sessions.first { it.id == "c2" })), c)
 
+    @Test fun selectingAModeRefreshesTheCheckedRowForThisSession() = runTest {
+        val c = FakeEngineClient(Scenario.composerControls)
+        val m = model(c)
+        m.loadComposer()
+        val before = requireNotNull(m.offers)
+        m.setMode(before.modes.single { it.id == "Plan" })
+        val after = requireNotNull(m.offers)
+        assertEquals("Plan", after.modes.single { it.selected }.id)
+        assertEquals(before.model, after.model)
+        assertEquals(before.effort, after.effort)
+        assertEquals("ask-risky", m.level)
+    }
+
     @Test fun theFiveLevelsAreInTheDesktopsOrderAndOnlyFullyAutomaticAsksFirst() {
         assertEquals(listOf("read-only", "ask", "ask-risky", "accept-edits", "automatic"), PermissionLevel.values().map { it.id })
         assertEquals(listOf(PermissionLevel.Automatic), PermissionLevel.values().filter { it.needsConfirmation })
@@ -164,9 +177,9 @@ class ComposerControlsUiTest {
     }
 
     private fun session(controls: String? = null, id: String = "c2", scenario: Scenario = Scenario.composerControls, fontScale: Float = 1f) =
-        show(FakeLaunch.of(Screen.session, scenario = scenario, openID = id, composer = FakeComposer(controls = controls)), fontScale)
+        show(FakeLaunch.of(Screen.session, scenario = scenario, openID = id, composer = FakeComposer(focus = controls == null, controls = controls)), fontScale)
 
-    @Test fun aCodingSessionsComposerShowsItsModelAndItsLevelWithoutTheKeyboard() {
+    @Test fun anOpenCodingComposerShowsItsModelAndItsLevel() {
         session()
         waitFor("composer-model"); waitFor("composer-level")
         val row = compose.onNodeWithTag("composer-row").getBoundsInRoot()
