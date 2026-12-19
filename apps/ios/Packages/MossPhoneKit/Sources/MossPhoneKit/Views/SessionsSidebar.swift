@@ -141,11 +141,14 @@ struct SessionsSidebar: View {
             .launchScroll()
             // The system's navigation bar: the bell while something waits, plus (and in the search tab, the panel's button).
             .firstScreenBar(waiting: cards.waitingCount, plusLabel: "New session", drawerLabel: "Sessions", onDrawer: inSearchTab ? onDrawer : nil, onBell: onBell, onPlus: onNew)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            // The hosts on the system's bottom bar edge: the list passes under it behind the system's hard scroll edge (an
+            // inset of our own let the rows show through between the marks).
+            .safeAreaBar(edge: .bottom, spacing: 0) {
                 if !inSearchTab, let onSwitchHost {
                     HostStrip(hosts: hosts, onSwitch: onSwitchHost, onSettings: onSettings).padding(.bottom, 4)
                 }
             }
+            .scrollEdgeEffectStyle(inSearchTab ? .soft : .hard, for: .bottom)
             .task { model.start() }
     }
 }
