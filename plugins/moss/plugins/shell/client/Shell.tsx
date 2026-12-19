@@ -397,8 +397,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       // A card waiting in a session marks its tab as the sidebar's row does (the engine keeps such a turn at "prompting"), unless the session ended badly.
       const mark = x !== undefined ? (cardSessions.has(id) && (markOf(x) === undefined || markOf(x) === "running") ? "needs-you" as const : markOf(x)) : undefined;
       const shard = x !== undefined ? sessionShardState({ status: x.status, failure: x.failure, needsYou: x.needsYou, activity: sessionActivity.get(id), environmentOff: offlineComputers.has(x.computer), hasCard: cardSessions.has(id) }) : undefined;
-      const environment = environments.length > 1 && x?.shellMode === "attached" && x.attachedComputer && (x.kind === "coding" || x.kind === "agent")
-        ? environments.find((c) => c.device === x.attachedComputer)?.name : undefined;
+      const environment = environments.length > 1 && x?.shellMode === "attached" && (x.kind === "coding" || x.kind === "agent")
+        ? x.attachedComputer === undefined ? x.computer : environments.find((c) => c.device === x.attachedComputer)?.name
+        : undefined;
       return { id, title: x?.title?.trim() ? x.title : S.untitled, ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
     });
   // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),

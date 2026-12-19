@@ -105,6 +105,9 @@ describe("the composer entry", () => {
     await mount(local, { computers: [STUDIO] });
     expect(screen.queryByRole("button", { name: /Attached to/ })).toBeNull();
     cleanup();
+    await mount(session({ kind: "coding", bot: undefined, shellMode: "attached" }), { computers: [STUDIO, laptop] });
+    expect(screen.getByRole("button", { name: "Attached to Studio" })).toBeTruthy();
+    cleanup();
     await mount(local, { computers: [STUDIO, laptop] });
     expect(screen.getByRole("button", { name: "Attached to Studio" })).toBeTruthy();
     for (const s of [

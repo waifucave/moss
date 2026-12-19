@@ -143,8 +143,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const where = session?.computer;
   const computer = computers?.find((c) => c.name === where);
   // Resolve the session's attachment by device, including a local attachment when there is a choice.
-  const attachedComputer = session?.shellMode === "attached" && session.attachedComputer !== undefined && (kind === "coding" || kind === "agent")
-    ? computers?.find((c) => c.device === session.attachedComputer)
+  const attachedComputer = session?.shellMode === "attached" && (kind === "coding" || kind === "agent")
+    ? session.attachedComputer === undefined ? computer : computers?.find((c) => c.device === session.attachedComputer)
     : undefined;
   const attached = attachedComputer !== undefined && (computers?.length ?? 0) > 1
     ? {
@@ -158,7 +158,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           os: c.os,
           hasDisplay: c.hasDisplay,
           state: c.state,
-          ...(c.device === session!.attachedComputer ? { attached: true as const } : {}),
+          ...(c.device === attachedComputer.device ? { attached: true as const } : {}),
           ...(c.link === "self" || c.name === where ? { here: true as const } : {}),
         })),
       }
