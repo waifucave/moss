@@ -156,39 +156,25 @@ const LATE_SAID_EVERY_MS = 60_000;
  *  the method's name and the reason's code (never params, a payload or a peer key), so a dropped request stays visible. Whether anyone
  *  awaited is whether a `then`, `catch` or `finally` was ever called on the promise handed out; checked a macrotask after the
  *  rejection so a late attach still counts. */
-function droppedRequestSaid<R>(asked: Promise<R>, method: string, log: ((line: string) => void) | undefined): Promise<R> {
-  // Observe the request itself immediately. Never forward its rejection to a second, independently
-  // rejected promise just to track whether somebody awaited it.
-  const out = new WatchedRequest(asked);
-  void asked.catch((e: unknown) => {
+function droppedRequestSaid<R>(asked: WatchedRequest<R>, method: string, log: ((line: string) => void) | undefined): Promise<R> {
+  // Register directly on the request, without counting our own listener as the caller.
+  Promise.prototype.then.call(asked, undefined, (e: unknown) => {
     setTimeout(() => {
-      if (out.observed) return;
+      if (asked.observed) return;
       const why = e instanceof ContractError ? e.code : e instanceof Error ? e.name : "failed";
       try { log?.(`links: a request nobody waited for (${method}) ended with ${why}`); } catch { /* a log line is never a reason to fail */ }
     }, 0);
   });
-  return out;
+  return asked;
 }
 
-/** A view of the same request. Await calls this then method, just as an explicit consumer does. */
-class WatchedRequest<T> implements Promise<T> {
-  readonly [Symbol.toStringTag] = "Promise";
+/** A real promise, so native consumers can use it. Await, catch and finally all call then on a subclass. */
+class WatchedRequest<T> extends Promise<T> {
   observed = false;
-  constructor(private readonly request: Promise<T>) {}
-
-  then<A = T, B = never>(onfulfilled?: ((value: T) => A | PromiseLike<A>) | null, onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null): Promise<A | B> {
+  static override get [Symbol.species](): PromiseConstructor { return Promise; }
+  override then<A = T, B = never>(onfulfilled?: ((value: T) => A | PromiseLike<A>) | null, onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null): Promise<A | B> {
     this.observed = true;
-    return this.request.then(onfulfilled, onrejected);
-  }
-
-  catch<B = never>(onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null): Promise<T | B> {
-    this.observed = true;
-    return this.request.catch(onrejected);
-  }
-
-  finally(onfinally?: (() => void) | null): Promise<T> {
-    this.observed = true;
-    return this.request.finally(onfinally);
+    return super.then(onfulfilled, onrejected);
   }
 }
 const offline = (peer: string, extra: Record<string, unknown> = {}) => new ContractError("offline", `${peer} can't be reached`, { peer, ...extra });
@@ -593,19 +579,23 @@ class PeerLink implements Link {
       return Promise.reject(err);
     }
     const t1 = t0 === undefined ? 0 : performance.now();
-    const asked = this.ready(opts.signal).then((s) => {
-      // A peer on an older protocol would drop what it doesn't know (a `noFollow` read, and follow links): refused here,
-      // judged by what the peer's hello named on the connection the call would take, never trusted to the peer.
-      if (!peerTakesTreeCall(method, params, s.peerFeatures)) {
-        const has = treeProtocolOf(s.peerFeatures);
-        throw new ContractError("unsupported", `${this.peer} speaks tree protocol ${has.major}.${has.minor}, which can't take ${method} as asked`, { peer: this.peer, method });
-      }
-      if (t0 === undefined) return s.request<R>(method, payload, opts);
-      const t2 = performance.now();
-      return s.request<R>(method, payload, opts).then((r) => {
-        mountTrace(`split ${tag}: encode ${(t1 - t0).toFixed(3)}, ready ${(t2 - t1).toFixed(3)}, request ${(performance.now() - t2).toFixed(3)}, bytes ${payload.byteLength}`);
-        return r;
-      });
+    // Resolve the public request with the session's promise as soon as the connection is ready.
+    // No intermediate rejected copy is created for the dropped-request diagnostic.
+    const asked = new WatchedRequest<R>((resolve, reject) => {
+      void this.ready(opts.signal).then((s) => {
+        // A peer on an older protocol would drop what it doesn't know (a `noFollow` read, and follow links): refused here,
+        // judged by what the peer's hello named on the connection the call would take, never trusted to the peer.
+        if (!peerTakesTreeCall(method, params, s.peerFeatures)) {
+          const has = treeProtocolOf(s.peerFeatures);
+          throw new ContractError("unsupported", `${this.peer} speaks tree protocol ${has.major}.${has.minor}, which can't take ${method} as asked`, { peer: this.peer, method });
+        }
+        if (t0 === undefined) return resolve(s.request<R>(method, payload, opts));
+        const t2 = performance.now();
+        resolve(s.request<R>(method, payload, opts).then((r) => {
+          mountTrace(`split ${tag}: encode ${(t1 - t0).toFixed(3)}, ready ${(t2 - t1).toFixed(3)}, request ${(performance.now() - t2).toFixed(3)}, bytes ${payload.byteLength}`);
+          return r;
+        }));
+      }).catch(reject);
     });
     return droppedRequestSaid(asked, method, this.#t.opts.log);
   }
