@@ -155,14 +155,14 @@ DESIGNS = [
          eyes=[(-15.5, -10.0, 10, 20, 5.0), (6.0, -9.0, 9.0, 18.0, 4.5)]),
     dict(grad=N_GRAD, scale=0.86, shade="", cuts=[("M1 89L41 58L104 74M41 58L18 4", 6)], centre=(62, 39), rot=8,
          eyes=[(-17.0, -10.5, 11, 21, 5.5), (4.075, -3.74, 14.85, 7.48, 3.74)]),
-    dict(grad=K_GRAD, scale=0.85, shade=SHADE, cuts=[("M-3 78 L103 44", 6.5), ("M62 103 L96 60", 6)], centre=(52, 36), rot=-4,
-         eyes=[(-16, -10, 11, 20, 5.5), (6, -10, 11, 20, 5.5)]),
-    dict(grad=K_GRAD, scale=0.85, shade=SHADE, cuts=[("M-3 66 L103 52", 7)], centre=(46, 27), rot=-8,
-         eyes=[(-14, -8, 10, 16, 5.0), (5, -8, 10, 16, 5.0)]),
-    dict(grad=K_GRAD, scale=0.85, shade=SHADE, cuts=[("M4 96 L44 66 L100 88 M44 66 L68 4", 6)], centre=(48, 37), rot=3,
-         eyes=[(-17, -4, 15, 8, 4.0), (4, -4, 15, 8, 4.0)]),
-    dict(grad=K_GRAD, scale=0.85, shade=SHADE, cuts=[("M-3 84 L103 30", 6.5), ("M20 102 L84 18", 6)], centre=(47, 35), rot=0,
-         eyes=[(-17, -12, 13, 24, 6.5), (6, -12, 13, 24, 6.5)]),
+    dict(grad=K_GRAD, scale=0.85, shade=SHADE, cuts=[("M-3 30 L103 78", 6.5)], centre=(56, 35), rot=-3,
+         eyes=[(-13, -9, 8, 18, 4.0), (5, -9, 8, 18, 4.0)]),
+    dict(grad=K_GRAD, scale=0.85, shade=SHADE, cuts=[("M-3 72 L103 58", 7)], centre=(47, 28), rot=0,
+         eyes=[(-15.5, -7.5, 13, 15, 7.5), (6, -7.5, 13, 15, 7.5)]),
+    dict(grad=K_GRAD, scale=0.85, shade=SHADE, cuts=[("M0 98 L46 68 L102 90 M46 68 L58 102", 6)], centre=(48, 42), rot=2,
+         eyes=[(-19, -3.5, 16, 7, 3.5), (5, -3.5, 16, 7, 3.5)]),
+    dict(grad=K_GRAD, scale=0.85, shade=SHADE, cuts=[("M-3 80 L103 40", 6.5)], centre=(47, 34), rot=0,
+         eyes=[(-19, -6, 12, 12, 6.0), (9, -6, 12, 12, 6.0)]),
 ]
 
 
