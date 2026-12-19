@@ -16,6 +16,8 @@ A bot sees `home/<Computer>/` for each of your computers that runs MOSS: `home/S
 - **Moving or copying files between computers** is `transfer_files`, which sends the files straight from one computer to the other. The copy is made in full before anything is removed, so a move cut off half-way leaves the original where it was, and nothing that is already there is overwritten.
 - **A computer that is off** answers *computer offline* at once, so nothing waits on it. A bot attached to a computer that goes off stays attached to it: its calls say the computer is off, and none of them runs on another computer.
 - **Attached is kept.** The computer a bot is attached to survives a restart of MOSS and a move of the bot to another computer. If that computer is no longer paired, the bot starts on the computer it runs on and is told so.
+- **The browser follows the attachment.** The Browser tool takes no computer: a new tab opens on the computer the bot is attached to. A tab stays where it was opened, so after the bot attaches elsewhere its calls on that tab still go there, and the answer says where the tab is.
+- **A phone is an environment too.** A paired iPhone with MOSS open and connected is listed by `list_environments` as kind `phone`, online; with MOSS closed it is offline and can't be attached. A bot attached to a phone has its browser only: new tabs open on the phone, and its commands, file tools and `transfer_files` each answer one line saying so, until it attaches back to a computer.
 
 ### By folder (Beta 1)
 
