@@ -36,7 +36,7 @@ export class AgentBackground {
     const active = this.#runtime;
     if (!active || active.signal.aborted) throw new ContractError("closed", "The calling session ended.");
     return this.children.start(request, {
-      ...tools, ...this.session, query: active.query,
+      ...tools, save: this.session.save, wake: this.session.wake, query: active.query,
       options: async (chosen, signal) => {
         await this.session.live();
         signal.throwIfAborted();
