@@ -8,14 +8,14 @@ enum AuditRunner {
         "com.waifucave.moss.ios": [
             ("home", ["-screen", "home"]), ("conversation", ["-screen", "conversation", "-scenario", "midTurn"]),
             ("cards", ["-screen", "cards"]), ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]),
-            ("settings", ["-screen", "settings"]), ("unreachable", ["-screen", "home", "-scenario", "unreachable"]),
+            ("settings", ["-screen", "settings"]), ("settingsPhone", ["-screen", "settings", "-settingsTab", "phone"]), ("settingsDevices", ["-screen", "settings", "-settingsTab", "devices"]), ("unreachable", ["-screen", "home", "-scenario", "unreachable"]),
             ("empty", ["-screen", "home", "-scenario", "empty"]), ("cardStates", ["-screen", "cards", "-scenario", "cardStates"]), ("providerConsent", ["-screen", "cards", "-scenario", "providerConsent"]), ("manyPaths", ["-screen", "cards", "-scenario", "manyPaths"]),
             ("sendFails", ["-screen", "conversation", "-scenario", "sendFails"]),
             ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
         ],
         "com.waifucave.moss.code.ios": [
             ("sessions", ["-screen", "sessions"]), ("session", ["-screen", "session"]), ("cards", ["-screen", "cards"]),
-            ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]), ("settings", ["-screen", "settings"]),
+            ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]), ("settings", ["-screen", "settings"]), ("settingsPhone", ["-screen", "settings", "-settingsTab", "phone"]), ("settingsDevices", ["-screen", "settings", "-settingsTab", "devices"]),
             ("newSession", ["-screen", "newSession"]), ("longQuestion", ["-screen", "session", "-open", "c5"]), ("unreachable", ["-screen", "sessions", "-scenario", "unreachable"]),
             ("empty", ["-screen", "sessions", "-scenario", "empty"]),
             ("visualReply", ["-screen", "session", "-scenario", "visualReply"]),

@@ -63,6 +63,7 @@ public struct AppLaunch {
         l.searchOpen = args.contains("-searchOpen")
         l.reconnecting = args.contains("-reconnecting")
         if let i = args.firstIndex(of: "-open"), i + 1 < args.count { l.openID = args[i + 1] }
+        if let i = args.firstIndex(of: "-settingsTab"), i + 1 < args.count { l.settingsTab = args[i + 1] }
         if let i = args.firstIndex(of: "-draft"), i + 1 < args.count { l.composer.draft = args[i + 1] }
         l.pairLink = args.contains("-pairLink") || args.contains("-pairLinkOther")
         l.pairLinkOther = args.contains("-pairLinkOther")
@@ -76,7 +77,7 @@ public struct AppLaunch {
         l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls", "-thinkingOpen", "-sidebar", "-rail", "-cycleTabs", "-cycleDrawer", "-searchOpen"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls", "-thinkingOpen", "-sidebar", "-rail", "-cycleTabs", "-cycleDrawer", "-searchOpen", "-settingsTab"].contains($0) }
         return l
         #else
         return AppLaunch()
@@ -91,6 +92,8 @@ public struct AppLaunch {
     public var pairLinkOther = false
     /// Opens conversations at their first message (for the picture of the top).
     public var scrollTop = false
+    /// With `-screen settings`: the tab Settings opens at ("phone" or a section's id; pictures and tests).
+    public var settingsTab: String?
     /// Open with the side panel out (MOSS Code: the sessions; MOSS: the host rail) (`-sidebar` or `-rail`; pictures and tests).
     public var sidebar = false
     /// MOSS Code, for the recording of the tab bar's glass: selects each session tab in turn, a moment apart.
@@ -321,6 +324,7 @@ public struct MossRoot: View {
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
         .environment(\.searchOpensAtLaunch, launch.searchOpen)
+        .environment(\.settingsOpensAt, launch.settingsTab)
         .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
         .task {
@@ -684,6 +688,7 @@ public struct MossCodeRoot: View {
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
         .environment(\.searchOpensAtLaunch, launch.searchOpen)
+        .environment(\.settingsOpensAt, launch.settingsTab)
         .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
         .task {
