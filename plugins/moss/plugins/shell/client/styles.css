@@ -390,13 +390,10 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-tab__environment {
+  display: flex;
   max-width: 9ch;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
   color: var(--moss-color-text-muted);
-  mask-image: linear-gradient(to right, black calc(100% - 1ch), transparent);
-  padding-right: 1ch;
 }
 
 .cl-tab__shard {
