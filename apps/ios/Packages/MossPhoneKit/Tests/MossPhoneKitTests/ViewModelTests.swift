@@ -272,6 +272,31 @@ final class ViewModelTests: XCTestCase {
         XCTAssertTrue(s.groups.isEmpty)
     }
 
+    func testNewSessionUsesTheSelectedComputerAndFolder() async {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.load()
+        m.environment = "Workstation"
+        m.pickedFolder = "home/Workstation/project"
+        let id = await m.start()
+        XCTAssertNotNil(id)
+        let requests = await c.started
+        XCTAssertEqual(requests.last?.computer, "Workstation")
+        XCTAssertEqual(requests.last?.root, "home/Workstation/project")
+    }
+
+    func testCanvasLinksAndRoutineDatesDecodeFromEngineRecords() throws {
+        let decoder = JSONDecoder()
+        let session = try decoder.decode(SessionConnection.self, from: Data(#"{"from":{"end":"session","session":"a"},"to":{"session":"b"},"count":3}"#.utf8))
+        XCTAssertEqual(session.from.session, "a")
+        XCTAssertEqual(session.to.session, "b")
+        let person = try decoder.decode(SessionConnection.self, from: Data(#"{"from":{"end":"user"},"to":{"session":"b"}}"#.utf8))
+        XCTAssertNil(person.from.session)
+        let routine = try decoder.decode(PhoneRoutine.self, from: Data(#"{"id":"r","name":"Report","bot":"a","state":"active","triggers":[],"lastRunAt":1234}"#.utf8))
+        XCTAssertEqual(routine.lastRunAt, 1234)
+        XCTAssertNil(routine.nextRunAt)
+    }
+
     func testNewSessionPreselectsLastUsedAndStarts() async throws {
         let c = fake()
         let m = NewSessionModel(client: c, computer: "Studio")

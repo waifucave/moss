@@ -120,6 +120,19 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(jump.waitForNonExistence(timeout: 10))
     }
 
+    func testFilesShowNewestFirstAndOpenTheShareSheet() {
+        let app = launch(["-scenario", "replyFiles"])
+        XCTAssertTrue(app.buttons["tab-files"].waitForExistence(timeout: 30))
+        app.buttons["tab-files"].tap()
+        let newest = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sketch.png'")).firstMatch
+        let older = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Notes.txt'")).firstMatch
+        XCTAssertTrue(newest.waitForExistence(timeout: 10))
+        XCTAssertFalse(newest.isEnabled)
+        XCTAssertLessThan(newest.frame.midY, older.frame.midY)
+        older.tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10) || app.buttons["Copy"].exists)
+    }
+
     func testThinkingDotsShowWithSpokenStatus() {
         let app = launch(["-scenario", "midTurn"])
         let face = element(app, "bot-turn-dots")

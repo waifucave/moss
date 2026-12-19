@@ -7,7 +7,7 @@ struct CodeHome: View {
     @Bindable var model: NewSessionModel
     let sessions: SessionsListModel
     let client: any EngineClient
-    let host: String
+    let host: PairedComputer
     let onOpen: (SessionRow, String) -> Void
     @State private var seed = UUID().uuidString
     @State private var environments: [CodeEnvironment] = []
@@ -17,7 +17,7 @@ struct CodeHome: View {
     var browsing = false
 
     private var names: [String] {
-        Set([host] + environments.map(\.name) + sessions.sessions.map(\.computer)).sorted()
+        Set([host.name] + environments.map(\.name) + sessions.sessions.map(\.computer)).sorted()
     }
 
     var body: some View {
@@ -102,7 +102,7 @@ struct CodeHome: View {
                 } label: { chip(model.backends.first { $0.id == model.backend }?.name ?? "Agent", "cpu") }
                 Menu {
                     ForEach(names, id: \.self) { name in Button(name) { model.environment = name } }
-                } label: { chip(model.environment ?? host, "desktopcomputer") }
+                } label: { chip(model.environment ?? host.name, "desktopcomputer") }
                 Menu {
                     Button("Use computer settings") { model.permission = nil }
                     ForEach(PermissionLevel.allCases) { level in
@@ -147,7 +147,7 @@ struct CodeHome: View {
         model.opening = true
         defer { model.opening = false }
         await sessions.load()
-        guard await client.pairedComputer?.name == host else { return }
+        guard await client.pairedComputer?.id == host.id else { return }
         guard !Task.isCancelled, let row = sessions.sessions.first(where: { $0.id == id }) else { return }
         if let choice = model.permission {
             do {
@@ -155,7 +155,7 @@ struct CodeHome: View {
                 guard !result.appliesWhenTurnEnds else { model.levelFailed(); return }
             } catch { model.levelFailed(); return }
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, await client.pairedComputer?.id == host.id else { return }
         onOpen(row, model.firstMessage)
         model.firstMessage = ""
         model.pendingID = nil

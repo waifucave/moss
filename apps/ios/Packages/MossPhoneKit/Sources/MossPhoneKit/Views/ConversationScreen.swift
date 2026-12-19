@@ -25,6 +25,10 @@ public struct ConversationScreen: View {
     @State private var unseenAnswer = false
     /// The person's finger is moving the conversation (or it is coasting from it).
     @State private var userScrolling = false
+    @State private var leftInitialPosition = false
+    private var followsEnd: Bool {
+        atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)) && waitingCards.isEmpty
+    }
 
     public init(model: ConversationModel, cards: CardsModel) { self.model = model; self.cards = cards }
 
@@ -133,6 +137,7 @@ public struct ConversationScreen: View {
             }
             .onScrollPhaseChange { _, phase, context in
                 userScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
+                if phase == .interacting { leftInitialPosition = true }
                 // Settled, or under the finger: read where the conversation really is. Not while a scroll of our own runs.
                 if phase != .animating {
                     let end = context.geometry.chatAtEnd
@@ -145,7 +150,7 @@ public struct ConversationScreen: View {
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             // Let the scroll view resize in the keyboard transaction. Expanding cards keep their top.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
-            .defaultScrollAnchor(atEnd && !startsAtTop && scrollTarget == nil && waitingCards.isEmpty ? .bottom : .top, for: .sizeChanges)
+            .defaultScrollAnchor(followsEnd ? .bottom : .top, for: .sizeChanges)
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .alignment)
             .cardViewport(cards, covered: composerCovering)
             .task(id: model.loaded && cards.loaded ? scrollTarget : nil) {
@@ -157,6 +162,8 @@ public struct ConversationScreen: View {
                 }
                 await FrameClock.presented()
                 guard !Task.isCancelled else { return }
+                leftInitialPosition = false
+                atEnd = false
                 proxy.scrollTo(target, anchor: .top)
                 await FrameClock.presented()
                 if !Task.isCancelled { proxy.scrollTo(target, anchor: .top) }
@@ -167,17 +174,18 @@ public struct ConversationScreen: View {
             .onChange(of: model.messages.last?.id) { old, _ in
                 guard let last = model.messages.last, old != nil || model.loaded && !startsAtTop && scrollTarget == nil else { return }
                 if last.role == .user {
+                    leftInitialPosition = true
                     atEnd = true
                     unseenAnswer = false
                     withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
-                } else if atEnd, !startsAtTop, scrollTarget == nil, waitingCards.isEmpty {
+                } else if followsEnd {
                     withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
                 } else if !atEnd, last.role == .bot || last.role == .agent {
                     unseenAnswer = true
                 }
             }
             .onChange(of: busy) { _, _ in
-                if atEnd, !startsAtTop, scrollTarget == nil, waitingCards.isEmpty {
+                if followsEnd {
                     withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
                 }
             }
@@ -234,6 +242,7 @@ public struct ConversationScreen: View {
             .overlay(alignment: .top) {
                 if !atEnd, model.loaded, cards.loaded {
                     JumpToEnd(kind: jumpKind) {
+                        leftInitialPosition = true
                         atEnd = true; unseenAnswer = false
                         withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
                     }
@@ -567,7 +576,7 @@ struct ReplyFilesRow: View {
         return UIImage(data: d)
     }
     private func detail(_ f: ChatReplyFile) -> String {
-        if f.state == "too_large" { return "Too large to fetch" }
+        if f.state == "too_large" { return f.name + " · Too large to fetch" }
         guard let size = f.size else { return f.name }
         let fmt = ByteCountFormatter(); fmt.countStyle = .file
         return "\(f.name) · \(fmt.string(fromByteCount: size))"
@@ -582,7 +591,8 @@ struct ReplyFilesRow: View {
                     Button { onOpen?(f) } label: {
                         Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: 280).clipShape(RoundedRectangle(cornerRadius: 12))
                     }
-                    .accessibilityLabel("Picture: \(f.name)")
+                    .disabled(f.state == "too_large")
+                    .accessibilityLabel("Picture: \(detail(f))")
                 } else {
                     Button { onOpen?(f) } label: {
                         HStack(spacing: 8) {

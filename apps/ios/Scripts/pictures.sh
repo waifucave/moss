@@ -79,6 +79,12 @@ for AP in light dark; do
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
   # MOSS
   shoot $AP moss $MOSS home -screen home
+  shoot $AP moss $MOSS chat-files -screen conversation -scenario replyFiles -open alpha -settingsTab files
+  shoot $AP moss $MOSS chat-keyboard -screen conversation -scenario quiet -focus
+  shoot $AP code $CODE chat-home -screen home
+  shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
+  shoot $AP code $CODE chat-environments -screen environments
+  shoot $AP code $CODE chat-busy -screen session -open c1 -scenario midTurn
   record $AP moss $MOSS face-motion 8 -screen conversation
   record $AP code $CODE shard-motion 8 -screen session -open c1 -scenario tabBar
   shoot $AP code $CODE shard-top -screen session -open c1 -scenario tabBar

@@ -13,10 +13,20 @@ public final class NewSessionModel {
     public private(set) var errorText: String?
     public private(set) var starting = false
 
-    public var backend: String = "" { didSet { if !internalChange, oldValue != backend, !backend.isEmpty { chosen = backend; Task { await loadOptions() } } } }
+    public var backend: String = "" {
+        didSet {
+            guard !internalChange, oldValue != backend, !backend.isEmpty else { return }
+            chosen = backend
+            loading = true
+            let requested = backend
+            Task {
+                await loadOptions()
+                if backend == requested { loading = false }
+            }
+        }
+    }
     public var model: String? { didSet { applyEffortDefault() } }
     public var effort: String?
-    /// The folder the person typed or pasted; when empty, `pickedFolder` is used.
     var firstMessage = ""
     var environment: String?
     var permission: PermissionLevel?
@@ -26,6 +36,7 @@ public final class NewSessionModel {
         errorText = "The session was created but the level couldn’t be applied. Your message hasn’t been sent."
     }
 
+    /// An explicit path takes precedence over a previously selected folder.
     public var typedFolder = ""
     public var pickedFolder: String?
 

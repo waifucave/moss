@@ -11,6 +11,7 @@ public actor FakeEngineClient: EngineClient {
         case idle
         /// Paired, and nothing waits for the person (no cards): the plain list.
         case quiet
+        case replyFiles
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         /// Not paired yet.
@@ -150,6 +151,15 @@ public actor FakeEngineClient: EngineClient {
         conversations["s_alpha"] = SampleData.conversation(for: "alpha")
         for s in SampleData.sessions { conversations[s.id] = SampleData.sessionMessages(for: s.id) }
         switch scenario {
+        case .replyFiles:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = [
+                ChatMessage(id: "s_alpha#1", role: .bot, text: "", at: SampleData.now - 2000,
+                            files: [ChatReplyFile(n: 0, name: "Notes.txt", picture: false, state: "ok")]),
+                ChatMessage(id: "s_alpha#2", role: .bot, text: "", at: SampleData.now - 1000,
+                            files: [ChatReplyFile(n: 0, name: "Sketch.png", picture: true, state: "too_large")])
+            ]
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -553,6 +563,17 @@ public actor FakeEngineClient: EngineClient {
     }
 
     // MARK: Sessions
+
+    public func sessionConnections() async throws -> [SessionConnection] {
+        guard scenario == .tabBar else { return [] }
+        return [SessionConnection(from: .init(session: "c1"), to: .init(session: "c2")),
+                SessionConnection(from: .init(session: "c2"), to: .init(session: "c5"))]
+    }
+
+    public func environmentStates() async throws -> [CodeEnvironment] {
+        guard let paired else { return [] }
+        return [CodeEnvironment(name: paired.name, state: connection == .connected ? "online" : "offline")]
+    }
 
     public func sessions() async throws -> [SessionRow] { try await maybeFail(); return sessionList }
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {

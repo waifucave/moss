@@ -111,7 +111,7 @@ struct ComposerView: View {
     /// Something to send: text, a picture or a file (the send button shows only then).
     private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
     /// The field's hint: in a coding session, where its work happens.
-    private var hint: String { twoRow ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
+    private var hint: String { tall ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
     private var canSend: Bool { model.canSend }
 
     var body: some View {

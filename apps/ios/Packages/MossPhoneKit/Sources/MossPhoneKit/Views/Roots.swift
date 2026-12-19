@@ -21,6 +21,7 @@ public struct AppLaunch {
         if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, let s = Screen(rawValue: args[i + 1]) { l.screen = s }
         if let i = args.firstIndex(of: "-scenario"), i + 1 < args.count {
             switch args[i + 1] {
+            case "replyFiles": l.scenario = .replyFiles
             case "quiet": l.scenario = .quiet
             case "midTurn": l.scenario = .midTurn
             case "unpaired": l.scenario = .unpaired
@@ -226,6 +227,7 @@ public struct MossRoot: View {
         #if DEBUG
         if !real, launch.screen == .conversation, let id = launch.openID, let bot = Fake.bots.first(where: { $0.id == id }) {
             if launch.settingsTab == "bot" { _settingsBot = State(initialValue: bot) }
+            if launch.settingsTab == "files" { _botTab = State(initialValue: .files) }
             if launch.settingsTab == "routines" { _botTab = State(initialValue: .routines) }
         }
         #endif
@@ -608,7 +610,7 @@ public struct MossCodeRoot: View {
                             tab = .home
                         }
                         .safeAreaBar(edge: .bottom, spacing: 0) {
-                            CodeHome(model: newSession, sessions: sessions, client: client, host: paired.name, onOpen: openCreated, browsing: true)
+                            CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated, browsing: true)
                         }
                         .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
                     }
@@ -640,7 +642,7 @@ public struct MossCodeRoot: View {
                 if let row = path.last {
                     conversation(sessions.sessions.first { $0.id == row.id } ?? row)
                 } else {
-                    CodeHome(model: newSession, sessions: sessions, client: client, host: paired.name, onOpen: openCreated)
+                    CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated)
                         .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
                 }
             }
