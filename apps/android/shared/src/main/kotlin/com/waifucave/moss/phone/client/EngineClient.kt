@@ -51,6 +51,12 @@ interface EngineClient {
     suspend fun cancelPairing(proposal: PairingProposal)
 
     /** `bot.list` joined with `bot.summaries`. */
+    /** An independent cursor. Searching must never mark a thread read or reset its live delivery tracker. */
+    suspend fun searchPage(bot: String, cursor: Long?): Pair<List<ChatMessage>, Long?> {
+        val page = conversation(bot, cursor, 60)
+        return page.messages to if (page.hasMore) page.messages.firstOrNull()?.at else null
+    }
+    suspend fun botActivity(): List<BotActivity> = emptyList()
     suspend fun bots(): List<Bot>
     suspend fun botSummaries(): List<BotSummary>
     /** `bot.conversation`: a page of the bot's one conversation, newest last. */

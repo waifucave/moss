@@ -13,6 +13,9 @@ data class BotFaceSpec(
     val seed: Long? = null,
 )
 
+enum class BotMood { idle, listening, thinking, working, asking, stuck, done, asleep }
+data class BotActivity(val id: String, val mood: BotMood, val since: Long)
+
 enum class BotState { idle, thinking, asleep, paused }
 
 /** A bot as `bot.list` serves it (its record, its main session and its state). */
@@ -127,6 +130,7 @@ data class ChatMessage(
     val replyCaption: String? = null,
     /** A reasoning block (`role == thinking`): its row's title, state and text. */
     val thinking: ThinkingBlock? = null,
+    val action: ToolAction? = null,
     /** For a `user` message that answers (or skips) an open question: that question's `callId`. */
     val answersQuestion: String? = null,
     /** The answered question's text when the question itself was asked before this page. */
@@ -354,6 +358,7 @@ class PairingException(val error: PairingError) : Exception(error.name)
 
 /** What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use). */
 sealed class EngineEvent {
+    data class Activity(val row: BotActivity) : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
     data class BotRemoved(val id: String) : EngineEvent()

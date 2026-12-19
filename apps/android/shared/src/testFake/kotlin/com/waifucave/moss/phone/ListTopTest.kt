@@ -40,7 +40,7 @@ class ListTopTest {
 
     private fun check(code: Boolean, list: String, row: String) {
         val inList = hasContentDescription(row, substring = true) and hasAnyAncestor(hasTestTag(list))
-        val l = FakeLaunch.of(Screen.home).still()
+        val l = FakeLaunch.of(Screen.search).still()
         compose.setContent {
             CompositionLocalProvider(
                 LocalActivityResultRegistryOwner provides compose.activity,

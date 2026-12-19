@@ -461,7 +461,17 @@ class FakeEngineClient(
 
     // Bots
 
-    override suspend fun bots(): List<Bot> { maybeFail(); return botList.toList() }
+    override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)
+        botList.mapIndexed { i, bot -> BotActivity(bot.id, BotMood.entries[i % BotMood.entries.size], SampleData.now) }
+    else emptyList()
+
+    override suspend fun bots(): List<Bot> {
+        maybeFail()
+        return botList.map { bot ->
+            if (scenario == Scenario.multiHost && bot.id == "alpha")
+                bot.copy(face = bot.face?.copy(seed = 4294967295L)) else bot
+        }
+    }
     override suspend fun botSummaries(): List<BotSummary> { maybeFail(); return summaryList.toList() }
     override suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage {
         maybeFail()

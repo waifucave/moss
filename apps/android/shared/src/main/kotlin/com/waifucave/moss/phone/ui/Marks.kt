@@ -21,6 +21,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
@@ -52,7 +56,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-enum class FaceMood { idle, thinking, working, asking, asleep }
+typealias FaceMood = com.waifucave.moss.phone.model.BotMood
 
 val BotState.faceMood: FaceMood
     get() = when (this) { BotState.idle -> FaceMood.idle; BotState.thinking -> FaceMood.thinking; BotState.asleep, BotState.paused -> FaceMood.asleep }
@@ -110,15 +114,22 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
     val dark = MossTheme.colors.dark
     val px = size.value.toDouble()
 
-    LaunchedEffect(life, mood) { LivingBots.setMood(life, mood.name) }
+    LaunchedEffect(life, mood) {
+        LivingBots.setMood(life, mood.name)
+        if (still) {
+            repeat(12) { LivingBots.step(bot, life, .025, calm = true) }
+            frame++
+        }
+    }
     var visible by remember { mutableStateOf(false) }
+    var reaction by remember(life) { mutableLongStateOf(0L) }
     if (visible && !faceFramesPaused(still, front)) {
-        LaunchedEffect(life, mood) {
+        LaunchedEffect(life, mood, reaction) {
             var last = android.os.SystemClock.uptimeMillis()
             while (coroutineContext.isActive) {
                 val rest = mood == FaceMood.idle || mood == FaceMood.asleep
                 val delayMs = when {
-                    !rest || life.blink >= 0 -> 50L
+                    !rest || life.blink >= 0 || last - reaction < 900 -> 50L
                     mood == FaceMood.asleep -> 400L
                     else -> min(faceFrameIntervalNanos(px) / 1_000_000, ((life.nextBlink - life.t) * 1000).toLong().coerceAtLeast(45L))
                 }
@@ -136,7 +147,15 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
         }
     }
 
-    Box(modifier.size(size).trackVisibility { visible = it }, contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).trackVisibility { visible = it }.pointerInput(life, still, front) {
+        if (!still && front) awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            if (waitForUpOrCancellation() != null) {
+                LivingBots.poke(life)
+                reaction = android.os.SystemClock.uptimeMillis()
+            }
+        }
+    }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.requiredSize(size * CANVAS_SCALE).clearAndSetSemantics {}) {
             if (frame < 0L) return@Canvas
             val pose = LivingBots.poseOf(bot, life, px, dark)

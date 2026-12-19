@@ -145,6 +145,19 @@ class HostsTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class HostsUiAndStoresTest {
+    @Test fun recentConversationsBelongToOneAppAndHost() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        fun store(app: String, host: String) = com.waifucave.moss.phone.ui.RecentConversation(ctx, app, host, true)
+        store("bots", "studio").id = "alpha"
+        store("bots", "travel").id = "juniper"
+        store("code", "studio").id = "c1"
+        assertEquals("alpha", store("bots", "studio").id)
+        assertEquals("juniper", store("bots", "travel").id)
+        assertEquals("c1", store("code", "studio").id)
+        store("bots", "studio").id = null
+        assertNull(store("bots", "studio").id)
+        assertEquals("c1", store("code", "studio").id)
+    }
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun pinsAndTabBarStayIsolatedPerHostInPrefs() {
