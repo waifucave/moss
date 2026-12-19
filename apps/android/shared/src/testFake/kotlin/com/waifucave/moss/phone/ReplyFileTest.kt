@@ -32,3 +32,21 @@ class ReplyFileTest {
         assertEquals(listOf(Triple("c1", 14L, 1), Triple("c1", 15L, 1)), client.replyFileRequests)
     }
 }
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35])
+class ReplyViewerTest {
+    @Test fun anOpenedReplyUsesTheViewerAndAReadOnlyContentUri() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dir = java.io.File(ctx.cacheDir, "reply-files/test").apply { mkdirs() }
+        val file = java.io.File(dir, "report.pdf").apply { writeText("Report") }
+        val intent = com.waifucave.moss.phone.ui.replyViewer(ctx, file, false)
+        assertEquals(android.content.Intent.ACTION_VIEW, intent.action)
+        assertEquals("application/pdf", intent.type)
+        assertEquals(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
+        val uri = requireNotNull(intent.data)
+        assertEquals("content", uri.scheme)
+        assertEquals(ctx.packageName + ".replyfiles", uri.authority)
+        assertEquals("Report", ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() })
+    }
+}

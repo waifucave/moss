@@ -690,7 +690,11 @@ fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
         _ => return None,
     };
     let id = call_id(v, "callId", 256)?;
-    let parent = call_id(v, "parentCallId", 256).filter(|p| p != &id);
+    // The projector uses a parent tool's call id as the child's threadId. The root thread is "main".
+    // A direct parent wins for nested actions that share their outer call's thread.
+    let parent = call_id(v, "parentCallId", 256)
+        .or_else(|| call_id(v, "threadId", 256).filter(|thread| thread != "main"))
+        .filter(|p| p != &id);
     Some(ToolAction { call_id: id, parent_call_id: parent, name, failed })
 }
 

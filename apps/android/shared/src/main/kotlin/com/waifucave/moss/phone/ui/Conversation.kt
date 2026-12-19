@@ -294,14 +294,11 @@ fun ConversationScreen(
                                         android.widget.Toast.makeText(appCtx, "Couldn’t fetch this file.", android.widget.Toast.LENGTH_SHORT).show()
                                         return@launch
                                     }
-                                    val uri = FileProvider.getUriForFile(appCtx, appCtx.packageName + ".replyfiles", fetched)
-                                    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(fetched.extension.lowercase())
-                                        ?: if (f.picture) "image/*" else "application/octet-stream"
-                                    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
-                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    try { appCtx.startActivity(view) }
+                                    try { appCtx.startActivity(replyViewer(appCtx, fetched, f.picture)) }
                                     catch (_: android.content.ActivityNotFoundException) {
                                         android.widget.Toast.makeText(appCtx, "No app can open this file.", android.widget.Toast.LENGTH_SHORT).show()
+                                    } catch (_: IllegalArgumentException) {
+                                        android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
                                     } catch (_: SecurityException) {
                                         android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
                                     }
@@ -398,10 +395,13 @@ private val BOT_CAPSULE_OVERLAP = 14.dp
 private fun BotTop(bot: Bot, mood: FaceMood, search: (() -> Unit)?, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
-        Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).padding(horizontal = 8.dp)) {
+        Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT)
+            .background(Brush.verticalGradient(0f to c.background, .58f to c.background.copy(alpha = .94f), 1f to Color.Transparent))
+            .padding(horizontal = 8.dp)) {
             Row(Modifier.align(Alignment.TopStart).padding(top = 8.dp)) {
-                IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) }
-                if (search != null) IconButton(onClick = search) { Icon(Icons.Filled.Search, "Search bots", tint = c.text) }
+                val buttonColors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = c.softButton)
+                FilledTonalIconButton(onClick = onBack, colors = buttonColors) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) }
+                if (search != null) FilledTonalIconButton(onClick = search, colors = buttonColors) { Icon(Icons.Filled.Search, "Search bots", tint = c.text) }
             }
             Row(Modifier.align(Alignment.TopEnd).padding(top = 8.dp)) {
                 if (bell != null) RoundButton(Icons.Outlined.Notifications, if (count > 0) "Needs you" else "Notices", count, bell)
@@ -746,4 +746,11 @@ private fun ActionRow(action: ToolAction, open: Boolean, toggle: () -> Unit) {
         val status = when (action.failed) { true -> "Failed"; false -> "Done"; null -> "Started" }
         Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
     }
+}
+
+internal fun replyViewer(context: android.content.Context, file: java.io.File, picture: Boolean): Intent {
+    val uri = FileProvider.getUriForFile(context, context.packageName + ".replyfiles", file)
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+        ?: if (picture) "image/*" else "application/octet-stream"
+    return Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 }
