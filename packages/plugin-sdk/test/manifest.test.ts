@@ -565,7 +565,7 @@ describe("the OK's text", () => {
       contributes: { mcpServers: { tarot: { type: "stdio", command: "npx", args: ["tarot-mcp"] } } },
     });
     const lines = describeOk(r, { os: "linux" });
-    expect(lines).toContain("luna runs code on your computers.");
+    expect(lines).toContain("luna runs code on your environments.");
     expect(lines).toContain("Its code could read MOSS's logins and approve its own cards.");
     expect(lines).toContain("It restyles approval cards.");
     // Plain `approvals`: the cards its own tools' calls raise (the owner's ruling of 2026-11-17), said as such.
@@ -594,13 +594,13 @@ describe("the OK's text", () => {
     const caps = ["network:localhost:3000", "network:127.0.0.1:8080", "network:*.local" /* not a grant: too wide */, "network:printer.local", "network:10.0.0.5", "network:192.168.1.2:80", "network:[::1]:9000", "network:api.luna.example"];
     expect(localNetworkHosts(caps)).toEqual(["localhost:3000", "127.0.0.1:8080", "printer.local", "10.0.0.5", "192.168.1.2:80", "[::1]:9000"]);
     const local = validateManifest({ ...min(), engines: { moss: "^1.0.0" }, capabilities: ["network:localhost:3000", "network:api.luna.example"], ...code });
-    expect(describeOk(local, { os: "macos", hostNetworkHeld: true })).toContain("It can reach services on this computer or your local network: localhost:3000.");
+    expect(describeOk(local, { os: "macos", hostNetworkHeld: true })).toContain("It can reach services on this environment or your local network: localhost:3000.");
     expect(describeOk(listed, { os: "macos", hostNetworkHeld: true }).some((l) => l.includes("local network"))).toBe(false);
     // A remote MCP server on this computer or the local network says so too: the core's own client reaches it.
     const servers = (url: string) => validateManifest({ ...min(), engines: { moss: "^1.0.0" }, contributes: { mcpServers: { ollama: { type: "http", url } } } });
-    expect(describeOk(servers("http://localhost:11434/mcp"), { os: "macos" })).toContain("It can reach services on this computer or your local network: localhost:11434.");
-    expect(describeOk(servers("http://studio.local/mcp"), { os: "macos" })).toContain("It can reach services on this computer or your local network: studio.local.");
-    expect(describeOk(servers("http://dev.localhost:8080/mcp"), { os: "macos" })).toContain("It can reach services on this computer or your local network: dev.localhost:8080.");
+    expect(describeOk(servers("http://localhost:11434/mcp"), { os: "macos" })).toContain("It can reach services on this environment or your local network: localhost:11434.");
+    expect(describeOk(servers("http://studio.local/mcp"), { os: "macos" })).toContain("It can reach services on this environment or your local network: studio.local.");
+    expect(describeOk(servers("http://dev.localhost:8080/mcp"), { os: "macos" })).toContain("It can reach services on this environment or your local network: dev.localhost:8080.");
     expect(describeOk(servers("https://mcp.example.com/mcp"), { os: "macos" }).some((l) => l.includes("local network"))).toBe(false);
   });
 
@@ -627,7 +627,7 @@ describe("the OK's text", () => {
     });
     expect(r.ok).toBe(true);
     expect(r.envSecrets).toEqual([]);
-    expect(describeOk(r, { os: "macos" }).some((l) => l.includes("environment"))).toBe(false);
+    expect(describeOk(r, { os: "macos" }).some((l) => l.includes("gets your keys in its environment"))).toBe(false);
     const http = validateManifest({ ...min(), engines: { moss: "^1.0.0" }, contributes: { mcpServers: { web: { type: "http", url: "https://x.example/mcp", headers: { Authorization: "${secretFile:LUNA_KEY}" } } } } });
     expect(http.issues.some((i) => i.code === "secret_file_outside_stdio")).toBe(true);
     expect(parseInterpolation("${secretFile:LUNA_KEY}")).toEqual({ ok: true, parts: [{ kind: "secretFile", key: "LUNA_KEY" }] });
@@ -637,7 +637,7 @@ describe("the OK's text", () => {
   // #406's review: where there's no plugin fence, a plugin's programs run unconfined, and the OK says so.
   test("without MOSS's sandbox on this computer, a code plugin's OK says its programs run without it", () => {
     const r = validateManifest({ ...min(), engines: { moss: "^1.0.0" }, contributes: { mcpServers: { s: { type: "stdio", command: "luna-mcp" } } } });
-    const line = "Its programs run without MOSS's sandbox on this computer.";
+    const line = "Its programs run without MOSS's sandbox on this environment.";
     expect(describeOk(r, { os: "linux", sandboxed: false })).toContain(line);
     expect(describeOk(r, { os: "macos", sandboxed: true })).not.toContain(line);
     expect(describeOk(r, { os: "macos" })).not.toContain(line);
@@ -869,12 +869,12 @@ describe("a host of its own that runs programs (`host.programs`, the owner's vid
     const own = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own", programs: true } });
     expect([own.ok, own.hostPrograms, own.ownPrograms]).toEqual([true, true, false]);
     const lines = describeOk(own, { os: "macos", sandboxed: true });
-    expect(lines).toContain("It runs programs on this computer, limited to its own folder and the files you pick.");
+    expect(lines).toContain("It runs programs on this environment, limited to its own folder and the files you pick.");
     expect(lines).not.toContain("It runs its own programs, which MOSS doesn't confine.");
     // Where there's no plugin fence, no promise of limits; the no-sandbox line follows.
     const bare = describeOk(own, { os: "linux", sandboxed: false });
-    expect(bare).toContain("It runs programs on this computer.");
-    expect(bare.indexOf("It runs programs on this computer.")).toBeLessThan(bare.indexOf("Its programs run without MOSS's sandbox on this computer."));
+    expect(bare).toContain("It runs programs on this environment.");
+    expect(bare.indexOf("It runs programs on this environment.")).toBeLessThan(bare.indexOf("Its programs run without MOSS's sandbox on this environment."));
     // A third-party child's host can't: the OK card that would say so is the top plugin's.
     const child = validateManifest({ manifest: 1, name: "Cut", host: { entry: "host/index.ts", process: "own", programs: true } }, { folderName: "cut", parent: { id: "tarot", namespace: "tarot" } });
     expect([child.ok, has(child, "host_programs_top_only", "plugin"), child.hostPrograms]).toEqual([false, true, false]);
@@ -893,8 +893,8 @@ describe("a host of its own that runs programs (`host.programs`, the owner's vid
     const base = { ...min(), engines: { moss: "^1.0.0" } };
     const files = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own", programs: { picks: "files" } } });
     expect([files.ok, files.hostPrograms, files.hostProgramsPicksViaFiles]).toEqual([true, true, true]);
-    expect(describeOk(files, { os: "macos", sandboxed: true })).toContain("It runs programs on this computer, limited to its own folders; the files you pick reach its host only through MOSS's files.");
-    expect(describeOk(files, { os: "linux", sandboxed: false })).toContain("It runs programs on this computer.");
+    expect(describeOk(files, { os: "macos", sandboxed: true })).toContain("It runs programs on this environment, limited to its own folders; the files you pick reach its host only through MOSS's files.");
+    expect(describeOk(files, { os: "linux", sandboxed: false })).toContain("It runs programs on this environment.");
     // `true` is unchanged: no such flag, the picks line.
     const fenced = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own", programs: true } });
     expect(fenced.hostProgramsPicksViaFiles).toBeUndefined();

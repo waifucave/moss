@@ -35,13 +35,13 @@
     {
       "name": "computers.read",
       "lets": "Read the computer registry: each computer's folders, level and state",
-      "ok": "sees your computers, their folders and levels",
+      "ok": "sees your environments, their folders and levels",
       "warns": false
     },
     {
       "name": "computers.control",
       "lets": "Take and release holds and the user-working mark, learn where MOSS's windows are, and say when an action is running",
-      "ok": "controls the screen and input of your computers",
+      "ok": "controls the screen and input of your environments",
       "warns": true
     },
     {
@@ -101,7 +101,7 @@
     {
       "name": "files",
       "lets": "Read and write files through the folder tree, inside the fence",
-      "ok": "reads and writes files on your computers",
+      "ok": "reads and writes files on your environments",
       "warns": false
     },
     {
@@ -119,7 +119,7 @@
     {
       "name": "terminal",
       "lets": "Open terminals on the user's computers from a component (never on one at read-only), and resize, read and close its own: what a terminal runs is only what the user types or pastes into it, which the app hands over itself; no call of the plugin's writes to one",
-      "ok": "opens terminals on your computers that run what you type in them, as you, outside MOSS's sandbox, and sees what they show",
+      "ok": "opens terminals on your environments that run what you type in them, as you, outside MOSS's sandbox, and sees what they show",
       "warns": true
     },
     {

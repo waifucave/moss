@@ -29,7 +29,8 @@
 // and never leave the daemon. For any reader but the user's own app and devices (a plugin's `conversation.read`, a
 // session, the CLI a bot can run), the sealed parts of approval and elicitation events are left out (§5.4: "sealed card
 // fields never reach it"), and of the streaming events only the reply's text is sent.
-import { MossSessionEvent, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { MossSessionEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { z } from "zod";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
 import { ThinkingBlocks } from "../projector/thinking";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
@@ -77,6 +78,13 @@ export function bridgeToolName(title: string | undefined): string | undefined {
   return m === null ? title : `mcp__${m[1]}`;
 }
 
+/** The `files` a finished reply's record carries (`reply-files.ts` stamped them on the driver event), re-read
+ *  against the protocol: a log may come from elsewhere, so what does not parse is left out whole. */
+function replyFilesOfEvent(event: { type: string; [key: string]: unknown }): { files: ReplyFile[] } | Record<string, never> {
+  const parsed = z.array(ReplyFile).min(1).max(20).optional().safeParse(event["files"]);
+  return parsed.success && parsed.data !== undefined ? { files: parsed.data } : {};
+}
+
 /** How lane K's ACP driver's records read on the wire (item 90's live tab): its text as the assistant's message, a
  *  tool call as a tool call, a call's end as its result, a thought as the thinking block a runtime's reasoning is (titled by
  *  the same rules: the provider's bold heading, else an action title from the text, else none). Usage stays in the daemon.
@@ -87,9 +95,9 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
     case "agent_text":
       if (s("text") === undefined || s("text") === "") return undefined;
       // A piece of a reply said in several: streaming text (the reply's end is the message).
-      return (s("reply") ?? "") !== "" ? { type: "assistant_delta", delta: s("text") } : { type: "assistant_message", text: s("text") };
+      return (s("reply") ?? "") !== "" ? { type: "assistant_delta", delta: s("text") } : { type: "assistant_message", text: s("text"), ...replyFilesOfEvent(event) };
     case "agent_text_end":
-      return s("text") === undefined || s("text") === "" ? undefined : { type: "assistant_message", text: s("text") };
+      return s("text") === undefined || s("text") === "" ? undefined : { type: "assistant_message", text: s("text"), ...replyFilesOfEvent(event) };
     case "agent_thought": {
       const text = s("text");
       if (text === undefined || text === "") return undefined;
@@ -231,6 +239,20 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
       // Core-only records (a grant, a copied grant) never reach a client, whatever the wire's list says.
       if (CORE_ONLY_EVENT_TYPES.has(event.type) || !WIRE_EVENT_TYPES.has(event.type) || HOST_EVENT_TYPES.has(event.type)) return undefined;
       const out: WireEvent = { ...structuredClone(event), ...envelope, ...(typeof event.threadId === "string" ? {} : { threadId }) };
+      // A reply's file entries are re-read against the protocol (a log may come from elsewhere): what does not
+      // parse leaves the message as it was; a `reply_files` event without valid entries is not shown at all.
+      if (event.type === "assistant_message" && out["files"] !== undefined) {
+        const files = replyFilesOfEvent(out);
+        if ("files" in files) out["files"] = files.files;
+        else delete out["files"];
+      }
+      if (event.type === "reply_files") {
+        const files = replyFilesOfEvent(out);
+        if (!("files" in files)) return undefined;
+        out["files"] = files.files;
+        if (typeof out["caption"] !== "string") delete out["caption"];
+        else out["caption"] = (out["caption"] as string).slice(0, 500);
+      }
       if (opts.sealed) for (const field of SEALED_FIELDS[event.type] ?? []) delete out[field];
       return out;
     }

@@ -26,7 +26,7 @@ describe("statusPhrase", () => {
     ["an edit, no name", "working", "MultiEdit", undefined, undefined, "Editing a file"],
     ["the browser", "working", "mcp__moss__Browser", undefined, undefined, "Using the browser"],
     ["a browser plugin's tool", "working", "mcp__moss_browser__Open", undefined, undefined, "Using the browser"],
-    ["computer use", "working", "mcp__opensky__Click", undefined, undefined, "Using the environment"],
+    ["computer use", "working", "mcp__opensky__Click", undefined, undefined, "Using the computer"],
     ["a plugin's tool with its title", "working", "mcp__lamp__SetHue", undefined, "Lamp colour", "Using Lamp colour"],
     ["a plugin's tool without one", "working", "mcp__lamp__SetHue", undefined, undefined, "Using SetHue"],
     ["making a bot", "working", "mcp__moss__CreateBot", undefined, undefined, "Making a bot"],

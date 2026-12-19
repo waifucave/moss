@@ -456,9 +456,9 @@ describe("the Plugins page: what is installed", () => {
   });
 
   test("a plugin not for this environment says so in its row, with the platforms it supports", () => {
-    const notHere = { ...INSTALLED[0]!, state: "off", enabled: false, reason: "Not for this computer: it supports windows-x64" } as never;
+    const notHere = { ...INSTALLED[0]!, state: "off", enabled: false, reason: "Not for this environment: it supports windows-x64" } as never;
     render(<Installed plugins={[notHere]} query="" onQuery={() => undefined} onOpen={() => undefined} />);
-    expect(document.querySelector("[data-not-here]")?.textContent).toBe("Not for this computer: it supports windows-x64");
+    expect(document.querySelector("[data-not-here]")?.textContent).toBe("Not for this environment: it supports windows-x64");
   });
 
   test("a plugin without notify has no mute switch", async () => {

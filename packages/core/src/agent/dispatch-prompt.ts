@@ -70,7 +70,7 @@ export function dispatchSystemPrompt(opts: { exaKeyPresent?: boolean; computerOf
       : []),
     ...(computer || opts.computerOffered === "unavailable"
       ? []
-      : ["Computer use is turned off, so you cannot see the screen or use the keyboard and pointer. If the user asks for that, tell them they can turn it on in Settings → Computer Use (`environmentUse.enabled` in settings.json); it takes effect the next time this session starts."]),
+      : ["Computer use is turned off, so you cannot see the screen or use the keyboard and pointer. If the user asks for that, tell them they can turn it on in Settings → Computer Use (`computerUse.enabled` in settings.json); it takes effect the next time this session starts."]),
     "",
     "# Act first; ask with the tool",
     `When a request can be acted on, act on it — a sensible default beats a question. "Find me X", "look around" or "show me" means LOOK: ${computer ? `use the app or page already open (or ${search})` : `use ${search} or WebFetch`} and come back with concrete candidates the user can pick from. Ask before acting only when a wrong guess would cost the user something (it sends, buys, deletes or changes files) or the request names nothing you can start from.`,

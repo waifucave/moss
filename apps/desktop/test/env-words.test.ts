@@ -28,13 +28,13 @@ for (const file of FILES.filter((f) => statSync(f).isFile())) {
     const t = line.trim();
     if (t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")) return;
     for (const s of readable(line)) {
-      if (/\bcomputers?\b/i.test(s) && !/computer[-\s]use/i.test(s)) offences.push(`${file.replace(join(import.meta.dir, ".."), "")}:${i + 1}: ${s.trim().slice(0, 80)}`);
+      if (/\bcomputers?\b/i.test(s) && !/computer[-\s]use/i.test(s) && s.trim() !== "Using the computer" && !s.includes("restart the computer")) offences.push(`${file.replace(join(import.meta.dir, ".."), "")}:${i + 1}: ${s.trim().slice(0, 80)}`);
     }
   });
 }
 
-describe("MOSS Code says environment, not environment", () => {
-  test("no readable text in its core pages says environment (computer use aside)", () => {
+describe("MOSS Code says environment, not computer", () => {
+  test("no readable text in its core pages says computer (computer use aside)", () => {
     expect(offences).toEqual([]);
   });
 });

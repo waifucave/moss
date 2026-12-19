@@ -74,7 +74,7 @@ describe("computers.* in a real plugin host (row 2.25)", () => {
       // With computers.control: each member, and what it answers.
       expect(await call("ctl", "list")).toEqual({ value: [expect.objectContaining({ name: "Studio" })] });
       expect(await call("ctl", "get", "Studio")).toEqual({ value: expect.objectContaining({ name: "Studio" }) });
-      expect(await call("ctl", "get", "Nowhere")).toEqual({ error: expect.stringMatching(/^not_found: no computer Nowhere/) });
+      expect(await call("ctl", "get", "Nowhere")).toEqual({ error: expect.stringMatching(/^not_found: no environment Nowhere/) });
       const taken = await call<{ value: { held: boolean; hold: { id: string; pluginId: string } } }>("ctl", "takeHold", "Studio", { kind: "app", app: "Figma" });
       expect(taken.value).toMatchObject({ held: true, hold: { pluginId: "ctl" } });
       expect(await call("ctl", "holds", "Studio")).toEqual({ value: expect.objectContaining({ holds: [expect.objectContaining({ id: taken.value.hold.id })] }) });

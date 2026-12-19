@@ -1117,6 +1117,16 @@ function wireBridge(): void {
     if (!headless) void shell.openExternal(url);
     return true;
   });
+  handle("moss:open-reply-file", async (w, a) => {
+    const bot = str(a.bot, 200);
+    const seq = typeof a.seq === "number" && Number.isInteger(a.seq) && a.seq >= 0 ? a.seq : undefined;
+    const n = typeof a.n === "number" && Number.isInteger(a.n) && a.n >= 1 && a.n <= 20 ? a.n : undefined;
+    const action = a.action === "open" || a.action === "reveal" || a.action === "stat" ? a.action : undefined;
+    if (bot === undefined || seq === undefined || n === undefined || action === undefined) return { ok: false };
+    // Opening or revealing is the person's own press; asking (`stat`, for a gone file's greyed chip) is a read.
+    if (action !== "stat" && (headless || !personPressed(w))) return { ok: false };
+    return engine.openReplyFile(bot, seq, n, action);
+  });
   handle("moss:restore-bot", (w, a) => {
     const id = str(a.id, 64);
     if (id === undefined || !personPressed(w)) return false;

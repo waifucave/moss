@@ -650,7 +650,7 @@ describe("plugin.setOptedOut", () => {
     const ok = await call({ id: "luna", computer: "Beta", out: true }, APP);
     await waitFor("luna gone from B", () => b.opened.registry.get("luna") === undefined);
     console.log(`row: plugin.setOptedOut: from a bot "${bot}"; from a plugin "${plugin}"; an unknown environment "${stranger}"; Beta ${ok}, B holds luna=${b.opened.registry.get("luna") !== undefined}, A holds luna=${a.opened.registry.get("luna") !== undefined}`);
-    expect([bot.includes("only the user"), plugin.includes("only the user"), stranger, ok, a.opened.registry.get("luna") !== undefined]).toEqual([true, true, "not one of your computers: Gamma", JSON.stringify({ applied: true }), true]);
+    expect([bot.includes("only the user"), plugin.includes("only the user"), stranger, ok, a.opened.registry.get("luna") !== undefined]).toEqual([true, true, "not one of your environments: Gamma", JSON.stringify({ applied: true }), true]);
   });
 });
 
@@ -670,7 +670,7 @@ describe("which environment a name means", () => {
     await a.d.registry.revoke(w.c.devices.get("Gamma")!.id);
     const answers = [await call("Pocket"), await call("Tabs"), await call("Gamma"), await call("Beta")];
     console.log(`row: plugin.setOptedOut by name: ${answers.join(" | ")}`);
-    expect(answers).toEqual(["not one of your computers: Pocket", "not one of your computers: Tabs", "not one of your computers: Gamma", "luna isn't in the synced plugin list"]);
+    expect(answers).toEqual(["not one of your environments: Pocket", "not one of your environments: Tabs", "not one of your environments: Gamma", "luna isn't in the synced plugin list"]);
   });
 });
 

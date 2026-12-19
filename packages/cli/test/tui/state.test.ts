@@ -506,17 +506,17 @@ describe("state.ts — pending cards (f)", () => {
     });
   });
 
-  test("a default-allow card (EnvironmentV2's desktop switch) keeps its countdown; a timeout ALLOW is never noted as a person's approval", () => {
+  test("a default-allow card (ComputerV2's desktop switch) keeps its countdown; a timeout ALLOW is never noted as a person's approval", () => {
     let s = initialState();
     s = reduce(s, { type: "approval_requested", threadId: "main", callId: "cu_1", toolName: "ComputerV2", summary: "Switch?", expiresAt: T0 + 60_000, onTimeout: "allow", options: [{ id: "switch", label: "Switch now" }] }, T0);
     expect(s.pending).toMatchObject({ kind: "approval", callId: "cu_1", expiresAt: T0 + 60_000, onTimeout: "allow" });
     s = reduce(s, { type: "approval_resolved", threadId: "main", callId: "cu_1", approved: true, by: "timeout" }, T0 + 60_000);
-    expect(s.committed).toContainEqual({ kind: "note", text: "allowed EnvironmentV2 — no answer in time" });
+    expect(s.committed).toContainEqual({ kind: "note", text: "allowed ComputerV2 — no answer in time" });
     // An ordinary card has neither field.
     s = reduce(s, { type: "approval_requested", threadId: "main", callId: "c2", toolName: "bash", summary: "ls", expiresAt: T0 + 9 }, T0);
     expect(Object.prototype.hasOwnProperty.call(s.pending!, "onTimeout")).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(s.pending!, "expiresAt")).toBe(false);
-    expect(approvalResolvedNote("ComputerV2", false, "desktop-prompt")).toBe("denied EnvironmentV2 (on the on-screen prompt)");
+    expect(approvalResolvedNote("ComputerV2", false, "desktop-prompt")).toBe("denied ComputerV2 (on the on-screen prompt)");
     expect(approvalResolvedNote("bash", false, "timeout")).toBe("denied bash");
   });
 
@@ -585,7 +585,7 @@ describe("state.ts — user messages", () => {
     expect(s.committed).toEqual([{ kind: "note", text: "↻ child session update" }]);
   });
 
-  test("EnvironmentV2 wake triggers: armed → a note; the wake message (environment-wake) → what happened, from the pair — never the model's text", () => {
+  test("ComputerV2 wake triggers: armed → a note; the wake message (environment-wake) → what happened, from the pair — never the model's text", () => {
     let s = initialState();
     s = reduce(s, { type: "wake_armed", threadId: "main", wakeId: "wk_000000000001", condition: "clicked", targetLabel: "Chrome — Dashboard", elementLabel: "“Submit for review”", expiresAt: 1 }, T0);
     expect(s.committed).toEqual([{ kind: "note", text: "⏳ waiting for you to click “Submit for review” in Chrome — Dashboard" }]);
@@ -605,7 +605,7 @@ describe("state.ts — user messages", () => {
     expect(s.wakes).toEqual({});
   });
 
-  test("EnvironmentV2 wake triggers: a SILENT expiry (woken: false) is said at once as 'ran out' and never glued onto a later wake's note", () => {
+  test("ComputerV2 wake triggers: a SILENT expiry (woken: false) is said at once as 'ran out' and never glued onto a later wake's note", () => {
     let s = initialState();
     s = reduce(s, { type: "wake_armed", threadId: "main", wakeId: "wk_00000000000a", condition: "appeared", targetLabel: "Mail — Inbox", elementLabel: "“Sent”", expiresAt: 1 }, T0);
     s = reduce(s, { type: "wake_armed", threadId: "main", wakeId: "wk_00000000000b", condition: "clicked", targetLabel: "Chrome — Dashboard", elementLabel: "“Submit”", expiresAt: 1 }, T0);
