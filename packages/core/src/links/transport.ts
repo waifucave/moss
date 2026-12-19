@@ -424,15 +424,22 @@ export class MossLinkTransport implements LinkTransport {
     l.shutdown(CLOSE_REVOKED, "the device was revoked");
   }
 
+  /** @internal A session was adopted: the tick runs only while sessions live (its work is their keepalives and
+   *  silence closes), so adoption starts it again. */
+  sessionAdopted(): void { this.#schedule(); }
+
   #schedule(): void {
-    if (this.#closed) return;
+    if (this.#closed || this.#tick !== undefined) return;
     const every = Math.max(250, Math.floor(Math.min(this.#o.keepaliveMs, this.#o.directKeepaliveMs) / 2));
     const due = this.#o.clock.monotonic() + every;
     this.#tick = this.#o.clock.setTimeout(() => {
+      this.#tick = undefined;
       // How late this check itself ran: after a stall of THIS engine's loop the peer's bytes may sit unread.
       const late = Math.max(0, this.#o.clock.monotonic() - due);
       for (const l of this.#links.values()) l.tick(late);
-      this.#schedule();
+      // Nothing connected: the tick has no session to keep alive or close for silence, so it stops here and the
+      // next adoption starts it again. An idle engine with its links down pays no tick a second for that.
+      if ([...this.#links.values()].some((l) => l.sessions.size > 0)) this.#schedule();
     }, every);
   }
 }
@@ -618,6 +625,7 @@ class PeerLink implements Link {
       return;
     }
     this.sessions.add(s);
+    this.#t.sessionAdopted();
     this.lastSeq = Math.max(this.lastSeq, s.seq);
     const wasUp = this.#best !== undefined;
     // The peer's engine started again while this side still held the link as up (it was gone and back before the silence
