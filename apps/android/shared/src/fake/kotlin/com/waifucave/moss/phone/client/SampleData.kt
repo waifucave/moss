@@ -473,4 +473,234 @@ object SampleData {
         TabPiece.Frame(true, 2_000, tabJPEG(217, "Quarterly report")),
         TabPiece.Frame(true, 3_000, tabJPEG(191, "Quarterly report")),
     )
+
+    // The one settings list (`settings.list`, `settings.choices`, `settings.set`)
+
+    val settingsChoicesByList: Map<String, List<SettingChoice>> = mapOf(
+        "models" to listOf(
+            SettingChoice(SettingValue.Text("fireworks/kimi-k3"), "Kimi K3"),
+            SettingChoice(SettingValue.Text("anthropic/claude-sonnet-4-6-extended"), "Anthropic Claude Sonnet 4.6 Extended Context"),
+            SettingChoice(SettingValue.Text("openai/gpt-5"), "GPT-5"),
+        ),
+    )
+
+    val settingsEnvironments: List<SettingsComputerList> = listOf(
+        SettingsComputerList(
+            computer = computerName,
+            device = "dev_studio",
+            isSelf = true,
+            online = true,
+            asOf = ago(10),
+            entries = listOf(
+                SettingsEntry(
+                    id = "levels.default",
+                    section = "levels",
+                    title = "Approval level",
+                    help = "Controls when MOSS asks for your approval before running commands or editing files.",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "choice",
+                    choices = listOf(
+                        SettingChoice(SettingValue.Text("ask"), "Ask before risky actions"),
+                        SettingChoice(SettingValue.Text("accept-edits"), "Accept edits"),
+                        SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true),
+                    ),
+                    value = SettingValue.Text("ask"),
+                    change = SettingChange.confirm,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "keys.defaultModel",
+                    section = "keys",
+                    title = "Default model",
+                    help = "The model used for new bots and coding sessions unless you pick another.",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "choice",
+                    choicesFrom = "models",
+                    value = SettingValue.Text("anthropic/claude-sonnet-4-6-extended"),
+                    change = SettingChange.yes,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "keys.anthropic",
+                    section = "keys",
+                    title = "Anthropic key",
+                    help = "Stored encrypted on this environment. Never kept on your phone.",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "secret",
+                    value = null,
+                    set = true,
+                    change = SettingChange.yes,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "keys.openai",
+                    section = "keys",
+                    title = "OpenAI key",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "secret",
+                    value = null,
+                    set = false,
+                    change = SettingChange.yes,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "devices.relay",
+                    section = "devices",
+                    title = "Relay",
+                    help = "Relay used when your phone and environment are on different networks.",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "choice",
+                    choices = listOf(
+                        SettingChoice(SettingValue.Text("n0"), "n0's public relays across every region"),
+                        SettingChoice(SettingValue.Text("direct"), "Direct only"),
+                    ),
+                    value = SettingValue.Text("n0"),
+                    change = SettingChange.yes,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "notifications.enabled",
+                    section = "notifications",
+                    title = "Desktop alerts",
+                    help = "Show alerts on this environment when a bot finishes.",
+                    apps = listOf("moss"),
+                    kind = "toggle",
+                    value = SettingValue.Bool(true),
+                    change = SettingChange.yes,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "tools.maxConcurrent",
+                    section = "tools",
+                    title = "Max agents",
+                    help = "How many coding agents may run at once on this environment.",
+                    apps = listOf("moss-code"),
+                    kind = "number",
+                    min = 1.0,
+                    max = 16.0,
+                    value = SettingValue.Number(4.0),
+                    change = SettingChange.yes,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "account.label",
+                    section = "account",
+                    title = "Environment note",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "text",
+                    value = SettingValue.Text("Main desk"),
+                    change = SettingChange.yes,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "tools.computerUse",
+                    section = "tools",
+                    title = "Computer use",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "toggle",
+                    value = SettingValue.Bool(false),
+                    hereLine = "Change this on Studio.",
+                    change = SettingChange.here,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "account.version",
+                    section = "account",
+                    title = "Engine",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "state",
+                    value = SettingValue.Text("0.9.4"),
+                    change = SettingChange.no,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "future.gauge",
+                    section = "account",
+                    title = "Future control",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "gauge",
+                    value = SettingValue.Number(50.0),
+                    change = SettingChange.yes,
+                    asOf = ago(10),
+                ),
+            ),
+        ),
+        SettingsComputerList(
+            computer = "Laptop",
+            device = "dev_laptop",
+            isSelf = false,
+            online = false,
+            asOf = ago(7200),
+            entries = listOf(
+                SettingsEntry(
+                    id = "levels.default",
+                    section = "levels",
+                    title = "Approval level",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "choice",
+                    choices = listOf(
+                        SettingChoice(SettingValue.Text("ask"), "Ask before risky actions"),
+                    ),
+                    value = SettingValue.Text("ask"),
+                    change = SettingChange.confirm,
+                    asOf = ago(7200),
+                ),
+            ),
+        ),
+    )
+
+    // Second host (scenario multiHost): completely distinct bots, sessions, notices, and settings.
+    const val secondHostId = "host_workstation"
+    const val secondHostName = "Workstation"
+
+    val secondHostBots: List<Bot> = listOf(
+        Bot("cedar", "Cedar", model = "openai/gpt-5", face = BotFaceSpec(color = "sage"), state = BotState.idle, computer = secondHostName, mainSession = "s_cedar"),
+        Bot("rowan", "Rowan", model = "anthropic/claude-sonnet", face = BotFaceSpec(color = "amber"), state = BotState.idle, computer = secondHostName, mainSession = "s_rowan"),
+    )
+
+    val secondHostSummaries: List<BotSummary> = listOf(
+        BotSummary("cedar", last("Nightly build passed on Workstation.", BotSummary.From.bot, ago(180)), unread = true),
+        BotSummary("rowan", last("Benchmarks are ready.", BotSummary.From.bot, ago(4200)), unread = false),
+    )
+
+    val secondHostSessions: List<SessionRow> = listOf(
+        SessionRow("w1", computer = secondHostName, title = "Optimize shader pipeline", status = SessionStatus.prompting, startedAt = ago(900), updatedAt = ago(15),
+            backend = "codex", model = "gpt-5-codex", root = "home/Workstation/render", branch = "perf", changes = 6),
+    )
+
+    val secondHostSettingsEnvironments: List<SettingsComputerList> = listOf(
+        SettingsComputerList(
+            computer = secondHostName,
+            device = "dev_workstation",
+            isSelf = true,
+            online = true,
+            asOf = ago(5),
+            entries = listOf(
+                SettingsEntry(
+                    id = "levels.default",
+                    section = "levels",
+                    title = "Approval level",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "choice",
+                    choices = listOf(
+                        SettingChoice(SettingValue.Text("ask"), "Ask before risky actions"),
+                        SettingChoice(SettingValue.Text("accept-edits"), "Accept edits"),
+                    ),
+                    value = SettingValue.Text("accept-edits"),
+                    change = SettingChange.confirm,
+                    asOf = ago(5),
+                ),
+                SettingsEntry(
+                    id = "account.version",
+                    section = "account",
+                    title = "Engine",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "state",
+                    value = SettingValue.Text("0.9.5"),
+                    change = SettingChange.no,
+                    asOf = ago(5),
+                ),
+            ),
+        ),
+    )
 }

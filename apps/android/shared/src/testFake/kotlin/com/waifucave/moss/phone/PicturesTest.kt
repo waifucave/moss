@@ -180,6 +180,9 @@ val PICTURES = listOf(
     // Both first screens scrolled: the top row stays at the top and the list passes under its fade.
     Picture("moss-53-list-scrolled", false, FakeLaunch.of().still(), scroll = "bots-list"),
     Picture("code-37-sessions-scrolled", true, FakeLaunch.of().still(), scroll = "sessions-list"),
+    // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
+    moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
+    code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
 )
 
 /**
