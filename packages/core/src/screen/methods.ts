@@ -54,7 +54,7 @@ export function screenMethodHandlers(o: ScreenMethodOptions): Record<string, Met
     }),
     [M.screenWatch.name]: handler(M.screenWatch, async (p, ctx) => {
       const device = deviceOf(ctx);
-      return run(() => host.watch({ device, display: p.display, ...(p.maxKbps !== undefined ? { maxKbps: p.maxKbps } : {}), ...(p.window !== undefined ? { window: p.window } : {}) }));
+      return run(() => host.watch({ device, display: p.display, ...(p.preview ? { preview: true } : {}), ...(p.maxKbps !== undefined ? { maxKbps: p.maxKbps } : {}), ...(p.window !== undefined ? { window: p.window } : {}) }));
     }),
     [M.screenPermissions.name]: handler(M.screenPermissions, async () => withReason(await host.permissions())),
     [M.screenAsk.name]: handler(M.screenAsk, async (_p, ctx) => {

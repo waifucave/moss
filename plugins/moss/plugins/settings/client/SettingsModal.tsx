@@ -718,8 +718,8 @@ function Page({ props }: { props: SettingsModalProps }) {
                   <span className="cl-settings__level" data-level={l.level}>{name(l.level)}</span>
                 )}
                 {props.onWatchScreen && !l.here ? (
-                  <button type="button" className="cl-settings__button" data-watch-screen aria-label={S.watchScreenOf(l.computer)} onClick={() => props.onWatchScreen?.(l.computer)}>
-                    {S.watchScreen}
+                  <button type="button" className="cl-settings__button" data-watch-screen disabled={!!l.screenUnavailable} aria-label={l.screenUnavailable ? `${l.computer} — ${l.screenUnavailable}` : S.watchScreenOf(l.computer)} onClick={() => props.onWatchScreen?.(l.computer)}>
+                    {l.screenUnavailable ?? S.watchScreen}
                   </button>
                 ) : null}
               </Row>

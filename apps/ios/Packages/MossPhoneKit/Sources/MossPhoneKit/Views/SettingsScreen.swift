@@ -4,6 +4,7 @@ import UIKit
 /// Settings, as on the desktop: a first page of tabs (this phone's own at the top, then one per section of the environment's
 /// settings list, in its order), each pushing its own page; a search over every setting names the tab each is in.
 public struct SettingsScreen: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: SettingsModel
     let appName: String
     let simulatedCamera: Bool
@@ -135,6 +136,9 @@ public struct SettingsScreen: View {
             Text("Change \(pending.entry.title) to \(pending.choice.title)?")
         }
         .task { await model.run() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active && model.loadedSettings { Task { await model.reloadSettings() } }
+        }
         .tint(Theme.accent)
     }
 

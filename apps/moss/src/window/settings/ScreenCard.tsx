@@ -53,9 +53,15 @@ export function ScreenCard() {
   const take = useCallback((r: ScreenGrantsRow | { waiting: true }): boolean => {
     if ("waiting" in r) return false;
     setGrants(r);
+    if (r.available) setNote(undefined);
     return true;
   }, []);
-  useEffect(() => { void bridge().screenGrants().then(take, () => undefined); }, [take]);
+  useEffect(() => {
+    const refresh = () => { void bridge().screenGrants().then(take, () => undefined); };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [take]);
   // After a press the person may still be at macOS's prompt: read again for a while, then stop.
   useEffect(() => {
     if (polls === 0 || polls > SCREEN_POLL_MAX) return;
@@ -67,19 +73,20 @@ export function ScreenCard() {
     return () => clearTimeout(t);
   }, [polls, grants, take]);
   if (grants === undefined) return null;
+  const checking = polls > 0 && polls <= SCREEN_POLL_MAX && grants.os === undefined && grants.available && !grants.screenRecording;
   const allowed = grants.available && grants.screenRecording && grants.accessibility;
   const press = async (): Promise<void> => {
     setNote(undefined);
+    setPolls(1);
     try {
-      if (take(await bridge().askScreenGrants())) setPolls(1);
-      else setNote("The engine didn't answer. Try again in a moment.");
+      if (!take(await bridge().askScreenGrants())) setNote("The engine didn't answer. Try again in a moment.");
     } catch { setNote("The engine didn't answer. Try again in a moment."); }
   };
   return (
     <section className="settings-section" data-settings="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
       <h2>Screen viewing<HelpMark text={screenDetailLine(grants)} /></h2>
-      <p data-screen-state>{screenStateLine(grants)}</p>
-      {screenOffersAllow(grants) ? <div className="ma2-pair__row"><button type="button" className="text-button" onClick={() => void press()} data-screen-button>Allow…</button></div> : null}
+      <p data-screen-state>{checking ? "Checking Screen Recording… MOSS Screen reopens automatically when idle." : screenStateLine(grants)}</p>
+      {!checking && screenOffersAllow(grants) ? <div className="ma2-pair__row"><button type="button" className="text-button" onClick={() => void press()} data-screen-button>Allow…</button></div> : null}
       {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
     </section>
   );

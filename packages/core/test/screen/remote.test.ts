@@ -58,6 +58,32 @@ async function watched(s: Setup, owner = 1, args: { display?: number; window?: n
 }
 
 describe("the app's view watches another computer's display through its own engine", () => {
+  test("preview has no input, then take over, move and type on the same display and stop", async () => {
+    const s = setup();
+    const display = (await s.a.displays("Studio")).displays[0]!.id;
+    const preview = await s.a.watch(1, { computer: "Studio", display, preview: true });
+    expect(preview.mode).toBe("stills");
+    const stills = new AppDuplex();
+    s.a.attach(preview.session, stills);
+    expect(s.helper.ops("start")[0]!.codec).toBe("jpeg");
+    stills.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "move", x: 1, y: 1 }));
+    await flush();
+    expect(s.helper.ops("input")).toHaveLength(0);
+    s.a.stop(1, preview.session);
+    const { answer, app } = await watched(s, 1, { display });
+    expect(answer.mode).toBeUndefined();
+    await until(() => s.b.host.sessions()[0]?.control === true);
+    app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "move", x: 30, y: 50 }),
+      encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "keyDown", code: 36 }),
+      encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "keyUp", code: 36 }));
+    await until(() => s.helper.ops("input").length === 3);
+    expect(s.helper.ops("input").map(op => op.kind)).toEqual(["move", "keyDown", "keyUp"]);
+    s.a.stop(1, answer.session);
+    await until(() => s.helper.ops("stop").length === 2);
+    expect(s.b.host.sessions()).toEqual([]);
+    expect(s.a.list()).toEqual([]);
+  });
+
   test("lists B's displays through peer.call as the person", async () => {
     const s = setup();
     const out = await s.a.displays("Studio");

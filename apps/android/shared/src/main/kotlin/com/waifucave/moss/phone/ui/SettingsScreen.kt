@@ -68,6 +68,13 @@ fun SettingsScreen(
     var addHostModel by remember { mutableStateOf<PairingModel?>(null) }
 
     LaunchedEffect(model) { model.run() }
+    val resumed = inFront()
+    var wasInFront by remember(model) { mutableStateOf(resumed) }
+    LaunchedEffect(model, resumed) {
+        val returning = resumed && !wasInFront
+        wasInFront = resumed
+        if (returning) model.reloadSettings()
+    }
 
     val activeAddHost = addHostModel
     val activeChoicePicker = choicePickerEntry

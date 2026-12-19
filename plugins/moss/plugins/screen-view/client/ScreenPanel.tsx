@@ -30,7 +30,9 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
   const header = props?.header ?? null;
   const [computers, setComputers] = useState<{ name: string; state: string; hasDisplay: boolean; link?: string }[] | undefined>(undefined);
   const [computer, setComputer] = useState<string | undefined>(undefined);
+  const [revision, refresh] = useState(0);
   const [displays, setDisplays] = useState<Display[] | { why: string } | undefined>(undefined);
+  const [controlling, setControlling] = useState(false);
   const [starting, setStarting] = useState(false);
   const [said, setSaid] = useState<string | undefined>(undefined);
   const [shown, setShown] = useState<{ computer: string; display: Display; view: SessionView } | undefined>(undefined);
@@ -61,10 +63,13 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
       setDisplays(r.ok ? (r.displays.length > 0 ? r.displays : { why: r.reason ?? `${computer} has no display to watch.` }) : { why: r.why });
     });
     return () => { live = false; };
-  }, [core, computer]);
+  }, [core, computer, revision]);
 
   // The view goes away with the panel: the session ends on both computers.
-  useEffect(() => () => { gone.current = true; void viewRef.current?.close(); viewRef.current = undefined; }, []);
+  useEffect(() => {
+    gone.current = false;
+    return () => { gone.current = true; void viewRef.current?.close(); viewRef.current = undefined; };
+  }, []);
 
   // A hidden panel or window lets go of what is held and stops decoding; the focus leaving does too.
   useEffect(() => {
@@ -83,11 +88,16 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
     ctx.drawImage(p.image, 0, 0);
   };
 
-  const watch = async (d: Display): Promise<void> => {
+  const watch = async (d: Display, take = false): Promise<void> => {
     if (core === undefined || streams === undefined || computer === undefined || starting) return;
     setStarting(true);
+    if (take) {
+      await stop();
+      if (gone.current) return;
+    }
+    setControlling(take);
     setSaid(undefined);
-    const r = await startSession({ core, streams, ...(api?.plugin?.id !== undefined ? { plugin: api.plugin.id } : {}) }, computer, d, { draw, onState: setState, onCursor: setCursor, ...sources?.hooks });
+    const r = await startSession({ core, streams, ...(api?.plugin?.id !== undefined ? { plugin: api.plugin.id } : {}) }, computer, d, { draw, onState: setState, onCursor: setCursor, ...sources?.hooks }, !take);
     setStarting(false);
     if (!r.ok) { setSaid(r.why); return; }
     if (gone.current) { void r.view.close(); return; }
@@ -114,7 +124,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
   const onWheel = useRef<(e: WheelEvent) => void>(() => {});
   onWheel.current = (e) => {
     const v = viewRef.current?.viewer;
-    if (v === undefined) return;
+    if (!controlling || v === undefined) return;
     e.preventDefault();
     const w = wheelPixels(e);
     v.wheel(w.dx, w.dy);
@@ -127,7 +137,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
     return () => el.removeEventListener("wheel", fn);
   }, [shown]);
 
-  const viewer = shown?.view.viewer;
+  const viewer = controlling ? shown?.view.viewer : undefined;
   const title = <span className="cl-screen__title">{shown !== undefined ? `${shown.computer}'s screen` : "Screen"}</span>;
   return (
     <div className="cl-screen-panel" data-screen-panel>
@@ -139,7 +149,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
             <ul className="cl-screen__list" aria-label="Your computers">
               {computers.map((c) => (
                 <li key={c.name}>
-                  <button type="button" className="cl-screen__computer" data-computer={c.name} aria-pressed={computer === c.name} disabled={c.state !== "online" || !c.hasDisplay} onClick={() => setComputer(c.name)}>
+                  <button type="button" className="cl-screen__computer" data-computer={c.name} aria-pressed={computer === c.name} disabled={starting || c.state !== "online" || !c.hasDisplay} onClick={() => setComputer(c.name)}>
                     <span>{c.name}</span>
                     <span className="cl-screen__state">{c.state !== "online" ? "Off" : c.hasDisplay ? "" : "No display"}</span>
                   </button>
@@ -147,10 +157,11 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
               ))}
             </ul>
           )}
+          <button type="button" className="cl-screen__button" disabled={starting} onClick={() => { listComputers(); refresh(n => n + 1); }}>Refresh</button>
           {computer !== undefined ? (
             <div className="cl-screen__displays" data-screen-displays>
               {displays === undefined ? <p className="cl-screen__note">Reading {computer}'s displays…</p> : null}
-              {displays !== undefined && !Array.isArray(displays) ? <p className="cl-screen__note" role="status" data-screen-why>{displays.why}</p> : null}
+              {displays !== undefined && !Array.isArray(displays) ? <p className="cl-screen__note" role="status" data-screen-why>{displays.why.startsWith(computer) ? displays.why : `${computer} — ${displays.why}`}</p> : null}
               {Array.isArray(displays) ? (
                 <ul className="cl-screen__list" aria-label={`${computer}'s displays`}>
                   {displays.map((d) => (
@@ -169,12 +180,12 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
       {shown !== undefined && state !== undefined ? (
         <>
           {state.relayed ? <p className="cl-screen__note" role="status" data-relay-notice>{RELAY_NOTICE}</p> : null}
-          {state.notice !== undefined ? <p className="cl-screen__note" role="status" data-screen-notice>{state.notice}</p> : null}
+          {state.notice !== undefined ? <p className="cl-screen__note" role="status" data-screen-notice>{shown.computer} — {state.notice}</p> : null}
           <div
-            ref={box} className="cl-screen__view" role="group" aria-label={`${shown.computer}'s screen, you can click and type on it`} data-screen-view data-phase={state.phase}
+            ref={box} className="cl-screen__view" role="group" aria-label={`${shown.computer}'s screen${controlling ? ", you can click and type on it" : ", viewing only"}`} data-screen-view data-phase={state.phase}
             style={{ aspectRatio: `${shown.display.width} / ${shown.display.height}` }}
             onPointerDown={(e) => {
-              if (state.phase === "ended") return;
+              if (!controlling || state.phase === "ended") return;
               e.preventDefault();
               try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* a pointer that is gone */ }
               keys.current?.focus();
@@ -216,7 +227,8 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
             />
           </div>
           <div className="cl-screen__bar" data-screen-bar>
-            <span role="status">{state.phase === "ended" ? "" : `You are controlling ${shown.computer}'s screen.`}</span>
+            <span role="status">{state.phase === "ended" ? "" : `Watching ${shown.computer}'s screen.`}</span>
+              {!controlling && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-take disabled={starting} onClick={() => void watch(shown.display, true)}>Take over</button> : null}
             <button type="button" className="cl-screen__button" data-screen-stop onClick={() => void stop()}>{state.phase === "ended" ? "Back" : "Stop watching"}</button>
           </div>
         </>

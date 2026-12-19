@@ -34,6 +34,34 @@ function setup(state: Parameters<typeof grantingHelper>[0]) {
 }
 
 describe("Screen Recording is off", () => {
+  test("one read replaces a stale process exactly once without a prompt or a timer restart", async () => {
+    const stale = grantingHelper({ grants: { screenRecording: false, accessibility: false } });
+    const fresh = grantingHelper({ grants: { screenRecording: true, accessibility: true } });
+    let starts = 0;
+    const host = new ScreenHost({ transport: new FakeTransport(), helper: { spawn: io => (++starts === 1 ? stale : fresh).spawn(io) }, tuning: { idleMs: 10 } });
+    closers.push(() => host.close());
+    expect(starts).toBe(0);
+    expect(await host.permissions()).toEqual({ available: true, screenRecording: true, accessibility: true });
+    expect(stale.helper.ops("shutdown")).toHaveLength(1);
+    expect([...stale.asks, ...fresh.asks]).toEqual([]);
+    await Bun.sleep(30);
+    expect(starts).toBe(2);
+  });
+
+  test("a viewer and its input survive an ask and a stale read until capture stops", async () => {
+    const state = { grants: { screenRecording: true, accessibility: true } };
+    const s = setup(state);
+    await s.host.watch({ device: A, display: 1 });
+    const c = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    state.grants.screenRecording = false;
+    await s.host.ask();
+    await s.host.permissions();
+    c.send({ kind: "move", x: 1, y: 1 });
+    expect(s.helper.ops("input")).toHaveLength(1);
+    expect(s.helper.spawned).toBe(1);
+    expect(s.helper.ops("shutdown")).toHaveLength(0);
+  });
+
   test("the display list is empty and says what to allow and where; the helper is not asked for displays", async () => {
     const s = setup({ grants: { screenRecording: false, accessibility: true } });
     const listed = await s.host.displays();
@@ -96,6 +124,24 @@ describe("Accessibility is off", () => {
     transport.onStream("screen.control", (s, meta, from) => host.attachControl(s, meta, from));
     return { state, g, clock, transport, host };
   }
+
+  test("withdrawal during control refuses new input, then losing recording ends the stream", async () => {
+    const m = midSession();
+    m.state.grants.accessibility = true;
+    await m.host.watch({ device: A, display: 1 });
+    const c = m.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    m.state.grants.accessibility = false;
+    m.clock.t += 2000;
+    c.send({ kind: "move", x: 4, y: 4 });
+    await until(() => c.lines().some(l => l.ev === "notice"));
+    expect(m.g.helper.ops("input")).toHaveLength(0);
+    m.state.grants.screenRecording = false;
+    m.clock.t += 2000;
+    c.send({ kind: "move", x: 5, y: 5 });
+    await until(() => m.g.helper.ops("stop").length === 1);
+    expect(m.host.sessions()).toEqual([]);
+    expect(m.g.helper.spawned).toBe(1);
+  });
 
   test("a grant turned on mid-session works: the next input re-reads before refusing, in order, and nothing is reopened", async () => {
     const m = midSession();
@@ -236,7 +282,7 @@ describe("screen.permissions and screen.ask", () => {
     const asked = await s.mounted.handlers["screen.ask"]!({}, ctx);
     expect(asked).toEqual({ available: true, screenRecording: true, accessibility: false });
     expect(s.helper.ops("ask")).toHaveLength(1);
-    expect(s.helper.ops("permissions")).toHaveLength(1);
+    expect(s.helper.ops("permissions")).toHaveLength(3);
   });
 
   test("ask is refused to anyone who is not the user, and the helper is not asked", async () => {

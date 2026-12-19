@@ -86,6 +86,7 @@ export interface SettingsAttachEntry {
 
 /** One computer's level (spec §9.1: levels are per computer). */
 export interface SettingsComputerLevel {
+  screenUnavailable?: "Offline" | "No display";
   computer: string;
   /** This device. */
   here?: boolean;
