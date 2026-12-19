@@ -6,7 +6,7 @@
 // The cookies come back as that one site's Netscape jar; this side writes them to a jar in its own temp folder for the
 // one retry and removes it after (`ytdlp.ts`). No line here, and no error it gives, carries a cookie.
 import type { HostPluginApi } from "@waifucave/moss-plugin-sdk";
-import { isDomainBlocked, mergeDomainLists, unfetchableUrlReason, upgradeToHttps } from "@waifucave/clover-web";
+import { classifyHostnameLexically, isDomainBlocked, mergeDomainLists, unfetchableUrlReason, upgradeToHttps } from "@waifucave/clover-web";
 import { notAvailableYet, type CookieFetch, type SignInSeam, type SignInWhat, type SiteCookies } from "@waifucave/clover-web/media";
 
 /** The point the sign-in child fills (`moss.json`'s `host.declares`, `private`). */
@@ -53,6 +53,9 @@ export function guardedCookieFetch(
     }
     const why = unfetchableUrlReason(u);
     if (why !== undefined) throw new Error(`the address for the request with the person's cookies can't be fetched: ${why}`);
+    // A literal private address (127.0.0.1 and kin) passes the lexical unfetchable list; the classifier refuses it here.
+    const verdict = classifyHostnameLexically(u.hostname);
+    if (verdict !== undefined && !verdict.public) throw new Error(`the address for the request with the person's cookies can't be fetched: ${verdict.reason}`);
     if (isDomainBlocked(u.hostname, mergeDomainLists(blocked()))) {
       throw new Error(`${u.hostname} is on the list of domains MOSS never fetches`);
     }

@@ -14,7 +14,8 @@
 // This plugin is the only part of MOSS's tree whose programs run outside the sandbox; WebFetch and WebSearch stay the
 // tools of a plugin that runs none (the core judges the build's copy by the declaring plugin alone).
 import type { HostPluginApi } from "@waifucave/moss-plugin-sdk";
-import { openSiteSignIn, readSiteCookies, sweepJars, tempFiles, noteText as packageNoteText, type Announce, type Browser, type Files, type SignInMachine, type SignInWhat } from "@waifucave/clover-web/signin";
+import { openSiteSignIn, readSiteCookies, sweepJars, tempFiles, noteText as packageNoteText, type Announce, type Browser, type Files, type SignInMachine } from "@waifucave/clover-web/signin";
+import type { SignInWhat } from "@waifucave/clover-web/media";
 
 export { sweepJars, tempFiles };
 
