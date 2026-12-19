@@ -72,6 +72,8 @@ public actor FakeEngineClient: EngineClient {
         /// Paired with two separate hosts (Studio active, Workstation inactive), each with its own bots, sessions,
         /// environments, settings, notices and cards.
         case multiHost
+        /// As `multiHost`, and a third host, Laptop, that can't be reached now (the host rail's three hosts).
+        case threeHosts
     }
 
     private struct HostRecord {
@@ -251,7 +253,7 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             conversations["c1"] = SampleData.thinkingConversation()
             statusLines["c1"] = "Working"
-        case .multiHost:
+        case .multiHost, .threeHosts:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             noticeList = SampleData.notices
         }
@@ -260,10 +262,16 @@ public actor FakeEngineClient: EngineClient {
             activeHostID = p.id
             hostOrder = [p.id]
             hostRecords[p.id] = snapshotActive(id: p.id, paired: p)
-            if scenario == .multiHost {
+            if scenario == .multiHost || scenario == .threeHosts {
                 let ws = Self.makeSecondHostRecord(lastSeen: SampleData.now - 120_000)
                 hostOrder.append(ws.id)
                 hostRecords[ws.id] = ws
+            }
+            if scenario == .threeHosts {
+                var lap = Self.makeCustomHostRecord(id: "laptop", name: "Laptop", at: SampleData.now, connection: .unreachable(since: SampleData.now - 3_600_000))
+                lap.paired.lastSeen = SampleData.now - 3_600_000
+                hostOrder.append(lap.id)
+                hostRecords[lap.id] = lap
             }
         }
     }
@@ -1070,7 +1078,8 @@ public actor FakeEngineClient: EngineClient {
         saveActiveToRecord()
         return hostOrder.compactMap { id in
             guard let rec = hostRecords[id] else { return nil }
-            return PairedHost(id: rec.id, name: rec.paired.name, deviceName: rec.paired.deviceName, lastSeen: rec.paired.lastSeen, isActive: rec.id == activeHostID)
+            let reachable: Bool = { if case .unreachable = rec.connection { return false } else { return true } }()
+            return PairedHost(id: rec.id, name: rec.paired.name, deviceName: rec.paired.deviceName, lastSeen: rec.paired.lastSeen, isActive: rec.id == activeHostID, reachable: reachable)
         }
     }
 

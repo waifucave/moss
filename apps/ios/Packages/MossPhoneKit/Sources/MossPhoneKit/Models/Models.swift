@@ -448,8 +448,10 @@ public struct PairedHost: Identifiable, Hashable, Sendable {
     public var deviceName: String
     public var lastSeen: Int64?
     public var isActive: Bool
-    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false) {
-        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive
+    /// Whether the phone can reach it now, when the client knows (nil: not known; no mark is drawn).
+    public var reachable: Bool?
+    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil) {
+        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive; self.reachable = reachable
     }
 }
 

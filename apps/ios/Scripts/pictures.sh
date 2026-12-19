@@ -50,26 +50,41 @@ shoot() { # appearance, prefix, bundle, name, args...
     prev="$cur"; sleep 2
   done
   [ "$cur" = "$prev" ] || echo "@@UNSETTLED $pre-$name-$ap"
+  echo "@@SHOT $pre-$name-$ap $(date -u +%H:%M:%S)"
 }
 
-record() { # appearance, name, seconds, args...: a screen recording (no -stillMotion: the motion is what it shows)
-  local ap="$1" name="$2" secs="$3"; shift 3
-  if [ -n "${PICTURES_ONLY:-}" ] && ! echo "code-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
-  xcrun simctl terminate "$SIM" "$CODE" 2>/dev/null || true
-  if ! xcrun simctl launch "$SIM" "$CODE" "$@" >/dev/null; then echo "@@FAIL launch code-$name"; return; fi
+record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: a screen recording (no -stillMotion: the motion is what it shows)
+  local ap="$1" pre="$2" bundle="$3" name="$4" secs="$5"; shift 5
+  if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
+  xcrun simctl terminate "$SIM" "$bundle" 2>/dev/null || true
+  echo "@@RECORDING $pre-$name-$ap $(date -u +%H:%M:%S)"
+  if ! xcrun simctl launch "$SIM" "$bundle" "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
   sleep 8
-  local f="$OUT/code-$name-$ap.mp4"
+  local f="$OUT/$pre-$name-$ap.mp4"
   xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$f" >/dev/null 2>&1 &
-  local pid=$!
+  local pid=$! i
   sleep "$secs"
-  kill -INT "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-  [ -s "$f" ] || echo "@@FAIL record code-$name-$ap"
+  # The recorder finishes its file on an interrupt; if it has not exited 15 s later it is stopped hard (a wait with no end held
+  # a whole run to its time limit once).
+  kill -INT "$pid" 2>/dev/null
+  for i in $(seq 1 15); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+  if kill -0 "$pid" 2>/dev/null; then echo "@@STUCK record $pre-$name-$ap"; pkill -KILL -f "recordVideo.*$pre-$name-$ap" 2>/dev/null; kill -KILL "$pid" 2>/dev/null; fi
+  wait "$pid" 2>/dev/null
+  [ -s "$f" ] && echo "@@RECORDED $pre-$name-$ap" || echo "@@FAIL record $pre-$name-$ap"
 }
 
 for AP in light dark; do
   xcrun simctl ui "$SIM" appearance "$AP"
   # MOSS
   shoot $AP moss $MOSS home -screen home
+  # The first screen on the system's own bar, the host rail revealed behind it (one host, three), search at the bottom with the
+  # keyboard, and a recording of the rail opening and closing.
+  shoot $AP moss $MOSS first-bar -screen home
+  shoot $AP moss $MOSS first-bar-scrolled -screen home -scrollTo pip
+  shoot $AP moss $MOSS first-rail-one -screen home -rail
+  shoot $AP moss $MOSS first-rail-three -screen home -scenario threeHosts -rail
+  shoot $AP moss $MOSS first-search -screen home -searchOpen
+  record $AP moss $MOSS first-rail-recording 12 -screen home -scenario threeHosts -cycleDrawer
   # The top row stays at the top while the list scrolls under it.
   shoot $AP moss $MOSS home-scrolled -screen home -scrollTo pip
   shoot $AP moss $MOSS home-unreachable -screen home -scenario unreachable
@@ -169,7 +184,11 @@ for AP in light dark; do
   shoot $AP code $CODE gate-sidebar -screen session -open c2 -scenario tabBar -sidebar
   shoot $AP code $CODE gate-sidebar-largest -screen session -open c2 -scenario tabBar -sidebar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE gate-empty -scenario empty
-  record $AP gate-recording 16 -screen session -open c1 -scenario tabBar -cycleTabs
+  shoot $AP code $CODE first-panel -screen sessions -scenario threeHosts
+  shoot $AP code $CODE first-panel-scrolled -screen sessions -scenario tabBarMany -scrollTo m9
+  shoot $AP code $CODE first-search -screen session -open c5 -scenario tabBar -searchOpen
+  record $AP code $CODE first-panel-recording 12 -screen session -open c1 -scenario threeHosts -cycleDrawer
+  record $AP code $CODE gate-recording 16 -screen session -open c1 -scenario tabBar -cycleTabs
   # The composer's controls in MOSS Code: the model and effort label and the approval shield in the composer, the effort slider over
   # the blurred screen (the keyboard up), the model and effort sheet, the approval levels and the confirmation before fully automatic
   # (a mock). The sheet's three menus open are drawn by the UI test ComposerShapeUITests (a menu opens only on a touch).

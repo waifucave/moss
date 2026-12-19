@@ -35,65 +35,26 @@ struct RoundButton: View {
     }
 }
 
-/// The top row of both apps: the person's avatar (Settings) at the left; the bell (only while something waits), search and plus at the right.
-struct TopBar: View {
-    let waiting: Int
-    let plusLabel: String
-    let onSettings: () -> Void
-    let onBell: () -> Void
-    /// Search, when this list searches from its top (MOSS Code's sidebar searches from its bottom).
-    let onSearch: (() -> Void)?
-    let onPlus: () -> Void
-    var body: some View {
-        HStack(spacing: 6) {
-            Button(action: onSettings) {
-                Text("Y").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color(uiColor: .systemBackground))
-                    .frame(width: 40, height: 40).background(Color.primary, in: Circle())
-                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).accessibilityLabel("Settings")
-            Spacer(minLength: 8)
-            if waiting > 0 { RoundButton(symbol: "bell", label: waiting == 1 ? "1 thing needs you" : "\(waiting) things need you", badge: waiting, action: onBell) }
-            if let onSearch { RoundButton(symbol: "magnifyingglass", label: "Search", action: onSearch) }
-            RoundButton(symbol: "plus", label: plusLabel, action: onPlus)
-        }
-        .padding(.top, 2)
-    }
-}
-
-/// A first screen's fixed top: the top row, and the search field while searching. It is a `safeAreaBar`, so the list scrolls
-/// under it and its first row starts below it; what passes under it is softened by the system's own scroll edge effect, as in
-/// Messages (no band or fade of our own, so text stays fully readable right up to the bar). Read first by VoiceOver.
-struct ListTop<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-    var body: some View {
-        VStack(spacing: 0) { content() }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 4)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("list-top")
-    }
-}
-
-/// A first screen's list under its fixed top (`ListTop`), as a `safeAreaBar` with the system's soft edge effect.
-struct ListTopChrome<Top: View>: ViewModifier {
-    @ViewBuilder let top: () -> Top
+/// A first screen's list under the system's navigation bar. For pictures and tests (`-scrollTo <row id>`, a Debug launch
+/// argument; nil in every real run): a moment after the list opens, that row is put at the top.
+struct LaunchScroll: ViewModifier {
     @Environment(\.conversationScrollTo) private var scrollTo
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
             content
-                .scrollEdgeEffectStyle(.soft, for: .top)
-                // For pictures and tests (`-scrollTo <row id>`, a Debug launch argument; nil in every real run): a moment after the
-                // list opens, that row is put at the top, right under the fixed top.
                 .task(id: scrollTo) { if let id = scrollTo { try? await Task.sleep(for: .seconds(2.5)); proxy.scrollTo(id, anchor: .top) } }
         }
-        .safeAreaBar(edge: .top, spacing: 0) { ListTop(content: top) }
     }
 }
 
 extension View {
-    /// A first screen's fixed top over its list (`ListTop`).
-    func listTop<Top: View>(@ViewBuilder _ top: @escaping () -> Top) -> some View { modifier(ListTopChrome(top: top)) }
+    func launchScroll() -> some View { modifier(LaunchScroll()) }
+}
+
+/// For pictures (`-searchOpen`, Debug): the first screen opens with its search field active.
+private struct SearchOpensKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var searchOpensAtLaunch: Bool { get { self[SearchOpensKey.self] } set { self[SearchOpensKey.self] = newValue } }
 }
 
 struct SearchField: View {
