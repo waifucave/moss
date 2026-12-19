@@ -266,6 +266,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                     BotMood.entries.forEach { mood ->
                                         Row(Modifier.padding(horizontal = 32.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                             BotFace("Renamed", BotFaceSpec(seed = 3141592653L), mood, 62.dp)
+                                            BotFace("Gold", BotFaceSpec(shape = "ball", color = "gold", material = "glow"), mood, 62.dp)
+                                            BotFace("Sky", BotFaceSpec(shape = "drop", color = "sky", material = "glow"), mood, 62.dp)
                                             Text(mood.name, Modifier.padding(start = 24.dp), color = MossTheme.colors.text)
                                         }
                                     }

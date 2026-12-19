@@ -325,7 +325,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
       await s.call("bot.edit", { id: bot.id, patch: { model: value === "" ? null : value } });
     });
     put({ id: `bot:${bot.id}.material`, section, title: `${name}: material`, apps: MOSS, kind: "choice",
-      choices: BOT_FACE_MATERIALS.map((value) => ({ value, title: value === "flat" ? "Flat" : "Glow" })),
+      choices: BOT_FACE_MATERIALS.map((value) => ({ value, title: value.charAt(0).toUpperCase() + value.slice(1) })),
       value: bot.face?.material ?? "flat", belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { face: { material: value } } });
     });

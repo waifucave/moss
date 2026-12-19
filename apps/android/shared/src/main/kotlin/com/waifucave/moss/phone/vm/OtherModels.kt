@@ -326,7 +326,7 @@ class SettingsModel(
             val key = entry.id.removePrefix(prefix)
             val group = when {
                 key.startsWith("plugin:") -> key.substringBefore('.')
-                key in setOf("name", "shape", "color", "eyes", "temper", "face") -> "look"
+                key in setOf("name", "shape", "color", "eyes", "temper", "material", "face") -> "look"
                 else -> "conversation"
             }
             groups.getOrPut(group) { mutableListOf() }.add(entry)

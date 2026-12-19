@@ -38,7 +38,7 @@ public struct BotFaceView: View {
     static func paused(reduceMotion: Bool, onScreen: Bool, active: Bool) -> Bool { reduceMotion || !onScreen || !active }
     /// The look a face is made for: its name and its pins. A change to either remakes the bot in place.
     static func look(name: String, face: BotFaceSpec?) -> String {
-        [name, face?.shape ?? "", face?.color ?? "", face?.eyes ?? "", face?.temper ?? "", face?.seed.map(String.init) ?? ""].joined(separator: "\u{1}")
+        [name, face?.shape ?? "", face?.color ?? "", face?.eyes ?? "", face?.temper ?? "", face?.seed.map(String.init) ?? "", face?.material ?? ""].joined(separator: "\u{1}")
     }
 
     static let canvasScale: CGFloat = 1.12
@@ -83,7 +83,11 @@ public struct BotFaceView: View {
                 c.translateBy(x: -500, y: -pose.foot)
                 let body = clock.outline ?? path(pose.outline)
                 clock.outline = body
-                c.fill(body, with: .color(Self.parse(pose.fill)))
+                if let glow = FaceGlow(material: face?.material, fill: pose.fill) {
+                    glow.fill(body, in: c)
+                } else {
+                    c.fill(body, with: .color(Self.parse(pose.fill)))
+                }
                 for eye in pose.eyes { c.fill(path(flat: eye), with: .color(Theme.ink)) }
             }
         }

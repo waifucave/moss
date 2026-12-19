@@ -127,6 +127,9 @@ class FakeEngineClient(
                 value = SettingValue.Text("Alpha"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             SettingsEntry("bot:alpha.color", "bot:alpha", "Alpha: color", apps = listOf("moss"), kind = "state",
                 value = SettingValue.Text("Coral"), belongs = SettingBelongs.Bot("alpha")),
+            SettingsEntry("bot:alpha.material", "bot:alpha", "Alpha: material", apps = listOf("moss"), kind = "choice",
+                choices = listOf(SettingChoice(SettingValue.Text("flat"), "Flat"), SettingChoice(SettingValue.Text("glow"), "Glow")),
+                value = SettingValue.Text("flat"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             SettingsEntry("bot:alpha.model", "bot:alpha", "Alpha: model", apps = listOf("moss"), kind = "state",
                 value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha"))))
     }.toMutableList()

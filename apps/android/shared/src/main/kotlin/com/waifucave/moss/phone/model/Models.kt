@@ -11,6 +11,7 @@ data class BotFaceSpec(
     val eyes: String? = null,
     val temper: String? = null,
     val seed: Long? = null,
+    val material: String? = null,
 )
 
 data class PhoneRoutine(val id: String, val bot: String, val name: String, val state: String,

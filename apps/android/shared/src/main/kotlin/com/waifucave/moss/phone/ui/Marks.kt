@@ -127,6 +127,7 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
             close()
         }
     }
+    val glow = remember(outline, face?.material) { FaceGlow.forMaterial(face?.material, outline.getBounds()) }
     val eyePath = remember { Path() }
     val life = remember(bot) { LivingBots.wake(bot, mood.name) }
     val fit = remember(bot) { FaceFit() }
@@ -177,7 +178,8 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
     }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.requiredSize(size * CANVAS_SCALE).clearAndSetSemantics {}) {
             if (frame < 0L) return@Canvas
-            val pose = LivingBots.poseOf(bot, life, px, dark)
+            val bodyColor = if (glow != null && bot.colorName == "gold") "#F6A217" else bot.color
+            val pose = LivingBots.poseOf(bot, life, px, dark, bodyColor = bodyColor)
             if (!fit.made) {
                 fit.made = true
                 val xs = pose.outline.map { it[0] }; val ys = pose.outline.map { it[1] }
@@ -196,7 +198,8 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
                 scale(pose.sx.toFloat(), pose.sy.toFloat(), Offset.Zero)
                 translate(-500f, -pose.foot.toFloat())
             }) {
-                drawPath(outline, fillColor(pose.fill))
+                if (glow == null) drawPath(outline, fillColor(pose.fill))
+                else drawPath(outline, glow.brush(pose.fill))
                 for (eye in pose.eyes) {
                     eyePath.reset()
                     var i = 0

@@ -4,7 +4,7 @@
 // kit that isn't made in the protocol too would let MOSS offer a face the engine refuses; this fails first.
 import { describe, expect, test } from "bun:test";
 import * as protocol from "@waifucave/moss-protocol";
-import { EYES, PALETTE, SHAPES, TEMPERS } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { EYES, MATERIALS, PALETTE, SHAPES, TEMPERS } from "@waifucave/moss-plugin-sdk/ui/faces";
 
 const lists = protocol as unknown as Record<string, readonly string[] | undefined>;
 const served = lists.BOT_FACE_SHAPES !== undefined;
@@ -14,6 +14,7 @@ describe("the face's traits: the kit's lists and the protocol's", () => {
   test.skipIf(!served)("are the same, in the same order", () => {
     expect([...lists.BOT_FACE_SHAPES!]).toEqual([...SHAPES]);
     expect([...lists.BOT_FACE_COLORS!]).toEqual(PALETTE.map(([name]) => name));
+    expect([...lists.BOT_FACE_MATERIALS!]).toEqual([...MATERIALS]);
     expect([...lists.BOT_FACE_EYES!]).toEqual([...EYES]);
     expect([...lists.BOT_FACE_TEMPERS!]).toEqual([...TEMPERS]);
   });

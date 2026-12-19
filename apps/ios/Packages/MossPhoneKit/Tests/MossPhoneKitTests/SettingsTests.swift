@@ -35,6 +35,17 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(codeIds.contains("future.widget"), "unknown kind must be skipped")
     }
 
+    func testMaterialUsesTheBotsSettingsChoice() async throws {
+        let (client, moss) = make()
+        await moss.load()
+        let entry = try XCTUnwrap(moss.entry(id: "bot:alpha.material"))
+        XCTAssertEqual(moss.choices(for: entry).map(\.title), ["Flat", "Glow"])
+        await moss.choose(entry, value: .text("glow"))
+        let calls = await client.settingsSetCalls
+        XCTAssertEqual(calls.map(\.id), ["bot:alpha.material"])
+        XCTAssertEqual(moss.entry(id: entry.id)?.value, .text("glow"))
+    }
+
     func testEachEditableKindSendsTheRightSettingsSet() async throws {
         // Toggle + text + choice + choicesFrom + secret in MOSS
         let (client, moss) = make(app: .moss)

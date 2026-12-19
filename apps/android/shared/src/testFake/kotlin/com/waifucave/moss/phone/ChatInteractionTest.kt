@@ -43,7 +43,11 @@ class QuoteModelTest {
         model.load()
         assertTrue(model.appSections.flatMap { it.entries }.none { it.belongs is SettingBelongs.Bot })
         assertEquals(listOf("look", "conversation"), model.botTabs("alpha").map { it.id })
-        assertEquals(listOf("bot:alpha.name", "bot:alpha.color"), model.botTabs("alpha").first().entries.map { it.id })
+        assertEquals(listOf("bot:alpha.name", "bot:alpha.color", "bot:alpha.material"), model.botTabs("alpha").first().entries.map { it.id })
+        val material = requireNotNull(model.entry("bot:alpha.material"))
+        assertEquals(listOf("Flat", "Glow"), model.choices(material).map { it.title })
+        model.choose(material, SettingValue.Text("glow"))
+        assertEquals(SettingValue.Text("glow"), model.entry(material.id)?.value)
         assertTrue(model.botTabs("juniper").all { it.entries.isEmpty() })
     }
 }

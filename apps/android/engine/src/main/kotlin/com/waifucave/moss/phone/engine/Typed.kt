@@ -38,7 +38,7 @@ import com.waifucave.moss.phonecore.SettingsEntry as CSettingsEntry
  * models. Pure mapping, no JSON: a value the core reads as `Other` maps to its plainest meaning here.
  */
 object Typed {
-    fun face(f: CFace?): BotFaceSpec? = f?.let { BotFaceSpec(it.shape, it.color, it.eyes, it.temper, it.seed?.toLong()) }
+    fun face(f: CFace?): BotFaceSpec? = f?.let { BotFaceSpec(it.shape, it.color, it.eyes, it.temper, it.seed?.toLong(), it.material) }
 
     fun state(s: CBotState?): BotState? = when (s) {
         is CBotState.Idle -> BotState.idle

@@ -19,14 +19,36 @@ export function glowStops(fill: string): Stops {
   return [hex(core), fill, hex(rim)];
 }
 
-const recipes = { glow: glowStops } satisfies Record<Exclude<Material, "flat">, (fill: string) => Stops>;
+interface Recipe {
+  /** Optional palette adjustment before the kit's sleep fade. */
+  base?: (bot: Bot) => string;
+  /** One brush in the body's unit box. The renderer owns the outline, pose and eyes. */
+  brush(ctx: CanvasRenderingContext2D, fill: string): CanvasGradient | string;
+}
+
+const recipes: Record<Exclude<Material, "flat">, Recipe> = {
+  glow: {
+    base: (bot) => bot.colorName === "gold" ? ICON[1] : bot.color,
+    brush(ctx, fill) {
+      const gradient = ctx.createRadialGradient(0.57, 0.38, 0, 0.57, 0.38, 0.61);
+      const [core, body, rim] = glowStops(fill);
+      gradient.addColorStop(0, core);
+      gradient.addColorStop(0.58, body);
+      gradient.addColorStop(1, rim);
+      return gradient;
+    },
+  },
+};
+
+export const MATERIALS: readonly Material[] = ["flat", ...Object.keys(recipes) as (keyof typeof recipes)[]];
 
 /** Use the kit's exact pose, including its tiny-size eye rules. The path is fixed before switching
  * to unit-box coordinates for the fill, so the gradient stretches and rolls with the body. */
 export function renderFace(ctx: CanvasRenderingContext2D, bot: Bot, life: Life, view: View, material?: Material) {
   if (!material || material === "flat" || !Object.hasOwn(recipes, material)) return render(ctx, bot, life, view);
-  // Gold in the original palette predates the icon. Use the icon's base before the kit dims it.
-  const bodyBot = material === "glow" && bot.colorName === "gold" ? { ...bot, color: ICON[1] } : bot;
+  const recipe = recipes[material];
+  const color = recipe.base?.(bot) ?? bot.color;
+  const bodyBot = color === bot.color ? bot : { ...bot, color };
   const p = poseOf(bodyBot, life, view.px || view.size, view);
   const k = view.size * FRAME / 1000;
   ctx.save();
@@ -42,12 +64,7 @@ export function renderFace(ctx: CanvasRenderingContext2D, bot: Bot, life: Life, 
   ctx.save();
   ctx.translate(500 - bot.ax, bot.top);
   ctx.scale(2 * bot.ax, 2 * bot.ay);
-  const gradient = ctx.createRadialGradient(0.57, 0.38, 0, 0.57, 0.38, 0.61);
-  const [core, body, rim] = recipes[material](p.fill);
-  gradient.addColorStop(0, core);
-  gradient.addColorStop(0.58, body);
-  gradient.addColorStop(1, rim);
-  ctx.fillStyle = gradient;
+  ctx.fillStyle = recipe.brush(ctx, p.fill);
   ctx.fill();
   ctx.restore();
   ctx.clip();
