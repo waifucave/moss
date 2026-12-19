@@ -41,6 +41,9 @@ const NESTED = {
   required: ["target", "options"],
 };
 
+/** Each computer's screenshot (base64 of a few bytes: which screen it is). */
+const SHOT: Record<string, string> = { Alpha: Buffer.from("alpha-screen").toString("base64"), Beta: Buffer.from("beta-screen").toString("base64") };
+
 const FORGE: BotMcpServer = {
   server: "forge", plugin: "forge-kit", computers: ["Beta"], reachable: true,
   tools: [{ name: "build", description: "Builds the project with the forge.", inputSchema: NESTED, load: "on-demand" }],
@@ -60,9 +63,13 @@ async function twoEngines(o: { betaHasScreen?: boolean; betaBlocks?: string } = 
     // The fake host (and, for `screen`, its fake helper): it records the call on the computer that runs it.
     call: async (c: { server: string; tool: string; input: Record<string, unknown>; as: Caller }): Promise<McpResult> => {
       ran.push({ on: name, server: c.server, tool: c.tool, input: c.input });
+      // A screenshot: the picture of the screen it was taken on.
+      if (c.tool === "shot") return { content: [{ type: "image", data: SHOT[name]!, mimeType: "image/png" }] };
       return { content: [{ type: "text", text: `${c.server}.${c.tool} ran on ${name}` }] };
     },
     scratch: () => `home/${name}/scratch`,
+    // Where another computer's files are saved here (the engine's own folder for that device).
+    peerFiles: (device: string) => ({ folder: `home/${name}/peer-files/of-${device}`, write: () => {} }),
     // The person's Tools-tab choice on Beta.
     ...(name === "Beta" && o.betaBlocks !== undefined
       ? { setting: (tool: string) => (tool === o.betaBlocks ? { setting: "deny" as const, message: `${tool} is set to Always block on Beta` } : undefined) }
@@ -82,7 +89,7 @@ let calls = 0;
 
 /** The bot's session on `c`, attached mode. Its plugin servers are home's (`servers`, which records whether it was asked for one
  *  home's list), the tools only Beta has are `FORGE` (`remoteOnly`), and its runner is the computer's own MCP router. */
-function driverOn(c: TestComputer, o: { placements: Map<string, McpServerPlacement>; hooks?: TurnHooks; asked?: ({ oneHome?: boolean } | undefined)[] }) {
+function driverOn(c: TestComputer, o: { placements: Map<string, McpServerPlacement>; hooks?: TurnHooks; asked?: ({ oneHome?: boolean } | undefined)[]; visited?: readonly string[]; recorded?: (readonly string[])[] }) {
   const sessionId = "b_luna";
   const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
   const ctx: BotSessionContext & { bot: EffectiveBot } = {
@@ -90,6 +97,9 @@ function driverOn(c: TestComputer, o: { placements: Map<string, McpServerPlaceme
     caller: { kind: "session", sessionId, sessionKind: "bot", bot: "luna" },
     current: () => bot, memoryBlock: () => "<memory>\nnothing yet\n</memory>",
     mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false,
+    // The attach record's environments, as the host kept them (a restart starts from them), and where a change is recorded.
+    ...(o.visited === undefined ? {} : { attachedVisited: o.visited }),
+    visitedChanged: (v: readonly string[]) => { o.recorded?.push([...v]); },
   };
   mkdirSync(ctx.paths.scratch, { recursive: true });
   const allow: BotDriverDeps["canUseTool"] = () => async (_n, input) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> });
@@ -130,8 +140,8 @@ function session(driver: BotSessionDriver) {
   };
   /** A plugin tool's call as the runtime makes it: the session's own server for it. */
   const plugin = async (server: BotMcpServer, name: string, input: Record<string, unknown>) => {
-    const r = (await (h.pluginServer(server).instance as WinterMcpServerInstance).callTool(name, input)) as { content: { type: string; text?: string }[]; isError?: boolean };
-    return { text: r.content.map((x) => x.text ?? "").join("\n"), isError: r.isError === true };
+    const r = (await (h.pluginServer(server).instance as WinterMcpServerInstance).callTool(name, input)) as { content: { type: string; text?: string; data?: string; mimeType?: string }[]; isError?: boolean };
+    return { text: r.content.map((x) => x.text ?? "").join("\n"), isError: r.isError === true, content: r.content };
   };
   return { h, tool, plugin };
 }
@@ -164,7 +174,7 @@ test("computer use attached elsewhere runs there, by that environment's host, an
   expect(textOf(await s.plugin(screen, "act", { x: 1 }))).toBe("screen.act ran on Alpha");
   await s.tool("attach_environment", { environment_id: "Beta" });
   const r = await s.plugin(screen, "act", { x: 2 });
-  expect(r).toEqual({ text: "screen.act ran on Beta", isError: false });
+  expect(r).toMatchObject({ text: "screen.act ran on Beta", isError: false });
   expect(ran.map((x) => `${x.on} ${x.server}.${x.tool} ${JSON.stringify(x.input)}`)).toEqual(['Alpha screen.act {"x":1}', 'Beta screen.act {"x":2}']);
 });
 
@@ -264,4 +274,35 @@ test("run_tool: the approval check (its card and the Tools tab's rule) and the p
   const rewrite = s.h.canUse(async () => ({ behavior: "allow", updatedInput: { target: "app", options: { depth: 3 } } }));
   const allowed = await rewrite("run_tool", call, { signal: sig, toolUseID: `run-tool-${++calls}` } as never);
   expect(allowed).toEqual({ behavior: "allow", updatedInput: { tool: "mcp__forge__build", environment: "Beta", arguments: { target: "app", options: { depth: 3 } } } });
+});
+
+test("a screenshot taken through the attach reaches the model as the picture", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, placements } = await twoEngines();
+  const s = session(driverOn(alpha, { placements }));
+  const screen: BotMcpServer = { server: "screen", plugin: "screen-kit", computers: placements.get("screen")!.computers, reachable: true, tools: [{ name: "shot", inputSchema: { type: "object" }, followsAttach: true }] };
+  await s.tool("attach_environment", { environment_id: "Beta" });
+  const there = await s.plugin(screen, "shot", {});
+  expect(there.isError).toBe(false);
+  // Beta's screen, as an image block; its saved-file line beside it, as before.
+  expect(there.content.filter((c) => c.type === "image")).toEqual([{ type: "image", data: SHOT.Beta!, mimeType: "image/png" }]);
+  expect(there.text).toContain("Saved an image to home/Beta/peer-files/of-");
+});
+
+test("the environments a session was attached to are recorded with its attach, and after a restart the tool search still finds their tools", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, placements } = await twoEngines();
+  const recorded: (readonly string[])[] = [];
+  const first = session(driverOn(alpha, { placements, recorded }));
+  await first.tool("attach_environment", { environment_id: "Beta" });
+  await first.tool("attach_environment", { environment_id: "Alpha" });
+  // By device id: a rename of Beta keeps it.
+  const kept = recorded.at(-1)!;
+  expect(kept).toContain(beta.device);
+  // The engine restarted: a new driver for the same session, from the record, attached back home.
+  const again = session(driverOn(alpha, { placements, visited: kept }));
+  expect((await again.h.glossary({ query: "forge build" })).text).toContain("mcp__forge__build on Beta");
+  // A session with no record finds none of them.
+  const fresh = session(driverOn(alpha, { placements }));
+  expect((await fresh.h.glossary({ query: "forge build" })).text).not.toContain("mcp__forge__build");
 });
