@@ -52,8 +52,9 @@ export const BOT_FACE_EYES = ["round", "tall", "dot", "calm"] as const;
 export const BOT_FACE_TEMPERS = ["steady", "restless", "slow", "bright"] as const;
 /** The largest face seed: the kit's seeds are unsigned 32-bit numbers. */
 export const BOT_FACE_SEED_MAX = 4_294_967_295;
-/** A face's pins; a trait left out comes from the name. */
-export const BotFace = z.strictObject({
+/** A face's pins; a trait left out comes from the name. Loose: a trait a newer build pins is kept and passed on
+ *  unchanged by a build that does not know it, never a reason to refuse the record. */
+export const BotFace = z.looseObject({
   shape: z.enum(BOT_FACE_SHAPES).optional(),
   /** One of the kit's ten colour names, or any `#rrggbb`. */
   color: z.union([z.enum(BOT_FACE_COLORS), z.string().regex(/^#[0-9a-f]{6}$/i)]).optional(),
@@ -67,16 +68,17 @@ export type BotFace = z.infer<typeof BotFace>;
 
 /** Who made a bot: the person, another bot (which may then edit its instructions with no card), or the move. */
 export const BotMaker = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("user") }),
-  z.object({ kind: z.literal("bot"), id: BotId }),
-  z.object({ kind: z.literal("move"), plugin: AnyPluginId }),
+  z.looseObject({ kind: z.literal("user") }),
+  z.looseObject({ kind: z.literal("bot"), id: BotId }),
+  z.looseObject({ kind: z.literal("move"), plugin: AnyPluginId }),
   /** The default bot MOSS offers (Alpha, §6.2). */
-  z.object({ kind: z.literal("default") }),
+  z.looseObject({ kind: z.literal("default") }),
 ]);
 export type BotMaker = z.infer<typeof BotMaker>;
 
-/** The record on disk (`bots/<seg>/bot.json`), format 1. */
-export const BotRecord = z.object({
+/** The record on disk (`bots/<seg>/bot.json`), format 1. Loose: a field a newer build adds is kept and passed
+ *  on unchanged by a build that does not know it, so mixed builds never lose or fork a bot. */
+export const BotRecord = z.looseObject({
   record: z.literal(1),
   id: BotId,
   name: Text,

@@ -57,8 +57,20 @@ import { markDefaultBotTouched } from "./default-bot-refresh";
 import { completeFace, withCompleteFace } from "./face";
 
 /** A bot's definition as it crosses the person's computers (`sync/bots.ts`): its record's fields but the format, its id
- *  (the record's key) and when it was made here (each computer's own), and its instructions' text. */
-export type SyncedBotFields = Omit<BotRecord, "record" | "id" | "createdAt"> & { instructions: string };
+ *  (the record's key) and when it was made here (each computer's own), and its instructions' text. Spelled out (not
+ *  `Omit<BotRecord, …>`, whose indexed loose form would lose the field types) with the loose index kept: a field a
+ *  newer build adds rides along and is written back unchanged. */
+export interface SyncedBotFields {
+  name: BotRecord["name"];
+  model?: string;
+  effort?: string;
+  visualAnswers?: boolean;
+  greeting?: string;
+  face?: BotFace;
+  madeBy: BotRecord["madeBy"];
+  instructions: string;
+  [key: string]: unknown;
+}
 
 /** How many proposals one maker may have waiting for the person's OK at once. */
 export const PROPOSALS_PER_MAKER = 3;

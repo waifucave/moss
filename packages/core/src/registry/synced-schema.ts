@@ -9,15 +9,16 @@ const MAX_KEYS = 1024;
 
 const bounded = <T extends z.ZodTypeAny>(v: T) => z.record(z.string().max(200), v).refine((r) => Object.keys(r).length <= MAX_KEYS, "too many entries");
 
-/** One plugin's record in the synced list. */
-export const SyncedPluginSchema = z.strictObject({
+/** One plugin's record in the synced list. Loose (the record, its index/npm sources and its OK alike): a field
+ *  a newer build adds is kept and passed on unchanged, never a reason to skip the plugin. */
+export const SyncedPluginSchema = z.looseObject({
   v: z.literal(1),
   source: z.enum(["bundled", "index", "npm", "local", "wrapped"]),
   /** Absent for a bundled plugin, whose tree is the app's own on each computer. */
   version: SemverVersion.optional(),
   treeHash: TreeHash.optional(),
-  index: z.strictObject({ url: z.string().url().max(2048), version: SemverVersion }).optional(),
-  npm: z.strictObject({ name: z.string().min(1).max(214), version: SemverVersion }).optional(),
+  index: z.looseObject({ url: z.string().url().max(2048), version: SemverVersion }).optional(),
+  npm: z.looseObject({ name: z.string().min(1).max(214), version: SemverVersion }).optional(),
   /** Who installed it, for its OK card's "from" line here. */
   by: z.enum(["user-app", "user-terminal", "bot", "plugin"]).optional(),
   bot: BotId.optional(),
@@ -34,7 +35,7 @@ export const SyncedPluginSchema = z.strictObject({
   /** The person's yes for this exact tree, given on one of their computers: "OK'd for `treeHash` on `device`". The only
    *  thing about an OK that travels (never a refusal, a held card or the OK's snapshot). A computer counts it only when
    *  the files it holds hash to `treeHash` here and `device` is a computer of the person's now (`synced-list.ts`). */
-  ok: z.strictObject({ treeHash: TreeHash, device: DeviceId }).optional(),
+  ok: z.looseObject({ treeHash: TreeHash, device: DeviceId }).optional(),
   /** The devices that opted this plugin out: nothing of it is installed there. */
   optedOut: z.array(DeviceId).max(MAX_COMPUTERS).optional(),
   /** Its place in the list; ties go by id. */
@@ -46,7 +47,7 @@ export type SyncedPlugin = z.infer<typeof SyncedPluginSchema>;
  *  it, and whether it is in place here (`here`: installed here at its tree, or bundled here), and the tree held back (`heldAt`). */
 export const SyncedListSchema = z.object({
   v: z.literal(1),
-  plugins: z.record(TopPluginId, z.object({
+  plugins: z.record(TopPluginId, z.looseObject({
     value: SyncedPluginSchema, here: z.literal(true).optional(),
     /** This computer's tree when it held the record's other tree back (`synced-list.ts`): while its tree is still this
      *  one, it publishes its switches and scopes under the record's tree, never its own older one. */
@@ -58,7 +59,7 @@ export const SyncedListSchema = z.object({
     writer: DeviceId.optional(),
     /** The OK this computer holds for `treeHash` because the record carried it (never one given here): the computer it came
      *  from, for the Plugins page's "OK'd on <computer>". Valid while the plugin's OK here is still for that tree. */
-    okFrom: z.strictObject({ treeHash: TreeHash, device: DeviceId }).optional(),
+    okFrom: z.looseObject({ treeHash: TreeHash, device: DeviceId }).optional(),
   }))
     .refine((r) => Object.keys(r).length <= 10_000, "too many plugins"),
 });

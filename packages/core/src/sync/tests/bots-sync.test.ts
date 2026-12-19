@@ -125,6 +125,15 @@ function olderHome(id: string, name: string, instructions: string): string {
   writeFileSync(recordFile(home, id), JSON.stringify({ record: 1, id, name, madeBy: { kind: "user" }, createdAt: Date.UTC(2026, 10, 1) }, null, 2));
   return home;
 }
+/** A home as a newer build left it: a bot whose record carries a face trait and a record field this build does not know. */
+function newerHome(id: string, name: string, instructions: string): string {
+  const home = tempDir();
+  mkdirSync(join(home, "bots", id, "instructions"), { recursive: true });
+  mkdirSync(join(home, "bots", id, "memory"), { recursive: true });
+  writeFileSync(instructionsFile(home, id), instructions);
+  writeFileSync(recordFile(home, id), JSON.stringify({ record: 1, id, name, face: { shape: "cup", glow: 3 }, futureField: { x: 1 }, madeBy: { kind: "user" }, createdAt: Date.UTC(2026, 10, 1) }, null, 2));
+  return home;
+}
 /** A bot's instructions file on a computer, or undefined while it isn't there. */
 const instructionsOn = (s: { home: string }, id: string): string | undefined => {
   try { return readFileSync(instructionsFile(s.home, id), "utf8"); } catch { return undefined; }
@@ -201,6 +210,22 @@ describe("a record bot's definition on the person's two computers", () => {
     await until("the new name on Studio", () => w.studio.bots.records!.get(made.id)?.name === "Orbit");
     expect(w.studio.bots.records!.get(made.id)!.face).toEqual(made.face);
     expect(w.laptop.bots.records!.get(made.id)!.face).toEqual(made.face);
+  });
+
+  test("a bot whose record carries fields this build does not know crosses unchanged, and an edit on the other computer comes back with them", async () => {
+    const w = await computers({ homes: { Studio: newerHome("nova", "Nova", "First words.") } });
+    await until("Nova on Laptop", () => w.laptop.bots.records!.has("nova"));
+    const onLaptop = JSON.parse(readFileSync(recordFile(w.laptop.home, "nova"), "utf8")) as { face?: unknown; futureField?: unknown };
+    expect(onLaptop.futureField).toEqual({ x: 1 });
+    expect(onLaptop.face).toEqual({ shape: "cup", glow: 3 });
+    w.tick();
+    await w.laptop.call("bot.edit", { id: "nova", patch: { greeting: "Hello from Laptop." } });
+    await until("the edit on Studio", () => w.studio.bots.records!.record("nova")?.greeting === "Hello from Laptop.");
+    const onStudio = JSON.parse(readFileSync(recordFile(w.studio.home, "nova"), "utf8")) as { face?: Record<string, unknown>; futureField?: unknown; greeting?: string };
+    console.log(`[newer fields] after the round trip: futureField ${JSON.stringify(onStudio.futureField)}; face ${JSON.stringify(onStudio.face)}`);
+    expect(onStudio.futureField).toEqual({ x: 1 });
+    expect(onStudio.face?.glow).toBe(3);
+    expect(onStudio.greeting).toBe("Hello from Laptop.");
   });
 
   test("an earlier build's bot keeps its change time through the first start on this build: its look is shown, never written", async () => {
