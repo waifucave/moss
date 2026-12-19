@@ -55,8 +55,8 @@ export const JSON_READ_ONLY = "a .json is opened read-only; save as .figcraft";
 export const APPS: readonly CreativeApp[] = [
   {
     id: "vectorcraft", bundled: "editors/vectorcraft-web", panel: "vector", title: "Vector", editor: "VectorCraft", kind: "a vector drawing editor",
-    source: "github.com/storytold/vectorcraft", version: "0.25.3", size: 74095340,
-    glue: "vectorcraft-web-1d9588aa1f0d0535.js", wasm: "vectorcraft-web-1d9588aa1f0d0535_bg.wasm", canvasId: "vectorcraft_canvas",
+    source: "github.com/storytold/vectorcraft", version: "0.25.3", size: 192841636,
+    glue: "vectorcraft-web-fb393fe0c3e0d96d.js", wasm: "vectorcraft-web-fb393fe0c3e0d96d_bg.wasm", canvasId: "vectorcraft_canvas",
     opens: ["svg", "ai", "eps", "pdf", "vectorcraft"], inPlace: [], copies: ["svg"], exports: [], refusals: {},
     mediaTypes: [], untitled: "Drawing",
   },

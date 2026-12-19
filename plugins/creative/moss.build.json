@@ -1,5 +1,5 @@
 {
-  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Design, MOSS's own FigCraft web build (vendor/craft), from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts; PDF, MOSS's own PdfCraft web build, for review from a craft-build run until the controller publishes it in moss-craft, when pin-release.ts replaces that entry with the release's url and SHA-256. Read only by the release and build scripts, never by the engine.",
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Design, MOSS's own FigCraft web build (vendor/craft), from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts; PDF and Vector, MOSS's own PdfCraft and VectorCraft web builds, for review from craft-build runs until the controller publishes them in moss-craft, when pin-release.ts replaces those entries with the releases' urls and SHA-256s. Read only by the release and build scripts, never by the engine.",
   "build": 1,
   "fetch": {
     "all": [
@@ -34,6 +34,52 @@
           "snippets/eframe-d31a8450ea12dfc1/inline0.js": "22a98f9d0c5a0532d291bdc9a3050439420b3d11143b4568fcfd3c66fff36995"
         },
         "into": "editors/pdfcraft-web"
+      },
+      {
+        "source": "ci-artifact",
+        "workflow": "craft-build.yml",
+        "run": 50521325105,
+        "artifact": "craft-vectorcraft-web",
+        "files": {
+          "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+          "LICENSE-MIT": "8b6025dc4b707e0fb08b9c2054096f1be3ae61529399aa2c348dec676562dc71",
+          "MOSS-NOTICE.txt": "38bff3b121ebcad28b026946e8ab78730da5a034aa3599ae9989ba5e393324be",
+          "NOTICE": "de6fff4a0bcf223b7055095a19fd76d3d99e9eda5c88c59fea5faeb92916dd5a",
+          "NOTICE-THIRD-PARTY.txt": "822899aff9e0d00a5b3a13453e08dbe6b1515b9d54992fb4cff35da801b95563",
+          "OFL-biz-ud-pgothic.txt": "e753d7155d53c747d037a445e584c8ecfca6dd79846db610417e282a736b28bc",
+          "OFL-nanum-gothic.txt": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+          "OFL-noto-sans-arabic.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+          "OFL-noto-sans-devanagari.txt": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",
+          "OFL-noto-sans-georgian.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
+          "OFL-noto-sans-thai.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
+          "fonts/573e525d9f4923d3/NotoSansDevanagari-Regular.ttf": "573e525d9f4923d34645fe752475419f45f8dec5a8e43f3e83c5c5f43d1f2ff9",
+          "fonts/573e525d9f4923d3/OFL.txt": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",
+          "fonts/5a1c559bb539583c/NotoSansThai.ttf": "5a1c559bb539583c8a1fd99d1c5b9491e5e14478c9cd2bd0970d5c3096cc9ef8",
+          "fonts/5a1c559bb539583c/OFL.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
+          "fonts/63111b5b2e074dd4/NotoSansArabic.ttf": "63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e",
+          "fonts/63111b5b2e074dd4/OFL.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+          "fonts/76f45ef4a6bcff34/NanumGothic-Regular.ttf": "76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31",
+          "fonts/76f45ef4a6bcff34/OFL.txt": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+          "fonts/dc591156f36842d3/NotoSansGeorgian.ttf": "dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9",
+          "fonts/dc591156f36842d3/OFL.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
+          "fonts/ui/nanum-gothic/NanumGothic-Regular.ttf": "76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31",
+          "fonts/ui/nanum-gothic/OFL.txt": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+          "fonts/ui/noto-sans-arabic/NotoSansArabic.ttf": "63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e",
+          "fonts/ui/noto-sans-arabic/OFL.txt": "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96",
+          "fonts/ui/noto-sans-devanagari/NotoSansDevanagari-Regular.ttf": "573e525d9f4923d34645fe752475419f45f8dec5a8e43f3e83c5c5f43d1f2ff9",
+          "fonts/ui/noto-sans-devanagari/OFL.txt": "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331",
+          "fonts/ui/noto-sans-georgian/NotoSansGeorgian.ttf": "dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9",
+          "fonts/ui/noto-sans-georgian/OFL.txt": "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df",
+          "fonts/ui/noto-sans-thai/NotoSansThai.ttf": "5a1c559bb539583c8a1fd99d1c5b9491e5e14478c9cd2bd0970d5c3096cc9ef8",
+          "fonts/ui/noto-sans-thai/OFL.txt": "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0",
+          "index.html": "68db569858d54f9886329fb1f4f3720695096648bab9561e56362f35e44611a8",
+          "moss-boot.js": "a50218dce42c8c16d2144fedc260174fbe18ea49618e7244bd23be2df9a67ad6",
+          "moss-editor.json": "889dc80f2be24f771bdf435fcfabd5196d27400ff1b4670da08867d1328678c1",
+          "snippets/eframe-d31a8450ea12dfc1/inline0.js": "22a98f9d0c5a0532d291bdc9a3050439420b3d11143b4568fcfd3c66fff36995",
+          "vectorcraft-web-fb393fe0c3e0d96d.js": "f7af956ecc81724523135fcd1e10b43b4ccb1371e494befeea79414a63955554",
+          "vectorcraft-web-fb393fe0c3e0d96d_bg.wasm": "f801fd83fbfe9f279f2863de7906e2156887e30b1a49c083b53d9a6c80c48c4b"
+        },
+        "into": "editors/vectorcraft-web"
       }
     ]
   }
