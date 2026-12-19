@@ -8,9 +8,9 @@
 //
 // Not in the list: pairing, approving a device and comparing words, the devices list and removing one (their own calls
 // and cards); a plugin's on/off switch and the keys of providers with no key stored yet (hundreds of each: the Plugins
-// and Keys pages keep their own calls); a bot's instructions, effort, speed and face traits other than material (the bot's page keeps them).
+// and Keys pages keep their own calls); a bot's instructions, effort and speed (the bot's page keeps them).
 import type { BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
-import { BOT_FACE_MATERIALS, LEVELS } from "@waifucave/moss-protocol";
+import { BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 
@@ -328,6 +328,19 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
     put({ id: `bot:${bot.id}.model`, section, title: `${name}: model`, help: "None: your default model.", apps: MOSS, kind: "choice", choicesFrom: "models", value: bot.model ?? null, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { model: value === "" ? null : value } });
     });
+    // Only named traits are settings. The record's stable seed and any other
+    // traits are kept by bot.edit, never supplied by a remote caller.
+    for (const [key, label, options] of [
+      ["shape", "shape", BOT_FACE_SHAPES], ["color", "colour", BOT_FACE_COLORS],
+      ["eyes", "eyes", BOT_FACE_EYES], ["temper", "temper", BOT_FACE_TEMPERS],
+    ] as const) {
+      put({ id: `bot:${bot.id}.${key}`, section, title: `${name}: ${label}`, apps: MOSS, kind: "choice",
+        choices: options.map((value) => ({ value, title: value === "dot" ? "Dots" : value.charAt(0).toUpperCase() + value.slice(1) })),
+        value: bot.face?.[key] ?? null, belongs, rule: "open" }, async (value) => {
+        if (!options.some((option) => option === value)) throw new ContractError("invalid", "Unknown face trait");
+        await s.call("bot.edit", { id: bot.id, patch: { face: { [key]: value } } });
+      });
+    }
     put({ id: `bot:${bot.id}.material`, section, title: `${name}: material`, apps: MOSS, kind: "choice",
       choices: BOT_FACE_MATERIALS.map((value) => ({ value, title: value.charAt(0).toUpperCase() + value.slice(1) })),
       value: bot.face?.material ?? "flat", belongs, rule: "open" }, async (value) => {
