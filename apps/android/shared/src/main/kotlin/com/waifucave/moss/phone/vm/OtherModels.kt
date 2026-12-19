@@ -319,7 +319,7 @@ class SettingsModel(
 
     fun botTabs(id: String): List<SettingsSectionGroup> {
         val prefix = "bot:$id."
-        val groups = linkedMapOf("look" to mutableListOf<SettingsEntry>(), "conversation" to mutableListOf())
+        val groups = linkedMapOf("look" to mutableListOf<SettingsEntry>(), "conversation" to mutableListOf<SettingsEntry>())
         sections.firstOrNull { it.id == "bot:$id" }?.entries?.forEach { entry ->
             if (entry.belongs != SettingBelongs.Bot(id) || !entry.id.startsWith(prefix)) return@forEach
             val key = entry.id.removePrefix(prefix)

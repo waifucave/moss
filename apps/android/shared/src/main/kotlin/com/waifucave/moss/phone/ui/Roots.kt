@@ -174,6 +174,7 @@ fun MossApp(
     val sample = launch.sample
     val client = engine
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val active by rememberUpdatedState(inFront())
     val draftStore = remember { HostDraftStore() }
     val pairing = remember { PairingModel(client, PhoneApp.moss) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
@@ -211,7 +212,7 @@ fun MossApp(
             paired = current != null
         }
         client.events().collect { event ->
-            if (event == EngineEvent.AnswerFinished && foreground.inFront) {
+            if (event == EngineEvent.AnswerFinished && foreground.inFront && active) {
                 feedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
             }
             if (event is EngineEvent.HostChanged) {
@@ -415,6 +416,7 @@ fun MossCodeApp(
     val sample = launch.sample
     val client = engine
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val active by rememberUpdatedState(inFront())
     val draftStore = remember { HostDraftStore() }
     val pairing = remember { PairingModel(client, PhoneApp.code) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
@@ -451,7 +453,7 @@ fun MossCodeApp(
             paired = current != null
         }
         client.events().collect { event ->
-            if (event == EngineEvent.AnswerFinished && foreground.inFront) {
+            if (event == EngineEvent.AnswerFinished && foreground.inFront && active) {
                 feedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
             }
             if (event is EngineEvent.HostChanged) {

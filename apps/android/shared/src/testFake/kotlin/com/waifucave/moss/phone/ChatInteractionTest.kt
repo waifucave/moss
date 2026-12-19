@@ -87,6 +87,36 @@ class ChatInteractionTest {
         compose.onNodeWithTag("bot-rail").assertIsDisplayed()
     }
 
+    @Test fun draggingDownCollapsesTheComposerWithoutLosingTheDraft() {
+        val l = FakeLaunch.of(AppLaunch.Screen.session, scenario = FakeEngineClient.Scenario.composerControls,
+            openID = "c2", composer = FakeComposer(draft = "Continue here", focus = true)).still()
+        val c = l.client()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+                MossCodeApp(c, l.launch, false)
+            }
+        }
+        compose.onNodeWithTag("composer-level", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("composer-row").performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("composer-level", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Continue here").assertIsDisplayed()
+    }
+
+    @Test fun tappingTheHeaderShowsOnlyThisBotsRoutines() {
+        chat()
+        compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Morning brief").assertIsDisplayed()
+        compose.onNodeWithText("Weekly review").assertIsDisplayed()
+    }
+
+    @Test fun holdingTheHeaderOpensLook() {
+        chat()
+        compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
+        compose.onNodeWithText("Look").assertIsSelected()
+        compose.onNodeWithText("This phone").assertDoesNotExist()
+    }
+
     @Test fun waitingForTheComputerNeedsNoConfirmationButton() {
         val l = FakeLaunch.of(AppLaunch.Screen.pairWords).still()
         val c = l.client()

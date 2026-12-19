@@ -178,11 +178,11 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
                 fit.ax = pose.x + ((xs.min() + xs.max()) / 2 - 500) * pose.sx
                 fit.ay = pose.y + ((ys.min() + ys.max()) / 2 - pose.foot) * pose.sy
             }
-            val scale = (this.size.minDimension / 1000 * fit.fit).toFloat()
+            val factor = (this.size.minDimension / 1000 * fit.fit).toFloat()
             val middle = center
             withTransform({
                 translate(middle.x, middle.y)
-                scale(scale, scale, Offset.Zero)
+                scale(factor, factor, Offset.Zero)
                 translate((pose.x - fit.ax).toFloat(), (pose.y - fit.ay).toFloat())
                 rotate(Math.toDegrees(pose.roll).toFloat(), Offset.Zero)
                 scale(pose.sx.toFloat(), pose.sy.toFloat(), Offset.Zero)

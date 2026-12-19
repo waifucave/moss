@@ -175,8 +175,14 @@ fun ConversationScreen(
     var expandedActions by remember(model) { mutableStateOf(emptySet<String>()) }
     val visible = remember(model.messages, expandedActions) { visibleActions(model.messages, expandedActions) }
     val bot = botRow?.bot ?: (model.source as? ConversationModel.Source.OfBot)?.bot
-    val mood = botRow?.let { moodOf(it, waitingCards.isNotEmpty()) } ?: (bot?.state ?: BotState.idle).faceMood
-    val busyFace = bot != null && (mood == FaceMood.thinking || mood == FaceMood.working || model.turnLine != null)
+    val mood = when {
+        botRow?.activity != null -> botRow.activity
+        bot?.state == BotState.thinking -> FaceMood.thinking
+        model.turnLine != null -> FaceMood.working
+        botRow != null -> moodOf(botRow, waitingCards.isNotEmpty())
+        else -> (bot?.state ?: BotState.idle).faceMood
+    }
+    val busyFace = bot != null && (mood == FaceMood.thinking || mood == FaceMood.working)
     val rows = buildList<Item> {
         visible.forEachIndexed { i, m ->
             val prev = visible.getOrNull(i - 1)
@@ -184,7 +190,7 @@ fun ConversationScreen(
             add(Item.Msg(m, prev != null && prev.role != m.role))
         }
         waitingCards.forEach { add(Item.CardItem(it)) }
-        if (busyFace || model.turnLine != null) add(Item.Status)
+        if (busyFace || (bot == null && model.turnLine != null)) add(Item.Status)
     }
     val list = rememberLazyListState()
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
@@ -405,6 +411,7 @@ private val BOT_CAPSULE_OVERLAP = 14.dp
  * list passes under it, behind a scrim that fades from the canvas to nothing. The capsule is the theme's surface at partial
  * alpha with a hairline and a soft shadow (no blur library). The face is the bot's, from its record, still when animations are off.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () -> Unit, search: (() -> Unit)?, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
@@ -412,15 +419,21 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT)
             .background(Brush.verticalGradient(0f to c.background, .58f to c.background.copy(alpha = .94f), 1f to Color.Transparent))
             .padding(horizontal = 8.dp)) {
-            Row(Modifier.align(Alignment.TopStart).padding(top = 8.dp)) {
-                val buttonColors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = c.softButton)
-                FilledTonalIconButton(onClick = onBack, colors = buttonColors) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) }
-                if (search != null) FilledTonalIconButton(onClick = search, colors = buttonColors) { Icon(Icons.Filled.Search, "Search bots", tint = c.text) }
-            }
-            Row(Modifier.align(Alignment.TopEnd).padding(top = 8.dp)) {
-                if (bell != null) RoundButton(Icons.Outlined.Notifications, if (count > 0) "Needs you" else "Notices", count, bell)
-                if (browser) RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser)
-            }
+            CenterAlignedTopAppBar(
+                title = {},
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
+                navigationIcon = {
+                    Row {
+                        RoundButton(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", onClick = onBack)
+                        if (search != null) RoundButton(Icons.Filled.Search, "Search bots", onClick = search)
+                    }
+                },
+                actions = {
+                    if (bell != null) RoundButton(Icons.Outlined.Notifications, if (count > 0) "Needs you" else "Notices", count, bell)
+                    if (browser) RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser)
+                },
+            )
             Column(
                 Modifier.align(Alignment.TopCenter).padding(top = 4.dp).testTag("bot-top-title")
                     .semantics(mergeDescendants = true) { heading(); contentDescription = bot.name },
@@ -451,41 +464,33 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
-    // At the largest text the title and the subtitle make the row taller: the list starts below them, never under them.
-    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp, vertical = 4.dp).testTag("session-top")) {
-        Box(Modifier.align(Alignment.CenterStart)) { IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) } }
-        when (val s = model.source) {
-            is ConversationModel.Source.OfBot -> Row(
-                Modifier.align(Alignment.Center).semantics(mergeDescendants = true) { heading(); contentDescription = s.bot.name },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BotFace(s.bot.name, s.bot.face, (s.bot.state ?: BotState.idle).faceMood, 22.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(s.bot.name, style = MossType.title, color = c.text)
+    val session = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session ?: return
+    CenterAlignedTopAppBar(
+        modifier = Modifier.testTag("session-top"),
+        windowInsets = WindowInsets(0, 0, 0, 0),
+        expandedHeight = if (largeText()) 96.dp else 64.dp,
+        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.background),
+        navigationIcon = {
+            IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) }
+        },
+        title = {
+            Column(Modifier.semantics(mergeDescendants = true) { heading() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                NameText(session.title ?: "Session", MossType.name.copy(fontSize = MossType.line.fontSize), c.text, Modifier.testTag("session-title"))
+                NameText(listOfNotNull(AgentLook.of(session.backend).name, session.model).joinToString(" · "),
+                    MossType.small, c.secondary, Modifier.testTag("session-subtitle"))
             }
-            is ConversationModel.Source.OfSession -> {
-                Column(
-                    Modifier.align(Alignment.Center).padding(horizontal = if (model.browserTab != null) 108.dp else 60.dp).semantics(mergeDescendants = true) { heading() },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    NameText(s.session.title ?: "Session", MossType.name.copy(fontSize = MossType.line.fontSize), c.text, Modifier.testTag("session-title"))
-                    FadingText(listOfNotNull(AgentLook.of(s.session.backend).name, s.session.model).joinToString(" · "), style = MossType.small, color = c.secondary, maxLines = 1, modifier = Modifier.testTag("session-subtitle"))
-                }
-                Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(40.dp).background(c.softButton, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
-                    SessionShard(model.currentSession ?: s.session, 26.dp, working = model.isRunning)
-                }
+        },
+        actions = {
+            if (model.browserTab != null) RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser)
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                SessionShard(session, 26.dp, working = model.isRunning)
             }
-        }
-        // Only while the bot or session has a tab open that the computer lets this phone watch.
-        if (model.browserTab != null) {
-            Box(Modifier.align(Alignment.CenterEnd).padding(end = if (model.source is ConversationModel.Source.OfSession) 48.dp else 0.dp)) {
-                RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser)
-            }
-        }
-    }
+        },
+    )
 }
 
 /** A small muted line under the person's bubble: "Queued", or "Not delivered: <why>" with the danger tone on the first words only. */

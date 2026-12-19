@@ -224,6 +224,7 @@ private fun Modifier.openPanel(drawer: DrawerState, open: () -> Unit) = pointerI
 }
 
 /** Bot search and the empty-host fallback. The face rail remains accessible from both. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BotsScreen(
     model: BotsListModel, cards: CardsModel, computer: String?,
@@ -268,10 +269,9 @@ fun BotsScreen(
                 BottomSearch(query, "Search bots and what was said") { query = it }
             }, top = {
                 if (dismiss == null) TopBar(cards.waitingCount, "New bot", open, onBell, onNew)
-                else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Search", style = MossType.title, modifier = Modifier.weight(1f))
-                    TextButton(onClick = dismiss) { Text("Done") }
-                }
+                else CenterAlignedTopAppBar(title = { Text("Search", style = MossType.title) },
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    actions = { TextButton(onClick = dismiss) { Text("Done") } })
             }) { padding, state ->
                 LazyColumn(Modifier.fillMaxSize().testTag("bots-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
                     if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
@@ -319,6 +319,7 @@ fun BotsScreen(
 internal fun moodOf(row: BotRow, waiting: Boolean): FaceMood = row.activity ?: when {
     row.bot.state == BotState.asleep || row.bot.state == BotState.paused -> FaceMood.asleep
     waiting -> FaceMood.asking
+    row.bot.state == BotState.thinking -> FaceMood.thinking
     row.statusLine != null -> FaceMood.working
     else -> (row.bot.state ?: BotState.idle).faceMood
 }

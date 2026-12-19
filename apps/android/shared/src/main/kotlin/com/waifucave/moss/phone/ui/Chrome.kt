@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun largeText(): Boolean = LocalDensity.current.fontScale >= 1.6f
 
-/** A light round button, as in the owner's reference: 40 dp in a 48 dp touch area, the soft fill of the canvas. */
+/** Material toolbar action with a standard touch target and optional count. */
 @Composable
 fun RoundButton(icon: ImageVector, label: String, badge: Int = 0, onClick: () -> Unit) {
     val c = MossTheme.colors

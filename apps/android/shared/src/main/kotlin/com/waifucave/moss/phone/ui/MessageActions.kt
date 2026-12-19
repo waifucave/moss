@@ -69,8 +69,7 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
     val startReply by rememberUpdatedState(reply)
     val plain = remember(message.text) { MessageQuote.split(message.text).second }
     fun copy() { clipboard.setText(AnnotatedString(plain)) }
-    Box(Modifier.graphicsLayer { translationX = offset }
-        .semantics {
+    Box(Modifier.semantics {
             customActions = listOf(CustomAccessibilityAction("Reply") { startReply(message); true },
                 CustomAccessibilityAction("Copy") { copy(); true },
                 CustomAccessibilityAction("Select text") { selecting = true; true })
@@ -107,7 +106,7 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
                 } finally { offset = 0f }
             }
         }) {
-        content()
+        Box(Modifier.graphicsLayer { translationX = offset }) { content() }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; startReply(message) })
             DropdownMenuItem(text = { Text("Copy") }, onClick = { menu = false; copy() })
