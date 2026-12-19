@@ -181,7 +181,7 @@ enum AuditRunner {
             }
         }
         let (name, args) = try XCTUnwrap(screensByApp[bundleID]?.first { $0.0 == screen })
-        try XCTContext.runActivity(named: "Audit \(name) \(size ?? "default")") { _ in
+        do {
             print("IW audit start \(bundleID) \(name) \(size ?? "default")")
             let app = XCUIApplication(bundleIdentifier: bundleID)
             // Still motion (as Reduce Motion asks, Debug builds only): the shimmering status line and a bot's face hold
@@ -214,7 +214,7 @@ enum AuditRunner {
             var types: XCUIAccessibilityAuditType = [.sufficientElementDescription, .hitRegion, .contrast, .textClipped, .trait]
             if size != nil { types.insert(.dynamicType) }
             // A failed contrast that isn't known: nil when it isn't one, else the element's first label line.
-            func unknownFailedContrast(_ issue: XCUIAccessibilityAuditIssue, _ snapshot: XCUIElementSnapshot?) -> String? {
+            @MainActor func unknownFailedContrast(_ issue: XCUIAccessibilityAuditIssue, _ snapshot: XCUIElementSnapshot?) -> String? {
                 guard issue.auditType == .contrast, !issue.compactDescription.localizedCaseInsensitiveContains("nearly") else { return nil }
                 let element = firstLine(snapshot?.label)
                 if let bar = underChrome(snapshot, in: elements) {
@@ -236,7 +236,7 @@ enum AuditRunner {
             // The audit owns the accessibility server while it calls back. Never
             // walk the live app or take screenshots there. Resolve each issue once
             // afterwards, and use one picture for all crops on the settled screen.
-            func contrasts(_ checks: XCUIAccessibilityAuditType, evidence: Bool) throws -> Set<String> {
+            @MainActor func contrasts(_ checks: XCUIAccessibilityAuditType, evidence: Bool) throws -> Set<String> {
                 var issues: [XCUIAccessibilityAuditIssue] = []
                 try app.performAccessibilityAudit(for: checks) { issue in
                     if issue.auditType == .contrast {
