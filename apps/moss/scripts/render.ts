@@ -48,10 +48,10 @@ let pid: number | undefined;
 const readme = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
 const engine = readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
-    // Maple reads the grocery list: the status line says the file's name.
+    // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
   : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: { bot: "maple", messages: 60, text: longText },
-  // Two more bots at work, so the status line shows other phrases: reading a file and reading a site.
+  // Two more working faces, reading a file and a site.
   running: {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },
     brook: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/someone/Documents/Budget 2026.xlsx" }) },

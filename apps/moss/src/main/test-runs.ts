@@ -218,7 +218,7 @@ const SHOW_OPEN_QUESTION = `(async () => {
 })()`;
 
 /** Compare actual frames, so a still canvas carrying the right mood label cannot pass. */
-function turnFaces(name: string, mood: "thinking" | "working"): string {
+function turnFaces(name: string, mood: "thinking" | "working" | "asking"): string {
   return `(async () => {
     const faces = [".conversation__head", ".messages [data-status-line]"].map((where) => {
       const c = document.querySelector(where + ' canvas[data-face="${name}"][data-mood="${mood}"]');
@@ -579,6 +579,7 @@ export const SCENES: readonly Scene[] = [
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
   // The bot's living face in the header and at the end of the conversation.
   { name: "status-thinking", go: { bot: "maple", panel: false, strip: false, calm: false }, run: turnFaces("Maple", "thinking") },
+  { name: "status-asking", go: { bot: "kite", panel: false, strip: false, calm: false }, run: turnFaces("Kite", "asking") },
   { name: "status-file", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnFaces("Brook", "working") },
   { name: "status-web", go: { bot: "ada", panel: false, strip: false, calm: false }, run: turnFaces("Ada", "working") },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },

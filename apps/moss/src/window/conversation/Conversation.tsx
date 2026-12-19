@@ -157,7 +157,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   // working) or when a reply of the bot's arrives (MOSS gets a reply whole, not as it streams), and comes back the next
   // time the feed's state, tool or call changes.
   const bot = props.bot;
-  const runKey = `${bot.mood}|${bot.tool ?? ""}|${bot.detail ?? ""}|${bot.title ?? ""}`;
+  const runKey = `${id}|${bot.mood}|${bot.tool ?? ""}|${bot.detail ?? ""}|${bot.title ?? ""}`;
   const runKeyRef = useRef(runKey);
   runKeyRef.current = runKey;
   const [replied, setReplied] = useState<string | undefined>(undefined);
@@ -218,7 +218,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
         {shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />)}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map((c) => <CardFrame key={c.id} card={c} />)}
-        {phrase !== undefined ? <StatusLine bot={bot} phrase={phrase} /> : null}
+        {phrase !== undefined ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
         <div ref={end} />
       </div>
       <Composer bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
