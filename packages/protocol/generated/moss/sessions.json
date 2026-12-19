@@ -2501,12 +2501,13 @@
       }
     },
     "session.setConfig": {
-      "doc": "Sets one of an agent session's other options (`models.list {session}`'s `options`) to one of its listed values: the person's own app or CLI only (a bot, a plugin's page or another session is refused). The agent may refuse it.",
+      "doc": "Sets one of an agent session's other options (`models.list {session}`'s `options`) to one of its listed values: the person's app or CLI, or a paired phone choosing an offered mode in a local coding session. The agent may refuse it.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -3185,6 +3186,30 @@
                     "maxLength": 32
                   }
                 },
+                "shortName": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "en": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "en"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "usual": {
+                  "type": "boolean"
+                },
                 "variantOf": {
                   "type": "object",
                   "properties": {
@@ -3210,6 +3235,56 @@
                 "id",
                 "name",
                 "efforts"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "modes": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "option": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "name": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "en": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "en"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "selected": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "option",
+                "id",
+                "name",
+                "selected"
               ],
               "additionalProperties": false
             }
@@ -3275,6 +3350,30 @@
             "items": {
               "type": "object",
               "properties": {
+                "shortName": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "en": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "en"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "usual": {
+                  "type": "boolean"
+                },
                 "id": {
                   "type": "string",
                   "minLength": 1,

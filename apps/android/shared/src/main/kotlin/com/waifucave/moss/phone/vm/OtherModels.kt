@@ -38,7 +38,7 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     private var recent = RecentStart()
 
     val folder: String get() = typedFolder.trim().ifEmpty { pickedFolder ?: "" }
-    val canStart: Boolean get() = backend.isNotEmpty() && folder.isNotEmpty() && !starting && !loading
+    val canStart: Boolean get() = backend.isNotEmpty() && folder.isNotEmpty() && !starting && !loading && !loadFailed
     val efforts: List<String> get() = options?.models?.firstOrNull { it.id == model }?.efforts ?: emptyList()
     val modelChoices: List<ModelOption> get() = options?.models ?: emptyList()
     /** Each base model once, with its faster modes (`variantOf`) as choices inside it. */
@@ -51,12 +51,13 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
             recent = client.recentStart()
             backends = all
             folders = recent.roots
-            pickedFolder = recent.roots.firstOrNull()
-            // The last used agent, else the first one.
-            val start = recent.last?.backend?.takeIf { b -> all.any { it.id == b } } ?: all.firstOrNull()?.id ?: ""
+            pickedFolder = pickedFolder ?: recent.roots.firstOrNull()
+            // Retry keeps the current agent while it is still offered.
+            val start = backend.takeIf { b -> all.any { it.id == b } } ?: recent.last?.backend?.takeIf { b -> all.any { it.id == b } } ?: all.firstOrNull()?.id ?: ""
             loadFailed = false
+            val keep = backend == start
             backend = start
-            if (start.isNotEmpty()) loadOptions()
+            if (start.isNotEmpty()) loadOptions(keep)
         } catch (e: CancellationException) { throw e } catch (e: Exception) { loadFailed = true }
         loading = false
     }
@@ -74,15 +75,19 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
         applyEffortDefault()
     }
 
-    private suspend fun loadOptions() {
+    private suspend fun loadOptions(keep: Boolean = false) {
+        val requested = backend
+        if (!keep) { options = null; model = null; effort = null }
         try {
             val o = client.startOptions(backend)
+            if (requested != backend) return
+            val picked = o.models.firstOrNull { it.id == model }
             options = o
             val mine = recent.byBackend.firstOrNull { it.backend == backend }
-            model = mine?.model?.takeIf { m -> o.models.any { it.id == m } } ?: o.defaultModel ?: o.models.firstOrNull()?.id
-            val candidate = mine?.effort ?: o.defaultEffort
+            model = picked?.id ?: mine?.model?.takeIf { m -> o.models.any { it.id == m } } ?: o.defaultModel ?: o.models.firstOrNull()?.id
+            val candidate = if (picked != null) effort else mine?.effort ?: o.defaultEffort
             effort = candidate?.takeIf { it in efforts } ?: o.models.firstOrNull { it.id == model }?.defaultEffort
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { options = null; model = null; effort = null }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { if (requested == backend) loadFailed = true }
     }
 
     private fun applyEffortDefault() {
@@ -312,8 +317,12 @@ class SettingsModel(
         return entry.change == SettingChange.yes || entry.change == SettingChange.confirm
     }
 
-    suspend fun load() {
+    suspend fun loadHosts() {
         hosts = try { client.hosts() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+    }
+
+    suspend fun load() {
+        loadHosts()
         computer = try { client.pairedComputer() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         connection = try { client.connectionState() } catch (e: CancellationException) { throw e } catch (e: Exception) { ConnectionState.Unreachable(null) }
         if (computer == null) {
@@ -615,7 +624,7 @@ class SettingsModel(
     companion object {
         fun sectionTitle(sectionId: String, entries: List<SettingsEntry> = emptyList()): String = when (sectionId) {
             "account" -> "Account"
-            "keys" -> "Keys"
+            "keys" -> "Keys and sign-ins"
             "devices" -> "Devices"
             "appearance" -> "Appearance"
             "notifications" -> "Notifications"

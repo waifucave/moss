@@ -63,6 +63,8 @@ public protocol EngineClient: AnyObject, Sendable {
 
     /// The composer's rows: what this conversation or session offers through the doors a phone may call. Nothing offered, no row.
     func composerOffers(session: String, kind: ConversationKind) async throws -> ComposerOffers
+    /// A listed agent mode, through the desktop composer's session.setConfig call.
+    func setMode(session: String, option: String, mode: String) async throws
     /// `session.setModel` (a bot's effort too).
     func setModel(session: String, model: String?, effort: String?) async throws
     /// `session.stageImage`: the staged picture's path, for `send(images:)`.

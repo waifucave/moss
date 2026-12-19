@@ -134,6 +134,6 @@ that the person be able to replace them, which the PyInstaller bundle's own sour
 
 ## What is not here
 
-`THIRD-PARTY.md` covers the programs. The engine code ported into this folder is from
-[`yanlingLabs/video-extract-mcp`](https://github.com/yanlingLabs/video-extract-mcp), MIT, copyright yanlingLabs 2026
-(`LICENSE`).
+This file covers the programs MOSS ships. The video engine that runs them is the web package's
+(`@waifucave/clover-web/media`), ported from [`yanlingLabs/video-extract-mcp`](https://github.com/yanlingLabs/video-extract-mcp),
+MIT, copyright yanlingLabs 2026; its licence text travels in that package's `NOTICE`.

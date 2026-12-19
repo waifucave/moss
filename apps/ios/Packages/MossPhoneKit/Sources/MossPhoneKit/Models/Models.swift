@@ -140,6 +140,20 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var delivery: Delivery?
     /// A reasoning block (`role == .thinking`): its row's title, state and text.
     public var thinking: ThinkingBlock?
+    public var markdownOnly = false
+
+    public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
+        var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
+        message.markdownOnly = true
+        return message
+    }
+
+    public static func routine(id: String, name: String?, text: String, failed: Bool, at: Int64) -> ChatMessage {
+        let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = (label.isEmpty ? "Routine" : label) + (failed ? " failed" : "")
+        return report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
+    }
+
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
                 question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil,
                 approval: CommandApproval? = nil, delivery: Delivery? = nil, thinking: ThinkingBlock? = nil) {
@@ -448,8 +462,10 @@ public struct PairedHost: Identifiable, Hashable, Sendable {
     public var deviceName: String
     public var lastSeen: Int64?
     public var isActive: Bool
-    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false) {
-        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive
+    /// Whether the phone can reach it now, when the client knows (nil: not known; no mark is drawn).
+    public var reachable: Bool?
+    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil) {
+        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive; self.reachable = reachable
     }
 }
 
@@ -617,12 +633,16 @@ public struct PluginCommand: Identifiable, Hashable, Sendable {
 
 /// A model a session lets the person switch to (`models.list {session}`, `session.setModel`).
 public struct ModelChoice: Identifiable, Hashable, Sendable {
+    public var shortName: String?
+    public var usual: Bool?
     public var id: String
     public var name: String
     public var efforts: [String]
     /// Set when this row is a faster mode of another listed model (`variantOf`, never read from the id or the name).
     public var variantOf: ModelVariant?
-    public init(id: String, name: String, efforts: [String] = [], variantOf: ModelVariant? = nil) {
+    public init(id: String, name: String, efforts: [String] = [], variantOf: ModelVariant? = nil, shortName: String? = nil, usual: Bool? = nil) {
+        self.shortName = shortName
+        self.usual = usual
         self.id = id; self.name = name; self.efforts = efforts; self.variantOf = variantOf
     }
 }
@@ -694,7 +714,21 @@ public struct ModelGroup: Identifiable, Hashable, Sendable {
 
 /// What the composer of one conversation or session may offer, read from the doors a phone may call today. A kind with nothing
 /// behind it is empty or `nil`, and its row is left out of the picker: there are no placeholder rows.
+public struct ComposerMode: Hashable, Sendable {
+    public let option: String
+    public let id: String
+    public let name: String
+    public let selected: Bool
+    public init(option: String, id: String, name: String, selected: Bool) {
+        self.option = option
+        self.id = id
+        self.name = name
+        self.selected = selected
+    }
+}
+
 public struct ComposerOffers: Equatable, Sendable {
+    public var modes: [ComposerMode]
     /// `session.stageImage`: Photos, and Camera where the phone has one. Pictures cross the link in chunks (`StagingLimits`).
     public var pictures: Bool
     /// `command.list` and `command.run`: the Plugins row, when any command is listed.
@@ -705,7 +739,8 @@ public struct ComposerOffers: Equatable, Sendable {
     /// `session.setModel`'s model, for a coding session that lets it be changed. Empty: no Model row.
     public var models: [ModelChoice]
     public var model: String?
-    public init(pictures: Bool = false, commands: [PluginCommand] = [], efforts: [String] = [], effort: String? = nil, models: [ModelChoice] = [], model: String? = nil, files: Bool = false, fileLimit: Int64? = nil, maxFiles: Int? = nil, fileKeptDays: Int? = nil) {
+    public init(pictures: Bool = false, commands: [PluginCommand] = [], efforts: [String] = [], effort: String? = nil, models: [ModelChoice] = [], model: String? = nil, files: Bool = false, fileLimit: Int64? = nil, maxFiles: Int? = nil, fileKeptDays: Int? = nil, modes: [ComposerMode] = []) {
+        self.modes = modes
         self.files = files; self.fileLimit = fileLimit; self.maxFiles = maxFiles; self.fileKeptDays = fileKeptDays
         self.pictures = pictures; self.commands = commands; self.efforts = efforts; self.effort = effort; self.models = models; self.model = model
     }
@@ -716,7 +751,7 @@ public struct ComposerOffers: Equatable, Sendable {
     public var maxFiles: Int?
     /// A coding session keeps the files it received this many days.
     public var fileKeptDays: Int?
-    public var isEmpty: Bool { !pictures && !files && commands.isEmpty && efforts.isEmpty && models.isEmpty }
+    public var isEmpty: Bool { !pictures && !files && commands.isEmpty && efforts.isEmpty && models.isEmpty && modes.isEmpty }
 }
 
 public enum ConversationKind: Sendable { case bot, codingSession }

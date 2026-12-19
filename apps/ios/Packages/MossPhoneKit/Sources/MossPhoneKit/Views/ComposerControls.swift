@@ -337,6 +337,17 @@ struct ModelEffortSheet: View {
     private var groups: [ModelGroup] { ModelGroup.groups(offers.models) }
     private var group: ModelGroup? { ModelGroup.group(of: offers.model, in: groups) }
 
+    private func modelRows(_ rows: [ModelGroup]) -> some View {
+        ForEach(rows) { g in
+            Button {
+                if g.id != group?.id { Task { await model.setModel(g.base) } }
+            } label: {
+                if g.id == group?.id { Label(g.title, systemImage: "checkmark") }
+                else { Text(g.title) }
+            }
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Text(ComposerControls.modelSheetTitle).font(.headline)
@@ -345,11 +356,25 @@ struct ModelEffortSheet: View {
             Form {
                 Section {
                     if !groups.isEmpty {
-                        Picker("Model", selection: Binding(get: { group?.id ?? "" }, set: { id in
-                            if let g = groups.first(where: { $0.id == id }), g.id != group?.id { Task { await model.setModel(g.base) } }
-                        })) {
-                            ForEach(groups) { g in Text(g.title).tag(g.id) }
+                        let usual = groups.filter { $0.base.usual == true }
+                        let others = groups.filter { $0.base.usual != true }
+                        Menu {
+                            if usual.isEmpty || others.isEmpty {
+                                modelRows(groups)
+                            } else {
+                                modelRows(usual)
+                                Menu("Other models") { modelRows(others) }
+                            }
+                        } label: {
+                            HStack {
+                                Text("Model").foregroundStyle(Color.primary)
+                                Spacer()
+                                Text(group?.title ?? "").fadesWhenLong().foregroundStyle(.secondary)
+                                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
+                            }
                         }
+                        .accessibilityLabel("Model")
+                        .accessibilityValue(group?.title ?? "")
                         .accessibilityIdentifier("composer-sheet-model")
                     }
                     if !offers.efforts.isEmpty {

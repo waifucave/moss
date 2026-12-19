@@ -5,7 +5,7 @@
 // * The handlers are called as the person's app on this environment (`dispatch`), so a change goes through exactly the
 //   checks it has today; the level's raise alone goes to the registry, with the list's own proof.
 // * The list is built again when a handler's own event says its value may have changed (`heard`), when settings.json
-//   changes (`settingsChanged`), and every minute.
+//   changes (`settingsChanged`), and when links come up.
 import { join } from "node:path";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -50,9 +50,13 @@ export function fileRecordStore(home: string): SettingsRecordStore {
 
 /** The events whose handlers own a listed value. */
 const HEARD = new Set([
-  "ui_settings_changed", "plugin_settings_changed", "tool_settings_changed", "computer_changed", "computer_removed", "plugin_auth_changed",
-  "bot_record_changed", "bot_record_removed", "setup_changed", "plugin_changed", "plugin_removed", "lease_changed", "device_changed",
+  "ui_settings_changed", "plugin_settings_changed", "tool_settings_changed", "plugin_ui_changed", "plugin_auth_changed",
+  "bot_record_changed", "bot_record_removed", "setup_changed", "plugin_changed", "plugin_removed", "plugin_found",
 ]);
+
+// Only self and the main environment enter the local record. Link metrics, lease renewals and the
+// online state of a peer do not. list() always reads the current peers and their features separately.
+const REGISTRY_EVENTS = new Set(["computer_changed", "computer_removed", "lease_changed", "device_changed", "device_removed"]);
 
 export interface SettingsComputersNode {
   registry: {
@@ -73,7 +77,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "appearance" | "defaultModel" | "toolRows"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -116,6 +120,9 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
   };
   const name = (r: PluginRecord): string => (typeof r.name === "string" ? r.name : r.name.en);
   const sources: SettingsSources = {
+    ...(o.appearance ? { appearance: o.appearance } : {}),
+    ...(o.toolRows ? { toolRows: o.toolRows } : {}),
+    ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
     self() {
       const s = node().registry.self();
       return { name: s.name, device: s.device, os: s.os, level: s.level };
@@ -126,18 +133,21 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     attach: () => o.attach(),
     setAttach: (mode) => o.setAttach(mode),
     pluginsWithSettings: () => o.plugins().filter((r) => r.enabled && r.manifest?.settings !== undefined && Object.keys(r.manifest.settings).length > 0).map((r) => r.id),
-    storedKeys() {
+    storedKeys(failed) {
       keys ??= (async () => {
         const out: { pluginId: string; index: number; name: string }[] = [];
         const withKeys = o.plugins().filter((r) => r.enabled && (r.manifest?.auth ?? []).some((a) => a.method === "api-key"));
-        await Promise.all(withKeys.map(async (r) => {
+        for (const r of withKeys) {
+          await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
           try {
             const res = (await o.dispatch("plugin.auth.list", { id: r.id })) as { auth?: { index: number; method: string; state: string }[] };
             for (const a of res.auth ?? []) if (a.method === "api-key" && a.state === "signed-in") out.push({ pluginId: r.id, index: a.index, name: name(r) });
           } catch {
-            /* a plugin whose sign-ins can't be read now: none listed */
+            // Keep the other plugins' rows, but retry the incomplete read on the next request.
+            keys = undefined;
+            failed?.();
           }
-        }));
+        }
         return out.sort((a, b) => a.name.localeCompare(b.name) || a.pluginId.localeCompare(b.pluginId) || a.index - b.index);
       })();
       return keys;
@@ -177,18 +187,22 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     log: (line) => o.log(line),
   });
 
-  const timer = setInterval(() => { if (o.node() !== undefined) list.heard(); }, 60_000);
-  timer.unref?.();
+  const registryKey = () => JSON.stringify([sources.self(), sources.mainName()]);
+  let lastRegistry: string | undefined;
+  const changed = () => {
+    if (o.node() === undefined) { list.invalidate(); return; }
+    lastRegistry = registryKey();
+    list.heard();
+  };
 
   return {
     list,
     heard(type) {
       if (type === "plugin_auth_changed" || type === "plugin_changed" || type === "plugin_removed") keys = undefined;
-      if (HEARD.has(type) && o.node() !== undefined) list.heard();
+      if (HEARD.has(type)) changed();
+      else if (REGISTRY_EVENTS.has(type) && o.node() !== undefined && registryKey() !== lastRegistry) changed();
     },
-    settingsChanged() {
-      if (o.node() !== undefined) list.heard();
-    },
+    settingsChanged: changed,
     async linksUp(l, store) {
       if (links === l || starting) return;
       starting = true;
@@ -204,6 +218,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
         await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
         if (links !== l) return;
         // This environment's record is built first, so the stream's first look finds it.
+        lastRegistry = registryKey();
         await during("settings list: initial refresh", () => list.refresh()).catch((e: unknown) => o.log(`[settings list] build: ${e instanceof Error ? e.message : String(e)}`));
         if (links !== l) return;
         stream?.close();
@@ -216,6 +231,9 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       }
     },
     linksDown() {
+      keys = undefined;
+      lastRegistry = undefined;
+      list.invalidate();
       offLink?.();
       offLink = undefined;
       stream?.close();
@@ -223,7 +241,6 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       links = undefined;
     },
     stop() {
-      clearInterval(timer);
       this.linksDown();
     },
   };

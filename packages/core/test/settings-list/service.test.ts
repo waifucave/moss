@@ -1,11 +1,12 @@
 // The one settings list's engine side (G1), row by row, over fake handlers.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { LINK_FEATURE_SETTINGS, type Level, type SettingsRecordEntry } from "@waifucave/moss-protocol";
 import { isContractError } from "../../src/contracts/common";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
 import type { SettingsSources } from "../../src/settings-list/entries";
 import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
+import { settingsListWiring } from "../../src/settings-list/wiring";
 import type { SettingsCaller } from "../../src/settings-list/who";
 
 const SELF = "a".repeat(32);
@@ -68,7 +69,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } 
     emit: (e) => events.push({ computer: e.computer, ids: e.ids }),
     now: () => 1_000,
   });
-  return { list, calls, events, requests, levelProofs, registry, get level(): Level { return registry.self().level; }, get records() { return records; }, set records(r) { records = r; } };
+  return { list, sources, calls, events, requests, levelProofs, registry, get level(): Level { return registry.self().level; }, get records() { return records; }, set records(r) { records = r; } };
 }
 
 const app: SettingsCaller = { kind: "app" };
@@ -82,6 +83,69 @@ const refusal = async (p: Promise<unknown>): Promise<{ code: string; message: st
 };
 
 describe("this environment's list", () => {
+  test("ten idle minutes and unchanged device and lease events schedule no further builds", () => {
+    const { registry, sources } = world();
+    jest.useFakeTimers();
+    try {
+      const wire = settingsListWiring({
+        home: ".", node: () => ({ registry }), dispatch: sources.call, plugins: () => [],
+        attach: sources.attach, setAttach: sources.setAttach, emit() {}, now: Date.now, log() {},
+      });
+      let builds = 0;
+      wire.list.heard = () => { builds++; };
+      wire.settingsChanged();
+      for (let i = 0; i < 200; i++) {
+        jest.advanceTimersByTime(3_000);
+        wire.heard("device_changed");
+        wire.heard("lease_changed");
+      }
+      expect(builds).toBe(1);
+      wire.heard("plugin_settings_changed");
+      expect(builds).toBe(2);
+      wire.stop();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("idle and concurrent callers share a record, a handler change rebuilds it once", async () => {
+    const w = world();
+    const builds = () => w.calls.filter((c) => c.method === "ui.settings").length;
+    const read = () => w.list.list(app, "Studio");
+    await Promise.all([read(), read()]);
+    const [remote] = await w.list.list(phone, "Studio");
+    expect(remote!.entries.find((e) => e.id === "screen.permissions")?.change).toBe("here");
+    expect(builds()).toBe(1);
+    await w.sources.call("ui.set", { patch: { appearance: "dark" } });
+    w.list.heard();
+    const [changed] = await read();
+    expect(changed!.entries.find((e) => e.id === "ui.appearance")?.value).toBe("dark");
+    await read();
+    expect(builds()).toBe(2);
+  });
+
+  test("a change outside the event stream is checked before returning the record", async () => {
+    const w = world();
+    await w.list.list(app);
+    await w.sources.setAttach("by-folder");
+    const [changed] = await w.list.list(app);
+    expect(changed!.entries.find((e) => e.id === "computers.mode")?.value).toBe("by-folder");
+    expect(w.calls.filter((c) => c.method === "ui.settings")).toHaveLength(2);
+  });
+
+  test("a refresh needs only appearance choices, the default model and stored permissions", async () => {
+    const w = world();
+    w.sources.appearance = () => [{ pluginId: "test/theme", name: "Dusk", themes: [{ id: "dark" }], locales: [] }];
+    w.sources.defaultModel = () => "test/model";
+    w.sources.toolRows = () => [{ pluginId: "test/tools", name: "Tools", server: "tools", tools: [{ permission: "deny" }] }];
+    const [here] = await w.list.list(app, "Studio");
+    const entry = (id: string) => here!.entries.find((e) => e.id === id);
+    expect(entry("ui.theme")?.choices?.[0]?.title).toBe("Dusk");
+    expect(entry("model.default")?.value).toBe("test/model");
+    expect(entry("tools:test/tools")?.value).toBe("deny");
+    expect(w.calls.filter((c) => ["plugin.ui", "plugin.list", "models.list", "tool.permissions"].includes(c.method))).toEqual([]);
+  });
+
   test("is in the pages' order, says each entry's change for the caller, and holds no secret", async () => {
     const w = world();
     const [here] = await w.list.list(app, "Studio");

@@ -94,7 +94,7 @@ struct BarEditorSheet: View {
                             SessionIconView(id: item.icon, size: 24)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(item.row.title ?? "Untitled").fadesWhenLong(wrapLines: 1)
-                                Text(BarEditorSheet.detail(item.row)).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(1)
+                                Text(BarEditorSheet.detail(item.row)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
                             }
                         }
                         .accessibilityElement(children: .combine)
@@ -116,7 +116,7 @@ struct BarEditorSheet: View {
                                     SessionIconView(id: model.shownIcon(row), size: 24).foregroundStyle(Theme.subtle)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(row.title ?? "Untitled").fadesWhenLong(wrapLines: 1).foregroundStyle(.primary)
-                                        Text(BarEditorSheet.detail(row, withState: true)).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(1)
+                                        Text(BarEditorSheet.detail(row, withState: true)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
                                     }
                                     Spacer(minLength: 8)
                                     Image(systemName: "plus.circle").foregroundStyle(.primary).accessibilityHidden(true)

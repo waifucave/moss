@@ -114,8 +114,17 @@ data class ChatMessage(
     val answersQuestion: String? = null,
     /** The answered question's text when the question itself was asked before this page. */
     val answersQuestionText: String? = null,
+    val markdownOnly: Boolean = false,
 ) {
     companion object {
+        fun report(id: String, title: String, text: String, at: Long) =
+            ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true)
+
+        fun routine(id: String, name: String?, text: String, failed: Boolean, at: Long): ChatMessage {
+            val title = name.orEmpty().trim().ifBlank { "Routine" } + if (failed) " failed" else ""
+            return report(id, title, text.ifBlank { "No result was returned." }, at)
+        }
+
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
         fun agentTitle(backend: String?, end: AgentEnd?): String {
             val name = com.waifucave.moss.phone.ui.AgentLook.of(backend).name
@@ -415,7 +424,10 @@ class StartException(val error: StartError) : Exception(error.name)
 data class PluginCommand(val id: String, val title: String)
 
 /** A model a session lets the person switch to (`models.list {session}`, `session.setModel`). */
-data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList(), val variantOf: ModelVariant? = null)
+data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList(), val variantOf: ModelVariant? = null,
+                       val shortName: String? = null, val usual: Boolean? = null)
+
+data class ComposerMode(val option: String, val id: String, val name: String, val selected: Boolean)
 
 /** `variantOf`: the base model's id and the provider's own word for the mode ("fast"). */
 data class ModelVariant(val model: String, val label: String)
@@ -495,8 +507,9 @@ data class ComposerOffers(
     val fileLimit: Long? = null,
     /** How many files one message may carry. */
     val fileCount: Int? = null,
+    val modes: List<ComposerMode> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = !pictures && !files && commands.isEmpty() && efforts.isEmpty() && models.isEmpty()
+    val isEmpty: Boolean get() = !pictures && !files && commands.isEmpty() && efforts.isEmpty() && models.isEmpty() && modes.isEmpty()
 }
 
 enum class ConversationKind { bot, codingSession }

@@ -30,7 +30,7 @@ public final class NewSessionModel {
     public init(client: EngineClient, computer: String) { self.client = client; self.computer = computer }
 
     public var folder: String { let t = typedFolder.trimmingCharacters(in: .whitespacesAndNewlines); return t.isEmpty ? (pickedFolder ?? "") : t }
-    public var canStart: Bool { !backend.isEmpty && !folder.isEmpty && !starting && !loading }
+    public var canStart: Bool { !backend.isEmpty && !folder.isEmpty && !starting && !loading && !loadFailed }
     public var efforts: [String] { options?.models.first { $0.id == model }?.efforts ?? [] }
     public var modelChoices: [ModelOption] { options?.models ?? [] }
     /// Each base model once, with its faster modes (`variantOf`) as choices inside it.
@@ -39,6 +39,9 @@ public final class NewSessionModel {
     /// The screen opens afresh: an earlier pick is forgotten, so it starts on the last used agent.
     public func open() async {
         chosen = nil
+        pickedFolder = nil
+        model = nil
+        effort = nil
         await load()
     }
 
@@ -49,26 +52,32 @@ public final class NewSessionModel {
             recent = try await client.recentStart()
             backends = all
             folders = recent.roots
-            pickedFolder = recent.roots.first
+            pickedFolder = pickedFolder ?? recent.roots.first
             // The person's pick while it is listed, else the last used agent, else the first one.
             let ids = all.map(\.id)
             let start = chosen?.nilIfMissing(in: ids) ?? recent.last?.backend.nilIfMissing(in: ids) ?? all.first?.id ?? ""
             loadFailed = false
+            let keep = start == backend
             internalChange = true; backend = start; internalChange = false
-            if !start.isEmpty { await loadOptions() }
+            if !start.isEmpty { await loadOptions(keep: keep) }
         } catch { loadFailed = true }
         loading = false
     }
 
-    private func loadOptions() async {
+    private func loadOptions(keep: Bool = false) async {
+        let requested = backend
+        if !keep { options = nil; model = nil; effort = nil }
         do {
             let o = try await client.startOptions(backend: backend)
+            guard requested == backend else { return }
+            let picked = model.flatMap { id in o.models.first { $0.id == id } }
+            let previous = effort
             options = o
             let mine = recent.byBackend.first { $0.backend == backend }
-            model = mine?.model.flatMap { m in o.models.contains { $0.id == m } ? m : nil } ?? o.defaultModel ?? o.models.first?.id
-            let candidate = mine?.effort ?? o.defaultEffort
+            model = picked?.id ?? mine?.model.flatMap { m in o.models.contains { $0.id == m } ? m : nil } ?? o.defaultModel ?? o.models.first?.id
+            let candidate = picked != nil ? previous : mine?.effort ?? o.defaultEffort
             effort = candidate.flatMap { e in efforts.contains(e) ? e : nil } ?? options?.models.first { $0.id == model }?.defaultEffort
-        } catch { options = nil; model = nil; effort = nil }
+        } catch { if requested == backend { loadFailed = true } }
     }
 
     private func applyEffortDefault() {

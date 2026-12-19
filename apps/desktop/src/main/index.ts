@@ -22,7 +22,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
+import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -45,7 +45,7 @@ import { OptionalCalls } from "./pair/optional-calls";
 import { loadWithRetry } from "./pair/setup-retry";
 import { testTimeScale } from "./test-scale";
 import { anyReady, guideOpens, guideStepsAside, listProviders, pageCall, type CorePage } from "./core-pages";
-import type { KeyTarget } from "./ui/tree-calls";
+import { SETTINGS_PART, type KeyTarget } from "./ui/tree-calls";
 import { AnswerKey, KeyRegistration, fileVault, memoryVault, safeStorageVault } from "./answer-key";
 import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
@@ -1986,6 +1986,10 @@ function makePair(): Pair {
     if (method === "picture.frame" && program === "code" && params !== null && typeof params === "object") { remoteViewsNow?.frame(params as never); return; }
     if (method !== CORE_EVENT_NOTIFICATION || params === null || typeof params !== "object") return;
     const type = (params as { type?: unknown }).type;
+    if (type === "settings_changed" && program === "code") {
+      const change = SettingsChangedEvent.safeParse(params);
+      if (change.success && change.data.ids.includes("computers.mode")) refreshSettingsPart();
+    }
     if (type === "ui_settings_changed") {
       const parsed = UiSettingsChangedEvent.safeParse(params);
       if (parsed.success) {
@@ -2131,12 +2135,19 @@ async function hostStopEverything(): Promise<void> {
   log(`host: stop everything: ${outcome}`);
 }
 
+// The app hears settings_changed. Send only a refresh signal to its own Settings part, never the event or values.
+function refreshSettingsPart(): void {
+  runtime.pluginMessage(SETTINGS_PART, { type: "api-event", pluginId: SETTINGS_PART, method: CORE_EVENT_NOTIFICATION, params: { type: "moss.settings.invalidate" } });
+}
+
 /** The hello's mount, once the registry is in: the parts this process runs follow it; the host then says it is up. A
  *  window hears the host's state from then on (`host_changed`). */
 async function mounted(client: DaemonClient, hello: { mount?: MountList }): Promise<void> {
   helloMount = hello.mount;
   if (program === "code") {
     await client.request("events.subscribe", { areas: ["host", "browser"] }, 5_000).catch((e: unknown) => { log(`browser: the tab events refused (${why(e)}); the host's state only`); return client.request("events.subscribe", { areas: ["host"] }, 5_000); }).catch(() => undefined);
+    await client.request("events.subscribe", { areas: ["computers"] }, 5_000).catch(() => undefined);
+    refreshSettingsPart();
     // The state now (S2): a change between the hello and the subscription is not missed. An older engine has no read.
     hostStatusHeard(await client.request("host.status", {}, 5_000).catch(() => undefined));
   }

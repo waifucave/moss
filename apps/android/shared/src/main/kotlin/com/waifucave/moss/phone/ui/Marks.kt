@@ -34,7 +34,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import kotlinx.coroutines.delay
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.lifecycle.Lifecycle
@@ -57,14 +59,14 @@ val BotState.faceMood: FaceMood
 
 /** The system's "remove animations" setting (Settings > Accessibility): the faces then hold still, as Reduce Motion on iPhone. */
 @Composable
-private fun animationsOff(): Boolean {
+internal fun animationsOff(): Boolean {
     val context = LocalContext.current
     return remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
 }
 
 /** Whether the app is in front (its activity at least started): a face asks for no frames while it is not. */
 @Composable
-private fun inFront(): Boolean {
+internal fun inFront(): Boolean {
     var ctx: Context? = LocalContext.current
     while (ctx != null && ctx !is LifecycleOwner) ctx = (ctx as? ContextWrapper)?.baseContext
     val owner = ctx as? LifecycleOwner ?: return true
@@ -77,9 +79,12 @@ private fun inFront(): Boolean {
     return on
 }
 
-/** The time between a face's steps, at any size: 60 a second, as on the Mac (a step costs well under a millisecond). Under a
- *  frame's 16.7 ms so a 60 Hz screen steps every frame and a 120 Hz one every other. */
-internal fun faceFrameIntervalNanos(px: Double): Long = 16_000_000L
+internal fun Modifier.trackVisibility(change: (Boolean) -> Unit) = onGloballyPositioned {
+    change(it.isAttached && !it.boundsInWindow().isEmpty)
+}
+
+/** Resting faces wake three times per second, with shorter intervals during a blink. */
+internal fun faceFrameIntervalNanos(px: Double): Long = if (px < 32) 400_000_000L else 350_000_000L
 
 /** No frames are asked for while animations are off (or in a picture), or while the app is not in front. A face scrolled off a
  *  list is not composed, so it asks for none either. */
@@ -106,24 +111,32 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
     val px = size.value.toDouble()
 
     LaunchedEffect(life, mood) { LivingBots.setMood(life, mood.name) }
-    if (!faceFramesPaused(still, front)) {
-        LaunchedEffect(life) {
-            var last = 0L
-            val interval = faceFrameIntervalNanos(px)
+    var visible by remember { mutableStateOf(false) }
+    if (visible && !faceFramesPaused(still, front)) {
+        LaunchedEffect(life, mood) {
+            var last = android.os.SystemClock.uptimeMillis()
             while (coroutineContext.isActive) {
-                withFrameNanos { now ->
-                    if (last == 0L) last = now
-                    if (now - last >= interval) {
-                        LivingBots.step(bot, life, min((now - last) / 1e9, 0.1))
-                        last = now
-                        frame = now
-                    }
+                val rest = mood == FaceMood.idle || mood == FaceMood.asleep
+                val delayMs = when {
+                    !rest || life.blink >= 0 -> 50L
+                    mood == FaceMood.asleep -> 400L
+                    else -> min(faceFrameIntervalNanos(px) / 1_000_000, ((life.nextBlink - life.t) * 1000).toLong().coerceAtLeast(45L))
                 }
+                delay(delayMs)
+                val now = android.os.SystemClock.uptimeMillis()
+                var elapsed = min(.45, (now - last) / 1000.0)
+                while (elapsed > 0) {
+                    val dt = min(elapsed, .025)
+                    LivingBots.step(bot, life, dt)
+                    elapsed -= dt
+                }
+                last = now
+                frame = now
             }
         }
     }
 
-    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).trackVisibility { visible = it }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.requiredSize(size * CANVAS_SCALE).clearAndSetSemantics {}) {
             if (frame < 0L) return@Canvas
             val pose = LivingBots.poseOf(bot, life, px, dark)

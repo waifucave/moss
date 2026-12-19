@@ -126,50 +126,13 @@ fun LevelButton(level: PermissionLevel?, computer: String?, onClick: () -> Unit)
 @Composable
 fun ControlsOverlay(model: ConversationModel, open: String?, onOpen: (String?) -> Unit, composerHeight: Dp) {
     when (open) {
-        Controls.SLIDER -> EffortPanel(model, onOpen, composerHeight)
-        Controls.MODEL -> ModelSheet(model) { onOpen(null) }
+        Controls.SLIDER, Controls.MODEL -> ModelSheet(model) { onOpen(null) }
         Controls.LEVEL -> LevelSheet(model, onConfirm = { onOpen(Controls.CONFIRM) }) { onOpen(null) }
         Controls.CONFIRM -> ConfirmSheet(model, back = { onOpen(Controls.LEVEL) })
     }
 }
 
 // MARK: The effort slider
-
-/** The effort's panel above the composer: the model and effort (a tap goes to the model sheet), Done, and one stop per effort the model offers. */
-@Composable
-private fun EffortPanel(model: ConversationModel, onOpen: (String?) -> Unit, composerHeight: Dp) {
-    val c = MossTheme.colors
-    val scope = rememberCoroutineScope()
-    val offers = model.offers
-    val efforts = offers?.efforts ?: emptyList()
-    val name = ModelGroup.summary(offers?.model, offers?.models ?: emptyList())
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().clickable(MutableInteractionSource(), null) { onOpen(null) }.clearAndSetSemantics {})
-        val shape = RoundedCornerShape(28.dp)
-        Column(
-            Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = composerHeight + 4.dp).fillMaxWidth()
-                .shadow(6.dp, shape, ambientColor = c.text.copy(alpha = 0.25f), spotColor = c.text.copy(alpha = 0.25f))
-                .background(c.softButton, shape).border(0.5.dp, c.stroke, shape)
-                .pointerInput(Unit) { detectTapGestures { } }
-                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 12.dp).testTag("effort-panel"),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button) { onOpen(Controls.MODEL) }
-                        .semantics(mergeDescendants = true) { contentDescription = "Choose the model" }.padding(end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NameText(name ?: "Model", MossType.body.copy(fontWeight = FontWeight.Medium), c.text, Modifier.weight(1f, fill = false))
-                    offers?.effort?.let { Text(" " + it.replaceFirstChar { ch -> ch.uppercase() }, style = MossType.body, color = c.secondary, maxLines = 1, softWrap = false) }
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.secondary, modifier = Modifier.size(20.dp))
-                }
-                TextButton(onClick = { onOpen(null) }) { Text("Done", style = MossType.body, color = c.text, fontWeight = FontWeight.SemiBold) }
-            }
-            EffortSlider(efforts, offers?.effort) { effort -> scope.launch { model.setEffort(effort) } }
-            model.changeNote?.let { Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(top = 6.dp).testTag("change-note")) }
-        }
-    }
-}
 
 /**
  * One stop per effort the model offers, in its own order and number (Material's own slider, stepped). Dragging moves the knob and
@@ -234,18 +197,30 @@ private fun ModelSheet(model: ConversationModel, onDismiss: () -> Unit) {
     val offers = model.offers
     val groups = ModelGroup.groups(offers?.models ?: emptyList())
     val here = ModelGroup.groupOf(offers?.model, groups)
-    BottomSheet("Model", "model-sheet", onDismiss) {
-        SheetSection("Model") {
-            groups.forEach { group ->
-                SheetRow(group.title, null, selected = group.contains(offers?.model), tag = "model-" + group.id) { scope.launch { model.setModel(group.base) } }
+    BottomSheet("Model and effort", "model-sheet", onDismiss) {
+        val (usual, others) = groups.partition { it.base.usual == true }
+        for (rows in listOf(usual, others)) {
+            if (rows.isEmpty()) continue
+            SheetSection(if (rows === others && usual.isNotEmpty()) "Other models" else "Model") {
+                rows.forEach { group ->
+                    SheetRow(group.base.shortName ?: group.title, null, selected = group.contains(offers?.model),
+                        tag = "model-" + group.id) { scope.launch { model.setModel(group.base) } }
+                }
             }
         }
         if (here != null && here.hasModes) SheetSection("Speed") {
             here.speeds.forEach { speed -> SheetRow(speed.label, null, selected = speed.choice.id == offers?.model, tag = "speed-" + speed.choice.id) { scope.launch { model.setModel(speed.choice) } } }
         }
-        if (!offers?.efforts.isNullOrEmpty()) SheetSection("Intelligence") {
-            offers!!.efforts.forEach { effort ->
-                SheetRow(effort.replaceFirstChar { it.uppercase() }, null, selected = effort == offers.effort, tag = "effort-$effort") { scope.launch { model.setEffort(effort) } }
+        if (offers != null && offers.efforts.isNotEmpty()) SheetSection("Effort") {
+            val value = offers.effort?.takeIf { it in offers.efforts } ?: offers.efforts.first()
+            Text(value.replaceFirstChar { it.uppercase() }, color = c.text, modifier = Modifier.padding(horizontal = 16.dp))
+            EffortSlider(offers.efforts, value) { scope.launch { model.setEffort(it) } }
+        }
+        offers?.modes?.groupBy { it.option }?.forEach { (option, modes) ->
+            SheetSection(option.replaceFirstChar { it.uppercase() }) {
+                modes.forEach { mode ->
+                    SheetRow(mode.name, null, mode.selected, "mode-$option-${mode.id}") { scope.launch { model.setMode(mode) } }
+                }
             }
         }
         model.changeNote?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp).testTag("change-note")) }

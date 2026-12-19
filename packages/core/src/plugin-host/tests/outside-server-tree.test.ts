@@ -98,18 +98,20 @@ describe("a server's own children end with it (lane CE12)", () => {
     expect(group).toBeGreaterThan(0);
     expect(group).not.toBe(pgid(process.pid));
     await s.servers.close();
-    expect(await until(() => !alive(child), 2_000)).toBe(true);
+    expect(alive(child)).toBe(false);
   }, 30_000);
 
   test("the engine's stop: settles only once the server's child is gone, one that ignores SIGTERM included", async () => {
     const s = setup();
     const plain = await started(s, "plain");
     await s.servers.close();
-    expect(await until(() => !alive(plain), 2_000)).toBe(true);
+    // Gone already, at the moment the stop settles: no grace poll after it (the editor unit once found its
+    // server's node still alive at exactly this point and had to end it).
+    expect(alive(plain)).toBe(false);
 
     const t = setup();
     const stubborn = await started(t, "stubborn");
     await t.servers.close();
-    expect(await until(() => !alive(stubborn), 2_000)).toBe(true);
+    expect(alive(stubborn)).toBe(false);
   }, 30_000);
 });

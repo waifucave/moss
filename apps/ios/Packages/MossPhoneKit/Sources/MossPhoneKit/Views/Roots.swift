@@ -50,16 +50,20 @@ public struct AppLaunch {
             case "tabBarMany": l.scenario = .tabBarMany
             case "thinking": l.scenario = .thinking
             case "multiHost": l.scenario = .multiHost
+            case "threeHosts": l.scenario = .threeHosts
             default: break
             }
         }
         l.startNew = args.contains("-startNew")
         l.confirmUnpair = args.contains("-confirmUnpair")
         l.scrollTop = args.contains("-scrollTop")
-        l.sidebar = args.contains("-sidebar")
+        l.sidebar = args.contains("-sidebar") || args.contains("-rail")
         l.cycleTabs = args.contains("-cycleTabs")
+        l.cycleDrawer = args.contains("-cycleDrawer")
+        l.searchOpen = args.contains("-searchOpen")
         l.reconnecting = args.contains("-reconnecting")
         if let i = args.firstIndex(of: "-open"), i + 1 < args.count { l.openID = args[i + 1] }
+        if let i = args.firstIndex(of: "-settingsTab"), i + 1 < args.count { l.settingsTab = args[i + 1] }
         if let i = args.firstIndex(of: "-draft"), i + 1 < args.count { l.composer.draft = args[i + 1] }
         l.pairLink = args.contains("-pairLink") || args.contains("-pairLinkOther")
         l.pairLinkOther = args.contains("-pairLinkOther")
@@ -73,7 +77,7 @@ public struct AppLaunch {
         l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls", "-thinkingOpen", "-sidebar", "-cycleTabs"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls", "-thinkingOpen", "-sidebar", "-rail", "-cycleTabs", "-cycleDrawer", "-searchOpen", "-settingsTab"].contains($0) }
         return l
         #else
         return AppLaunch()
@@ -88,10 +92,16 @@ public struct AppLaunch {
     public var pairLinkOther = false
     /// Opens conversations at their first message (for the picture of the top).
     public var scrollTop = false
-    /// MOSS Code: open with the sessions list slid out (pictures and tests).
+    /// With `-screen settings`: the tab Settings opens at ("phone" or a section's id; pictures and tests).
+    public var settingsTab: String?
+    /// Open with the side panel out (MOSS Code: the sessions; MOSS: the host rail) (`-sidebar` or `-rail`; pictures and tests).
     public var sidebar = false
     /// MOSS Code, for the recording of the tab bar's glass: selects each session tab in turn, a moment apart.
     public var cycleTabs = false
+    /// For the recording of the side panel: opens and closes it in turn.
+    public var cycleDrawer = false
+    /// For pictures: the first screen opens with its search field active.
+    public var searchOpen = false
     /// The fake's link drops once the screen is drawn and the computer doesn't answer yet: the "Reconnecting…" line stays (for
     /// its picture).
     public var reconnecting = false
@@ -161,6 +171,9 @@ public struct MossRoot: View {
     @State private var newBot: NewBotModel
     @State private var drafts = HostDraftStore()
     @State private var checked: Bool
+    /// The host rail (the hosts, the profile), revealed behind the bot list.
+    @State private var railOpen: Bool
+    @State private var hostsRail: HostsRailModel
     /// The link as the person sees it when the app is put away and comes back: the time the system grants, a dial at once on
     /// return, and the last state kept with a quiet line meanwhile.
     @State private var link: LinkKeeper
@@ -187,6 +200,8 @@ public struct MossRoot: View {
         _client = State(initialValue: c)
         _link = State(initialValue: LinkKeeper(client: c, grace: BackgroundGrace(), window: launch.reconnecting ? .seconds(3600) : LinkKeeper.window))
         _bots = State(initialValue: BotsListModel(client: c, store: real ? DefaultsPinStore() : MemoryPinStore(Fake.pinned)))
+        _railOpen = State(initialValue: launch.sidebar)
+        _hostsRail = State(initialValue: HostsRailModel(client: c))
         _notices = State(initialValue: NoticesModel(client: c))
         _showNotices = State(initialValue: launch.screen == .notices)
         let nb = NewBotModel(client: c)
@@ -241,16 +256,29 @@ public struct MossRoot: View {
     public var body: some View {
         Group {
             if let paired {
-                NavigationStack(path: $path) {
-                    BotsScreen(model: bots, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true },
-                               onNew: { showNewBot = true }, onOpen: { path.append($0) },
-                               notices: notices, onNotices: { showNotices = true })
-                        .navigationDestination(for: Bot.self) { bot in
-                            BotConversationView(bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: paired.id, draftStore: drafts)
-                                .id("\(paired.id)::\(bot.id)")
-                        }
+                SideDrawer(open: $railOpen, width: HostRail.width, edge: path.isEmpty) {
+                    HostRail(hosts: hostsRail.hosts, onSwitch: { host in
+                        railOpen = false
+                        Task { if let next = await hostsRail.switchTo(host) { switchToHost(next) } }
+                    }, onSettings: { railOpen = false; showSettings = true })
+                } content: {
+                    NavigationStack(path: $path) {
+                        BotsScreen(model: bots, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true },
+                                   onNew: { showNewBot = true }, onOpen: { path.append($0) },
+                                   notices: notices, onNotices: { showNotices = true }, onDrawer: { railOpen = true })
+                            .navigationDestination(for: Bot.self) { bot in
+                                BotConversationView(bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: paired.id, draftStore: drafts)
+                                    .id("\(paired.id)::\(bot.id)")
+                            }
+                    }
+                    .id(paired.id)
                 }
-                .id(paired.id)
+                .task(id: "\(railOpen)\(paired.id)") { await hostsRail.load() }
+                // For the recording only (`-cycleDrawer`, Debug): the rail opens and closes in turn.
+                .task {
+                    guard launch.cycleDrawer else { return }
+                    while !Task.isCancelled { try? await Task.sleep(for: .seconds(2)); railOpen.toggle() }
+                }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, showSettings || showCards || showNewBot || showNotices)
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
@@ -295,6 +323,8 @@ public struct MossRoot: View {
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
+        .environment(\.searchOpensAtLaunch, launch.searchOpen)
+        .environment(\.settingsOpensAt, launch.settingsTab)
         .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
         .task {
@@ -352,8 +382,10 @@ public struct MossCodeRoot: View {
     /// The session on screen (its last element; empty: New session). The app opens on the last session shown.
     @State private var drafts: HostDraftStore
     @State private var path: [SessionRow] = []
-    /// The sessions list, slid in from the left.
+    /// The sessions list, revealed at the left.
     @State private var sidebarOpen: Bool
+    /// The hosts and the profile at the panel's bottom edge.
+    @State private var hostsRail: HostsRailModel
     /// The selected tab: a session's id or the search tab.
     @State private var tab: String = MossCodeRoot.searchTab
     /// The session pushed in the search tab (one not on the bar).
@@ -415,6 +447,7 @@ public struct MossCodeRoot: View {
         _showNew = State(initialValue: launch.screen == .newSession)
         _showEditor = State(initialValue: launch.screen == .barEdit)
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
+        _hostsRail = State(initialValue: HostsRailModel(client: c))
         if [.session, .barIcons, .barEdit].contains(launch.screen), let s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
             _path = State(initialValue: [s])
             _tab = State(initialValue: s.id)
@@ -479,7 +512,7 @@ public struct MossCodeRoot: View {
     /// The paired app: the system's tab bar with at most four session tabs and the search tab (the sessions list, a picked
     /// session pushed in it), and the sessions list sliding in from the left over all of it.
     private func pairedBody(_ paired: PairedComputer) -> some View {
-        SideDrawer(open: $sidebarOpen) {
+        SideDrawer(open: $sidebarOpen, edge: !(tab == Self.searchTab && !searchPath.isEmpty)) {
             sessionsList(paired, inSearchTab: false)
         } content: {
             TabView(selection: $tab) {
@@ -507,7 +540,12 @@ public struct MossCodeRoot: View {
             .id(bar.items.map(\.id))
         }
         .id(paired.id)
-        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.load() }
+        // For the recording only (`-cycleDrawer`, Debug): the panel opens and closes in turn.
+        .task {
+            guard launch.cycleDrawer else { return }
+            while !Task.isCancelled { try? await Task.sleep(for: .seconds(2)); sidebarOpen.toggle() }
+        }
         // The session on screen is the selected tab's, or the one pushed in the search tab.
         .onChange(of: path) { _, p in
             if real, let s = p.last { lastSession = s.id }
@@ -555,7 +593,13 @@ public struct MossCodeRoot: View {
                         onPick: { row in path = [row]; sidebarOpen = false },
                         onSettings: { showSettings = true }, onBell: { showCards = true },
                         onNew: { sidebarOpen = false; showNew = true }, onNotices: { showNotices = true },
-                        onChangeIcon: { iconRow = $0 }, onEditBar: { showEditor = true }, inSearchTab: inSearchTab)
+                        onChangeIcon: { iconRow = $0 }, onEditBar: { showEditor = true }, inSearchTab: inSearchTab,
+                        hosts: hostsRail.hosts,
+                        onSwitchHost: { host in
+                            sidebarOpen = false
+                            Task { if let next = await hostsRail.switchTo(host) { switchToHost(next) } }
+                        },
+                        onDrawer: { sidebarOpen = true })
     }
 
     /// A session's conversation, kept by the bar's model (a bar session's stays alive with its scroll place and draft).
@@ -643,6 +687,8 @@ public struct MossCodeRoot: View {
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
+        .environment(\.searchOpensAtLaunch, launch.searchOpen)
+        .environment(\.settingsOpensAt, launch.settingsTab)
         .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
         .task {

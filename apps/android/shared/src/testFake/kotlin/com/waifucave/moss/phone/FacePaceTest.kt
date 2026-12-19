@@ -6,12 +6,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** A bot's living face moves at 60 frames a second at every size, and asks for none while still or not in front. */
+/** A bot's living face redraws at most three times a second at rest, and asks for none while still or not in front. */
 class FacePaceTest {
-    @Test fun everyFaceSizeStepsSixtyTimesASecond() {
+    @Test fun restingFacesWakeAtMostThreeTimesASecond() {
         for (px in listOf(40.0, 48.0, 64.0, 76.0, 96.0)) {
             val n = faceFrameIntervalNanos(px)
-            assertTrue("a ${px.toInt()} dp face steps every 60th of a second (asked $n ns)", n in 1..16_666_667)
+            assertTrue("a ${px.toInt()} dp face uses a low resting frame rate (asked $n ns)", n in 333_333_334L..500_000_000L)
         }
     }
 

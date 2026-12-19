@@ -1,7 +1,7 @@
 // The one settings list's engine side (G1): this environment's own list, the other environments' last records, and the
 // one change call.
 //
-// * Read (`list`): this environment's list built now, and every other environment's from its last record on the stream
+// * Read (`list`): this environment's current record, and every other environment's from its last record on the stream
 //   (`settings-list:`, one record per environment, its id the device id). Each entry's `change` is worked out here for
 //   the caller (who.ts), from the owner's rule in the record.
 // * Change (`set`): on this environment, the entry's rule for the caller (who.ts), the value against its kind, then the
@@ -9,7 +9,7 @@
 //   (`settings.set`, served only by a MOSS that names `settings-1`): refused at once when it is off, and with the
 //   older-MOSS line when its MOSS doesn't name the feature. A phone's change for an environment it isn't paired with goes
 //   through here the same way.
-// * Publish: after a change here, a heard change of a handler's value (`heard`) or a periodic look, the list is built
+// * Publish: after a change here or a heard change of a handler's value (`heard`), the list is built
 //   again; when it differs from the last one published, its record is told to the stream and `settings_changed` goes out.
 //   A record that arrives for another environment is told the same way.
 // * A record about environment X that X didn't write is not applied. A record never holds a secret: an entry of kind
@@ -19,7 +19,7 @@ import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
 import type { RecordFrom, RecordSource } from "../sync/record-stream";
-import { buildOwnSettings, checkValue, plainText, type OwnSetting, type SettingsSources } from "./entries";
+import { buildOwnSettings, readSettingsState, checkValue, plainText, type OwnSetting, type SettingsSources } from "./entries";
 import { changeFor, refusalOf, type EntryClass, type SettingsCaller } from "./who";
 
 /** One environment as the list knows it: from the device list and the environments' registry. */
@@ -100,6 +100,12 @@ export class SettingsList {
   #publishedAt = 0;
   #building: Promise<OwnSetting[]> | undefined;
   #again = false;
+  #stateKey: string | undefined;
+
+  invalidate(): void {
+    this.#stateKey = undefined;
+    if (this.#building) this.#again = true;
+  }
 
   constructor(o: SettingsListOptions) {
     this.#o = o;
@@ -114,17 +120,28 @@ export class SettingsList {
   /** Builds this environment's list again and publishes it when it changed. One build at a time; a call during one
    *  builds once more after it. */
   refresh(): Promise<OwnSetting[]> {
-    if (this.#building) {
-      this.#again = true;
-      return this.#building;
-    }
+    this.invalidate();
+    return this.#read();
+  }
+
+  // Readers share work. Only an invalidation during a build schedules another pass.
+  #read(): Promise<OwnSetting[]> {
+    if (this.#building) return this.#building;
     this.#building = (async () => {
       try {
         let own: OwnSetting[];
         do {
           this.#again = false;
-          own = await during("settings list: build", () => buildOwnSettings(this.#o.sources));
+          let complete = true;
+          const failed = () => { complete = false; };
+          const state = await readSettingsState(this.#o.sources, failed);
+          const key = JSON.stringify(state);
+          // Only the capped record is reused. Setters always come from a forced refresh.
+          if (complete && this.#stateKey === key) return [];
+          this.#stateKey = undefined;
+          own = await during("settings list: build", () => buildOwnSettings(this.#o.sources, state, failed));
           blocking("settings list: publish", () => this.#take(own));
+          if (complete && !this.#again) this.#stateKey = key;
         } while (this.#again);
         return own;
       } finally {
@@ -175,9 +192,9 @@ export class SettingsList {
     for (const c of this.#o.computers()) {
       if (want !== undefined && c.device !== want.device) continue;
       if (c.self) {
-        const own = await this.refresh();
+        await this.#read();
         const asOf = this.#o.recordTime?.(c.device) ?? this.#publishedAt;
-        const shown = this.#ownText === undefined ? own.map((o) => o.entry) : recordEntries(this.#ownText);
+        const shown = recordEntries(this.#ownText!);
         out.push({ computer: c.name, device: c.device, self: true, online: true, asOf, entries: shown.map((e) => entryFor(e, caller, asOf)) });
         continue;
       }
@@ -238,7 +255,11 @@ export class SettingsList {
     if (why !== null) throw new ContractError("refused", why);
     if (found.set === undefined) throw new ContractError("refused", `${e.title} can't be changed from Settings`);
     checkValue(e, p.value);
-    await found.set(p.value, { terminal: caller.kind === "cli", confirmed: p.confirmed === true });
+    try {
+      await found.set(p.value, { terminal: caller.kind === "cli", confirmed: p.confirmed === true });
+    } finally {
+      this.invalidate();
+    }
     const after = (await this.refresh()).find((o) => o.entry.id === p.id)?.entry ?? e;
     return { applied: true, entry: entryFor(after, caller, this.#publishedAt) };
   }

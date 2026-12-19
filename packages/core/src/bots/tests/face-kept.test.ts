@@ -154,6 +154,33 @@ describe("a bot's look", () => {
     await b.shutdown();
   });
 
+  test("a record from a newer build (fields this build does not know, in the face and the maker too) is read, kept, and given back unchanged after an edit of a known field", async () => {
+    const home = tempDir();
+    let b = await start(home);
+    const made = await b.bots.createBot({ name: "Nova" }, { kind: "user" });
+    await b.shutdown();
+    // As a newer build left it: a face trait and a record field this build has never heard of.
+    const newer = onDisk(home, made.id) as unknown as Record<string, any>;
+    newer.face = { shape: "cup", glow: 3 };
+    newer.futureField = { x: 1 };
+    newer.madeBy = { kind: "user", futureBy: "yes" };
+    writeFileSync(recordFile(home, made.id), JSON.stringify(newer, null, 2));
+    b = await start(home);
+    const held = b.bots.records!.record(made.id)! as unknown as Record<string, any>;
+    expect(b.bots.records!.record(made.id)).toBeDefined();
+    expect(held.face).toEqual({ shape: "cup", glow: 3 });
+    expect(held.futureField).toEqual({ x: 1 });
+    expect((b.bots.records!.get(made.id)!.face as unknown as Record<string, unknown>).glow).toBe(3);
+    await b.bots.editBot(made.id, { greeting: "Hello there." });
+    const after = onDisk(home, made.id) as unknown as Record<string, any>;
+    console.log(`unknown fields after an edit: face ${JSON.stringify(after.face)}; futureField ${JSON.stringify(after.futureField)}; madeBy ${JSON.stringify(after.madeBy)}`);
+    expect(after.greeting).toBe("Hello there.");
+    expect(after.futureField).toEqual({ x: 1 });
+    expect(after.madeBy).toEqual({ kind: "user", futureBy: "yes" });
+    expect(after.face).toEqual({ ...(completeFace("Nova", { shape: "cup" }) as unknown as Record<string, unknown>), glow: 3 });
+    await b.shutdown();
+  });
+
   test("completeFace keeps a colour given as #rrggbb, and a whole face is left as it is", () => {
     expect(completeFace("Nova", { color: "#112233" }).color).toBe("#112233");
     const full = completeFace("Nova");

@@ -928,7 +928,8 @@ describe("MOSS connections (C-M1)", () => {
     const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 3_000, now: () => Date.now() + late } });
     const app = await Client.connect(b.socketPath);
     await app.hello("app", b.appToken);
-    await Bun.sleep(100);
+    // Pings flowing, waited on as the event it is: on a loaded runner the first ticks land well after 100 ms.
+    for (let i = 0; i < 300 && app.fromDaemon.filter((m) => m.method === "app.ping").length <= 1; i++) await Bun.sleep(10);
     expect(app.fromDaemon.filter((m) => m.method === "app.ping").length).toBeGreaterThan(1);
     const said = () => b.logs.filter((l) => /has not answered app\.ping for \d+ ms/.test(l));
     // 1.8 s late: past half the limit (1.5 s), short of what counts as a sleep (2.02 s here, 10 s at the real 5 s beat).
@@ -952,7 +953,8 @@ describe("MOSS connections (C-M1)", () => {
     const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 2_500, now: () => Date.now() + slept } });
     const app = await Client.connect(b.socketPath);
     await app.hello("app", b.appToken);
-    await Bun.sleep(100);
+    // Pings flowing, waited on as the event it is (the same loaded-runner lag as the row above).
+    for (let i = 0; i < 300 && app.fromDaemon.filter((m) => m.method === "app.ping").length <= 1; i++) await Bun.sleep(10);
     const before = app.fromDaemon.filter((m) => m.method === "app.ping").length;
     expect(before).toBeGreaterThan(1);
     // A night's sleep: the next tick comes a minute "later", far past the timeout, with no ping sent in between.

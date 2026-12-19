@@ -292,6 +292,24 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(started.first?.backend, "moss-code"); XCTAssertEqual(started.first?.model, "kimi-k3")
     }
 
+    func testRetryKeepsStartChoices() async {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.open()
+        m.model = "claude-opus"
+        m.effort = "low"
+        m.pickedFolder = m.folders.last
+        let folder = m.folder
+        await c.setFail(.init("down"))
+        await m.load()
+        XCTAssertTrue(m.loadFailed)
+        await m.load()
+        XCTAssertFalse(m.loadFailed)
+        XCTAssertEqual(m.model, "claude-opus")
+        XCTAssertEqual(m.effort, "low")
+        XCTAssertEqual(m.folder, folder)
+    }
+
     func testNewSessionOpenedAfreshStartsOnTheLastUsedAgent() async {
         let c = fake()
         let m = NewSessionModel(client: c, computer: "Studio")

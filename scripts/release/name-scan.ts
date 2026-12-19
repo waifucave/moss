@@ -72,6 +72,7 @@ import { brotliDecompressSync, gunzipSync, inflateRawSync } from "node:zlib";
 import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
+import { localGuardCommand } from "./local-mac";
 import { nameScanPlan } from "../release-lib";
 import { ATTACH_BUSY, attachDmg, attachWithRetry, detachDmg } from "./disk-image";
 
@@ -88,7 +89,7 @@ export function nameGuardPath(env: Record<string, string | undefined> = process.
 }
 
 /** How nameScan finds its guard: a home folder (its norma-private guard), or the guard itself; `quiet` hides its output. */
-export type NameScanOptions = string | undefined | { home?: string; guard?: string; quiet?: boolean };
+export type NameScanOptions = string | undefined | { home?: string; guard?: string; quiet?: boolean; localMac?: boolean };
 
 export type Opener =
   | "dmg" | "zip" | "7z" | "nsis" | "deb" | "ar" | "rpm" | "tar" | "appimage" | "squashfs" | "asar" | "cab" | "msi" | "rar" | "crx"
@@ -659,7 +660,9 @@ export function nameScan(assets: readonly string[], apps: readonly string[], opt
   const runGuard = (files: string[]): boolean => {
     for (let i = 0; i < files.length; i += 500) {
       // The guard's own output goes straight to the terminal (or nowhere): never into a message this process keeps.
-      const r = spawnSync(guard, ["artifacts", ...files.slice(i, i + 500)], { stdio: o.quiet ? "ignore" : ["ignore", "inherit", "inherit"] });
+      const batch = files.slice(i, i + 500);
+      const cmd = o.localMac ? localGuardCommand(guard, batch) : [guard, "artifacts", ...batch];
+      const r = spawnSync(cmd[0]!, cmd.slice(1), { stdio: o.quiet ? "ignore" : ["ignore", "inherit", "inherit"] });
       if ((r.status ?? 1) !== 0) return false;
     }
     return true;
@@ -745,10 +748,11 @@ export function nameScan(assets: readonly string[], apps: readonly string[], opt
    * Streams appended to `file` (appendedStreams), each cut out into the work folder and opened as a nested file
    * (one deeper); how many files that read.
    */
+  // PATH is fixed throughout a local scan. Avoid two shell launches per raw file.
+  const localTools = o.localMac ? { xz: tool("xz"), bzip2: tool("bzip2") } : undefined;
   const searchAppended = (label: string, file: string, depth: number, cleanup: Array<() => void>): number => {
     const b = new Uint8Array(readFileSync(file));
-    const xzTool = tool("xz"), bzTool = tool("bzip2");
-    const { found, problems: bad } = appendedStreams(b, { xz: xzTool, bzip2: bzTool });
+    const { found, problems: bad } = appendedStreams(b, localTools ?? { xz: tool("xz"), bzip2: tool("bzip2") });
     problems.push(...bad.map((p) => `${label} ${p}`));
     let count = 0;
     let end = b.length;
@@ -853,7 +857,7 @@ export type NameScanResult = { ran: true; targets: string[]; scanned: number; to
  * assets, each opened to the bottom. Throws on a hit, on anything the scan couldn't read, on a partition that doesn't
  * cover every file, and, when `required` (a signed release), on a missing guard.
  */
-export function runNameScan(outDir: string, opts: { required: boolean; guard?: string; exclusions?: readonly RegExp[]; quiet?: boolean } = { required: false }): NameScanResult {
+export function runNameScan(outDir: string, opts: { required: boolean; guard?: string; exclusions?: readonly RegExp[]; quiet?: boolean; localMac?: boolean } = { required: false }): NameScanResult {
   const guard = opts.guard ?? nameGuardPath();
   if (!existsSync(guard)) {
     if (opts.required) throw new Error(`the identity scan can't run: ${guard} is missing, and a signed release never ships unscanned (MOSS_NAME_GUARD names another)`);
@@ -872,7 +876,7 @@ export function runNameScan(outDir: string, opts: { required: boolean; guard?: s
   if (scanned + skipped !== total) throw new Error(`the identity scan's partition is wrong (${scanned} scanned + ${skipped} excluded ≠ ${total} files): refusing a gate that may not cover the release`);
   const folders = plan.targets.filter((t) => lstatSync(t).isDirectory());
   const files = plan.targets.filter((t) => !folders.includes(t));
-  const r = nameScan(files, folders, { guard, ...(opts.quiet ? { quiet: true } : {}) });
+  const r = nameScan(files, folders, { guard, ...(opts.localMac ? { localMac: true } : {}), ...(opts.quiet ? { quiet: true } : {}) });
   if (r.problems.some((p) => p.includes("found the owner's identity"))) throw new Error(`the identity scan found a hit in the built release (the guard named the file above): ${r.problems.join("; ")}`);
   if (r.problems.length > 0) throw new Error(`the identity scan couldn't read the whole built release: ${r.problems.join("; ")}`);
   return { ran: true, targets: plan.targets.map((t) => relative(outDir, t) || "."), scanned, total };

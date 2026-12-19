@@ -712,6 +712,7 @@
       "session.openQuestions",
       "session.outputs",
       "session.send",
+      "session.setConfig",
       "session.setIcon",
       "session.setLevel",
       "session.setModel",

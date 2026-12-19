@@ -8,6 +8,7 @@
 //   * macOS: the session-scoped NFS helper (lane FS), `moss-mount` beside the engine's own executable (`macosHelperPath`).
 //   * Windows: WinFsp, served by a helper that runs as the person's account and admits the leased sandbox accounts'
 //     commands (`windows-mounts.ts`): where WinFsp is installed and the helper is beside the engine.
+import { point } from "../loop-watch";
 import type { ComputerView, Os } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
 import type { MountInvalidators } from "./invalidators";
@@ -487,6 +488,7 @@ export function engineMounts(o: EngineMountsOptions): { manager: MountManager; s
     const lost = wasMain === true && !main;
     wasMain = main;
     void (lost ? manager.endAll("this computer is no longer main") : manager.computersChanged())
+      .then(() => point("live folders: registry change handled"))
       .catch((err: unknown) => o.log?.(`mount: following the computers failed: ${err instanceof Error ? err.message : String(err)}`));
   };
   try { wasMain = o.registry.self().isMain; } catch { wasMain = undefined; }

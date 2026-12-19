@@ -4076,27 +4076,42 @@ async function main(): Promise<void> {
         if (result === undefined) fail(`the bot called ${called} but no tool result came back (stop ${stopOf(events)}${errorsOf(events).length ? `: ${errorsOf(events)[0]}` : ""})`);
         return { called: called!, result: result!, cards: carded };
       };
+      // WebFetch saves each address whole as a document file and names it: the page's words are read back from that
+      // file (the core renames a tool's files into the session's scratch, so the saved-to line is tried too).
+      const docTextOf = (result: { text: string }): string => {
+        const tried: string[] = [];
+        const m = /saved as a document file: (\S+)/.exec(result.text);
+        if (m !== null) tried.push(m[1]!);
+        const s = /Saved a file to (\S+)/.exec(result.text);
+        if (s !== null) {
+          tried.push(s[1]!);
+          const rel = s[1]!.replace(/^home\/[^/]+\//, "");
+          tried.push(join(userHome, rel), join(root, rel));
+        }
+        for (const f of tried) { try { return readFileSync(f, "utf8"); } catch { /* the next */ } }
+        return "";
+      };
       // The address is in the user's message: it runs with no card at ask for risky actions (§9.1).
       const page = await fetchTurn(`https://${FAKE_PUBLIC_SITE}/article`);
       if (!isWebTool(page.called, WEB_FETCH_TOOL)) fail(`the bot's WebFetch is ${page.called}, not ${WEB_FETCH_TOOL}`);
-      if (page.result.isError || !page.result.text.includes(FAKE_ARTICLE_TEXT)) fail(`${page.called} didn't read the public page: ${page.result.text.slice(0, 300)}`);
+      if (page.result.isError || !docTextOf(page.result).includes(FAKE_ARTICLE_TEXT)) fail(`${page.called} didn't read the public page: ${page.result.text.slice(0, 300)}`);
       if (page.cards.length > 0) fail(`a fetch of the address the user gave raised ${page.cards.join("; ")} (it should run with no card) [packages/core/src/approvals/seen-urls.ts]`);
       // The search step's hit (stage 2): a search's hits are seen, so its page runs with no card, though no user gave it.
       const hit = searchOutcome?.status === "PASS" ? await fetchTurn(hitFetchUrl) : undefined;
       if (hit !== undefined && hit.cards.length > 0) fail(`a fetch of the search step's hit raised ${hit.cards.join("; ")} (a search hit is seen: it should run with no card) [packages/core/src/approvals/seen-urls.ts]`);
-      if (hit !== undefined && (hit.result.isError || !hit.result.text.includes(FAKE_ARTICLE_TEXT))) fail(`${hit.called} didn't read the search hit's page: ${hit.result.text.slice(0, 300)}`);
+      if (hit !== undefined && (hit.result.isError || !docTextOf(hit.result).includes(FAKE_ARTICLE_TEXT))) fail(`${hit.called} didn't read the search hit's page: ${hit.result.text.slice(0, 300)}`);
       // An address the bot made up (no message or search hit gave it): the reviewer, then a card, approved here.
       const composed = await fetchTurn(composedFetchUrl);
       if (composed.cards.length === 0) fail(`a fetch of an address the bot made up raised no card: ${composed.result.text.slice(0, 200)} [packages/core/src/approvals/bot-check.ts]`);
-      if (composed.result.isError || !composed.result.text.includes(FAKE_ARTICLE_TEXT)) fail(`${composed.called}, approved, didn't read the page: ${composed.result.text.slice(0, 300)}`);
+      if (composed.result.isError || !docTextOf(composed.result).includes(FAKE_ARTICLE_TEXT)) fail(`${composed.called}, approved, didn't read the page: ${composed.result.text.slice(0, 300)}`);
       // A link taken from a page the bot read (the user gave the page, not the link): not contained, so the reviewer
       // (none in this run), then a card, approved here (the controller's amended R3: a page never feeds the seen set).
       const links = await fetchTurn(`https://${FAKE_PUBLIC_SITE}${FAKE_LINKS_PATH}`);
       if (links.cards.length > 0) fail(`a fetch of the links page the user gave raised ${links.cards.join("; ")} (it should run with no card)`);
-      if (links.result.isError || !links.result.text.includes(linkedFetchUrl)) fail(`${links.called} didn't read the links page: ${links.result.text.slice(0, 300)}`);
+      if (links.result.isError || !docTextOf(links.result).includes(linkedFetchUrl)) fail(`${links.called} didn't read the links page: ${links.result.text.slice(0, 300)}`);
       const linked = await fetchTurn(linkedFetchUrl);
       if (linked.cards.length === 0) fail(`a fetch of a link taken from a fetched page raised no card: ${linked.result.text.slice(0, 200)} [packages/core/src/approvals/seen-urls.ts]`);
-      if (linked.result.isError || !linked.result.text.includes(FAKE_ARTICLE_TEXT)) fail(`${linked.called}, approved, didn't read the linked page: ${linked.result.text.slice(0, 300)}`);
+      if (linked.result.isError || !docTextOf(linked.result).includes(FAKE_ARTICLE_TEXT)) fail(`${linked.called}, approved, didn't read the linked page: ${linked.result.text.slice(0, 300)}`);
       const inside = await fetchTurn(`https://${FAKE_PRIVATE_SITE}/x`);
       if (!inside.result.isError || !/private address/.test(inside.result.text)) fail(`${inside.called} wasn't refused the private address: ${inside.result.text.slice(0, 300)}`);
       // The model reads that the name resolves to a private address, never which one (that stays in the daemon's log).

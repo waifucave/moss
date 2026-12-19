@@ -4,9 +4,9 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { fileDuration, IMAGE_MAX_BYTES, videoCapBytes, videoLimitBytes, WEB_FETCH_TOTAL_MS } from "../src/media";
-import type { ResourceLinkItem } from "../src/core-contract";
-import { JobManager } from "../src/jobs";
+import { fileDuration, IMAGE_MAX_BYTES, videoCapBytes, videoLimitBytes, WEB_FETCH_TOTAL_MS } from "@waifucave/clover-web/media";
+import type { ResourceLinkItem } from "@waifucave/clover-web/media";
+import { JobManager } from "@waifucave/clover-web/media";
 import { webTools, type CoreFetch, type ToolResult } from "../src/tools";
 
 const noSearch = { search: async () => ({ ok: true as const, results: [], tier: "anonymous" as const, tool: "web_search_exa", rawText: "", truncated: false }), close: async () => {} };
@@ -43,7 +43,10 @@ const brokenAfter = (first: Uint8Array) => {
   let sent = false;
   return new ReadableStream<Uint8Array>({ pull(c) { if (!sent) { sent = true; c.enqueue(first); return; } c.error(new Error("connection reset")); } });
 };
-const links = (r: ToolResult) => r.content.filter((c): c is ResourceLinkItem => c.type === "resource_link");
+/** The saved media files (the document link is `docLink`'s). */
+const links = (r: ToolResult) => r.content.filter((c): c is ResourceLinkItem => c.type === "resource_link" && !c.name.endsWith(".md"));
+const docLink = (r: ToolResult) => r.content.find((c): c is ResourceLinkItem => c.type === "resource_link" && c.name.endsWith(".md"));
+const docText = (r: ToolResult) => readFileSync(pathOf(docLink(r)!), "utf8");
 const textOf = (r: ToolResult) => r.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
 const files = () => readdirSync(dir);
 const pathOf = (l: { uri?: string }) => fileURLToPath(l.uri!);
@@ -100,13 +103,31 @@ describe("WebFetch on a media address", () => {
     expect(textOf(r)).toContain("0:10 long");
   });
 
-  test("media none says what it is and saves nothing", async () => {
+  test("the old media option gets the new-shape line and saves nothing", async () => {
     const { tools, calls } = fake({ "https://v.example/clip.mp4": () => ok(mp4(true), "video/mp4", { "content-length": "5300" }) });
     const r = await tools.call("WebFetch", { url: "https://v.example/clip.mp4", media: "none" }, plain);
-    expect(links(r)).toHaveLength(0);
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("new shape");
+    expect(links(r)).toEqual([]);
     expect(files()).toEqual([]);
-    expect(calls).toHaveLength(1);
-    expect(textOf(r)).toContain("a video (video/mp4, 5.2 KB)");
+    expect(calls).toEqual([]);
+  });
+
+  test("video: false on a media address saves its document only, and fetches no body", async () => {
+    const { tools, calls } = fake({
+      "https://v.example/clip.mp4": () => ok(mp4(true), "video/mp4", { "content-length": "5300" }),
+      "https://img.example/cat.png": () => ok(bytes(300), "image/png", { "content-length": "300" }),
+    });
+    const r = await tools.call("WebFetch", { url: "https://v.example/clip.mp4", video: false }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(links(r)).toEqual([]);
+    expect(docLink(r)).toBeDefined();
+    expect(docText(r)).toContain("video/mp4");
+    expect(textOf(r)).toContain("saved as a document file");
+    expect(calls.filter((c) => c.download)).toEqual([]);
+    const img = await tools.call("WebFetch", { url: "https://img.example/cat.png", video: false }, plain);
+    expect(links(img)).toEqual([]);
+    expect(docText(img)).toContain("image/png");
   });
 
   test("a video whose Content-Length passes the cap is refused before reading", async () => {
@@ -285,65 +306,57 @@ describe("WebFetch on a media address", () => {
   });
 });
 
-describe("WebFetch on a page with media", () => {
+describe("WebFetch on a page: the document only, nothing saved from it", () => {
   const VID = "https://cdn.example/v/post.mp4";
-  test("a page with og:video saves the video and keeps the page's text", async () => {
+  test("a page with og:video saves only its document; the video address is never fetched", async () => {
     const { tools, calls } = fake({
-      "https://post.example/p/1": () => html(`<meta property="og:video" content="${VID}"><meta property="og:video:type" content="video/mp4">`),
-      [VID]: () => ok(mp4(false), "video/mp4"),
+      "https://post.example/p/1": () => html(`<meta property="og:video" content="${VID}"><meta property="og:video:type" content="video/mp4">`, `<p>the post</p><video src="/clip.mp4"></video>`),
     });
     const r = await tools.call("WebFetch", { url: "https://post.example/p/1" }, plain);
-    expect(textOf(r)).toContain("<page>");
-    expect(textOf(r)).toContain("the post");
-    expect(textOf(r)).toContain("Media the page declares, saved as files");
-    expect(textOf(r)).toContain("video, video/mp4");
-    expect(links(r)).toHaveLength(1);
-    expect(calls.find((c) => c.url === VID)?.download).toBe(true);
+    expect(r.isError).toBeUndefined();
+    expect(textOf(r)).toContain("saved as a document file");
+    expect(docText(r)).toContain("the post");
+    expect(links(r)).toEqual([]);
+    expect(calls.map((c) => c.url)).toEqual(["https://post.example/p/1"]);
+    // og:video is a hint to the video tools: with none in this build that is said once, beside the document.
+    expect(textOf(r)).toContain("aren't installed");
   });
 
-  test("a page with og:image saves up to 4 images", async () => {
-    const tags = [1, 2, 3, 4, 5, 6].map((n) => `<meta property="og:image" content="https://cdn.example/i${n}.jpg">`).join("");
-    const table: Record<string, () => Response> = { "https://post.example/p/2": () => html(tags) };
-    for (let n = 1; n <= 6; n++) table[`https://cdn.example/i${n}.jpg`] = () => ok(bytes(50 + n), "image/jpeg");
-    const { tools } = fake(table);
+  test("a page's images stay as addresses in its document and nothing is fetched for them", async () => {
+    const imgs = [1, 2, 3].map((n) => `<img src="https://cdn.example/i${n}.jpg" alt="i${n}">`).join("");
+    const { tools, calls } = fake({ "https://post.example/p/2": () => html("", imgs) });
     const r = await tools.call("WebFetch", { url: "https://post.example/p/2" }, plain);
-    expect(links(r)).toHaveLength(4);
-    expect(files()).toHaveLength(4);
+    expect(r.isError).toBeUndefined();
+    expect(docText(r)).toContain("https://cdn.example/i1.jpg");
+    expect(docText(r)).toContain("https://cdn.example/i3.jpg");
+    expect(textOf(r)).toContain("3 image addresses");
+    expect(links(r)).toEqual([]);
+    expect(calls).toHaveLength(1);
+    expect(files()).toHaveLength(1);
   });
 
-  test("JSON-LD media and twitter:image are found, and a repeated address is saved once", async () => {
+  test("meta and JSON-LD media are never fetched; the document is the page's own words", async () => {
     const ld = JSON.stringify({ "@graph": [{ "@type": "VideoObject", contentUrl: "/m/a.webm", encodingFormat: "video/webm" }, { "@type": "NewsArticle", image: ["/m/x.png", { url: "/m/y.png" }] }] });
-    const { tools } = fake({
+    const { tools, calls } = fake({
       "https://post.example/p/3": () => html(`<meta name="twitter:image" content="/m/x.png"><script type="application/ld+json">${ld}</script>`),
-      "https://post.example/m/a.webm": () => ok(webm(), "video/webm"),
-      "https://post.example/m/x.png": () => ok(bytes(9), "image/png"),
-      "https://post.example/m/y.png": () => ok(bytes(9), "image/png"),
     });
     const r = await tools.call("WebFetch", { url: "https://post.example/p/3" }, plain);
-    expect(links(r)).toHaveLength(3);
-    expect(textOf(r)).toContain("0:13 long");
+    expect(r.isError).toBeUndefined();
+    expect(docText(r)).toContain("the post");
+    expect(links(r)).toEqual([]);
+    expect(calls.map((c) => c.url)).toEqual(["https://post.example/p/3"]);
   });
 
-  test("media none saves nothing and lists the addresses", async () => {
-    const { tools, calls } = fake({ "https://post.example/p/4": () => html(`<meta property="og:video" content="${VID}"><meta property="og:image" content="https://cdn.example/a.jpg">`) });
-    const r = await tools.call("WebFetch", { url: "https://post.example/p/4", media: "none" }, plain);
-    expect(links(r)).toHaveLength(0);
-    expect(textOf(r)).toContain(`video: ${VID}`);
-    expect(textOf(r)).toContain("image: https://cdn.example/a.jpg");
-    expect(calls).toHaveLength(1);
-    expect(files()).toEqual([]);
-  });
-
-  test("a blocked media domain is refused and the page still reads", async () => {
+  test("a blocked image domain is never fetched for, and the page still reads", async () => {
     const { tools, calls } = fake(
-      { "https://post.example/p/5": () => html(`<meta property="og:image" content="https://evil.example/a.jpg">`) },
+      { "https://post.example/p/5": () => html("", `<p>the post</p><img src="https://evil.example/a.jpg">`) },
       undefined,
       { blockedDomains: () => ["evil.example"] },
     );
     const r = await tools.call("WebFetch", { url: "https://post.example/p/5" }, plain);
     expect(r.isError).toBeUndefined();
-    expect(textOf(r)).toContain("the post");
-    expect(textOf(r)).toContain("https://evil.example/a.jpg was not saved: it is on the list of domains MOSS never fetches (evil.example)");
+    expect(docText(r)).toContain("the post");
+    expect(docText(r)).toContain("https://evil.example/a.jpg");
     expect(calls.some((c) => c.url.includes("evil.example"))).toBe(false);
   });
 
@@ -352,41 +365,40 @@ describe("WebFetch on a page with media", () => {
       "https://post.example/p/6": () => html(`<meta property="og:video" content="https://player.example/embed/1"><meta property="og:video:type" content="text/html">`),
     });
     const r = await tools.call("WebFetch", { url: "https://post.example/p/6" }, plain);
+    expect(r.isError).toBeUndefined();
     expect(calls.some((c) => c.url.includes("player.example"))).toBe(false);
-    expect(textOf(r)).toContain("a player page");
-    expect(textOf(r)).toContain("Media: none found");
+    expect(docText(r)).toContain("the post");
   });
 
-  test("an og:video with no type that answers with a page is not saved, and says why", async () => {
-    const { tools } = fake({
-      "https://post.example/p/7": () => html(`<meta property="og:video" content="https://player.example/e/2">`),
-      "https://player.example/e/2": () => ok("<html></html>", "text/html"),
+  test("video: false on a page with a video saves the document only and says nothing about video tools", async () => {
+    const { tools, calls } = fake({
+      "https://post.example/p/7": () => html(`<meta property="og:video" content="${VID}">`, `<p>the post</p><video src="/clip.mp4"></video>`),
     });
-    const r = await tools.call("WebFetch", { url: "https://post.example/p/7" }, plain);
-    expect(textOf(r)).toContain("was not saved: is text/html, not a video file");
-    expect(links(r)).toHaveLength(0);
-    expect(files()).toEqual([]);
+    const r = await tools.call("WebFetch", { url: "https://post.example/p/7", video: false }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(docText(r)).toContain("the post");
+    expect(textOf(r)).not.toContain("aren't installed");
+    expect(calls.map((c) => c.url)).toEqual(["https://post.example/p/7"]);
+    expect(files()).toHaveLength(1);
   });
 
-  test("a page with no media says none was found, and (with no video tools in this build) nothing else", async () => {
+  test("a page with no media hints says nothing about video tools", async () => {
     const { tools } = fake({ "https://plain.example/": () => html("") });
     const r = await tools.call("WebFetch", { url: "https://plain.example/" }, plain);
-    expect(textOf(r)).toContain("Media: none found");
+    expect(textOf(r)).toContain("saved as a document file");
     expect(textOf(r)).not.toContain("aren't installed");
+    expect(docText(r)).toContain("the post");
   });
 
-  test("media all also saves what main holds, the largest srcset entry, up to 10 images", async () => {
-    const imgs = Array.from({ length: 12 }, (_, n) => `<img src="/s${n}.jpg" srcset="/s${n}-small.jpg 320w, /s${n}-big.jpg 1280w">`).join("");
-    const table: Record<string, () => Response> = { "https://post.example/p/8": () => html(`<meta property="og:image" content="/og.jpg">`, `<main><video src="/v.mp4"></video>${imgs}</main>`) };
-    table["https://post.example/og.jpg"] = () => ok(bytes(4), "image/jpeg");
-    table["https://post.example/v.mp4"] = () => ok(mp4(true), "video/mp4");
-    for (let n = 0; n < 12; n++) table[`https://post.example/s${n}-big.jpg`] = () => ok(bytes(4), "image/jpeg");
-    const { tools, calls } = fake(table);
-    const auto = await tools.call("WebFetch", { url: "https://post.example/p/8" }, plain);
-    expect(links(auto)).toHaveLength(1);
-    const all = await tools.call("WebFetch", { url: "https://post.example/p/8", media: "all" }, plain);
-    expect(links(all)).toHaveLength(11);
-    expect(calls.some((c) => c.url.endsWith("-small.jpg"))).toBe(false);
+  test("the old media options get the new-shape line and fetch nothing", async () => {
+    const { tools, calls } = fake({ "https://post.example/p/8": () => html("") });
+    for (const args of [{ url: "https://post.example/p/8", media: "all" }, { url: "https://post.example/p/8", media: "none" }, { urls: [{ url: "https://post.example/p/8", media: "all" }] }]) {
+      const r = await tools.call("WebFetch", args, plain);
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toContain("new shape");
+    }
+    expect(calls).toEqual([]);
+    expect(files()).toEqual([]);
   });
 });
 
@@ -521,5 +533,125 @@ describe("durations", () => {
     writeFileSync(f, bytes(100));
     expect(await fileDuration(f)).toBeUndefined();
     expect(existsSync(f)).toBe(true);
+  });
+});
+
+describe("posts, prompts and the reader", () => {
+  test("an X post is read from its public answer as a document, with its short link expanded", async () => {
+    const oembed = `https://publish.x.com/oembed?url=${encodeURIComponent("https://x.com/u/status/20")}`;
+    const htmlBody = `<blockquote class="twitter-tweet"><p lang="en">hello <a href="https://t.co/abc">world</a></p>&mdash; U Ser (@u) <a href="https://twitter.com/u/status/20">March 1, 2024</a></blockquote>`;
+    const { tools, calls } = fake({
+      [oembed]: () => new Response(JSON.stringify({ html: htmlBody, author_name: "U Ser" }), { headers: { "content-type": "application/json" } }),
+      "https://t.co/abc": () => new Response("", { status: 302, headers: { location: "https://example.com/story" } }),
+    });
+    const r = await tools.call("WebFetch", { url: "https://x.com/u/status/20" }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(textOf(r)).toContain("X post");
+    expect(docText(r)).toContain("hello");
+    expect(docText(r)).toContain("U Ser");
+    expect(docText(r)).toContain("2024-03-01");
+    expect(docText(r)).toContain("https://example.com/story");
+    expect(calls.map((c) => c.url)).toEqual([oembed, "https://t.co/abc"]);
+  });
+
+  test("a Reddit post without sign-in gives its title, author and community only", async () => {
+    const R = "https://www.reddit.com/r/example/comments/abc123/a_title/";
+    const oembed = `https://www.reddit.com/oembed?url=${encodeURIComponent(R)}`;
+    const { tools } = fake({
+      [oembed]: () => new Response(JSON.stringify({ title: "A title", author_name: "someone", html: `<a href="${R}">x</a>` }), { headers: { "content-type": "application/json" } }),
+    });
+    const r = await tools.call("WebFetch", { url: R }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(textOf(r)).toContain("Reddit post");
+    expect(docText(r)).toContain("# A title");
+    expect(docText(r)).toContain("u/someone");
+    expect(docText(r)).toContain("r/example");
+    expect(docText(r)).toContain("only to a signed-in reader");
+  });
+
+  test("a Bluesky post gives its text, images as addresses and its replies", async () => {
+    const api = `https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?uri=${encodeURIComponent("at://u.bsky.social/app.bsky.feed.post/3lxyz")}&depth=2&parentHeight=1`;
+    const body = {
+      thread: {
+        $type: "app.bsky.feed.defs#threadViewPost",
+        post: {
+          uri: "at://u.bsky.social/app.bsky.feed.post/3lxyz", likeCount: 2, replyCount: 1, repostCount: 0, quoteCount: 0,
+          author: { handle: "u.bsky.social", displayName: "U Ser" },
+          record: { $type: "app.bsky.feed.post", text: "hello bluesky", createdAt: "2026-01-02T03:04:05.000Z" },
+          embed: { $type: "app.bsky.embed.images#view", images: [{ fullsize: "https://cdn.bsky.app/img/1.jpg", thumb: "https://cdn.bsky.app/img/1t.jpg", alt: "pic" }] },
+        },
+        replies: [{
+          $type: "app.bsky.feed.defs#threadViewPost",
+          post: {
+            uri: "at://v.bsky.social/app.bsky.feed.post/9", likeCount: 1, replyCount: 0,
+            author: { handle: "v.bsky.social", displayName: "Vee" },
+            record: { $type: "app.bsky.feed.post", text: "a reply", createdAt: "2026-01-02T04:00:00.000Z" },
+          },
+        }],
+      },
+    };
+    const { tools } = fake({ [api]: () => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } }) });
+    const r = await tools.call("WebFetch", { url: "https://bsky.app/profile/u.bsky.social/post/3lxyz" }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(textOf(r)).toContain("Bluesky post");
+    expect(textOf(r)).toContain("1 image address");
+    expect(docText(r)).toContain("hello bluesky");
+    expect(docText(r)).toContain("https://cdn.bsky.app/img/1.jpg");
+    expect(docText(r)).toContain("a reply");
+  });
+
+  test("a prompt is answered by the reader over the document, the file still named; model overrides the reader", async () => {
+    const asked: { content: string; model?: string }[] = [];
+    const complete = async (req: { messages: { content: string }[]; model?: string }) => {
+      asked.push({ content: req.messages.map((m) => m.content).join("\n"), ...(req.model === undefined ? {} : { model: req.model }) });
+      return { text: "reader says hi", model: req.model ?? "fake/light-1" };
+    };
+    const { tools } = fake({ "https://post.example/p/1": () => html("", "<p>the whole post text</p>") }, undefined, { complete });
+    const r = await tools.call("WebFetch", { url: "https://post.example/p/1", prompt: "summarize it" }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(textOf(r)).toContain("saved as a document file");
+    expect(textOf(r)).toContain("reader says hi");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.content).toContain("the whole post text");
+    expect(asked[0]!.content).toContain("summarize it");
+    expect(asked[0]!.model).toBeUndefined();
+    const r2 = await tools.call("WebFetch", { urls: [{ url: "https://post.example/p/1", prompt: "again" }], model: "other/small-1" }, plain);
+    expect(textOf(r2)).toContain("reader says hi");
+    expect(asked[1]!.model).toBe("other/small-1");
+  });
+
+  test("a reader that fails (or answers nothing) gives the paths and one line, never an error for the call", async () => {
+    const table = { "https://post.example/p/1": () => html("", "<p>the whole post text</p>") };
+    const throwing = fake(table, undefined, { complete: async () => { throw new Error("no reader here"); } });
+    const r = await throwing.tools.call("WebFetch", { url: "https://post.example/p/1", prompt: "summarize" }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(textOf(r)).toContain("saved as a document file");
+    expect(textOf(r)).toContain("The reader model was not available for this document");
+    expect(docLink(r)).toBeDefined();
+    const empty = fake(table, undefined, { complete: async () => ({ text: "  ", model: "fake/light-1" }) });
+    const r2 = await empty.tools.call("WebFetch", { url: "https://post.example/p/1", prompt: "summarize" }, plain);
+    expect(r2.isError).toBeUndefined();
+    expect(textOf(r2)).toContain("The reader model was not available for this document");
+  });
+
+  test("several addresses with a top-level prompt get one answer over all their documents", async () => {
+    const asked: string[] = [];
+    const complete = async (req: { messages: { content: string }[] }) => {
+      const content = req.messages.map((m) => m.content).join("\n");
+      asked.push(content);
+      return { text: "both answered", model: "fake/light-1" };
+    };
+    const { tools } = fake({
+      "https://a.example/": () => html("<title>A</title>", "<p>alpha body</p>"),
+      "https://b.example/": () => html("<title>B</title>", "<p>beta body</p>"),
+    }, undefined, { complete });
+    const r = await tools.call("WebFetch", { urls: [{ url: "https://a.example/" }, { url: "https://b.example/" }], prompt: "compare them" }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(textOf(r)).toContain("both answered");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("alpha body");
+    expect(asked[0]).toContain("beta body");
+    expect(asked[0]).toContain("Document 1 of 2");
+    expect(asked[0]).toContain("compare them");
   });
 });

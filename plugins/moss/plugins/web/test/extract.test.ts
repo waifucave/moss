@@ -5,11 +5,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ResourceLinkItem } from "../src/core-contract";
-import { helperPaths, programs, setProgramsForTest, stagedPrograms, ytDlpStaged, type Programs } from "../src/extract/programs";
-import { KNOWN_VIDEO_HOSTS, isKnownVideoHost, isWeChatHost, pageShowsVideo } from "../src/extract/resolve/index";
-import { NOT_AVAILABLE_YET, type SignInSeam } from "../src/extract/seam";
-import { JobManager } from "../src/jobs";
+import type { ResourceLinkItem } from "@waifucave/clover-web/media";
+import { helperPaths, programs, setProgramsForTest, stagedPrograms, ytDlpStaged, type Programs } from "../src/programs";
+import { KNOWN_VIDEO_HOSTS, isKnownVideoHost, isWeChatHost, pageShowsVideo } from "@waifucave/clover-web/media";
+import { NOT_AVAILABLE_YET, type SignInSeam } from "@waifucave/clover-web/media";
+import { JobManager } from "@waifucave/clover-web/media";
 import { webTools, type CoreFetch, type ToolResult } from "../src/tools";
 import { makeFake, type Fake, type FakeConfig } from "./fake-ytdlp";
 
@@ -63,7 +63,10 @@ function tools(cfg: FakeConfig, table: Record<string, () => Response> = {}, more
   return host(table, more, withPrograms);
 }
 const textOf = (r: ToolResult) => r.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
-const links = (r: ToolResult) => r.content.filter((c): c is ResourceLinkItem => c.type === "resource_link");
+/** The saved media files (the document link is `docLink`'s). */
+const links = (r: ToolResult) => r.content.filter((c): c is ResourceLinkItem => c.type === "resource_link" && !c.name.endsWith(".md"));
+const docLink = (r: ToolResult) => r.content.find((c): c is ResourceLinkItem => c.type === "resource_link" && c.name.endsWith(".md"));
+const docText = (r: ToolResult) => readFileSync(fileURLToPath(docLink(r)!.uri), "utf8");
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
 const YT = "https://www.youtube.com/watch?v=abc123";
 
@@ -122,7 +125,7 @@ describe("the helper seam", () => {
     const { t, fetched } = tools({}, { [YT]: () => page("<p>watch this</p>") }, {}, false);
     const r = await t.call("WebFetch", { url: YT }, plain);
     expect(r.isError).toBeUndefined();
-    expect(textOf(r)).toContain("watch this");
+    expect(docText(r)).toContain("watch this");
     expect(textOf(r)).toContain("The video tools aren't installed in this build yet");
     expect(fetched).toEqual([YT]);
     expect(fake.runs()).toEqual([]);
@@ -191,20 +194,18 @@ describe("a known video site", () => {
   test("the optional fields, one by one", async () => {
     const sortOf = async (args: Record<string, unknown>) => {
       const { t } = tools({ info: info() });
-      await t.call("WebFetch", { url: YT, ...args }, plain);
+      await t.call("WebFetch", { url: YT, video: args }, plain);
       const a = fake.runs()[0]!.args;
       return { sort: a.includes("-S") ? flag(a, "-S") : undefined, merge: flag(a, "--merge-output-format"), f: flag(a, "-f") };
     };
     expect(await sortOf({ maxHeight: 720 })).toEqual({ sort: "res:720", merge: "mp4/mkv", f: "bv*+ba/b" });
     expect(await sortOf({ fps: 30 })).toEqual({ sort: "fps:30", merge: "mp4/mkv", f: "bv*+ba/b" });
     expect(await sortOf({ maxHeight: 1080, fps: 30 })).toEqual({ sort: "res:1080,fps:30", merge: "mp4/mkv", f: "bv*+ba/b" });
-    expect(await sortOf({ container: "mkv" })).toEqual({ sort: undefined, merge: "mkv", f: "bv*+ba/b" });
-    expect(await sortOf({ container: "webm", maxHeight: 480 })).toEqual({ sort: "res:480", merge: "webm", f: "bv*+ba/b" });
   });
 
   test("a field that can't be read is refused before anything runs", async () => {
     const { t } = tools({ info: info() });
-    for (const bad of [{ maxHeight: 0 }, { maxHeight: "tall" }, { fps: -5 }, { container: "avi" }, { audioOnly: "yes" }]) {
+    for (const bad of [{ video: { maxHeight: 0 } }, { video: { maxHeight: "tall" } }, { video: { fps: -5 } }, { container: "avi" }, { video: { audioOnly: "yes" } }]) {
       const r = await t.call("WebFetch", { url: YT, ...bad }, plain);
       expect(r.isError).toBe(true);
     }
@@ -213,7 +214,7 @@ describe("a known video site", () => {
 
   test("audio only takes the best audio as it is: no conversion, no merge, its format named", async () => {
     const { t } = tools({ info: info({ requested_formats: [{ filesize: 3 * MiB }], height: null, width: null, fps: null }), ext: "m4a", fileBytes: 900 });
-    const r = await t.call("WebFetch", { url: YT, audioOnly: true, maxHeight: 360, container: "mp4" }, plain);
+    const r = await t.call("WebFetch", { url: YT, video: { audioOnly: true, maxHeight: 360 } }, plain);
     const a = fake.runs()[1]!.args;
     expect(flag(a, "-f")).toBe("ba/b");
     expect(a).toContain("-x");
@@ -283,8 +284,8 @@ describe("a known video site", () => {
     expect(text).toContain("can't use the person's sign-in for video sites yet");
     expect(text).toContain("page"); // the page path still answers
     const runs = fake.runs();
-    expect(runs).toHaveLength(1);
-    expect(runs[0]!.args.join(" ")).not.toMatch(/cookies|browser/);
+    expect(runs).toHaveLength(2);
+    for (const run of runs) expect(run.args.join(" ")).not.toMatch(/cookies|browser/);
   });
 
   test("a sign-in seam that is not the default is the one asked for the refusal's words", async () => {
@@ -305,15 +306,31 @@ describe("a known video site", () => {
   test("Unsupported URL falls back to the page path with nothing said about it", async () => {
     const { t } = tools({ infoExit: 1, infoStderr: "ERROR: Unsupported URL: https://www.youtube.com/nothing\n" }, { "https://www.youtube.com/nothing": () => page("<p>just a page</p>") });
     const r = await t.call("WebFetch", { url: "https://www.youtube.com/nothing" }, plain);
-    expect(textOf(r)).toContain("just a page");
+    expect(docText(r)).toContain("just a page");
     expect(textOf(r)).not.toContain("No video was saved");
-    expect(fake.runs()).toHaveLength(1);
+    expect(fake.runs()).toHaveLength(2);
   });
 
-  test("media none lists and saves nothing: yt-dlp is not started", async () => {
+  test("the old media option gets the new-shape line and yt-dlp is not started", async () => {
     const { t } = tools({ info: info() }, { [YT]: () => page("<p>x</p>") });
-    await t.call("WebFetch", { url: YT, media: "none" }, plain);
+    const r = await t.call("WebFetch", { url: YT, media: "none" }, plain);
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("new shape");
     expect(fake.runs()).toEqual([]);
+  });
+
+  test("video: false on a video site saves its document only: one info run, nothing downloaded", async () => {
+    const { t, fetched } = tools({ info: info({ description: "the description" }) });
+    const r = await t.call("WebFetch", { url: YT, video: false }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(fetched).toEqual([]);
+    expect(fake.runs()).toHaveLength(1);
+    expect(fake.runs()[0]!.args).toContain("-J");
+    expect(fake.downloads()).toEqual([]);
+    expect(links(r)).toEqual([]);
+    expect(docText(r)).toContain("# A video");
+    expect(docText(r)).toContain("the description");
+    expect(textOf(r)).toContain("saved as a document file");
   });
 
   test("the proxy is passed on only when the environment has one", async () => {
@@ -366,7 +383,7 @@ describe("which addresses and pages the video tools are tried on", () => {
   test("a plain article never starts the tool", async () => {
     const { t } = tools({ info: info() }, { "https://news.example/a": () => page("<article><p>words</p><img src='/i.jpg'></article>") });
     const r = await t.call("WebFetch", { url: "https://news.example/a" }, plain);
-    expect(textOf(r)).toContain("words");
+    expect(docText(r)).toContain("words");
     expect(fake.runs()).toEqual([]);
   });
 
@@ -377,7 +394,7 @@ describe("which addresses and pages the video tools are tried on", () => {
       const r = await t.call("WebFetch", { url: A }, plain);
       expect(links(r)).toHaveLength(1);
       expect(textOf(r)).toContain("by the video tools from this page");
-      expect(textOf(r)).toContain("post");
+      expect(docText(r)).toContain("post");
       expect(fake.runs()[0]!.args.at(-1)).toBe(A);
     }
   });
@@ -387,21 +404,22 @@ describe("which addresses and pages the video tools are tried on", () => {
     const { t } = tools({ infoExit: 1, infoStderr: "ERROR: Unsupported URL: https://blog.example/clip\n" }, { [A]: () => page("<p>hi</p>", "<meta property=\"og:video\" content=\"http://127.0.0.1/v.mp4\">") });
     const r = await t.call("WebFetch", { url: A }, plain);
     expect(fake.runs()).toHaveLength(1);
-    expect(textOf(r)).toContain("hi");
+    expect(docText(r)).toContain("hi");
     expect(textOf(r)).not.toContain("No video was saved");
     expect(r.isError).toBeUndefined();
   });
 
-  test("a video the page's own tags gave is not sent to the tool as well", async () => {
+  test("a video the page's own tags gave goes to the generic extractor once, on the page's address, and is never fetched as a file", async () => {
     const A = "https://blog.example/own";
-    const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 12]), Buffer.from("ftypisom"), Buffer.alloc(100)]);
-    const { t } = tools({ info: info() }, {
+    const { t, fetched } = tools({ info: info(), fileBytes: 900 }, {
       [A]: () => page("<p>x</p><video src='/v.mp4'></video>", "<meta property=\"og:video\" content=\"https://cdn.example/v.mp4\">"),
-      "https://cdn.example/v.mp4": () => new Response(new Uint8Array(mp4), { headers: { "content-type": "video/mp4" } }),
     });
     const r = await t.call("WebFetch", { url: A }, plain);
     expect(links(r)).toHaveLength(1);
-    expect(fake.runs()).toEqual([]);
+    expect(fetched).toEqual([A]);
+    expect(fake.runs()).toHaveLength(2);
+    expect(fake.runs()[0]!.args.at(-1)).toBe(A);
+    expect(textOf(r)).toContain("by the video tools from this page");
   });
 });
 
@@ -529,9 +547,9 @@ describe("the person's sign-in: only after a refusal, through MOSS's sign-in chi
     expect(asked).toEqual({ cookies: [YT], signIn: [] });
     expect(links(r)).toHaveLength(1);
     const runs = fake.runs();
-    expect(runs.map((x) => x.signedIn)).toEqual([false, true, true]);
+    expect(runs.map((x) => x.signedIn)).toEqual([false, false, true, true]);
     expect(runs[0]!.args).not.toContain("--cookies");
-    const jarPath = flag(runs[1]!.args, "--cookies")!;
+    const jarPath = flag(runs[2]!.args, "--cookies")!;
     expect(jarPath.startsWith(tmp)).toBe(true);
     expect(existsSync(dirname(jarPath))).toBe(false);
     expect(leftovers()).toEqual({ jars: [], dummyOnDisk: false });
@@ -560,7 +578,7 @@ describe("the person's sign-in: only after a refusal, through MOSS's sign-in chi
     const r = await t.call("WebFetch", { url: YT }, plain);
     expect(asked).toEqual({ cookies: [YT], signIn: [`${YT} in chrome`] });
     expect(textOf(r)).toContain("sign in there, then call WebFetch again");
-    expect(fake.runs()).toHaveLength(2);
+    expect(fake.runs()).toHaveLength(3);
     expect(leftovers().jars).toEqual([]);
   });
 
@@ -579,7 +597,7 @@ describe("the person's sign-in: only after a refusal, through MOSS's sign-in chi
     expect(Date.now() - started).toBeLessThan(2_000);
     release({ kind: "jar", jar: JAR });
     await new Promise((r) => setTimeout(r, 50));
-    expect(fake.runs()).toHaveLength(1);
+    expect(fake.runs()).toHaveLength(2);
     expect(leftovers()).toEqual({ jars: [], dummyOnDisk: false });
   });
 
@@ -588,7 +606,7 @@ describe("the person's sign-in: only after a refusal, through MOSS's sign-in chi
     const { t } = tools({ info: info(), needsCookie: { at: "info", value: DUMMY } }, { [YT]: () => page("<p>x</p>") }, { video: vopts({}, { signIn: seam }) });
     const r = await t.call("WebFetch", { url: YT }, plain);
     expect(textOf(r)).toContain("app-bound encryption");
-    expect(fake.runs()).toHaveLength(1);
+    expect(fake.runs()).toHaveLength(2);
     expect(leftovers().jars).toEqual([]);
   });
 
@@ -607,7 +625,8 @@ describe("the person's sign-in: only after a refusal, through MOSS's sign-in chi
     };
     walk(join(web, "host", "index.ts"));
     const files = [...seen].map((f) => f.slice(web.length + 1));
-    expect(files).toContain(join("src", "extract", "resolve", "ytdlp.ts"));
+    // The video engine is the web package's now: no copy of it is walked in this tree.
+    expect(files.some((f) => f.startsWith(join("src", "extract")))).toBe(false);
     expect(files).toContain(join("src", "signin.ts"));
     expect(files.filter((f) => /browsers|sign-in[\\/]/.test(f) || /cookies-from-browser/.test(readFileSync(join(web, f), "utf8")))).toEqual([]);
     expect(existsSync(join(web, "src", "extract", "signin"))).toBe(false);
@@ -666,9 +685,9 @@ describe("download jobs: one per address and options, in the background", () => 
     const { t } = tools({ info: PLAN, ...HOLD });
     await t.call("WebFetch", { url: YT }, plain);
     await until("the first download to start", () => fake.downloads().length === 1);
-    await t.call("WebFetch", { url: YT, maxHeight: 720 }, plain);
+    await t.call("WebFetch", { url: YT, video: { maxHeight: 720 } }, plain);
     await until("the second download to start", () => fake.downloads().length === 2);
-    await t.call("WebFetch", { url: YT, container: null, fps: null, maxHeight: undefined }, plain); // the first job again
+    await t.call("WebFetch", { url: YT, video: {} }, plain); // the first job again
     expect(jobs.jobs.size).toBe(2);
     expect(fake.downloads()).toHaveLength(2);
   }, 30_000);

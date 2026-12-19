@@ -109,6 +109,7 @@ final class ComposerShapeUITests: XCTestCase {
         open(app)
         let label = app.buttons["composer-model"], shield = app.buttons["composer-permission"], f = field(app)
         print("IW open: field \(f.frame) label \(label.frame) '\(words(label))' shield \(shield.frame)")
+        XCTAssertFalse(words(label).contains("Series"))
         XCTAssertTrue(words(label).contains("6.3 Astra") && words(label).contains("High"), "one label: the model and its effort")
         XCTAssertGreaterThan(label.frame.minY, f.frame.minY + 10, "the label is on the second row")
         XCTAssertTrue(shield.isHittable, "the approval shield can be pressed")
@@ -166,11 +167,11 @@ final class ComposerShapeUITests: XCTestCase {
             // The model menu: the session's models, a tick on the one in use.
             let modelRow = sheetRow(app, "composer-sheet-model", "Model")
             print("IW sheet model row \(modelRow.frame) '\(words(modelRow))'")
-            XCTAssertTrue(words(modelRow).contains("6.3 Astra"))
+            XCTAssertTrue(words(modelRow).contains("Series 6.3 Astra"))
             modelRow.tap()
-            _ = menuItem(app, "GPT-5")
+            _ = menuItem(app, "Other models")
             picture("menu-model", name)
-            menuItem(app, "6.3 Astra").tap()   // the one in use: the menu closes, nothing changes
+            menuItem(app, "Series 6.3 Astra").tap()   // the one in use: the menu closes, nothing changes
             // Its effort levels; Medium chosen.
             let effortRow = sheetRow(app, "composer-sheet-effort", "Effort")
             XCTAssertTrue(effortRow.waitForExistence(timeout: 5))
@@ -183,6 +184,7 @@ final class ComposerShapeUITests: XCTestCase {
             // Another model: GPT-5, which has a faster mode, so a Speed row shows.
             XCTAssertFalse(app.buttons["composer-sheet-speed"].exists, "no Speed row for a model with one speed")
             modelRow.tap()
+            menuItem(app, "Other models").tap()
             menuItem(app, "GPT-5").tap()
             XCTAssertTrue(waitFor(modelRow, toSay: "GPT-5"), "the model menu changes the model: \(words(modelRow))")
             let speedRow = sheetRow(app, "composer-sheet-speed", "Speed")
@@ -215,6 +217,19 @@ final class ComposerShapeUITests: XCTestCase {
         XCTAssertTrue(waitFor(app.buttons["composer-permission"], toSay: "edits allowed"), "the session's level changed: \(app.buttons["composer-permission"].label)")
     }
 
+    func testChoosingAModeMovesTheCheck() {
+        let app = launch()
+        open(app)
+        let plus = app.buttons["Add to message"]
+        plus.tap()
+        XCTAssertTrue(waitFor(app.buttons["Work"], toSay: "Selected"))
+        app.buttons["Plan"].tap()
+        XCTAssertTrue(app.buttons["Plan"].waitForNonExistence(timeout: 5))
+        plus.tap()
+        XCTAssertTrue(waitFor(app.buttons["Plan"], toSay: "Selected"))
+        XCTAssertFalse(words(app.buttons["Work"]).contains("Selected"))
+    }
+
     func testThePlusMenuGrowsOutOfThePlus() {
         let app = launch()
         open(app)
@@ -224,7 +239,9 @@ final class ComposerShapeUITests: XCTestCase {
         plus.tap()
         let photos = app.buttons["Photos"], plugins = app.buttons["Plugins"]
         XCTAssertTrue(photos.waitForExistence(timeout: 5), "the plus opens its menu")
-        let menu = photos.frame.union(plugins.exists ? plugins.frame : photos.frame)
+        let plan = app.buttons["Plan"]
+        XCTAssertTrue(plugins.exists && plan.exists)
+        let menu = photos.frame.union(plan.frame)
         let window = app.windows.firstMatch.frame
         print("IW plus \(p) menu rows \(menu) window \(window)")
         XCTAssertLessThan(abs(menu.minX - p.minX), 48, "the menu starts at the plus")

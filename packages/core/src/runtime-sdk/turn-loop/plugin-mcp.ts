@@ -239,6 +239,8 @@ class ChannelClient {
 export interface PluginMcpOptions {
   /** Called after each successful listing of a server (the Tools tab drops values for tools a listing no longer names). */
   onListed?: () => void;
+  /** Prepare the cleanup before publishing, so the common read-only case never waits on disk in the listener. */
+  prepareListed?: () => Promise<() => void>;
   registry: Pick<PluginRegistry, "entries" | "get" | "watch"> & Partial<Pick<PluginRegistry, "watchTrees">>;
   /** The plugin host; its `status`, when it has one, says why a server's plugin went (a failed listing's log line), and
    *  its `watch` when a plugin whose tree changed in place runs its new code (its servers are listed again then). */
@@ -543,14 +545,14 @@ export class PluginMcp {
   }
 
   /** Runs one server's post-listing synchronous work per loop turn so simultaneous answers never pile up in one tick. */
-  async #onPublishTurn<T>(fn: () => T): Promise<T> {
+  async #onPublishTurn<T>(fn: () => T | Promise<T>): Promise<T> {
     const prev = this.#publishQueue;
     let release!: () => void;
     this.#publishQueue = new Promise<void>((r) => { release = r; });
     try {
       await prev;
       await this.#turn();
-      return fn();
+      return await fn();
     } finally {
       release();
     }
@@ -637,7 +639,7 @@ export class PluginMcp {
       }, timeoutMs);
     });
     try {
-      const r = await Promise.race([client.request("tools/list", {}, { timeoutMs }), timeout]);
+      const r = await during("plugin MCP: waiting for listing", () => Promise.race([client.request("tools/list", {}, { timeoutMs }), timeout]));
       clearTimeout(timer);
       point("plugin MCP: a server answered its listing");
       // The listing's tools read (sliced one server per loop turn and named in the loop watch).
@@ -674,8 +676,10 @@ export class PluginMcp {
           };
         });
       }));
+      point("plugin MCP: listing tools ready");
       const instructions = await during("plugin MCP: a server's instructions read", () => this.#instructions(c));
-      const record = this.#o.registry.get(c.pluginId);
+      point("plugin MCP: listing instructions ready");
+      const record = blocking("plugin MCP: listing registry lookup", () => this.#o.registry.get(c.pluginId));
       return { plugin: c.pluginId, bundled: record !== undefined && isBundledMoss(record), name, entry: c.value as HostServerEntry, tools, ...(instructions === undefined ? {} : { instructions }) };
     } finally {
       clearTimeout(timer);
@@ -915,7 +919,9 @@ export class PluginMcp {
           }
           if (listed === undefined || this.#closed || this.#want.get(key) === undefined) return;
           const published = listed;
-          await this.#onPublishTurn(() => {
+          await this.#onPublishTurn(async () => {
+            const onListed = this.#o.prepareListed === undefined ? this.#o.onListed
+              : await during("plugin MCP: prepare listing cleanup", this.#o.prepareListed).catch(() => this.#o.onListed);
             if (this.#closed || this.#want.get(key) === undefined) return;
             blocking("plugin MCP: a listing published", () => {
               const tries = this.#retries.get(key)?.n ?? 0;
@@ -929,7 +935,7 @@ export class PluginMcp {
               this.#failed.delete(key);
               this.#emitListing();
               blocking("plugin MCP: tool clashes checked", () => this.#sayClashes());
-              try { blocking("plugin MCP: onListed", () => this.#o.onListed?.()); } catch { /* a listener never fails a listing */ }
+              try { blocking("plugin MCP: onListed", () => onListed?.()); } catch { /* a listener never fails a listing */ }
             });
           });
         } catch (err) {

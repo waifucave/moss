@@ -6,7 +6,7 @@
 // The cookies come back as that one site's Netscape jar; this side writes them to a jar in its own temp folder for the
 // one retry and removes it after (`ytdlp.ts`). No line here, and no error it gives, carries a cookie.
 import type { HostPluginApi } from "@waifucave/moss-plugin-sdk";
-import { NOT_AVAILABLE_YET, type SignInSeam, type SiteCookies } from "./extract/seam";
+import { notAvailableYet, type SignInSeam, type SiteCookies } from "@waifucave/clover-web/media";
 
 /** The point the sign-in child fills (`moss.json`'s `host.declares`, `private`). */
 export const SIGN_IN_POINT = "moss.web.signin";
@@ -39,7 +39,7 @@ export function pointSignIn(points: Pick<HostPluginApi["points"], "entries" | "c
   const entry = async () => (await points.entries(SIGN_IN_POINT))[0];
   const text = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.slice(0, TEXT_MAX) : undefined);
   return {
-    ...NOT_AVAILABLE_YET,
+    ...notAvailableYet("MOSS"),
     refusedText: (host) => `${host} needs the person's sign-in for this video, and it couldn't be used.`,
     async cookies(url: string): Promise<SiteCookies> {
       try {
