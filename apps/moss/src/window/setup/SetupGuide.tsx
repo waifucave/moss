@@ -194,7 +194,7 @@ const localEmpty = (p: ProviderRow, setup?: SetupRow) => (p.providers ?? []).som
 /** Step 1: the model providers the installed model plugins offer, each opened to its own way in. */
 function Providers(props: { initialPath?: Path; setup: SetupRow | undefined; reaskMs: (tries: number) => number; onNext: () => void; onSkip: () => void }) {
   const [rows, setRows] = useState<ProviderRow[] | "waiting" | undefined>(undefined);
-  const [path, setPath] = useState<Path>(props.initialPath);
+  const [path, setPath] = useState<Path | undefined>(props.initialPath);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | undefined>(undefined);
   // The engine's setup state read with the rows: it asks the local servers (on demand), so one that answers is added.

@@ -2381,7 +2381,7 @@ const pageDeps = {
   },
   // The guide finished: the window lands on the coding side, a new code session when there's none (the shell's own act).
   siblingSetup: () => guideProgress.shared,
-  checkpoint: (step) => {
+  checkpoint: (step?: unknown) => {
     if (guideProgress.current !== "finished") guideProgress.save(step);
     return guideProgress.current;
   },

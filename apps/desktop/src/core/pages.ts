@@ -189,11 +189,13 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       if (s.signedOutAs === undefined) return;
       signedOut.textContent = t(s.signedOutWhy === "not-running" ? "welcome.not-running" : "welcome.signed-out", { model: s.signedOutAs.model, provider: s.signedOutAs.provider });
       signedOut.hidden = false;
-      signedOut.append(" ", button(s.signedOutWhy ? "Check again" : "Repair sign-in", () => {
+      signedOut.after(button(s.signedOutWhy ? "Check again" : "Repair sign-in", () => {
         const id = s.signedOut?.split("/")[0];
         const provider = all.find(p => id && p.providers?.includes(id));
         if (!provider || s.signedOutWhy) return draw();
         path = undefined;
+        for (const b of filters.querySelectorAll("button")) b.setAttribute("aria-pressed", "false");
+        details.textContent = "";
         search.value = provider.name;
         opened.add(provider.id);
         show();

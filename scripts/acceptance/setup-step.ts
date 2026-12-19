@@ -340,6 +340,23 @@ async function oneRow(s: Ctx): Promise<string> {
   pictures.push(...await codePicture(s, "3-done"));
   await s.code.click("[data-moss-welcome=start]");
   await s.code.waitFor("the guide closed", `!document.querySelector('[data-moss-welcome-step]')`);
+  // Check that no project starts without a folder and dismiss the chooser with a real press
+  // before the following rows use the canvas and its sidebar.
+  const project = await s.x.until("the first project chooser", 30_000, async () => {
+    for (const doc of await s.code.cdp.documents()) {
+      const centre = await s.code.cdp.centerOf(doc.session, "[data-skip-project]").catch(() => undefined);
+      if (centre) return { session: doc.session };
+    }
+    return undefined;
+  }, 300);
+  if (!await s.code.cdp.evaluate(project.session, "!!document.querySelector('.cl-first-project .cl-new-session__start:disabled')"))
+    s.x.fail("the first session can start before a folder is chosen");
+  pictures.push(...await codePicture(s, "4-project"));
+  const skip = await s.code.cdp.centerOf(project.session, "[data-skip-project]");
+  if (!skip) s.x.fail("the first project's Skip is not reachable");
+  await s.code.cdp.click(project.session, skip!.x, skip!.y);
+  await s.x.until("the project chooser closed", 15_000, async () =>
+    await s.code.cdp.evaluate(project.session, "!document.querySelector('.cl-first-project')") ? true : undefined, 250);
   // It landed on the coding side: MOSS Code's start page, the session canvas (spec revision 20, §9.5; the bundled
   // canvas plugin's `main` entry keyed `start`).
   await s.x.until("MOSS Code on its start page, the session canvas (the shell's coding side)", 30_000, async () => {

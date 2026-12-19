@@ -149,9 +149,9 @@ export interface PageDeps {
   lang(): string;
   /** Opens a page in the user's own browser (a provider's sign-in or terms). */
   openExternal(url: string): Promise<void>;
-  /** The guide is finished: the window lands on a new code session (the coding side). */
   siblingSetup?(): boolean;
   checkpoint?(step?: unknown): string | undefined;
+  /** The guide is finished: open the first project chooser in the coding shell. */
   welcomeDone(): void;
   /** The page the root should show now, and closing it. */
   page(): CorePage | null;
@@ -161,9 +161,9 @@ export interface PageDeps {
   keyTarget?(): { target: KeyTarget; session: string; shown?: boolean } | undefined;
   /** Whether the daemon has answered with its registry open (its plugin list is not the empty one it gives while opening). */
   registryReady(): boolean;
-  /** Set when the app has had no daemon for a long time (the pair's `stuck`): the root says MOSS can't start. */
   environment?(): string | undefined;
   unverified?(): boolean;
+  /** The engine failed to start or could not be verified. */
   daemonDown?(): boolean;
   /** What the app says about its release (release.ts): updating before it connects, offline, or waiting for work to finish. */
   releaseNotice?(): unknown;

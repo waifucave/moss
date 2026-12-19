@@ -505,7 +505,9 @@ describe("settings on the runtime", () => {
 
   test("Devices: joining with the other device's code waits for the engine's card (no words drawn, none sent back); a pairing that fails or expires says so; Cancel tells the engine", async () => {
     const { core } = await mount({ section: "devices" });
-    fireEvent.change(screen.getByRole("textbox", { name: "Code from another device" }), { target: { value: " KQ7-M2P " } });
+    const codeField = screen.getByLabelText("Code from another device");
+    expect(codeField.getAttribute("type")).toBe("password");
+    fireEvent.change(codeField, { target: { value: " KQ7-M2P " } });
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "device.pair.join").map((c) => c.params)).toEqual([{ code: "KQ7-M2P" }]);

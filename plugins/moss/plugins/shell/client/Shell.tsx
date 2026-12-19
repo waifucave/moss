@@ -71,6 +71,8 @@ export interface ShellStart {
 }
 
 export interface ShellProps {
+  /** The setup guide asked for the first folder and agent, in the shell's regular dialog layer. */
+  closeFirstProject?: () => void;
   /** The window has a system material behind it (lane E): the sidebar lets it through. */
   translucent?: boolean;
   start?: ShellStart;
@@ -817,9 +819,17 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       side={side}
       panelFull={panelFull}
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
-      dialog={dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
+      dialog={props.closeFirstProject ? (
+        <section className="cl-first-project" role="dialog" aria-modal="true" aria-label="First session">
+          <button type="button" className="cl-new-session__button" data-skip-project="" onClick={props.closeFirstProject}>Skip</button>
+          <NewSession layout="panel" firstProject onStarted={session => {
+            props.closeFirstProject?.();
+            navigate({ route: "agent", params: { session } });
+          }} />
+        </section>
+      ) : dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
       cardPending={cardPending}
-      onCloseDialog={closeDialog}
+      onCloseDialog={props.closeFirstProject ?? closeDialog}
       status={status}
     >
       {main}

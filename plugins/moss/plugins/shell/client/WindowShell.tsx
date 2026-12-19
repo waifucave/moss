@@ -7,7 +7,6 @@
 import { useState } from "react";
 import { useLayerMessage, useMountContext, useSessionWindows, useShellReport, useWindowDrag } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
-import { NewSession } from "./NewSession";
 import { Shell, type ShellProps, type ShellStart } from "./Shell";
 
 export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
@@ -49,16 +48,6 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   // Sessions in windows of their own: which are (the app says), and the asks about them. A session window's own session is the
   // `session` prop the app gives `app.root` in that window.
   const windows = useSessionWindows();
-  const shell: ShellProps = { ...props, elsewhere: windows.elsewhere, onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), report, provides, translucent: ctx.material !== "none", ...(at.start !== undefined ? { start: at.start } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
-  return <>
-    <Shell key={at.n} props={shell} tokens={tokens} entry={entry} />
-    {project && <dialog className="cl-first-project" ref={el => { if (el && !el.open) el.showModal(); }}
-      onCancel={() => setProject(false)} aria-label="First session">
-      <button className="cl-new-session__button" onClick={() => setProject(false)}>Skip</button>
-      <NewSession layout="panel" firstProject onStarted={session => {
-        setProject(false);
-        go({ route: { route: "agent", params: { session } } });
-      }} />
-    </dialog>}
-  </>;
+  const shell: ShellProps = { ...props, ...(project ? { closeFirstProject: () => setProject(false) } : {}), elsewhere: windows.elsewhere, onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), report, provides, translucent: ctx.material !== "none", ...(at.start !== undefined ? { start: at.start } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
+  return <Shell key={at.n} props={shell} tokens={tokens} entry={entry} />;
 }
