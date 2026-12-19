@@ -239,7 +239,7 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking"): stri
       await new Promise((resolve) => setTimeout(resolve, 130));
       faces.forEach((c, i) => { if (c.toDataURL() !== first[i]) moved[i] = true; });
     }
-    if (!moved.every(Boolean)) throw new Error("A ${mood} indicator stood still");
+    if (!moved.every(Boolean)) throw new Error("A ${mood} indicator stood still: " + JSON.stringify({ moved, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState }));
   })()`;
 }
 

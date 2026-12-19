@@ -22,7 +22,7 @@ import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/c
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
-import { ACTIVE_FPS, Face, MoodWords } from "../faces/Face";
+import { ACTIVE_FPS, Face, faceMotion, MoodWords } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
 import { CardFrame } from "../cards/CardFrame";
 import type { Attached, BotRow, CardRow, Message, MossView } from "../../shared/view";
@@ -42,6 +42,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   const [rereads, setRereads] = useState(0);
   // A scroll event records the reader's position before a later render changes scrollHeight.
   const following = useRef(true);
+  const lastTop = useRef(0);
   const [jump, setJump] = useState<"end" | "answer" | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
   /** Where paging back goes on from (the engine's `before`), and whether anything is older. */
@@ -50,7 +51,10 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   const anchor = useRef<{ height: number; top: number } | undefined>(undefined);
   const followEnd = useCallback(() => {
     const el = scroller.current;
-    if (el && following.current) el.scrollTop = el.scrollHeight;
+    if (el && following.current) {
+      el.scrollTop = el.scrollHeight;
+      lastTop.current = el.scrollTop;
+    }
   }, []);
   const jumpToEnd = () => {
     following.current = true;
@@ -159,9 +163,17 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   const onScroll = (): void => {
     const el = scroller.current;
     if (!el) return;
-    following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 12;
-    if (following.current) setJump(undefined);
-    else setJump((was) => was ?? "end");
+    // A card can grow between a programmatic scroll and its event. Only an
+    // actual move up leaves the end, not content growing under a stationary reader.
+    const bottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 12;
+    if (bottom) {
+      following.current = true;
+      setJump(undefined);
+    } else if (el.scrollTop < lastTop.current) {
+      following.current = false;
+      setJump((was) => was ?? "end");
+    }
+    lastTop.current = el.scrollTop;
     if (el.scrollTop < OLDER_AT) void loadOlder();
   };
   useLayoutEffect(() => {
@@ -481,6 +493,7 @@ function TurnDots() {
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const calm = () => faceMotion.calm ?? reduced.matches;
     const scheme = window.matchMedia("(prefers-color-scheme: dark)");
     let visible = typeof IntersectionObserver !== "function";
     let frame = 0;
@@ -494,13 +507,13 @@ function TurnDots() {
         ctx.fillStyle = ink;
         for (let i = 0; i < 3; i++) {
           const phase = (tick + 12 - i * 2) % 12;
-          const rise = reduced.matches || phase > 5 ? 0 : 10 * Math.sin(Math.PI * phase / 5);
+          const rise = calm() || phase > 5 ? 0 : 10 * Math.sin(Math.PI * phase / 5);
           ctx.beginPath();
           ctx.arc(9 + 22 * i, 23 - rise, 6.5, 0, 2 * Math.PI);
           ctx.fill();
         }
       }
-      if (!reduced.matches) frame = requestAnimationFrame(draw);
+      if (!calm()) frame = requestAnimationFrame(draw);
     };
     const sync = () => {
       cancelAnimationFrame(frame);

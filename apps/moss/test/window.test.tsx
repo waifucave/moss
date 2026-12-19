@@ -238,7 +238,7 @@ describe("MOSS's window", () => {
     const current = (mood: "idle" | "thinking") => view({ bots: [{ id: "juniper", name: "Juniper", mood, unread: false }] });
     const r = await draw(current("idle"), { bot: "juniper", hasMore: false, messages: [] });
     const log = r.container.querySelector(".messages") as HTMLElement;
-    let top = 800;
+    let top = 1500;
     Object.defineProperties(log, {
       clientHeight: { value: 500 }, scrollHeight: { value: 2000 },
       scrollTop: { get: () => top, set: (y: number) => { top = Math.min(y, 1500); } },
@@ -247,6 +247,8 @@ describe("MOSS's window", () => {
     const send = async (id: string, from: "bot" | "user") => {
       await act(async () => { for (const f of messageTo) f("juniper", { from, id, text: id, at: Date.now() }); });
     };
+    fireEvent.scroll(log);
+    top = 800;
     fireEvent.scroll(log);
     expect(button()?.dataset.jump).toBe("end");
     await act(async () => { for (const f of viewTo) f(current("thinking")); });
