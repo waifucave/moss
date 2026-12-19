@@ -370,7 +370,7 @@ jobs:
     if: ${{ !startsWith(inputs.targets, 'b2-inputs') }}
     name: pins, patches and a check
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     outputs:
       web: ${{ steps.targets.outputs.web }}
       cli: ${{ steps.targets.outputs.cli }}
