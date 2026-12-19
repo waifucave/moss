@@ -265,6 +265,29 @@ describe("the acceptance unit's verdict", () => {
     const ok = judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs: okLogs });
     expect(ok.ok).toBe(true);
     expect(ok.problems).toEqual([]);
+
+    // Split consecutive harness stalls (5.8 s + 5.3 s = 11.1 s) spanning one 13.4 s engine block -> merged union explains it.
+    const splitLogs = [{ file: "daemon-1.log", text: [block(13.4, "2026-12-19T00:43:07.747Z"), rec(13.4)].join("\n") }];
+    const splitProgress = [
+      "acceptance: this process's own loop was held 5.8 s from 2026-12-19T00:43:08.040Z, in no step (before the first one)",
+      "acceptance: this process's own loop was held 5.3 s from 2026-12-19T00:43:13.826Z, in no step (before the first one)",
+      OK_PROGRESS,
+    ].join("\n");
+    const split = judge({ exit: 0, table: TABLE, progress: splitProgress, logs: splitLogs });
+    expect(split.ok).toBe(true);
+    expect(split.problems).toEqual([]);
+    expect(split.blocks?.some((l) => l.includes("runner stall") && l.includes("13.4 s") && l.includes("11.1 s"))).toBe(true);
+
+    // Duplicate overlapping reports of the same small 2.5 s stall do not double-count to excuse an 8.3 s engine block.
+    const dupLogs = [{ file: "daemon-1.log", text: [block(8.3, "2026-12-19T00:44:00.000Z"), rec(8.3)].join("\n") }];
+    const dupProgress = [
+      "acceptance: this process's own loop was held 2.5 s from 2026-12-19T00:44:02.000Z, in no step (before the first one)",
+      "acceptance: STALL: the harness itself ran 2.5 s late (its 1 s timer): the whole runner was held up. time 2026-12-19T00:44:04.500Z; loadavg 10.0 10.0 10.0",
+      OK_PROGRESS,
+    ].join("\n");
+    const dup = judge({ exit: 0, table: TABLE, progress: dupProgress, logs: dupLogs, harnessLate: [{ at: Date.parse("2026-12-19T00:44:02.000Z"), ms: 2_500 }] });
+    expect(dup.ok).toBe(false);
+    expect(dup.problems.some((p) => p.includes("8.3 s with no named step"))).toBe(true);
   });
 
   test("the harness ticker keeps a tick more than a second late, with its wall start", () => {

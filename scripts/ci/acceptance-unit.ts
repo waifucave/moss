@@ -144,13 +144,19 @@ export function parseHarnessLate(text: string): HarnessLate[] {
   }
   return out;
 }
-/** Parses run.ts's own loop-held lines (`exit-line.ts` `watchLoop`: "this process's own loop was held N s from ISO") into HarnessLate windows. */
+/** Parses run.ts's own loop-held lines (`exit-line.ts` `watchLoop`: "this process's own loop was held N s from ISO")
+ *  and stall-watch harness-late lines ("STALL: the harness itself ran N s late (its 1 s timer) ... time ISO") into HarnessLate windows. */
 export function parseProgressLoopHeld(progress: string): HarnessLate[] {
   const out: HarnessLate[] = [];
   for (const m of progress.matchAll(/this process's own loop was held ([\d.]+) s from (\d{4}-\d\d-\d\dT[\d:.]+Z)/g)) {
     const at = Date.parse(m[2]!);
     const ms = Math.round(Number(m[1]) * 1000);
     if (Number.isFinite(at) && Number.isFinite(ms) && ms > 0) out.push({ at, ms });
+  }
+  for (const m of progress.matchAll(/STALL: the harness itself ran ([\d.]+) s late \(its 1 s timer\)[^\n]*?time (\d{4}-\d\d-\d\dT[\d:.]+Z)/g)) {
+    const end = Date.parse(m[2]!);
+    const ms = Math.round(Number(m[1]) * 1000);
+    if (Number.isFinite(end) && Number.isFinite(ms) && ms > 0) out.push({ at: end - ms, ms });
   }
   return out;
 }
@@ -173,13 +179,30 @@ function parseEngineBlockLines(text: string): { from: number; to: number; blockS
   }
   return out;
 }
-/** Longest harness stall (seconds) overlapping an engine block's window. */
+/** Total harness stall (seconds, merged union so duplicates never double-count) overlapping an engine block's window. */
 function harnessStallInWindowS(from: number, to: number, lates: readonly HarnessLate[]): number {
-  let worstMs = 0;
+  const overlapping: [number, number][] = [];
   for (const l of lates) {
-    if (l.at < to + STALL_WINDOW_PAD_MS && l.at + l.ms > from - STALL_WINDOW_PAD_MS && l.ms > worstMs) worstMs = l.ms;
+    if (l.at < to + STALL_WINDOW_PAD_MS && l.at + l.ms > from - STALL_WINDOW_PAD_MS) {
+      overlapping.push([l.at, l.at + l.ms]);
+    }
   }
-  return worstMs / 1000;
+  if (overlapping.length === 0) return 0;
+  overlapping.sort((a, b) => a[0] - b[0]);
+  let totalMs = 0;
+  let [curStart, curEnd] = overlapping[0]!;
+  for (let i = 1; i < overlapping.length; i++) {
+    const [s, e] = overlapping[i]!;
+    if (s <= curEnd) {
+      if (e > curEnd) curEnd = e;
+    } else {
+      totalMs += curEnd - curStart;
+      curStart = s;
+      curEnd = e;
+    }
+  }
+  totalMs += curEnd - curStart;
+  return totalMs / 1000;
 }
 /** Whether a harness stall of `harnessS` seconds in the same window explains an engine unnamed block of `unnamedS` seconds:
  *  the harness itself was stalled for a comparable duration (at least half the block) and any excess beyond the runner stall stays within 5 s. */
