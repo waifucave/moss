@@ -1213,6 +1213,9 @@ export class AgentManager {
       computer: e.computer, kind: e.bot === undefined ? "coding" : "agent",
       ...(view?.shellMode === undefined ? {} : { shellMode: view.shellMode }), ...(view?.attachedComputer === undefined ? {} : { attachedComputer: view.attachedComputer }),
       attachedChanged: (device) => { try { host.update?.(e.id, { attachedComputer: device }); } catch { /* an ended session records nothing */ } },
+      // Every environment it has been attached to, kept with the attach record: the tool search finds their tools after a restart.
+      ...((): { attachedVisited?: readonly string[] } => { const v = this.#o.host.attachedVisited?.(e.id) ?? []; return v.length === 0 ? {} : { attachedVisited: v }; })(),
+      visitedChanged: (visited) => { try { this.#o.host.setAttachedVisited?.(e.id, visited); } catch { /* an ended session records nothing */ } },
     };
   }
 

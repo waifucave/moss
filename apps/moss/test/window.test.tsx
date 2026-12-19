@@ -976,4 +976,25 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     expect(mine.container.querySelector(".cl-conv-ui")).toBeNull();
     mine.unmount();
   });
+
+  test("typing to an idle bot sets its face mood to listening, asleep stays asleep, and the new-bot form starts idle", async () => {
+    const r = await draw(IDLE(), { bot: "juniper", hasMore: false, messages: [] });
+    const field = r.container.querySelector<HTMLTextAreaElement>("[data-composer] textarea")!;
+    expect(r.container.querySelector('.conversation__head canvas.face[data-mood="idle"]')).not.toBeNull();
+    await act(async () => { fireEvent.change(field, { target: { value: "Hello" } }); });
+    expect(r.container.querySelector('.conversation__head canvas.face[data-mood="listening"]')).not.toBeNull();
+    expect(r.container.querySelector('[data-bot-row="juniper"] canvas.face[data-mood="listening"]')).not.toBeNull();
+    await act(async () => { fireEvent.change(field, { target: { value: "" } }); });
+    expect(r.container.querySelector('.conversation__head canvas.face[data-mood="idle"]')).not.toBeNull();
+    const addBtn = r.container.querySelector<HTMLButtonElement>('button[aria-label="New bot"]')!;
+    await act(async () => { fireEvent.click(addBtn); });
+    expect(r.container.querySelector('.new-bot canvas.face[data-mood="idle"]')).not.toBeNull();
+    r.unmount();
+
+    const asleep = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "asleep", unread: false }] }), { bot: "juniper", hasMore: false, messages: [] });
+    const asleepField = asleep.container.querySelector<HTMLTextAreaElement>("[data-composer] textarea")!;
+    await act(async () => { fireEvent.change(asleepField, { target: { value: "Wake up?" } }); });
+    expect(asleep.container.querySelector('.conversation__head canvas.face[data-mood="asleep"]')).not.toBeNull();
+    asleep.unmount();
+  });
 });

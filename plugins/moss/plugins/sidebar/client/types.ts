@@ -1,5 +1,6 @@
 // The sidebar's props contract: plain data and callbacks the host routes back (spec §5.5).
 import type { ReactNode } from "react";
+import type { ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 
 /** What `main` shows (the shell's `main` spot is keyed by these routes, spec §5.5). */
 export type SidebarRoute =
@@ -53,6 +54,8 @@ export interface SidebarApp {
 /** This device's link to the computer running the bots (spec §6.4). */
 export type LinkState =
   | { state: "connected" }
+  /** Another computer runs the bots and can be reached: one quiet line says who. */
+  | { state: "running"; main: string }
   /** The main computer is alive but can't be reached: the app says so instead of taking over. */
   | { state: "unreachable"; main: string }
   /** The main is offline and this computer runs the bots until it is back. */
@@ -71,6 +74,8 @@ export interface SidebarSession {
   /** Files it has changed on that branch. */
   changes?: number;
   status: AgentStatus | "idle";
+  /** Live shard mood from real session state (`idle`, `thinking`, `working`, `done`, `asleep`). */
+  mood?: ShardMood;
   /** What waits for the user in it (lane B's `SessionView.needsYou`). */
   needsYou?: NeedsYou;
   backend?: string;

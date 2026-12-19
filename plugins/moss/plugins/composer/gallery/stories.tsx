@@ -136,6 +136,16 @@ export const stories: Story[] = [
     ),
   },
   {
+    id: "composer/attached",
+    title: "Attached to another environment",
+    notes: "A coding session attached to Laptop (not this computer, Studio) says so in the controls row, with the environment's kind icon. A press lists the environments, read-only: the agent attaches, the person watches. Attached here, or by folder, there is no pill.",
+    render: () => (
+      <Bottom>
+        <Demo attached={{ name: "Laptop", computers: [{ name: "Studio", here: true }, { name: "Laptop", attached: true }] }} />
+      </Bottom>
+    ),
+  },
+  {
     id: "composer/slash-menu",
     title: "Typing / lists the plugins' commands",
     notes: "The bot's own plugin's commands come first; two commands with one short name show by their full names. Enter runs the one picked with the rest of the line, for that plugin only.",

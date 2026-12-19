@@ -49,6 +49,8 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
       onPairBegin={noop}
       onPairJoin={noop}
       onPairCancel={noop}
+      attach={{ title: "How agents reach your other environments", help: "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.", value: "attached", choices: [{ value: "attached", title: "Attached" }, { value: "by-folder", title: "By folder (Beta 1)" }], change: "yes" }}
+      onSetAttach={noop}
       {...(pairing ? { pairing } : {})}
       {...(cards ? { cards } : {})}
       {...(extra ? { extraSections: [{ id: "moss-usage#settings", title: "Usage", render: () => <p className="cl-settings__note">The usage plugin draws this page: today's spend by model and by bot.</p> }] } : {})}
@@ -66,7 +68,7 @@ export const settingsStories: Story[] = [
   { id: "settings/levels-1440", title: "Settings: Levels at 1440", notes: "The same choice in a wide window: still one option a line.", width: 1440, height: 900, render: () => <SettingsDemo start="levels" /> },
   { id: "settings/levels-fixed", title: "Settings: Levels (MOSS Code)", notes: "Where a level can't be changed: each computer's level said, not drawn as a choice; the question mark says where it is changed.", width: 1060, height: 820, render: () => <SettingsDemo start="levels" fixedLevels /> },
   { id: "settings/tools", title: "Settings: Tools", notes: "What each plugin tool may do, and whether bots are offered it (two short lines above the rows).", width: 1060, height: 820, render: () => <SettingsDemo start="tools" tools={TOOLS} /> },
-  { id: "settings/devices", title: "Settings: Devices", notes: "The paired devices; removing one asks on a card first.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" /> },
+  { id: "settings/devices", title: "Settings: Devices", notes: "The paired devices; removing one asks on a card first. At the foot, how agents reach your other environments: Attached, or By folder (Beta 1), from the one settings list.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" /> },
   { id: "settings/usage", title: "A section a plugin adds: Usage", notes: "Usage is the usage plugin's (`settings.section`), after MOSS's own; a stand-in draws its page here.", width: 1060, height: 820, render: () => <SettingsDemo start="moss-usage#settings" extra /> },
   { id: "settings/pairing", title: "Settings: pairing a device", notes: "Another device is in: a card on this computer draws the four words, and the person compares them with the other screen. The page never has them. Make main asks on a card too.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ checking: true, peerName: "Pixel" }} /> },
   { id: "settings/pairing-card-short", title: "Settings: a pairing, the card over it (a short name)", notes: "Settings stays open on Devices with one line saying what to do; the card with the four words, numbered, and the other device's name and kind in view, sits over the page's body, inside Settings.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ checking: true, peerName: "Pixel" }} cards={<PairCardFrame name="Pixel" />} /> },

@@ -2,7 +2,7 @@
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
 import { autoOpenBot } from "./auto-open";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { bridge } from "./bridge";
 import { BotList, type Page } from "./list/BotList";
@@ -36,6 +36,7 @@ const CONNECTION_WORDS: Record<MossView["connection"]["kind"], string> = {
 
 export function App() {
   const [view, setView] = useState<MossView>(EMPTY);
+  const [listeningBot, setListeningBot] = useState<string | undefined>(undefined);
   const [page, setPage] = useState<Page | undefined>(undefined);
   const [panel, setPanel] = useState(false);
   /** Another computer whose screen the side panel shows (Settings' "Watch screen"), if any: it takes the panel's place while it is open. */
@@ -118,35 +119,46 @@ export function App() {
       },
     };
   }
-  const bot = shown !== undefined && "bot" in shown ? view.bots.find((b) => b.id === shown.bot) : undefined;
+  const shownView = useMemo<MossView>(() => {
+    if (listeningBot === undefined) return view;
+    return {
+      ...view,
+      bots: view.bots.map((b) => (b.id === listeningBot && (b.mood === "idle" || b.mood === "done") ? { ...b, mood: "listening" as const } : b)),
+    };
+  }, [view, listeningBot]);
+  const bot = shown !== undefined && "bot" in shown ? shownView.bots.find((b) => b.id === shown.bot) : undefined;
   /** The default bot (MOSS, id alpha, `default-bot.ts`), else the first: where the finished setup guide lands. */
-  const defaultBot = view.bots.find((b) => b.id === "alpha") ?? view.bots[0];
-  const names = useMemo(() => new Map(view.bots.map((b) => [b.id, b.name])), [view.bots]);
-  const inConversation = bot === undefined ? [] : view.cards.filter((c) => c.place === "conversation" && c.bot === bot.id);
+  const defaultBot = shownView.bots.find((b) => b.id === "alpha") ?? shownView.bots[0];
+  const names = useMemo(() => new Map(shownView.bots.map((b) => [b.id, b.name])), [shownView.bots]);
+  const inConversation = bot === undefined ? [] : shownView.cards.filter((c) => c.place === "conversation" && c.bot === bot.id);
   // The strip: every card the router placed in this window that this conversation doesn't draw.
-  const stripCards = view.cards.filter((c) => !inConversation.includes(c));
-  const guideAside = view.cards.length > 0 || view.setupWaits === true;
+  const stripCards = shownView.cards.filter((c) => !inConversation.includes(c));
+  const guideAside = shownView.cards.length > 0 || shownView.setupWaits === true;
   // Settings and a bot's panel step aside only for a card that arrived while they were open (most often one they asked
   // for: a level, a device, a deletion), never for the cards already waiting when the person opened them.
   const dialogOpen = settings !== undefined || botPanel !== undefined;
   if (!dialogOpen) cardsAtOpen.current = undefined;
-  else if (cardsAtOpen.current === undefined) cardsAtOpen.current = new Set(view.cards.map((c) => c.id));
-  const dialogAside = dialogOpen && view.cards.some((c) => !cardsAtOpen.current!.has(c.id));
+  else if (cardsAtOpen.current === undefined) cardsAtOpen.current = new Set(shownView.cards.map((c) => c.id));
+  const dialogAside = dialogOpen && shownView.cards.some((c) => !cardsAtOpen.current!.has(c.id));
   const strip = !stripShown ? null : <Strip cards={stripCards} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} />;
-  const banner = CONNECTION_WORDS[view.connection.kind];
+  const banner = CONNECTION_WORDS[shownView.connection.kind];
   const panelShown = watching !== undefined || (bot !== undefined && panel);
+  const botId = bot?.id;
+  const onListening = useCallback((on: boolean) => {
+    setListeningBot((cur) => (on ? botId : cur === botId ? undefined : cur));
+  }, [botId]);
   return (
     <div className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
-      <BotList view={view} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
+      <BotList view={shownView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
-        {banner !== "" ? <p className="banner" role="status">{view.connection.reason ?? banner}</p> : null}
+        {banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
-        {view.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={view.setup.signedOut} notRunning={view.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
-        {view.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{view.notice}</p> : null}
+        {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
+        {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
-          : bot !== undefined ? <Conversation bot={bot} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} {...(view.talk !== undefined ? { talk: view.talk } : {})} />
-          : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{view.pieces.bots === "waiting" ? "Waiting for the engine's bots." : view.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
+          : bot !== undefined ? <Conversation bot={bot} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
+          : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>
       {guide === "open" ? (
         // A card waiting in this window (an approval, a plugin's OK, the old home's copy) comes first: the guide, which

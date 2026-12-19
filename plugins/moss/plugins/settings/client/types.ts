@@ -73,6 +73,17 @@ export interface SettingsDevice {
   keys?: { program: "moss" | "code" | "host"; words: string }[];
 }
 
+/** How agents reach other environments (`computers.mode`), as the one settings list (`settings.list`) describes it:
+ *  its title, its choices and its help come from the entry; the stored value is the choice in force. */
+export interface SettingsAttachEntry {
+  title: string;
+  help?: string;
+  value: string;
+  choices: { value: string; title: string }[];
+  /** What the caller may do with it (`yes` here; anything else draws it as said, not chosen). */
+  change: string;
+}
+
 /** One computer's level (spec §9.1: levels are per computer). */
 export interface SettingsComputerLevel {
   computer: string;
@@ -190,6 +201,10 @@ export interface SettingsModalProps {
   pairing?: SettingsPairing;
   /** Which relay the links use (§8.3); undefined while it loads. */
   relay?: RelayChoice;
+  /** How agents reach other environments (`computers.mode` from the one settings list); none: no row. */
+  attach?: SettingsAttachEntry;
+  /** The person's pick of how agents reach other environments, through the one settings list. */
+  onSetAttach?: (value: string) => void;
   /** The relay plugins installed: listed, not offered (the links take no relay plugin yet). */
   relayPlugins?: { id: string; name: string; why?: string }[];
   /** The person's own choice of relay, applied at once by the engine. */

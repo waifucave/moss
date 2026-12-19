@@ -117,6 +117,8 @@ export interface DoorHost {
   hereHint?(path: string): Promise<string | undefined>;
   /** The session attached to another computer (its device id): the host records it. */
   attachedChanged?(device: string): void;
+  /** Every environment it has been attached to (`TreeRouter.visitedRecord`): the host keeps it with the attach record. */
+  visitedChanged?(visited: readonly string[]): void;
 }
 
 /** How a Bash result of another computer reads to the model; see `treeResultText`. */
@@ -436,7 +438,7 @@ export class TreeDoor {
   }
 
   /** An attached session's own tools (`list_environments`, `attach_environment`, `transfer_files`): none in a by-folder one. */
-  computerTools(o: { builtIns?: true } = {}): readonly CoreToolDef[] {
+  computerTools(o: { builtIns?: true; otherToolsOn?: (computer: string) => number } = {}): readonly CoreToolDef[] {
     const router = this.#router;
     const tree = this.#tree;
     if (router === undefined || tree === undefined || router.shell !== "attached") return [];
@@ -449,10 +451,12 @@ export class TreeDoor {
         const device = router.attachedDevice ?? tree.deviceOf?.(computer);
         tree.attachments?.set(this.#h.sessionId, device ?? computer);
         if (device !== undefined) this.#h.attachedChanged?.(device);
+        try { this.#h.visitedChanged?.(router.visitedRecord); } catch { /* recorded at the next attach */ }
         await this.applyRuntimeHints();
       },
       checkFolder: (folder) => this.#checkAttachFolder(folder),
       ...(o.builtIns === true ? { builtIns: true as const } : {}),
+      ...(o.otherToolsOn === undefined ? {} : { otherToolsOn: o.otherToolsOn }),
     });
   }
 

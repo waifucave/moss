@@ -565,6 +565,8 @@ export class MossCodeBackend implements AgentBackend {
       ...(sr.shellMode === undefined ? {} : { shellMode: sr.shellMode }), ...(sr.attachedComputer === undefined ? {} : { attachedComputer: sr.attachedComputer }),
       ...(spec.level === undefined ? {} : { level: spec.level }), gate, hold: (signal) => holdWhilePaused(gate, AbortSignal.any([signal, abort.signal])),
       ...(sr.attachedChanged === undefined ? {} : { attachedChanged: sr.attachedChanged }),
+      ...(sr.attachedVisited === undefined ? {} : { attachedVisited: sr.attachedVisited }),
+      ...(sr.visitedChanged === undefined ? {} : { visitedChanged: sr.visitedChanged }),
     });
     const ownCalls = [...pauseHook, ...(routing?.hooks.route ?? []), ...fenceHook, ...personReadHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, spec.root), ...escapeHook];
     // Windows: the core's background commands answer the runtime's task tools (only the first list: it runs once).

@@ -65,7 +65,8 @@ export const TREE_PEER_PARAMS = {
   "tree.symlink": z.object({ ...Via, path: TreePath, target: z.string().min(1).max(4096) }),
   "tree.watch": z.object({ ...Via, path: TreePath }),
   "tree.unwatch": z.object({ watchId: z.string().min(1).max(128), ...Fence }),
-  "tool.run": M.toolRun.params.extend(Fence),
+  // `images: "inline"` (optional; an older computer never sends it): an MCP result's pictures come back as pictures too.
+  "tool.run": M.toolRun.params.extend(Fence).extend({ images: z.literal("inline").optional() }),
   "tool.input": M.toolInput.params.extend(Fence),
   "tool.cancel": M.toolCancel.params.extend({ session: SessionId.optional(), ...Fence }),
 } as const;
@@ -142,7 +143,10 @@ export interface TreeServiceOptions {
   /** The per-computer bulk slots, shared with the direct path's transfers (`transfer.ts`). */
   bulk?: BulkSlots;
   /** Another computer's MCP call on this computer's host (`tool.run` with an `mcp__` tool; `McpRouter.serveHere`). */
-  mcp?: (call: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal }) => Promise<{ output: unknown; isError: boolean }>;
+  mcp?: (call: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal; images?: "inline" }) => Promise<{ output: unknown; isError: boolean }>;
+  /** The person's choice for an MCP tool on THIS computer (Settings, Tools), for another computer's call of it (`run_tool`, a tool
+   *  that follows an attached session) as for this computer's own: Always block refuses it, Always allow runs it with no card. */
+  mcpSetting?: (tool: string) => { setting: "allow" } | { setting: "deny"; message: string } | undefined;
   /** This computer's reviewer for a peer's command at `ask-risky` (R1). */
   reviewer?: PeerReviewer;
 }
@@ -462,13 +466,17 @@ export class TreeService {
   async #runMcp(p: z.infer<(typeof TREE_PEER_PARAMS)["tool.run"]>, call: HolderCall, from: string): Promise<{ output: unknown; isError: boolean }> {
     const mcp = this.#o.mcp;
     if (!mcp) throw new ContractError("not_installed", `${this.#o.holder.name} runs no MCP tools for others`);
-    await this.#judge(p, call);
+    // The person's choice for this tool here (Settings, Tools), as this computer's own sessions meet it: Always block refuses it
+    // with no card, Always allow runs it with none; Ask (nothing stored) is judged at the level as before.
+    const set = this.#o.mcpSetting?.(p.tool);
+    if (set?.setting === "deny") throw new ContractError("refused", set.message);
+    if (set?.setting !== "allow") await this.#judge(p, call);
     const key = runKey(from, p.session, p.callId);
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
     const abort = new AbortController();
     this.#running.set(key, { device: from, session: p.session, callId: p.callId, abort });
     try {
-      return await mcp({ tool: p.tool, input: p.input, as: call.as, session: p.session, callId: p.callId, signal: abort.signal });
+      return await mcp({ tool: p.tool, input: p.input, as: call.as, session: p.session, callId: p.callId, signal: abort.signal, ...(p.images === undefined ? {} : { images: p.images }) });
     } finally {
       this.#running.delete(key);
     }

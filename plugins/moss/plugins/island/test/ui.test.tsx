@@ -270,3 +270,14 @@ describe("a tab's scrolling list", () => {
     expect(scrollEdges(179.7, 120, 300)).toEqual({ top: true, bottom: false });
   });
 });
+
+describe("bot faces on the island", () => {
+  test("approval cards, question cards, and waiting pills from a bot draw its living face in asking mood", () => {
+    const sealed = render(withKit(<SealedCardContent card={APPROVAL} />));
+    expect(sealed.container.querySelector('canvas.face[data-face="Alpha"][data-mood="asking"]')).not.toBeNull();
+    const question = render(<QuestionCardContent card={QUESTION} draft={emptyDraft()} />);
+    expect(question.container.querySelector('canvas.face[data-face="Alpha"][data-mood="asking"]')).not.toBeNull();
+    const pill = render(<WaitingPill card={APPROVAL_2} rect={{ x: 0, y: 0, width: 220, height: 28 }} />);
+    expect(pill.container.querySelector('canvas.face[data-face="Luna"][data-mood="asking"]')).not.toBeNull();
+  });
+});

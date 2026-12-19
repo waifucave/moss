@@ -10,6 +10,8 @@ import type { ToolDisplay } from "@waifucave/moss-protocol";
 import type { ToolApp } from "@waifucave/moss-protocol";
 import type { AgentToolShows } from "./driver";
 import type { PendingApp } from "./bridge/tools";
+import { RUN_TOOL_NAME, runToolRowTitle } from "../tree/run-tool-call";
+import { toolDisplayTitle } from "../runtime-sdk/tool-display";
 
 /** The most results kept waiting for their call's end (a call the agent never reported ending). */
 export const AGENT_DISPLAYS_MAX = 64;
@@ -77,9 +79,12 @@ export class AgentToolDisplays implements AgentToolShows {
     return best;
   }
 
-  title(callTitle: string): string | undefined {
-    const tool = this.#toolOf(callTitle, this.#titles.keys());
-    return tool === undefined ? undefined : this.#titles.get(tool);
+  title(callTitle: string, rawInput?: unknown): string | undefined {
+    const tool = this.#toolOf(callTitle, [...this.#titles.keys(), RUN_TOOL_NAME]);
+    if (tool === undefined) return undefined;
+    // `run_tool`: the row names the tool it ran and where, as a bot's row does (`projector/conversation.ts`).
+    if (tool === RUN_TOOL_NAME) return toolDisplayTitle(runToolRowTitle(argumentsOf(rawInput)));
+    return this.#titles.get(tool);
   }
 
   take(callTitle: string, rawInput: unknown): ToolDisplay | undefined {

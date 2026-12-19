@@ -717,11 +717,13 @@ const talk = new Talk(async (held) => {
   const client = connection.client;
   // The active voice plugin's own held command (voice.ts `talkCommandOf`), read from the plugins' declarations.
   const command = engine.talkCommand();
-  if (client === undefined || !("command" in command)) return false;
+  if (client === undefined || !("command" in command)) { engine.setSpeaking(false); return false; }
+  engine.setSpeaking(held === "down");
   try {
     await client.request("command.run", { name: command.command, held }, 10_000);
     return true;
   } catch {
+    engine.setSpeaking(false);
     return false;
   }
 }, log);
@@ -906,6 +908,12 @@ function wireBridge(): void {
     const level = str(a.level, 32);
     if (computer === undefined || level === undefined || !personPressed(w)) return false;
     return engine.setLevel(computer, level);
+  });
+  // How agents reach other environments: the person's own pick in Settings, through the one settings list.
+  handle("moss:set-attach-mode", (w, a) => {
+    const mode = a.mode === "attached" || a.mode === "by-folder" ? a.mode : undefined;
+    if (mode === undefined || !personPressed(w)) return false;
+    return engine.setAttachMode(mode);
   });
 
   // Pairing a device and removing one (spec §8.1): each the person's own press; the engine raises the sealed card for adding

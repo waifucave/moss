@@ -16,6 +16,7 @@
 // goes to that plugin alone, as the command's args (`argsFor`); the line never goes to the bot. The result, or why it
 // didn't run, shows as a row above the box, here only: it isn't added to the conversation, so neither the bot nor any
 // other plugin reads it.
+import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "./Composer";
@@ -123,7 +124,14 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const added = useSpotEntries("composer.action", "*", { bot: props.bot }).entries.filter((e) => e.key !== undefined);
   // A pick changes the session's own model: the session is read again after it, so the label says what the next turn runs on.
   const [rev, setRev] = useState(0);
-  const session = useLoad(() => api.sessions?.get?.(props.session), [api, props.session, rev]);
+  const loadedSession = useLoad(() => api.sessions?.get?.(props.session), [api, props.session, rev]);
+  // The session's own changes arrive live (`sessions.watch`): an attach mid-conversation moves the pill at once.
+  const [liveSession, setLiveSession] = useState<SessionView | undefined>(undefined);
+  useEffect(() => {
+    setLiveSession(undefined);
+    return api.sessions?.watch?.((v: SessionView) => { if (v.id === props.session) setLiveSession(v); });
+  }, [api, props.session]);
+  const session = liveSession ?? loadedSession;
   const kind = session?.kind ?? props.sessionKind;
   const computers = useLoad(() => api.computers?.list?.(), [api]);
   // Read again after a pick and when the session's state changes: its agent reports its options once it has started.
@@ -134,6 +142,29 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const where = session?.computer;
   const computer = computers?.find((c) => c.name === where);
+  // The environment this (coding) session is attached to now, when it isn't the computer it runs on: the pill in the
+  // controls row. `attachedComputer` is a device id; the computers list names it. By folder, or attached here: no pill.
+  const attachedHere = computers?.find((c) => c.link === "self");
+  const attachedComputer = session?.shellMode === "attached" && session.attachedComputer !== undefined && (kind === "coding" || kind === "agent")
+    ? computers?.find((c) => c.device === session.attachedComputer)
+    : undefined;
+  const attached = attachedComputer !== undefined && attachedComputer.name !== (where ?? attachedHere?.name)
+    ? {
+        name: attachedComputer.name,
+        kind: attachedComputer.kind,
+        os: attachedComputer.os,
+        hasDisplay: attachedComputer.hasDisplay,
+        computers: (computers ?? []).map((c) => ({
+          name: c.name,
+          kind: c.kind,
+          os: c.os,
+          hasDisplay: c.hasDisplay,
+          state: c.state,
+          ...(c.device === session!.attachedComputer ? { attached: true as const } : {}),
+          ...(c.link === "self" || c.name === where ? { here: true as const } : {}),
+        })),
+      }
+    : undefined;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
   const current = session?.model;
@@ -259,6 +290,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             },
           }
         : {})}
+      {...(attached ? { attached } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session }} fallback={standard} />
       )}

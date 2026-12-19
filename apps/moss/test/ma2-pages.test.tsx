@@ -86,7 +86,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     addPlugin: (from) => engine.addPlugin("link" in from ? from : "file" in from ? { file: "/nowhere.md" } : { folder: "/nowhere" }),
     settings: () => engine.settings(), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
     botInstructions: (id) => engine.botInstructions(id),
-    setLevel: (c, l) => engine.setLevel(c, l),
+    setLevel: (c, l) => engine.setLevel(c, l), setAttachMode: (m) => engine.setAttachMode(m),
     appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t),
     notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
@@ -344,6 +344,19 @@ describe("Settings", () => {
     await act(async () => { fireEvent.click([...laptop.querySelectorAll("button")].find((b) => b.textContent === "Fully automatic")!); });
     await until(() => callsOf(e, "computer.setLevel").length === 1);
     expect(callsOf(e, "computer.setLevel")[0]).toEqual({ name: "Laptop", level: "automatic" });
+    r.unmount();
+  });
+
+  test("Devices holds how agents reach other environments, from the one settings list, and a pick is kept there", async () => {
+    const { e } = await setup();
+    const r = render(h(SettingsPage, { bots: [], section: "devices" }));
+    await until(() => r.container.querySelector('[role=radiogroup][aria-label="How agents reach your other environments"]') !== null);
+    const group = r.container.querySelector('[role=radiogroup][aria-label="How agents reach your other environments"]')!;
+    expect([...group.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Attached", "By folder (Beta 1)"]);
+    expect(group.querySelector("[aria-checked=true]")?.textContent).toBe("Attached");
+    await act(async () => { fireEvent.click([...group.querySelectorAll("button")].find((b) => b.textContent === "By folder (Beta 1)")!); });
+    await until(() => callsOf(e, "settings.set").length === 1);
+    expect(callsOf(e, "settings.set")[0]).toEqual({ computer: "Studio", id: "computers.mode", value: "by-folder" });
     r.unmount();
   });
 
@@ -1129,6 +1142,30 @@ describe("making a bot", () => {
     await until(() => callsOf(e, "bot.create").length === 1);
     expect(callsOf(e, "bot.create")[0]).toEqual({ name: "Wren", model: "anthropic/claude-haiku" });
     r.unmount();
+  });
+});
+
+describe("who runs the bots, in the list", () => {
+  test("here says nothing; another computer one quiet line; unreachable paused, with the question mark saying the bots carry on when it is back", async () => {
+    const { engine } = await setup();
+    const base = engine.view();
+    const here = render(h(BotList, { view: base, page: { page: "plugins" }, onPage: () => {} }));
+    expect(here.container.querySelector("[data-bots-run]")).toBeNull();
+    here.unmount();
+    const running = render(h(BotList, { view: { ...base, botsRun: { state: "running" as const, name: "Laptop" } }, page: { page: "plugins" }, onPage: () => {} }));
+    expect(running.container.querySelector("[data-bots-run='running']")?.textContent).toContain("Running on Laptop");
+    expect(running.container.querySelector("[data-bots-run] [data-help-mark]")).toBeNull();
+    running.unmount();
+    const paused = render(h(BotList, { view: { ...base, botsRun: { state: "paused" as const, name: "Laptop" } }, page: { page: "plugins" }, onPage: () => {} }));
+    const line = paused.container.querySelector("[data-bots-run='paused']")!;
+    expect(line.textContent).toContain("Paused: can't reach Laptop");
+    const mark = line.querySelector("[data-help-mark] button") as HTMLElement;
+    expect(mark).toBeTruthy();
+    await act(async () => { fireEvent.click(mark); });
+    const tip = paused.container.querySelector("[data-help-text]")?.textContent ?? "";
+    expect(tip).toContain("carry on here as soon as Laptop is back");
+    expect(tip).toContain("moss device main set");
+    paused.unmount();
   });
 });
 

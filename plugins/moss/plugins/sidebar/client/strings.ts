@@ -47,7 +47,10 @@ export const S = {
   pluginManager: "Open the plugin manager",
   paused: "Every bot and routine is paused.",
   resume: "Resume",
-  unreachable: (main: string) => `Can't reach your main computer, ${main}. Your bots wait for it.`,
+  running: (main: string) => `Running on ${main}`,
+  unreachable: (main: string) => `Paused: can't reach ${main}.`,
+  /** Behind the question mark on the paused line: the bots carry on when it is back, and how to run them here instead. */
+  unreachableHelp: (main: string) => `Your bots carry on here as soon as ${main} is back. To run them here instead, make this computer the main one in Settings, under Devices.`,
   takeover: (main: string, here: string) => `${main} is offline, so ${here} runs your bots until it's back.`,
   offline: "Offline: other devices can't be reached.",
 };
