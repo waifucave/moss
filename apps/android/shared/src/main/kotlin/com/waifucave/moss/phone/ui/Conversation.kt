@@ -288,15 +288,23 @@ fun ConversationScreen(
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                             } else MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp), onOpenReplyFile = { f ->
                                 scope.launch {
-                                    val dir = java.io.File(appCtx.cacheDir, "reply-files").apply { mkdirs() }
-                                    val fetched = model.fetchReplyFile(f, item.m, dir) ?: return@launch
-                                    val uri = FileProvider.getUriForFile(appCtx, appCtx.packageName + ".replyfiles", fetched)
-                                    val send = Intent(Intent.ACTION_SEND).apply {
-                                        type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(fetched.extension.lowercase()) ?: "application/octet-stream"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    val dir = java.io.File(appCtx.cacheDir, "reply-files")
+                                    val fetched = model.fetchReplyFile(f, item.m, dir)
+                                    if (fetched == null) {
+                                        android.widget.Toast.makeText(appCtx, "Couldn’t fetch this file.", android.widget.Toast.LENGTH_SHORT).show()
+                                        return@launch
                                     }
-                                    appCtx.startActivity(Intent.createChooser(send, null))
+                                    val uri = FileProvider.getUriForFile(appCtx, appCtx.packageName + ".replyfiles", fetched)
+                                    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(fetched.extension.lowercase())
+                                        ?: if (f.picture) "image/*" else "application/octet-stream"
+                                    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    try { appCtx.startActivity(view) }
+                                    catch (_: android.content.ActivityNotFoundException) {
+                                        android.widget.Toast.makeText(appCtx, "No app can open this file.", android.widget.Toast.LENGTH_SHORT).show()
+                                    } catch (_: SecurityException) {
+                                        android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             })
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
@@ -647,29 +655,42 @@ private fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         message.replyCaption?.let { Text(it, style = MossType.footnote, color = c.secondary) }
         message.files.forEach { f ->
-            val bitmap = remember(f.preview) {
+            val available = f.state == "ok" || f.state == "unchecked"
+            val bitmap = remember(f.picture, f.preview) {
                 if (f.picture && f.preview != null) {
                     try {
                         val bytes = Base64.decode(f.preview, Base64.DEFAULT)
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        if (bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) {
+                            bounds.inJustDecodeBounds = false
+                            while (maxOf(bounds.outWidth, bounds.outHeight) / bounds.inSampleSize.coerceAtLeast(1) > 1024) {
+                                bounds.inSampleSize = bounds.inSampleSize.coerceAtLeast(1) * 2
+                            }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        } else null
                     } catch (e: Exception) { null }
                 } else null
             }
             if (bitmap != null) {
                 Image(bitmap.asImageBitmap(), contentDescription = "Picture: ${f.name}",
-                    modifier = Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = onOpen != null) { onOpen?.invoke(f) })
+                    modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = available && onOpen != null) { onOpen?.invoke(f) })
             } else {
-                val detail = if (f.state == "too_large") "Too large to fetch" else f.size?.let { "${f.name} · ${readableBytes(it)}" } ?: f.name
+                val detail = when {
+                    f.state == "too_large" -> f.name + " · Too large to fetch"
+                    !available -> f.name + " · Unavailable"
+                    else -> f.size?.let { f.name + " · " + readableBytes(it) } ?: f.name
+                }
                 Row(
-                    Modifier.cardSurface(c).clickable(enabled = onOpen != null && f.state != "too_large") { onOpen?.invoke(f) }
+                    Modifier.cardSurface(c).clickable(enabled = onOpen != null && available) { onOpen?.invoke(f) }
                         .padding(12.dp).semantics(mergeDescendants = true) { contentDescription = "File: $detail" },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(if (f.picture) Icons.Outlined.Image else Icons.Outlined.Description, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(12.dp))
-                    Text(detail, style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    NameText(detail, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text, Modifier.weight(1f))
                     Spacer(Modifier.width(20.dp))
-                    Icon(Icons.Outlined.ArrowCircleDown, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+                    if (available) Icon(Icons.Outlined.ArrowCircleDown, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                 }
             }
         }

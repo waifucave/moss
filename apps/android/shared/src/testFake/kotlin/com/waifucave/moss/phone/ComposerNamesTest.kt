@@ -118,14 +118,14 @@ class ComposerNamesTest {
     private fun nameNodes(): List<SemanticsNode> = compose.onAllNodesWithTag("name", useUnmergedTree = true).fetchSemanticsNodes()
 
     @Test fun aLongBotNameFadesOutInsteadOfEndingInAnEllipsis() {
-        show(FakeLaunch.of(scenario = Scenario.longNames))
+        show(FakeLaunch.of(Screen.search, scenario = Scenario.longNames))
         compose.waitUntil(20_000) { nameNodes().any { textOf(it).startsWith("Quarterly Receipts") } }
         compose.waitForIdle()
         checkLongNames(listOf("Quarterly Receipts And Travel Planning Helper", "Marlowe The Keeper Of Every Archive"))
     }
 
     @Test fun aLongSessionNameFadesOutInsteadOfEndingInAnEllipsis() {
-        show(FakeLaunch.of(scenario = Scenario.longNames), code = true)
+        show(FakeLaunch.of(Screen.search, scenario = Scenario.longNames), code = true)
         compose.waitUntil(20_000) { nameNodes().any { textOf(it).startsWith("Move the whole settings page") } }
         compose.waitForIdle()
         checkLongNames(listOf("Move the whole settings page to the new form component and delete the old form folder afterwards"))

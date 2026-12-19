@@ -54,6 +54,7 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
     moss("64-eight-moods", FakeLaunch.of(scenario = Scenario.multiHost)),
+    code("54-reply-files", FakeLaunch.of(Screen.session, openID = "c1")),
     code("52-script-closed", FakeLaunch.of(Screen.session, openID = "c1")),
     Picture("code-53-script-open", true, FakeLaunch.of(Screen.session, openID = "c1").still(), press = "Script"),
     moss("63-stored-seed", FakeLaunch.of(Screen.conversation, scenario = Scenario.multiHost, openID = "alpha")),
@@ -255,6 +256,23 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         picture.launch.client().also { fake ->
+                            if (picture.name == "code-54-reply-files") {
+                                val bitmap = android.graphics.Bitmap.createBitmap(640, 320, android.graphics.Bitmap.Config.ARGB_8888)
+                                val canvas = android.graphics.Canvas(bitmap)
+                                canvas.drawColor(0xfff1e7d4.toInt())
+                                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                                for ((index, height) in listOf(50, 80, 145, 110, 190, 245).withIndex()) {
+                                    paint.color = if (index == 5) 0xffb65232.toInt() else 0xff405d50.toInt()
+                                    val x = index * 94f + 48f
+                                    canvas.drawRoundRect(x, 280f - height, x + 70f, 280f, 8f, 8f, paint)
+                                }
+                                val bytes = java.io.ByteArrayOutputStream()
+                                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bytes)
+                                val preview = android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
+                                fake.setConversation("c1", listOf(ChatMessage("c1#14", MessageRole.agent, "Here are the weekly totals.", 1000L,
+                                    files = listOf(ChatReplyFile(1, "Weekly totals.jpg", true, "ok", preview = preview),
+                                        ChatReplyFile(2, "Weekly report.pdf", false, "ok", 42000L)))))
+                            }
                             if ("-script-" in picture.name) {
                                 fun call(seq: Int, id: String, name: String?, parent: String? = null) =
                                     ChatMessage("c1#$seq", MessageRole.note, "", 1000L + seq,
