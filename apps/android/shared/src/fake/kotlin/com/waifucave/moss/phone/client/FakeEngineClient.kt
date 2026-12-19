@@ -587,6 +587,11 @@ class FakeEngineClient(
 
     // Composer
 
+    private val sessionModes = mutableMapOf<Pair<String, String>, String>()
+    override suspend fun setMode(session: String, option: String, mode: String) {
+        maybeFail()
+        sessionModes[session to option] = mode
+    }
     val efforts = mutableMapOf<String, String>()
     val models = mutableMapOf<String, String>()
     val staged = mutableListOf<String>()
@@ -609,7 +614,9 @@ class FakeEngineClient(
                 val levels = choices.firstOrNull { it.id == current }?.efforts ?: choices.firstOrNull()?.efforts ?: emptyList()
                 val resting = if (astra && current == SampleData.astra.id) "high" else null
                 ComposerOffers(pictures = true, commands = listOf(PluginCommand("tests.run", "Run the tests"), PluginCommand("review.diff", "Review the diff")),
-                    efforts = levels, effort = efforts[session] ?: resting ?: levels.firstOrNull(), models = choices, model = current, files = true, fileLimit = FILE_LIMIT, fileCount = FILES_PER_MESSAGE)
+                    efforts = levels, effort = efforts[session] ?: resting ?: levels.firstOrNull(), models = choices.map { if (astra && it.id == SampleData.astra.id) it.copy(usual = true, shortName = it.name.substringBefore(" (")) else it },
+                    modes = if (astra) listOf("Build", "Plan").map { ComposerMode("mode", it, it, it == (sessionModes[session to "mode"] ?: "Build")) } else emptyList(),
+                    model = current, files = true, fileLimit = FILE_LIMIT, fileCount = FILES_PER_MESSAGE)
             }
         }
     }

@@ -6,6 +6,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.ui.input.pointer.pointerInput
+import com.waifucave.moss.phone.model.PairedComputer
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material.icons.outlined.Terminal
@@ -64,17 +74,49 @@ internal fun Modifier.fadingEdges(state: LazyListState, top: Dp = FADING_EDGE, b
     }
 
 /**
- * A first screen's fixed top: the top row, and the search field while searching, then [list] below it. The list's rows fade out at
- * its top edge as they scroll past it (Android's fading edge); nothing of ours is drawn over them. Read first by TalkBack.
+ * The list scrolls between the fixed app bar and bottom search control.
  */
 @Composable
-private fun ListWithTop(top: @Composable ColumnScope.() -> Unit, list: @Composable (PaddingValues, LazyListState) -> Unit) {
+private fun ListWithTop(bottom: @Composable () -> Unit, top: @Composable ColumnScope.() -> Unit, list: @Composable (PaddingValues, LazyListState) -> Unit) {
     val state = rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().testTag("list-top").semantics { isTraversalGroup = true }, content = top)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             list(PaddingValues(top = 4.dp, bottom = 24.dp), state)
         }
+        bottom()
+    }
+}
+
+@Composable
+private fun BottomSearch(searching: Boolean, query: String, prompt: String, change: (String) -> Unit, open: (Boolean) -> Unit) {
+    if (searching) SearchField(query, change, prompt) { change(""); open(false) }
+    else IconButton(onClick = { open(true) }) { Icon(Icons.Filled.Search, "Search", tint = MossTheme.colors.text) }
+}
+
+@Composable
+private fun Hosts(settings: SettingsModel?, vertical: Boolean, profile: () -> Unit, switch: (PairedComputer) -> Unit) {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(settings) { settings?.loadHosts() }
+    val hosts = settings?.hosts.orEmpty()
+    val buttons: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+        items(hosts, key = { it.id }) { host ->
+            FilledTonalIconToggleButton(checked = host.isActive, enabled = settings?.switchingHost != true,
+                modifier = Modifier.semantics { contentDescription = host.name },
+                onCheckedChange = { if (!host.isActive) scope.launch { settings?.switchHost(host.id)?.let(switch) } }) {
+                Text(host.name.take(1).uppercase())
+            }
+        }
+    }
+    val account: @Composable () -> Unit = {
+        IconButton(onClick = profile) { Icon(Icons.Filled.AccountCircle, "Settings", tint = MossTheme.colors.text) }
+    }
+    if (vertical) Column(Modifier.fillMaxHeight().systemBarsPadding().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        LazyColumn(Modifier.weight(1f), content = buttons)
+        account()
+    } else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        LazyRow(Modifier.weight(1f), content = buttons)
+        account()
     }
 }
 
@@ -85,6 +127,7 @@ fun BotsScreen(
     onSettings: () -> Unit, onBell: () -> Unit, onNew: () -> Unit, onOpen: (Bot) -> Unit,
     startSearching: Boolean = false,
     notices: NoticesModel? = null, onNotices: () -> Unit = {},
+    settings: SettingsModel? = null, switch: (PairedComputer) -> Unit = {},
 ) {
     val c = MossTheme.colors
     val now = nowMs()
@@ -105,11 +148,18 @@ fun BotsScreen(
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
 
-    Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
-        // The top row stays in place while the list scrolls under it (and the search field with it while searching).
-        ListWithTop(top = {
-            TopBar(cards.waitingCount, "New bot", onSettings, onBell, { searching = true }, onNew)
-            if (searching) SearchField(query, { query = it }, "Search bots and what was said") { searching = false; query = "" }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+        ModalDrawerSheet(modifier = Modifier.width(76.dp), drawerContainerColor = c.background, windowInsets = WindowInsets(0, 0, 0, 0)) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Hosts(settings, true, onSettings, switch) }
+        }
+    }) {
+    Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding().imePadding()) {
+        ListWithTop(bottom = {
+            BottomSearch(searching, query, "Search bots and what was said", { query = it }, { searching = it })
+
+        }, top = {
+            TopBar(cards.waitingCount, "New bot", { scope.launch { drawer.open() } }, onBell, onNew)
         }) { padding, state ->
         LazyColumn(Modifier.fillMaxSize().testTag("bots-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
             if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
@@ -140,6 +190,7 @@ fun BotsScreen(
             searching && q.isNotEmpty() && found.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
                 modifier = Modifier.align(Alignment.Center))
         }
+    }
     }
 }
 
@@ -182,9 +233,31 @@ private fun BotListRow(row: BotRow, now: Long, waiting: Boolean, pinned: Boolean
         else -> row.summary?.last?.text ?: "No messages yet"
     }
     val pinLabel = if (pinned) "Unpin" else "Pin to the top"
-    Box {
+    var revealed by remember(row.id) { mutableStateOf(false) }
+    Box(Modifier.pointerInput(row.id, revealed) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (down.position.x < 24.dp.toPx()) return@awaitEachGesture
+            var distance = 0f
+            val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, dx ->
+                if (dx < 0 || revealed) {
+                    distance = dx
+                    change.consume()
+                }
+            } ?: return@awaitEachGesture
+            val finished = horizontalDrag(drag.id) { change ->
+                distance += change.position.x - change.previousPosition.x
+                change.consume()
+            }
+            if (finished && distance < -32.dp.toPx()) revealed = true
+            if (finished && distance > 32.dp.toPx()) revealed = false
+        }
+    }) {
+        if (revealed) IconButton(modifier = Modifier.align(Alignment.CenterEnd), onClick = { revealed = false; onPin() }) {
+            Icon(Icons.Filled.PushPin, pinLabel, tint = c.text)
+        }
         Row(
-            Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = { menu = true })
+            Modifier.fillMaxWidth().padding(end = if (revealed) 56.dp else 0.dp).combinedClickable(onClick = onOpen, onLongClick = { menu = true })
                 .clearAndSetSemantics {
                     contentDescription = "${row.bot.name}. ${if (waiting) "Needs you. " else ""}$line${if (row.unread) ". Unread" else ""}"
                     role = Role.Button
@@ -209,10 +282,10 @@ private fun BotListRow(row: BotRow, now: Long, waiting: Boolean, pinned: Boolean
                 Spacer(Modifier.height(2.dp))
                 if (large) {
                     if (waiting) NeedsYouTag()
-                    Text(line, style = MossType.line, color = c.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    FadingText(line, style = MossType.line, color = c.secondary, maxLines = 3)
                 } else Row(verticalAlignment = Alignment.CenterVertically) {
                     if (waiting) { NeedsYouTag(); Spacer(Modifier.width(6.dp)) }
-                    Text(line, style = MossType.line, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FadingText(line, style = MossType.line, color = c.secondary, maxLines = 1)
                 }
             }
         }
@@ -229,6 +302,7 @@ fun SessionsScreen(
     model: SessionsListModel, cards: CardsModel, computer: String?,
     onSettings: () -> Unit, onBell: () -> Unit, onNew: () -> Unit, onOpen: (SessionRow) -> Unit,
     notices: NoticesModel? = null, onNotices: () -> Unit = {},
+    settings: SettingsModel? = null, switch: (PairedComputer) -> Unit = {},
     /** MOSS Code's tab bar: a long press on a session offers Add to bar (or Remove from bar). */
     bar: TabBarModel? = null,
 ) {
@@ -247,11 +321,16 @@ fun SessionsScreen(
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
 
-    Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
-        // The top row stays in place while the list scrolls under it (and the search field with it while searching).
-        ListWithTop(top = {
-            TopBar(cards.waitingCount, "New session", onSettings, onBell, { searching = true }, onNew)
-            if (searching) SearchField(query, { query = it }, "Search sessions") { searching = false; query = "" }
+    val drawer = rememberDrawerState(DrawerValue.Open)
+    ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+        ModalDrawerSheet(modifier = Modifier.fillMaxWidth(.88f), drawerContainerColor = c.background, windowInsets = WindowInsets(0, 0, 0, 0)) {
+
+    Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding().imePadding()) {
+        ListWithTop(bottom = {
+            BottomSearch(searching, query, "Search sessions", { query = it }, { searching = it })
+            Hosts(settings, false, onSettings, switch)
+        }, top = {
+            TopBar(cards.waitingCount, "New session", null, onBell, onNew)
         }) { padding, state ->
         LazyColumn(Modifier.fillMaxSize().testTag("sessions-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
             if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
@@ -271,6 +350,14 @@ fun SessionsScreen(
                 "New session" to onNew, Modifier.align(Alignment.Center))
             searching && q.isNotEmpty() && groups.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
                 modifier = Modifier.align(Alignment.Center))
+        }
+    }
+        }
+    }) {
+        Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
+            if (drawer.isClosed) TopBar(cards.waitingCount, "New session", { scope.launch { drawer.open() } }, onBell, onNew)
+            EmptyState(Icons.Outlined.Terminal, "No session open", "Start one, or pick one from your sessions.",
+                "Sessions" to { scope.launch { drawer.open() } }, Modifier.align(Alignment.Center))
         }
     }
 }
@@ -297,11 +384,11 @@ private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabB
             .padding(horizontal = SIDE, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AgentMark(s.backend, 48.dp)
+        SessionShard(s, 48.dp)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             if (large) {
-                Text(s.title ?: "Untitled", style = MossType.name, color = c.text, maxLines = 3)
+                FadingText(s.title ?: "Untitled", style = MossType.name, color = c.text, maxLines = 3)
                 Text(TimeText.stamp(s.updatedAt, now), style = MossType.line, color = c.secondary)
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 NameText(s.title ?: "Untitled", MossType.name, c.text, Modifier.weight(1f).testTag("name"))
@@ -312,11 +399,11 @@ private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabB
             if (large) {
                 if (needs) NeedsYouTag()
                 else if (s.badge != SessionBadge.none) Text(s.badge.text, style = MossType.line, fontWeight = FontWeight.Medium, color = c.text)
-                Text(detail, style = MossType.line, color = c.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                FadingText(detail, style = MossType.line, color = c.secondary, maxLines = 3)
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 if (needs) { NeedsYouTag(); Spacer(Modifier.width(6.dp)) }
                 else if (s.badge != SessionBadge.none) { Text(s.badge.text, style = MossType.line, fontWeight = FontWeight.Medium, color = c.text); Spacer(Modifier.width(6.dp)) }
-                Text(detail, style = MossType.line, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                FadingText(detail, style = MossType.line, color = c.secondary, maxLines = 1)
             }
         }
     }

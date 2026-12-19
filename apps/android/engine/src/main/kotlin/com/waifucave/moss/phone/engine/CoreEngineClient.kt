@@ -982,6 +982,9 @@ class CoreEngineClient(
         }
     } }
 
+    override suspend fun setMode(session: String, option: String, mode: String): Unit = io {
+        c().setMode(session, option, mode)
+    }
     override suspend fun setModel(session: String, model: String?, effort: String?): Unit = io {
         val m = model ?: synchronized(this) { sessionModels[session] } ?: throw IllegalStateException("no model to keep")
         c().setModel(session, m, effort)

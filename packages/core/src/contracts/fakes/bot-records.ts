@@ -1,7 +1,7 @@
 // FakeBotRecords: bots as records in memory, with the instructions rule, the MakeBot proposals, the archive, plugins'
 // bot-scoped settings and the one-time move. Its driver `declareBotSettings` stands in for the registry: which plugins
 // declare which settings, at which scope.
-import { BotFace as BotFaceSchema, instructionsEditRule, MakeBotInput, type ArchivedBot, type BotFace, type BotMaker, type BotMoveJournal, type BotMoveOutcome, type BotPatch, type BotRecord, type BotRecordView, type MakeBotResult, type Text } from "@waifucave/moss-protocol";
+import { BotFaceInput as BotFaceSchema, instructionsEditRule, MakeBotInput, type ArchivedBot, type BotFace, type BotMaker, type BotMoveJournal, type BotMoveOutcome, type BotPatch, type BotRecord, type BotRecordView, type MakeBotResult, type Text } from "@waifucave/moss-protocol";
 import type { Clock } from "../clock";
 import { ContractError, Listeners, type Unsubscribe } from "../common";
 import { withCompleteFace } from "../../bots/face";

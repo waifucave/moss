@@ -25,19 +25,23 @@ function textOf(t: BotRecord["name"]): string {
  * `#rrggbb` stays as it is. The keys are always in one order.
  */
 export function completeFace(name: BotRecord["name"], face?: BotFace | null, prior?: BotFace | null): Whole {
-  const so: BotFace = {};
+  // Every key the face came with rides along, known or not: a trait a newer build pins is this build's to pass
+  // on unchanged, never to drop when the rest of the look is completed here.
+  const so: BotFace = { ...(face ?? {}) };
   for (const k of KEYS) {
     const v = face?.[k] ?? prior?.[k];
     if (v !== undefined) (so as Record<string, unknown>)[k] = v;
   }
   const made = makeBot(textOf(name), so as Parameters<typeof makeBot>[1]);
-  return {
+  const whole: Record<string, unknown> = {
     shape: so.shape ?? made.shape,
     color: so.color ?? (made.colorName === "custom" ? made.color : made.colorName),
     eyes: so.eyes ?? made.eye.kind,
     temper: so.temper ?? made.temper,
     seed: so.seed ?? made.hash,
-  } as Whole;
+  };
+  for (const k of Object.keys(so)) if (!(k in whole)) whole[k] = (so as Record<string, unknown>)[k];
+  return whole as Whole;
 }
 
 /** Whether a face already holds the whole look (nothing to add). */
@@ -52,7 +56,9 @@ export function withCompleteFace(record: BotRecord, prior?: BotFace | null): Bot
   return { ...record, face: completeFace(record.name, record.face, prior) };
 }
 
-/** Two faces the same, part by part (order aside). */
+/** Two faces the same, part by part (order aside), unknown traits included. */
 export function sameFace(a: BotFace | undefined, b: BotFace | undefined): boolean {
-  return KEYS.every((k) => a?.[k] === b?.[k]);
+  const keys = new Set<string>([...KEYS, ...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  const x = a as Record<string, unknown> | undefined, y = b as Record<string, unknown> | undefined;
+  return [...keys].every((k) => x?.[k] === y?.[k]);
 }

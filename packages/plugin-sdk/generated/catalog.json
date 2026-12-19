@@ -3783,6 +3783,9 @@
     },
     "tools.currentCaller": {
       "where": "host"
+    },
+    "model.complete": {
+      "where": "host"
     }
   },
   "deviceTurns": [

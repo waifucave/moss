@@ -72,7 +72,7 @@ export function leaseOf(raw: unknown): LeaseNow | undefined {
 }
 
 /** The areas whose events MOSS follows. */
-export const MOSS_EVENT_AREAS = ["bots", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "app", "browser"] as const;
+export const MOSS_EVENT_AREAS = ["bots", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "computers", "app", "browser"] as const;
 
 /** Whether an error is the engine's "not served yet" (a method with no handler). */
 export function notServed(err: unknown): boolean {
@@ -415,6 +415,12 @@ export class MossEngine {
   /** The pairing the person started in Settings (the engine's steps fill it in), and how often the devices changed. */
   private pairingNow: { id: string; row: PairingRow } | undefined;
   private devicesRev = 0;
+  private readonly deviceRows = new Map<string, string>();
+  private connectedOnce = false;
+
+  private deviceKey(d: { name?: unknown; kind?: unknown; isThis?: unknown; online?: unknown; lastSeenAt?: unknown }): string {
+    return JSON.stringify([d.name, d.kind, !!d.isThis, !!d.online, d.online ? undefined : d.lastSeenAt]);
+  }
   /** The lease as the engine last said it (`main.get`, then `lease_changed`): who runs the bots, as this computer knows them. */
   private leaseNow: LeaseNow | undefined;
   private authReadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -702,6 +708,9 @@ export class MossEngine {
     this.rereadToken = undefined;
     this.stopSetupTries();
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
+    this.deviceRows.clear();
+    if (this.connectedOnce) this.devicesRev++;
+    this.connectedOnce = true;
     if (reopen !== undefined) {
       // The engine replays what came after `since` as events on this connection: what was missed while away is drawn once (the window
       // keeps a message by its id).
@@ -977,8 +986,22 @@ export class MossEngine {
       case "pairing_changed":
         this.pairingStep(e);
         break;
-      case "device_changed":
+      case "device_changed": {
+        const d = e.device as { id?: string; name?: string } | undefined;
+        if (typeof d?.id === "string") {
+          const key = this.deviceKey(d);
+          if (this.deviceRows.get(d.id) === key) return;
+          this.deviceRows.set(d.id, key);
+        }
+        this.devicesRev++;
+        break;
+      }
+      case "settings_changed":
+        if (Array.isArray(e.ids) && !e.ids.includes("computers.mode") && !e.ids.includes("computer.level")) return;
+        this.devicesRev++;
+        break;
       case "device_removed":
+        if (typeof e.id === "string") this.deviceRows.delete(e.id);
         this.devicesRev++;
         break;
       case "lease_changed": {
@@ -1303,6 +1326,7 @@ export class MossEngine {
       this.read<{ computers: { name: string; level: string; self?: boolean }[] }>("devices", "computer.list"),
       this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list"),
     ]);
+    if (devices) for (const d of devices.devices) this.deviceRows.set(d.id, this.deviceKey(d));
     let signIns: SettingsView["signIns"] = "waiting";
     if (plugins !== undefined) {
       const rows: Exclude<SettingsView["signIns"], "waiting"> = [];

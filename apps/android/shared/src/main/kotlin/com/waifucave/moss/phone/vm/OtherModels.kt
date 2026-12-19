@@ -317,8 +317,12 @@ class SettingsModel(
         return entry.change == SettingChange.yes || entry.change == SettingChange.confirm
     }
 
-    suspend fun load() {
+    suspend fun loadHosts() {
         hosts = try { client.hosts() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+    }
+
+    suspend fun load() {
+        loadHosts()
         computer = try { client.pairedComputer() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         connection = try { client.connectionState() } catch (e: CancellationException) { throw e } catch (e: Exception) { ConnectionState.Unreachable(null) }
         if (computer == null) {
@@ -620,7 +624,7 @@ class SettingsModel(
     companion object {
         fun sectionTitle(sectionId: String, entries: List<SettingsEntry> = emptyList()): String = when (sectionId) {
             "account" -> "Account"
-            "keys" -> "Keys"
+            "keys" -> "Keys and sign-ins"
             "devices" -> "Devices"
             "appearance" -> "Appearance"
             "notifications" -> "Notifications"
