@@ -16,6 +16,7 @@ import { PanelToggles } from "../client/PanelToggles";
 import * as T from "../client/panel-tabs";
 import { usePageHost } from "../client/page-host";
 import type { PanelView, SessionKind } from "../client/panel-types";
+import { guideStories } from "./daybreak";
 import type { Story } from "./story";
 
 const noop = () => undefined;
@@ -111,11 +112,12 @@ const sizes = [
 
 function ConnectionPicture({ product, phase }: { product: Product; phase: Phase }) {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => connectionScreen(box.current!, product, phase, { retry: noop, settings: noop }, undefined, true), [product, phase]);
+  useEffect(() => connectionScreen(box.current!, product, phase, { environment: () => "Studio", retry: noop, settings: noop }, undefined, true), [product, phase]);
   return <div style={{ position: "relative", height: 510 }}><div ref={box} /></div>;
 }
 
 export const shellStories: Story[] = [
+  ...guideStories,
   ...(["MOSS", "MOSS Code"] as const).flatMap((product) =>
     (["connecting", "slow", "failed", "connected"] as const).map((phase) => ({
       id: `daybreak/${product === "MOSS" ? "bot" : "code"}-${phase}`,

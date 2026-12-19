@@ -75,3 +75,14 @@
   .day-guide .day-illustration,.day-guide.moss-page .day-illustration { position:static; width:min(54vw,30vh); transform:none; align-self:center; }
   .day-guide .setup__card { max-height:calc(78vh - 70px); }
 }
+.day-connect h1,.day-guide h1,.day-guide p { overflow-wrap:anywhere; }
+.day-connect button,.day-guide button { -webkit-app-region:no-drag; cursor:pointer; }
+.day-guide button:disabled { cursor:default; opacity:.55; }
+.day-guide { accent-color:var(--dawn-ink); }
+.day-guide .moss-page__head { flex:none; }
+.day-guide .moss-page__body > * { flex-shrink:0; }
+.day-guide .moss-page__body > .moss-page__list { flex-shrink:1; min-height:0; overflow:auto; }
+.day-guide .setup__actions { flex-shrink:0; }
+.day-guide .setup__provider-name { min-width:0; overflow-wrap:anywhere; }
+.day-guide .setup__provider-name > span { white-space:normal; }
+.day-connect .day-hero > svg,.day-connect .day-hero > img { min-width:0; }

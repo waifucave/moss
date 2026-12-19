@@ -49,6 +49,8 @@ export function App() {
   useEffect(() => { void bridge().appearance?.().catch(() => undefined); }, []);
   const startup = useRef<ReturnType<typeof startConnection> | undefined>(undefined);
   const entered = useRef(false);
+  const localName = useRef<string | undefined>(undefined);
+  localName.current = view.localEnvironment;
   const waiting = !entered.current && view.connection.kind !== "connected" && view.connection.kind !== "behind" &&
     view.bots.length === 0 && !view.cards.length && !(view.connection.kind === "connecting" && view.connection.reason);
   useEffect(() => {
@@ -62,12 +64,15 @@ export function App() {
       const host = document.createElement("div");
       document.body.append(host);
       startup.current = startConnection(host, "MOSS", {
-        retry: () => { void bridge().retryEngine?.(); },
+        environment: () => localName.current,
+        retry: () => { void bridge().retryEngine(); },
         settings: (devices) => setSettings(devices ? { section: "devices" } : {}),
       });
     }
     if (["unavailable", "stopped", "refused"].includes(view.connection.kind)) {
-      startup.current.fail(view.connection.kind === "refused" ? "The engine refused MOSS. Start MOSS again." : undefined);
+      const why = view.connection.reason;
+      startup.current.fail(view.connection.kind === "refused" ? "The engine refused MOSS. Start MOSS again."
+        : why === "MOSS can't verify the engine." || why === "The engine has no token for MOSS yet." ? why : undefined);
     }
   }, [waiting, settings, view.connection.kind]);
   useEffect(() => () => startup.current?.stop(), []);
@@ -96,11 +101,15 @@ export function App() {
   const resume = useRef<SetupStep | undefined>(undefined);
   const [guideStep, setGuideStep] = useState<SetupStep | undefined>(undefined);
   useEffect(() => {
-    if (guide === "auto" && view.setup !== undefined && (!view.setup.ready || view.sharedSetup) && !view.setup.dismissed) {
-      setGuideStep(view.sharedSetup && view.setup.ready ? "inherit" : view.firstRun && !view.setup.signedOut && !view.setup.providers.length ? "welcome" : "providers");
+    if (guide !== "auto" || !view.setup || view.setup.dismissed) return;
+    const saved = view.checkpoint;
+    const incomplete = saved === "model" || saved === "level" || saved === "sandbox" || saved === "face" || saved === "done";
+    if (!view.setup.ready || view.sharedSetup || incomplete) {
+      setGuideStep(view.setup.ready && incomplete ? saved : view.sharedSetup && view.setup.ready ? "inherit"
+        : view.firstRun && !view.setup.signedOut && !view.setup.providers.length ? "welcome" : "providers");
       setGuide("open");
     }
-  }, [guide, view.setup?.ready, view.setup?.dismissed, view.sharedSetup]);
+  }, [guide, view.setup?.ready, view.setup?.dismissed, view.sharedSetup, view.checkpoint]);
   /** The test build's renders may draw a page without the strip, so the page itself shows whole. */
   const [stripShown, setStripShown] = useState(true);
   const edges = useEdges();

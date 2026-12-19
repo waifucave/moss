@@ -162,6 +162,8 @@ export interface PageDeps {
   /** Whether the daemon has answered with its registry open (its plugin list is not the empty one it gives while opening). */
   registryReady(): boolean;
   /** Set when the app has had no daemon for a long time (the pair's `stuck`): the root says MOSS can't start. */
+  environment?(): string | undefined;
+  unverified?(): boolean;
   daemonDown?(): boolean;
   /** What the app says about its release (release.ts): updating before it connects, offline, or waiting for work to finish. */
   releaseNotice?(): unknown;
@@ -200,7 +202,8 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   }
   if (name === "registry.state") {
     const release = deps.releaseNotice?.();
-    return { ready: deps.registryReady(), ...(deps.daemonDown?.() === true ? { down: true } : {}), ...(release !== undefined ? { release } : {}) };
+    const environment = deps.environment?.();
+    return { ready: deps.registryReady(), ...(environment ? { environment } : {}), ...(deps.unverified?.() ? { unverified: true } : {}), ...(deps.daemonDown?.() === true ? { down: true } : {}), ...(release !== undefined ? { release } : {}) };
   }
   if (name === "release.switchNow") {
     deps.switchNow?.();

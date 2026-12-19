@@ -2399,6 +2399,8 @@ const pageDeps = {
   },
   keyTarget: () => (corePage === "key" ? keyTarget : undefined),
   registryReady: () => registryReady,
+  environment: () => hostname().split(".")[0],
+  unverified: () => pair.state.kind === "unverified",
   daemonDown: () => pair.stuck !== undefined || pair.state.kind === "unavailable" || pair.state.kind === "unverified",
   releaseNotice,
   // "Switch now" restarts the engine under a panel that holds unsaved work: the same one question first; a press is a fresh ask.
@@ -2439,14 +2441,15 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
     }
     state = { ready: false, dismissed: false };
   }
-  if (!guideOpens(state) && !(state.ready && !state.dismissed && guideProgress.shared)) return;
+  const incomplete = ["model", "level", "sandbox", "done"].includes(guideProgress.current ?? "");
+  if (!guideOpens(state) && !(state.ready && !state.dismissed && (guideProgress.shared || incomplete))) return;
   // The engine's offer to copy an old install's home comes first: the guide waits until it is answered.
   const copyOffered = [...homeCopyCards].some((id) => cardArrived.has(id));
   if (copyOffered) {
     if (welcomeRetry === undefined) welcomeRetry = setTimeout(() => { welcomeRetry = undefined; if (pair.client !== undefined) void maybeWelcome(pair.client); }, 5_000);
     return;
   }
-  log("welcome: this home isn't set up for a first reply; the setup guide opens");
+  if (!state.ready) log("welcome: this home isn't set up for a first reply; the setup guide opens");
   await openPage("welcome");
 }
 

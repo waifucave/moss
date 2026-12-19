@@ -43,12 +43,14 @@ function applyTokens(tokens: Readonly<Record<string, string | number>>): void {
 }
 
 let dawn: ReturnType<typeof startConnection> | undefined;
+let localName: string | undefined;
 let afterConnection: string | undefined;
 function connecting() {
   if (!dawn && !stage.querySelector("iframe")) {
     const host = document.createElement("div");
     stage.before(host);
     dawn = startConnection(host, "MOSS Code", {
+      environment: () => localName,
       retry() { root.command("retry-engine"); },
       settings(devices) {
         afterConnection = devices ? "day-devices" : "day-settings";
@@ -228,7 +230,9 @@ async function render(): Promise<void> {
         // "Starting MOSS…" is never the end: after a long time with no daemon the root says so, and what to do (the
         // app keeps trying, and draws the shell as soon as a daemon answers).
         connecting();
-        if ((state as { down?: unknown } | undefined)?.down === true) dawn?.fail();
+        const engine = state as { down?: boolean; unverified?: boolean; environment?: string } | undefined;
+        localName = engine?.environment;
+        if (engine?.down) dawn?.fail(engine.unverified ? "MOSS Code can’t verify the local engine." : undefined);
         syncDrag();
         return;
       }

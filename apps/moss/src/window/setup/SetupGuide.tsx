@@ -1,19 +1,15 @@
-// The setup guide (the owner, 2026-11-20: "we should have a setup guide as soon the user opens the app"): what gets a
-// person to a first working reply, in three steps: add a model provider (its terms first, then a key or a sign-in),
-// the default model (already chosen when one provider was added, with the picker a click away; a picker when several),
-// and done, which lands in the default bot's conversation ready to type. Skippable at every step. The engine holds what is
-// set up and whether the guide was skipped (`setup.state`), so finishing or skipping it here holds for MOSS Code too.
-// MOSS's plain look: neutral greys, the primary action black (light) or near-white (dark), no tint.
+// Daybreak extends the engine-backed setup guide. Only the current step is local to this app.
+// Provider terms, credentials, the default model, devices and approvals use the same calls as Settings.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { orderProviders, SEARCH_FROM } from "@waifucave/moss-protocol/provider-order";
-import { levels, paths, reactionFor, sharedStep, sunrise, supportsPath, type Path } from "@waifucave/moss-plugin-sdk/daybreak";
+import { levels, paths, pathHint, reactionFor, sharedStep, sunrise, supportsPath, type Path } from "@waifucave/moss-plugin-sdk/daybreak";
 import { Face } from "../faces/Face";
 import { bridge } from "../bridge";
 import { SignInRow } from "../settings/SettingsPage";
 import { SandboxPanel } from "./SandboxPanel";
 import type { PairingRow, ModelRow, ProviderRow, RelayRow, SetupRow } from "../../shared/view";
 
-export type SetupStep = "join" | "inherit" | "welcome" | "level" | "face" | "providers" | "model" | "sandbox" | "done" | "relay";
+export type SetupStep = "source" | "join" | "inherit" | "welcome" | "level" | "face" | "providers" | "model" | "sandbox" | "done" | "relay";
 
 /** A model as the guide names it: "Claude Opus 5.5 · medium" when it has an effort. */
 function withEffort(name: string, effort: string | undefined): string {
@@ -116,6 +112,7 @@ export const reaskDelayMs = (tries: number): number => Math.min(1000 * 2 ** trie
 
 export function SetupGuide(props: { pairing?: PairingRow; onStep?(step: SetupStep): void; firstRun?: boolean; setup: SetupRow | undefined; botName: string; initialStep?: SetupStep; onClose: () => void; onDone: (bot?: string) => void; /** A test's own schedule of the provider list's re-asks. */ reaskMs?: (tries: number) => number }) {
   const [step, setStep] = useState<SetupStep>(props.initialStep ?? "providers");
+  const [source, setSource] = useState<Path>();
   const [model, setModel] = useState<{ row: ModelRow; effort?: string } | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
   useEffect(() => { if (props.initialStep !== undefined) setStep(props.initialStep); }, [props.initialStep]);
@@ -132,13 +129,14 @@ export function SetupGuide(props: { pairing?: PairingRow; onStep?(step: SetupSte
     return () => { live = false; };
   }, []);
   const scene = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = useState<{ name: string; look: FirstLook }>();
   useEffect(() => {
     props.onStep?.(step);
     const node = scene.current!;
     const heading = node.parentElement?.querySelector<HTMLElement>("#setup-title");
     if (heading) { heading.tabIndex = -1; heading.focus(); }
-    return sunrise(node, "MOSS", reactionFor(step));
   }, [step]);
+  useEffect(() => sunrise(scene.current!, "MOSS", reactionFor(step), false, step === "face" ? preview : undefined), [step, preview]);
   const afterModel = () => setStep(props.firstRun ? "level" : "done");
   const total = sandboxStep ? 4 : 3;
   const n = step === "providers" ? 1 : step === "model" ? 2 : step === "sandbox" ? 3 : total;
@@ -147,18 +145,25 @@ export function SetupGuide(props: { pairing?: PairingRow; onStep?(step: SetupSte
     <div className="setup day-guide" role="dialog" aria-modal="true" aria-labelledby="setup-title" data-setup-step={step}>
       <div className="day-illustration" ref={scene} />
       <section className="setup__card">
-        <p className="setup__step muted small">{props.firstRun ? ({ join: "New computer", inherit: "Already set up", welcome: "Welcome", providers: "Provider", model: "Default model", level: "This computer", sandbox: "Protection", done: "First bot", face: "New bot", relay: "Devices" })[step] : WORDS.step(n, total)}</p>
+        <p className="setup__step muted small">{props.firstRun ? ({ source: "Model", join: "New computer", inherit: "Already set up", welcome: "Welcome", providers: "Provider", model: "Default model", level: "This computer", sandbox: "Protection", done: "First bot", face: "New bot", relay: "Devices" })[step] : WORDS.step(n, total)}</p>
         {["relay", "done"].includes(step) && <button className="setup__link" data-setup="skip" onClick={skip}>Skip</button>}
         {step === "join" ? <Join pairing={props.pairing} onBack={() => setStep("welcome")} onSkip={skip} onNext={s => setStep(s === "level" && sandboxStep ? "sandbox" : s)} />
           : step === "inherit" ? <Inherited onNext={s => setStep(s === "done" && sandboxStep ? "sandbox" : s)} onSkip={skip} />
           : step === "welcome" ? <>
           <h1 id="setup-title" tabIndex={-1}>Hi, I’m MOSS.</h1><p>I live on your computer. Give me a model and we can talk.</p>
           <button type="button" className="day-choice" onClick={() => setStep("join")}>Join another computer</button>
-          <Actions onSkip={skip} next={{ label: "Get started", data: "begin", run: () => setStep("providers") }} />
+          <Actions onSkip={skip} next={{ label: "Get started", data: "begin", run: () => setStep("source") }} />
+        </> : step === "source" ? <>
+          <h1 id="setup-title">What powers replies?</h1>
+          <p>Use a provider you already have. No MOSS account needed.</p>
+          {paths.map(([id, label]) => <button key={id} className="day-choice" onClick={() => { setSource(id); setStep("providers"); }}>
+            {label}<small>{pathHint(id, props.setup?.local)}</small>
+          </button>)}
+          <Actions onBack={() => setStep("welcome")} onSkip={skip} next={{ label: "All providers", data: "all", run: () => { setSource(undefined); setStep("providers"); } }} />
         </> : step === "level" ? <Approval onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onSkip={skip} onNext={() => setStep("done")} />
-          : step === "face" ? <FirstBot onBack={() => setStep("done")} onSkip={skip} onDone={props.onDone} />
+          : step === "face" ? <FirstBot onPreview={setPreview} onBack={() => setStep("done")} onSkip={skip} onDone={props.onDone} />
           : step === "relay" ? <Relay onBack={() => setStep("done")} />
-          : step === "providers" ? <Providers setup={props.setup} reaskMs={props.reaskMs ?? reaskDelayMs} onNext={() => { setNote(undefined); setStep("model"); }} onSkip={() => void skip()} />
+          : step === "providers" ? <Providers initialPath={source} setup={props.setup} reaskMs={props.reaskMs ?? reaskDelayMs} onNext={() => { setNote(undefined); setStep("model"); }} onSkip={() => void skip()} />
           : step === "model" ? <Model setup={props.setup} onBack={() => setStep("providers")} onSkip={() => void skip()} onNext={(m, effort) => { setModel({ row: m, ...(effort !== undefined ? { effort } : {}) }); setNote(undefined); if (sandboxStep) setStep("sandbox"); else afterModel(); }} />
           : step === "sandbox" ? <SandboxStep onBack={() => setStep("model")} onSkip={() => void skip()} onNext={afterModel} />
           : <Done onCreate={() => setStep("face")} onRelay={() => setStep("relay")} name={model?.row.title ?? props.setup?.default?.model ?? ""} effort={model !== undefined ? model.effort : props.setup?.default?.effort} provider={model?.row.provider ?? providerOf(props.setup?.default?.model)} bot={props.botName} onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onDone={props.onDone} />}
@@ -174,7 +179,7 @@ function Actions(props: { onBack?: () => void; onSkip?: () => void; next: { labe
       {props.onBack !== undefined ? <button type="button" className="text-button" onClick={props.onBack} data-setup="back">{WORDS.back}</button> : null}
       <span className="setup__gap" />
       {props.onSkip !== undefined ? <button type="button" className="text-button setup__skip" onClick={props.onSkip} data-setup="skip">{WORDS.skip}</button> : null}
-      <button type="button" className="text-button text-button--solid" disabled={props.next.disabled === true} onClick={props.next.run} data-setup={props.next.data}>{props.next.label}</button>
+      <button type="button" className="text-button text-button--solid" disabled={props.next.disabled === true} onClick={() => props.next.run()} data-setup={props.next.data}>{props.next.label}</button>
     </footer>
   );
 }
@@ -187,9 +192,9 @@ const added = (p: ProviderRow, setup?: SetupRow) => p.auth.some((a) => a.state =
 const localEmpty = (p: ProviderRow, setup?: SetupRow) => (p.providers ?? []).some((id) => setup?.local?.[id] === 0);
 
 /** Step 1: the model providers the installed model plugins offer, each opened to its own way in. */
-function Providers(props: { setup: SetupRow | undefined; reaskMs: (tries: number) => number; onNext: () => void; onSkip: () => void }) {
+function Providers(props: { initialPath?: Path; setup: SetupRow | undefined; reaskMs: (tries: number) => number; onNext: () => void; onSkip: () => void }) {
   const [rows, setRows] = useState<ProviderRow[] | "waiting" | undefined>(undefined);
-  const [path, setPath] = useState<Path>();
+  const [path, setPath] = useState<Path>(props.initialPath);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | undefined>(undefined);
   // The engine's setup state read with the rows: it asks the local servers (on demand), so one that answers is added.
@@ -244,7 +249,7 @@ function Providers(props: { setup: SetupRow | undefined; reaskMs: (tries: number
           ) : null}
           <ul className="setup__providers">
             {shown.length === 0 ? <li className="muted">{WORDS.noMatch}</li> : shown.map((p) => (
-              <Provider key={p.pluginId} row={p} setup={setup} onCheck={load} open={open === p.pluginId || shown.length === 1} onToggle={() => setOpen((o) => (o === p.pluginId ? undefined : p.pluginId))} onChanged={load} />
+              <Provider key={p.pluginId} row={path ? { ...p, auth: p.auth.filter(a => supportsPath({ auth: [a] }, path)) } : p} setup={setup} onCheck={load} open={open === p.pluginId || shown.length === 1} onToggle={() => setOpen((o) => (o === p.pluginId ? undefined : p.pluginId))} onChanged={load} />
             ))}
           </ul>
         </>
@@ -486,9 +491,12 @@ const looks = [
   { shape: "dome", color: "mint", eyes: "calm" }, { shape: "loaf", color: "orchid", eyes: "dot" },
 ] as const;
 
-function FirstBot(props: { onDone(id: string): void; onSkip(): void; onBack(): void }) {
+type FirstLook = { shape: typeof looks[number]["shape"]; color: typeof looks[number]["color"]; eyes: typeof looks[number]["eyes"] };
+
+function FirstBot(props: { onPreview(value: { name: string; look: FirstLook }): void; onDone(id: string): void; onSkip(): void; onBack(): void }) {
   const [name, setName] = useState("");
-  const [look, pick] = useState<typeof looks[number]>(looks[0]);
+  const [look, pick] = useState<FirstLook>(looks[0]);
+  useEffect(() => props.onPreview({ name: name.trim() || "Pip", look }), [name, look]);
   const [busy, setBusy] = useState(false);
   const [failed, fail] = useState(false);
   const create = async () => {
@@ -502,8 +510,10 @@ function FirstBot(props: { onDone(id: string): void; onSkip(): void; onBack(): v
   return <>
     <h1 id="setup-title" tabIndex={-1}>What should I look like?</h1>
     <input className="ma2-field" aria-label="Bot name" placeholder="Bot name" value={name} maxLength={80} onChange={e => setName(e.target.value)} />
-    <div className="day-faces">{looks.map(l => <button key={l.shape} className="day-choice" aria-pressed={look === l} onClick={() => pick(l)}>
-      <Face name={name || "Pip"} face={l} mood="idle" size={44} />{l.shape}</button>)}</div>
+    <div className="day-faces">{looks.map(l => <button key={l.shape} className="day-choice" aria-pressed={look.shape === l.shape} onClick={() => pick({ ...l, color: look.color })}>
+      <Face name={name || "Pip"} face={{ ...l, color: look.color }} mood="idle" size={44} />{l.shape}</button>)}</div>
+    <div className="day-paths" aria-label="Face colour" role="group">{looks.map(({ color }) =>
+      <button key={color} aria-pressed={look.color === color} onClick={() => pick({ ...look, color })}>{color}</button>)}</div>
     <p>Your computer’s existing tool permissions and approval rules apply.</p>
     {failed && <p role="alert">Couldn’t create this bot. Check its name and try again.</p>}
     <Actions {...props} next={{ label: "Create bot", disabled: busy || !name.trim(), run: create, data: "create" }} />
@@ -557,11 +567,13 @@ function Join(props: { pairing?: PairingRow; onBack(): void; onSkip(): void; onN
       if (!(await result).ok) fail(true);
     } catch { fail(true); } finally { setBusy(false); }
   };
-  const cancel = () => { if (pairing) void bridge().pairCancel(); };
+  const cancel = () => { if (pairing && !joined) void bridge().pairCancel(); };
   const next = async () => {
-    const state = await bridge().setup();
-    if ("waiting" in state || state.signedOut || !state.providers.length) props.onNext("providers");
-    else props.onNext(state.ready ? "level" : "model");
+    try {
+      const state = await bridge().setup();
+      if ("waiting" in state || state.signedOut || !state.providers.length) props.onNext("providers");
+      else props.onNext(state.ready ? "level" : "model");
+    } catch { props.onNext("providers"); }
   };
   return <>
     <h1 id="setup-title">{joined ? "Welcome back." : "Join your computers"}</h1>

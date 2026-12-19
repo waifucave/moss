@@ -35,7 +35,7 @@ function iconGlow(bot: face.Bot, life: face.Life, dark: boolean, id: string) {
 
 let serial = 0;
 const sparks = [[86,64,5],[251,47,7],[288,97,3],[120,29,3],[59,122,2],[275,153,4]] as const;
-export function sunrise(host: HTMLElement, product: Product, reaction: Reaction, still = false): () => void {
+export function sunrise(host: HTMLElement, product: Product, reaction: Reaction, still = false, preview?: { name: string; look: face.BotOptions }): () => void {
   const id = "dawn" + ++serial;
   const dark = document.documentElement.dataset.theme === "dark" ||
     (!document.documentElement.dataset.theme && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
@@ -72,11 +72,11 @@ export function sunrise(host: HTMLElement, product: Product, reaction: Reaction,
     picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(calm ? svg.replaceAll(/animation:([^";]+)/g, "animation:$1 paused") : svg);
     hero.append(picture);
   } else {
-    const bot = face.makeBot("MOSS", { shape: "tile", color: "coral", eyes: "round" });
+    const bot = face.makeBot(preview?.name ?? "MOSS", preview?.look ?? { shape: "tile", color: "coral", eyes: "round" });
     const mood = faceMood[reaction];
     const life = face.wake(bot, mood);
     for (let i = 0; i < (mood === "thinking" ? 82 : mood === "stuck" ? 39 : 27); i++) face.step(bot, life, 1/30);
-    hero.innerHTML = iconGlow(bot, life, !!dark, id);
+    hero.innerHTML = preview ? face.botSVG(bot, { size: 150, scale: 1.04, life, label: "", dark: !!dark }) : iconGlow(bot, life, !!dark, id);
     const start = performance.now();
     let last = start;
     const tick = (now: number) => {
@@ -101,7 +101,7 @@ export function sunrise(host: HTMLElement, product: Product, reaction: Reaction,
   return () => { if (frame) cancelAnimationFrame(frame); art.remove(); };
 }
 
-export interface Actions { retry(): void; settings(devices: boolean): void }
+export interface Actions { environment?(): string | undefined; retry(): void; settings(devices: boolean): void }
 export function connectionScreen(host: HTMLElement, app: Product, phase: Phase, actions: Actions, reason?: string, still = false) {
   host.className = "daybreak day-connect";
   host.dataset.phase = phase;
@@ -109,7 +109,8 @@ export function connectionScreen(host: HTMLElement, app: Product, phase: Phase, 
   scene.className = "day-scene";
   const title = document.createElement("h1");
   title.setAttribute("role", "status");
-  title.textContent = ({ connecting: "Connecting", slow: "Finding this computer", failed: "Can’t reach this computer", connected: "Connected" })[phase];
+  const name = actions.environment?.() || "this computer";
+  title.textContent = ({ connecting: "Connecting", slow: "Finding " + name, failed: "Can’t reach " + name, connected: "Connected" })[phase];
   const body = document.createElement("div");
   body.className = "day-body";
   body.append(scene, title);
@@ -188,6 +189,14 @@ export const paths = [
   ["key", "Use an API key", "Your provider may charge for use"],
   ["local", "On this computer", "Check for local models"],
 ] as const;
+export function pathHint(path: string, local?: Record<string, number>) {
+  if (path === "local") {
+    const count = Object.values(local ?? {}).reduce((a, b) => a + b, 0);
+    return count ? `${count} local ${count === 1 ? "model" : "models"} found` : "Check for local models";
+  }
+  return paths.find(([id]) => id === path)?.[2] ?? "";
+}
+
 export type Path = typeof paths[number][0];
 export function supportsPath(row: { local?: unknown; auth: readonly { method: string }[] }, path?: Path) {
   return !path || (path === "local" ? !!row.local :

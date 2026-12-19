@@ -60,6 +60,7 @@ export interface NoticeRow {
 }
 
 export interface MossView {
+  localEnvironment?: string;
   firstRun?: boolean;
   checkpoint?: string;
   sharedSetup?: boolean;
@@ -476,7 +477,7 @@ export interface MossBridge {
   /** The look the person chose (`ui.settings`' appearance, the one MOSS Code's Settings sets too): light, dark or the system's.
    *  Main applies it to the window as it answers. */
   guideStep?(step: string): Promise<void>;
-  retryEngine?(): Promise<void>;
+  retryEngine(): Promise<void>;
   appearance(): Promise<{ theme: Theme } | { waiting: true }>;
   /** A person's pick of the look; main takes it only right after their own press, and applies it once the engine kept it. */
   setAppearance(theme: Theme): Promise<boolean>;

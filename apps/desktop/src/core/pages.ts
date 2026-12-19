@@ -3,7 +3,7 @@
 // (the root's CSP), and the daemon only through the main process's checked calls (`mossRoot.call`). A key the user
 // pastes goes from its field to that call and nowhere else: never stored here, never shown again, never logged.
 
-import { levels, paths, reactionFor, sharedStep, sunrise, supportsPath, type Path } from "@waifucave/moss-plugin-sdk/daybreak";
+import { levels, paths, pathHint, reactionFor, sharedStep, sunrise, supportsPath, type Path } from "@waifucave/moss-plugin-sdk/daybreak";
 import { relativeTime, renewsKind } from "./key-origin-text";
 import { orderProviders, SEARCH_FROM } from "@waifucave/moss-protocol/provider-order";
 
@@ -175,7 +175,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
   const stepNote = (n: number) => el("p", { class: "moss-page__step", "data-moss-step": String(n) }, t("welcome.step", { n, total }));
 
   // Step 1: a provider, each with its own way in (its terms first, then a key or a sign-in).
-  const providersStep = async (): Promise<void> => {
+  const providersStep = async (initialPath?: Path): Promise<void> => {
     const page = guideFrame("providers", t("welcome.title"));
     page.body.append(stepNote(1), el("p", {}, t("welcome.intro")), el("p", { class: "moss-page__note" }, t("welcome.no-claude")));
     const search = el("input", { type: "search", class: "moss-page__search", autocomplete: "off", spellcheck: "false", "aria-label": t("welcome.search"), placeholder: t("welcome.search"), "data-moss-search": "" });
@@ -206,7 +206,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     const localEmpty = (p: ProviderView): boolean => (p.providers ?? []).some((id) => setup?.local?.[id] === 0);
     // Each provider is a closed row that opens to its terms and its ways in when clicked (the one shown alone is open).
     const opened = new Set<string>();
-    let path: Path | undefined;
+    let path = initialPath;
     const filters = el("div", { class: "day-paths" });
     const details = el("p", { class: "moss-page__note", role: "status" });
     for (const [id, label, hint] of paths) {
@@ -217,12 +217,14 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
         details.textContent = !path ? "" : path !== "local" ? hint : count ? `${count} local ${count === 1 ? "model" : "models"} found` : "No local model found yet.";
         search.value = "";
         show();
-      }, { "aria-pressed": "false" });
+      }, { "aria-pressed": String(initialPath === id) });
       filters.append(filter);
     }
     search.before(filters, details);
     const show = () => {
-      const shown = orderProviders(all.filter(p => supportsPath(p, path)), search.value);
+      if (path) details.textContent = pathHint(path, setup?.local);
+      const shown = orderProviders(all.filter(p => supportsPath(p, path)).map(p => path
+        ? { ...p, auth: p.auth.filter(a => supportsPath({ auth: [a] }, path)) } : p), search.value);
       list.replaceChildren(...(shown.length > 0 ? shown.map((p) => provider(p, shown.length === 1)) : [el("p", {}, t("welcome.no-match"))]));
     };
     search.addEventListener("input", show);
@@ -597,16 +599,29 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       if (resume === "sandbox" && sandboxStepOn) return sandboxStep(model, undefined, effort);
       return resume === "done" ? doneStep(model, undefined, effort) : review(model, undefined, effort);
     }
-    if (resume !== "join" && state && !state.dismissed && !state.providers.length && !state.signedOutAs) {
-      const page = guideFrame("welcome", "I’m your first shard.");
-      page.body.append(el("p", {}, "Let’s choose a model and find your first project."));
-      if (joinComputer) page.body.append(button("Join another computer", async () => {
-        await call("welcome.step", { step: "join" });
-        await call("page.close");
-        done();
-        joinComputer();
-      }, { class: "day-choice", "data-moss-welcome": "join" }));
-      page.actions.append(skipButton(), button("Get started", providersStep, { class: "moss-page__primary", "data-moss-welcome": "begin" }));
+    if (resume !== "join" && state && !state.dismissed && state.providers?.length === 0 && !state.signedOutAs) {
+      const welcome = () => {
+        const page = guideFrame("welcome", "I’m your first shard.");
+        page.body.append(el("p", {}, "Let’s choose a model and find your first project."));
+        if (joinComputer) page.body.append(button("Join another computer", async () => {
+          await call("welcome.step", { step: "join" });
+          await call("page.close");
+          done();
+          joinComputer();
+        }, { class: "day-choice", "data-moss-welcome": "join" }));
+        const chooseSource = () => {
+          const source = guideFrame("source", "What powers replies?");
+          source.body.append(el("p", {}, "Use a provider you already have. No MOSS account needed."));
+          for (const [id, label] of paths) {
+            const choice = button(label, () => providersStep(id), { class: "day-choice" });
+            choice.append(el("small", {}, pathHint(id, state.local)));
+            source.body.append(choice);
+          }
+          source.actions.append(button("Back", welcome), skipButton(), button("All providers", () => providersStep(), { "data-moss-welcome": "all" }));
+        };
+        page.actions.append(skipButton(), button("Get started", chooseSource, { class: "moss-page__primary", "data-moss-welcome": "begin" }));
+      };
+      welcome();
       return;
     }
   }

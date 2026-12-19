@@ -110,7 +110,10 @@ export class EngineConnection {
   private readonly now: () => number;
   // Wake the existing loop, never launch a concurrent dial or bypass its checks.
   private wakeRetry?: () => void;
-  retryNow(): void { this.wakeRetry?.(); }
+  retryNow(): void {
+    if (this.state.kind === "refused") this.resume();
+    else this.wakeRetry?.();
+  }
 
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly log: (line: string) => void;

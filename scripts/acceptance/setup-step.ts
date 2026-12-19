@@ -262,6 +262,11 @@ async function openRow(s: Ctx): Promise<string> {
   const hello = [...await codePicture(s, "0-welcome"), ...await mossPicture(s, "0-welcome")];
   await s.code.click("[data-moss-welcome=begin]");
   await s.moss.click("[data-setup=begin]");
+  await s.code.waitFor("three ways to add a provider", "document.querySelectorAll('[data-moss-welcome-step=source] .day-choice').length === 3");
+  await s.moss.waitFor("three ways to add a provider", "document.querySelectorAll('[data-setup-step=source] .day-choice').length === 3");
+  hello.push(...await codePicture(s, "1-source"), ...await mossPicture(s, "1-source"));
+  await s.code.click("[data-moss-welcome=all]");
+  await s.moss.click("[data-setup=all]");
   await s.code.waitFor("MOSS Code's setup guide, open by itself at its first step", `!!document.querySelector('${CODE_STEP("providers")}')`, 60_000);
   await s.moss.waitFor("MOSS's setup guide, open by itself at its first step", `!!document.querySelector('${MOSS_STEP("providers")}')`, 60_000);
   await s.moss.waitFor("MOSS's guide listing the model providers", "!!document.querySelector('[data-setup-provider]')", 60_000);

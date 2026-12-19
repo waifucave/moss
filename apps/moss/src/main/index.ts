@@ -5,6 +5,7 @@
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
@@ -65,6 +66,7 @@ const headless = args.headless;
 const devOverrides = !app.isPackaged || profile === "dev";
 const home = engineHome(process.env);
 const guideProgress = setupProgress(home, "moss");
+const localEnvironment = hostname().split(".")[0];
 /** The dev copy (`bun run dev:copy`; unpackaged and dev only, never a packaged build): its mark in the title. */
 const devCopy = devCopyOf(process.env, { packaged: app.isPackaged, profile });
 const devIcon = devAppIcon({ profile, packaged: app.isPackaged, platform: process.platform });
@@ -750,7 +752,7 @@ const talk = new Talk(async (held) => {
 }, log);
 
 function wireBridge(): void {
-  handle("moss:view", () => ({ ...engine.view(), firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current }));
+  handle("moss:view", () => ({ ...engine.view(), localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current }));
   handle("moss:guide-step", (_w, a) => { guideProgress.save(a.step); });
   // The page's start: what is behind it (sync, so its first paint is the right one). Only MOSS's own page is told.
   ipcMain.on("moss:material", (event) => { event.returnValue = fromPage(event) !== undefined ? windowMaterial : "none"; });
@@ -1146,7 +1148,7 @@ function wireBridge(): void {
 
   engine.onView((v) => {
     const w = mainWindow;
-    if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", { ...v, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current });
+    if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", { ...v, localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current });
     pushPresence();
   });
   engine.onMessage((bot, m) => mainWindow?.webContents.send("moss:message", bot, m));
