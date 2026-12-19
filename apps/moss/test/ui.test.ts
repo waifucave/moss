@@ -184,6 +184,8 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       console.log(`IDLE-MEASURE [${m.platform}] faces=${m.idle.faces} | idle: ${m.idle.framesPerSec} fps (${m.idle.drawsPerSec} draws/s, 20s CPU=${m.idle.cpuSeconds20s}s ${JSON.stringify(m.idle.cpuByType20s)}) | hidden: ${m.hidden.framesPerSec} fps (main=${m.hidden.mainFrames}, doc=${m.hidden.docFrames}, draws=${m.hidden.draws}) | working: ${m.working.framesPerSec} fps (${m.working.drawsPerSec} draws/s)`);
       expect(m.ok, output.slice(-6000)).toBe(true);
       expect(m.visibleWindows).toBe(0);
+      // Same quarter-core ceiling as the host acceptance row, over the measured idle interval.
+      expect((m.idle.cpuByType20s.GPU ?? 0) / m.idle.seconds).toBeLessThanOrEqual(0.25);
       expect(m.idle.faces).toBeGreaterThanOrEqual(9);
       // Hidden window (both main-process hide/pause and Page Visibility API) must draw 0 frames.
       expect(m.hidden.mainFrames).toBe(0);
