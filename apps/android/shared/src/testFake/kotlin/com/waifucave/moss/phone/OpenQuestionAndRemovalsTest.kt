@@ -11,7 +11,10 @@ import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.*
+import androidx.compose.runtime.CompositionLocalProvider
 import com.waifucave.moss.phone.ui.ConversationScreen
+import com.waifucave.moss.phone.ui.LocalNow
+import com.waifucave.moss.phone.ui.LocalStill
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.vm.*
 import kotlinx.coroutines.channels.Channel
@@ -160,8 +163,10 @@ class OpenQuestionUiTest {
         val cards = CardsModel(c, PhoneApp.moss)
 
         compose.setContent {
-            MossTheme(dark = false) {
-                ConversationScreen(model, cards, onBack = {}, startsAtTop = true)
+            CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) {
+                MossTheme(dark = false) {
+                    ConversationScreen(model, cards, onBack = {}, startsAtTop = true)
+                }
             }
         }
         compose.waitForIdle()

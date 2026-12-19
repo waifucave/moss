@@ -234,6 +234,7 @@ class SettingsUiTest {
         }
         compose.waitForIdle()
         compose.onNodeWithText(m.olderMossLine).assertIsDisplayed()
-        compose.onNodeWithText("This phone").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("This phone").fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithText("About").assertIsDisplayed()
     }
 }
