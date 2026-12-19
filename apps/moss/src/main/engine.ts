@@ -1475,7 +1475,7 @@ export class MossEngine {
         now.row = { ...now.row, checking: true, ...(peerName !== undefined ? { peerName } : {}) };
         break;
       case "done":
-        this.pairingNow = { id: now.id, row: { ended: "The device was added." } };
+        this.pairingNow = { id: now.id, row: { joined: true, ended: "The device was added." } };
         this.devicesRev++;
         break;
       case "expired":

@@ -198,7 +198,7 @@ export function App() {
             resume.current = step;
             if (view.firstRun) void bridge().guideStep?.(step);
           }}
-          firstRun={view.firstRun} setup={view.setup} botName={defaultBot?.name ?? "your bot"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
+          pairing={view.pairing} firstRun={view.firstRun} setup={view.setup} botName={defaultBot?.name ?? "your bot"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
           onClose={() => setGuide("closed")}
           onDone={(created) => {
             resume.current = undefined;

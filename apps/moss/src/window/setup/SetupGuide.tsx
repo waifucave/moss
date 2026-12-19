@@ -11,9 +11,9 @@ import { Face } from "../faces/Face";
 import { bridge } from "../bridge";
 import { SignInRow } from "../settings/SettingsPage";
 import { SandboxPanel } from "./SandboxPanel";
-import type { ModelRow, ProviderRow, RelayRow, SetupRow } from "../../shared/view";
+import type { PairingRow, ModelRow, ProviderRow, RelayRow, SetupRow } from "../../shared/view";
 
-export type SetupStep = "inherit" | "welcome" | "level" | "face" | "providers" | "model" | "sandbox" | "done" | "relay";
+export type SetupStep = "join" | "inherit" | "welcome" | "level" | "face" | "providers" | "model" | "sandbox" | "done" | "relay";
 
 /** A model as the guide names it: "Claude Opus 5.5 · medium" when it has an effort. */
 function withEffort(name: string, effort: string | undefined): string {
@@ -114,7 +114,7 @@ export function SignedOutLine(props: { tag: string; notRunning?: boolean; onSign
  *  5 s for as long as the guide is open (an engine on a slow computer can take a minute to serve its plugins). */
 export const reaskDelayMs = (tries: number): number => Math.min(1000 * 2 ** tries, 5000);
 
-export function SetupGuide(props: { onStep?(step: SetupStep): void; firstRun?: boolean; setup: SetupRow | undefined; botName: string; initialStep?: SetupStep; onClose: () => void; onDone: (bot?: string) => void; /** A test's own schedule of the provider list's re-asks. */ reaskMs?: (tries: number) => number }) {
+export function SetupGuide(props: { pairing?: PairingRow; onStep?(step: SetupStep): void; firstRun?: boolean; setup: SetupRow | undefined; botName: string; initialStep?: SetupStep; onClose: () => void; onDone: (bot?: string) => void; /** A test's own schedule of the provider list's re-asks. */ reaskMs?: (tries: number) => number }) {
   const [step, setStep] = useState<SetupStep>(props.initialStep ?? "providers");
   const [model, setModel] = useState<{ row: ModelRow; effort?: string } | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
@@ -147,11 +147,13 @@ export function SetupGuide(props: { onStep?(step: SetupStep): void; firstRun?: b
     <div className="setup day-guide" role="dialog" aria-modal="true" aria-labelledby="setup-title" data-setup-step={step}>
       <div className="day-illustration" ref={scene} />
       <section className="setup__card">
-        <p className="setup__step muted small">{props.firstRun ? ({ inherit: "Already set up", welcome: "Welcome", providers: "Provider", model: "Default model", level: "This computer", sandbox: "Protection", done: "First bot", face: "New bot", relay: "Devices" })[step] : WORDS.step(n, total)}</p>
+        <p className="setup__step muted small">{props.firstRun ? ({ join: "New computer", inherit: "Already set up", welcome: "Welcome", providers: "Provider", model: "Default model", level: "This computer", sandbox: "Protection", done: "First bot", face: "New bot", relay: "Devices" })[step] : WORDS.step(n, total)}</p>
         {["relay", "done"].includes(step) && <button className="setup__link" data-setup="skip" onClick={skip}>Skip</button>}
-        {step === "inherit" ? <Inherited onNext={s => setStep(s === "done" && sandboxStep ? "sandbox" : s)} onSkip={skip} />
+        {step === "join" ? <Join pairing={props.pairing} onBack={() => setStep("welcome")} onSkip={skip} onNext={s => setStep(s === "level" && sandboxStep ? "sandbox" : s)} />
+          : step === "inherit" ? <Inherited onNext={s => setStep(s === "done" && sandboxStep ? "sandbox" : s)} onSkip={skip} />
           : step === "welcome" ? <>
           <h1 id="setup-title" tabIndex={-1}>Hi, I’m MOSS.</h1><p>I live on your computer. Give me a model and we can talk.</p>
+          <button type="button" className="day-choice" onClick={() => setStep("join")}>Join another computer</button>
           <Actions onSkip={skip} next={{ label: "Get started", data: "begin", run: () => setStep("providers") }} />
         </> : step === "level" ? <Approval onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onSkip={skip} onNext={() => setStep("done")} />
           : step === "face" ? <FirstBot onBack={() => setStep("done")} onSkip={skip} onDone={props.onDone} />
@@ -535,5 +537,43 @@ function Inherited(props: { onNext(step: SetupStep): void; onSkip(): void }) {
     <p>MOSS Code shares its sign-ins, default model, approval level and paired devices here.</p>
     <p role="status">{detail}</p>
     <Actions onSkip={props.onSkip} next={{ label: "Meet your bot", data: "inherit", run: check, disabled: busy }} />
+  </>;
+}
+
+function Join(props: { pairing?: PairingRow; onBack(): void; onSkip(): void; onNext(step: SetupStep): void }) {
+  const field = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, fail] = useState(false);
+  const pairing = props.pairing;
+  const joined = pairing?.joined === true;
+  const join = async () => {
+    const input = field.current;
+    if (!input || !input.value.trim() || busy) return;
+    setBusy(true);
+    fail(false);
+    try {
+      const result = bridge().pairJoin(input.value.trim());
+      input.value = "";
+      if (!(await result).ok) fail(true);
+    } catch { fail(true); } finally { setBusy(false); }
+  };
+  const cancel = () => { if (pairing) void bridge().pairCancel(); };
+  const next = async () => {
+    const state = await bridge().setup();
+    if ("waiting" in state || state.signedOut || !state.providers.length) props.onNext("providers");
+    else props.onNext(state.ready ? "level" : "model");
+  };
+  return <>
+    <h1 id="setup-title">{joined ? "Welcome back." : "Join your computers"}</h1>
+    <p>Bots, eligible keys and supported sign-ins sync. Folders, installed agents and approval levels stay on each computer.</p>
+    {!pairing ? <>
+      <p>On your other computer, open Settings → Devices and show a code.</p>
+      <input ref={field} type="password" autoComplete="off" maxLength={4096} aria-label="Pairing code" placeholder="Pairing code"
+        className="ma2-field" onKeyDown={e => { if (e.key === "Enter") void join(); }} />
+      {failed && <p role="alert">Couldn’t join. Check the code or ask for a new one.</p>}
+    </> : <p role="status">{joined ? "Check this computer’s setup as your devices sync." : pairing.ended ?
+      "Pairing stopped. Try a new code." : "Compare all four words on the cards. Cancel if any word differs."}</p>}
+    <Actions onBack={() => { cancel(); props.onBack(); }} onSkip={() => { cancel(); props.onSkip(); }}
+      next={{ label: joined ? "Review setup" : pairing ? "Cancel" : "Join", disabled: busy, run: joined ? next : pairing ? cancel : join, data: "join" }} />
   </>;
 }

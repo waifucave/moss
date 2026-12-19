@@ -112,6 +112,7 @@ export interface RelayRow {
  *  it stops working, then the step the engine's add card is at. The four words are never here: the engine draws them on its sealed
  *  card, and no part of the window is given them. */
 export interface PairingRow {
+  joined?: true;
   /** The short code to enter on the other device, when the engine has one. */
   code?: string;
   /** The pairing's text: what the picture a phone scans holds, and what is typed or pasted on a computer when there is no short code. */

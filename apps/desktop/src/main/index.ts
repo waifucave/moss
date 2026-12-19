@@ -617,6 +617,7 @@ async function ready(): Promise<void> {
     },
     sessionWindow: (id, ask) => sessionWindowAsk(id, ask),
     rootCommand: (_id, name) => {
+      if (name === "join-computer") runtime.command(_id, "open-settings", { section: "devices", item: "setup-join" });
       if (name === "retry-engine") pair.retryNow();
       if (name === "day-settings" || name === "day-devices") runtime.command(_id, "open-settings", name === "day-devices" ? { section: "devices" } : {});
       if (name === "restart-normally") void restart(false);

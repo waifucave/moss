@@ -147,7 +147,7 @@ export function sandboxBox(t: Translate, call: Call, onRow?: (row: SandboxView) 
 /** The pauses before the tries that follow a read of the providers that got no answer in time (a read already waited 10 s). */
 export const WELCOME_REREAD_WAITS: readonly number[] = [2_000, 5_000, 10_000, 30_000];
 
-export async function showWelcome(host: HTMLElement, t: Translate, call: Call, done: () => void, rereadWaits: readonly number[] = WELCOME_REREAD_WAITS, firstRun = false): Promise<void> {
+export async function showWelcome(host: HTMLElement, t: Translate, call: Call, done: () => void, rereadWaits: readonly number[] = WELCOME_REREAD_WAITS, firstRun = false, joinComputer?: () => void): Promise<void> {
   // Windows only: a step between the model and the end, for a computer whose sandbox for bots' commands isn't set up (or needs setting up again).
   // Counted once, when the guide opens, so the numbers don't move under the person.
   const sandboxState = await (call("welcome.sandbox") as Promise<SandboxView>).catch(() => undefined);
@@ -588,15 +588,24 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       return;
     }
     const resume = await call("welcome.step");
+    if (resume === "join" && state?.ready && state.default) {
+      return afterModel(state.default.model, undefined, state.default.effort);
+    }
     if (state?.ready && state.default && (resume === "level" || resume === "done" || resume === "model" || resume === "sandbox")) {
       const { model, effort } = state.default;
       if (resume === "model") return modelStep();
       if (resume === "sandbox" && sandboxStepOn) return sandboxStep(model, undefined, effort);
       return resume === "done" ? doneStep(model, undefined, effort) : review(model, undefined, effort);
     }
-    if (state && !state.dismissed && !state.providers.length && !state.signedOutAs) {
+    if (resume !== "join" && state && !state.dismissed && !state.providers.length && !state.signedOutAs) {
       const page = guideFrame("welcome", "I’m your first shard.");
       page.body.append(el("p", {}, "Let’s choose a model and find your first project."));
+      if (joinComputer) page.body.append(button("Join another computer", async () => {
+        await call("welcome.step", { step: "join" });
+        await call("page.close");
+        done();
+        joinComputer();
+      }, { class: "day-choice", "data-moss-welcome": "join" }));
       page.actions.append(skipButton(), button("Get started", providersStep, { class: "moss-page__primary", "data-moss-welcome": "begin" }));
       return;
     }
