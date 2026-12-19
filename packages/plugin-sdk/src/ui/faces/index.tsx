@@ -8,6 +8,7 @@ import type { BotFace as FacePins } from "@waifucave/moss-protocol";
 import type { Handle, Mood } from "./living-bots";
 import { mount } from "./ticker";
 
+export { MATERIALS } from "./materials";
 export {
   COLORS,
   EYES,
