@@ -333,7 +333,7 @@ public struct MossRoot: View {
     public var body: some View {
         Group {
             if let paired {
-                let previews = RailPictures.Request(bots: Array((bots.pinned + bots.others).prefix(16)),
+                let previews = RailPictures.Request(bots: (bots.pinned + bots.others).prefix(16).map(\.bot),
                                                     dark: botScheme == .dark, active: scenePhase == .active)
                 botPage(paired)
                 .task(id: previews) { await railPictures.preload(previews) }
