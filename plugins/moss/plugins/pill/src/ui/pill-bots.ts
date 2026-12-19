@@ -17,7 +17,7 @@ function facePins(v: unknown): PillFacePins | undefined {
   if (typeof v !== "object" || v === null) return undefined;
   const o = v as Record<string, unknown>;
   const out: PillFacePins = {};
-  for (const k of ["shape", "color", "eyes", "temper"] as const) {
+  for (const k of ["shape", "color", "eyes", "temper", "material"] as const) {
     if (typeof o[k] === "string" && o[k].length <= 16) out[k] = o[k];
   }
   return Object.keys(out).length > 0 ? out : undefined;

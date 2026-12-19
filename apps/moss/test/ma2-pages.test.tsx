@@ -18,7 +18,7 @@ import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 import type { BotSetting, MossBridge } from "../src/shared/view";
 
 GlobalRegistrator.register();
-const noop = new Proxy({}, { get: () => () => undefined });
+const noop = new Proxy({}, { get: (_, key) => key === "createRadialGradient" ? () => ({ addColorStop() {} }) : () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
@@ -77,7 +77,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
   const real: MossBridge = {
     view: async () => engine.view(), onView: (fn) => engine.onView(fn), showing: () => {}, pendingShow: async () => undefined, onShow: () => () => {},
     conversation: (b, before) => engine.conversation(b, before), onMessage: none,
-    send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m) => engine.createBot(n, m), markRead: () => {},
+    send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material) => engine.createBot(n, m, material), markRead: () => {},
     routines: (b) => engine.routines(b), routineInstructions: (b, id) => engine.routineInstructions(b, id), runRoutine: (id) => engine.runRoutine(id),
     editRoutine: (b, id, p) => engine.editRoutine(b, id, p), memory: (b) => engine.memory(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
@@ -700,6 +700,16 @@ describe("Settings", () => {
     again.unmount();
   });
 
+  test("the Face tab changes material on the same bot", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
+    await until(() => r.container.querySelector("[data-material=glow]") !== null);
+    await click(r.container.querySelector("[data-material=glow]"));
+    await until(() => callsOf(e, "bot.edit").length === 1);
+    expect(callsOf(e, "bot.edit")[0]).toMatchObject({ id: "juniper", patch: { face: { material: "glow" } } });
+    r.unmount();
+  });
+
   test("one bot's page: its name, model, instructions size and face pins, each change a bot.edit", async () => {
     const { e, engine } = await setup();
     const bots = engine.view().bots;
@@ -1146,6 +1156,22 @@ describe("a bot's memory", () => {
 });
 
 describe("making a bot", () => {
+  test("the new bot previews both materials and saves Glow", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {} }));
+    await click(r.container.querySelector('[aria-label="New bot"]'));
+    await until(() => r.container.querySelector("[data-new-bot-model]") !== null);
+    await act(async () => { fireEvent.change(r.container.querySelector(".new-bot input")!, { target: { value: "Wren" } }); });
+    expect(r.container.querySelectorAll('.bot-materials canvas[data-face="Wren"]').length).toBe(2);
+    expect(r.container.querySelector("[data-material=flat]")!.getAttribute("aria-pressed")).toBe("true");
+    await click(r.container.querySelector("[data-material=glow]"));
+    expect(r.container.querySelector(".new-bot > canvas")!.getAttribute("data-material-fill")).toBe("glow");
+    await click(r.container.querySelector("[data-make-bot]"));
+    await until(() => callsOf(e, "bot.create").length === 1);
+    expect(callsOf(e, "bot.create")[0]).toMatchObject({ name: "Wren", face: { material: "glow" } });
+    r.unmount();
+  });
+
   test("the + flow offers only the models the person has set up, and the bot is made with the one chosen", async () => {
     const { e, engine } = await setup();
     const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {} }));

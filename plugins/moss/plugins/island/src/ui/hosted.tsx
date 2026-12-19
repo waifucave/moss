@@ -105,7 +105,7 @@ export function IslandHosted({ props, tokens }: EntryProps<Record<string, unknow
       if (typeof v !== "object" || v === null) return undefined;
       const o = v as Record<string, unknown>;
       const out: CardFacePins = {};
-      for (const k of ["shape", "color", "eyes", "temper"] as const) if (typeof o[k] === "string" && o[k].length <= 16) out[k] = o[k];
+      for (const k of ["shape", "color", "eyes", "temper", "material"] as const) if (typeof o[k] === "string" && o[k].length <= 16) out[k] = o[k];
       return Object.keys(out).length > 0 ? out : undefined;
     };
     const toRow = (b: { id: string; name: unknown; face?: unknown; record?: { face?: unknown } }) => {

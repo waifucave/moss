@@ -15,7 +15,7 @@ export interface CardFacePins {
   shape?: string;
   color?: string;
   eyes?: string;
-  temper?: string;
+  material?: string; temper?: string;
 }
 
 /** The bot (or agent) a card belongs to, when the island knows it. */

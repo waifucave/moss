@@ -83,6 +83,17 @@ const refusal = async (p: Promise<unknown>): Promise<{ code: string; message: st
 };
 
 describe("this environment's list", () => {
+  test("a paired phone and the CLI can set just the material through settings", async () => {
+    const w = world();
+    w.sources.botsHere = async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }];
+    for (const caller of [phone, cli]) {
+      await w.list.set(caller, { computer: "Studio", id: "bot:pip.material", value: "glow" });
+    }
+    const edit = { method: "bot.edit", params: { id: "pip", patch: { face: { material: "glow" } } } };
+    expect(w.calls.filter((c) => c.method === "bot.edit")).toEqual([edit, edit]);
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.material", value: "glass" }))).code).toBe("invalid");
+  });
+
   test("ten idle minutes and unchanged device and lease events schedule no further builds", () => {
     const { registry, sources } = world();
     jest.useFakeTimers();

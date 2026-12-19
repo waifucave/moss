@@ -1202,11 +1202,11 @@ export class MossEngine {
     }
   }
 
-  async createBot(name: string, model?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }> {
+  async createBot(name: string, model?: string, material?: NonNullable<BotRecordView["face"]>["material"]): Promise<{ ok: true; id: string } | { ok: false; why: string }> {
     const client = this.client;
     if (client === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
     try {
-      const r = await client.request<{ bot: BotRecordView }>("bot.create", { name, ...(model !== undefined ? { model } : {}) }, 15_000);
+      const r = await client.request<{ bot: BotRecordView }>("bot.create", { name, ...(material && material !== "flat" ? { face: { material } } : {}), ...(model !== undefined ? { model } : {}) }, 15_000);
       this.records.set(r.bot.id, r.bot);
       this.sessionBot.set(r.bot.mainSession, r.bot.id);
       this.changed();

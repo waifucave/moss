@@ -119,6 +119,13 @@
                         "calm"
                       ]
                     },
+                    "material": {
+                      "type": "string",
+                      "enum": [
+                        "flat",
+                        "glow"
+                      ]
+                    },
                     "temper": {
                       "type": "string",
                       "enum": [
@@ -336,6 +343,13 @@
                   "calm"
                 ]
               },
+              "material": {
+                "type": "string",
+                "enum": [
+                  "flat",
+                  "glow"
+                ]
+              },
               "temper": {
                 "type": "string",
                 "enum": [
@@ -454,6 +468,13 @@
                       "tall",
                       "dot",
                       "calm"
+                    ]
+                  },
+                  "material": {
+                    "type": "string",
+                    "enum": [
+                      "flat",
+                      "glow"
                     ]
                   },
                   "temper": {
@@ -711,6 +732,13 @@
                           "tall",
                           "dot",
                           "calm"
+                        ]
+                      },
+                      "material": {
+                        "type": "string",
+                        "enum": [
+                          "flat",
+                          "glow"
                         ]
                       },
                       "temper": {
@@ -1072,6 +1100,13 @@
                       "tall",
                       "dot",
                       "calm"
+                    ]
+                  },
+                  "material": {
+                    "type": "string",
+                    "enum": [
+                      "flat",
+                      "glow"
                     ]
                   },
                   "temper": {
@@ -1923,6 +1958,13 @@
                       "tall",
                       "dot",
                       "calm"
+                    ]
+                  },
+                  "material": {
+                    "type": "string",
+                    "enum": [
+                      "flat",
+                      "glow"
                     ]
                   },
                   "temper": {
