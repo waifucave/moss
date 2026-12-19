@@ -24,6 +24,10 @@
         {
           "name": "stream",
           "program": "download:baguette/Baguette"
+        },
+        {
+          "name": "input",
+          "program": "download:baguette/Baguette"
         }
       ]
     }

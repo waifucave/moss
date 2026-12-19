@@ -29,6 +29,7 @@ describe("the preview-device unit's checks", () => {
     expect(want.tool).toContain('"baguette 0.5.9 (iOS Simulator streaming and touch)" (about 46 MB) from github.com');
     expect(want.tool).toContain('runs Baguette from it outside MOSS\'s sandbox');
     expect(want.tool).toContain('as its process "stream"');
+    expect(want.tool).toContain('as its process "input"');
   });
 
   test("a card with the three parts has no problem; each missing or doubled part is named", () => {

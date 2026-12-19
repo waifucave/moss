@@ -57,8 +57,8 @@ describe("moss.json", () => {
   });
 
   test("the stream's program is a spawn the manifest names (host.outside.spawns), the baguette download's file, by the name the host half uses", () => {
-    expect(manifest.host.outside?.spawns).toEqual([{ name: "stream", program: BAGUETTE }]);
-    expect(manifest.host.outside?.spawns).toEqual([{ ...SPAWNS_ENTRY }]);
+    expect(manifest.host.outside?.spawns).toEqual([{ name: "stream", program: BAGUETTE }, { name: "input", program: BAGUETTE }]);
+    expect(manifest.host.outside?.spawns).toContainEqual(SPAWNS_ENTRY);
   });
 
   test("its words are in locales/en.json", () => {
