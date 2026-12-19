@@ -122,11 +122,18 @@ pub struct BotFace {
     pub color: Option<String>,
     pub eyes: Option<String>,
     pub temper: Option<String>,
+    pub seed: Option<u32>,
 }
 
 fn face(v: Option<&Value>) -> Option<BotFace> {
     let v = v?;
-    v.is_object().then(|| BotFace { shape: value(v, "shape", 32), color: value(v, "color", 64), eyes: value(v, "eyes", 32), temper: value(v, "temper", 32) })
+    v.is_object().then(|| BotFace {
+        shape: value(v, "shape", 32),
+        color: value(v, "color", 64),
+        eyes: value(v, "eyes", 32),
+        temper: value(v, "temper", 32),
+        seed: int(v, "seed").and_then(|n| u32::try_from(n).ok()),
+    })
 }
 
 /// A bot (`BotView` from `bot.list` and `bot_changed`; `BotRecordView` from `bot.create`).
