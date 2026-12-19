@@ -393,7 +393,7 @@ describe("WebFetch on a page: the document only, nothing saved from it", () => {
 
   test("the old media options get the new-shape line and fetch nothing", async () => {
     const { tools, calls } = fake({ "https://post.example/p/8": () => html("") });
-    for (const args of [{ url: "https://post.example/p/8", media: "all" }, { url: "https://post.example/p/8", media: "none" }, { urls: [{ url: "https://post.example/p/8", media: "all" }] })]) {
+    for (const args of [{ url: "https://post.example/p/8", media: "all" }, { url: "https://post.example/p/8", media: "none" }, { urls: [{ url: "https://post.example/p/8", media: "all" }] }]) {
       const r = await tools.call("WebFetch", args, plain);
       expect(r.isError).toBe(true);
       expect(textOf(r)).toContain("new shape");

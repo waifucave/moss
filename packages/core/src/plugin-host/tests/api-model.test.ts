@@ -7,6 +7,7 @@ import { API_CALLS } from "@waifucave/moss-plugin-sdk";
 import { modelApi } from "../api/model";
 import { createApiRouter } from "../api/router";
 import type { InternalCall, InternalRouter } from "../../providers/internal-router";
+import type { ModelTag } from "../../runtime-sdk/model-tag";
 import type { Provider } from "../../providers/types";
 
 const record = { id: "luna", enabled: true, state: "running", granted: [] } as never;
@@ -42,7 +43,7 @@ function fakeRouter(call: InternalCall): InternalRouter & { asked: string[] } {
 }
 
 const callFor = (provider: Provider): InternalCall => ({
-  provider, model: "light-1", tag: "fake/light-1", providerId: "fake",
+  provider, model: "light-1", tag: "fake/light-1" as ModelTag, providerId: "fake",
 });
 
 function setup(router: InternalRouter | null, sessionModel?: (id: string) => string | undefined) {
