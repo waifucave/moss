@@ -49,12 +49,14 @@ export interface MossSystemPromptInput {
   /**
    * WHICH computer tool this incarnation's capability record built (2026-10-07; ComputerV2 2026-10-08):
    * `"ComputerV2"` for the `computer_v2` server, `"Computer"` for the legacy `computer` one (the
-   * `computerUse.legacyComputer` A/B), `false` for neither (computer use off). Dispatch's base prompt names
+   * `computerUse.legacyComputer` A/B), `false` for neither (computer use off), `"unavailable"` for neither
+   * because this computer cannot run it (its helper is not here): dispatch's prompt then names no computer
+   * tool at all and does not say it is turned off. Dispatch's base prompt names
    * exactly that tool, so the prompt and the tool list cannot disagree. ABSENT reads as `"ComputerV2"` (computer
    * use is on by default; `true`, the pre-ComputerV2 boolean, reads the same). Chat never has a computer tool and its prompt never names one; code mode keeps the
    * runtime's own prompt.
    */
-  computerOffered?: DispatchComputerTool | boolean;
+  computerOffered?: DispatchComputerTool | boolean | "unavailable";
   /** WS-21: the incarnation runs on a router-built run folder — see `ContextAssembler.assemble`'s own
    *  `runHomeApplied` for exactly what stops being composed here. Absent/false: byte-identical. */
   runHomeApplied?: boolean;

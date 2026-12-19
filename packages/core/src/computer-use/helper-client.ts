@@ -126,6 +126,12 @@ export const launchServicesLauncher: HelperLauncher = {
 
 interface Pending { resolve(v: unknown): void; reject(e: unknown): void; timer: ReturnType<typeof setTimeout> }
 
+/** Is the helper app on this computer (where `helperAppPathFor` looks), by the same check the client launches on? A
+ *  stat, never a launch. Used before a daemon exists to say whether the computer tool and its skill are offered. */
+export function helperAppPresent(profile: MossProfile, launcher: HelperLauncher = launchServicesLauncher): boolean {
+  try { return launcher.installed(helperAppPathFor(profile)); } catch { return false; }
+}
+
 export interface HelperStatus {
   installed: boolean; running: boolean; version?: string; permissions?: HelperPermissions;
   /** The running helper speaks another protocol: nothing works until MOSS is updated. */
@@ -239,7 +245,7 @@ export class HelperClient {
       if (!this.launcher.installed(this.appPath)) {
         throw new HelperUnavailableError(this.deps.profile === "dev"
           ? "Winter Computer Use Dev is not built — run `bun run dev:helper`, then try again"
-          : "Winter Computer Use is not installed — reinstall MOSS, then try again", false);
+          : "Computer use is not available: its helper is not on this computer", false);
       }
       try { await this.launcher.launch(this.appPath); } catch (err) {
         throw new HelperUnavailableError(`Winter Computer Use could not be launched (${err instanceof Error ? err.message : "error"})`);
@@ -408,6 +414,14 @@ export class HelperClient {
     const conn = this.conn;
     if (conn === undefined) return;
     this.send(conn, method, params, 10_000).catch((err) => { try { onError?.(err); } catch { /* best effort */ } });
+  }
+
+  /** Is the helper usable on this computer right now: its app is where the client looks for it, or a connection to
+   *  it is open. A cheap, synchronous check (one stat); never connects or launches. A MOSS that ships no helper
+   *  answers false, and the computer tool is then not offered at all (`capabilities/index.ts`). */
+  present(): boolean {
+    if (this.conn !== undefined) return true;
+    try { return this.launcher.installed(this.appPath); } catch { return false; }
   }
 
   /** What Settings → Computer Use shows. Never launches the helper; asks a connected one for its status. */
