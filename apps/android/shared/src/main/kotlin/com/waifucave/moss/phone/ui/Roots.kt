@@ -335,7 +335,6 @@ fun MossApp(
                                     ConversationScreen(model, cards, onBack = open, preset = launch.composer,
                                         startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,
                                         botRow = bots.rows.firstOrNull { it.id == dest.bot.id },
-                                        onSearch = { stack.add(MossDest.Search) },
                                         onRoutines = { stack.add(MossDest.Routines(it)) },
                                         onBotSettings = { stack.add(MossDest.Preferences(it)) },
                                         onBell = { stack.add(if (cards.waitingCount > 0) MossDest.NeedsYou else MossDest.Notices) },

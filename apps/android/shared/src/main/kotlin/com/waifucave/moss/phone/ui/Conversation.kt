@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ChevronRight
@@ -121,6 +120,7 @@ private sealed class Item {
  * A conversation: messages, the turn's one status line, the cards that wait in it, and the composer. It serves a bot's
  * conversation and a coding session alike; the header is the bot's face and name, or the session's title, agent and mark.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConversationScreen(
     model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false, scrollTo: String? = null,
@@ -129,7 +129,7 @@ fun ConversationScreen(
     /** The Browser button was pressed: the watching of this conversation's tab, to show. */
     onBrowser: (TabWatchModel) -> Unit = {},
     botRow: com.waifucave.moss.phone.vm.BotRow? = null,
-    onSearch: (() -> Unit)? = null,
+    keyboardInsets: WindowInsets = WindowInsets.ime,
     onRoutines: (Bot) -> Unit = {}, onBotSettings: (Bot) -> Unit = {},
     onBell: (() -> Unit)? = null,
 ) {
@@ -139,7 +139,6 @@ fun ConversationScreen(
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     var closeRequest by remember(model) { mutableIntStateOf(0) }
-    var openRequest by remember(model) { mutableIntStateOf(0) }
     var pickerOpen by remember { mutableStateOf(preset.picker) }
     var controlsOpen by remember { mutableStateOf(preset.controls) }
     androidx.activity.compose.BackHandler(enabled = controlsOpen != null || pickerOpen) {
@@ -276,21 +275,6 @@ fun ConversationScreen(
             }
         }
     }
-    LaunchedEffect(imeOpen) { if (imeOpen) openRequest++ }
-    LaunchedEffect(openRequest) {
-        if (openRequest > 0) {
-            following = true
-            scrollToEnd()
-        }
-    }
-    // Preserve the reader's position during layout changes. Follow only if they were already at the bottom.
-    LaunchedEffect(list) {
-        snapshotFlow { list.layoutInfo.viewportSize to list.layoutInfo.afterContentPadding }.collect {
-            withFrameNanos { }
-            if (positioned && following && list.canScrollForward && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
-        }
-    }
-
     val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
     // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
     val botAccent = remember(bot?.name, bot?.face) { bot?.let { CardPalette.botAccent(it.name, it.face) } }
@@ -313,18 +297,24 @@ fun ConversationScreen(
         // The composer is measured first and its height handed to the list, the fade and the picker in the same pass
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(keyboardInsets).imeNestedScroll(),
+            anchor = {
+                if (positioned && following && !list.isScrollInProgress && latest.value > 0) {
+                    // Anchor the last item in the next measure, including a reply taller than the viewport.
+                    list.requestScrollToItem(latest.value - 1, 1_000_000)
+                }
+            },
             body = { composerH ->
                 Box(Modifier.fillMaxSize()) {
                 // The list passes under a bot's top and the composer, and its rows fade out only where they pass under them
                 // (Android's fading edge, over the bars' own heights): nothing of ours is drawn over a message, so text reads fully
                 // right up to both, and at rest the first and the last rows start right at them.
                 LazyColumn(
-                    state = list, modifier = Modifier.fillMaxSize().dismissOnDown(taps = true) {
+                    state = list, modifier = Modifier.fillMaxSize().dismissOnDown(taps = true, drags = !imeOpen || android.os.Build.VERSION.SDK_INT < 30) {
                         closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
                     }
                         .fadingEdges(list, top = if (bot != null) BOT_TOP_HEIGHT else 0.dp, bottom = composerH).testTag("conversation-list"),
-                    contentPadding = PaddingValues(start = side, end = side, top = if (bot != null) BOT_TOP_HEIGHT + 8.dp else 8.dp, bottom = composerH),
+                    contentPadding = PaddingValues(start = side, end = side, top = if (bot != null) BOT_TOP_HEIGHT + 8.dp else 8.dp, bottom = composerH + 14.dp),
                     // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
                 ) {
@@ -387,7 +377,7 @@ fun ConversationScreen(
                 }
             },
             composer = {
-                Column(Modifier.fillMaxWidth().imePadding().testTag("composer-area")) {
+                Column(Modifier.fillMaxWidth().testTag("composer-area")) {
                     model.errorText?.let { e ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.ErrorOutline, null, tint = c.secondary, modifier = Modifier.size(16.dp))
@@ -410,8 +400,7 @@ fun ConversationScreen(
                         QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
                             onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
                     } else {
-                        Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, onControls = { controlsOpen = it },
-                            closeRequest = closeRequest, onOpened = { openRequest++ })
+                        Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest)
                     }
                 }
             },
@@ -431,14 +420,14 @@ fun ConversationScreen(
                 if (!model.gone && model.question == null) ControlsOverlay(model, controlsOpen, onOpen = { controlsOpen = it }, composerHeight = composerH)
                 if (!model.gone && pickerOpen && model.question == null) {
                     Box(Modifier.fillMaxSize()) {
-                        ComposerPicker(model, onClose = { pickerOpen = false },
+                        ComposerPicker(model, onClose = { pickerOpen = false }, onControls = { pickerOpen = false; controlsOpen = it },
                             modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = composerH + 4.dp))
                     }
                 }
             },
         )
     }
-    if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onSearch, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
     // Under a bot's top, over the list (which passes under the top as it does): the line stays put wherever the person is.
     if (bot != null && model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = BOT_TOP_HEIGHT))
     }
@@ -472,7 +461,7 @@ private val BOT_CAPSULE_OVERLAP = 14.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () -> Unit, search: (() -> Unit)?, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
+private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT)
@@ -485,7 +474,6 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
                 navigationIcon = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         RoundButton(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", onClick = onBack)
-                        if (search != null) RoundButton(Icons.Filled.Search, "Search bots", onClick = search)
                     }
                 },
                 actions = {
@@ -794,16 +782,21 @@ private fun readableBytes(size: Long): String = when {
 @Composable
 private fun ComposerOverlay(
     modifier: Modifier,
+    anchor: () -> Unit,
     body: @Composable (composerHeight: Dp) -> Unit,
     composer: @Composable () -> Unit,
     overlay: @Composable (composerHeight: Dp) -> Unit,
 ) {
+    val previousRoom = remember { intArrayOf(-1) }
     SubcomposeLayout(modifier) { constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val loose = Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = height)
         val bar = subcompose("composer", composer).map { it.measure(loose) }
         val barHeight = bar.maxOfOrNull { it.height } ?: 0
+        val room = height - barHeight
+        if (previousRoom[0] >= 0 && room != previousRoom[0]) anchor()
+        previousRoom[0] = room
         val barDp = barHeight.toDp()
         val full = Constraints(minWidth = width, maxWidth = width, minHeight = height, maxHeight = height)
         val under = subcompose("body") { body(barDp) }.map { it.measure(full) }
