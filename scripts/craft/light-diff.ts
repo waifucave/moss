@@ -335,7 +335,7 @@ fn every_control_sits_inside_the_panel_at_every_width() {
         for frame in 0..3 {
             let raw = HeadlessView::raw_input(vec2(w, 900.0), 1.0, frame as f64 / 60.0, vec![]);
             let mut out = ctx.run_ui(raw, |ui| {
-                egui::TopBottomPanel::bottom("moss-fit").show(ui, |ui| {
+                egui::Panel::bottom("moss-fit").show(ui, |ui| {
                     crate::panels::bottombar::show(&mut app, ui);
                 });
             });
