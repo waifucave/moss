@@ -47,7 +47,12 @@ struct SessionsSidebar: View {
 
     var body: some View {
         if inSearchTab {
-            list.searchable(text: $query, isPresented: $searching, prompt: "Search sessions")
+            // The list is the side panel, never a page of its own: here (the search tab's page) it shows only what a search
+            // finds; with nothing typed the page offers a new session and the panel.
+            Group {
+                if query.isEmpty && !searching { startPage } else { list }
+            }
+            .searchable(text: $query, isPresented: $searching, prompt: "Search sessions")
                 .task { if searchOpens { try? await Task.sleep(for: .seconds(1.5)); searching = true } }
         } else {
             NavigationStack {
@@ -58,6 +63,23 @@ struct SessionsSidebar: View {
                     .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
             }
         }
+    }
+
+    /// The page when no session is open: start one, or open the sessions panel.
+    private var startPage: some View {
+        ContentUnavailableView {
+            Label("No session open", systemImage: "terminal")
+        } description: {
+            Text("Start one, or pick one from your sessions.")
+        } actions: {
+            Button("New session", action: onNew).buttonStyle(.borderedProminent).tint(Color.primary)
+                .accessibilityIdentifier("start-new")
+            if let onDrawer { Button("Sessions", action: onDrawer).tint(Color.primary).accessibilityIdentifier("start-sessions") }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
+        .firstScreenBar(waiting: cards.waitingCount, plusLabel: "New session", drawerLabel: "Sessions", onDrawer: onDrawer, onBell: onBell, onPlus: onNew)
+        .task { model.start() }
     }
 
     private var list: some View {
