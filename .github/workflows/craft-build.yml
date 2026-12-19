@@ -390,6 +390,20 @@ jobs:
           grep -rn '^name = ' .craft-work/libs/crates/*/Cargo.toml 2>/dev/null | grep -i theme | head -10 || true
           echo "--workspace-members"
           grep -n 'members' -A 8 .craft-work/libs/Cargo.toml | head -20 || true
+      - name: LightCraft i18n names probe (no cargo)
+        if: inputs.targets == 'b2-inputs-light-i18n'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor lightcraft --into .craft-work
+          echo "--files-with-old-keys"
+          grep -rln 'ArtCraft Website\|Join the ArtCraft Discord\|ArtCraft — more creative apps\|ArtCraft … more creative apps\|Join the ArtCraft community on Discord' .craft-work/lightcraft/crates .craft-work/lightcraft/apps --include='*.rs' | head -40
+          echo "--counts"
+          grep -rc 'ArtCraft Website\|Join the ArtCraft Discord\|more creative apps\|community on Discord' .craft-work/lightcraft/crates/ui-egui/src/i18n --include='*.rs' 2>/dev/null | grep -v ':0$' | head -30
+          echo "--samples"
+          grep -rn 'ArtCraft Website\|Join the ArtCraft Discord\|more creative apps' .craft-work/lightcraft/crates/ui-egui/src/i18n --include='*.rs' | head -12 | cut -c1-220
+          echo "--en-file"
+          ls .craft-work/lightcraft/crates/ui-egui/src/i18n | head -40
       - name: VectorCraft names probe (the last name hit's exact file and context)
         if: inputs.targets == 'b2-inputs-names'
         run: |
