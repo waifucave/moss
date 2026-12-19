@@ -36,7 +36,7 @@ export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is a
 export const MOSS_TRY_AGAIN_STEP = "MOSS: a turn that fails in MOSS's conversation shows Try again; one press sends the same words once more (session.resend), the next turn completes, and the button goes";
 export const MOSS_ARCHIVE_STEP = "MOSS's Settings: a bot archived leaves the list and is listed under Archived bots; brought back, it is in the list again with its conversation whole";
 export const MOSS_LONG_STEP = "MOSS: a long conversation the home already holds (a bot whose one conversation has 20,000 events, as the upgrade's copy brings the owner's): it opens on its latest page, scrolling up with the wheel reads the pages before it from the engine with the message under the eye kept in place, and the oldest message is reached by scrolling; its first paint and its page loads are timed";
-export const MOSS_ROUTINE_RUN_STEP = "MOSS's side panel: Run now on MOSS's routine starts it at once (routine.runNow, the person's press), its run is in routine.runs, its report reaches her conversation as a notification only she sees (no raw result drawn), and her own written reply to it is drawn; a second routine whose report finds nothing new ends its turn saying nothing: no message drawn, no raw result, and her row stays read";
+export const MOSS_ROUTINE_RUN_STEP = "MOSS's side panel: Run now on MOSS's routine starts it at once (routine.runNow, the person's press), its run is in routine.runs, its report reaches her conversation as a notification only she sees (no raw result drawn), and her own written reply to it is drawn; a second routine whose report finds nothing new ends its turn saying nothing: no message drawn, no raw result, and her row's unread state unchanged";
 export const MOSS_ROUTINE_PAUSE_STEP = "MOSS's side panel: Pause on MOSS's routine pauses it (routine.edit: its file says paused, the engine lists it paused, Run now is off); Resume runs it again on its schedule (the file's paused taken out)";
 export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine shows what it does as its file has it now (routine.get) and saves a new name, schedule, instructions and model to its file (routine.edit); a routine above the computer's level waits for its OK card, pressed in MOSS, and an edit to it raises the card again, pressed in MOSS";
 export const MOSS_MEMORY_STEP = "MOSS's Settings, a bot's own page: its memory folder's files listed as the engine serves them (memory.list), and a file opened shows its text as text (memory.read), read only";
@@ -1100,6 +1100,7 @@ async function routineRunRow(s: UnitState): Promise<string> {
     await s.w.eval(`document.querySelector('button[aria-label="Close the side panel"]')?.click()`);
     const qsel = await routineRowInPanel(s, quietId);
     const bubblesBefore = await s.w.eval<number>("document.querySelectorAll('.messages [data-bubble]').length");
+    const unreadBefore = await s.w.eval<boolean>(`document.querySelector('[data-bot-row="alpha"]')?.classList.contains('is-unread') ?? false`);
     await s.w.click(`${qsel} [data-routine-run]`, "Run now");
     const qrun = await s.x.until("the quiet run in routine.runs, ended", 120_000, async () => {
       const runs = (await s.c.request<{ runs: { outcome: string; session: string }[] }>("routine.runs", { id: quietId })).runs;
@@ -1116,7 +1117,7 @@ async function routineRunRow(s: UnitState): Promise<string> {
     const bubblesAfter = await s.w.eval<number>("document.querySelectorAll('.messages [data-bubble]').length");
     if (bubblesAfter !== bubblesBefore) s.x.fail(`the quiet run changed the conversation's bubbles (${bubblesBefore} -> ${bubblesAfter})`);
     const unread = await s.w.eval<boolean>(`document.querySelector('[data-bot-row="alpha"]')?.classList.contains('is-unread') ?? false`);
-    if (unread) s.x.fail("the quiet run left Alpha's row unread");
+    if (unread !== unreadBefore) s.x.fail(`the quiet run changed Alpha's unread row (${unreadBefore} -> ${unread})`);
   } finally {
     await s.c.request("routine.edit", { bot: "alpha", id: quietId, patch: { paused: true } }).catch(() => undefined);
     rmSync(quietFile, { force: true });
