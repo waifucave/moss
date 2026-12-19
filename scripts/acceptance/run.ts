@@ -1502,9 +1502,8 @@ async function outsideTurns(c: MossClient, session: string): Promise<{ status: S
   const url = `http://127.0.0.1:${site.port}/moss-outside-probe`;
   const command = netCommand(url);
   /** Waits for the event in Alpha's conversation (after `from`) that carries one of `marks`, and, with `turnAfter`, for a
-   *  turn of hers to end after it. A child agent's report starts her a turn (or folds into a running one); a side
-   *  thread's result is a note, kept for her next turn, which starts none (packages/core/src/sessions/durable-host.ts
-   *  #post). */
+   *  turn of hers to end after it. A child agent's report and a side thread's result (given as a notification she
+   *  writes up) each start her a turn (or fold into a running one). */
   const settled = async (what: string, from: number, marks: string[], turnAfter: boolean) => until(what, 120_000, async () => {
     const evs = (await history(c, session)).filter((e) => typeof e.seq === "number" && e.seq > from);
     const at = evs.find((e) => marks.some((m) => JSON.stringify(e).includes(m)));
@@ -1561,8 +1560,9 @@ async function outsideTurns(c: MossClient, session: string): Promise<{ status: S
       .catch((err: unknown) => fail(`${why(err)} (the side thread ${side}; ${fake!.requests.length - asked} request(s) reached the fake)`));
     // A refusal comes back as the tool's result, not flagged as an error (as the denial above): read by what it says.
     if (!sideCall.text.includes("a side thread has no user to approve it")) fail(`the side thread's flagged call wasn't refused as a side thread's: ${sideCall.text.slice(0, 300)}`);
-    // Its result posts into Alpha's conversation, as a note her next turn reads.
-    await settled("the routine's result in Alpha's conversation (a note for her next turn)", alphaSeq, [side, "Outside probe"], false);
+    // Its result reaches Alpha as a notification she writes up: her turn on it ends, and no raw result is drawn.
+    await settled("the routine's result in Alpha's conversation (a notification she writes up)", alphaSeq, [side, "Outside probe"], true);
+    if ((await history(c, session)).some((e) => e.type === "routine_result" && (e as { sideThread?: string }).sideThread === side)) fail("the side thread's raw result is drawn in Alpha's conversation beside her notification");
     const sideCards = [...(await cards(c).catch(() => [])), ...raised].filter((k) => !before.has(k.id));
     if (sideCards.length > 0) fail(`the side thread's flagged call raised ${sideCards.map((k) => k.kind).join(", ")} (it should be refused with no card)`);
     if (hits !== 1) fail(`the side thread's flagged call reached the run's server`);
@@ -7416,6 +7416,18 @@ async function scheduledRoutineTurn(c: MossClient, session: string): Promise<{ s
     const done = runs.find((r) => r.routine === listed.id && r.outcome === "done")!;
     const sideAsked = fake!.requests.slice(asked).filter((r) => r.lastUserText.includes(tag)).length;
     if (sideAsked === 0) fail("no request of its side thread reached the model");
+    // Its report reached Alpha as a notification (not drawn raw), she took a turn on it, and her written reply
+    // is in her conversation.
+    await until("her written reply to the scheduled run's report", 90_000, async () => {
+      const events = (await c.request<{ events: { type: string; text?: string; sideThread?: string }[] }>("bot.conversation", { id: "alpha", limit: 400 })).events;
+      if (events.some((e) => e.type === "routine_result" && e.sideThread === done.session)) fail("the raw result of the scheduled run is drawn in her conversation beside her notification");
+      const notice = events.find((e) => e.type === "routine_notification" && e.sideThread === done.session);
+      if (notice === undefined) return undefined;
+      if (!(notice.text ?? "").includes(`ACCEPTANCE-REPLY-OK ${tag}`)) fail(`the scheduled run's notification isn't its side thread's reply: ${(notice.text ?? "").slice(0, 200)}`);
+      const askedModel = fake!.requests.slice(asked).some((q) => q.lastUserText.includes(`<routine-result`) && q.lastUserText.includes(tag));
+      if (!askedModel) return undefined;
+      return events.some((e) => e.type === "assistant_message" && (e.text ?? "").includes(tag)) ? true : undefined;
+    }, 1_000).catch((err: unknown) => fail(`the scheduled run's report was not written up by Alpha: ${why(err)}`));
     // Removed as the Routine tool says a routine is: its file deleted. It leaves routine.list, so it fires no more.
     rmSync(file, { force: true });
     await until("the routine gone from routine.list once its file is deleted", 30_000, async () => ((await c.request<{ routines: Listed[] }>("routine.list", { bot: "alpha" })).routines.some((r) => r.id === listed.id) ? undefined : true), 500);

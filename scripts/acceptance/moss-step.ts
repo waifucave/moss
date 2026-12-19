@@ -36,11 +36,11 @@ export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is a
 export const MOSS_TRY_AGAIN_STEP = "MOSS: a turn that fails in MOSS's conversation shows Try again; one press sends the same words once more (session.resend), the next turn completes, and the button goes";
 export const MOSS_ARCHIVE_STEP = "MOSS's Settings: a bot archived leaves the list and is listed under Archived bots; brought back, it is in the list again with its conversation whole";
 export const MOSS_LONG_STEP = "MOSS: a long conversation the home already holds (a bot whose one conversation has 20,000 events, as the upgrade's copy brings the owner's): it opens on its latest page, scrolling up with the wheel reads the pages before it from the engine with the message under the eye kept in place, and the oldest message is reached by scrolling; its first paint and its page loads are timed";
-export const MOSS_ROUTINE_RUN_STEP = "MOSS's side panel: Run now on MOSS's routine starts it at once (routine.runNow, the person's press), its run is in routine.runs, and its result is drawn in her conversation";
+export const MOSS_ROUTINE_RUN_STEP = "MOSS's side panel: Run now on MOSS's routine starts it at once (routine.runNow, the person's press), its run is in routine.runs, its report reaches her conversation as a notification only she sees (no raw result drawn), and her own written reply to it is drawn";
 export const MOSS_ROUTINE_PAUSE_STEP = "MOSS's side panel: Pause on MOSS's routine pauses it (routine.edit: its file says paused, the engine lists it paused, Run now is off); Resume runs it again on its schedule (the file's paused taken out)";
-export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine shows what it does as its file has it now (routine.get) and saves a new name, schedule and instructions to its file (routine.edit); a routine above the computer's level waits for its OK card, pressed in MOSS, and an edit to it raises the card again, pressed in MOSS";
+export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine shows what it does as its file has it now (routine.get) and saves a new name, schedule, instructions and model to its file (routine.edit); a routine above the computer's level waits for its OK card, pressed in MOSS, and an edit to it raises the card again, pressed in MOSS";
 export const MOSS_MEMORY_STEP = "MOSS's Settings, a bot's own page: its memory folder's files listed as the engine serves them (memory.list), and a file opened shows its text as text (memory.read), read only";
-export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fails (Run now on MOSS's routine, its model's call refused) shows in her conversation that it failed and why, marked as a failure";
+export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fails (Run now on MOSS's routine, its model's call refused) tells her it failed and why as a notification she writes up in her conversation, with no raw result drawn";
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
 export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
@@ -1055,7 +1055,7 @@ async function routineRowInPanel(s: UnitState, id: string): Promise<string> {
   return sel;
 }
 
-async function routineOf(s: UnitState, id: string): Promise<{ id: string; name: string; state: string; file: string; triggers: { type: string; summary: string }[] } | undefined> {
+async function routineOf(s: UnitState, id: string): Promise<{ id: string; name: string; state: string; file: string; model?: string; triggers: { type: string; summary: string }[] } | undefined> {
   return (await s.c.request<{ routines: { id: string; name: string; state: string; file: string; triggers: { type: string; summary: string }[] }[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.id === id);
 }
 
@@ -1070,11 +1070,22 @@ async function routineRunRow(s: UnitState): Promise<string> {
   const said = await s.w.waitFor<string>("MOSS's word on the run", `document.querySelector(${JSON.stringify(`${sel} [data-routine-said]`)})?.textContent ?? null`, 30_000);
   if (!said.startsWith("Started")) s.x.fail(`Run now: "${said}"`);
   const run = await s.x.until("the run in routine.runs, ended", 120_000, async () => {
-    const runs = (await s.c.request<{ runs: { outcome: string; summary?: string }[] }>("routine.runs", { id: r.id })).runs;
+    const runs = (await s.c.request<{ runs: { outcome: string; summary?: string; session: string }[] }>("routine.runs", { id: r.id })).runs;
     return runs.length > runsBefore && runs[0]!.outcome !== "running" ? runs[0] : undefined;
   }, 500);
-  const note = await s.w.waitFor<string>("its result drawn in her conversation", `[...document.querySelectorAll('.messages [data-bubble=note]')].map((n) => n.textContent).find((t) => t.startsWith(${JSON.stringify(`Routine "${r.name}"`)})) ?? null`, 60_000);
-  return `Run now pressed on "${r.name}": "${said}"; routine.runs has the run (${run.outcome}${run.summary !== undefined ? `: ${run.summary.slice(0, 50)}` : ""}); her conversation shows "${note.slice(0, 90)}"`;
+  // Her report came as a notification (not drawn raw), and she wrote it up: her reply is in the conversation.
+  const written = await s.x.until("her written reply to the routine's report", 120_000, async () => {
+    const events = (await s.c.request<{ events: { type: string; text?: string; sideThread?: string; ts?: number }[] }>("bot.conversation", { id: "alpha", limit: 400 })).events;
+    if (events.some((e) => e.type === "routine_result" && e.sideThread === run.session)) s.x.fail(`the raw result of ${r.name}'s run was drawn in her conversation beside her notification`);
+    const notice = events.find((e) => e.type === "routine_notification" && e.sideThread === run.session);
+    if (notice === undefined) return undefined;
+    const reply = events.find((e) => e.type === "assistant_message" && (e.text ?? "").includes("ACCEPTANCE-TAG-MOSSROUTINE"));
+    return reply !== undefined ? { notice: notice.text ?? "", reply: reply.text ?? "" } : undefined;
+  }, 500);
+  const bubble = await s.w.waitFor<string>("her written reply drawn in the conversation", `[...document.querySelectorAll('.messages [data-bubble=bot]')].map((n) => n.textContent).find((t) => (t ?? "").includes("ACCEPTANCE-TAG-MOSSROUTINE")) ?? null`, 60_000);
+  const rawDrawn = await s.w.eval<boolean>(`[...document.querySelectorAll('.messages [data-bubble=note]')].some((n) => (n.textContent ?? "").startsWith(${JSON.stringify(`Routine "${r.name}"`)}))`);
+  if (rawDrawn) s.x.fail(`the raw result of ${r.name}'s run is drawn in her conversation as a note`);
+  return `Run now pressed on "${r.name}": "${said}"; routine.runs has the run (${run.outcome}${run.summary !== undefined ? `: ${run.summary.slice(0, 50)}` : ""}); her conversation shows her own reply ("${bubble.slice(0, 90)}") to a notification carrying "${written.notice.slice(0, 60)}", and no raw result`;
 }
 
 async function routinePauseRow(s: UnitState): Promise<string> {
@@ -1110,13 +1121,19 @@ async function routineEditRow(s: UnitState): Promise<string> {
   await s.w.type(`${sel} [data-routine-name]`, name);
   await s.w.type(`${sel} [data-routine-schedule]`, "every 12h");
   await s.w.type(`${sel} [data-routine-instructions]`, t);
+  // Its model, from the same rows the bot's own model picker has: the last model the engine offers.
+  await s.w.waitFor("the edit form's model rows", `(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}); return e && e.options.length > 1 ? e.options.length : null; })()`, 20_000);
+  const chosenModel = await s.w.eval<string>(`(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}); return [...e.options].map((o) => o.value).filter((v) => v !== "").at(-1) ?? ""; })()`);
+  if (chosenModel === "") s.x.fail("the edit form's model rows offer no model");
+  await s.w.eval(`(() => { const e = document.querySelector(${JSON.stringify(`${sel} [data-routine-model]`)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, ${JSON.stringify(chosenModel)}); e.dispatchEvent(new Event('change', { bubbles: true })); return e.value === ${JSON.stringify(chosenModel)}; })()`);
   await s.w.click(`${sel} [data-routine-save]`, "Save");
   const saved = await s.x.until("the engine's routine with the edit", 20_000, async () => {
     const v = await routineOf(s, r.id);
-    return v !== undefined && v.name === name && v.triggers.some((x) => x.type === "schedule" && x.summary === "every 12h") ? v : undefined;
+    return v !== undefined && v.name === name && v.model === chosenModel && v.triggers.some((x) => x.type === "schedule" && x.summary === "every 12h") ? v : undefined;
   }, 300).catch(async () => s.x.fail(`the edit didn't reach the routine: ${await s.w.eval<string>(`document.querySelector(${JSON.stringify(`${sel} [data-routine-said]`)})?.textContent ?? 'nothing said'`)}`));
   const text = readFileSync(routineFile(s, saved.file), "utf8");
   if (!text.includes(t) || !text.includes(`id: ${r.id}`)) s.x.fail(`its file (${saved.file}) doesn't hold the new instructions under its own id`);
+  if (!text.includes(`model: "${chosenModel}"`)) s.x.fail(`its file (${saved.file}) doesn't hold the model picked for it`);
   const got = await s.c.request<{ instructions: string }>("routine.get", { bot: "alpha", id: r.id });
   if (!got.instructions.includes(t)) s.x.fail("routine.get doesn't give the new instructions");
   s.routine = { id: r.id, name };
@@ -1144,7 +1161,7 @@ async function routineEditRow(s: UnitState): Promise<string> {
   const waiting = (await routineOf(s, rid))?.state;
   await s.w.pressApprove(card2.id);
   await s.x.until("the edited raised routine active again", 30_000, async () => ((await routineOf(s, rid))?.state === "active" ? true : undefined), 300);
-  return `Edit on "${r.name}": the form showed its instructions as its file had them (routine.get); saved as "${name}", every 12h, new instructions: the engine and its file (${saved.file}, id ${r.id}) have them; a hand-written routine at ${above} (above ${here.name}'s ${here.level}) raised its OK card (${card1.kind}), pressed in MOSS, active; edited in MOSS it was ${waiting ?? "?"} on a new card (${card2.kind}), pressed in MOSS, active again`;
+  return `Edit on "${r.name}": the form showed its instructions as its file had them (routine.get); saved as "${name}", every 12h, new instructions on ${chosenModel}: the engine and its file (${saved.file}, id ${r.id}) have them; a hand-written routine at ${above} (above ${here.name}'s ${here.level}) raised its OK card (${card1.kind}), pressed in MOSS, active; edited in MOSS it was ${waiting ?? "?"} on a new card (${card2.kind}), pressed in MOSS, active again`;
 }
 
 async function memoryRow(s: UnitState): Promise<string> {
@@ -1172,7 +1189,8 @@ async function memoryRow(s: UnitState): Promise<string> {
 }
 
 /** A routine whose run fails: written by hand for Alpha (its instructions the fake provider's refusal, until healed),
- *  Run now in the side panel, and the note in her conversation says it failed and why. */
+ *  Run now in the side panel, and the bot is told it failed and why as a notification (not drawn raw) which she
+ *  takes a turn on and writes up in her conversation. */
 async function routineFailRow(s: UnitState): Promise<string> {
   const fid = randomBytes(3).toString("hex").toUpperCase();
   const rid = `r_fail${randomBytes(4).toString("hex")}`;
@@ -1184,14 +1202,26 @@ async function routineFailRow(s: UnitState): Promise<string> {
     const sel = await routineRowInPanel(s, rid);
     await s.w.click(`${sel} [data-routine-run]`, "Run now");
     const run = await s.x.until("its run in routine.runs, ended", 120_000, async () => {
-      const runs = (await s.c.request<{ runs: { outcome: string; summary?: string }[] }>("routine.runs", { id: rid })).runs;
+      const runs = (await s.c.request<{ runs: { outcome: string; summary?: string; session: string }[] }>("routine.runs", { id: rid })).runs;
       return runs[0] !== undefined && runs[0].outcome !== "running" ? runs[0] : undefined;
     }, 500);
     if (run.outcome !== "failed") s.x.fail(`the run came out ${run.outcome}, not failed`);
-    const note = await s.w.waitFor<string>("the failure drawn in her conversation", `[...document.querySelectorAll('.messages [data-routine-failed]')].map((n) => n.textContent).find((t) => t.includes(${JSON.stringify(name)})) ?? null`, 60_000);
-    if (!/failed/.test(note)) s.x.fail(`the note doesn't say it failed: "${note}"`);
-    if (!/\(.+\)|: \S/.test(note.replace(`Routine "${name}"`, ""))) s.x.fail(`the note says no why: "${note}"`);
-    return `Run now on "${name}": routine.runs says failed; her conversation shows "${note.slice(0, 140)}", marked as a failure`;
+    // The notification told her it failed and why; she took a turn on it and wrote in the conversation; no raw
+    // result is drawn (her fake reply can't say the why in words, so the telling is read in the notification
+    // itself and in the model request her write-up turn made).
+    const told = await s.x.until("her failed notification and her reply", 120_000, async () => {
+      const events = (await s.c.request<{ events: { type: string; text?: string; sideThread?: string; failed?: boolean; ts?: number }[] }>("bot.conversation", { id: "alpha", limit: 400 })).events;
+      if (events.some((e) => e.type === "routine_result" && e.sideThread === run.session)) s.x.fail(`the raw failed result of ${name} was drawn in her conversation beside her notification`);
+      const notice = events.find((e) => e.type === "routine_notification" && e.sideThread === run.session);
+      if (notice === undefined) return undefined;
+      if (notice.failed !== true) s.x.fail(`the notification for ${name} doesn't say it failed: ${JSON.stringify(notice).slice(0, 200)}`);
+      if (!/The run failed \(.+\)/.test(notice.text ?? "")) s.x.fail(`the notification for ${name} says no why: "${(notice.text ?? "").slice(0, 200)}"`);
+      const asked = s.x.fake.requests.some((q) => q.lastUserText.includes(notice.text ?? ""));
+      const replied = events.slice(events.indexOf(notice) + 1).some((e) => e.type === "assistant_message");
+      return asked && replied ? notice.text ?? "" : undefined;
+    }, 500);
+    const bubble = await s.w.waitFor<string>("her reply drawn in the conversation after the failed run", `[...document.querySelectorAll('.messages [data-bubble=bot]')].map((n) => n.textContent).at(-1) ?? null`, 60_000);
+    return `Run now on "${name}": routine.runs says failed; she was told "${told.slice(0, 110)}" as a notification, took a turn on it (her reply drawn: "${(bubble ?? "").slice(0, 80)}"), and no raw result is drawn`;
   } finally {
     s.x.fake.heal(fid);
     await s.c.request("routine.edit", { bot: "alpha", id: rid, patch: { paused: true } }).catch(() => undefined);
