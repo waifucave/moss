@@ -99,7 +99,9 @@
       ],
       "patches": {
         "0001-page-palette.patch": "0808a9211c1087f4fdd76d726096f7ae54a4780da7dc0bd378ad16ecc092ecbf",
-        "0002-host-and-chrome.patch": "04a110b312fd3451a26eafa5fa3d5d041a9853e82000bd17e8bcfc0878bc19de"
+        "0002-host-and-chrome.patch": "04a110b312fd3451a26eafa5fa3d5d041a9853e82000bd17e8bcfc0878bc19de",
+        "0003-text-ink-tests.patch": "1dd833d38925d0976a393f0c557b039b4f5cc0d82ff7fd5c60bc6e4511ccddff",
+        "0004-toolbar-fit-tests.patch": "25666363267ae2b8bcc814a20ede0a68a9c7d3443da7651513819abd56ac7568"
       },
       "craftFonts": true
     },
