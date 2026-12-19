@@ -268,10 +268,36 @@ export class PreviewHost {
     });
   }
 
+  // A cold runtime can spend minutes in bootstatus. Keep it in the host, with
+  // short progress requests below both the host and desktop layer deadlines.
+  readonly #boots = new Map<string, Promise<Done>>();
+  async panelBoot(a: unknown, waitMs = 1500): Promise<Done | { pending: true }> {
+    if (!isObject(a) || typeof a.udid !== "string" || !UDID_RE.test(a.udid)) return refuse("That isn't a simulator's id");
+    const id = a.udid;
+    let job = this.#boots.get(id);
+    if (!job) {
+      if (a.poll) return refuse("The preview was restarted. Refresh the device list.");
+      job = this.boot(a);
+      this.#boots.set(id, job);
+      void job.finally(() => {
+        const expiry = setTimeout(() => { if (this.#boots.get(id) === job) this.#boots.delete(id); }, 30_000);
+        expiry.unref?.();
+      });
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([job, new Promise<{ pending: true }>((resolve) => {
+        timer = setTimeout(() => resolve({ pending: true }), waitMs);
+      })]);
+      if ("ok" in result && this.#boots.get(id) === job) this.#boots.delete(id);
+      return result;
+    } finally { clearTimeout(timer); }
+  }
+
   async boot(a: unknown, agent?: string): Promise<Done> {
     const udid = isObject(a) && typeof a.udid === "string" && UDID_RE.test(a.udid) ? a.udid : undefined;
     if (udid === undefined) return refuse("that isn't a simulator's id");
-    const booted = await this.#simctl(["boot", udid]);
+    const booted = await this.#simctl(["boot", udid], BOOT_MS);
     if (!booted.ok) return booted;
     this.#forget(udid);
     this.#owned.set(udid, agent ? { agent } : {});
@@ -501,7 +527,7 @@ export const ui = {
   touch: (a: unknown) => ready().touch(a),
   fetchTool: () => ready().fetchTool(),
   shutdown: (a: unknown) => ready().shutdown(a),
-  boot: (a: unknown) => ready().boot(a),
+  boot: (a: unknown) => ready().panelBoot(a),
   install: (a: unknown) => ready().install(a),
   launch: (a: unknown) => ready().launch(a),
   open: (a: unknown) => ready().open(a),

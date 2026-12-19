@@ -136,8 +136,9 @@ export class PluginDownloads {
     const dir = this.#o.carriedPreview;
     if (!dir || pluginId !== "preview" || name !== "baguette" || !SHA256_RE.test(d.sha256) || current.state !== "absent") return current;
     const archive = join(dir, d.sha256 + ".tar.gz");
-    if (!existsSync(archive)) return current;
-    await this.#fetch(pluginId, name, d, this.#removals.get(pluginId) ?? 0, archive).catch(() => {});
+    const removals = this.#removals.get(pluginId) ?? 0;
+    if (!await lstat(archive).catch(() => undefined)) return current;
+    await this.#fetch(pluginId, name, d, removals, archive).catch(() => {});
     return this.status(pluginId, name, d);
   }
 

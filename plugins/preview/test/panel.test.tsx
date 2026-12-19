@@ -42,6 +42,7 @@ function fakes(status: StatusAnswer, open: OpenAnswer): { api: any } & Fakes {
       call: async (name: string, args: any) => {
         calls.push({ name, args });
         if (name === "status") return { ...status };
+        if (name === "boot" && !args.poll && replies.cold) return { pending: true };
         if (name === "open") {
           if (open.kind === "streaming") {
             attach();
@@ -172,10 +173,12 @@ describe("the panel's states", () => {
     const f = fakes(devices, STREAMING);
     mount(f);
     await flush();
+    f.replies.cold = true;
     devices.devices[0]!.state = "Booted";
     fireEvent.click(screen.getByText(text("preview.boot")));
     await flush();
     expect(document.querySelector("canvas")).not.toBeNull();
+    expect(f.calls.filter((c) => c.name === "boot").at(-1)?.args.poll).toBe(true);
     expect(document.querySelector("option")?.textContent).toContain("Running");
     devices.devices[0]!.state = "Shutdown";
     fireEvent.click(screen.getByText(text("preview.shutdown")));

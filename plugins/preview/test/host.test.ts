@@ -92,6 +92,22 @@ describe("the simulators", () => {
     ]);
   });
 
+  test("a cold boot outlives a layer call and progress checks never issue another boot", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((done) => { finish = done; });
+    const run = fakeRun();
+    const t = make({ run: { calls: run.calls, run: async (program, args, opts) => {
+      if (args?.[1] === "bootstatus") await pending;
+      return run.run(program, args, opts);
+    } } });
+    expect(await t.host.panelBoot({ udid: UDID }, 5)).toEqual({ pending: true });
+    expect(await t.host.panelBoot({ udid: UDID, poll: true }, 5)).toEqual({ pending: true });
+    finish();
+    expect(await t.host.panelBoot({ udid: UDID, poll: true })).toEqual({ ok: true });
+    expect(run.calls.map((c) => c.args[1])).toEqual(["boot", "bootstatus"]);
+    await t.host.dispose();
+  });
+
   test("boot, install and launch go through xcrun simctl, one call each", async () => {
     const t = make();
     expect(await t.host.boot({ udid: UDID })).toEqual({ ok: true });

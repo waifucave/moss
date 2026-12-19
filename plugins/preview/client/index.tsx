@@ -37,6 +37,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
   const [ended, setEnded] = useState(false);
   const attempted = useRef("");
   const latest = useRef(0);
+  const mounted = useRef(false);
 
   const refresh = useCallback(async (preferred?: string) => {
     const request = ++latest.current;
@@ -88,6 +89,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
 
   // The screen's stream is accepted before the host half is asked to open it.
   useEffect(() => {
+    mounted.current = true;
     const accepted = api.streams.accept(FRAMES_STREAM, (body) => {
       setEnded(false);
       setStream({ gen: ++gen.current, body });
@@ -101,6 +103,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
       setNote({ text: typeof e.code === "number" ? t("preview.endedCode", { code: e.code }) : typeof e.signal === "string" ? t("preview.endedSignal", { signal: e.signal }) : typeof e.why === "string" ? t("preview.endedReason", { reason: e.why }) : t("preview.ended") });
     });
     return () => {
+      mounted.current = false;
       ++latest.current;
       accepted();
       heard();
@@ -109,7 +112,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
   }, [api, t, owner]);
 
   const call = useCallback(async (name: string, args: unknown) => {
-    const r = (await api.host.call(name, args, name === "boot" ? { timeoutMs: 330_000 } : undefined).catch((e) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }))) as { ok?: boolean; message?: string };
+    const r = (await api.host.call(name, args).catch((e) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }))) as { ok?: boolean; message?: string; pending?: boolean };
     if (r?.ok === false && r.message) setNotice(t("preview.failed", { message: r.message }));
     else if (r?.ok === true) setNotice(null);
     return r;
@@ -140,7 +143,9 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
   const boot = async () => {
     setNote({ text: t("preview.booting") });
     setBusy(true);
-    const result = await call("boot", { udid });
+    let result = await call("boot", { udid });
+    while (mounted.current && result?.pending) result = await call("boot", { udid, poll: true });
+    if (!mounted.current) return;
     if (result?.ok === false) {
       setBusy(false);
       setNote({ text: result.message ?? t("preview.problem"), problem: true });
