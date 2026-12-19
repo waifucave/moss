@@ -751,7 +751,15 @@ private fun ActionRow(action: ToolAction, open: Boolean, toggle: () -> Unit) {
 
 internal fun replyViewer(context: android.content.Context, file: java.io.File, picture: Boolean): Intent {
     val uri = FileProvider.getUriForFile(context, context.packageName + ".replyfiles", file)
-    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
-        ?: if (picture) "image/*" else "application/octet-stream"
+    val extension = file.extension.lowercase()
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: when (extension) {
+        "pdf" -> "application/pdf"
+        "txt", "log" -> "text/plain"
+        "csv" -> "text/csv"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "zip" -> "application/zip"
+        else -> if (picture) "image/*" else "application/octet-stream"
+    }
     return Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 }
