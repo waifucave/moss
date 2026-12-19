@@ -1,6 +1,9 @@
 package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -44,24 +47,39 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
     var agents by remember { mutableStateOf(false) }
     var folders by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
+    var showLevel by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    if (showLevel) AlertDialog(onDismissRequest = { showLevel = false }, title = { Text("Approval level") },
+        text = { Text("The new session follows your computer’s level. You can change it once the session starts.") },
+        confirmButton = { TextButton(onClick = { showLevel = false }) { Text("Done") } })
     LaunchedEffect(model) { if (model.backends.isEmpty()) model.load() }
     Scaffold(containerColor = c.background, topBar = {
         CenterAlignedTopAppBar(title = { Text("New session", style = MossType.title) },
             navigationIcon = { PanelButton(open) },
             actions = { IconButton(onClick = options) { Icon(Icons.Outlined.Tune, "Session options") } })
     }, bottomBar = {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 22.dp).padding(bottom = LocalTabSpace.current + 10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(model.prompt, { model.prompt = it }, modifier = Modifier.fillMaxWidth().onFocusChanged { editing = it.hasFocus }.testTag("new-prompt"),
-                enabled = !starting && !model.starting, shape = RoundedCornerShape(26.dp), maxLines = 5,
-                placeholder = { Text("Message", Modifier.fillMaxWidth(), textAlign = if (editing) TextAlign.Start else TextAlign.Center) },
-                leadingIcon = { IconButton(onClick = options) { Icon(Icons.Filled.Add, "Choose session options") } },
-                trailingIcon = {
-                    if (model.prompt.isBlank()) Icon(Icons.Outlined.Mic, null, tint = c.text)
-                    else IconButton(onClick = start, enabled = !starting && !pending && model.canStart) {
-                        Icon(Icons.Filled.ArrowUpward, "Start and send", tint = if (model.canStart && model.prompt.isNotBlank()) c.text else c.secondary)
-                    }
-                })
+        Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = LocalTabSpace.current)
+            .dismissOnDown { focusManager.clearFocus() }) {
+            ComposerFrame(editing, field = { modifier ->
+                Box(modifier, contentAlignment = Alignment.CenterStart) {
+                    if (model.prompt.isEmpty()) FadingText("Message", MossType.body, c.secondary, Modifier.fillMaxWidth(),
+                        textAlign = if (editing) TextAlign.Start else TextAlign.Center)
+                    BasicTextField(model.prompt, { model.prompt = it }, enabled = !starting && !model.starting,
+                        textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 5,
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { editing = it.isFocused }.testTag("new-prompt"))
+                }
+            }, plus = {
+                IconButton(onClick = options, modifier = Modifier.size(44.dp)) { Icon(Icons.Filled.Add, "Choose session options", tint = c.text) }
+            }, trailing = {
+                if (model.prompt.isBlank()) Icon(Icons.Outlined.Mic, null, tint = c.text, modifier = Modifier.size(44.dp).padding(10.dp))
+                else InverseCircle(36.dp, "Start and send", !starting && !pending && model.canStart, start) {
+                    Icon(Icons.Filled.ArrowUpward, null, tint = c.onInverse)
+                }
+            }) {
+                val name = model.modelChoices.firstOrNull { it.id == model.model }?.name ?: "Model and effort"
+                ModelEffortChip(name, model.effort, options, Modifier.weight(1f))
+                LevelButton(null, null) { showLevel = true }
+            }
         }
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(20.dp),

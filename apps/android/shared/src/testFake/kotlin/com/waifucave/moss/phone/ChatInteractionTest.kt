@@ -158,9 +158,11 @@ class ChatInteractionTest {
         }
         compose.onNodeWithTag("composer-input").performTouchInput { click(center) }
         compose.onNodeWithTag("composer-input").assertIsFocused()
+        compose.onNodeWithTag("session-controls").assertIsDisplayed()
         compose.onNodeWithTag("composer-row").performTouchInput { swipeDown() }
         compose.waitForIdle()
         compose.onNodeWithTag("composer-input").assertIsNotFocused()
+        compose.onNodeWithTag("session-controls").assertDoesNotExist()
         compose.onNodeWithText("Continue here").assertIsDisplayed()
     }
 

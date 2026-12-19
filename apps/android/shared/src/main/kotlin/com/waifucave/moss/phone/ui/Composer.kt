@@ -100,9 +100,9 @@ object ComposerRules {
 private fun hasCamera(context: android.content.Context): Boolean =
     context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
 
-/** One row on both apps. The attachment menu also holds the coding session controls. */
+/** One input slot keeps focus while the coding controls move below it. */
 @Composable
-fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, closeRequest: Int = 0) {
+fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, closeRequest: Int = 0, onControls: (String) -> Unit = {}) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -113,6 +113,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     var presetOpen by remember(preset.focus) { mutableStateOf(preset.focus) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val expanded = focused || presetOpen || (twoRow && pickerOpen)
+    val tall = twoRow && expanded
     LaunchedEffect(closeRequest) {
         if (closeRequest != 0) {
             presetOpen = false
@@ -174,28 +175,46 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     }) {
         model.quote?.let { QuoteStrip(it) { model.replyTo(null) } }
         if (model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()) StagedStrip(model)
-        val shape = RoundedCornerShape(24.dp)
-        Column(
-            Modifier.padding(horizontal = if (twoRow) 16.dp else 22.dp).padding(bottom = 12.dp)
-                .fillMaxWidth()
-                .shadow(6.dp, shape, ambientColor = c.text.copy(alpha = 0.25f), spotColor = c.text.copy(alpha = 0.25f))
-                .background(c.softButton, shape)
-                .border(0.5.dp, c.stroke, shape)
-                .animateContentSize()
-                .testTag("composer-row"),
-        ) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (hasRows) plus() else Spacer(Modifier.width(44.dp))
-                field(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 7.dp))
-                trailing()
-            }
+        ComposerFrame(tall, field, { if (hasRows) plus() else Spacer(Modifier.width(44.dp)) }, trailing) {
+            val group = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))
+            ModelEffortChip(group?.base?.shortName ?: group?.title ?: "Model and effort", offers.effort,
+                onClick = { onControls(Controls.MODEL) }, modifier = Modifier.weight(1f))
+            LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { onControls(Controls.LEVEL) })
         }
     }
 }
 
 @Composable
-private fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+internal fun ComposerFrame(tall: Boolean, field: @Composable (Modifier) -> Unit, plus: @Composable () -> Unit,
+                           trailing: @Composable () -> Unit, controls: @Composable RowScope.() -> Unit) {
+    val c = MossTheme.colors
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        Modifier.padding(horizontal = 22.dp).padding(bottom = if (LocalTabSpace.current > 0.dp) 10.dp else 12.dp)
+            .fillMaxWidth()
+            .shadow(6.dp, shape, ambientColor = c.text.copy(alpha = 0.25f), spotColor = c.text.copy(alpha = 0.25f))
+            .background(c.softButton, shape)
+            .border(0.5.dp, c.stroke, shape)
+            .animateContentSize()
+            .testTag("composer-row"),
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = if (tall) 12.dp else 2.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (!tall) { plus() }
+            field(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 7.dp))
+            if (!tall) trailing()
+        }
+        if (tall) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(bottom = 4.dp).testTag("session-controls"),
+            verticalAlignment = Alignment.CenterVertically) {
+            plus()
+            controls()
+            trailing()
+        }
+    }
+}
+
+@Composable
+internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val c = MossTheme.colors
     val base = Modifier.size(44.dp)
     val m = if (onClick != null && label != null) base.clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label }
@@ -255,7 +274,7 @@ private enum class Page { rows, effort, model, plugins }
  * commands, Effort, and Model in a coding session. A row is shown only when offered.
  */
 @Composable
-fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modifier = Modifier, onControls: (String) -> Unit = {}) {
+fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -305,14 +324,6 @@ fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modi
     ) {
         when (page) {
             Page.rows -> {
-                if (model.kind == ConversationKind.codingSession) {
-                    Row(Modifier.fillMaxWidth().testTag("session-controls"), verticalAlignment = Alignment.CenterVertically) {
-                        val group = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))
-                        ModelEffortChip(group?.base?.shortName ?: group?.title ?: "Model and effort", offers.effort,
-                            onClick = { onControls(Controls.MODEL) }, modifier = Modifier.weight(1f))
-                        LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { onControls(Controls.LEVEL) })
-                    }
-                }
                 offers.modes.forEach { mode ->
                     PickerRow(mode.name, Icons.Outlined.Bolt, selected = mode.selected) {
                         scope.launch { model.setMode(mode) }

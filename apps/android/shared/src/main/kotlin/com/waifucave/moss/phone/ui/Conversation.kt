@@ -389,7 +389,7 @@ fun ConversationScreen(
                         QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
                             onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
                     } else {
-                        Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest)
+                        Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, onControls = { controlsOpen = it })
                     }
                 }
             },
@@ -409,7 +409,7 @@ fun ConversationScreen(
                 if (!model.gone && model.question == null) ControlsOverlay(model, controlsOpen, onOpen = { controlsOpen = it }, composerHeight = composerH)
                 if (!model.gone && pickerOpen && model.question == null) {
                     Box(Modifier.fillMaxSize()) {
-                        ComposerPicker(model, onClose = { pickerOpen = false }, onControls = { pickerOpen = false; controlsOpen = it },
+                        ComposerPicker(model, onClose = { pickerOpen = false },
                             modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = composerH + 4.dp))
                     }
                 }
