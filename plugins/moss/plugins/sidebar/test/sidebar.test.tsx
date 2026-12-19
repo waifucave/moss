@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Sidebar } from "../client/Sidebar";
 import type { SidebarProps } from "../client/types";

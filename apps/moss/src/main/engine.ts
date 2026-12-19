@@ -770,7 +770,7 @@ export class MossEngine {
   setSpeaking(speaking: boolean): void {
     if (this.speaking === speaking) return;
     this.speaking = speaking;
-    this.emitView();
+    this.changed();
   }
 
   /** Reads which plugin fills the voice point and its held command (again at each plugin change). */

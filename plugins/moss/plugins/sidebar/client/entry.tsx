@@ -5,7 +5,8 @@
 //
 // The shell hands it where `main` is (`route`) and a way to go elsewhere (`navigate`): B's catalog gives `sidebar` no
 // props, so how the sidebar moves the shell is a question for B and E.
-import type { ActivityState, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
+import type { ActivityView, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
+type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
 import { sessionShardState, Spot, useCore, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
