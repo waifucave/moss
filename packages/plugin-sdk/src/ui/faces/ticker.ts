@@ -172,19 +172,13 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
     }
     let anySeen = false;
     let wantRaf = false;
-    let active = false;
     let soonest = Number.POSITIVE_INFINITY;
     for (const h of mounted) {
       if (!h.seen) continue;
       anySeen = true;
-      const full = needsFullRate(h, now);
-      if (h.dirty || (!activeInterval && full)) {
+      if (h.dirty || needsFullRate(h, now)) {
         wantRaf = true;
         break;
-      }
-      if (full) {
-        active = true;
-        continue;
       }
       if (!Number.isFinite(restIntervalOf(h))) continue;
       const due = h.nextDrawAt;
@@ -206,9 +200,6 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
       clock.cancelFrame(rafId);
       rafId = 0;
     }
-    // Batch slower blinks into the next active paint instead of waking the
-    // compositor between ticks. Dirty faces above take priority.
-    if (active) soonest = nextActive;
     if (!Number.isFinite(soonest)) {
       if (timerId !== 0) {
         clock.clearTimer(timerId);
@@ -229,7 +220,18 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
       stopLoop();
       return;
     }
-    nextActive = now + activeInterval;
+    // Active paints follow the display clock. Chaining short timers can halve
+    // the rate on macOS. Skip early frames before measuring or drawing anything.
+    if (fromRaf && activeInterval) {
+      let changed = false;
+      for (const h of mounted) if (h.seen && h.dirty) { changed = true; break; }
+      if (!changed && now < nextActive) {
+        schedule(now);
+        return;
+      }
+      // Carry fractional frame time forward, but never replay missed frames.
+      nextActive = changed || now - nextActive >= activeInterval ? now + activeInterval : nextActive + activeInterval;
+    }
     let anyBlinkHold = false;
     let sharedIdleTicked = false;
     // Align all settled idle faces to one shared window slot so N idle bots share 1 compositor frame.
@@ -273,7 +275,6 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
         }
       }
     }
-    void fromRaf;
     schedule(now);
   }
 

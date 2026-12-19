@@ -333,7 +333,7 @@ describe("demand-driven shared face ticker", () => {
     const handles = faces.map((c) => ticker.mount(c.el, "Juniper", { mood: "thinking" }));
     setIntersecting(faces.map((c) => ({ el: c.el, visible: true })));
     currentClock.advance(2_000);
-    expect(currentClock.pendingCounts()).toEqual({ rafs: 0, timers: 1 });
+    expect(currentClock.pendingCounts()).toEqual({ rafs: 1, timers: 0 });
     const first = faces[0]!;
     expect(first.draws).toBeGreaterThanOrEqual(22);
     expect(first.draws).toBeLessThanOrEqual(24);
