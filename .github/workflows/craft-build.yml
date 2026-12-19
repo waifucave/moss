@@ -478,8 +478,13 @@ jobs:
         run: |
           set -euo pipefail
           cargo test -p craft-web-host --lib
-          cargo check -p craft-web-host -p craft-theme --target wasm32-unknown-unknown
+          cargo check -p craft-web-host --target wasm32-unknown-unknown
           cargo check -p craft-ui
+      # LightCraft's craft-libs rev has no theme crate (and it applies none of the shared patches).
+      - name: craft-theme at wasm32
+        if: env.EDITOR_ID != 'lightcraft'
+        working-directory: .craft-work/libs
+        run: cargo check -p craft-theme --target wasm32-unknown-unknown
       - name: The theme MOSS sends, through craft-theme's own check
         if: env.EDITOR_ID == 'gridcraft' || env.EDITOR_ID == 'figcraft'
         working-directory: .craft-work/libs
