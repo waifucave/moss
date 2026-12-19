@@ -461,7 +461,17 @@ class FakeEngineClient(
 
     // Bots
 
-    override suspend fun bots(): List<Bot> { maybeFail(); return botList.toList() }
+    override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)
+        botList.mapIndexed { i, bot -> BotActivity(bot.id, BotMood.entries[i % BotMood.entries.size], SampleData.now) }
+    else emptyList()
+
+    override suspend fun bots(): List<Bot> {
+        maybeFail()
+        return botList.map { bot ->
+            if (scenario == Scenario.multiHost && bot.id == "alpha")
+                bot.copy(face = bot.face?.copy(seed = 4294967295L)) else bot
+        }
+    }
     override suspend fun botSummaries(): List<BotSummary> { maybeFail(); return summaryList.toList() }
     override suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage {
         maybeFail()
@@ -637,6 +647,14 @@ class FakeEngineClient(
         val path = "staged/$session/$name"
         stagedFiles.add(path)
         return StagedFile(path, name, data.size.toLong())
+    }
+    /** Bytes a test stages for `replyFile`, keyed `"session#seq#n"`. */
+    val replyFileBytes = mutableMapOf<String, ByteArray>()
+    val replyFileRequests = mutableListOf<Triple<String, Long, Int>>()
+    override suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray {
+        maybeFail()
+        replyFileRequests.add(Triple(session, seq, n))
+        return replyFileBytes["$session#$seq#$n"] ?: "file $n".toByteArray()
     }
     val botsCreated = mutableListOf<Pair<String, String?>>().also { list ->
         if (scenario == Scenario.botLimit) repeat(BOTS_PER_DAY) { list.add("Earlier $it" to null) }

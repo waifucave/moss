@@ -153,6 +153,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws -> UInt64
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String)
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String
+    /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.
+    func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data
 
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]

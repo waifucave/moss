@@ -1096,3 +1096,39 @@ describe("the window's title bar over the view (spec §5.5: a covered card count
     }
   });
 });
+
+describe("reply files", () => {
+  const FILES: ConversationItem[] = [
+    bot(at(0, 14, 0), "here you go", {
+      seq: 41,
+      files: [
+        { n: 1, name: "cat.png", kind: "picture", state: "ok", previewUrl: "data:image/jpeg;base64,QUJD", path: "home/Studio/cat.png", seq: 41 },
+        { n: 2, name: "report.pdf", kind: "file", state: "ok", path: "home/Studio/report.pdf", seq: 41 },
+      ],
+    }),
+    { kind: "files", id: "f42", at: at(0, 14, 1), seq: 42, caption: "the build", files: [{ n: 1, name: "app.dmg", kind: "file", state: "ok", path: "home/Studio/app.dmg", seq: 42 }] },
+  ];
+
+  test("a picture draws inline and a file as a chip; a click opens by entry", async () => {
+    const onReplyFile = mock(async (_seq: number, _n: number, _action: string) => ({ exists: true }));
+    const r = await renderSettled({ items: FILES, onReplyFile });
+    const img = r.container.querySelector("img.cl-conv-reply__img") as HTMLImageElement | null;
+    expect(img?.getAttribute("src")).toBe("data:image/jpeg;base64,QUJD");
+    expect(img?.getAttribute("alt")).toBe("cat.png");
+    fireEvent.click(within(r.container).getByText("report.pdf").closest("button")!);
+    expect(onReplyFile).toHaveBeenCalledWith(41, 2, "open");
+    fireEvent.click(within(r.container).getByText("app.dmg").closest("button")!);
+    expect(onReplyFile).toHaveBeenCalledWith(42, 1, "open");
+    expect(within(r.container).getByText("the build")).toBeTruthy();
+  });
+
+  test("a file the host says is gone shows its name greyed with not found", async () => {
+    const onReplyFile = mock(async (_seq: number, n: number, action: string) => (action === "stat" && n === 2 ? { exists: false } : { exists: true }));
+    const r = await renderSettled({ items: FILES, onReplyFile });
+    await act(() => settle(2));
+    const chip = within(r.container).getByText("report.pdf").closest("button") as HTMLButtonElement;
+    expect(chip.dataset.gone).toBe("");
+    expect(chip.textContent).toContain("not found");
+    expect((chip as HTMLButtonElement).disabled).toBe(true);
+  });
+});

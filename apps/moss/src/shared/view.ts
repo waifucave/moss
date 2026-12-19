@@ -188,6 +188,13 @@ export interface Attachment {
   /** The file's name as shown (its last path segment), never its contents. */
   name: string;
   kind: "file" | "image";
+  /** A reply file's preview picture (a data URL the engine made), when the reply drew it inline. */
+  preview?: string;
+  /** The entry's `n` and its event's `seq`, for a reply file the engine's door opens by entry. */
+  n?: number;
+  seq?: number;
+  /** The entry's state as recorded (`ok`, `too_large`, `unchecked`). */
+  state?: string;
 }
 
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */
@@ -226,6 +233,8 @@ export interface Message {
   text: string;
   at: number;
   files?: Attachment[];
+  /** The one short line a `send_file` call gave over its files, drawn over the chips. */
+  replyCaption?: string;
   /** The question this bubble answers or skips (the person's answer to a bot's question), drawn small under the words. */
   quoted?: string;
   /** The call id of the question this bubble answers or skips: that question's settled card is not drawn beside it. */
@@ -534,6 +543,9 @@ export interface MossBridge {
   stop(bot: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Opens a link of a bot's reply in the person's browser: http, https or mailto, after the person's own click. */
   openLink(url: string): Promise<boolean>;
+  /** A file a reply listed, by its entry (`seq` + `n` in this bot's conversation): open it, show it in its folder
+   *  (after the person's own press), or ask whether it is still there (`stat`). */
+  openReplyFile?(bot: string, seq: number, n: number, action: "open" | "reveal" | "stat"): Promise<{ ok: boolean; exists?: boolean; size?: number }>;
   /** The person tried to act on a bot's screen (a click, a key, a scroll): it is watch only, and main says so. */
   pictureInput(kind: "pointer" | "key" | "wheel"): void;
   /** Taking a bot's browser tab over from the side panel (the owner's ruling of 2026-12-10). Absent: every picture is watch only. */

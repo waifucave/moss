@@ -18,10 +18,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -47,6 +54,14 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.util.Base64
+import android.webkit.MimeTypeMap
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardNote
@@ -112,6 +127,9 @@ fun ConversationScreen(
     scrollBy: Int = 0,
     /** The Browser button was pressed: the watching of this conversation's tab, to show. */
     onBrowser: (TabWatchModel) -> Unit = {},
+    botRow: com.waifucave.moss.phone.vm.BotRow? = null,
+    onSearch: (() -> Unit)? = null,
+    onBell: (() -> Unit)? = null,
 ) {
     val c = MossTheme.colors
     val now = nowMs()
@@ -150,9 +168,11 @@ fun ConversationScreen(
             }
         }
     }
+    var expandedActions by remember(model) { mutableStateOf(emptySet<String>()) }
+    val visible = remember(model.messages, expandedActions) { visibleActions(model.messages, expandedActions) }
     val rows = buildList<Item> {
-        model.messages.forEachIndexed { i, m ->
-            val prev = model.messages.getOrNull(i - 1)
+        visible.forEachIndexed { i, m ->
+            val prev = visible.getOrNull(i - 1)
             if (prev == null || m.at - prev.at > 30 * 60_000) add(Item.Divider("d-" + m.id, TimeText.divider(m.at, now)))
             add(Item.Msg(m, prev != null && prev.role != m.role))
         }
@@ -178,7 +198,12 @@ fun ConversationScreen(
         val (count, earlier) = latest.value
         if (count > 0) list.scrollToItem(count - 1 + (if (earlier) 1 else 0))
     }
-    LaunchedEffect(rows.size) {
+    LaunchedEffect(scrollTo, model.messages.firstOrNull()?.id, model.hasEarlier) {
+        if (scrollTo != null && botRow != null && model.hasEarlier && model.messages.none { it.id == scrollTo }) {
+            model.loadEarlier()
+        }
+    }
+    LaunchedEffect(rows.size, scrollTo) {
         if (scrollTo != null) {
             val at = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
             if (at >= 0) {
@@ -216,9 +241,10 @@ fun ConversationScreen(
     DisposableEffect(model) { onDispose { if (!model.ownerDriven) model.blocks.close() } }
     // MOSS Code answers run the reading width with no bubble (as the desktop draws it); MOSS's bots keep their bubbles.
     val replyStyle = ReplyStyle.of(model.kind)
+    val appCtx = LocalContext.current
     CompositionLocalProvider(LocalReplyInterface provides reply) {
     // A bot's conversation has its own top (its face and name) drawn over the list, which passes under it; a session keeps its header row.
-    val bot = (model.source as? ConversationModel.Source.OfBot)?.bot
+    val bot = botRow?.bot ?: (model.source as? ConversationModel.Source.OfBot)?.bot
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
         if (bot == null) ConversationHeader(model, onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
@@ -258,7 +284,26 @@ fun ConversationScreen(
                             is Item.Divider -> Text(item.text, style = MossType.footnote, color = c.secondary,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { heading() })
-                            is Item.Msg -> MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp))
+                            is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions) {
+                                expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
+                            } else MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp), onOpenReplyFile = { f ->
+                                scope.launch {
+                                    val dir = java.io.File(appCtx.cacheDir, "reply-files")
+                                    val fetched = model.fetchReplyFile(f, item.m, dir)
+                                    if (fetched == null) {
+                                        android.widget.Toast.makeText(appCtx, "Couldn’t fetch this file.", android.widget.Toast.LENGTH_SHORT).show()
+                                        return@launch
+                                    }
+                                    try { appCtx.startActivity(replyViewer(appCtx, fetched, f.picture)) }
+                                    catch (_: android.content.ActivityNotFoundException) {
+                                        android.widget.Toast.makeText(appCtx, "No app can open this file.", android.widget.Toast.LENGTH_SHORT).show()
+                                    } catch (_: IllegalArgumentException) {
+                                        android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
+                                    } catch (_: SecurityException) {
+                                        android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            })
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
                                 onAnswer = { o -> scope.launch { cards.answer(item.card, o) } },
                                 onSettle = { if (cards.note(item.card) == CardNote.failed) cards.clearFailure(item.card) else cards.dismiss(item.card) },
@@ -314,7 +359,7 @@ fun ConversationScreen(
             },
         )
     }
-    if (bot != null) BotTop(bot, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    if (bot != null) BotTop(bot, botRow?.let { moodOf(it, waitingCards.isNotEmpty()) } ?: (bot.state ?: BotState.idle).faceMood, onSearch, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
     // Under a bot's top, over the list (which passes under the top as it does): the line stays put wherever the person is.
     if (bot != null && model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = BOT_TOP_HEIGHT))
     }
@@ -347,18 +392,27 @@ private val BOT_CAPSULE_OVERLAP = 14.dp
  * alpha with a hairline and a soft shadow (no blur library). The face is the bot's, from its record, still when animations are off.
  */
 @Composable
-private fun BotTop(bot: Bot, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
+private fun BotTop(bot: Bot, mood: FaceMood, search: (() -> Unit)?, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
-        Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).padding(horizontal = 8.dp)) {
-            Box(Modifier.align(Alignment.TopStart).padding(top = 12.dp)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }
-            if (browser) Box(Modifier.align(Alignment.TopEnd).padding(top = 12.dp)) { RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser) }
+        Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT)
+            .background(Brush.verticalGradient(0f to c.background, .58f to c.background.copy(alpha = .94f), 1f to Color.Transparent))
+            .padding(horizontal = 8.dp)) {
+            Row(Modifier.align(Alignment.TopStart).padding(top = 8.dp)) {
+                val buttonColors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = c.softButton)
+                FilledTonalIconButton(onClick = onBack, colors = buttonColors) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) }
+                if (search != null) FilledTonalIconButton(onClick = search, colors = buttonColors) { Icon(Icons.Filled.Search, "Search bots", tint = c.text) }
+            }
+            Row(Modifier.align(Alignment.TopEnd).padding(top = 8.dp)) {
+                if (bell != null) RoundButton(Icons.Outlined.Notifications, if (count > 0) "Needs you" else "Notices", count, bell)
+                if (browser) RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser)
+            }
             Column(
                 Modifier.align(Alignment.TopCenter).padding(top = 4.dp).testTag("bot-top-title")
                     .semantics(mergeDescendants = true) { heading(); contentDescription = bot.name },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BotFace(bot.name, bot.face, (bot.state ?: BotState.idle).faceMood, BOT_FACE, Modifier.testTag("bot-top-face"))
+                BotFace(bot.name, bot.face, mood, BOT_FACE, Modifier.testTag("bot-top-face"))
                 // The capsule overlaps the face's foot: its layout height is shorter than it draws, so the title's bottom is the capsule's.
                 val overlap = with(LocalDensity.current) { BOT_CAPSULE_OVERLAP.roundToPx() }
                 val density = LocalDensity.current
@@ -388,7 +442,7 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onB
     val c = MossTheme.colors
     // At the largest text the title and the subtitle make the row taller: the list starts below them, never under them.
     Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp, vertical = 4.dp).testTag("session-top")) {
-        Box(Modifier.align(Alignment.CenterStart)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }
+        Box(Modifier.align(Alignment.CenterStart)) { IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) } }
         when (val s = model.source) {
             is ConversationModel.Source.OfBot -> Row(
                 Modifier.align(Alignment.Center).semantics(mergeDescendants = true) { heading(); contentDescription = s.bot.name },
@@ -445,6 +499,7 @@ internal fun MessageRow(
     style: ReplyStyle,
     answered: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
+    onOpenReplyFile: ((ChatReplyFile) -> Unit)? = null,
 ) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(18.dp)
@@ -507,6 +562,7 @@ internal fun MessageRow(
                     }
                 }
                 message.file?.let { FileCard(it) }
+                if (message.files.isNotEmpty()) ReplyFilesRow(message, onOpenReplyFile)
             }
         }
         MessageRole.note -> {
@@ -591,6 +647,63 @@ private fun FileCard(file: ChatFile) {
     }
 }
 
+/** The files a reply showed, under its words: a picture from its preview inline, any other file as a chip with
+ *  its name (and size, or that it is too large to fetch). A tap fetches the full file through `onOpen`. */
+@Composable
+private fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
+    val c = MossTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        message.replyCaption?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+        message.files.forEach { f ->
+            val available = f.state == "ok" || f.state == "unchecked"
+            val bitmap = remember(f.picture, f.preview) {
+                if (f.picture && f.preview != null) {
+                    try {
+                        val bytes = Base64.decode(f.preview, Base64.DEFAULT)
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        if (bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) {
+                            bounds.inJustDecodeBounds = false
+                            while (maxOf(bounds.outWidth, bounds.outHeight) / bounds.inSampleSize.coerceAtLeast(1) > 1024) {
+                                bounds.inSampleSize = bounds.inSampleSize.coerceAtLeast(1) * 2
+                            }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        } else null
+                    } catch (e: Exception) { null }
+                } else null
+            }
+            if (bitmap != null) {
+                Image(bitmap.asImageBitmap(), contentDescription = "Picture: ${f.name}",
+                    modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = available && onOpen != null) { onOpen?.invoke(f) })
+            } else {
+                val detail = when {
+                    f.state == "too_large" -> f.name + " · Too large to fetch"
+                    !available -> f.name + " · Unavailable"
+                    else -> f.size?.let { f.name + " · " + readableBytes(it) } ?: f.name
+                }
+                Row(
+                    Modifier.cardSurface(c).clickable(enabled = onOpen != null && available) { onOpen?.invoke(f) }
+                        .padding(12.dp).semantics(mergeDescendants = true) { contentDescription = "File: $detail" },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (f.picture) Icons.Outlined.Image else Icons.Outlined.Description, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(12.dp))
+                    NameText(detail, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text, Modifier.weight(1f))
+                    Spacer(Modifier.width(20.dp))
+                    if (available) Icon(Icons.Outlined.ArrowCircleDown, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+                }
+            }
+        }
+    }
+}
+
+/** A byte count as the cards say it ("1.2 MB"). */
+private fun readableBytes(size: Long): String = when {
+    size < 1024 -> "$size B"
+    size < 1024 * 1024 -> "${size / 1024} KB"
+    else -> String.format("%.1f MB", size / 1048576.0)
+}
+
 /**
  * The conversation's area: the composer measured first at the bottom, then the body under it and the overlay over it,
  * each given the composer's height in the same layout pass, as a scaffold does with its bars.
@@ -618,4 +731,35 @@ private fun ComposerOverlay(
             over.forEach { it.place(0, 0) }
         }
     }
+}
+
+@Composable
+private fun ActionRow(action: ToolAction, open: Boolean, toggle: () -> Unit) {
+    val c = MossTheme.colors
+    val nested = action.childCount > 0
+    Row(Modifier.fillMaxWidth().padding(start = (action.depth.coerceAtMost(5) * 16).dp)
+        .then(if (nested) Modifier.clickable(onClick = toggle) else Modifier)
+        .heightIn(min = if (nested) 48.dp else 36.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (nested) Icon(if (open) Icons.Filled.ExpandMore else Icons.Filled.ChevronRight,
+            if (open) "Collapse actions" else "Show actions", tint = c.secondary)
+        else if (action.depth > 0) Spacer(Modifier.width(24.dp))
+        NameText(action.name.orEmpty(), MossType.line, c.text, Modifier.weight(1f))
+        val status = when (action.failed) { true -> "Failed"; false -> "Done"; null -> "Started" }
+        Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
+    }
+}
+
+internal fun replyViewer(context: android.content.Context, file: java.io.File, picture: Boolean): Intent {
+    val uri = FileProvider.getUriForFile(context, context.packageName + ".replyfiles", file)
+    val extension = file.extension.lowercase()
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: when (extension) {
+        "pdf" -> "application/pdf"
+        "txt", "log" -> "text/plain"
+        "csv" -> "text/csv"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "zip" -> "application/zip"
+        else -> if (picture) "image/*" else "application/octet-stream"
+    }
+    return Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 }

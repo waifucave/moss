@@ -330,3 +330,27 @@ fn a_sessions_icon_is_read_when_there_is_one_and_left_out_when_it_does_not_fit()
     }
     assert!(engine::is_session_icon("rocket") && !engine::is_session_icon("Rocket") && !engine::is_session_icon(""));
 }
+
+#[test]
+fn action_rows_keep_only_call_identity_parent_name_and_result_status() {
+    let mut event = json!({"sessionId":"s1", "seq":1, "type":"tool_call", "callId":"child",
+        "name":"read_file", "parentCallId":"outer", "argsJson":"not displayed"});
+    let call = engine::session_item(&event).unwrap().action.unwrap();
+    assert_eq!(call.name.as_deref(), Some("read_file"));
+    assert_eq!(call.parent_call_id.as_deref(), Some("outer"));
+    assert_eq!(call.failed, None);
+    event["parentCallId"] = Value::Null;
+    event["threadId"] = json!("outer");
+    assert_eq!(engine::session_item(&event).unwrap().action.unwrap().parent_call_id, call.parent_call_id);
+    event["threadId"] = json!("main");
+    assert_eq!(engine::session_item(&event).unwrap().action.unwrap().parent_call_id, None);
+    event["type"] = json!("tool_result");
+    event["isError"] = json!(false);
+    event["output"] = json!("not displayed");
+    let result = engine::session_item(&event).unwrap().action.unwrap();
+    assert_eq!(result.call_id, call.call_id);
+    assert_eq!(result.name, None);
+    assert_eq!(result.failed, Some(false));
+    event["callId"] = json!("");
+    assert!(engine::session_item(&event).unwrap().action.is_none());
+}

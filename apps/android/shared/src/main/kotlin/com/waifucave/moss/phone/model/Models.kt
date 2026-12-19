@@ -13,6 +13,9 @@ data class BotFaceSpec(
     val seed: Long? = null,
 )
 
+enum class BotMood { idle, listening, thinking, working, asking, stuck, done, asleep }
+data class BotActivity(val id: String, val mood: BotMood, val since: Long)
+
 enum class BotState { idle, thinking, asleep, paused }
 
 /** A bot as `bot.list` serves it (its record, its main session and its state). */
@@ -86,6 +89,19 @@ sealed class QuestionState {
 
 data class ChatFile(val name: String, /** "12 pages · 1.2 MB": what the engine says about the file. */ val detail: String)
 
+/** One file a reply showed the person (`send_file`, or a reply's Markdown picture): its name, kind, state and
+ *  size, and a picture's small preview (base64 JPEG) — never a path. The full file is fetched on a tap
+ *  (`session.replyFile`, by the message's seq and this entry's `n`). */
+data class ChatReplyFile(
+    val n: Int,
+    val name: String,
+    val picture: Boolean,
+    /** `ok`, `too_large` or `unchecked`, as the engine recorded it. */
+    val state: String,
+    val size: Long? = null,
+    val preview: String? = null,
+)
+
 /** One message of a conversation, already read out of the session's events by the client. */
 data class ChatMessage(
     val id: String,
@@ -108,8 +124,13 @@ data class ChatMessage(
     val approval: CommandApproval? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,
+    /** The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words. */
+    val files: List<ChatReplyFile> = emptyList(),
+    /** The one short line a `send_file` call gave over its files, when it gave one. */
+    val replyCaption: String? = null,
     /** A reasoning block (`role == thinking`): its row's title, state and text. */
     val thinking: ThinkingBlock? = null,
+    val action: ToolAction? = null,
     /** For a `user` message that answers (or skips) an open question: that question's `callId`. */
     val answersQuestion: String? = null,
     /** The answered question's text when the question itself was asked before this page. */
@@ -337,6 +358,7 @@ class PairingException(val error: PairingError) : Exception(error.name)
 
 /** What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use). */
 sealed class EngineEvent {
+    data class Activity(val row: BotActivity) : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
     data class BotRemoved(val id: String) : EngineEvent()
