@@ -26,6 +26,7 @@ import { Face, MoodWords } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
 import { CardFrame } from "../cards/CardFrame";
 import type { Attached, BotRow, CardRow, Message, MossView } from "../../shared/view";
+import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "../../shared/status-line";
 
 /** How close to the top (in pixels) a scroll starts reading the page before. */
@@ -169,7 +170,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   }, [id]);
   // A reply hides the line only for the state it came in: once the feed moves on, the next turn shows its line again.
   useEffect(() => { if (replied !== undefined && replied !== runKey) setReplied(undefined); }, [runKey, replied]);
-  const phrase = replied === runKey ? undefined : statusPhrase({ state: bot.mood, ...(bot.tool !== undefined ? { tool: bot.tool } : {}), ...(bot.detail !== undefined ? { detail: bot.detail } : {}), ...(bot.title !== undefined ? { title: bot.title } : {}) });
+  const phrase = replied === runKey ? undefined : bot.mood === "asking" ? MOOD_WORDS.asking : statusPhrase({ state: bot.mood, ...(bot.tool !== undefined ? { tool: bot.tool } : {}), ...(bot.detail !== undefined ? { detail: bot.detail } : {}), ...(bot.title !== undefined ? { title: bot.title } : {}) });
   const showing = phrase !== undefined;
   useLayoutEffect(() => {
     if (showing) end.current?.scrollIntoView({ block: "end" });
@@ -197,7 +198,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
         <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={36} surface="header" />
         <div className="conversation__who">
           <h1>{props.bot.name}</h1>
-          <MoodWords mood={props.bot.mood} {...(props.bot.tool !== undefined ? { tool: props.bot.tool } : {})} />
+          {bot.mood !== "thinking" && bot.mood !== "working" && <MoodWords mood={bot.mood} />}
         </div>
         {props.onSettings !== undefined ? (
           <button type="button" className="icon-button" aria-label={`${props.bot.name}'s settings`} title={`${props.bot.name}'s settings`} data-bot-settings onClick={props.onSettings}>
@@ -217,7 +218,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
         {shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />)}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map((c) => <CardFrame key={c.id} card={c} />)}
-        {phrase !== undefined ? <StatusLine phrase={phrase} /> : null}
+        {phrase !== undefined ? <StatusLine bot={bot} phrase={phrase} /> : null}
         <div ref={end} />
       </div>
       <Composer bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
@@ -356,9 +357,8 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   );
 }
 
-/** The status line: one line of plain words, a soft highlight moving across it. Not a control (no hover, no click, no
- *  focus stop); a polite live status for a screen reader, told at most once every few seconds, not on every change. */
-function StatusLine(props: { phrase: string }) {
+/** A small living face, with the spoken description throttled independently of the animation. */
+function StatusLine(props: { bot: BotRow; phrase: string }) {
   const [told, setTold] = useState(props.phrase);
   const last = useRef(0);
   useEffect(() => {
@@ -367,8 +367,8 @@ function StatusLine(props: { phrase: string }) {
   }, [props.phrase]);
   return (
     <div className="status-line" data-status-line>
-      <span className="status-line__text" aria-hidden="true" data-status-text>{props.phrase}</span>
-      <span className="visually-hidden" role="status" aria-live="polite" data-status-told>{told}</span>
+      <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={32} surface="page" />
+      <span className="visually-hidden" role="status" aria-live="polite" data-status-text data-status-told>{told}</span>
     </div>
   );
 }

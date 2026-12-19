@@ -203,7 +203,9 @@ describe("MOSS's window", () => {
     const r = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "working", tool: "Read", detail: "notes.txt", unread: false }] }), page);
     const lines = r.container.querySelectorAll("[data-status-line]");
     expect(lines.length).toBe(1);
-    expect(lines[0]?.querySelector("[data-status-text]")?.textContent).toBe("Reading notes.txt");
+    expect(lines[0]?.querySelector(".visually-hidden[data-status-text]")?.textContent).toBe("Reading notes.txt");
+    expect(lines[0]?.querySelector('canvas[data-face="Juniper"][data-mood="working"]')).not.toBeNull();
+    expect(r.container.querySelector('.conversation__head canvas[data-mood="working"]')).not.toBeNull();
     expect(lines[0]?.querySelector("button, a, input, [tabindex], [role=button]")).toBeNull();
     expect(lines[0]?.querySelector("[role=status][aria-live=polite]")).not.toBeNull();
     // The words of a tool call never appear as a row of the conversation.
@@ -213,6 +215,20 @@ describe("MOSS's window", () => {
     const idle = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "idle", unread: false }] }), page);
     expect(idle.container.querySelector("[data-status-line]")).toBeNull();
     idle.unmount();
+  });
+
+  test("the same pinned face follows the feed in the list, header and active turn", async () => {
+    viewTo = [];
+    const current = (mood: "thinking" | "asking" | "working" | "done" | "asleep") => view({ bots: [{ id: "juniper", name: "Juniper", mood, face: { shape: "cup", color: "violet" }, unread: false }] });
+    const r = await draw(current("thinking"), { bot: "juniper", hasMore: false, messages: [] });
+    for (const mood of ["thinking", "asking", "working", "done", "asleep"] as const) {
+      await act(async () => { for (const f of viewTo) f(current(mood)); });
+      const face = `canvas[data-face="Juniper"][data-pin-shape="cup"][data-pin-color="violet"][data-mood="${mood}"]`;
+      for (const place of ["[data-bot-row=juniper]", ".conversation__head"]) expect(r.container.querySelector(`${place} ${face}`)).not.toBeNull();
+      if (mood === "done" || mood === "asleep") expect(r.container.querySelector("[data-status-line]")).toBeNull();
+      else expect(r.container.querySelector(`[data-status-line] ${face}`)).not.toBeNull();
+    }
+    r.unmount();
   });
 
   test("a reply hides the status line for that state only; the next turn's line shows again", async () => {
