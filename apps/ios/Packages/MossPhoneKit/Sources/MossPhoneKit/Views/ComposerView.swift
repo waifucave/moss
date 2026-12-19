@@ -47,6 +47,8 @@ struct ComposerView: View {
     private static let waveformButtonDiameter: CGFloat = 34
     /// The resting pill's height.
     static let restingHeight: CGFloat = 48
+    /// Under the open coding card's glass: near white in light, a dark grey in dark.
+    static let openGround = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.11, alpha: 0.94) : UIColor(white: 1, alpha: 0.94) })
 
     @Bindable var model: ConversationModel
     let placeholder: String
@@ -147,6 +149,9 @@ struct ComposerView: View {
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
         .frame(minHeight: wide ? nil : Self.restingHeight)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
+        // A coding session's open card reads as one solid card (the conversation does not show through its glass), as the
+        // question box does; at rest it is the bots' pill.
+        .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
         .modifier(ComposerChrome(horizontal: wide ? 12 : 36, bottom: wide ? 12 : 6, radius: wide ? 28 : 999))
         // The system's spring as it opens and closes (none with Reduce Motion in a coding session; the bots' composer as before).
         .animation(twoRow && reduceMotion ? nil : .snappy(duration: 0.25), value: wide)

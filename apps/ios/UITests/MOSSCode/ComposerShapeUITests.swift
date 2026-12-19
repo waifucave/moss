@@ -12,7 +12,6 @@ import CryptoKit
 final class ComposerShapeUITests: XCTestCase {
     private var running: XCUIApplication?
     override func setUp() { continueAfterFailure = false }
-    override func tearDown() { XCUIDevice.shared.appearance = .light }
     override func record(_ issue: XCTIssue) {
         var issue = issue
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -28,9 +27,9 @@ final class ComposerShapeUITests: XCTestCase {
 
     // MARK: Helpers
 
-    private func launch() -> XCUIApplication {
+    private func launch(dark: Bool = false) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
-        app.launchArguments = ["-screen", "session", "-open", "c2", "-scenario", "composerControls", "-stillMotion"]
+        app.launchArguments = ["-screen", "session", "-open", "c2", "-scenario", "composerControls", "-stillMotion"] + (dark ? ["-dark"] : [])
         app.launch()
         running = app
         XCTAssertTrue(bar(app).waitForExistence(timeout: 30), "the composer is drawn")
@@ -153,9 +152,9 @@ final class ComposerShapeUITests: XCTestCase {
     }
 
     func testTheTitleOpensTheSheetAndEachOfItsMenusChangesItsValue() {
-        for (appearance, name) in [(XCUIDevice.Appearance.light, "light"), (.dark, "dark")] {
-            XCUIDevice.shared.appearance = appearance
-            let app = launch()
+        for name in ["light", "dark"] {
+            // The app's own dark launch argument (the device's appearance set from a test did not reach the app).
+            let app = launch(dark: name == "dark")
             open(app)
             app.buttons["composer-model"].tap()
             let title = any(app, "composer-effort-title")
