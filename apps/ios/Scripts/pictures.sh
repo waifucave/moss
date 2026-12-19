@@ -91,6 +91,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
+  shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
   # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop
@@ -141,6 +142,7 @@ for AP in light dark; do
   shoot $AP code $CODE pair-link -screen pairWords -pairLink
   shoot $AP code $CODE pair-link-other -screen pairWords -pairLinkOther
   shoot $AP code $CODE settings -screen settings
+  shoot $AP code $CODE settings-hosts -screen settings -scenario multiHost
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
@@ -194,6 +196,12 @@ for AP in light dark; do
   # MOSS Code answers run the reading width with no bubble: a table and chart take it all, a small card is as wide as its content.
   shoot $AP code $CODE fullwidth-tip -screen session -scenario visualReply -scrollTo v4
   shoot $AP code $CODE fullwidth-choice -screen session -scenario visualReply -scrollTo v8
+  # MOSS Code's reasoning rows: titled and done, done with no title, hidden, one still running (a title longer than its row);
+  # then every row that opens, opened; both again at the largest text.
+  shoot $AP code $CODE thinking-rows -screen session -open c1 -scenario thinking
+  shoot $AP code $CODE thinking-open -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop
+  shoot $AP code $CODE thinking-largest -screen session -open c1 -scenario thinking -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE thinking-open-largest -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
 done
 
 # Print every PNG in the log, in the format decode-pictures.py reads.

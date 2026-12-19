@@ -127,6 +127,11 @@
   object-fit: cover;
 }
 
+.clp-portrait--face {
+  background: transparent;
+  overflow: visible;
+}
+
 .clp-portrait:hover,
 .clp-portrait[aria-expanded="true"] {
   box-shadow: 0 0 0 2px var(--moss-pill-accessory, #FFFFFF1F);

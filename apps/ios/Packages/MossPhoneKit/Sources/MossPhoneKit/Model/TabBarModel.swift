@@ -18,14 +18,34 @@ public final class MemoryBarStore: BarStore {
 }
 public final class DefaultsBarStore: BarStore {
     static let prefix = "moss.code.bar."
-    /// What an unpair leaves of this app's own settings: nothing (the bar named that computer's sessions).
+    /// Removes one host's saved tab bar lists.
+    public static func clear(hostID: String, defaults: UserDefaults = .standard) {
+        if hostID == "default" {
+            for k in defaults.dictionaryRepresentation().keys where k.hasPrefix(prefix) && !k.hasPrefix(prefix + "host.") {
+                defaults.removeObject(forKey: k)
+            }
+        } else {
+            let scoped = prefix + "host.\(hostID)."
+            for k in defaults.dictionaryRepresentation().keys where k.hasPrefix(scoped) {
+                defaults.removeObject(forKey: k)
+            }
+        }
+    }
+    /// What an unpair of the last host leaves of this app's own settings: nothing (the bar named those computers' sessions).
     public static func clearAll(defaults: UserDefaults = .standard) {
         for k in defaults.dictionaryRepresentation().keys where k.hasPrefix(prefix) { defaults.removeObject(forKey: k) }
     }
+    private let hostID: String
     private let defaults: UserDefaults
-    public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
-    public func ids(computer: String) -> [String]? { defaults.stringArray(forKey: Self.prefix + computer) }
-    public func save(_ ids: [String], computer: String) { defaults.set(ids, forKey: Self.prefix + computer) }
+    public init(hostID: String = "default", defaults: UserDefaults = .standard) {
+        self.hostID = hostID
+        self.defaults = defaults
+    }
+    private func key(for computer: String) -> String {
+        hostID == "default" ? Self.prefix + computer : Self.prefix + "host.\(hostID)." + computer
+    }
+    public func ids(computer: String) -> [String]? { defaults.stringArray(forKey: key(for: computer)) }
+    public func save(_ ids: [String], computer: String) { defaults.set(ids, forKey: key(for: computer)) }
 }
 
 /// One item of the bar: a session, the icon it shows and whether it needs the person.
@@ -67,6 +87,8 @@ public final class TabBarModel {
     public let sessions: SessionsListModel
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored private let store: BarStore
+    @ObservationIgnored private let hostID: String
+    @ObservationIgnored private let draftStore: HostDraftStore?
     @ObservationIgnored private var models: [String: ConversationModel] = [:]
     @ObservationIgnored private var requested: String?
     @ObservationIgnored private var lastKept: [String] = []
@@ -74,8 +96,9 @@ public final class TabBarModel {
     @ObservationIgnored private var iconConfirmed: Set<String> = []
     @ObservationIgnored private var loop: Task<Void, Never>?
 
-    public init(client: EngineClient, sessions: SessionsListModel, store: BarStore, computer: String) {
+    public init(client: EngineClient, sessions: SessionsListModel, store: BarStore, computer: String, hostID: String = "default", draftStore: HostDraftStore? = nil) {
         self.client = client; self.sessions = sessions; self.store = store; self.computer = computer
+        self.hostID = hostID; self.draftStore = draftStore
         reloadStored()
     }
 
@@ -220,7 +243,7 @@ public final class TabBarModel {
         return makeModel(row, autoSend: autoSend)
     }
     private func makeModel(_ row: SessionRow, autoSend: String? = nil) -> ConversationModel {
-        let m = ConversationModel(source: .session(sessions.sessions.first { $0.id == row.id } ?? row), client: client, autoSend: autoSend)
+        let m = ConversationModel(source: .session(sessions.sessions.first { $0.id == row.id } ?? row), client: client, autoSend: autoSend, hostID: hostID, draftStore: draftStore)
         m.ownerDriven = true
         m.link = link
         models[row.id] = m

@@ -120,10 +120,28 @@ export function heldElsewhere(err: unknown): boolean {
   return /already has an answer key/.test(err.message) || code === "not-current" || code === "no-current-key";
 }
 
-export type KeyState = { kind: "unregistered" } | { kind: "registered" } | { kind: "waiting"; why: string } | { kind: "refused"; why: string };
+/** `card` on a wait: the engine's card that asks whether to accept MOSS's new key (its earlier key lost), as `device.programKey.set` named it. */
+export type KeyState = { kind: "unregistered" } | { kind: "registered" } | { kind: "waiting"; why: string; card?: string } | { kind: "refused"; why: string };
 
 /** What MOSS says while its new key waits on the engine's card, its earlier key lost (lane XC, xc-6b). */
 export const KEY_LOST_WORDS = "MOSS can't confirm your answers on this computer: its key was lost or changed. Approve the card on another of your devices, or run `moss device key reset moss` in a terminal.";
+
+/** The one line MOSS's own drawing of the card about its new key shows in place of its buttons: MOSS can't answer that card itself
+ *  (the key it would sign with is the one the card asks about), so it says where it can be answered. */
+export const OWN_KEY_CARD_WORDS = "MOSS can't answer this card: it is about MOSS's own key. Answer it in MOSS Code on this computer, on another of your devices, or run `moss device key reset moss` in a terminal.";
+
+/** What a press on any other card says while MOSS's new key waits on that card (MOSS answers nothing until it is accepted). */
+export const KEY_WAITING_PRESS_WORDS = "MOSS can answer cards again once its new key is accepted. Answer the card about MOSS's key in MOSS Code on this computer, on another of your devices, or run `moss device key reset moss` in a terminal";
+
+/** Whether `card` is the engine's card about MOSS's own new key, which MOSS can't answer: the card the engine named for the waiting key;
+ *  or, before that name has come (the card can be drawn first) and while MOSS's key isn't registered, a card asking to accept a lost
+ *  key's replacement (`answer-key-lost` with a No to give: the OK-only notice after a terminal reset is not one). Only what MOSS draws
+ *  depends on it; who may answer the card is the engine's. */
+export function isOwnKeyCard(card: { id: string; kind: string; change?: string; options: readonly { kind: string }[] }, state: KeyState): boolean {
+  if (state.kind === "waiting" && state.card !== undefined) return state.card === card.id;
+  if (state.kind !== "unregistered" && state.kind !== "waiting") return false;
+  return card.kind === "change" && card.change === "answer-key-lost" && card.options.some((o) => o.kind === "deny");
+}
 
 export interface KeyClient {
   request<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T>;
@@ -202,7 +220,7 @@ export class ProgramAnswerKey {
           // waits for the person, on another of their devices or (macOS) in this window; the terminal can reset it
           // (lane XC, xc-6b). Asked again on a long wait, so the yes is picked up once it lands.
           this.log("answer key: MOSS's new key waits on the engine's card (its earlier key was lost)");
-          this.stateValue = { kind: "waiting", why: KEY_LOST_WORDS };
+          this.stateValue = { kind: "waiting", why: KEY_LOST_WORDS, card: r.card };
           await new Promise((res) => setTimeout(res, waits[waits.length - 1] ?? 30_000));
           continue;
         }

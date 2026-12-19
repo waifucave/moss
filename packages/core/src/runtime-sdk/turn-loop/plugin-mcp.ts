@@ -260,7 +260,10 @@ export interface PluginMcpOptions {
   computers?(server: string): readonly string[];
   /** Per-computer servers another computer runs and lists (lane J's node, `mcpRemoteServers`), ready for the prompt:
    *  placement fields, scope applied, `load` set. They fill only names this computer doesn't list itself. */
-  remoteServers?(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string): readonly BotMcpServer[];
+  remoteServers?(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string, o?: { raw?: boolean }): readonly BotMcpServer[];
+  /** The same listings as `remoteServers`, each tool with its own schema (`raw`), for `remoteOnly` alone: what an attached
+   *  session finds through `Glossary` and runs with `run_tool`, never registered as its tools. Falls back to `remoteServers`. */
+  otherServers?(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string): readonly BotMcpServer[];
   /** The door to the plugins' `stdio` servers (lane J's `StdioMcpLauncher`: each open spawns the server fenced, a close
    *  stops it and releases what it held). Left out, `stdio` entries aren't served here. */
   stdio?: Pick<PluginHost, "openMcp">;
@@ -1212,7 +1215,12 @@ export class PluginMcp {
 
   /** The servers a session of `kind` gets, as the driver lists them (`BotDriverDeps.mcp.servers`); an agent's or a
    *  coding session's only from plugins whose `onlyBackends` name its `backend` (default MOSS's own). */
-  servers(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string, opts?: { keepOff?: boolean; level?: Level | undefined }): BotMcpServer[] {
+  /** `oneHome` (an attached session, the owner's decision of 2026-12-18 for the normal tool mode): the list a session loads
+   *  once and keeps whatever it attaches to. A local server's tools carry no `computer` field (a home plugin answers from
+   *  home; a built-in that acts on its machine's screen is marked `followsAttach` and runs where the session is attached),
+   *  and no other computer's server is registered here: those are found through `Glossary` and run with `run_tool`
+   *  (`remoteOnly`). */
+  servers(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string, opts?: { keepOff?: boolean; level?: Level | undefined; oneHome?: boolean }): BotMcpServer[] {
     const out: BotMcpServer[] = [];
     const { clashes } = this.#bundledTools();
     for (const [key, l] of this.#listed) {
@@ -1226,7 +1234,11 @@ export class PluginMcp {
       const modelTools = l.tools.filter((t) => t.ui === undefined || t.ui.visibility.includes("model"));
       const offered = shared ? modelTools.filter((t) => !clashes.has(t.name)) : modelTools;
       if (shared && offered.length === 0) continue;
-      const tools: BotMcpTool[] = this.#withSetting(server, placementFields(p, offered).tools.map((t) => {
+      const oneHome = opts?.oneHome === true && p.kind === "local";
+      const follows = oneHome && this.#followsAttach(l.plugin);
+      // One home: the tool's own schema, the same wherever the session is attached (no `computer` field).
+      const placed = oneHome ? { ...p, computers: [] } : p;
+      const tools: BotMcpTool[] = this.#withSetting(server, placementFields(placed, offered).tools.map((t) => {
         // The text for the session's level (`_meta["moss/descriptionByLevel"]`), else `*`, else its own description.
         const description = descriptionAt(t.description, t.descriptionByLevel, opts?.level);
         return {
@@ -1236,6 +1248,7 @@ export class PluginMcp {
           load: loads[t.name] ?? loads["*"] ?? "on-demand",
           ...(t.title === undefined ? {} : { title: t.title }),
           ...(t.ui === undefined ? {} : { ui: t.ui }),
+          ...(follows ? { followsAttach: true as const } : {}),
         };
       }), opts?.keepOff === true);
       // Every tool of it turned off: the server is not offered at all (no empty block, no instructions about nothing).
@@ -1247,25 +1260,53 @@ export class PluginMcp {
     // plugin, is never taken from a remote listing. With `bundledServer` set, a bundled plugin's server another computer
     // lists comes under that name: taken only for a plugin this computer's registry says is bundled, and only for tool
     // names no bundled server listed here gives.
+    // One home: another computer's servers are never registered (`remoteOnly` lists them for `Glossary` and `run_tool`).
+    if (opts?.oneHome === true) return out;
+    out.push(...this.#remoteFill(kind, bot, out, opts?.keepOff === true, false));
+    return out;
+  }
+
+  /** The servers other computers run that fill names this computer doesn't list itself, by the rules of `servers`. */
+  #remoteFill(kind: "bot" | "side-thread" | "agent" | "coding", bot: string | undefined, have: readonly BotMcpServer[], keepOff: boolean, raw: boolean): BotMcpServer[] {
+    const listed = raw && this.#o.otherServers !== undefined ? this.#o.otherServers(kind, bot) : this.#o.remoteServers?.(kind, bot, raw ? { raw: true } : undefined) ?? [];
+    const out: BotMcpServer[] = [];
+    const { clashes } = this.#bundledTools();
     const declared = new Map(this.#keys().served.map(({ key, c }) => [key, c.pluginId] as const));
     const ownBundled = new Set([...this.#listed.values()].filter((l) => l.bundled).flatMap((l) => l.tools.map((t) => t.name)));
-    for (const r of this.#o.remoteServers?.(kind, bot) ?? []) {
+    for (const r of listed) {
       if (this.#o.bundledServer !== undefined && r.server === this.#o.bundledServer) {
         const record = this.#o.registry.get(r.plugin);
         if (record === undefined || !isBundledMoss(record)) continue;
-        const tools = this.#withSetting(r.server, r.tools.filter((t) => !ownBundled.has(t.name) && !clashes.has(t.name)), opts?.keepOff === true);
+        const tools = this.#withSetting(r.server, r.tools.filter((t) => !ownBundled.has(t.name) && !clashes.has(t.name)), keepOff);
         if (tools.length > 0) out.push({ ...r, tools });
         continue;
       }
-      if (this.#listed.has(r.server) || out.some((s) => s.server === r.server)) continue;
+      if (this.#listed.has(r.server) || have.some((s) => s.server === r.server) || out.some((s) => s.server === r.server)) continue;
       if (RESERVED_NAMES.includes(r.server) || !isServerKey(r.server)) continue;
       const owner = declared.get(r.server);
       if (owner !== undefined && owner !== r.plugin) continue;
-      const tools = this.#withSetting(r.server, r.tools, opts?.keepOff === true);
+      const tools = this.#withSetting(r.server, r.tools, keepOff);
       if (tools.length === 0 && r.tools.length > 0) continue;
       out.push({ ...r, tools });
     }
     return out;
+  }
+
+  /** The tools only other computers have (their servers this computer doesn't list itself), for an attached session: never
+   *  registered as its tools, found through `Glossary` and run with `run_tool` on the environment named. Each tool with its
+   *  own schema (no placement field) and the computers that run it (`computers`). In memory. */
+  remoteOnly(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string): BotMcpServer[] {
+    const have = this.servers(kind, backend, bot, { oneHome: true, keepOff: true });
+    return this.#remoteFill(kind, bot, have, false, true);
+  }
+
+  /** A built-in tool that acts on its own machine's screen: a bundled plugin's server whose plugin brings a native helper
+   *  (its manifest's `helper`). Its calls follow an attached session (`BotMcpTool.followsAttach`). No plugin is named here. */
+  #followsAttach(pluginId: string): boolean {
+    const record = this.#o.registry.get(pluginId);
+    if (record === undefined || !isBundledMoss(record)) return false;
+    const helper = (record.manifest as { helper?: unknown } | undefined)?.helper;
+    return helper !== undefined && helper !== null;
   }
 
   /** The user's tool setting applied to one server's tools as they are offered (the one place it is read for a list):
@@ -1476,6 +1517,8 @@ function capResult(r: McpResult): McpResult {
 export function localMcpRunner(mcp: PluginMcp, self: () => string, files?: { scratch(session: string): { real: string; tree?: string } }): McpRunner {
   return {
     async run(server, tool, input, ctx) {
+      // No node, no other computer: a call that must run elsewhere runs nowhere.
+      if (ctx.at !== undefined && ctx.at !== self()) throw new ContractError("not_installed", `${server}'s ${tool} isn't on ${ctx.at}`, { computer: ctx.at });
       const args = { ...input };
       const saveTo = mcp.fields(server, tool).saveTo;
       if (saveTo !== undefined) delete args[saveTo];

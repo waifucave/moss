@@ -119,11 +119,12 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(129); // with the panel tabs named after what they show (at 1024 and 1440), with settings-keys, the Files header at 460 px and the three-card stack at two sizes, with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
+    expect(screenStories.length).toBe(133); // with a session window and the main window beside it (each at two sizes), with the panel tabs named after what they show (at 1024 and 1440), with settings-keys, the Files header at 460 px and the three-card stack at two sizes, with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
     expect(M2_SCREENS).toHaveLength(17); // with settings-screen (the Devices page opened at the Screen row) and settings-keys
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     // A hidden sidebar is drawn nowhere: no sidebar element and no strip, and the button that shows it again in the bar.
-    const hiddenSide = (id: string) => id.includes("polish-sidebar-hidden");
+    // A session window starts with its sidebar hidden too.
+    const hiddenSide = (id: string) => id.includes("polish-sidebar-hidden") || /^screen\/session-window-\d/.test(id);
     for (const story of screenStories.filter((s) => !hiddenSide(s.id))) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
     for (const story of screenStories.filter((s) => hiddenSide(s.id))) {
       expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window__sidebar, [data-story="${story.id}"] .cl-sidebar`) === null]).toEqual([story.id, true]);
@@ -148,6 +149,8 @@ describe("the gallery", () => {
       const page = tabs.find((t) => t.textContent?.includes("Example Domain") || t.querySelector("[role=tab]")?.getAttribute("aria-label") === "Example Domain")!;
       expect(page.querySelector("img[data-site-icon]")?.getAttribute("src")).toStartWith("data:image/svg+xml;base64,");
       expect(frame.querySelector('[data-doc-area="Sheets"]')).toBeTruthy();
+      // The sheet's header line is its folder, never the name the tab right above it already shows.
+      expect(frame.querySelector('[data-doc-head="Sheets"]')?.textContent).toBe("moss / finance");
     }
   });
 
@@ -209,7 +212,7 @@ describe("the gallery", () => {
     // Every screen names one.
     for (const story of screenStories) expect([story.id, story.subject !== undefined]).toEqual([story.id, true]);
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 120]); // with the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 124]); // with the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles), and the session window's two (a session window and the main window beside it, two sizes)
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
@@ -308,8 +311,8 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
   });
 
   test("the main computer can't be reached: the real sidebar says so and names it; the other screens show no such banner", () => {
-    expect(frame("main-unreachable").querySelector(".cl-sidebar")?.textContent).toContain("Can't reach your main computer, Studio");
-    expect(frame("code").querySelector(".cl-sidebar")?.textContent).not.toContain("Can't reach your main computer");
+    expect(frame("main-unreachable").querySelector(".cl-sidebar")?.textContent).toContain("Paused: can't reach Studio");
+    expect(frame("code").querySelector(".cl-sidebar")?.textContent).not.toContain("Paused: can't reach");
   });
 
   test("a refused send: the real composer shows the engine's own sentence under the message and keeps the words; the other screens show no such notice", async () => {
@@ -357,12 +360,12 @@ describe("Settings offers only the trust-changing controls the engine seals", ()
   test("levels are shown, not changed; a device can be removed or made the main from here (each card is the engine's)", async () => {
     const frame = root!.querySelector('[data-story="screen/settings-1024"]') as HTMLElement;
     expect(frame.querySelector(".cl-window__dialog .cl-settings")).toBeTruthy();
-    fireEvent.click(within(frame).getByRole("button", { name: "Approval level" }));
+    fireEvent.click(within(frame).getByRole("tab", { name: "Approval level" }));
     // Said, not a choice: MOSS Code shows each computer's level as text, and offers no control that changes it.
     await until(() => frame.querySelector(".cl-window__dialog [data-level]") !== null, 2000);
     expect(within(frame).queryByRole("radiogroup", { name: "Studio's level" })).toBeNull();
     const wide = root!.querySelector('[data-story="screen/settings-1440"]') as HTMLElement;
-    fireEvent.click(within(wide).getByRole("button", { name: "Devices" }));
+    fireEvent.click(within(wide).getByRole("tab", { name: "Devices" }));
     await until(() => within(wide).queryByText(/Laptop/) !== null, 2000);
     expect(within(wide).queryByRole("button", { name: "Remove Laptop" })).not.toBeNull();
     // Lane XC 5c: Make main is offered; it asks the engine (`main.set`), which raises that computer's sealed card.

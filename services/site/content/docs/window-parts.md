@@ -130,7 +130,7 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 
 | Spot | What fills it |
 | :- | :- |
-| `app.root` | The whole window: the shell, which holds every other spot. |
+| `app.root` | The whole window: the shell, which holds every other spot. In a window given to one session (a session dragged out of MOSS Code's tab bar), its `session` prop names that session. |
 | `app.surface` | Windows of their own that float, such as the island. |
 | `app.background` | A part with no place in the window, which runs while MOSS is open. |
 | `app.tray` | A line in the menu-bar menu. |

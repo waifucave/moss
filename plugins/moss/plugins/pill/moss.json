@@ -9,6 +9,7 @@
     "approvals",
     "approvals.all",
     "bots.read",
+    "activity.read.bots",
     "overlay",
     "tray",
     "user.send"

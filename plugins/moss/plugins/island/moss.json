@@ -3,7 +3,7 @@
   "name": "Island",
   "description": "What needs you, at the top of the screen: requests grow from the top centre, and an island with tabs for what waits, your usage and your devices.",
   "engines": { "moss": "^1.0.0" },
-  "capabilities": ["approvals", "approvals.all", "bots.read", "overlay"],
+  "capabilities": ["approvals", "approvals.all", "bots.read", "activity.read.bots", "overlay"],
   "client": { "entry": "client/index.tsx" },
   "contributes": {
     "locales": [{ "lang": "en", "file": "locales/en.json" }],

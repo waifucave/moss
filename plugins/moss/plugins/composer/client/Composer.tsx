@@ -27,7 +27,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { IconArrowUp, IconCheck, IconChevronDown, IconCross, IconFile, IconMoon, IconPlus, IconShield, IconStop } from "./icons";
+import { IconArrowUp, IconCheck, IconChevronDown, IconCloud, IconCross, IconFile, IconMonitor, IconMoon, IconPhone, IconPlus, IconServer, IconShield, IconStop } from "./icons";
 import { canSend, keyAction } from "./keys";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
 import { S } from "./strings";
@@ -177,6 +177,7 @@ export function Composer(props: ComposerProps) {
     model,
     options = [],
     level,
+    attached,
     cardPending = false,
     maxAttachments = MAX_ATTACHMENTS,
     placeholder,
@@ -190,12 +191,13 @@ export function Composer(props: ComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const modelPill = useRef<HTMLButtonElement>(null);
   const levelPill = useRef<HTMLButtonElement>(null);
+  const attachedPill = useRef<HTMLButtonElement>(null);
   const noteId = useId();
   const [dragging, setDragging] = useState(false);
   // The model menu shows the signed-in providers' models; the rest of the catalog (a thousand more) is one press away.
   const [allModels, setAllModels] = useState(false);
   const optionPills = useRef(new Map<string, HTMLButtonElement | null>());
-  const [menu, setMenu] = useState<"model" | "level" | `option:${string}` | null>(() =>
+  const [menu, setMenu] = useState<"model" | "level" | "attached" | `option:${string}` | null>(() =>
     initialMenu === "model" && model ? "model" : initialMenu === "level" && level ? "level" : null,
   );
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -327,7 +329,7 @@ export function Composer(props: ComposerProps) {
   // The footer is one line. When its words do not fit, whole parts give way before anything is cut: the effort word first, then the
   // computer's name (both stay in the pills' tooltips); only then do the mode and the model fade (docs/brand.md, the fade).
   const footerRow = useRef<HTMLDivElement | null>(null);
-  const footerKey = [model?.model, model?.effort, model?.models.map((m) => m.label).join(","), level?.level, level?.computer, level?.levels.map((l) => l.label).join(","), options.map((o) => `${o.id}=${o.value}`).join(",")].join("|");
+  const footerKey = [model?.model, model?.effort, model?.models.map((m) => m.label).join(","), level?.level, level?.computer, level?.levels.map((l) => l.label).join(","), attached?.name, attached?.computers.map((c) => c.name).join(","), options.map((o) => `${o.id}=${o.value}`).join(",")].join("|");
   useLayoutEffect(() => {
     const row = footerRow.current;
     if (!row) return;
@@ -395,6 +397,32 @@ export function Composer(props: ComposerProps) {
     );
   });
   const openOption = options.find((o) => menu === `option:${o.id}`);
+
+  // The environment the session is attached to, when it isn't this computer: its name with its kind's icon. A press
+  // lists the environments, read-only (the agent attaches; the person watches).
+  const kindIcon = (c: { kind?: string; hasDisplay?: boolean }): ReactNode =>
+    c.kind === "cloud" ? <IconCloud /> : c.kind === "phone" ? <IconPhone /> : c.hasDisplay === false ? <IconServer /> : <IconMonitor />;
+  const attachedButton = attached
+    ? (
+        <button
+          key="attached"
+          ref={attachedPill}
+          type="button"
+          className="cl-composer__pill"
+          data-attached={attached.name}
+          aria-haspopup="menu"
+          aria-expanded={menu === "attached"}
+          aria-label={S.attached(attached.name)}
+          title={S.attached(attached.name)}
+          disabled={cardPending}
+          onClick={() => setMenu((m) => (m === "attached" ? null : "attached"))}
+        >
+          {kindIcon(attached)}
+          <span className="cl-composer__pill-label" title={attached.name}>{attached.name}</span>
+          <IconChevronDown />
+        </button>
+      )
+    : null;
 
   const levelName = (id: string) => level?.levels.find((l) => l.id === id)?.label ?? id;
   const levelLabel = level ? levelName(level.level) : "";
@@ -535,6 +563,27 @@ export function Composer(props: ComposerProps) {
           title: openOption.name,
           items: openOption.values.map((v) => ({ id: v.value, label: v.label, checked: v.value === openOption.value, onPick: () => openOption.onChange(v.value) })),
         }]}
+      />
+    ) : menu === "attached" && attached ? (
+      <Menu
+        label={S.attachedMenu}
+        side="start"
+        opener={attachedPill}
+        onClose={closeMenu}
+        note={S.attachedNote}
+        sections={[
+          {
+            title: S.attachedMenu,
+            items: attached.computers.map((c) => ({
+              id: c.name,
+              label: c.name,
+              detail: c.here === true ? S.attachedHere : c.state !== undefined && c.state !== "online" ? S.attachedAway : undefined,
+              checked: c.attached === true,
+              action: true,
+              onPick: () => undefined,
+            })),
+          },
+        ]}
       />
     ) : menu === "level" && level ? (
       <Menu
@@ -704,6 +753,7 @@ export function Composer(props: ComposerProps) {
           // Inside the box (the theme's arrangement): the level and the model at the start, stop or send at the end.
           <div className="cl-composer__under" data-inside="" ref={footerRow}>
             {levelButton}
+            {attachedButton}
             {modelButton}
             {optionButtons}
             <span className="cl-composer__spacer" />
@@ -713,9 +763,10 @@ export function Composer(props: ComposerProps) {
         )}
         {dragging && <div className="cl-composer__drop">{S.dropHere}</div>}
       </div>
-      {!controlsInside && (levelButton || modelButton || optionButtons.length > 0) && (
+      {!controlsInside && (levelButton || attachedButton || modelButton || optionButtons.length > 0) && (
         <div className="cl-composer__under" ref={footerRow}>
           {levelButton}
+          {attachedButton}
           <span className="cl-composer__spacer" />
           {modelButton}
           {optionButtons}

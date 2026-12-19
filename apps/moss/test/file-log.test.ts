@@ -107,6 +107,10 @@ const REDUCED: [string, string][] = [
   [`card: ${CARD} is drawn nowhere now; the notification "${BOT} needs you" shown`, "card: a card is drawn nowhere now; the notification shown"],
   [`card: ${CARD} is drawn nowhere now; the notification "${BOT} needs you" (not shown: headless)`, "card: a card is drawn nowhere now; the notification (not shown: headless)"],
   [`card: ${CARD} is drawn nowhere now; the notification "${BOT} needs you" (not shown: off)`, "card: a card is drawn nowhere now; the notification (not shown: off)"],
+  [`card: ${CARD} (a change the person made) left the window as it was; notification shown`, "card: a card (a change the person made) left the window as it was; notification shown"],
+  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (switched off)`, "card: a card (a change the person made) left the window as it was; notification not shown (switched off)"],
+  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (headless)`, "card: a card (a change the person made) left the window as it was; notification not shown (headless)"],
+  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (no notifications)`, "card: a card (a change the person made) left the window as it was; notification not shown (no notifications)"],
   [`sealed: a press over ${CARD} button:allow_once reached no sealed page; it says press again`, "sealed: a press reached no sealed page; it says press again"],
   [`sealed: press on ${CARD}: fresh report uncovered after 120 ms`, "sealed: a press: fresh report uncovered after 120 ms"],
   [`sealed: press on ${CARD}: ${SECRET}`, "sealed: a press: (the page's word not kept)"],
@@ -146,7 +150,7 @@ describe("what MOSS writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(^|[^A-Za-z0-9_.])(?:this\.|d\.|o\.|deps\.)?log\(\s*[`"]/gm)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 6, "index.ts": 26, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 10, "voice.ts": 2 });
+    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 6, "index.ts": 23, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 10, "voice.ts": 2 });
   });
 
   test("the file's writer in index.ts is fed through fileLine, never the raw line", () => {

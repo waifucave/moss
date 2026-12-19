@@ -217,19 +217,23 @@ describe("the group a harness is fed", () => {
 
   test("judged like any MOSS tool in the session: exec_command as the command, view_image of this computer's file as a Read, the others by name; a refusal runs nothing", async () => {
     const judged: { served: string; input: Record<string, unknown> }[] = [];
-    const t = await started({ judged, deny: (served, input) => served === "Bash" && input["command"] === "rm -rf x" });
+    // A command here is judged as the shell it runs in: on Windows PowerShell unless bash is named (exec-tools' default), else Bash.
+    const here = process.platform === "win32" ? "PowerShell" : "Bash";
+    const t = await started({ judged, deny: (served, input) => (served === "Bash" || served === "PowerShell") && input["command"] === "rm -rf x" });
     await t.call("exec_command", { cmd: "ls -la" });
     await t.call("apply_patch", { input: "WRITE proj/a.txt\nx" });
     await t.call("view_image", { path: join(t.studio.home, "proj", "here.png") });
     await t.call("transfer_files", { from: "home/Studio/proj/here.png", to: "home/Gamma/proj/x.png" });
+    await t.call("exec_command", { cmd: "ls", shell: "bash" });
     expect(judged).toEqual([
-      { served: "Bash", input: { command: "ls -la" } }, { served: "apply_patch", input: { input: "WRITE proj/a.txt\nx" } },
+      { served: here, input: { command: "ls -la" } }, { served: "apply_patch", input: { input: "WRITE proj/a.txt\nx" } },
       { served: "Read", input: { file_path: join(t.studio.home, "proj", "here.png") } }, { served: "transfer_files", input: { from: "home/Studio/proj/here.png", to: "home/Gamma/proj/x.png" } },
+      { served: "Bash", input: { command: "ls" } },
     ]);
     const before = t.exec.calls.length;
     const refused = await t.call("exec_command", { cmd: "rm -rf x" });
     expect(refused).toMatchObject({ isError: true });
-    expect(t.textOf(refused)).toBe("Bash was refused.");
+    expect(t.textOf(refused)).toBe(`${here} was refused.`);
     expect(t.exec.calls).toHaveLength(before);
   }, 60_000);
 

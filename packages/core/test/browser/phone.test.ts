@@ -152,6 +152,8 @@ class Wire implements Pick<LinkTransport, "connect" | "watch"> {
     };
   }
   watch(fn: (v: LinkView) => void): () => void { this.watchers.add(fn); return () => this.watchers.delete(fn); }
+  /** The link to the phone is up while the phone is reachable (its app open and connected). */
+  links(): LinkView[] { return this.phone.offline ? [] : [{ peer: PHONE, up: true } as LinkView]; }
   /** The link to the phone goes down: its streams end, the transport tells its watchers, and nothing connects after. */
   down(peer: string): void {
     this.phone.offline = true;
@@ -170,16 +172,24 @@ function setup(opts: { readyMs?: number; askMs?: number } = {}) {
   const revoke = (id: string) => { const at = paired.findIndex((p) => p.device === id); if (at >= 0) paired.splice(at, 1); for (const fn of revokedWatchers) fn({ type: "revoked", id }); };
   let n = 0;
   const events: { type: string; id?: string; tab?: TabView; computer?: string }[] = [];
+  /** Where each session is attached (the sessions' book, by place name): its new tab opens there. */
+  const places = new Map<string, string>();
   const service = new BrowserService({
     computer: "Studio", app: () => app, newId: () => `tab_${++n}`, emit: (e) => events.push(e as never),
     phones: { transport: wire, list: () => paired, devices: devices as never, readyMs: opts.readyMs ?? 200, askMs: opts.askMs ?? 2000 },
+    placeOf: (session) => places.get(session),
   });
   const h = browserApiHandlers(() => service);
   const call = (path: keyof typeof h, caller: Caller, ...args: unknown[]) => {
     const ctx = { pluginId: "moss/browser", process: "moss", caller, record: { source: "bundled" }, path } as unknown as ApiCallContext;
     return Promise.resolve().then(() => (h[path] as ApiHandler)(ctx, args)) as Promise<any>;
   };
-  return { app, wire, phone: wire.phone, service, call, events, paired, revoke };
+  /** The session attaches to `place` (a phone's place name, or this computer), then opens a tab: it opens there. */
+  const openOn = (place: string, caller: Caller, args: Record<string, unknown> = {}) => {
+    places.set((caller as { sessionId: string }).sessionId, place);
+    return call("browser.open", caller, args);
+  };
+  return { app, wire, phone: wire.phone, service, call, openOn, events, paired, revoke };
 }
 
 const PLACE = "Sam-s-iPhone";
@@ -193,9 +203,9 @@ describe("the person's phone as a place for the Browser tool", () => {
   });
 
   test("the tool opens a tab on the phone, reads the page, and clicks", async () => {
-    const { call, phone, wire, service } = setup();
+    const { call, openOn, phone, wire, service } = setup();
     expect(service.phonePlaces()).toEqual([{ name: PLACE, device: PHONE }]);
-    const tab = await call("browser.open", alpha, { url: "https://example.com/", computer: PLACE });
+    const tab = await openOn(PLACE, alpha, { url: "https://example.com/" });
     expect(tab).toMatchObject({ id: "tab_1", computer: PLACE, owner: { kind: "bot", bot: "alpha" }, url: "https://example.com/" });
     expect(wire.streams[0]!.label).toBe(PHONE_BROWSER_LABEL);
     expect(phone.opened).toEqual(["tab_1"]);
@@ -209,13 +219,13 @@ describe("the person's phone as a place for the Browser tool", () => {
     expect(phone.tabs.get(tab.id)!.url).toBe("https://example.org/");
     // The phone's name as the person wrote it picks it too; this computer's own tab list doesn't change.
     expect((await call("browser.tabs", alpha, { computer: "Sam's iPhone" })).length).toBe(1);
-    // One tab per bot holds across places.
-    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(/tab open already/);
+    // One tab per bot in each place.
+    await expect(openOn(PLACE, alpha)).rejects.toThrow(/tab open already/);
   });
 
   test("the phone's pictures come back, a large one in parts", async () => {
-    const { call, phone } = setup();
-    const tab = await call("browser.open", alpha, { computer: PLACE });
+    const { call, openOn, phone } = setup();
+    const tab = await openOn(PLACE, alpha);
     phone.bigScreenshot = true;
     const shot = await call("browser.screenshot", alpha, tab.id, {});
     expect(shot).toMatchObject({ format: "jpeg", width: 390 });
@@ -223,22 +233,22 @@ describe("the person's phone as a place for the Browser tool", () => {
   });
 
   test("a bot sees only its own tabs on the phone, and a phone that isn't the person's is no place", async () => {
-    const { call, service } = setup();
-    const tab = await call("browser.open", alpha, { computer: PLACE });
+    const { call, openOn, service } = setup();
+    const tab = await openOn(PLACE, alpha);
     const luna: Caller = { kind: "session", sessionId: "s-luna", sessionKind: "bot", bot: "luna" };
     expect(await call("browser.tabs", luna, { computer: PLACE })).toEqual([]);
     await expect(call("browser.screenshot", luna, tab.id)).rejects.toThrow();
-    await expect(call("browser.open", alpha, { computer: "Some-other-phone" })).rejects.toThrow(/on this computer or on the person's phone, drawn out of sight \(the phone's name: Sam-s-iPhone\)/);
+    await expect(openOn("Some-other-phone", alpha)).rejects.toThrow(/aren't reachable from here/);
     expect(service.isPhoneNamed("Some-other-phone")).toBe(false);
   });
 
   test("a phone MOSS isn't open on is asleep, whether the link is down or nothing serves the stream", async () => {
     const down = setup();
     down.phone.offline = true;
-    await expect(down.call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(PHONE_BROWSER_ASLEEP);
+    await expect(down.openOn(PLACE, alpha)).rejects.toThrow(PHONE_BROWSER_ASLEEP);
     const closed = setup({ readyMs: 30 });
     closed.phone.serving = false;
-    await expect(closed.call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(PHONE_BROWSER_ASLEEP);
+    await expect(closed.openOn(PLACE, alpha)).rejects.toThrow(PHONE_BROWSER_ASLEEP);
     expect(closed.service.tabs({ kind: "user" })).toEqual([]);
     expect(PHONE_BROWSER_ASLEEP).toBe("the phone's browser is asleep: MOSS isn't open on it");
     expect(PHONE_BROWSER_LIMITS).toMatch(/only while MOSS is open on the phone/);
@@ -246,68 +256,68 @@ describe("the person's phone as a place for the Browser tool", () => {
   });
 
   test("the phone going to sleep after it served: its tab is closed for the engine, and it is served again once it is back", async () => {
-    const { call, phone, wire, service, events } = setup({ readyMs: 50 });
-    const tab = await call("browser.open", alpha, { computer: PLACE });
+    const { call, openOn, phone, wire, service, events } = setup({ readyMs: 50 });
+    const tab = await openOn(PLACE, alpha);
     phone.closeStream();
     phone.serving = false;
     expect(service.tabs({ kind: "user" })).toEqual([]);
     expect(events.at(-1)).toEqual({ type: "tab_closed", id: tab.id, computer: PLACE });
     await expect(call("browser.screenshot", alpha, tab.id, {})).rejects.toThrow(/no tab|that this caller can use/);
-    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(PHONE_BROWSER_ASLEEP);
+    await expect(openOn(PLACE, alpha)).rejects.toThrow(PHONE_BROWSER_ASLEEP);
     phone.serving = true;
-    const again = await call("browser.open", alpha, { computer: PLACE });
+    const again = await openOn(PLACE, alpha);
     expect(again.id).not.toBe(tab.id);
     expect(wire.streams.length).toBe(3);
   });
 
   test("a phone whose link goes down leaves no tab behind: the bot opens a tab here at once, and the phone place says asleep", async () => {
-    const { call, wire, service } = setup();
-    const tab = await call("browser.open", alpha, { computer: PLACE });
-    await expect(call("browser.open", alpha, {})).rejects.toThrow(/tab open already/);
+    const { call, openOn, wire, service } = setup();
+    const tab = await openOn(PLACE, alpha);
+    await expect(openOn(PLACE, alpha)).rejects.toThrow(/tab open already on Sam-s-iPhone/);
     wire.down(PHONE);
     expect(service.tabs({ kind: "user" })).toEqual([]);
     await expect(call("browser.close", alpha, tab.id)).rejects.toThrow(/that this caller can use/);
-    expect((await call("browser.open", alpha, {})).computer).toBe("Studio");
+    expect((await openOn("Studio", alpha)).computer).toBe("Studio");
     await call("browser.close", alpha, "tab_2");
-    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(PHONE_BROWSER_ASLEEP);
+    await expect(openOn(PLACE, alpha)).rejects.toThrow(PHONE_BROWSER_ASLEEP);
   });
 
   test("a tab on a phone that suspends with its link up can be closed, and a tab here opened: nothing answers, and the close is a close", async () => {
-    const { call, phone, service } = setup({ askMs: 40 });
-    const tab = await call("browser.open", alpha, { computer: PLACE });
+    const { call, openOn, phone, service } = setup({ askMs: 40 });
+    const tab = await openOn(PLACE, alpha);
     phone.silent = true;
     await expect(call("browser.navigate", alpha, tab.id, "https://example.org/")).rejects.toThrow(/didn't answer in time/);
     expect(service.tabs({ kind: "user" })).toHaveLength(1); // a slow phone isn't a gone one: the tab stays until a close
-    await expect(call("browser.open", alpha, {})).rejects.toThrow(/tab open already/);
+    await expect(openOn(PLACE, alpha)).rejects.toThrow(/tab open already/);
     await call("browser.close", alpha, tab.id); // times out inside, and is done
     expect(service.tabs({ kind: "user" })).toEqual([]);
-    expect((await call("browser.open", alpha, {})).computer).toBe("Studio");
+    expect((await openOn("Studio", alpha)).computer).toBe("Studio");
   });
 
   test("a phone that lost the tab answers no_tab, and the entry is gone", async () => {
-    const { call, phone, service } = setup();
-    const tab = await call("browser.open", alpha, { computer: PLACE });
+    const { call, openOn, phone, service } = setup();
+    const tab = await openOn(PLACE, alpha);
     phone.tabs.delete(tab.id);
     await expect(call("browser.navigate", alpha, tab.id, "https://example.org/")).rejects.toThrow(/the phone has no such tab/);
     expect(service.tabs({ kind: "user" })).toEqual([]);
     // And closing a tab the phone lost is a close, not a failure.
-    const second = await call("browser.open", alpha, { computer: PLACE });
+    const second = await openOn(PLACE, alpha);
     phone.tabs.delete(second.id);
     await call("browser.close", alpha, second.id);
     expect(service.tabs({ kind: "user" })).toEqual([]);
   });
 
   test("a revoked phone's tabs are gone, its held mark with them, and its place is no place", async () => {
-    const { call, phone, service, revoke, events } = setup();
-    const tab = await call("browser.open", alpha, { computer: PLACE });
+    const { call, openOn, phone, service, revoke, events } = setup();
+    const tab = await openOn(PLACE, alpha);
     phone.say({ ev: "tab.held", id: tab.id, held: true });
     await flush();
     revoke(PHONE);
     expect(service.tabs({ kind: "user" })).toEqual([]);
     expect(events.at(-1)).toEqual({ type: "tab_closed", id: tab.id, computer: PLACE });
     expect(service.phonePlaces()).toEqual([]);
-    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(/on this computer or on the person's phone/);
-    expect((await call("browser.open", alpha, {})).computer).toBe("Studio");
+    await expect(openOn(PLACE, alpha)).rejects.toThrow(/aren't reachable from here/);
+    expect((await openOn("Studio", alpha)).computer).toBe("Studio");
   });
 
   test("a revoked phone's open stream is closed and gets no more commands, and a stream is not reused for a phone no longer paired", async () => {
@@ -323,7 +333,7 @@ describe("the person's phone as a place for the Browser tool", () => {
     expect(phone.commands.length).toBe(seen);
     // Through the service: the revocation closes the stream at once.
     const s2 = setup();
-    const tab = await s2.call("browser.open", alpha, { computer: PLACE });
+    const tab = await s2.openOn(PLACE, alpha);
     s2.revoke(PHONE);
     expect(s2.wire.streams[0]!.ended).toBe(true);
     const before = s2.phone.commands.length;
@@ -333,8 +343,8 @@ describe("the person's phone as a place for the Browser tool", () => {
   });
 
   test("a tab the person holds on the phone refuses the bot, and the hold ends when they leave it", async () => {
-    const { call, phone, events } = setup();
-    const tab = await call("browser.open", alpha, { computer: PLACE });
+    const { call, openOn, phone, events } = setup();
+    const tab = await openOn(PLACE, alpha);
     phone.say({ ev: "tab.held", id: tab.id, held: true });
     await flush();
     await expect(call("browser.navigate", alpha, tab.id, "https://example.org/")).rejects.toThrow(/using this tab on their phone/);
@@ -349,8 +359,8 @@ describe("the person's phone as a place for the Browser tool", () => {
   });
 
   test("the phone's tab events reach the service: a change, a stall, a close; another device's word about the tab counts for nothing", async () => {
-    const { call, phone, service, events } = setup();
-    const tab = await call("browser.open", alpha, { computer: PLACE });
+    const { call, openOn, phone, service, events } = setup();
+    const tab = await openOn(PLACE, alpha);
     phone.say({ ev: "tab.changed", tab: { ...phone.tabs.get(tab.id)!, url: "https://example.net/", title: "Net", loading: false } });
     await flush();
     expect(service.tabs({ kind: "user" })[0]).toMatchObject({ url: "https://example.net/", title: "Net", computer: PLACE, owner: { kind: "bot", bot: "alpha" } });
@@ -368,19 +378,47 @@ describe("the person's phone as a place for the Browser tool", () => {
   });
 
   test("a tab on the phone is not drawn in a view here and not streamed, and this computer's own tabs are as they were", async () => {
-    const { call, app, service } = setup();
-    const tab = await call("browser.open", alpha, { computer: PLACE });
+    const { call, openOn, app, service } = setup();
+    const tab = await openOn(PLACE, alpha);
     await expect(service.show({ kind: "user" }, tab.id, "browser", { width: 800, height: 600 })).rejects.toMatchObject({ code: "not_yours" });
     await expect(service.hide({ kind: "user" }, tab.id)).rejects.toMatchObject({ code: "not_yours" });
     await expect(service.stream({ kind: "user" }, tab.id, { on: true }, PHONE)).rejects.toMatchObject({ code: "not_yours" });
     await expect(service.open({ kind: "user" }, { owner: { kind: "bot", bot: "luna" }, computer: PLACE, show: { view: "browser", viewport: { width: 800, height: 600 } } })).rejects.toMatchObject({ code: "not_yours" });
-    const here = await call("browser.open", { kind: "session", sessionId: "s-luna", sessionKind: "bot", bot: "luna" } as Caller, {});
+    const here = await openOn("Studio", { kind: "session", sessionId: "s-luna", sessionKind: "bot", bot: "luna" } as Caller);
     expect(here.computer).toBe("Studio");
     expect(app.tabs.has(here.id)).toBe(true);
     expect(app.tabs.has(tab.id)).toBe(false);
     // The app coming back never reopens the phone's tab on the app.
     await service.reconnect();
     expect(app.tabs.has(tab.id)).toBe(false);
+  });
+});
+
+describe("a tab follows the session's attach (the owner's ruling of 12-18)", () => {
+  test("opened while attached to the phone it is on the phone; attached back here, a call on it still goes to the phone and a new tab opens here", async () => {
+    const { call, openOn, phone, app } = setup();
+    const onPhone = await openOn(PLACE, alpha, { url: "https://example.com/" });
+    expect(onPhone.computer).toBe(PLACE);
+    expect(await call("browser.toolCaller", alpha)).toMatchObject({ attached: PLACE, phones: [PLACE] });
+    // The session attaches back to this computer: its next tab opens here, beside the phone's.
+    const here = await openOn("Studio", alpha, { url: "https://example.org/" });
+    expect(here.computer).toBe("Studio");
+    expect(app.tabs.has(here.id)).toBe(true);
+    expect(await call("browser.toolCaller", alpha)).not.toHaveProperty("attached");
+    // The phone's tab stays where it was opened: a call on it goes to the phone, never to this computer's app.
+    await call("browser.navigate", alpha, onPhone.id, "https://example.net/");
+    expect(phone.commands.at(-1)!.command).toEqual({ kind: "navigate", url: "https://example.net/" });
+    expect(app.tabs.has(onPhone.id)).toBe(false);
+    expect((await call("browser.tabs", alpha)).map((t: TabView) => `${t.id}@${t.computer}`).sort()).toEqual([`${onPhone.id}@${PLACE}`, `${here.id}@Studio`].sort());
+    // A call that names a place other than the attached one is refused in one line.
+    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(/the Browser tool opens a tab where the session is attached \(Studio\)[^\n]*$/);
+  });
+
+  test("a phone is an environment, online only while its link is up", () => {
+    const { service, wire } = setup();
+    expect(service.phoneEnvironments()).toEqual([{ name: PLACE, device: PHONE, online: true, alias: "Sam's iPhone" }]);
+    wire.down(PHONE);
+    expect(service.phoneEnvironments()).toEqual([{ name: PLACE, device: PHONE, online: false, alias: "Sam's iPhone" }]);
   });
 });
 

@@ -483,7 +483,7 @@ describe("the words for where a card is and where a press came from", () => {
 });
 
 describe("a change the person made themselves (a device added)", () => {
-  test("has its own fallback card only once a window has it: never on the island, never elsewhere (no floating card: the window opens), never before it is placed", () => {
+  test("has its own fallback card only once a window has it: never on the island, never elsewhere (no floating card and the window is not opened), never before it is placed", () => {
     expect(ownChangeMayDraw(undefined)).toBe(false);
     expect(ownChangeMayDraw({ kind: "island" })).toBe(false);
     expect(ownChangeMayDraw({ kind: "elsewhere" })).toBe(false);

@@ -91,6 +91,11 @@ public final class KeychainItems: @unchecked Sendable {
 
     /// How many items this service holds now (for the unpair's proof).
     public func count() throws -> Int {
+        try names().count
+    }
+
+    /// Account names of every item stored under this service (never their secret values).
+    public func names() throws -> [String] {
         lock.lock(); defer { lock.unlock() }
         var q = base()
         q[kSecReturnAttributes as String] = true
@@ -98,9 +103,17 @@ public final class KeychainItems: @unchecked Sendable {
         var out: CFTypeRef?
         let status = api.copyMatching(q as CFDictionary, &out)
         switch status {
-        case errSecSuccess: return (out as? [[String: Any]])?.count ?? 0
-        case errSecItemNotFound: return 0
+        case errSecSuccess:
+            return (out as? [[String: Any]])?.compactMap { $0[kSecAttrAccount as String] as? String } ?? []
+        case errSecItemNotFound: return []
         default: throw Self.failure(status, "read")
+        }
+    }
+
+    /// Removes every item in this service whose account name matches `predicate`.
+    public func deleteMatching(_ predicate: (String) -> Bool) throws {
+        for name in try names() where predicate(name) {
+            try delete(name)
         }
     }
 }

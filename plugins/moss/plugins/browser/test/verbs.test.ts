@@ -40,7 +40,7 @@ describe("tabs, open, close", () => {
     const h = await setup();
     const text = await h.text({ verb: "open", url: "example.com/docs" });
     expect(text).toBe('Opened tab tab_1 "Opened" at https://example.com/docs. It\'s your current tab now: to go somewhere else, navigate it rather than opening another.');
-    expect(h.browser.calls.find((c) => c.name === "open")!.args[0]).toEqual({ owner: ALPHA, url: "https://example.com/docs", computer: "Studio" });
+    expect(h.browser.calls.find((c) => c.name === "open")!.args[0]).toEqual({ owner: ALPHA, url: "https://example.com/docs" });
     await h.call({ verb: "reload" });
     expect(h.browser.sent("Page.reload")[0]!.tab).toBe("tab_1");
   });
@@ -48,7 +48,7 @@ describe("tabs, open, close", () => {
   test("open with no url opens a blank tab", async () => {
     const h = await setup();
     expect(await h.text({ verb: "open" })).toStartWith("Opened a blank tab, tab_1.");
-    expect(h.browser.calls.find((c) => c.name === "open")!.args[0]).toEqual({ owner: ALPHA, computer: "Studio" });
+    expect(h.browser.calls.find((c) => c.name === "open")!.args[0]).toEqual({ owner: ALPHA });
   });
 
   test("close needs the tab named, and closes it", async () => {

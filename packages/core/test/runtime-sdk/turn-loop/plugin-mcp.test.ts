@@ -1784,3 +1784,34 @@ test("a file a host half hands back by path is checked against that plugin's own
     mcp.close();
   }
 });
+
+test("one home (an attached session's list): no computer field, a bundled plugin with a helper follows the attach and one without doesn't; another computer's servers only through remoteOnly", async () => {
+  const registry = fakeRegistry([
+    entry("moss/sky", "sky", { type: "host", perComputer: true, tools: { "*": "preload" } }),
+    entry("moss/browse", "browse", { type: "host", perComputer: true, tools: { "*": "preload" } }),
+    entry("acme", "blender", { type: "host", perComputer: true, tools: { "*": "preload" } }),
+  ], { "moss/sky": "/nonexistent", "moss/browse": "/nonexistent", acme: "/nonexistent" }, { "moss/sky": { helper: { app: "Sky Helper.app" } } });
+  const running: Record<string, string[]> = { sky: ["Studio", "Laptop"], browse: ["Studio", "Laptop"], "acme-blender": ["Studio", "Laptop"] };
+  const remote = { server: "acme-maya", plugin: "acme", tools: [{ name: "Render", inputSchema: { type: "object" as const, properties: { scene: { type: "string" } } }, load: "on-demand" as const }], computers: ["Laptop"], reachable: true };
+  const mcp = new PluginMcp({ registry, host: fakeHost().host, self: () => "Studio", computers: (s) => running[s] ?? [], remoteServers: () => [remote], otherServers: () => [remote] });
+  try {
+    await mcp.refresh();
+    // By folder, as before: a computer field on the tools of a server two computers run, and the other computer's server filled in.
+    const placed = mcp.servers("bot");
+    expect(placed.find((s) => s.server === "acme-blender")!.tools[0]!.inputSchema.properties).toHaveProperty("computer");
+    expect(placed.map((s) => s.server)).toContain("acme-maya");
+    // One home: this computer's servers only, each tool's own schema, the same wherever the session is attached.
+    const one = mcp.servers("bot", undefined, undefined, { oneHome: true });
+    expect(one.map((s) => s.server).sort()).toEqual(["acme-blender", "browse", "sky"]);
+    for (const s of one) for (const t of s.tools) expect(Object.keys((t.inputSchema.properties ?? {}) as Record<string, unknown>)).not.toContain("computer");
+    expect(one.find((s) => s.server === "sky")!.tools.every((t) => t.followsAttach === true)).toBe(true);
+    expect(one.find((s) => s.server === "browse")!.tools.some((t) => t.followsAttach === true)).toBe(false);
+    expect(one.find((s) => s.server === "acme-blender")!.tools.some((t) => t.followsAttach === true)).toBe(false);
+    expect(one.find((s) => s.server === "sky")!.computers).toEqual(["Studio", "Laptop"]);
+    // What only the Laptop has: found through Glossary and run with run_tool, never in the list.
+    expect(mcp.remoteOnly("bot").map((s) => s.server)).toEqual(["acme-maya"]);
+    expect(mcp.remoteOnly("bot")[0]!.tools[0]!.inputSchema).toEqual(remote.tools[0]!.inputSchema);
+  } finally {
+    mcp.close();
+  }
+});

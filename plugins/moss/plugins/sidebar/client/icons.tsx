@@ -4,6 +4,7 @@
 // as the reference app's icons are.
 import {
   Archive,
+  AppWindow,
   ArrowRight,
   ChartColumn,
   ChevronDown,
@@ -46,6 +47,8 @@ export const IconChevronRight = icon(ChevronRight, 14);
 export const IconBranch = icon(GitBranch, 14);
 export const IconGear = icon(Settings, 18);
 export const IconClose = icon(X, 14);
+/** A session in a window of its own (its row's mark). */
+export const IconOwnWindow = icon(AppWindow, 14);
 export const IconShield = icon(ShieldCheck, 16);
 export const IconPause = icon(Pause, 16);
 export const IconLink = icon(Link, 16);

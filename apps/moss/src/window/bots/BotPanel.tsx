@@ -1,52 +1,70 @@
 // One bot's own settings, in a panel for that bot (the owner, 2026-12-16: "secondary click on them should open a settings pannel for
-// them"): its name, model, face, instructions, memory, its plugins' settings, archive and delete. It opens from the bot's menu in the
-// list (a secondary click, Shift+F10 or the menu key), from the top of its conversation, and from the side panel. Settings holds no bots.
+// them"), drawn as Settings is (the owner, 2026-12-18: "organize the bots settings by tab like we do normal settings"): the same frame,
+// list of tabs and page (SettingsFrame). The first tab, open each time the panel opens, is the bot's face (its name, shape, colour,
+// eyes and temper, the bot drawn beside them); then MOSS's own tabs (model, visual answers, instructions, memory, archive and
+// delete); then, under a thin line, one tab per plugin that has settings for a bot, its rows drawn from each setting's schema. It
+// opens from the bot's menu in the list (a secondary click, Shift+F10 or the menu key), from the top of its conversation, and from
+// the side panel. Settings holds no bots.
 //
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { useEffect, useRef, useState } from "react";
 import { bridge, shortTime } from "../bridge";
 import { Face } from "../faces/Face";
 import { EYES, makeBot, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
+import { SettingsFrame, type SettingsTab } from "../../../../../plugins/moss/plugins/settings/client/SettingsFrame";
+import { BOT_TAB_ICONS, IconPlugin } from "../../../../../plugins/moss/plugins/settings/client/icons";
 import { Card, Pending, Waiting } from "../settings/card";
 import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting, MemoryFileRow, ModelRow } from "../../shared/view";
 
-/** The panel: a dialog over the window, its own close and Escape; it steps aside (hidden, kept) while a card waits in the window. */
-export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { box.current?.focus(); }, [props.bot.id]);
+/** MOSS's own tabs of a bot's panel, in their order: the face first (where every open starts), the rest as the page had them. */
+export const BOT_TABS = ["face", "model", "visual-answers", "instructions", "memory", "archive"] as const;
+export type BuiltInTab = (typeof BOT_TABS)[number];
+export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { face: "Face", model: "Model", "visual-answers": "Visual answers", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" };
+/** A plugin's tab: `plugin:` and the plugin's id. */
+export const pluginTab = (pluginId: string): string => `plugin:${pluginId}`;
+
+/** The panel: a dialog over the window, its own close and Escape; it steps aside (hidden, kept) while a card waits in the window.
+ *  `tab`: the tab to open at (a link that means one subject); without it, the face. */
+export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean; tab?: string }) {
   return (
     <div className="settings-layer" hidden={props.aside === true} data-bot-panel-layer onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
-      <div
-        className="cl-settings ma2-bot-panel" role="dialog" aria-modal="true" aria-label={`${props.bot.name}'s settings`} tabIndex={-1} ref={box} data-bot-panel={props.bot.id}
-        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); props.onClose(); } }}
-      >
-        <header className="cl-settings__head">
-          <h2 className="cl-settings__title">{`${props.bot.name}'s settings`}</h2>
-          <button type="button" className="cl-settings__close" aria-label="Close" onClick={props.onClose} data-bot-panel-close>
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-          </button>
-        </header>
-        <div className="ma2-bot-panel__body page__body ma2-body">
-          <BotPage key={props.bot.id} bot={props.bot} />
-        </div>
-      </div>
+      <BotSettings key={props.bot.id} bot={props.bot} onClose={props.onClose} {...(props.tab !== undefined ? { tab: props.tab } : {})} />
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------------------------
-// One bot's own page
-// ---------------------------------------------------------------------------------------------
+/** A bot's plugin settings, one group per plugin in the engine's order. */
+export function pluginGroups(rows: readonly BotSetting[]): { pluginId: string; name: string; rows: BotSetting[] }[] {
+  const groups = new Map<string, { pluginId: string; name: string; rows: BotSetting[] }>();
+  for (const r of rows) {
+    const g = groups.get(r.pluginId) ?? { pluginId: r.pluginId, name: r.pluginName, rows: [] };
+    g.rows.push(r);
+    groups.set(r.pluginId, g);
+  }
+  return [...groups.values()];
+}
 
-export function BotPage(props: { bot: BotRow }) {
+function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string }) {
   const id = props.bot.id;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.focus(); }, []);
+  const [tab, setTab] = useState<string>(props.tab ?? "face");
+  // Opened again at another tab while it is open: follow it.
+  useEffect(() => { if (props.tab !== undefined) setTab(props.tab); }, [props.tab]);
   const [rec, setRec] = useState<BotRecordRow | "waiting" | undefined>(undefined);
   const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
   const [dflt, setDflt] = useState<{ model: string; effort?: string } | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
+  // The plugins' rows are read here, not in their tab: the list of tabs is made from them.
+  const [rows, setRows] = useState<BotSetting[] | "waiting" | undefined>(undefined);
+  const loadRows = (): void => { void bridge().botSettings(id).then((r) => setRows("waiting" in r ? "waiting" : r)); };
+  // The instructions' draft is kept here, so a visit to another tab doesn't lose it.
+  const instructions = useInstructions(id);
   const load = (): void => { void bridge().botRecord(id).then((r) => setRec("waiting" in r ? "waiting" : r)); };
   useEffect(() => {
     load();
+    loadRows();
     void bridge().models().then((m) => setModels("waiting" in m ? "waiting" : m));
     void bridge().setup().then((st) => setDflt("waiting" in st ? undefined : st.default));
   }, [id]);
@@ -56,8 +74,128 @@ export function BotPage(props: { bot: BotRow }) {
     if (ok) load();
     return ok;
   };
-  if (rec === undefined) return <Pending />;
-  if (rec === "waiting") return <Card title={props.bot.name}><Waiting what="bots" /></Card>;
+  const setSetting = async (r: BotSetting, value: unknown): Promise<void> => {
+    if (await bridge().setBotSetting(id, r.pluginId, r.key, value)) loadRows();
+  };
+  const groups = rows === undefined || rows === "waiting" ? [] : pluginGroups(rows);
+  const tabs: SettingsTab[] = [
+    ...BOT_TABS.map((t, i) => {
+      const Icon = BOT_TAB_ICONS[t];
+      return { id: t, title: BOT_TAB_TITLES[t], icon: <Icon />, groupEnd: i === BOT_TABS.length - 1 && groups.length > 0 };
+    }),
+    ...groups.map((g) => ({ id: pluginTab(g.pluginId), title: g.name, icon: <IconPlugin /> })),
+  ];
+  // A plugin's tab asked for before the plugins' rows are read stays asked for; one no plugin has is the face.
+  const current = tabs.some((t) => t.id === tab) || (rows === undefined && tab.startsWith("plugin:")) ? tab : "face";
+  const group = groups.find((g) => pluginTab(g.pluginId) === current);
+  const name = rec !== undefined && rec !== "waiting" ? rec.name : props.bot.name;
+  const next = `Changes apply from ${name}'s next turn.`;
+  const help: Partial<Record<BuiltInTab, string>> = {
+    face: `The traits shown are the ones ${name} has now. Pick another to change it. ${next}`,
+    model: next,
+    "visual-answers": `Replies can include buttons, charts and forms. ${next}`,
+    instructions: `Who the bot is, how it talks, what it cares about. ${next}`,
+    memory: `What ${name} keeps in its memory folder, read only.`,
+  };
+  const title = group !== undefined ? group.name : (BOT_TAB_TITLES as Record<string, string>)[current] ?? "";
+  const tip = (help as Record<string, string | undefined>)[current];
+  return (
+    <SettingsFrame
+      className="cl-settings ma2-bot-panel"
+      root={{ "data-bot-panel": id, tabIndex: -1 }}
+      rootRef={box}
+      title={`${props.bot.name}'s settings`}
+      closeLabel="Close"
+      close={{ "data-bot-panel-close": true }}
+      onClose={props.onClose}
+      navLabel="Sections"
+      tabs={tabs}
+      current={current}
+      onPick={(t) => { setTab(t); setNote(undefined); }}
+      pageLabel={title}
+      pageTitle={<>{title}{tip !== undefined ? <HelpMark text={tip} /> : null}</>}
+    >
+      {rec === undefined ? <Pending /> : rec === "waiting" ? <Waiting what="bots" /> : (
+        <div className="ma2-bot" data-bot-page={id} data-bot-tab={current}>
+          {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
+          {group !== undefined ? <PluginTab pluginId={group.pluginId} rows={group.rows} onSet={(r, v) => void setSetting(r, v)} />
+            : current.startsWith("plugin:") ? <Pending />
+            : <BuiltIn tab={current as BuiltInTab} rec={rec} models={models} dflt={dflt} edit={edit} setNote={setNote} instructions={instructions} mood={props.bot.mood} />}
+        </div>
+      )}
+    </SettingsFrame>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// MOSS's own tabs
+// ---------------------------------------------------------------------------------------------
+
+function BuiltIn(props: {
+  tab: BuiltInTab; rec: BotRecordRow; models: ModelRow[] | "waiting" | undefined; dflt: { model: string; effort?: string } | undefined;
+  edit: (patch: BotEdit, said: string) => Promise<boolean>; setNote: (note: string) => void; instructions: InstructionsState; mood: BotRow["mood"];
+}) {
+  const { rec, models, dflt, edit } = props;
+  switch (props.tab) {
+    case "face":
+      return (
+        <>
+          <header className="ma2-bot__head" data-settings="name">
+            <Face name={rec.name} {...(rec.face !== undefined ? { face: rec.face } : {})} mood={props.mood} size={64} surface="page" />
+            <div className="ma2-bot__who">
+              <NameField name={rec.name} onSave={(name) => edit({ name }, "Name saved.")} />
+            </div>
+          </header>
+          <section className="settings-section" data-settings="face">
+            <FacePicker name={rec.name} {...(rec.face !== undefined ? { face: rec.face } : {})} onPick={(face, said) => void edit({ face }, said)} />
+          </section>
+        </>
+      );
+    case "model":
+      return <ModelRows rec={rec} models={models} dflt={dflt} edit={edit} />;
+    case "visual-answers":
+      return (
+        <section className="settings-section" data-settings="visual-answers">
+          <div className="ma2-row">
+            <span className="ma2-row__label">In {rec.name}'s replies</span>
+            <label className="ma2-switch">
+              <input
+                type="checkbox" role="switch" data-visual-answers checked={rec.visualAnswers !== false} aria-label={`${rec.name}'s visual answers`}
+                onChange={(e) => void edit({ visualAnswers: e.target.checked }, e.target.checked ? "Visual answers are on." : "Visual answers are off.")}
+              />
+              <span aria-hidden="true" />
+            </label>
+          </div>
+        </section>
+      );
+    case "instructions":
+      return (
+        <section className="settings-section" data-settings="instructions">
+          <Instructions name={rec.name} bytes={rec.instructionsBytes} state={props.instructions} onSave={(instructions) => edit({ instructions }, "Instructions saved.")} />
+        </section>
+      );
+    case "memory":
+      return <Memory bot={rec.id} name={rec.name} />;
+    case "archive":
+      return (
+        <>
+          <Card title="Archive" id="archive" help={`Archiving puts ${rec.name} away: nothing is deleted. Its conversation, memory and routines come back with it from Settings.`}>
+            <button type="button" className="text-button" data-archive-bot={rec.id} onClick={() => void bridge().archiveBot(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't archive the bot."); })}>Archive {rec.name}</button>
+          </Card>
+          <Card title="Delete" id="delete" note="Deleting is for good, on this computer." help="Your other computers keep their copies until you delete it there too; this computer never takes them back. You confirm on a card that says what goes and what stays.">
+            <div className="ma2-pair__row">
+            <button type="button" className="text-button" data-delete-conversation={rec.id} onClick={() => void bridge().deleteConversation(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't take the ask to delete the conversation."); })}>Delete the conversation with {rec.name}</button>
+            <button type="button" className="text-button text-button--danger" data-delete-bot={rec.id} onClick={() => void bridge().deleteBot(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't take the ask to delete the bot."); })}>Delete {rec.name}</button>
+            </div>
+          </Card>
+        </>
+      );
+  }
+}
+
+/** The model the bot runs on, its speed and its effort. */
+function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | undefined; dflt: { model: string; effort?: string } | undefined; edit: (patch: BotEdit, said: string) => Promise<boolean> }) {
+  const { rec, models, dflt, edit } = props;
   // The model the bot runs on: its own, or the default model; the effort choice shows only when that model lists levels.
   const runsOnId = rec.model ?? dflt?.model;
   const runsOn = models === undefined || models === "waiting" ? undefined : models.find((m) => m.id === runsOnId);
@@ -69,99 +207,60 @@ export function BotPage(props: { bot: BotRow }) {
   const runsOnBase = runsOnId === undefined ? undefined : baseOf(runsOnId);
   const modes = runsOnBase === undefined ? [] : listedModels.filter((m) => m.variantOf?.model === runsOnBase);
   return (
-    <div className="ma2-bot" data-bot-page={id}>
-      <header className="ma2-bot__head" data-settings="name">
-        <Face name={rec.name} {...(rec.face !== undefined ? { face: rec.face } : {})} mood={props.bot.mood} size={56} surface="page" />
-        <div className="ma2-bot__who">
-          <NameField name={rec.name} onSave={(name) => edit({ name }, "Name saved.")} />
-          <p className="muted small">Changes apply from {rec.name}'s next turn.</p>
-        </div>
-      </header>
-      {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
-      <Card title="Model" id="model">
-        {models === undefined ? <Pending /> : models === "waiting" ? <Waiting what="models" /> : (
-          <>
-            <div className="ma2-row" data-settings="model">
-            <span className="ma2-row__label">Runs on</span>
-            <Pick
-              value={rec.model === undefined ? "" : baseOf(rec.model)} label={`${rec.name}'s model`} data="model-picker"
-              onSave={(v) => {
-                // The effort stays only when the new model lists it; else the same edit clears it.
-                const next = v === "" ? dflt?.model : v;
-                const levels = models.find((m) => m.id === next)?.efforts ?? [];
-                const clear = rec.effort !== undefined && !levels.includes(rec.effort);
-                void edit({ model: v === "" ? null : v, ...(clear ? { effort: null } : {}) }, "Model saved.");
-              }}
-              options={[
-                { value: "", label: "Your default model" },
-                ...(rec.model !== undefined && !models.some((m) => m.id === rec.model) ? [{ value: rec.model, label: rec.model }] : []),
-                ...models.filter((m) => m.variantOf === undefined).map((m) => ({ value: m.id, label: `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}` })),
-              ]}
-            />
-            </div>
-            {modes.length > 0 && runsOnBase !== undefined && runsOnId !== undefined ? (
-              <div className="ma2-row" data-settings="speed">
-                <span className="ma2-row__label">Speed</span>
-                <Pick
-                  value={runsOnId} label={`${rec.name}'s speed`} data="speed-picker"
-                  onSave={(v) => {
-                    if (v === runsOnId) return;
-                    // A mode is a model of its own: the pick sets the bot's model to it (or back to its standard one).
-                    const levels = models.find((m) => m.id === v)?.efforts ?? [];
-                    const clear = rec.effort !== undefined && !levels.includes(rec.effort);
-                    void edit({ model: v, ...(clear ? { effort: null } : {}) }, "Speed saved.");
-                  }}
-                  options={[{ value: runsOnBase, label: "Standard" }, ...modes.map((m) => ({ value: m.id, label: m.variantOf!.label }))]}
-                />
-              </div>
-            ) : null}
-            {levels.length > 0 ? (
-              <div className="ma2-row" data-settings="effort">
-                <span className="ma2-row__label">Effort</span>
-                <Pick
-                  value={rec.effort ?? ""} label={`${rec.name}'s effort`} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
-                  options={[
-                    // What the bot runs at with none picked: the person's default effort when it runs on the default model, else the model's own.
-                    { value: "", label: ((e) => e !== undefined ? `Default (${e})` : "Default")(rec.model === undefined ? dflt?.effort ?? runsOn?.defaultEffort : runsOn?.defaultEffort) },
-                    ...(rec.effort !== undefined && !levels.includes(rec.effort) ? [{ value: rec.effort, label: rec.effort }] : []),
-                    ...levels.map((l) => ({ value: l, label: l })),
-                  ]}
-                />
-              </div>
-            ) : null}
-          </>
-        )}
-      </Card>
-      <PluginSettings bot={id} />
-      <Card title="Visual answers" id="visual-answers" help="Replies can include buttons, charts and forms.">
-        <div className="ma2-row">
-        <span className="ma2-row__label">In {rec.name}'s replies</span>
-        <label className="ma2-switch">
-          <input
-            type="checkbox" role="switch" data-visual-answers checked={rec.visualAnswers !== false} aria-label={`${rec.name}'s visual answers`}
-            onChange={(e) => void edit({ visualAnswers: e.target.checked }, e.target.checked ? "Visual answers are on." : "Visual answers are off.")}
+    <section className="settings-section" data-settings="model">
+      {models === undefined ? <Pending /> : models === "waiting" ? <Waiting what="models" /> : (
+        <>
+          <div className="ma2-row" data-settings="model">
+          <span className="ma2-row__label">Runs on</span>
+          <Pick
+            value={rec.model === undefined ? "" : baseOf(rec.model)} label={`${rec.name}'s model`} data="model-picker"
+            onSave={(v) => {
+              // The effort stays only when the new model lists it; else the same edit clears it.
+              const next = v === "" ? dflt?.model : v;
+              const levels = models.find((m) => m.id === next)?.efforts ?? [];
+              const clear = rec.effort !== undefined && !levels.includes(rec.effort);
+              void edit({ model: v === "" ? null : v, ...(clear ? { effort: null } : {}) }, "Model saved.");
+            }}
+            options={[
+              { value: "", label: "Your default model" },
+              ...(rec.model !== undefined && !models.some((m) => m.id === rec.model) ? [{ value: rec.model, label: rec.model }] : []),
+              ...models.filter((m) => m.variantOf === undefined).map((m) => ({ value: m.id, label: `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}` })),
+            ]}
           />
-          <span aria-hidden="true" />
-        </label>
-        </div>
-      </Card>
-      <Card title="Face" id="face" help="A face is made from the name. Pin any of its four traits to keep it.">
-        <FacePicker name={rec.name} {...(rec.face !== undefined ? { face: rec.face } : {})} onPick={(face, said) => void edit({ face }, said)} />
-      </Card>
-      <Card title="Instructions" id="instructions" help="Who the bot is, how it talks, what it cares about.">
-        <Instructions bot={rec.id} name={rec.name} bytes={rec.instructionsBytes} onSave={(instructions) => edit({ instructions }, "Instructions saved.")} />
-      </Card>
-      <Memory bot={rec.id} name={rec.name} />
-      <Card title="Archive" id="archive" help={`Archiving puts ${rec.name} away: nothing is deleted. Its conversation, memory and routines come back with it from Settings.`}>
-        <button type="button" className="text-button" data-archive-bot={rec.id} onClick={() => void bridge().archiveBot(rec.id).then((ok) => { if (!ok) setNote("The engine didn't archive the bot."); })}>Archive {rec.name}</button>
-      </Card>
-      <Card title="Delete" id="delete" note="Deleting is for good, on this computer." help="Your other computers keep their copies until you delete it there too; this computer never takes them back. You confirm on a card that says what goes and what stays.">
-        <div className="ma2-pair__row">
-        <button type="button" className="text-button" data-delete-conversation={rec.id} onClick={() => void bridge().deleteConversation(rec.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the conversation."); })}>Delete the conversation with {rec.name}</button>
-        <button type="button" className="text-button text-button--danger" data-delete-bot={rec.id} onClick={() => void bridge().deleteBot(rec.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the bot."); })}>Delete {rec.name}</button>
-        </div>
-      </Card>
-    </div>
+          </div>
+          {modes.length > 0 && runsOnBase !== undefined && runsOnId !== undefined ? (
+            <div className="ma2-row" data-settings="speed">
+              <span className="ma2-row__label">Speed</span>
+              <Pick
+                value={runsOnId} label={`${rec.name}'s speed`} data="speed-picker"
+                onSave={(v) => {
+                  if (v === runsOnId) return;
+                  // A mode is a model of its own: the pick sets the bot's model to it (or back to its standard one).
+                  const levels = models.find((m) => m.id === v)?.efforts ?? [];
+                  const clear = rec.effort !== undefined && !levels.includes(rec.effort);
+                  void edit({ model: v, ...(clear ? { effort: null } : {}) }, "Speed saved.");
+                }}
+                options={[{ value: runsOnBase, label: "Standard" }, ...modes.map((m) => ({ value: m.id, label: m.variantOf!.label }))]}
+              />
+            </div>
+          ) : null}
+          {levels.length > 0 ? (
+            <div className="ma2-row" data-settings="effort">
+              <span className="ma2-row__label">Effort</span>
+              <Pick
+                value={rec.effort ?? ""} label={`${rec.name}'s effort`} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
+                options={[
+                  // What the bot runs at with none picked: the person's default effort when it runs on the default model, else the model's own.
+                  { value: "", label: ((e) => e !== undefined ? `Default (${e})` : "Default")(rec.model === undefined ? dflt?.effort ?? runsOn?.defaultEffort : runsOn?.defaultEffort) },
+                  ...(rec.effort !== undefined && !levels.includes(rec.effort) ? [{ value: rec.effort, label: rec.effort }] : []),
+                  ...levels.map((l) => ({ value: l, label: l })),
+                ]}
+              />
+            </div>
+          ) : null}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -184,7 +283,7 @@ function Memory(props: { bot: string; name: string }) {
     setOpen((now) => now?.path !== path ? now : "text" in r ? { path, text: r.text } : { path, why: r.why });
   };
   return (
-    <Card title="Memory" id="memory" help={`What ${props.name} keeps in its memory folder, read only.`}>
+    <section className="settings-section" data-settings="memory">
       {files === undefined ? <Pending /> : files === "waiting" ? <Waiting what="memory" />
         : files.length === 0 ? <p className="muted small" data-memory-empty>{props.name} hasn't written any memory yet.</p> : (
           <ul className="ma2-memory" data-memory-files>
@@ -203,7 +302,7 @@ function Memory(props: { bot: string; name: string }) {
             ))}
           </ul>
         )}
-    </Card>
+    </section>
   );
 }
 
@@ -221,21 +320,29 @@ function NameField(props: { name: string; onSave: (name: string) => Promise<bool
   );
 }
 
-/** The bot's instructions as they are now (`bot.instructions.get`), edited in place and saved whole. While the engine
- *  doesn't serve the read, the editor stays shut, so nothing ever overwrites a file the person can't see. */
-function Instructions(props: { bot: string; name: string; bytes: number; onSave: (text: string) => Promise<boolean> }) {
+/** The instructions as the engine serves them (`bot.instructions.get`, read when the panel opens) and the person's draft. */
+interface InstructionsState { now: string | "waiting" | undefined; v: string; setV: (v: string) => void; setNow: (v: string) => void }
+
+function useInstructions(bot: string): InstructionsState {
   const [now, setNow] = useState<string | "waiting" | undefined>(undefined);
   const [v, setV] = useState("");
   useEffect(() => {
     let live = true;
     setNow(undefined);
-    void bridge().botInstructions(props.bot).then((r) => {
+    void bridge().botInstructions(bot).then((r) => {
       if (!live) return;
       if ("waiting" in r) setNow("waiting");
       else { setNow(r.text); setV(r.text); }
     });
     return () => { live = false; };
-  }, [props.bot]);
+  }, [bot]);
+  return { now, v, setV, setNow };
+}
+
+/** The bot's instructions as they are now (`bot.instructions.get`), edited in place and saved whole. While the engine
+ *  doesn't serve the read, the editor stays shut, so nothing ever overwrites a file the person can't see. */
+function Instructions(props: { name: string; bytes: number; state: InstructionsState; onSave: (text: string) => Promise<boolean> }) {
+  const { now, v, setV, setNow } = props.state;
   const save = async (): Promise<void> => { if (typeof now === "string" && v !== now && await props.onSave(v)) setNow(v); };
   if (now !== "waiting" && now !== undefined) {
     return (
@@ -270,94 +377,71 @@ const SHAPE_WORDS: Record<Shape, string> = { ball: "Ball", drop: "Drop", dome: "
 const EYES_WORDS: Record<Eyes, string> = { round: "Round", tall: "Tall", dot: "Dots", calm: "Calm" };
 const TEMPER_WORDS: Record<Temper, string> = { steady: "Steady", restless: "Restless", slow: "Slow", bright: "Bright" };
 
-/** The face: its four traits to pin (shape, colour, eyes, temper, §6.9, the controller's ruling of 2026-11-17), each with
- *  "from the name" to clear its pin. */
-function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFace | null, said: string) => void }) {
+/** The face: its four traits (shape, colour, eyes, temper, §6.9, the controller's ruling of 2026-11-17), each row its real options with
+ *  the one the bot has now selected, whether the person pinned it or the name gave it (the owner, 2026-12-18: no "from the name"
+ *  choice). A press pins that trait; the other pins stay as they are. */
+function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFace, said: string) => void }) {
   const pinned: BotFace = props.face ?? {};
   const made = makeBot(props.name, {
     ...(pinned.shape !== undefined ? { shape: pinned.shape as Shape } : {}), ...(pinned.color !== undefined ? { color: pinned.color } : {}),
     ...(pinned.eyes !== undefined ? { eyes: pinned.eyes as Eyes } : {}), ...(pinned.temper !== undefined ? { temper: pinned.temper as Temper } : {}),
+    ...(pinned.seed !== undefined ? { seed: pinned.seed } : {}),
   });
-  const set = (change: Partial<Record<keyof BotFace, string | undefined>>): void => {
-    const all = { ...pinned, ...change };
-    const next = Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as BotFace;
-    props.onPick(Object.keys(next).length === 0 ? null : next, "Face saved.");
+  // The look the bot has now (the engine stores all four traits as its own); pressing the one already chosen does nothing.
+  const now: Record<string, string> = { shape: made.shape, color: made.colorName, eyes: made.eye.kind, temper: made.temper };
+  const set = (change: Partial<BotFace>): void => {
+    if (Object.entries(change).every(([k, v]) => now[k] === v)) return;
+    props.onPick({ ...pinned, ...change }, "Face saved.");
   };
-  const pick = (shape: string | undefined, color: string | undefined): void => set({ shape, color });
   return (
     <div className="ma2-face">
       <p className="ma2-face__label">Shape</p>
       <div className="ma2-swatches" role="radiogroup" aria-label="Shape">
-        <button type="button" role="radio" aria-checked={pinned.shape === undefined} className={`ma2-swatch ma2-swatch--name${pinned.shape === undefined ? " is-on" : ""}`} onClick={() => pick(undefined, pinned.color)} title="Made from the name">From the name</button>
         {SHAPES.map((s) => (
-          <button key={s} type="button" role="radio" aria-checked={pinned.shape === s} className={`ma2-swatch ma2-swatch--shape${pinned.shape === s ? " is-on" : ""}`} onClick={() => pick(s, pinned.color)} title={SHAPE_WORDS[s]} aria-label={SHAPE_WORDS[s]} data-shape={s}>
+          <button key={s} type="button" role="radio" aria-checked={made.shape === s} className={`ma2-swatch ma2-swatch--shape${made.shape === s ? " is-on" : ""}`} onClick={() => set({ shape: s })} title={SHAPE_WORDS[s]} aria-label={SHAPE_WORDS[s]} data-shape={s}>
             <Face name={props.name} face={{ ...pinned, shape: s }} mood="idle" size={34} surface="page" />
           </button>
         ))}
       </div>
       <p className="ma2-face__label">Colour</p>
       <div className="ma2-swatches" role="radiogroup" aria-label="Colour">
-        <button type="button" role="radio" aria-checked={pinned.color === undefined} className={`ma2-swatch ma2-swatch--name${pinned.color === undefined ? " is-on" : ""}`} onClick={() => pick(pinned.shape, undefined)} title="Made from the name">From the name</button>
         {PALETTE.map(([c, hex]) => (
-          <button key={c} type="button" role="radio" aria-checked={pinned.color === c} className={`ma2-swatch ma2-swatch--color${pinned.color === c ? " is-on" : ""}`} onClick={() => pick(pinned.shape, c)} title={c} aria-label={c} data-color={c}>
+          <button key={c} type="button" role="radio" aria-checked={made.colorName === c} className={`ma2-swatch ma2-swatch--color${made.colorName === c ? " is-on" : ""}`} onClick={() => set({ color: c })} title={c} aria-label={c} data-color={c}>
             <span style={{ background: hex }} />
           </button>
         ))}
       </div>
       <p className="ma2-face__label">Eyes</p>
       <div className="ma2-swatches" role="radiogroup" aria-label="Eyes">
-        <button type="button" role="radio" aria-checked={pinned.eyes === undefined} className={`ma2-swatch ma2-swatch--name${pinned.eyes === undefined ? " is-on" : ""}`} onClick={() => set({ eyes: undefined })} title="Made from the name">From the name</button>
         {EYES.map((x) => (
-          <button key={x} type="button" role="radio" aria-checked={pinned.eyes === x} className={`ma2-swatch ma2-swatch--shape${pinned.eyes === x ? " is-on" : ""}`} onClick={() => set({ eyes: x })} title={EYES_WORDS[x]} aria-label={EYES_WORDS[x]} data-eyes={x}>
+          <button key={x} type="button" role="radio" aria-checked={made.eye.kind === x} className={`ma2-swatch ma2-swatch--shape${made.eye.kind === x ? " is-on" : ""}`} onClick={() => set({ eyes: x })} title={EYES_WORDS[x]} aria-label={EYES_WORDS[x]} data-eyes={x}>
             <Face name={props.name} face={{ ...pinned, eyes: x }} mood="idle" size={34} surface="page" />
           </button>
         ))}
       </div>
       <p className="ma2-face__label">Temper</p>
       <div className="ma2-swatches" role="radiogroup" aria-label="Temper">
-        <button type="button" role="radio" aria-checked={pinned.temper === undefined} className={`ma2-swatch ma2-swatch--name${pinned.temper === undefined ? " is-on" : ""}`} onClick={() => set({ temper: undefined })} title="Made from the name">From the name</button>
         {TEMPERS.map((x) => (
-          <button key={x} type="button" role="radio" aria-checked={pinned.temper === x} className={`ma2-swatch ma2-swatch--name${pinned.temper === x ? " is-on" : ""}`} onClick={() => set({ temper: x })} data-temper={x}>{TEMPER_WORDS[x]}</button>
+          <button key={x} type="button" role="radio" aria-checked={made.temper === x} className={`ma2-swatch ma2-swatch--name${made.temper === x ? " is-on" : ""}`} onClick={() => set({ temper: x })} data-temper={x}>{TEMPER_WORDS[x]}</button>
         ))}
       </div>
-      <p className="muted small" data-face-traits>Now: {made.shape}, {made.colorName}, {EYES_WORDS[made.eye.kind]} eyes, {TEMPER_WORDS[made.temper].toLowerCase()}.</p>
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------------------------
-// A bot's settings from plugins, drawn from each setting's declared schema
+// A plugin's tab: its bot-scoped settings, drawn from each setting's declared schema
 // ---------------------------------------------------------------------------------------------
 
-/** Every plugin's bot-scoped settings for this bot, grouped by plugin. Each field is drawn from its schema alone (its
- *  type, title, description, options, min and max), so any plugin's settings show the same way. */
-export function PluginSettings(props: { bot: string }) {
-  const [rows, setRows] = useState<BotSetting[] | "waiting" | undefined>(undefined);
-  const load = (): void => { void bridge().botSettings(props.bot).then((r) => setRows("waiting" in r ? "waiting" : r)); };
-  useEffect(load, [props.bot]);
-  const set = async (r: BotSetting, value: unknown): Promise<void> => {
-    if (await bridge().setBotSetting(props.bot, r.pluginId, r.key, value)) load();
-  };
-  if (rows === undefined) return <Pending />;
-  if (rows === "waiting") return <Card title="From plugins"><Waiting what="plugins" /></Card>;
-  if (rows.length === 0) return <Card title="From plugins"><p className="muted">No plugin has a setting for this bot.</p></Card>;
-  const groups = new Map<string, { name: string; rows: BotSetting[] }>();
-  for (const r of rows) {
-    const g = groups.get(r.pluginId) ?? { name: r.pluginName, rows: [] };
-    g.rows.push(r);
-    groups.set(r.pluginId, g);
-  }
+/** One plugin's settings for this bot. Each field is drawn from its schema alone (its type, title, description, options,
+ *  min and max), so any plugin's settings show the same way. */
+function PluginTab(props: { pluginId: string; rows: BotSetting[]; onSet: (row: BotSetting, value: unknown) => void }) {
   return (
-    <>
-      {[...groups.entries()].map(([pluginId, g]) => (
-        <section key={pluginId} className="settings-section" data-plugin-settings={pluginId}>
-          <h2>{g.name}<span className="muted small ma2-from">&nbsp;· plugin</span></h2>
-          <ul className="kv ma2-plugin-settings">
-            {g.rows.map((r) => <SettingField key={`${r.pluginId}/${r.key}`} row={r} onSet={(v) => void set(r, v)} />)}
-          </ul>
-        </section>
-      ))}
-    </>
+    <section className="settings-section" data-plugin-settings={props.pluginId}>
+      <ul className="kv ma2-plugin-settings">
+        {props.rows.map((r) => <SettingField key={`${r.pluginId}/${r.key}`} row={r} onSet={(v) => props.onSet(r, v)} />)}
+      </ul>
+    </section>
   );
 }
 
