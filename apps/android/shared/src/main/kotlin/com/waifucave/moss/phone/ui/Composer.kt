@@ -127,7 +127,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val hasRows = twoRow || ComposerRules.rows(offers, true).isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft)
 
-    LaunchedEffect(expanded) { if (expanded && (focused || presetOpen)) runCatching { focus.requestFocus() } }
+    LaunchedEffect(presetOpen) { if (presetOpen) { withFrameNanos { }; focus.requestFocus() } }
 
     val plus: @Composable () -> Unit = {
         Box(
@@ -143,7 +143,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             BasicTextField(
                 model.draft, { model.draft = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged {
+                modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onFocusChanged {
                     focused = it.isFocused
                 }
                     .semantics { contentDescription = model.placeholder },

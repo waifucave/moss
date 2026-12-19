@@ -55,6 +55,9 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    code("55-empty-home", FakeLaunch.of(scenario = Scenario.quiet)),
+    Picture("code-56-canvas", true, FakeLaunch.of(scenario = Scenario.quiet).still(), press = "Canvas"),
+    Picture("code-57-environments", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments"),
     moss("75-files", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Files"),
     moss("76-chat-tabs", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("68-quoted", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
@@ -321,7 +324,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "Open the side panel", "Files" -> compose.onNodeWithContentDescription(it).performClick()
+                "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
                 else -> compose.onNodeWithText(it).performClick()
             }
             compose.waitForIdle()

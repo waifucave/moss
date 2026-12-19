@@ -123,6 +123,34 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     /** Follows a session live (its events come as the core's `SessionEvent`s); with `since`, the ones after it come first. */
     suspend fun sessionAttach(id: String, since: Long?) { call("session.attach", p("id" to id, "since" to since)) }
     suspend fun sessionDetach(id: String) { call("session.detach", p("id" to id)) }
+    /** Extra canvas fields the shared session row does not carry. Never read conversation text for a line. */
+    suspend fun codeDirectory(): CodeDirectory {
+        suspend fun read(method: String): JsonElement? = try { call(method, p()) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        val computers = read("computer.list")["computers"].arr().mapNotNull { item ->
+            val name = item["name"].str()?.let(clean) ?: return@mapNotNull null
+            CodeEnvironment(name, item["state"].str())
+        }
+        val details = read("session.list")["sessions"].arr().mapNotNull { item ->
+            val id = item["id"].str() ?: return@mapNotNull null
+            val starter = item["startedBy"]
+            val kind = starter["kind"].str()
+            val parent = if (kind == "bot") starter["bot"].str() else starter["session"].str()
+            val agents = item["subagents"].arr().mapNotNull agent@{ agent ->
+                AgentRow(agent["id"].str() ?: return@agent null, clean(agent["name"].str().orEmpty()),
+                    clean(agent["state"].str() ?: return@agent null), agent["model"].str()?.let(clean))
+            }
+            id to SessionDetail(kind, parent, item["effort"].str()?.let(clean), agents)
+        }.toMap()
+        val pairs = read("session.links")["pairs"]
+        val edges = pairs.arr().mapNotNull { item ->
+            val from = item["from"]["session"].str() ?: return@mapNotNull null
+            val target = item["to"]["session"].str() ?: return@mapNotNull null
+            from to target
+        }
+        return CodeDirectory(computers, details, edges, linksAvailable = pairs is JsonArray)
+    }
+
     suspend fun routines(bot: String): List<PhoneRoutine> {
         val listed = call("routine.list", p("bot" to bot))["routines"] as? JsonArray
             ?: throw IllegalStateException("Routines unavailable")

@@ -349,6 +349,7 @@ class CoreEngineClient(
             is ConnEvent.Notification -> if (e.method == "core.event") {
                 val event = Decode.parse(e.paramsJson)
                 val type = event["type"].str()
+                if (type == "session_link" || type == "computer_changed") events.tryEmit(EngineEvent.DirectoryChanged)
                 if (type?.startsWith("device_") == true) synchronized(this) { devices = null }
                 if (type == "activity_changed") Decode.activity(event["activity"], activityKind)?.let {
                     if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
@@ -880,6 +881,7 @@ class CoreEngineClient(
 
     // Sessions
 
+    override suspend fun codeDirectory(): CodeDirectory = io { calls.codeDirectory() }
     override suspend fun sessions(): List<SessionRow> = io { c().sessions().map { Typed.session(it).also(::remember) } }
     override suspend fun history(session: String, before: Long?, limit: Int): MessagePage =
         io { page(c().history(session, beforeSeq(session, before), limit.coerceIn(1, 500).toUInt())) }

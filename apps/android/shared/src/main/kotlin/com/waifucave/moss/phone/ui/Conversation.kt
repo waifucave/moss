@@ -300,7 +300,8 @@ fun ConversationScreen(
         // The composer is measured first and its height handed to the list, the fade and the picker in the same pass
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
-            Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(keyboardInsets).imeNestedScroll(),
+            Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(keyboardInsets)
+                .then(if (imeOpen) Modifier.imeNestedScroll() else Modifier),
             anchor = {
                 if (positioned && following && !list.isScrollInProgress && latest.value > 0) {
                     // Anchor the last item in the next measure, including a reply taller than the viewport.
@@ -342,7 +343,7 @@ fun ConversationScreen(
                             is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                             } else MessageActions(item.m, model::replyTo) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp), accent = botAccent, onOpenReplyFile = { f ->
+                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = if (item.gapAbove) 6.dp else 0.dp), accent = botAccent, onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
@@ -352,7 +353,7 @@ fun ConversationScreen(
                                 changed = item.card.id in cards.changed, wait = cards.waitLeft(item.card), waitKey = cards.armedAt[item.card.id], onOpen = { f -> cards.open(item.card, f) }, onScrolled = { o, e -> cards.scrolled(item.card, o, e) }, refusal = cards.refusals[item.card.id],
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) },
-                                modifier = Modifier.padding(top = 6.dp))
+                                modifier = Modifier.testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
                             Item.Status -> if (bot != null) {
                                 TurnBubble(model.turnLine ?: "${bot.name} is ${mood.name}")
                             } else StatusLine(model.turnLine ?: "", Modifier.padding(start = 4.dp, top = 2.dp))

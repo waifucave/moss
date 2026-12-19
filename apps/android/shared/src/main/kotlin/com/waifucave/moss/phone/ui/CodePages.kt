@@ -1,0 +1,308 @@
+package com.waifucave.moss.phone.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Unit, options: () -> Unit, pending: Boolean, starting: Boolean) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    var agents by remember { mutableStateOf(false) }
+    var folders by remember { mutableStateOf(false) }
+    LaunchedEffect(model) { if (model.backends.isEmpty()) model.load() }
+    Scaffold(containerColor = c.background, topBar = {
+        CenterAlignedTopAppBar(title = { Text("New session", style = MossType.title) },
+            navigationIcon = { PanelButton(open) },
+            actions = { IconButton(onClick = options) { Icon(Icons.Outlined.Tune, "Session options") } })
+    }, bottomBar = {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(model.prompt, { model.prompt = it }, modifier = Modifier.fillMaxWidth().testTag("new-prompt"),
+                enabled = !starting && !model.starting, shape = RoundedCornerShape(26.dp), maxLines = 5,
+                placeholder = { Text("Message") }, trailingIcon = {
+                    IconButton(onClick = start, enabled = !starting && !pending && model.canStart && model.prompt.isNotBlank()) {
+                        Icon(Icons.Filled.ArrowUpward, "Start and send", tint = if (model.canStart && model.prompt.isNotBlank()) c.text else c.secondary)
+                    }
+                })
+        }
+    }) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            when {
+                starting || model.loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                pending -> TextButton(onClick = start) { Text("Session created. Try opening it again") }
+                model.loadFailed -> UnreachableNotice(null, null, { scope.launch { model.load() } })
+                else -> {
+                    Text("Folder", style = MossType.footnote, color = c.secondary)
+                    Box {
+                        OutlinedTextField(model.typedFolder.ifEmpty { model.pickedFolder.orEmpty() },
+                            { model.typedFolder = it; model.pickedFolder = null }, modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Folder path") }, singleLine = true,
+                            leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
+                            trailingIcon = { IconButton(onClick = { folders = true }, enabled = model.folders.isNotEmpty()) {
+                                Icon(Icons.Filled.ExpandMore, "Recent folders")
+                            } })
+                        DropdownMenu(folders, { folders = false }) {
+                            model.folders.forEach { path ->
+                                DropdownMenuItem(text = { NameText(path, MossType.body, c.text) },
+                                    onClick = { model.pickedFolder = path; model.typedFolder = ""; folders = false })
+                            }
+                        }
+                    }
+                    Text("Agent", style = MossType.footnote, color = c.secondary)
+                    Box {
+                        OutlinedButton(onClick = { agents = true }, shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                            AgentMark(model.backend, 24.dp)
+                            Spacer(Modifier.width(10.dp))
+                            NameText(model.backends.find { it.id == model.backend }?.name ?: "Choose an agent", MossType.body, c.text, Modifier.weight(1f))
+                            Icon(Icons.Filled.ExpandMore, null)
+                        }
+                        DropdownMenu(agents, { agents = false }) {
+                            model.backends.forEach { backend ->
+                                DropdownMenuItem(text = { Text(backend.name) }, leadingIcon = { AgentMark(backend.id, 24.dp) },
+                                    onClick = { agents = false; scope.launch { model.chooseBackend(backend.id) } })
+                            }
+                        }
+                    }
+                    val details = listOfNotNull(model.modelChoices.find { it.id == model.model }?.name, model.effort).joinToString(" · ")
+                    if (details.isNotBlank()) TextButton(onClick = options) { NameText(details, MossType.line, c.secondary) }
+                    model.errorText?.let { Text(it, color = c.destructive) }
+                    Button(onClick = start, enabled = model.canStart, modifier = Modifier.align(Alignment.End)) {
+                        Text(if (model.prompt.isBlank()) "Start session" else "Start and send")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusDot(state: String) {
+    val c = MossTheme.colors
+    val color = when (state.lowercase()) {
+        "online", "running", "working" -> c.success
+        "waiting", "needs you" -> c.waiting
+        "failed" -> c.destructive
+        else -> c.secondary
+    }
+    Box(Modifier.size(9.dp).background(color, CircleShape).semantics { contentDescription = state })
+}
+
+@Composable
+internal fun CodeBrowser(tab: PhoneTab, model: SessionsListModel, client: EngineClient, open: () -> Unit, pick: (SessionRow) -> Unit) {
+    var directory by remember { mutableStateOf(CodeDirectory()) }
+    var bots by remember { mutableStateOf(emptyList<Bot>()) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val slots = remember { CanvasSlots() }
+    LaunchedEffect(client, refresh) {
+        client.events().filter { it is EngineEvent.DirectoryChanged || it is EngineEvent.EventsMissed ||
+            it is EngineEvent.SessionChanged || it is EngineEvent.SessionRemoved || it is EngineEvent.Connection }
+            .map { Unit }.onStart { emit(Unit) }.conflate().collect {
+                try { directory = client.codeDirectory() }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { directory = CodeDirectory() }
+                if (tab == PhoneTab.Canvas) {
+                    try { bots = client.bots() } catch (e: CancellationException) { throw e } catch (_: Exception) { bots = emptyList() }
+                }
+            }
+    }
+    CodeBrowserPage(tab, model, directory, bots, slots, open, pick) { refresh++ }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CodeBrowserPage(tab: PhoneTab, model: SessionsListModel, directory: CodeDirectory, bots: List<Bot>,
+                            slots: CanvasSlots, open: () -> Unit, pick: (SessionRow) -> Unit, refresh: () -> Unit) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    Scaffold(containerColor = c.background, topBar = {
+        CenterAlignedTopAppBar(title = { Text(tab.title, style = MossType.title) }, navigationIcon = { PanelButton(open) },
+            actions = { IconButton(onClick = { refresh(); scope.launch { model.load() } }) { Icon(Icons.Filled.Refresh, "Refresh") } })
+    }) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when {
+                !model.loaded -> Loading(Modifier.align(Alignment.Center))
+                model.loadFailed && model.sessions.isEmpty() -> UnreachableNotice(null, null, { refresh(); scope.launch { model.load() } })
+                tab == PhoneTab.Environments -> Environments(model.sessions, directory, pick)
+                else -> {
+                    val graph = remember(model.sessions, bots, directory) { canvasGraph(model.sessions, bots, directory) }
+                    SessionCanvas(graph, slots, directory, pick)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, pick: (SessionRow) -> Unit) {
+    val c = MossTheme.colors
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var folded by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val all = rows.filter { it.archived != true && it.kind != "bot" && it.kind != "side-thread" }.sortedByDescending { it.updatedAt }
+    val hosts = (directory.environments + all.map { CodeEnvironment(it.computer, null) }).distinctBy { it.name }
+    val groups = all.filter { selected == null || it.computer == selected }.groupBy { it.computer to it.root }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    Column {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+            item { FilterChip(selected == null, { selected = null; scope.launch { list.scrollToItem(0) } }, label = { Text("All") }) }
+            items(hosts, key = { it.name }) { host ->
+                FilterChip(selected == host.name, { selected = host.name; scope.launch { list.scrollToItem(0) } },
+                    modifier = Modifier.testTag("environment-" + host.name), label = { Text(host.name) }, leadingIcon = { StatusDot(host.state ?: "Unknown") })
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize().testTag("project-list"), state = list, contentPadding = PaddingValues(18.dp)) {
+            item { Text("Projects", style = MossType.title, modifier = Modifier.padding(vertical = 12.dp)) }
+            if (groups.isEmpty()) item { Text("No sessions here yet.", color = c.secondary) }
+            groups.forEach { (key, sessions) ->
+                val group = key.first + "\u0000" + key.second.orEmpty()
+                item("folder-$group") {
+                    Row(Modifier.fillMaxWidth().clickable { folded = if (group in folded) folded - group else folded + group }
+                        .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (group in folded) Icons.Outlined.Folder else Icons.Outlined.FolderOpen, null)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            NameText(sessions.first().project.ifBlank { "No folder" }, MossType.name, c.text)
+                            if (selected == null) NameText(key.first, MossType.footnote, c.secondary)
+                        }
+                        Icon(if (group in folded) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess, null, tint = c.secondary)
+                    }
+                }
+                if (group !in folded) items(sessions, key = { it.id }) { row ->
+                    Row(Modifier.fillMaxWidth().clickable { pick(row) }.padding(start = 36.dp, end = 8.dp)
+                        .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        NameText(row.title ?: "Untitled", MossType.body, c.text, Modifier.weight(1f))
+                        Spacer(Modifier.width(12.dp))
+                        StatusDot(row.badge.text.ifEmpty { "Idle" })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionCanvas(graph: CanvasGraph, slots: CanvasSlots, directory: CodeDirectory, pick: (SessionRow) -> Unit) {
+    val c = MossTheme.colors
+    val density = LocalDensity.current.density
+    val placed = remember(graph) { slots.place(graph.blocks) }
+    var zoom by rememberSaveable { mutableFloatStateOf(.75f) }
+    var panX by rememberSaveable { mutableFloatStateOf(0f) }
+    var panY by rememberSaveable { mutableFloatStateOf(0f) }
+    val lines = c.secondary.copy(alpha = .65f)
+    if (graph.blocks.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No sessions yet", color = c.secondary) }
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.grouped).clipToBounds().testTag("session-canvas")
+        .pointerInput(density) {
+            detectTransformGestures { centroid, pan, change, _ ->
+                val next = (zoom * change).coerceIn(.25f, 2.5f)
+                val origin = (Offset(panX, panY) - centroid / density) * (next / zoom) + (centroid + pan) / density
+                panX = origin.x
+                panY = origin.y
+                zoom = next
+            }
+        }) {
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val points = placed.mapValues { (_, slot) ->
+            Offset((panX + (24 + slot.first * 304) * zoom) * density, (panY + (24 + slot.second * 128) * zoom) * density)
+        }
+        val scale = zoom * density
+        val blockWidth = 232 * scale
+        val blockHeight = 96 * scale
+        Canvas(Modifier.fillMaxSize()) {
+            val dash = PathEffect.dashPathEffect(floatArrayOf(6f * scale, 6f * scale))
+            for (edge in graph.lines) {
+                val from = points[edge.from] ?: continue
+                val to = points[edge.to] ?: continue
+                val forward = from.x < to.x
+                val x0 = if (forward) from.x + blockWidth else from.x
+                val x1 = if (forward) to.x else to.x + blockWidth
+                val y0 = from.y + blockHeight / 2
+                val y1 = to.y + blockHeight / 2
+                val sameColumn = from.x == to.x
+                val mid = if (sameColumn) from.x + blockWidth + 44 * scale else (x0 + x1) / 2
+                val path = Path().apply {
+                    moveTo(if (sameColumn) x0 + blockWidth else x0, y0)
+                    cubicTo(mid, y0, mid, y1, x1, y1)
+                }
+                drawPath(path, lines, style = Stroke(width = 2.5f * scale, pathEffect = if (edge.peer) dash else null))
+            }
+        }
+        graph.blocks.forEach { block ->
+            val pos = points[block.key] ?: return@forEach
+            if (pos.x > width || pos.y > height || pos.x + blockWidth < 0 || pos.y + blockHeight < 0) return@forEach
+            key(block.key) {
+                val row = block.row
+                val state = when {
+                    block.agent != null -> block.agent.state
+                    row == null -> block.bot?.state?.name ?: "Bot"
+                    directory.environments.any { it.name == row.computer && it.state in listOf("offline", "asleep") } -> "Offline"
+                    else -> row.badge.text.ifEmpty { "Idle" }
+                }
+                val meta = if (block.agent != null) block.agent.model else listOfNotNull(row?.model, block.effort).joinToString(" · ")
+                Surface(modifier = Modifier.offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
+                    .requiredSize(232.dp, 96.dp).graphicsLayer {
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                        scaleX = zoom; scaleY = zoom
+                    }.testTag("block-" + block.key),
+                    shape = RoundedCornerShape(18.dp), color = c.card, border = BorderStroke(1.dp, c.stroke)) {
+                    Row(Modifier.fillMaxSize().then(if (row != null) Modifier.clickable { pick(row) } else Modifier)
+                        .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (row != null) SessionShard(row, 34.dp, working = state == "Running")
+                        else BotFace(block.title, block.bot?.face, block.bot?.state?.faceMood ?: FaceMood.idle, 34.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            NameText(block.title, MossType.name, c.text)
+                            if (!meta.isNullOrBlank()) NameText(meta, MossType.footnote, c.secondary)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                StatusDot(state)
+                                Spacer(Modifier.width(6.dp))
+                                NameText(state, MossType.footnote, c.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!directory.linksAvailable) Text("Session links unavailable", style = MossType.footnote,
+            color = c.secondary, modifier = Modifier.align(Alignment.BottomStart).background(c.card).padding(10.dp))
+        FilledTonalIconButton(onClick = { zoom = .75f; panX = 0f; panY = 0f },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)) { Icon(Icons.Filled.CenterFocusStrong, "Reset view") }
+    }
+}

@@ -362,6 +362,7 @@ class PairingException(val error: PairingError) : Exception(error.name)
 /** What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use). */
 sealed class EngineEvent {
     data object AnswerFinished : EngineEvent()
+    data object DirectoryChanged : EngineEvent()
     data class Activity(val row: BotActivity) : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()

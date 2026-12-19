@@ -583,6 +583,15 @@ class FakeEngineClient(
 
     // Sessions
 
+    override suspend fun codeDirectory(): CodeDirectory {
+        maybeFail()
+        val environments = sessionList.map { it.computer }.distinct().map { CodeEnvironment(it, if (it == SampleData.computerName) "online" else "offline") }
+        return CodeDirectory(environments, mapOf(
+            "c1" to SessionDetail("bot", "alpha", "high", listOf(AgentRow("check", "Check the fixtures", "running"))),
+            "c2" to SessionDetail("session", "c1", "medium", emptyList())),
+            listOf("c2" to "c3", "c4" to "c5"), linksAvailable = true)
+    }
+
     override suspend fun sessions(): List<SessionRow> { maybeFail(); return sessionList.toList() }
     override suspend fun history(session: String, before: Long?, limit: Int): MessagePage {
         maybeFail()

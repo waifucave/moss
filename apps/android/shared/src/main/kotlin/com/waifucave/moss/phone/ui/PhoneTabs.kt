@@ -28,9 +28,9 @@ internal val codeTabs = listOf(PhoneTab.Home, PhoneTab.Canvas, PhoneTab.Environm
 
 @Composable
 internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneTab) -> Unit,
-                       content: @Composable () -> Unit) {
+                       enabled: Boolean = true, content: @Composable () -> Unit) {
     val c = MossTheme.colors
-    val show = !WindowInsets.isImeVisible
+    val show = enabled && !WindowInsets.isImeVisible
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth().then(if (show)
             Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier)) {

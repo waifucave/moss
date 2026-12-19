@@ -474,6 +474,8 @@ fun SessionsScreen(
     notices: NoticesModel? = null, onNotices: () -> Unit = {},
     /** MOSS Code's tab bar: a long press on a session offers Add to bar (or Remove from bar). */
     bar: TabBarModel? = null,
+    startOpen: Boolean = false,
+    shortcuts: (@Composable (() -> Unit) -> Unit)? = null,
     conversation: (@Composable (() -> Unit) -> Unit)? = null,
 ) {
     val c = MossTheme.colors
@@ -491,7 +493,7 @@ fun SessionsScreen(
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
 
-    val drawer = rememberDrawerState(if (conversation == null) DrawerValue.Open else DrawerValue.Closed)
+    val drawer = rememberDrawerState(if (startOpen || conversation == null) DrawerValue.Open else DrawerValue.Closed)
     androidx.activity.compose.BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     DrawerFeedback(drawer)
     val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
@@ -503,6 +505,7 @@ fun SessionsScreen(
                 Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {
                     ListWithTop(bottom = {
                         BottomSearch(query, "Search sessions") { query = it }
+                        if (drawer.isOpen) shortcuts?.invoke { scope.launch { drawer.close() } }
                         ProfileButton(onSettings)
                     }, top = {
                         TopBar(cards.waitingCount, "New session", null, onBell, onNew, panelColor())

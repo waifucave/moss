@@ -154,10 +154,11 @@ class ChatInteractionTest {
                 MossCodeApp(c, l.launch, false)
             }
         }
-        compose.onNode(hasSetTextAction()).assertIsFocused()
+        compose.onNodeWithTag("composer-input").performTouchInput { click(center) }
+        compose.onNodeWithTag("composer-input").assertIsFocused()
         compose.onNodeWithTag("composer-row").performTouchInput { swipeDown() }
         compose.waitForIdle()
-        compose.onNode(hasSetTextAction()).assertIsNotFocused()
+        compose.onNodeWithTag("composer-input").assertIsNotFocused()
         compose.onNodeWithText("Continue here").assertIsDisplayed()
     }
 

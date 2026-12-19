@@ -23,30 +23,34 @@ import org.robolectric.annotation.Config
 class KeyboardMotionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     @Test fun transcriptAndInputShareEveryInsetStep() {
         val client = FakeEngineClient(FakeEngineClient.Scenario.quiet)
         val model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first()), client)
         val cards = CardsModel(client, PhoneApp.moss) { SampleData.now }
-        var inset by mutableIntStateOf(0)
+        val inset = androidx.compose.foundation.layout.MutableWindowInsets(WindowInsets(bottom = 0))
         compose.setContent {
             CompositionLocalProvider(LocalStill provides true) {
                 MossTheme(false) {
-                    ConversationScreen(model, cards, onBack = {}, keyboardInsets = WindowInsets(bottom = inset))
+                    ConversationScreen(model, cards, onBack = {}, keyboardInsets = inset)
                 }
             }
         }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
-        val list = compose.onNodeWithTag("conversation-list")
+        val lastRow = compose.onNodeWithTag("transcript-" + model.messages.last().id, useUnmergedTree = true)
         val bar = compose.onNodeWithTag("composer-row")
         val scale = compose.activity.resources.displayMetrics.density
         val frames = (0..12).toList() + (11 downTo 6) + listOf(7, 8, 9) + (8 downTo 0) + listOf(0, 0)
         val samples = frames.map { frame ->
             val px = (frame * 22 * scale).toInt()
-            compose.runOnUiThread { inset = px }
+            compose.runOnUiThread {
+                inset.insets = WindowInsets(bottom = px)
+                androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            }
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
-            val bottom = list.fetchSemanticsNode().children.maxOf { it.boundsInRoot.bottom }
+            val bottom = lastRow.fetchSemanticsNode().boundsInRoot.bottom
             val top = bar.fetchSemanticsNode().boundsInRoot.top
             Triple(px, bottom, top)
         }
