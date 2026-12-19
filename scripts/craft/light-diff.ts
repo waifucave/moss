@@ -377,11 +377,17 @@ const OLD_KEYS = [
   "Join the ArtCraft Discord…",
   "Join the ArtCraft community on Discord",
 ];
+edit("crates/ui-egui/src/dialogs.rs", [
+  ['.widget("button:aboutDiscord")', '.widget("button:aboutCommunity")'],
+  ['("LightCraft website", crate::links::APP_PAGE)', '("Website", crate::links::APP_PAGE)'],
+]);
+
+const OLD_PREFIXES = ["Dialogs' buttons and About's Discord link"];
 for (const name of readdirSync(join(root, "crates/ui-egui/locales")).sort()) {
   if (!name.endsWith(".json")) continue;
   const file = join(root, "crates/ui-egui/locales", name);
   const lines = readFileSync(file, "utf8").split("\n");
-  const kept = lines.filter((l) => !OLD_KEYS.some((k) => l.includes(`"${k}":`)));
+  const kept = lines.filter((l) => !OLD_KEYS.some((k) => l.includes(`"${k}":`)) && !OLD_PREFIXES.some((k) => l.includes(`"${k}`)));
   // A dropped last entry leaves its predecessor's trailing comma before the closing brace: take it off.
   const entry = (l: string) => /^\s*"/.test(l);
   const lastEntry = kept.map((l, i) => [l, i] as const).filter(([l]) => entry(l)).at(-1);
