@@ -43,6 +43,12 @@ export class AttachmentBook {
   get(session: string): string | undefined {
     return this.#by.get(session);
   }
+  /** The session was attached to `device` (or a name) before, as its record says: what its tool search finds, not where it is. */
+  saw(session: string, device: string): void {
+    let seen = this.#seen.get(session);
+    if (seen === undefined) this.#seen.set(session, (seen = new Set()));
+    seen.add(device);
+  }
   /** The session is an attached one (it starts where it runs, so nothing is `set` for it yet). */
   markAttached(session: string): void {
     this.#attachedMode.add(session);

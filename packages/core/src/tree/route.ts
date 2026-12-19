@@ -159,6 +159,9 @@ export function shellQuote(path: string): string {
   return `'${path.replace(/'/g, `'\\''`)}'`;
 }
 
+/** The most computers a router remembers having been attached to (`TreeRouter.visited`). */
+const VISITED_MAX = 32;
+
 /** One session's router: its tree folder for Bash, and how each of its calls runs. */
 export class TreeRouter {
   readonly #d: TreeRouteDeps;
@@ -172,9 +175,10 @@ export class TreeRouter {
    *  it in (a leading `cd home/<this computer>/y` still names the tree there: no such folder is under it); or
    *  anywhere, after a command of the bot's own that may have moved it. */
   #shellAt: "start" | "tree" | "moved" = "start";
-  /** Attached mode: every computer (by name) the session has been attached to, its first included, in memory: the tools only
-   *  those computers have are what `Glossary` finds for it (`run_tool`). */
-  readonly #visited = new Set<string>();
+  /** Attached mode: every computer the session has been attached to, its first included, by its device id where known (else its
+   *  name as attached), the latest `VISITED_MAX`: the tools only those computers have are what `Glossary` finds for it
+   *  (`run_tool`). The host keeps it with the attach record (`visitedRecord`), so a restart starts from it (`o.visited`). */
+  readonly #visited = new Map<string, { device?: string; name: string }>();
   readonly #shell: ShellMode;
   /** Attached mode: the computer every call acts on (this computer until `attach` says otherwise), BY ITS DEVICE ID when the
    *  directory knows it: a rename between two calls, a restart or a takeover keeps the session on the same computer. Its name as
@@ -191,7 +195,7 @@ export class TreeRouter {
   /** `o.shell`: how calls pick their computer (`DEFAULT_SHELL_MODE`). `o.attached`: the computer an attached session starts
    *  on (a child starts on its parent's current computer), by name; `o.attachedDevice`, by device id, wins when the directory
    *  knows it. This computer when both are left out. `o.phone`: a phone it starts attached to instead (recorded by device). */
-  constructor(deps: TreeRouteDeps, as: Caller, o: { shell?: ShellMode; attached?: string; attachedDevice?: string; phone?: { device: string; name: string } } = {}) {
+  constructor(deps: TreeRouteDeps, as: Caller, o: { shell?: ShellMode; attached?: string; attachedDevice?: string; phone?: { device: string; name: string }; visited?: readonly string[] } = {}) {
     this.#d = deps;
     this.#as = as;
     this.#shell = o.shell ?? DEFAULT_SHELL_MODE;
@@ -199,7 +203,15 @@ export class TreeRouter {
     const named = byDevice ?? deps.directory.get(o.attached ?? deps.directory.self());
     this.#attachedName = named?.name ?? o.attached ?? deps.directory.self();
     this.#attachedDevice = named?.device ?? o.attachedDevice;
-    if (this.#shell === "attached") this.#visited.add(this.#attachedName);
+    if (this.#shell === "attached") {
+      // As recorded: a device id the directory knows is that computer by its name now; else a name.
+      for (const r of o.visited ?? []) {
+        const byDevice = deps.directory.byDevice?.(r);
+        const c = byDevice ?? deps.directory.get(r);
+        this.#visit(c?.name ?? r, byDevice !== undefined ? r : c?.device);
+      }
+      this.#visit(this.#attachedName, this.#attachedDevice);
+    }
     if (o.phone !== undefined && this.#shell === "attached") this.#phone = { ...o.phone };
   }
 
@@ -256,9 +268,27 @@ export class TreeRouter {
     return this.#shell;
   }
 
-  /** Attached mode: the computers this session has been attached to (names as attached), its first included. */
+  #visit(name: string, device?: string): void {
+    const key = device ?? name;
+    this.#visited.delete(key);
+    this.#visited.set(key, { ...(device === undefined ? {} : { device }), name });
+    while (this.#visited.size > VISITED_MAX) this.#visited.delete(this.#visited.keys().next().value!);
+  }
+
+  /** Attached mode: the computers this session has been attached to, by their names now (a renamed one followed by device), its
+   *  first included. */
   get visited(): readonly string[] {
-    return [...this.#visited];
+    const out = new Set<string>();
+    for (const v of this.#visited.values()) {
+      const now = v.device === undefined ? this.#d.directory.get(v.name) : this.#d.directory.byDevice?.(v.device);
+      out.add(now?.name ?? v.name);
+    }
+    return [...out];
+  }
+
+  /** The same as the host keeps it with the attach record: device ids, a name where none is known. */
+  get visitedRecord(): readonly string[] {
+    return [...this.#visited.keys()];
   }
 
   /** Attached mode: the computer the session acts on now. */
@@ -281,8 +311,8 @@ export class TreeRouter {
     const c = this.#d.directory.get(computer);
     const name = c?.name ?? computer;
     this.#attachedName = name;
-    this.#visited.add(name);
     this.#attachedDevice = c?.device;
+    this.#visit(name, c?.device);
     // The folder below that computer's home, so it follows a rename; a folder spelt another way is kept as given.
     const home = `home/${name}`;
     this.#folderRest = folder === undefined ? undefined : folder === home ? "" : folder.startsWith(`${home}/`) ? folder.slice(home.length + 1) : undefined;
@@ -304,7 +334,8 @@ export class TreeRouter {
     c.#treeCwd = this.#treeCwd;
     c.#keptHere = this.#keptHere;
     c.#shellAt = this.#shellAt;
-    for (const v of this.#visited) c.#visited.add(v);
+    c.#visited.clear();
+    for (const [k, v] of this.#visited) c.#visited.set(k, v);
     return c;
   }
 

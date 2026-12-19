@@ -119,6 +119,9 @@ export interface BotSessionContext {
   readonly attachedComputer?: string;
   /** The session attached to another computer (a device id): the host records it, so a restart and a takeover keep it. */
   attachedChanged?(device: string): void;
+  /** Every environment it has been attached to, as its attach record keeps them (`TreeRouter.visitedRecord`). */
+  readonly attachedVisited?: readonly string[];
+  visitedChanged?(visited: readonly string[]): void;
   /** Who the session is when it calls anything, its bot named (§5.4; the controller's L-M1 answer): the runtime binds
    *  each tool call's caller from this, never from what a plugin says (R7). */
   readonly caller: Extract<Caller, { kind: "session" }>;
@@ -1519,6 +1522,10 @@ export class BotService {
       ...(attachedComputer === undefined ? {} : { attachedComputer }),
       attachedChanged: (device: string) => {
         try { this.#o.host.update(sessionId, { attachedComputer: device }); } catch { /* a session that has ended records nothing */ }
+      },
+      ...((): { attachedVisited?: readonly string[] } => { const v = this.#o.host.attachedVisited?.(sessionId) ?? []; return v.length === 0 ? {} : { attachedVisited: v }; })(),
+      visitedChanged: (visited: readonly string[]) => {
+        try { this.#o.host.setAttachedVisited?.(sessionId, visited); } catch { /* a session that has ended records nothing */ }
       },
       ...(kind === "side-thread" ? { parentSession: live.mainSession } : {}),
       botId: live.id,

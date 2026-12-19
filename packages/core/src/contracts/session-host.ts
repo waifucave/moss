@@ -280,6 +280,10 @@ export interface SessionHost {
    *  delivery is accepted, never from anything a model wrote), for the session's life: what the reach rule reads as "that bot has
    *  messaged it first" (§9.5). A session that is not known, or has none, answers none. */
   botsThatWrote(id: string): readonly string[];
+  /** The environments an attached session has been attached to (device ids, a name where none is known), kept with its attach
+   *  record so a restart keeps what its tool search finds (`tree/run-tool.ts`). Not in the view. A host that keeps none answers none. */
+  attachedVisited?(id: string): readonly string[];
+  setAttachedVisited?(id: string, visited: readonly string[]): void;
   /** Interrupts this session's current step. `by: "user"`: the person's Stop, which the stopped turn's own messages don't undo. */
   interrupt(id: string, o?: { by?: "user" }): Promise<void>;
   /** `TaskStop`, or the session ending. A session another computer runs (a synced copy, no driver here) is stopped there,

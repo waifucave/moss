@@ -998,7 +998,7 @@ export class BotSessionDriver implements SessionDriver {
       home: deps.home, os: this.#hostOs(), sessionId: ctx.sessionId, scratch: ctx.paths.scratch, memory: ctx.paths.memory, agents: ctx.paths.agents,
       pluginFolders: () => deps.registry?.list().map((r) => r.folder) ?? [],
     };
-    this.#router = deps.tree === undefined ? undefined : new TreeRouter({ ...deps.tree, here: (p: string) => deps.tree!.here?.(p) === true || insideEnginePlace(p, places) }, ctx.caller, { ...(shell === undefined ? {} : { shell }), ...(attached === undefined ? {} : { attached }), ...(attachedDevice === undefined ? {} : { attachedDevice }), ...(phone === undefined ? {} : { phone }) });
+    this.#router = deps.tree === undefined ? undefined : new TreeRouter({ ...deps.tree, here: (p: string) => deps.tree!.here?.(p) === true || insideEnginePlace(p, places) }, ctx.caller, { ...(shell === undefined ? {} : { shell }), ...(attached === undefined ? {} : { attached }), ...(attachedDevice === undefined ? {} : { attachedDevice }), ...(phone === undefined ? {} : { phone }), ...(ctx.attachedVisited === undefined ? {} : { visited: ctx.attachedVisited }) });
     // The book says where the session is from its start (the Browser opens its tabs there), not only after its first attach.
     const startsOn = phone?.device ?? attachedDevice ?? attached;
     if (startsOn !== undefined) deps.tree?.attachments?.set(ctx.sessionId, startsOn);
@@ -1016,6 +1016,7 @@ export class BotSessionDriver implements SessionDriver {
       elsewhereHint: (input, ranOn) => this.#elsewhereHint(input, ranOn),
       hereHint: (path) => this.#hereHint(path),
       ...(ctx.attachedChanged === undefined ? {} : { attachedChanged: (device) => ctx.attachedChanged!(device) }),
+      ...(ctx.visitedChanged === undefined ? {} : { visitedChanged: (visited) => ctx.visitedChanged!(visited) }),
     }, this.#router, deps.tree);
     this.#log = deps.log ?? (() => {});
     this.#statePath = join(deps.home, "sessions-runtime", `${ctx.sessionId.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);

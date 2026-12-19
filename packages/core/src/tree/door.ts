@@ -117,6 +117,8 @@ export interface DoorHost {
   hereHint?(path: string): Promise<string | undefined>;
   /** The session attached to another computer (its device id): the host records it. */
   attachedChanged?(device: string): void;
+  /** Every environment it has been attached to (`TreeRouter.visitedRecord`): the host keeps it with the attach record. */
+  visitedChanged?(visited: readonly string[]): void;
 }
 
 /** How a Bash result of another computer reads to the model; see `treeResultText`. */
@@ -449,6 +451,7 @@ export class TreeDoor {
         const device = router.attachedDevice ?? tree.deviceOf?.(computer);
         tree.attachments?.set(this.#h.sessionId, device ?? computer);
         if (device !== undefined) this.#h.attachedChanged?.(device);
+        try { this.#h.visitedChanged?.(router.visitedRecord); } catch { /* recorded at the next attach */ }
         await this.applyRuntimeHints();
       },
       checkFolder: (folder) => this.#checkAttachFolder(folder),
