@@ -104,8 +104,7 @@ export interface RelayRow {
 }
 
 /** A pairing of this computer with another device (spec §8.1): the code this computer shows (and the text a phone scans) with the time
- *  it stops working, then the step the engine's add card is at. The four words are never here: the engine draws them on its sealed
- *  card, and no part of the window is given them. */
+ *  it stops working, then the step the engine's add card is at. The joining window shows the words for comparison. */
 export interface PairingRow {
   /** The short code to enter on the other device, when the engine has one. */
   code?: string;
@@ -115,6 +114,9 @@ export interface PairingRow {
   expiresAt?: number;
   /** Another device is in: the engine's add card is up (or on its way) and holds the four words. */
   checking?: boolean;
+  /** Only on the joining device, for comparison with the host's card. */
+  joining?: boolean;
+  words?: string[];
   /** The name the other device gave itself, once known. */
   peerName?: string;
   /** While the code waits: a device tried to join and was turned away, said in the engine's words (never the other device's own text). */
@@ -332,7 +334,7 @@ export interface SettingsView {
   signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
   /** The approval level of each computer (this one first). */
   computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true; screenUnavailable?: "Offline" | "No display" }[] | "waiting";
-  devices: { id: string; name: string; kind: string; here?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
+  devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
   /** How agents reach other environments (`computers.mode`), as the one settings list describes it: its title, choices
    *  and help, and the choice in force. Absent while the engine hasn't answered the list. */
   attach?: { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } | "waiting";
@@ -489,9 +491,8 @@ export interface MossBridge {
   /** How agents reach other environments (`computers.mode`, through the one settings list): the person's own pick in
    *  Settings. Absent on an older main process. */
   setAttachMode?(mode: string): Promise<boolean>;
-  /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. The window is
-   *  never given the four words, and has no call that confirms: adding the device and removing one are each the engine's sealed card,
-   *  which the router places here. The engine's why on a refusal. */
+  /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. Only the host approves.
+   *  The joining window shows the words for comparison. The engine's why on a refusal. */
   pairBegin(): Promise<{ ok: true } | { ok: false; why: string }>;
   pairJoin(code: string): Promise<{ ok: true } | { ok: false; why: string }>;
   pairCancel(): Promise<boolean>;

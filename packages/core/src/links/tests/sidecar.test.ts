@@ -411,6 +411,24 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
     expect(ms).toBeLessThan(5000);
   }, 60_000);
 
+  test("the request still carries its own error when the caller resumes after the sidecar has exited", async () => {
+    const r = await restartPair();
+    let received = false;
+    let release = () => {};
+    stops.push(() => release());
+    r.b.transport.handle("pending", () => new Promise<void>((resolve) => { received = true; release = resolve; }));
+    const link = await r.a.transport.connect(r.b.key.id);
+    const pending = link.request("pending", null);
+    await waitFor(() => received, 5000);
+    process.kill(r.procs[0]!.pid!, "SIGKILL");
+    await waitFor(() => !link.view().up, 5000);
+    // Let the close callbacks run before attaching the caller. An unhandled rejection fails this row.
+    await Bun.sleep(20);
+    const refused = await pending.catch((error: unknown) => error);
+    expect(isContractError(refused, "offline")).toBe(true);
+    expect(refused).toMatchObject({ detail: { peer: r.b.key.id, method: "pending" } });
+  }, 60_000);
+
   test("a request asked after the kill and before the link is back is answered once it is back (S6.7)", async () => {
     const r = await restartPair();
     const link = await r.a.transport.connect(r.b.key.id);
@@ -498,14 +516,13 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
         await Bun.sleep(25);
       }
     })();
-    // The two loops are awaited only after the transfer. From the moment they run each has a handler, so a link that drops
-    // mid-transfer fails the row once, with the write's error below, and is not also reported as a rejection nobody handled:
-    // each loop's own failure still comes back at the `Promise.all` after it.
-    asking.catch(() => undefined);
-    sampling.catch(() => undefined);
-    await writing;
-    done = true;
-    await Promise.all([asking, sampling]);
+    // Observe all three operations together. A lost echo is the request's failure even if the
+    // stream is still writing. Stop both loops on every exit, including a failed bulk write.
+    try {
+      await Promise.all([writing.finally(() => { done = true; }), asking, sampling]);
+    } finally {
+      done = true;
+    }
     expect(await received).toBe(total);
     await check();
     expect(samples).toBeGreaterThan(0);

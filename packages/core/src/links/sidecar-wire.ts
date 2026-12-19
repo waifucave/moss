@@ -27,7 +27,7 @@ import { FrameReader, MAX_FRAME } from "./frames";
 import { bundledLinkBinary } from "./sidecar-binary";
 import { AgentJob } from "../platform/win-job";
 import {
-  ALPN_LINK, ALPN_PAIR, CLOSE_LOST, CLOSE_NORMAL, RESET_CONN_LOST, STREAM_WINDOW,
+  ALPN_LINK, ALPN_PAIR, ALPN_PHONE_APP, CLOSE_LOST, CLOSE_NORMAL, RESET_CONN_LOST, STREAM_WINDOW,
   type DialOptions, type DialTarget, type PathInfo, type WireClose, type WireConn, type WireEndpoint, type WireStream, WireOffline,
 } from "./wire";
 
@@ -457,7 +457,7 @@ export class SidecarWire implements WireEndpoint {
     }
     const sent = { allow: this.#allow, n0Lookup: this.#n0Lookup };
     send(proc, {
-      op: "init", seed: toHex(seed), alpns: [...(o.alpns ?? [ALPN_LINK, ALPN_PAIR])], relay: this.#relayChoice,
+      op: "init", seed: toHex(seed), alpns: [...(o.alpns ?? [ALPN_LINK, ALPN_PAIR, ALPN_PHONE_APP])], relay: this.#relayChoice,
       n0Lookup: sent.n0Lookup, window: STREAM_WINDOW, incomingWindow: INCOMING_STREAM_WINDOW, ...(o.congestion ? { congestion: o.congestion } : {}),
       ...(o.bind ? { bind: o.bind } : this.#port !== undefined ? { port: this.#port } : {}), allow: sent.allow.keys, revoked: sent.allow.revoked,
     });

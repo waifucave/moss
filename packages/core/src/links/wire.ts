@@ -17,6 +17,8 @@ import type { Bytes } from "../identity/bytes";
 export const ALPN_LINK = "clover/link/1";
 // Keeps its old spelling on purpose: clients that keep the old name speak this value on the wire.
 export const ALPN_PAIR = "clover/pair/1";
+/** Only a signed introduction of the paired phone's other app. Never a link or an RPC. */
+export const ALPN_PHONE_APP = "moss/phone-app/1";
 
 /** The wire priority of each LinkTransport class, highest first (§8.2). */
 export const WIRE_PRIORITY = { control: 3, tokens: 2, screenshots: 1, files: 0 } as const;

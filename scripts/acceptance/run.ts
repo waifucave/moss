@@ -4898,14 +4898,17 @@ async function computersRun(): Promise<void> {
         });
       }
       const begun = await c.request<{ pairingId: string; qr: string }>("device.pair.begin", {});
-      await betaApp.request<{ pairingId: string }>("device.pair.join", { code: begun.qr });
+      const joining = await betaApp.request<{ pairingId: string; words: string[] }>("device.pair.join", { code: begun.qr });
       const wa = await until("Alpha's terminal hearing the four words", 60_000, () => ta.words[0]);
       const wb = await until("Beta's terminal hearing the four words", 60_000, () => tb.words[0]);
       if (wa.join(" ") !== wb.join(" ")) fail(`the two terminals heard different words (${wa.length} and ${wb.length} words)`);
-      for (const [cl, who] of [[c, "Alpha"], [betaApp, "Beta"]] as const) {
+      if (joining.words.join(" ") !== wa.join(" ")) fail("Beta did not show the host's words");
+      if ((await cards(betaApp)).some((k) => k.change === "device-add")) fail("Beta raised a second add card");
+      {
+        const cl = c, who = "Alpha";
         const card = await until(`${who}'s add card with the four words`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
         if (card.change !== "device-add") fail(`${who}'s pairing card has the wrong subject`);
-        // Pairing is confirmed in each local app's visible window. Report it for the duration of the comparison.
+        // Pairing is confirmed in the host app's visible window. Report it for the duration of the comparison.
         await cl.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
         try {
           await approve(cl, card);
@@ -4922,7 +4925,7 @@ async function computersRun(): Promise<void> {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
       });
-      put(COMPUTERS_PAIR_STEP, "PASS", (packaged === undefined ? "" : `the packaged engines (${core}, the helper or launcher ${packaged.helper}): `) + "paired over the two sidecars on loopback as a person does in the apps (Alpha's QR, Beta's join, the engine's add card on each side with the four words, each answered); each terminal heard the same words; both list Alpha and Beta; Beta online on Alpha");
+      put(COMPUTERS_PAIR_STEP, "PASS", (packaged === undefined ? "" : `the packaged engines (${core}, the helper or launcher ${packaged.helper}): `) + "paired over the two sidecars on loopback as a person does in the apps (Alpha's QR, Beta's join, Alpha's add card with the four words, no card on Beta); each terminal heard the same words; both list Alpha and Beta; Beta online on Alpha");
     } catch (err) {
       put(COMPUTERS_PAIR_STEP, statusOf(err), why(err));
       throw err;
@@ -9814,7 +9817,7 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
     }
 
     // A pairing with a second engine, the old build's own, through the product's own path (computersRun's way): this
-    // engine's QR, the peer's join, the add card on each side with the four words, each answered.
+    // engine's QR, the peer's join, the matching words and the required approval.
     try {
       const link = upgradeLinkBin();
       if ("why" in link) block(`not run: ${link.why}`);
@@ -9865,11 +9868,17 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
         await approve(c!, card);
       }
       const begun = await c!.request<{ pairingId: string; qr: string }>("device.pair.begin", {});
-      await peerApp.request("device.pair.join", { code: begun.qr });
+      const joining = await peerApp.request<{ words?: string[] }>("device.pair.join", { code: begun.qr });
       const wa = await until("this engine's terminal hearing the four words", 60_000, () => ta.words[0]);
       const wb = await until("the peer's terminal hearing the four words", 60_000, () => tb.words[0]);
       if (wa.join(" ") !== wb.join(" ")) fail(`the two terminals heard different words (${wa.length} and ${wb.length} words)`);
-      for (const [cl, who] of [[c!, SELF_NAME], [peerApp, PEER_NAME]] as const) {
+      // This harness also runs inside the pre-upgrade tree. Older engines require both cards.
+      if (joining.words !== undefined) {
+        if (joining.words.join(" ") !== wa.join(" ")) fail("The joining app did not show the host's words");
+        if ((await cards(peerApp)).some((k) => k.change === "device-add")) fail("The joining app raised a second add card");
+      }
+      const approvals = joining.words === undefined ? [[c!, SELF_NAME], [peerApp, PEER_NAME]] as const : [[c!, SELF_NAME]] as const;
+      for (const [cl, who] of approvals) {
         const card = await until(`${who}'s add card with the four words`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
         await approve(cl, card);
       }
@@ -9911,7 +9920,7 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       if (before.self !== undefined) await ta.t.request("computer.setLevel", { name: selfName, level: before.self });
       if (before.peer !== undefined) await tb.t.request("computer.setLevel", { name: PEER_NAME, level: before.peer });
       keptFacts.peer = { user: peer.user, home: peer.home, daemon: peer.daemon, cwd: peer.cwd, alphaPort, betaPort, file: PEER_FILE, text, self: selfName };
-      put(KEEP_PAIR_STEP, "PASS", `${selfName} chosen main on its terminal first; main after pairing: ${mainSeen.self} here, ${mainSeen.peer} on ${PEER_NAME}; paired with ${PEER_NAME} (this build's own engine, its home under the state dir) as a person does (the QR, the join, the add card on each side with the four words); both list ${both}; both at fully automatic for the Read, then back to ${before.self ?? "their"} and ${before.peer ?? "their"}; the bot read home/${PEER_NAME}/${PEER_FILE} through the link`);
+      put(KEEP_PAIR_STEP, "PASS", `${selfName} chosen main on its terminal first; main after pairing: ${mainSeen.self} here, ${mainSeen.peer} on ${PEER_NAME}; paired with ${PEER_NAME} (this build's own engine, its home under the state dir) as a person does (the QR, the join, matching words and the required approval); both list ${both}; both at fully automatic for the Read, then back to ${before.self ?? "their"} and ${before.peer ?? "their"}; the bot read home/${PEER_NAME}/${PEER_FILE} through the link`);
     } catch (err) {
       keptFacts.peerMissing = `the old half's pairing row: ${statusOf(err)}: ${why(err)}`.slice(0, 400);
       put(KEEP_PAIR_STEP, statusOf(err), why(err));

@@ -354,7 +354,7 @@ describe("Settings", () => {
     await until(() => callsOf(e, "settings.list").length === 1);
     for (let rttMs = 1; rttMs <= 5; rttMs++) {
       engine.notification("core.event", { type: "device_changed", device: {
-        id: "devphone000000000001", name: "Phone", kind: "phone", lastSeenAt: 1_780_000_000_000, link: { rttMs },
+        id: "devphone000000000001", name: "Phone", kind: "phone", apps: ["moss", "code"], lastSeenAt: 1_780_000_000_000, link: { rttMs },
       } });
       await act(async () => { r.rerender(draw()); });
     }
@@ -571,7 +571,7 @@ describe("Settings", () => {
     // This computer has no Remove button; the phone does. A row says what the device is and when it was seen.
     expect(r.container.querySelector("[data-device=devphone000000000001] button")?.textContent).toBe("Remove");
     expect(r.container.querySelector("[data-device]:not([data-device=devphone000000000001]) button")).toBeNull();
-    expect(r.container.querySelector("[data-device=devphone000000000001] [data-device-seen]")?.textContent).toMatch(/^Phone · last seen /);
+    expect(r.container.querySelector("[data-device=devphone000000000001] [data-device-seen]")?.textContent).toMatch(/^Phone · MOSS · MOSS Code · last seen /);
     expect(r.container.querySelector("[data-device]:not([data-device=devphone000000000001]) [data-device-seen]")?.textContent).toBe("Computer · online now");
     expect(callsOf(e, "device.pair.begin").length).toBe(0);
     // "Pair a device" says what it does behind its question mark, never in a line under its title.
@@ -627,14 +627,16 @@ describe("Settings", () => {
     await redraw();
     expect(engine.view().pairing).toBeUndefined();
     expect(callsOf(e, "device.pair.cancel").length).toBe(0);
-    // Joining with the other device's code: the card has the words; a refused pairing says why.
+    // Joining with the other device's code: the waiting line has the words; a refused pairing says why.
     await act(async () => { fireEvent.change(r.container.querySelector("[data-pair-code]")!, { target: { value: " KQ7-M2P " } }); });
     await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-join]")!); });
     await until(() => engine.view().pairing?.checking === true);
     expect(callsOf(e, "device.pair.join").length).toBe(1);
     expect(callsOf(e, "device.pair.join")[0]).toEqual({ code: "KQ7-M2P" });
     await redraw();
-    expect(r.container.querySelector("[data-pair-checking]")).not.toBeNull();
+    expect(r.container.querySelector("[data-pair-checking]")?.textContent).toContain("Waiting for approval on Studio.");
+    expect(r.container.textContent).toContain("amber river lantern moss");
+    expect(callsOf(e, "device.pair.confirm").length).toBe(0);
     e.devicesEvent({ type: "pairing_changed", pairingId: "pair_join", step: "failed", reason: "the words didn't match" });
     await until(() => engine.view().pairing?.ended !== undefined);
     await redraw();

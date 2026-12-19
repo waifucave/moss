@@ -214,6 +214,13 @@ describe("the settings window", () => {
     expect(marked()).toEqual(["Cloud computer"]);
   });
 
+  test("a verified phone shows both apps with a single removal button", () => {
+    setup({ section: "devices", values: { ...VALUES, devices: [{ id: "phone", name: "One phone", kind: "phone", apps: ["moss", "code"] }] } });
+    expect(screen.getAllByText("One phone")).toHaveLength(1);
+    expect(screen.getByText(/MOSS · MOSS Code/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Remove One phone/ })).toHaveLength(1);
+  });
+
   test("devices: make another computer the main one, and pair a device by a code or by joining one", () => {
     const onMakeMain = mock((_id: string) => undefined);
     const onPairBegin = mock(() => undefined);

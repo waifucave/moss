@@ -79,8 +79,8 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "device.revoke": () => ({ applied: false, card: "card-2" }),
     "main.set": () => ({ applied: false, card: "card-3" }),
     "device.pair.begin": () => ({ pairingId: "p1", code: "KQ7-M2P", qr: "clover-pair:1:abcdefghij", expiresAt: Date.now() + 9 * 60_000 }),
-    // The engine and the door give a page no words; a result that carried them anyway is not drawn.
-    "device.pair.join": () => ({ pairingId: "p2", words: ["amber", "river", "lantern", "moss"], expiresAt: 0 }),
+    // The joining Settings page gets the comparison in its own result, never from an event.
+    "device.pair.join": () => ({ pairingId: "p2", peerName: "Studio", words: ["amber", "river", "lantern", "moss"], expiresAt: 0 }),
     "device.pair.confirm": () => ({ applied: false, card: "card-4" }),
     "device.pair.cancel": () => ({ ok: true }),
     "device.relay.get": () => relayNow,
@@ -517,14 +517,15 @@ describe("settings on the runtime", () => {
     expect(screen.getByRole("button", { name: "Show a code" })).toBeTruthy();
   });
 
-  test("Devices: joining with the other device's code waits for the engine's card (no words drawn, none sent back); a pairing that fails or expires says so; Cancel tells the engine", async () => {
+  test("Devices: joining shows the words and waits for the host without a second press; a pairing that fails or expires says so; Cancel tells the engine", async () => {
     const { core } = await mount({ section: "devices" });
     fireEvent.change(screen.getByRole("textbox", { name: "Code from another device" }), { target: { value: " KQ7-M2P " } });
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "device.pair.join").map((c) => c.params)).toEqual([{ code: "KQ7-M2P" }]);
-    expect(screen.getByText(/Compare the four words on the card with the other device\./)).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/amber|lantern/);
+    expect(screen.getByText(/Waiting for approval on Studio/)).toBeTruthy();
+    expect(screen.getByText("amber river lantern moss")).toBeTruthy();
+    expect(core.calls.some((c) => c.method === "device.pair.confirm")).toBe(false);
     await act(async () => { core.emit("pairing_changed", { pairingId: "p2", step: "failed", reason: "the words didn't match" }); await settle(); });
     expect(screen.getByText("The pairing didn't finish: the words didn't match")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
