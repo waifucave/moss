@@ -66,9 +66,13 @@ final class ComposerCompactUITests: XCTestCase {
         XCTAssertTrue(modelChip.exists, "with text it stays open")
 
         // Cleared, then focus lost: compact again.
-        field.tap()
+        // Tapped at its right end, so the caret is after the last letter (a tap at its middle can put it before the first).
         let back = String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30)
-        field.typeText(back)
+        for _ in 0..<2 where !((field.value as? String) ?? "").isEmpty && (field.value as? String) != field.placeholderValue {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+            sleep(1)
+            field.typeText(back)
+        }
         print("IW field after clearing: '\((field.value as? String) ?? "")' keyboard \(app.keyboards.firstMatch.exists ? "up" : "down")")
         dismissKeyboard(app)
         print("IW field after the drag: '\((field.value as? String) ?? "")' bar \(steady(bar))")
