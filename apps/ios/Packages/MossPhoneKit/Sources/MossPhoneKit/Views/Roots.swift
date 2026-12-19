@@ -682,6 +682,7 @@ public struct MossCodeRoot: View {
             }
         }
         .tint(Theme.accent)
+        .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
         .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)

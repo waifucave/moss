@@ -89,9 +89,8 @@ public struct BotsScreen: View {
         .launchScroll()
         // The system's navigation bar: the rail button, the bell while something waits, plus.
         .firstScreenBar(waiting: cards.waitingCount, plusLabel: "New bot", onDrawer: onDrawer, onBell: onBell, onPlus: onNew)
-        // Search sits at the bottom: Apple's search button, which grows into the field when tapped.
+        // Keep the full search field in the bottom bar.
         .searchable(text: $query, isPresented: $searching, prompt: "Search bots and what was said")
-        .searchToolbarBehavior(.minimize)
         .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
         .task { model.start() }
         .task { if searchOpens { try? await Task.sleep(for: .seconds(1.5)); searching = true } }

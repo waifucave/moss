@@ -44,6 +44,20 @@ final class FirstScreenCodeUITests: XCTestCase {
         XCTAssertFalse(row(app, "Fix the flaky pairing test").exists)
     }
 
+    func testPanelSearchIsAFieldAboveTheHomeIndicator() {
+        let app = launch(["-screen", "sessions", "-scenario", "threeHosts"])
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
+        let profile = app.buttons["rail-settings"]
+        XCTAssertFalse(search.frame.intersects(profile.frame))
+        XCTAssertGreaterThan(search.frame.width, app.windows.firstMatch.frame.width * 0.5)
+        XCTAssertGreaterThan(search.frame.midY, app.windows.firstMatch.frame.height * 0.7)
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        search.typeText("flaky")
+        XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 10))
+    }
+
     func testASessionRowHasNoLeftToRightSwipe() {
         let app = launch(["-screen", "sessions", "-scenario", "tabBar"])
         let r = row(app, "Fix the flaky pairing test")

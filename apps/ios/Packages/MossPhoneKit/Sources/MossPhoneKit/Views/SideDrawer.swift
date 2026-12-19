@@ -17,6 +17,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     @GestureState private var drag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+
     public init(open: Binding<Bool>, width: CGFloat? = nil, edge: Bool = true, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content) {
         _open = open; fixedWidth = width; self.edge = edge; self.sidebar = sidebar(); self.content = content()
     }
@@ -33,7 +34,21 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     }
 
     public var body: some View {
+        GeometryReader { safe in
+            layers(insets: safe.safeAreaInsets)
+                .ignoresSafeArea(.container)
+        }
+    }
+
+    private func layers(insets: EdgeInsets) -> some View {
         GeometryReader { geo in
+            // Resolve against the stationary window. A concentric shape on the moving
+            // page loses its leading radius as its distance from the edge increases.
+            let measured = geo.concentricCornerRadii?.topLeading ?? 0
+            let fallback = min(geo.size.width, geo.size.height) * 0.13
+            let radius = measured > 0 ? measured : fallback
+            let card = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            let ground = Theme.panel
             let width = fixedWidth ?? min(geo.size.width * 0.82, 340)
             // Reduce Motion: the page stays in place and the panel fades in over it, nothing slides.
             let x = reduceMotion ? 0 : Self.shown(open: open, drag: drag, width: width)
@@ -41,12 +56,13 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             ZStack(alignment: .leading) {
                 // The ground behind the card, and the panel on it (drawn only while it shows: a list kept off screen stays in
                 // the accessibility tree).
-                Color(uiColor: .secondarySystemBackground)
+                ground
                 if out || open {
                     sidebar
                         .frame(width: width)
                         .frame(maxHeight: .infinity)
-                        .background(reduceMotion ? Color(uiColor: .secondarySystemBackground) : Color.clear)
+                        .padding(insets)
+                        .background(ground)
                         .accessibilityAddTraits(.isModal)
                         .accessibilityIdentifier("sidebar")
                         .zIndex(reduceMotion ? 2 : 0)
@@ -55,17 +71,20 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 content
                     .allowsHitTesting(!open)
                     .accessibilityHidden(open)
-                    // The system's concentric shape: full screen, its corners are the display's own.
-                    .clipShape(out && !reduceMotion ? AnyShape(ConcentricRectangle()) : AnyShape(Rectangle()))
-                    .shadow(color: .black.opacity(out && !reduceMotion ? 0.18 : 0), radius: 18, x: -4)
+                    .background(Color(uiColor: .systemBackground))
                     .overlay {
                         // The card while the panel is open: a tap or a swipe back closes it.
                         if open {
-                            Color.clear.contentShape(Rectangle())
+                            Color.primary.opacity(0.055).contentShape(Rectangle())
                                 .onTapGesture { open = false }
-                                .accessibilityHidden(true)
+                                .accessibilityElement()
+                                .accessibilityLabel("Close the side panel")
+                                .accessibilityAddTraits(.isButton)
                         }
                     }
+                    .clipShape(card)
+                    .overlay { card.strokeBorder(Color.primary.opacity(out ? 0.16 : 0), lineWidth: 1).allowsHitTesting(false) }
+                    .shadow(color: .black.opacity(out ? 0.24 : 0), radius: 16, x: -4)
                     .offset(x: x)
                     .zIndex(1)
                 if !open && edge {
@@ -87,9 +106,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.32), value: open)
             .accessibilityAction(.escape) { if open { open = false } }
         }
-        // The card covers the whole display (under the status bar and the home indicator too), so its corners are the screen's;
-        // what is inside still keeps to the safe area.
-        .ignoresSafeArea()
+
     }
 }
 
@@ -97,9 +114,9 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
 public struct SidebarButton: View {
     let label: String
     let action: () -> Void
-    public init(label: String = "Sessions", action: @escaping () -> Void) { self.label = label; self.action = action }
+    public init(label: String = "Open the side panel", action: @escaping () -> Void) { self.label = label; self.action = action }
     public var body: some View {
-        Button(action: action) { Image(systemName: "sidebar.leading") }
+        Button(action: action) { Image(systemName: "chevron.backward.2") }
             .accessibilityLabel(label)
             .accessibilityIdentifier("sidebar-open")
     }

@@ -71,26 +71,33 @@ struct HostRail: View {
     let onSwitch: (PairedHost) -> Void
     let onSettings: () -> Void
     static let width: CGFloat = 72
+    private func mark(_ host: PairedHost) -> some View {
+        Button { onSwitch(host) } label: { HostMark(host: host, size: 44) }
+            .buttonStyle(.plain)
+            .railButton(host.isActive ? "\(host.name), in use" : "Switch to \(host.name)", id: "rail-host-\(host.id)", selected: host.isActive)
+            .accessibilityValue(host.reachable == false ? "Can't be reached" : "")
+    }
+
     var body: some View {
-        GeometryReader { geo in
-            VStack(spacing: 12) {
-                ForEach(hosts) { host in
-                    Button { onSwitch(host) } label: { HostMark(host: host) }
-                        .buttonStyle(.plain)
-                        .railButton(host.isActive ? "\(host.name), in use" : "Switch to \(host.name)", id: "rail-host-\(host.id)", selected: host.isActive)
-                        .accessibilityValue(host.reachable == false ? "Can't be reached" : "")
-                }
-                Spacer(minLength: 12)
-                Button(action: onSettings) { ProfileMark() }
-                    .buttonStyle(.plain)
-                    .railButton("Settings", id: "rail-settings")
+        NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    ForEach(hosts.filter { !$0.isActive }) { host in mark(host) }
+                }.padding(.vertical)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.top, geo.safeAreaInsets.top + 16)
-            .padding(.bottom, geo.safeAreaInsets.bottom + 12)
+            .containerBackground(Theme.panel, for: .navigation)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    if let current = hosts.first(where: { $0.isActive }) { mark(current) }
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    Button(action: onSettings) { ProfileMark(size: 44) }
+                        .buttonStyle(.plain)
+                        .railButton("Settings", id: "rail-settings")
+                }
+            }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("host-rail")
     }
 }
 
@@ -135,8 +142,8 @@ struct FirstScreenBar: ViewModifier {
             .toolbar {
                 if let onDrawer {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(action: onDrawer) { Image(systemName: "sidebar.leading") }
-                            .accessibilityLabel(drawerLabel ?? "Hosts and settings")
+                        Button(action: onDrawer) { Image(systemName: "chevron.backward.2") }
+                            .accessibilityLabel("Open the side panel")
                             .accessibilityIdentifier("drawer-open")
                     }
                 }

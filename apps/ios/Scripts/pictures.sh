@@ -39,7 +39,7 @@ shoot() { # appearance, prefix, bundle, name, args...
   # PICTURES_ONLY (a regular expression over "<app>-<name>"): draw only those, to keep a lane's own run short.
   if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
   xcrun simctl terminate "$SIM" "$bid" 2>/dev/null || true
-  if ! xcrun simctl launch "$SIM" "$bid" -stillMotion "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
+  if ! xcrun simctl launch "$SIM" "$bid" -stillMotion "${appearance[@]}" "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
   # Wait for the screen to settle: at least 10 s, then until two shots 2 s apart are the same picture (up to 15 s more).
   sleep 10
   local f="$OUT/$pre-$name-$ap.png" prev="" cur="" i
@@ -58,7 +58,7 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
   if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
   xcrun simctl terminate "$SIM" "$bundle" 2>/dev/null || true
   echo "@@RECORDING $pre-$name-$ap $(date -u +%H:%M:%S)"
-  if ! xcrun simctl launch "$SIM" "$bundle" "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
+  if ! xcrun simctl launch "$SIM" "$bundle" "${appearance[@]}" "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
   sleep 8
   local f="$OUT/$pre-$name-$ap.mp4"
   xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$f" >/dev/null 2>&1 &
@@ -74,7 +74,9 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
 }
 
 for AP in light dark; do
-  xcrun simctl ui "$SIM" appearance "$AP"
+  xcrun simctl ui "$SIM" appearance "$AP" || exit 1
+  appearance=()
+  if [ "$AP" = dark ]; then appearance=(-dark); fi
   # MOSS
   shoot $AP moss $MOSS home -screen home
   # The first screen on the system's own bar, the host rail revealed behind it (one host, three), search at the bottom with the
@@ -192,7 +194,7 @@ for AP in light dark; do
   shoot $AP code $CODE gate-empty -scenario empty
   shoot $AP code $CODE first-panel -screen sessions -scenario threeHosts
   shoot $AP code $CODE first-panel-scrolled -screen sessions -scenario tabBarMany -scrollTo m9
-  shoot $AP code $CODE first-search -screen session -open c5 -scenario tabBar -searchOpen
+  shoot $AP code $CODE first-search -screen sessions -scenario tabBar -searchOpen
   record $AP code $CODE first-panel-recording 12 -screen session -open c1 -scenario threeHosts -cycleDrawer
   record $AP code $CODE gate-recording 16 -screen session -open c1 -scenario tabBar -cycleTabs
   # The composer's controls in MOSS Code: the model and effort label and the approval shield in the composer, the effort slider over

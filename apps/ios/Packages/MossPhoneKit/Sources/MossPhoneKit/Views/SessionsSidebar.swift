@@ -57,9 +57,8 @@ struct SessionsSidebar: View {
         } else {
             NavigationStack {
                 list
-                    // Search sits at the bottom: Apple's search button, which grows into the field when tapped.
-                    .searchable(text: $query, prompt: "Search sessions")
-                    .searchToolbarBehavior(.minimize)
+                    .searchable(text: $query, isPresented: $searching, prompt: "Search sessions")
+                    .task { if searchOpens { try? await Task.sleep(for: .seconds(1.5)); searching = true } }
                     .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
             }
         }
@@ -129,7 +128,7 @@ struct SessionsSidebar: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color(uiColor: .systemBackground))
+            .background(inSearchTab ? Color(uiColor: .systemBackground) : Theme.panel)
             .overlay {
                 if !model.loaded { ProgressView("Loading").controlSize(.large) }
                 else if model.groups.isEmpty, !model.loadFailed {

@@ -38,13 +38,13 @@ final class FirstScreenUITests: XCTestCase {
         let drawer = app.buttons["drawer-open"], plus = app.buttons["new"]
         XCTAssertTrue(drawer.waitForExistence(timeout: 10))
         XCTAssertTrue(drawer.isHittable); XCTAssertTrue(plus.isHittable)
-        XCTAssertEqual(drawer.label, "Hosts and settings"); XCTAssertEqual(plus.label, "New bot")
+        XCTAssertEqual(drawer.label, "Open the side panel"); XCTAssertEqual(plus.label, "New bot")
         if app.buttons["bell"].exists { XCTAssertTrue(app.buttons["bell"].label.contains("need"), "the bell says what waits") }
         XCTAssertFalse(bar.buttons["Search"].exists, "no search on top")
         // Search at the bottom: the system's own, and the list filters.
         let window = app.windows.firstMatch.frame
-        let search = app.buttons.matching(NSPredicate(format: "label == 'Search'")).allElementsBoundByIndex.first { $0.frame.midY > window.height * 0.7 }
-            ?? app.searchFields.firstMatch
+        let search = app.searchFields.firstMatch
+        XCTAssertGreaterThan(search.frame.width, window.width * 0.7)
         XCTAssertTrue(search.exists, "search is at the bottom")
         print("IW search at \(search.frame) in \(window)")
         XCTAssertGreaterThan(search.frame.midY, window.height * 0.7, "search sits at the bottom")
@@ -81,6 +81,21 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10), "the profile opens Settings")
+    }
+
+    func testRailMatchesThePageBarsBelowTheStatusBar() throws {
+        let app = launch(["-screen", "home"])
+        let drawer = app.buttons["drawer-open"]
+        XCTAssertTrue(drawer.waitForExistence(timeout: 30))
+        let top = drawer.frame
+        let search = app.searchFields.firstMatch.frame
+        let statusBottom = app.navigationBars.firstMatch.frame.minY
+        drawer.tap()
+        let host = hosts(app).firstMatch
+        XCTAssertTrue(host.waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(host.frame.minY, statusBottom)
+        XCTAssertEqual(host.frame.midY, top.midY, accuracy: 1)
+        XCTAssertEqual(app.buttons["rail-settings"].frame.midY, search.midY, accuracy: 1)
     }
 
     func testWithOneHostTheRailShowsOne() {
