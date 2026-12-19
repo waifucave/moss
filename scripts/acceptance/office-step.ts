@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { downloadNameFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
 import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
-import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
 export const OFFICE_FETCH_STEP = "office: the Sheets panel starts MOSS's own GridCraft build from the plugin's folder with no \"Get the editor\" and no download, the editor starts in the panel, and the coding session's OfficeScreenshot answers a picture of it";
@@ -313,8 +313,10 @@ const isOpen = (ctx: ExampleCtx, p: PanelSel) => inTreeHas(ctx, p.view);
  *  panels" (opened first). Says which. */
 async function togglePanel(ctx: ExampleCtx, p: PanelSel, ms: number): Promise<string> {
   // One way to open or close an added panel (the bar's button, a plugin's own menu, or Other panels), by its title.
-  const press = (await isOpen(ctx, p)) ? closeOwnPanel : openOwnPanel;
-  return press(ctx.cdp, p.title, ms).catch(async (e: Error) => { throw new Error(`${e.message.slice(0, 160)} | the panel bar: ${await ownBarFacts(ctx)}`); });
+  const action = (await isOpen(ctx, p))
+    ? closeOwnPanel(ctx.cdp, p.title, ms, `${PLUGIN_ID}#${p.key}`)
+    : openOwnPanel(ctx.cdp, p.title, ms);
+  return action.catch(async (e: Error) => { throw new Error(`${e.message.slice(0, 160)} | the panel bar: ${await ownBarFacts(ctx)}`); });
 }
 
 /** What the panel bar holds now: how many added panels, whether the menu is open, and each one's button (bar or menu item) and
@@ -534,6 +536,7 @@ async function openFromPreview(ctx: ExampleCtx): Promise<void> {
   out(`sheets_open_after_preview=${opened}`);
   if (!opened) fail(`the preview's press didn't open the Sheets panel (it said: ${said})`);
   await until(`${WORKBOOK} in the Sheets panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${SHEETS.root} .office__name') || {}).textContent === ${JSON.stringify(WORKBOOK)}`))?.value === true ? true : undefined));
+  await checkEditorTab(ctx.cdp, PLUGIN_ID, SHEETS.key, WORKBOOK);
   out(`opened_from_preview=${WORKBOOK}`);
 }
 
@@ -970,6 +973,7 @@ async function cross(ctx: ExampleCtx, c: Crossing, notes: string[]): Promise<voi
   const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, c.a.file), app, discard: true });
   if (!opened.text.startsWith("Opened")) fail(`${c.label}: OfficeOpen of A: ${opened.text.slice(0, 200)}`);
   await until(`${c.a.file} in the ${p.title} panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${p.root} .office__name') || {}).textContent === ${JSON.stringify(c.a.file)}`))?.value === true ? true : undefined));
+  await checkEditorTab(ctx.cdp, PLUGIN_ID, p.key, c.a.file);
   out(`${c.label} documents_after_open_A=${await editorList(ctx, p)}`);
   await tool(ctx, "OfficeExecute", { app, command: c.edit.command, params: c.edit.params });
   await sleep(500);

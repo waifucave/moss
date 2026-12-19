@@ -59,6 +59,8 @@ export const CANVAS_APP_STEPS: readonly string[] = [CANVAS_START_STEP, CANVAS_ST
 export interface CanvasAppUnitCtx extends Pick<SetupUnitCtx, "root" | "logs" | "userHome" | "driver" | "startCodeApp" | "startMossApp" | "freePort" | "endChild" | "alive" | "readLog" | "until" | "fail" | "record" | "statusOf" | "why"> {
   /** The folder the run's engine leaves its `open-moss` marker in (MOSS_ACCEPTANCE_LAUNCH_DIR). */
   launchDir: string;
+  home: string;
+  requests(): readonly { toolResult?: { images?: number } }[];
   /** Installs the fixture plugin (`fixtures/acceptance-canvas`) and answers its OK card, over the run's client. */
   installFixture(c: MossClient): Promise<void>;
   /** Removes it again (its card answered), so the bundled canvas is the start page for lane CP's rows. */
@@ -132,7 +134,7 @@ export async function canvasAppUnit(x: CanvasAppUnitCtx): Promise<void> {
     await row(CANVAS_BLOCK_STEP, () => blockRow(s, cp));
     await row(CANVAS_GLASS_STEP, () => glassRow(s, cp));
     await row(SCENE_PANEL_STEP, async () => sceneRow({
-      c, cdp, until: x.until, fail: x.fail,
+      c, cdp, home: x.home, requests: x.requests, until: x.until, fail: x.fail,
       openSessionTab: () => openTab(s, cp),
       picture: (name) => picture(s, rootDoc(s), name, name),
       keep: (name, png) => { writeFileSync(join(x.logs, name), png); return `logs/${name}`; },

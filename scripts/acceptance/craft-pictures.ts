@@ -114,7 +114,7 @@ async function answerCloseQuestion(ctx: ExampleCtx): Promise<boolean> {
 
 async function closeEditor(ctx: ExampleCtx, e: EditorSpec): Promise<void> {
   for (let attempt = 0; attempt < 3 && (await isOpen(ctx, e)); attempt++) {
-    await closeOwnPanel(ctx.cdp, e.title, 10_000).catch(() => undefined);
+    await closeOwnPanel(ctx.cdp, e.title, 10_000, `${e.plugin}#${e.panelKey}`).catch(() => undefined);
     for (let i = 0; i < 10 && (await isOpen(ctx, e)); i++) {
       await answerCloseQuestion(ctx);
       await sleep(400);
@@ -157,7 +157,7 @@ async function openPanel(ctx: ExampleCtx, e: EditorSpec): Promise<string> {
 
 /** The panel's tab in the side panel's tab row in front (a no-op when it is). */
 async function frontPanelTab(ctx: ExampleCtx, e: EditorSpec): Promise<void> {
-  const tab = `[data-panel-tab-row] button[role=tab][title=${JSON.stringify(e.title)}]`;
+  const tab = `[data-panel-tab="${e.plugin}#${e.panelKey}"] button[role=tab]`;
   if (await inTreeHas(ctx, `${tab}[aria-selected=true]`)) return;
   await pressInTree(ctx, `the ${e.title} tab`, `${tab}[aria-selected=false]`, undefined, 15_000);
   await until(`the ${e.title} tab in front`, 10_000, async () => ((await inTreeHas(ctx, `${tab}[aria-selected=true]`)) ? true : undefined));

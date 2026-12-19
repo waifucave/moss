@@ -1,7 +1,7 @@
 // The Files preview of a 3D model file (the `file.preview` entry keyed `model/*`): a small read-only viewer that orbits,
 // and a button that puts the model into the session's 3D scene.
 import { useMountContext, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type ApplyResult } from "../shared/contract";
 import type { SceneDoc } from "../shared/doc";
 import { SceneGraph } from "./graph";
@@ -27,7 +27,7 @@ export function ModelPreview({ props }: { props: ModelPreviewProps }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [note, setNote] = useState<string | null>(null);
-  const gpu = useMemo(() => webglAvailable(), []);
+  const [gpu, setGpu] = useState(webglAvailable);
   const path = props.path;
 
   useEffect(() => {
@@ -59,7 +59,8 @@ export function ModelPreview({ props }: { props: ModelPreviewProps }) {
       try {
         view = new SceneView(canvas, graph, { pick: () => {}, moved: () => {} }, { editable: false });
       } catch {
-        view = undefined;
+        // The probe can succeed even when the real canvas cannot allocate its renderer.
+        setGpu(false);
       }
     }
     graph.apply(previewDoc(path));
@@ -98,7 +99,7 @@ export function ModelPreview({ props }: { props: ModelPreviewProps }) {
     <div className="moss-scene moss-scene--preview" aria-label={S.preview} data-state={state}>
       <div className="moss-scene__view" ref={boxRef}>
         {gpu ? <canvas ref={canvasRef} aria-label={S.viewport} /> : <p className="moss-scene__hint">{S.noGpu}</p>}
-        {state === "loading" ? <p className="moss-scene__overlay" role="status">{S.loading(1)}</p> : null}
+        {gpu && state === "loading" ? <p className="moss-scene__overlay" role="status">{S.loading(1)}</p> : null}
       </div>
       <div className="moss-scene__bar">
         <button type="button" onClick={() => void openIn3d()}>{S.openIn3d}</button>

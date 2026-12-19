@@ -1,7 +1,7 @@
 // The Office plugin's components: the three panels (Documents, Sheets, Slides), each one editor parameterised by its
 // app, and the Files panel's preview of an office file, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useEntry, useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { useEntry, useHoldAwake, usePluginApi, useTabTitle, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForFile, appForMediaType, baseName, creditOf, type AppId, type OfficeApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, findBundled, type Bundled, type CellFormat, type EditorLike } from "./editor";
@@ -52,6 +52,7 @@ export function OfficePanel({ app, session, editor, bundle }: { app: OfficeApp; 
   useLayoutEffect(() => {
     if (stage.current !== null) ed.attach(stage.current);
   }, [ed]);
+  useTabTitle(view.name);
   useHoldAwake(view.dirty || view.held !== undefined);
 
   const started = view.fetched === "ready" && view.editor !== "idle";

@@ -4390,6 +4390,7 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
   // front first, so the engine places the card there. Unwritten, the app's state is as without the seam.
   const codeFront = join(root, "canvas-code-front");
   await canvasAppUnit({
+    home, requests: () => fake?.requests ?? [],
     root, logs, userHome, launchDir, keyedModel: KEYED_MODEL,
     driver: async () => (await appDriver()).client,
     installFixture: (c) => installFixture(c, "acceptance-canvas"),
