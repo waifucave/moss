@@ -4347,6 +4347,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     log: (line) => console.error(line),
     acceptUpdateExit: () => acceptUpdateExit(updateGate),
+    codeQuitting: async () => { await pluginHost?.preview?.quit(); },
     // B: a plugin's granted capabilities, for the core events that need one (its OK's, from the registry).
     // What the plugin may use now, as its host half would (none while it is off, stopped, blocked or waiting for its OK).
     pluginCapabilities: (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)),
@@ -4447,7 +4448,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     computerUse: computerUseRuntime.control,
     browserLink: computerUseRuntime.browserLink,
     // The session's wake triggers end before its agent tabs close (`ComputerUseRuntime.sessionArchived`).
-    onSessionArchived: (sid) => computerUseRuntime.sessionArchived(sid),
+    onSessionArchived: (sid) => { void pluginHost?.preview?.ended(sid); computerUseRuntime.sessionArchived(sid); },
     // A client's `session.interrupt` is the user's stop (the Mac's stop button, a terminal's Esc, the phone).
     onUserInterrupt: (sid) => dispatchChildren?.noteStop(sid, { kind: "user" }),
     connectorPermissions,
@@ -5372,6 +5373,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const offEnded = side.host.watch((view) => {
           if (view.status !== "stopped" && view.status !== "failed") return;
           shellGrants?.forgetSession(view.id);
+          void pluginHost?.preview?.ended(view.id);
           sessionSockets.end(view.id); // the sockets its commands made (`fence/socket-table.ts`) end with it
           // Windows (lane PW, should-fix c): the write grants its commands' current plan named, no other caller's, go.
           if (process.platform === "win32") windowsSessionEnded(view.id, (line) => console.error(line));
