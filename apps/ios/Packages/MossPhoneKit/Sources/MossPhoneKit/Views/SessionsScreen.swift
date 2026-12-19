@@ -7,7 +7,7 @@ struct SessionListRow: View {
     let waiting: Bool
     var body: some View {
         HStack(spacing: 13) {
-            AgentMarkView(backend: session.backend, size: 28)
+            AgentMarkView(backend: session.backend, size: 28).grayscale(1)
                 .frame(width: 40, height: 44)
                 .overlay(alignment: .bottomTrailing) { StateDot(state: waiting ? "Needs you" : session.badge.rawValue) }
             VStack(alignment: .leading, spacing: 2) {

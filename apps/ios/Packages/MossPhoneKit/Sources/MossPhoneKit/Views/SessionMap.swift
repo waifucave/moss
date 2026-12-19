@@ -54,7 +54,7 @@ struct SessionMap: View {
                     Button { open(row) } label: {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack {
-                                AgentMarkView(backend: row.backend, size: 22)
+                                AgentMarkView(backend: row.backend, size: 22).grayscale(1)
                                 Text(row.title ?? "Untitled").font(.headline).fadesWhenLong(wrapLines: 1)
                                 Spacer(minLength: 0)
                                 StateDot(state: row.badge.rawValue)
@@ -112,7 +112,7 @@ private struct ZoomSurface<Content: View>: UIViewControllerRepresentable {
             canvas = UIHostingController(rootView: content)
             super.init(nibName: nil, bundle: nil)
         }
-        required init?(coder: NSCoder) { nil }
+        required init?(coder: NSCoder) { return nil }
         override func viewDidLoad() {
             super.viewDidLoad()
             scroll.delegate = self

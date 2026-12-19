@@ -59,7 +59,7 @@ struct EnvironmentList: View {
                         ForEach(group.sessions) { row in
                             Button { open(row) } label: {
                                 HStack {
-                                    AgentMarkView(backend: row.backend, size: 18)
+                                    AgentMarkView(backend: row.backend, size: 18).grayscale(1)
                                     Text(row.title ?? "Untitled").fadesWhenLong(wrapLines: 1)
                                     Spacer()
                                     StateDot(state: row.badge.rawValue)
