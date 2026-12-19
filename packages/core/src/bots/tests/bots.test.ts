@@ -512,6 +512,7 @@ describe("a bot's state and its sessions", () => {
     SESSIONS_EVENTS.routineNotification.schema.parse(notice);
     expect(main.filter((e) => e.type === "routine_result")).toEqual([]);
     // The bot writes it up for the person in its own words; still no raw result beside it.
+    b.drivers.for("b_alpha").emit({ type: "assistant_message", text: "Three new messages; one is from your landlord about Friday." });
     b.drivers.for("b_alpha").end({ text: "Three new messages; one is from your landlord about Friday." });
     await flush();
     const written = projectRecords(b.host.history("b_alpha"), { kind: "bot" });
@@ -651,7 +652,8 @@ describe("a bot's state and its sessions", () => {
     await flush();
     const projected = projectRecords(b.host.history("b_alpha"), { kind: "bot" });
     expect(projected.filter((e) => e.type === "routine_notification")).toHaveLength(1);
-    expect(projected.filter((e) => e.type === "assistant_message")).toEqual([]);
+    // Nothing new said: the only assistant message in the log is still the greeting the conversation opened with.
+    expect(projected.filter((e) => e.type === "assistant_message" && !(e.text ?? "").includes("Hi, I'm Alpha"))).toEqual([]);
     expect(projected.filter((e) => e.type === "routine_result")).toEqual([]);
     expect(b.bots.get("alpha")?.state).toBe("idle");
     await b.shutdown();

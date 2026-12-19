@@ -122,7 +122,7 @@ describe("the core's own updates reach the notifier plugins", () => {
       await endTurn();
       await sessions.deliver("b_alpha", { from: "plugin", pluginId: "somebody", text: "again" });
       await endTurn();
-      await until("the count starting again", 10_000, async () => ((await updates()).filter((u) => u.kind === "message").at(-1)?.unseen === 1 && (await updates()).filter((u) => u.kind === "message").length === 2 ? true : undefined));
+      await until("the count starting again", 10_000, async () => ((await updates()).filter((u) => u.kind === "message").at(-1)?.unseen === 1 && (await updates()).filter((u) => u.kind === "message").length === 3 ? true : undefined));
     } finally {
       notices.close();
       service.close();

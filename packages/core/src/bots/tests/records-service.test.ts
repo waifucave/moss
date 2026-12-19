@@ -126,7 +126,8 @@ describe("a bot as engine data", () => {
 
   test("a routine run the bot leaves quiet changes neither its last line nor its unread state; one with news does", async () => {
     const home = tempDir();
-    const b = await recordsBoot(home);
+    const clock = new FakeClock();
+    const b = await recordsBoot(home, clock);
     const call = methods(b);
     await b.bots.createBot({ name: "Nova", instructions: "You are Nova." }, { kind: "user" });
     await b.host.sendUser("b_nova", user("hi Nova"));
@@ -154,6 +155,7 @@ describe("a bot as engine data", () => {
     expect(await news).toMatchObject({ outcome: "done" });
     await flush();
     const nd = b.drivers.for("b_nova");
+    clock.advance(60_000);
     nd.emit({ type: "assistant_message", text: "Model X was released today." });
     nd.end({ text: "Model X was released today." });
     await flush();
