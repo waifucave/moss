@@ -168,8 +168,8 @@ struct ComposerView: View {
         // question box does; at rest it is the bots' pill.
         .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : 22, bottom: wide ? 12 : 6, radius: tall ? 28 : 999))
-        // The system's spring as it opens and closes (none with Reduce Motion in a coding session; the bots' composer as before).
+        .modifier(ComposerChrome(horizontal: tall ? 12 : 22, bottom: !twoRow || wide ? 12 : 6, radius: tall ? 28 : 999))
+        // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
         .background {

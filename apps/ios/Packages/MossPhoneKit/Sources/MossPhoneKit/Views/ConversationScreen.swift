@@ -87,6 +87,11 @@ public struct ConversationScreen: View {
                         MessageRow(message: m, botName: speaker, answered: answeredText, onOpenReplyFile: { f in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         }).modifier(MessageActions(message: m, model: model)).id(m.id)
+                            #if DEBUG
+                            .background {
+                                if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
+                            }
+                            #endif
                             .padding(.top, prev != nil && prev?.role != m.role ? 6 : 0)
                     }
                     ForEach(waitingCards) { card in
@@ -125,36 +130,17 @@ public struct ConversationScreen: View {
             // A tap anywhere on the conversation closes the open composer.
             .simultaneousGesture(TapGesture().onEnded { NotificationCenter.default.post(name: ComposerView.closeRequest, object: nil) })
             .scrollDismissesKeyboard(.interactively)
-            // Stays at its end when the room it has changes (the tab bar appearing after the list was laid out, the keyboard
-            // hiding it, a larger text size): the last answer is never left under the composer or the bar. It reads the end only
-            // while the size is steady; a resize keeps what was true just before it.
-            .onScrollGeometryChange(for: ScrollEnd.self) { g in
-                // The end is in view when the content's last point is: what the composer and the keyboard cover (the bottom
-                // inset) is not part of what is seen.
-                ScrollEnd(height: g.containerSize.height - g.contentInsets.bottom, content: g.contentSize.height,
-                          atEnd: g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom >= g.contentSize.height - 40)
-            } action: { old, new in
-                if userScrolling {
-                    // The person's own finger (or its coasting): where they are is what the geometry says, whatever else
-                    // changed in the same moment (earlier rows coming in change the content's height as they scroll up).
-                    atEnd = new.atEnd
-                    if new.atEnd { unseenAnswer = false }
-                } else if new.height != old.height {
-                    if atEnd, !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { proxy.scrollTo("end") }
-                } else if new.content != old.content {
-                    // The content grew or shrank (a new message, a streaming answer, a card opening): that is not the person
-                    // scrolling, so where they were stays true. A person at the end stays "at the end" and is taken along.
-                } else {
-                    atEnd = new.atEnd
-                    if new.atEnd { unseenAnswer = false }
-                }
+            // Keep the reading position through safe-area changes. Only scrolling can leave the end.
+            .onScrollGeometryChange(for: Bool.self) { $0.chatAtEnd } action: { _, end in
+                guard userScrolling else { return }
+                atEnd = end
+                if end { unseenAnswer = false }
             }
             .onScrollPhaseChange { _, phase, context in
                 userScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
                 // Settled, or under the finger: read where the conversation really is. Not while a scroll of our own runs.
                 if phase != .animating {
-                    let g = context.geometry
-                    let end = g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom >= g.contentSize.height - 40
+                    let end = context.geometry.chatAtEnd
                     atEnd = end
                     if end { unseenAnswer = false }
                 }
@@ -162,8 +148,10 @@ public struct ConversationScreen: View {
             // Messages pass under the bars as the system does it: the top and bottom scroll edge effects blur what is beneath the title and the composer.
             .scrollEdgeEffectStyle(topEdgeStyle, for: .top)
             .scrollEdgeEffectStyle(.soft, for: .bottom)
-            // Only where it opens: growth (a card's opened list) is not pinned to the bottom, so it grows downward from where it was.
+            // Let the scroll view resize in the keyboard transaction. Expanding cards keep their top.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
+            .defaultScrollAnchor(atEnd && !startsAtTop && scrollTarget == nil && waitingCards.isEmpty ? .bottom : .top, for: .sizeChanges)
+            .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .alignment)
             .cardViewport(cards, covered: composerCovering)
             .task(id: model.loaded && cards.loaded ? scrollTarget : nil) {
                 guard model.loaded, cards.loaded, let target = scrollTarget else { return }
@@ -243,6 +231,9 @@ public struct ConversationScreen: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chrome-composer")
             .railBaseline("bottom")
+            #if DEBUG
+            .background { if KeyboardTrace.shared.enabled { KeyboardMarker(composer: true) } }
+            #endif
             // While the person reads further up: an arrow back to the end, centred over the composer. Three dots while the
             // bot thinks, "Answer" once its answer is ready.
             .overlay(alignment: .top) {
@@ -275,6 +266,9 @@ public struct ConversationScreen: View {
         }
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .sheet(item: $shareFile) { f in ShareSheet(url: f.url) }
+        #if DEBUG
+        .overlay(alignment: .topTrailing) { if KeyboardTrace.shared.enabled { KeyboardReport() } }
+        #endif
         .task { model.start() }
         .onPreferenceChange(ComposerCoveringKey.self) { composerCovering = $0 }
         .onDisappear { model.stopListening() }
@@ -310,8 +304,11 @@ public struct ConversationScreen: View {
     }
 }
 
-/// What the conversation's scroll view reports: its visible height, and whether its end is in view.
-struct ScrollEnd: Equatable { var height: CGFloat; var content: CGFloat = 0; var atEnd: Bool }
+private extension ScrollGeometry {
+    var chatAtEnd: Bool {
+        contentOffset.y + containerSize.height - contentInsets.bottom >= contentSize.height - 24
+    }
+}
 
 /// Three thick dots that rise one after the other: a bot is thinking. Still under Reduce Motion.
 struct ThinkingDots: View {
