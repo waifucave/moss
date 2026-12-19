@@ -58,12 +58,14 @@ final class ComposerCompactUITests: XCTestCase {
         XCTAssertTrue(permission.isHittable, "the approval level can be pressed")
         XCTAssertGreaterThan(open.height, rest.height + 30, "open is the two-row shape")
 
-        // Text typed, then focus lost: it stays open.
+        // A downward drag returns to the resting row and keeps the text.
         field.typeText("Run the tests again")
         dismissKeyboard(app)
         sleep(1)
         print("IW composer with text, unfocused: \(steady(bar))")
-        XCTAssertTrue(modelChip.exists, "with text it stays open")
+        XCTAssertFalse(modelChip.exists)
+        XCTAssertEqual(steady(bar).height, rest.height, accuracy: 1)
+        XCTAssertEqual(field.value as? String, "Run the tests again")
 
         // Cleared, then focus lost: compact again.
         // Tapped at its right end, so the caret is after the last letter (a tap at its middle can put it before the first).

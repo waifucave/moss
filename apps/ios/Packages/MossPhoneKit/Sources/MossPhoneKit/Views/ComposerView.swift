@@ -22,7 +22,7 @@ extension EnvironmentValues {
 }
 
 /// How the composer's one row scales: the icons and the field's text stop growing at their caps, so at the largest text sizes
-/// the row stays one control (the + , the microphone and the voice orb inside their own slots, the hint inside the field's room)
+/// the row stays one control (the plus and the microphone inside their own slots, the hint inside the field's room)
 /// and the pill grows only for what is typed.
 enum ComposerMetrics {
     /// Icons (the plus, the microphone, the send, stop and voice glyphs) stop growing here: the default size, where they already fill their slots.
@@ -34,11 +34,14 @@ enum ComposerMetrics {
     /// The slot an icon sits in, and the send and stop slot.
     static let iconSlot: CGFloat = 36
     static let primarySlot: CGFloat = 44
+    static let side: CGFloat = 22
+    static let lift: CGFloat = 12
+    static let restingRadius: CGFloat = 999
 }
 
 /// The composer of both apps, ported from the earlier phone app's: neutral Liquid Glass that rests as a compact pill, then
 /// grows into a rounded rectangle while its field is focused or the keyboard is up. The plus opens its own picker; a row is
-/// shown only when the conversation or session in front offers it (`ComposerOffers`), and the microphone and the voice orb are
+/// shown only when the conversation or session in front offers it (`ComposerOffers`), and the microphone is
 /// visual only and hidden from VoiceOver until there is voice.
 ///
 /// The send contract: the field clears only when the send was accepted (`ConversationModel.send`); a refused prompt stays in it.
@@ -168,7 +171,7 @@ struct ComposerView: View {
         // question box does; at rest it is the bots' pill.
         .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : 22, bottom: !twoRow || wide ? 12 : 6, radius: tall ? 28 : 999))
+        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.side, bottom: ComposerMetrics.lift, radius: tall ? 28 : ComposerMetrics.restingRadius))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
@@ -208,7 +211,13 @@ struct ComposerView: View {
         }
         .onChange(of: focused) { _, active in if active { compacted = false } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true; compacted = false }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardUp = false
+            if !isPickerPresented && !showModelSheet && !showPermissionSheet && !sliderOpen {
+                compacted = true
+                focused = false
+            }
+        }
         .onChange(of: scenePhase) { _, phase in if phase != .active { isPickerPresented = false; sliderOpen = false } }
         .onChange(of: isPickerPresented) { _, open in if open { compacted = false } else { page = .rows } }
         .onChange(of: showModelSheet || showPermissionSheet) { _, open in
@@ -289,7 +298,7 @@ struct ComposerView: View {
             TextField("", text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.body)
-                .lineLimit(1...(twoRow ? 5 : 1))
+                .lineLimit(1...(tall ? 5 : 1))
                 .focused($focused)
                 // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
                 .submitLabel(twoRow ? .return : .send)
@@ -395,8 +404,7 @@ struct ComposerView: View {
 
     // MARK: Trailing controls
 
-    /// A coding session's open composer: the microphone, then Stop while a turn runs or Send once there is something to send (the
-    /// reference has no voice orb in the open composer, and ours does nothing yet: it stays only on the resting pill).
+    /// An open coding session keeps its actions in the lower row.
     private var codingTrailing: some View {
         HStack(spacing: 0) {
             if !isStreaming {
@@ -416,8 +424,7 @@ struct ComposerView: View {
         }
     }
 
-    /// Stop while a turn streams, Send while there is text, otherwise the voice orb. Send and Stop are a 36 pt inverse circle,
-    /// the orb 34 pt; every variant keeps the same 44 pt hit slot.
+    /// Stop and Send share the same 44 pt target.
     @ViewBuilder
     private var primarySlot: some View {
         if isStreaming {
