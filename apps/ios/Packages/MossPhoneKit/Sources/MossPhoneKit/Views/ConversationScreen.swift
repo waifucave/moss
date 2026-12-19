@@ -80,7 +80,7 @@ public struct ConversationScreen: View {
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
                     Color.clear.frame(height: 4).id("end")
                 }
-                .padding(.horizontal, 16).padding(.top, 8)
+                .padding(.horizontal, ReplyStyle.of(model.kind).sideMargin).padding(.top, 8)
                 .environment(\.replyInterface, replyInterface)
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
@@ -235,6 +235,8 @@ enum ReplyStyle: Equatable {
     var hasBubble: Bool { self == .bubbles }
     /// What is kept free at the right of an answer: its words and its interactive blocks share this one column.
     var trailingInset: CGFloat { self == .bubbles ? 64 : 0 }
+    /// The room between the conversation and the screen's edges: bubbles stand a little further in than full-width answers.
+    var sideMargin: CGFloat { self == .bubbles ? 22 : 16 }
     /// MOSS Code's sessions run full width; a bot's conversation keeps its bubbles.
     static func of(_ kind: ConversationKind) -> ReplyStyle { kind == .codingSession ? .fullWidth : .bubbles }
 }
@@ -245,8 +247,8 @@ private struct ReplyBubble: ViewModifier {
     let style: ReplyStyle
     func body(content: Content) -> some View {
         if style.hasBubble {
-            content.padding(.horizontal, 14).padding(.vertical, 9)
-                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            content.padding(.horizontal, 16).padding(.vertical, 11)
+                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         } else {
             content.padding(.vertical, 4)
         }
@@ -330,9 +332,11 @@ struct MessageRow: View {
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Text(message.text)
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .foregroundStyle(Theme.userBubbleText)
-                    .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    // In a bot's conversation the person's bubble wears the bot's face colour (black words, as every fill of the ten has);
+                    // a coding session has no face colour and keeps the neutral bubble.
+                    .foregroundStyle(visual?.accent == nil ? Theme.userBubbleText : CardPalette.ink)
+                    .background(visual?.accent.map { CardPalette.color($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 if let mark = message.delivery { DeliveryMarkView(mark: mark) }
             }
 

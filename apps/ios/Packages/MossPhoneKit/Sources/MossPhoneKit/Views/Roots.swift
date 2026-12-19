@@ -177,7 +177,6 @@ public struct MossRoot: View {
     @State private var checked: Bool
     /// The face rail behind the open transcript.
     @State private var railOpen: Bool
-    @State private var hostsRail: HostsRailModel
     /// The link as the person sees it when the app is put away and comes back: the time the system grants, a dial at once on
     /// return, and the last state kept with a quiet line meanwhile.
     @State private var link: LinkKeeper
@@ -205,7 +204,6 @@ public struct MossRoot: View {
         _link = State(initialValue: LinkKeeper(client: c, grace: BackgroundGrace(), window: launch.reconnecting ? .seconds(3600) : LinkKeeper.window))
         _bots = State(initialValue: BotsListModel(client: c, store: real ? DefaultsPinStore() : MemoryPinStore(Fake.pinned)))
         _railOpen = State(initialValue: launch.sidebar)
-        _hostsRail = State(initialValue: HostsRailModel(client: c))
         _notices = State(initialValue: NoticesModel(client: c))
         _showNotices = State(initialValue: launch.screen == .notices)
         let nb = NewBotModel(client: c)
@@ -271,13 +269,10 @@ public struct MossRoot: View {
 
     private func botPage(_ host: PairedComputer) -> some View {
         SideDrawer(open: $railOpen, width: HostRail.width) {
-            HostRail(model: bots, cards: cards, current: selectedID, metrics: metrics, hosts: hostsRail.hosts,
+            HostRail(model: bots, cards: cards, current: selectedID, metrics: metrics,
                      onPick: { select($0, on: host) },
                      onNew: { railOpen = false; showNewBot = true },
-                     onSwitch: { item in
-                         railOpen = false
-                         Task { if let next = await hostsRail.switchTo(item) { switchToHost(next) } }
-                     }, onSettings: { railOpen = false; showSettings = true })
+                     onSettings: { railOpen = false; showSettings = true })
         } content: {
             NavigationStack {
                 if let bot = bots.rows.first(where: { $0.id == selectedID })?.bot {
@@ -317,7 +312,6 @@ public struct MossRoot: View {
             if let paired {
                 botPage(paired)
                 .task(id: paired.id) { bots.start() }
-                .task(id: "\(railOpen)\(paired.id)") { await hostsRail.follow(whileOpen: railOpen) }
                 .onChange(of: bots.rows.map(\.id), initial: true) { _, ids in
                     guard !ids.isEmpty, !ids.contains(selectedID ?? "") else { return }
                     let last = real ? UserDefaults.standard.string(forKey: DefaultsPinStore.lastBotKey(paired.id)) : recent[paired.id]

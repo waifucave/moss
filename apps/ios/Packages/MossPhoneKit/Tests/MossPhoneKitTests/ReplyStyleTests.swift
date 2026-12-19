@@ -19,6 +19,8 @@ final class ReplyStyleTests: XCTestCase {
     func testInMossAWideCardIsNotNarrowerThanTheBubbleColumn() {
         // The block's column is the bubble's column: the same inset, so a card is exactly as wide as the bubbles above it.
         let bot = ReplyStyle.of(.bot), code = ReplyStyle.of(.codingSession)
+        XCTAssertEqual(bot.sideMargin, 22)
+        XCTAssertEqual(code.sideMargin, 16)
         XCTAssertEqual(bot.trailingInset, 64)
         XCTAssertLessThanOrEqual(code.trailingInset, bot.trailingInset, "and MOSS Code's is never narrower")
     }

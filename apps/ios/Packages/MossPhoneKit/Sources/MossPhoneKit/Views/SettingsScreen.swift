@@ -145,6 +145,12 @@ public struct SettingsScreen: View {
                 Section {
                     tabLink(.phone, symbol: "iphone", title: SettingsModel.phoneTabTitle, line: model.phoneLine, id: "settings-tab-phone")
                 }
+                if model.app == .moss, model.hosts.count > 1 {
+                    Section {
+                        ForEach(model.hosts) { host in hostButton(host, closeAfterSwitch: true) }
+                        if let error = model.hostError { Text(error).foregroundStyle(Theme.subtle) }
+                    } header: { FormHeader("Computers") }
+                }
                 if model.olderMoss {
                     Section {
                         Text(model.olderMossLine)
@@ -286,37 +292,38 @@ public struct SettingsScreen: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private func hostButton(_ host: PairedHost, closeAfterSwitch: Bool) -> some View {
+        Button {
+            guard !host.isActive else { return }
+            Task {
+                if let next = await model.switchHost(id: host.id) {
+                    onHostChanged?(next, nil)
+                    if closeAfterSwitch { onDone() }
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                HostMark(host: host, size: 32).accessibilityHidden(true)
+                Text(host.name).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                Spacer(minLength: 8)
+                if host.isActive { Image(systemName: "checkmark").accessibilityHidden(true) }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.switchingHost)
+        .accessibilityLabel(host.name)
+        .accessibilityValue([host.isActive ? "Active" : nil, host.reachable == false ? "Can't be reached" : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(host.isActive ? .isSelected : [])
+        .accessibilityIdentifier("settings-host-" + host.id)
+    }
+
     @ViewBuilder
     private var hostsSection: some View {
         Section {
             ForEach(model.hosts) { host in
-                Button {
-                    guard !host.isActive else { return }
-                    Task {
-                        if let next = await model.switchHost(id: host.id) {
-                            onHostChanged?(next, nil)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Text(host.name)
-                            .foregroundStyle(Color.primary)
-                            .fadesWhenLong(wrapLines: 2)
-                        Spacer(minLength: 8)
-                        if host.isActive {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(Color.primary)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(model.switchingHost)
-                .accessibilityLabel(host.name)
-                .accessibilityValue(host.isActive ? "Active" : "")
-                .accessibilityAddTraits(host.isActive ? [.isSelected] : [])
+                hostButton(host, closeAfterSwitch: false)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button("Remove", role: .destructive) {
                         model.requestRemoveHost(host)

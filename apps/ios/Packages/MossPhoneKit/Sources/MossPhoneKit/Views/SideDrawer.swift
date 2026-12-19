@@ -1,22 +1,97 @@
 import SwiftUI
+import UIKit
+
+extension EnvironmentValues {
+    @Entry var drawerFacesPaused = false
+}
+
+/// Decide once, before the page starts moving. A horizontal scroller with room to
+/// travel in this direction, an editor, or an active text selection keeps its pan.
+private struct DrawerPan: UIGestureRecognizerRepresentable {
+    let open: Bool
+    let enabled: Bool
+    let changed: (CGFloat) -> Void
+    let ended: (CGFloat, CGFloat) -> Void
+
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var open = false
+        var enabled = true
+        var began: TimeInterval = 0
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard enabled else { return false }
+            began = touch.timestamp
+            var ancestor = touch.view
+            while let view = ancestor {
+                if let input = view as? UITextInput, view.isFirstResponder || input.selectedTextRange?.isEmpty == false { return false }
+                if let scroll = view as? UIScrollView, scroll.isScrollEnabled {
+                    let inset = scroll.adjustedContentInset
+                    let left = -inset.left
+                    let right = scroll.contentSize.width + inset.right - scroll.bounds.width
+                    let canScroll = open ? scroll.contentOffset.x < right - 1 : scroll.contentOffset.x > left + 1
+                    if right > left + 1, canScroll {
+                        return false
+                    }
+                }
+                ancestor = view.superview
+            }
+            return true
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
+                  ProcessInfo.processInfo.systemUptime - began < 0.35 else { return false }
+            let v = pan.velocity(in: pan.view)
+            return (open ? -v.x : v.x) > abs(v.y) * 1.4
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.cancelsTouchesInView = false
+        recognizer.delegate = context.coordinator
+        updateUIGestureRecognizer(recognizer, context: context)
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.open = open
+        context.coordinator.enabled = enabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        let dx = recognizer.translation(in: recognizer.view).x
+        switch recognizer.state {
+        case .began, .changed: changed(dx)
+        case .ended: ended(dx, dx + recognizer.velocity(in: recognizer.view).x * 0.15)
+        case .cancelled, .failed: ended(0, 0)
+        default: break
+        }
+    }
+}
 
 /// A side panel revealed behind the page (ours: the SDK has no slide-aside container on a phone; its split view and sidebar
 /// tab view collapse to a stack at compact width): the whole page (its bars, list, composer) slides to the right as one card
 /// with the display's rounded corners (the system's concentric shape) and a soft edge shadow, and the panel shows on the darker ground behind it. It opens by its button or
-/// a swipe that starts at the very left edge (a 20 pt strip, so wide code and text selection keep every other drag); it closes on
+/// a rightward swipe across the page; it closes on
 /// a pick, a tap on the card, or a swipe back. The motion follows the finger; Reduce Motion gives a plain cross-fade. While it is
 /// open the card takes no touches but the one that closes it, and VoiceOver reads the panel.
 public struct SideDrawer<Sidebar: View, Content: View>: View {
     @Binding var open: Bool
     /// The panel's width (nil: most of the screen, for a list; MOSS's host rail passes its own thin width).
     let fixedWidth: CGFloat?
-    /// Whether a swipe from the very left edge opens it: off while a page is pushed, where that swipe is the system's Back.
+    /// Whether a swipe opens it: off while a page is pushed, where that swipe is the system's Back.
     let edge: Bool
     let sidebar: Sidebar
     let content: Content
-    @GestureState private var drag: CGFloat = 0
+    @State private var drag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
 
     public init(open: Binding<Bool>, width: CGFloat? = nil, edge: Bool = true, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content) {
         _open = open; fixedWidth = width; self.edge = edge; self.sidebar = sidebar(); self.content = content()
@@ -54,17 +129,21 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             let x = reduceMotion ? 0 : Self.shown(open: open, drag: drag, width: width)
             let out = reduceMotion ? open : x > 0
             ZStack(alignment: .leading) {
-                // The ground behind the card, and the panel on it (drawn only while it shows: a list kept off screen stays in
-                // the accessibility tree).
                 ground
-                if out || open {
+                // Keep the thin face rail laid out behind the opaque page. Closed
+                // faces stay painted at rest, with no timeline or accessible controls.
+                if fixedWidth != nil || out || open {
                     sidebar
                         .frame(width: width)
                         .frame(maxHeight: .infinity)
                         .padding(insets)
                         .background(ground)
-                        .accessibilityAddTraits(.isModal)
+                        .environment(\.drawerFacesPaused, !out)
+                        .allowsHitTesting(open)
+                        .accessibilityHidden(!open)
+                        .accessibilityAddTraits(open ? .isModal : [])
                         .accessibilityIdentifier("sidebar")
+                        .opacity(reduceMotion && !open ? 0 : 1)
                         .zIndex(reduceMotion ? 2 : 0)
                         .transition(.opacity)
                 }
@@ -83,30 +162,23 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         }
                     }
                     .clipShape(card)
-                    .overlay { card.strokeBorder(Color.primary.opacity(out ? 0.16 : 0), lineWidth: 1).allowsHitTesting(false) }
+                    .overlay { card.strokeBorder(out ? Theme.drawerRim : Color.clear, lineWidth: 1).allowsHitTesting(false) }
                     .shadow(color: .black.opacity(out ? 0.24 : 0), radius: 16, x: -4)
                     .offset(x: x)
                     .zIndex(1)
-                if !open && edge {
-                    // The edge strip: a swipe that starts here pulls the page aside.
-                    Color.clear.frame(width: 20).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 8)
-                            .updating($drag) { v, s, _ in s = max(0, v.translation.width) }
-                            .onEnded { v in open = Self.settles(open: false, translation: v.translation.width, predicted: v.predictedEndTranslation.width, width: width) })
-                        .accessibilityHidden(true)
-                        .zIndex(3)
-                }
             }
-            .simultaneousGesture(DragGesture(minimumDistance: 16)
-                .updating($drag) { v, s, _ in if open, abs(v.translation.width) > abs(v.translation.height) { s = min(0, v.translation.width) } }
-                .onEnded { v in
-                    guard open, abs(v.translation.width) > abs(v.translation.height) else { return }
-                    open = Self.settles(open: true, translation: v.translation.width, predicted: v.predictedEndTranslation.width, width: width)
-                })
+            .gesture(DrawerPan(open: open, enabled: open || edge, changed: { dx in
+                if !reduceMotion { drag = open ? min(0, dx) : max(0, dx) }
+            }, ended: { dx, predicted in
+                let next = Self.settles(open: open, translation: dx, predicted: predicted, width: width)
+                withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.32)) {
+                    drag = 0
+                    open = next
+                }
+            }))
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.32), value: open)
             .accessibilityAction(.escape) { if open { open = false } }
         }
-
     }
 }
 

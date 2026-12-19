@@ -28,6 +28,7 @@ public struct BotFaceView: View {
     @State private var onScreen = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.drawerFacesPaused) private var drawerPaused
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private var reduceMotion: Bool { systemReduceMotion || Motion.stillForTests }
 
@@ -48,7 +49,7 @@ public struct BotFaceView: View {
 
     public var body: some View {
         TimelineView(.animation(minimumInterval: Self.frameInterval(mood: mood),
-                                paused: Self.paused(reduceMotion: reduceMotion, onScreen: onScreen, active: scenePhase == .active))) { timeline in
+                                paused: Self.paused(reduceMotion: reduceMotion, onScreen: onScreen && !drawerPaused, active: scenePhase == .active))) { timeline in
             Canvas { ctx, canvasSize in
                 let dt: Double = {
                     guard let last = clock.last else { return 0 }
@@ -91,6 +92,7 @@ public struct BotFaceView: View {
         .frame(width: size, height: size)
         .onAppear { onScreen = true }
         .onScrollVisibilityChange(threshold: 0.01) { visible in onScreen = visible; clock.last = nil }
+        .onChange(of: drawerPaused) { _, _ in clock.last = nil }
         .onChange(of: scenePhase) { _, _ in clock.last = nil }
         .onDisappear { onScreen = false; FaceEngine.shared.drop(key: key); clock.dropped() }
         .onChange(of: mood) { _, m in if clock.made { FaceEngine.shared.setMood(key: key, mood: m.rawValue) } }

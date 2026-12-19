@@ -57,14 +57,12 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertEqual(plus.frame.midY, top.midY, accuracy: 1)
         let settings = app.buttons["rail-settings"]
         XCTAssertEqual(settings.frame.midY, bottom.midY, accuracy: 1)
-        let hosts = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'rail-host-'"))
-        XCTAssertEqual(hosts.count, 3)
-        for host in hosts.allElementsBoundByIndex {
-            XCTAssertTrue(host.isHittable)
-            XCTAssertGreaterThan(host.frame.minY, top.maxY)
-            XCTAssertLessThan(host.frame.maxY, settings.frame.minY)
-        }
-        app.buttons["rail-host-workstation"].tap()
+        XCTAssertFalse(app.buttons["rail-host-workstation"].exists)
+        settings.tap()
+        let workstation = app.buttons["settings-host-workstation"]
+        XCTAssertTrue(workstation.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'settings-host-'")).count, 3)
+        workstation.tap()
         let cedar = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'bot-top-name' AND label == 'Cedar'")).firstMatch
         XCTAssertTrue(cedar.waitForExistence(timeout: 15))
         drawer.tap()
@@ -72,6 +70,25 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertTrue(app.buttons["rail-bot-rowan"].exists)
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+    }
+
+    func testOnlyARightwardSwipeOpensTheRailFromTheMiddle() {
+        let app = launch(["-screen", "conversation"])
+        let drawer = app.buttons["drawer-open"]
+        XCTAssertTrue(drawer.waitForExistence(timeout: 30))
+        let rail = app.buttons["rail-settings"]
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.52))
+        func swipe(_ dx: CGFloat, _ dy: CGFloat) {
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: dx, dy: dy)))
+        }
+        swipe(10, -130)
+        XCTAssertFalse(rail.exists)
+        swipe(-110, 0)
+        XCTAssertFalse(rail.exists)
+        swipe(130, 0)
+        XCTAssertTrue(rail.waitForExistence(timeout: 10))
+        middle.tap()
+        XCTAssertTrue(rail.waitForNonExistence(timeout: 10))
     }
 
     func testSearchOpensTheMessageItFound() {

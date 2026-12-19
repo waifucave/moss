@@ -2,7 +2,7 @@ import XCTest
 
 /// A bot's conversation reads right up to its top and its composer: nothing of ours is drawn below the top's frame or above the
 /// composer's (the system's soft scroll edge effect softens only what passes under them, as in Messages). Ordinary rows:
-/// at rest from the top, the first message starts right below the top; a user's bubble (black in light, white in dark) put right
+/// at rest from the top, the first message starts right below the top; a user's bubble (Alpha's coral in both appearances) put right
 /// below the top reads at full contrast there; at rest at the end, the last message ends above the composer, close to it, and
 /// reads at full contrast. The values are printed (`IW EDGES …`).
 @MainActor
@@ -22,6 +22,13 @@ final class BotTopEdgeUITests: XCTestCase {
             }
             guard ok else { return nil }
             self.w = w; self.h = h; self.data = buf
+        }
+        // Alpha's pinned face colour from the light and dark palettes. Check all
+        // three channels so a neutral bubble of similar brightness fails too.
+        func isCoral(_ x: Int, _ y: Int, dark: Bool) -> Bool {
+            let i = (min(max(y, 0), h - 1) * w + min(max(x, 0), w - 1)) * 4
+            let rgb = dark ? [240, 105, 76] : [236, 66, 30]
+            return rgb.indices.allSatisfy { abs(Int(data[i + $0]) - rgb[$0]) <= 18 }
         }
         func luma(_ x: Int, _ y: Int) -> Double {
             let i = (min(max(y, 0), h - 1) * w + min(max(x, 0), w - 1)) * 4
@@ -59,7 +66,7 @@ final class BotTopEdgeUITests: XCTestCase {
         print("IW EDGES first-below-top: top ends \(bar.frame.maxY), first message starts \(first?.minY ?? -1), gap \(gap)")
         XCTAssertGreaterThanOrEqual(gap, -0.5, "the first message starts below the top")
         XCTAssertLessThanOrEqual(gap, 16, "nothing is kept clear below the top: the first message starts right below it (gap \(gap) pt)")
-        // The first bubble there (the person's "Can you ship the docs fix tonight?", black in light) reads at full contrast in its
+        // The first bubble there (the person's "Can you ship the docs fix tonight?", coral in light) reads at full contrast in its
         // top rows: nothing of ours (a band, a fade) is drawn over it.
         let bubble = app.scrollViews.firstMatch.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You:'"))
             .allElementsBoundByIndex.map(\.frame).filter { $0.minY >= bar.frame.maxY - 0.5 }.min(by: { $0.minY < $1.minY })
@@ -67,11 +74,19 @@ final class BotTopEdgeUITests: XCTestCase {
         if let b = bubble, let shot = Pixels(XCUIScreen.main.screenshot().image) {
             let width = Double(app.windows.firstMatch.frame.width), k = Double(shot.w) / width
             let page = shot.luma(Int((width - 3) * k), Int(b.midY * k))
-            var far = 0.0
+            var coral = 0, count = 0
             var y = b.minY + 1
-            while y < min(b.minY + 8, b.maxY) { var x = b.minX + 10; while x < b.maxX - 10 { far = max(far, abs(shot.luma(Int(x * k), Int(y * k)) - page)); x += 1 }; y += 0.5 }
-            print("IW EDGES first-contrast: page \(String(format: "%.3f", page)), farthest from the page \(String(format: "%.3f", far))")
-            XCTAssertGreaterThanOrEqual(far, 0.6, "the first bubble's top rows read at full contrast")
+            while y < min(b.minY + 8, b.maxY) {
+                var x = b.minX + 10
+                while x < b.maxX - 10 {
+                    if shot.isCoral(Int(x * k), Int(y * k), dark: false) { coral += 1 }
+                    count += 1
+                    x += 1
+                }
+                y += 0.5
+            }
+            print("IW EDGES first-contrast: page \(page), coral samples \(coral)/\(count)")
+            XCTAssertGreaterThanOrEqual(Double(coral) / Double(max(1, count)), 0.6, "the first bubble keeps its full face colour")
         }
         app.terminate()
     }
@@ -147,11 +162,10 @@ final class BotTopEdgeUITests: XCTestCase {
         }
         guard let shot = Pixels(XCUIScreen.main.screenshot().image) else { return XCTFail("a screenshot was not readable") }
         let k = Double(shot.w) / Double(app.windows.firstMatch.frame.width)
-        let fill = dark ? 1.0 : 0.0
         let y0 = max(b.minY, edge) + 2, y1 = y0 + 8
         var near = 0, n = 0
         var x = b.minX + 8
-        while x < b.maxX - 8 { var y = y0; while y < y1 { if abs(shot.luma(Int(x * k), Int(y * k)) - fill) < 0.12 { near += 1 }; n += 1; y += 1 }; x += 2 }
+        while x < b.maxX - 8 { var y = y0; while y < y1 { if shot.isCoral(Int(x * k), Int(y * k), dark: dark) { near += 1 }; n += 1; y += 1 }; x += 2 }
         let share = n > 0 ? Double(near) / Double(n) : 0
         print("IW EDGES bubble-below-top \(dark ? "dark" : "light"): top ends \(edge), bubble \(b.minY) to \(b.maxY), rows \(Int(y0)) to \(Int(y1)), share at the bubble's colour \(String(format: "%.2f", share)) (\(n) samples)")
         XCTAssertGreaterThanOrEqual(share, 0.6, "right below the top the bubble is its own colour: nothing is drawn over it")

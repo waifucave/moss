@@ -111,6 +111,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
+  shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
@@ -123,7 +124,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS visual-reply-largest -screen conversation -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS visual-trip -screen conversation -scenario visualReply -scrollTo v2
   shoot $AP moss $MOSS visual-tip -screen conversation -scenario visualReply -scrollTo v4
-  # A user's bubble (black in light, white in dark) put under the bot's top (its bottom edge at about 176, 150, 120 and 60 pt) and under the composer.
+  # A user's bubble (Alpha's coral) put under the bot's top (its bottom edge at about 176, 150, 120 and 60 pt) and under the composer.
   shoot $AP moss $MOSS under-top-176 -screen conversation -scenario visualReply -scrollTo v2
   shoot $AP moss $MOSS under-top-150 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 26
   shoot $AP moss $MOSS under-top-120 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 56

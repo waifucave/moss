@@ -59,7 +59,7 @@ struct HostMark: View {
 struct ProfileMark: View {
     var size: CGFloat = 40
     var body: some View {
-        Text("Y").font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(Color(uiColor: .systemBackground))
+        Image(systemName: "person.fill").font(.system(size: size * 0.48, weight: .medium)).foregroundStyle(Color(uiColor: .systemBackground))
             .frame(width: size, height: size).background(Color.primary, in: Circle())
             .dynamicTypeSize(...DynamicTypeSize.large)
     }
@@ -97,10 +97,8 @@ struct HostRail: View {
     let cards: CardsModel
     let current: String?
     let metrics: [String: CGFloat]
-    let hosts: [PairedHost]
     let onPick: (Bot) -> Void
     let onNew: () -> Void
-    let onSwitch: (PairedHost) -> Void
     let onSettings: () -> Void
     static let width: CGFloat = 76
 
@@ -112,8 +110,7 @@ struct HostRail: View {
         return Button { onPick(row.bot) } label: {
             BotFaceView(name: row.bot.name, face: row.bot.face, mood: mood, size: 40)
                 .frame(width: 56, height: 56)
-                .background(selected ? Theme.barPill : Color.clear, in: .circle)
-                .overlay { if selected { Circle().strokeBorder(.primary, lineWidth: 1.5) } }
+                .overlay { if selected { Circle().strokeBorder(Theme.drawerRim, lineWidth: 1) } }
                 .overlay(alignment: .topTrailing) {
                     if waiting { Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.panel, lineWidth: 2)) }
                 }
@@ -146,24 +143,10 @@ struct HostRail: View {
                     .padding(.bottom, 8)
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                VStack(spacing: 8) {
-                    ScrollView {
-                        VStack(spacing: 8) {
-                            ForEach(hosts) { host in
-                                Button { onSwitch(host) } label: { HostMark(host: host) }
-                                    .buttonStyle(.plain)
-                                    .railButton(host.isActive ? "\(host.name), in use" : "Switch to \(host.name)", id: "rail-host-\(host.id)", selected: host.isActive)
-                                    .accessibilityValue(host.reachable == false ? "Can't be reached" : "")
-                            }
-                        }.frame(maxWidth: .infinity)
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(height: min(CGFloat(hosts.count) * 52, frame.height * 0.26))
-                    Button(action: onSettings) { ProfileMark() }
-                        .buttonStyle(.plain)
-                        .railButton("Settings", id: "rail-settings")
-                }
-                .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["bottom"] ?? frame.maxY - 22) - 22)))
+                Button(action: onSettings) { ProfileMark() }
+                    .buttonStyle(.plain)
+                    .railButton("Settings", id: "rail-settings")
+                    .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["bottom"] ?? frame.maxY - 22) - 22)))
             }
         }
     }
