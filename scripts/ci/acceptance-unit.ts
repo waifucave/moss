@@ -160,32 +160,11 @@ export function parseProgressLoopHeld(progress: string): HarnessLate[] {
   }
   return out;
 }
-/** Tolerance on window boundaries between the engine's 250 ms ticker and the harness's 100/500 ms tickers. */
-const STALL_WINDOW_PAD_MS = 1_000;
-/** An engine's block line (loop-watch.ts): its length and its wall start. */
-const BLOCK_LINE = /\[loop\] the event loop was blocked ([\d.]+) s from (\d{4}-\d\d-\d\dT[\d:.]+Z)/g;
-/** One parsed engine block line with its unnamed duration (seconds) and wall window. */
-function parseEngineBlockLines(text: string): { from: number; to: number; blockS: number; unnamedS: number }[] {
-  const out: { from: number; to: number; blockS: number; unnamedS: number }[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    const m = /\[loop\] the event loop was blocked ([\d.]+) s from (\d{4}-\d\d-\d\dT[\d:.]+Z)/.exec(line);
-    if (m === null) continue;
-    const blockS = Number(m[1]);
-    const from = Date.parse(m[2]!);
-    if (!Number.isFinite(from) || !Number.isFinite(blockS)) continue;
-    const unnamedMatch = /; unnamed in it: ([\d.]+) s\s*$/.exec(line);
-    const unnamedS = unnamedMatch !== null ? Number(unnamedMatch[1]) : blockS;
-    out.push({ from, to: from + blockS * 1000, blockS, unnamedS });
-  }
-  return out;
-}
-/** Total harness stall (seconds, merged union so duplicates never double-count) overlapping an engine block's window. */
-function harnessStallInWindowS(from: number, to: number, lates: readonly HarnessLate[]): number {
+/** Total harness stall (ms, merged union so duplicates never double-count) overlapping `[from, to]`. */
+function mergedHarnessStallMs(from: number, to: number, lates: readonly HarnessLate[]): number {
   const overlapping: [number, number][] = [];
   for (const l of lates) {
-    if (l.at < to + STALL_WINDOW_PAD_MS && l.at + l.ms > from - STALL_WINDOW_PAD_MS) {
-      overlapping.push([l.at, l.at + l.ms]);
-    }
+    if (l.at < to && l.at + l.ms > from) overlapping.push([l.at, l.at + l.ms]);
   }
   if (overlapping.length === 0) return 0;
   overlapping.sort((a, b) => a[0] - b[0]);
@@ -202,13 +181,10 @@ function harnessStallInWindowS(from: number, to: number, lates: readonly Harness
     }
   }
   totalMs += curEnd - curStart;
-  return totalMs / 1000;
+  return totalMs;
 }
-/** Whether a harness stall of `harnessS` seconds in the same window explains an engine unnamed block of `unnamedS` seconds:
- *  the harness itself was stalled for a comparable duration (at least half the block) and any excess beyond the runner stall stays within 5 s. */
-function isComparableRunnerStall(unnamedS: number, harnessS: number): boolean {
-  return harnessS >= unnamedS / 2 && unnamedS - harnessS <= UNNAMED_BLOCK_LIMIT_S;
-}
+/** An engine's block line (loop-watch.ts): its length and its wall start. */
+const BLOCK_LINE = /\[loop\] the event loop was blocked ([\d.]+) s from (\d{4}-\d\d-\d\dT[\d:.]+Z)/g;
 /** The engine blocks the runner was also late in: "the runner stalled too (the harness was late N s)", at most 20. */
 export function runnerStalls(logs: readonly { file: string; text: string }[], lates: readonly HarnessLate[]): string[] {
   const out: string[] = [];
@@ -218,7 +194,7 @@ export function runnerStalls(logs: readonly { file: string; text: string }[], la
     for (const m of f.text.matchAll(BLOCK_LINE)) {
       const from = Date.parse(m[2]!);
       const to = from + Number(m[1]) * 1000;
-      const late = Math.max(0, ...lates.filter((l) => l.at < to && l.at + l.ms > from).map((l) => l.ms));
+      const late = mergedHarnessStallMs(from, to, lates);
       if (late > 1000 && out.length < 20) out.push(`${f.file}: a block of ${m[1]} s from ${m[2]}: the runner stalled too (the harness was late ${(late / 1000).toFixed(1)} s)`);
     }
   }
@@ -234,7 +210,7 @@ export function lateSyncClocks(logs: readonly { file: string; text: string }[]):
     .map((f) => `${f.file}: the engine's sync-call clock was installed after its modules loaded ("(late)"), so a function they imported by name is not timed; a compiled core installs it by its preload, the source engine first thing in scripts/acceptance/daemon.ts`);
 }
 
-export function engineBlocks(logs: readonly { file: string; text: string }[], missedAnswer = false, harnessLate: readonly HarnessLate[] = []): { lines: string[]; problems: string[] } {
+export function engineBlocks(logs: readonly { file: string; text: string }[], missedAnswer = false): { lines: string[]; problems: string[] } {
   const lines: string[] = [];
   const problems: string[] = [];
   let worst: { s: number; file: string; what: string } | undefined;
@@ -257,16 +233,7 @@ export function engineBlocks(logs: readonly { file: string; text: string }[], mi
     lines.push(`${f.file}: the longest block ${last[1]}; the most a block had with no named step ${unnamed.toFixed(1)} s; the longest named step ${named === undefined ? "none" : `${named.s.toFixed(1)} s (${named.name})`}${atEnd}`);
     const s = Number(/^([\d.]+) s/.exec(last[1]!)?.[1] ?? 0);
     if (worst === undefined || s > worst.s) worst = { s, file: f.file, what: last[1]! };
-    if (unnamed > UNNAMED_BLOCK_LIMIT_S) {
-      const overBlocks = harnessLate.length > 0 ? parseEngineBlockLines(f.text).filter((b) => b.unnamedS > UNNAMED_BLOCK_LIMIT_S) : [];
-      const explained = overBlocks.length > 0 && overBlocks.every((b) => isComparableRunnerStall(b.unnamedS, harnessStallInWindowS(b.from, b.to, harnessLate)));
-      if (explained) {
-        const maxHarnessS = Math.max(...overBlocks.map((b) => harnessStallInWindowS(b.from, b.to, harnessLate)));
-        lines.push(`${f.file}: runner stall: the engine's main thread was held ${unnamed.toFixed(1)} s with no named step while the harness's own loop was held ${maxHarnessS.toFixed(1)} s in the same window (not failed)`);
-      } else {
-        problems.push(`${f.file}: the engine's main thread was held ${unnamed.toFixed(1)} s with no named step (more than ${UNNAMED_BLOCK_LIMIT_S} s); its records: the longest block ${last[1]!.slice(0, 200)}`);
-      }
-    }
+    if (unnamed > UNNAMED_BLOCK_LIMIT_S) problems.push(`${f.file}: the engine's main thread was held ${unnamed.toFixed(1)} s with no named step (more than ${UNNAMED_BLOCK_LIMIT_S} s); its records: the longest block ${last[1]!.slice(0, 200)}`);
     if (named !== undefined && named.s > NAMED_BLOCK_CEILING_S) problems.push(`${f.file}: the named step "${named.name.slice(0, 120)}" held the engine's main thread ${named.s.toFixed(1)} s, over the ceiling of ${NAMED_BLOCK_CEILING_S} s (scripts/ci/acceptance-unit.ts NAMED_BLOCK_CEILING_S, which only goes down)`);
   }
   if (worst !== undefined) lines.unshift(`the longest main-thread block of the run's engines: ${worst.what.slice(0, 200)} (${worst.file}); the goal is ${MAIN_THREAD_GOAL_S} s`);
@@ -327,10 +294,11 @@ export function judge(input: { exit: number; table: string; progress: string; lo
     const line = shown(f.text);
     if (line !== undefined) problems.push(`a window was shown while headless (${f.file}): ${line.slice(0, 200)}`);
   }
-  const allHarnessLate = [...(input.harnessLate ?? []), ...parseProgressLoopHeld(input.progress)];
-  const blocks = engineBlocks(input.logs, MISSED_ANSWER.test(input.progress) || MISSED_ANSWER.test(input.table), allHarnessLate);
+  const blocks = engineBlocks(input.logs, MISSED_ANSWER.test(input.progress) || MISSED_ANSWER.test(input.table));
   problems.push(...blocks.problems);
   problems.push(...lateSyncClocks(input.logs));
+  // A runner stall explains a block; it never turns a red green (a print only).
+  const allHarnessLate = [...(input.harnessLate ?? []), ...parseProgressLoopHeld(input.progress)];
   blocks.lines.push(...runnerStalls(input.logs, allHarnessLate));
   // run.ts exits 1 for a row it could not pass: with every such row listed as not on Windows, that exit is already said.
   const exitProblem = `run.ts exited ${input.exit}`;

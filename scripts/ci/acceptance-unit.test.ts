@@ -237,28 +237,30 @@ describe("the acceptance unit's verdict", () => {
     expect(v.problems.some((p) => p.includes("8.3 s with no named step"))).toBe(true);
   });
 
-  test("a starved runner whose own loop was held for a comparable time in the same window reports runner stall without failing; a 6 s block with a fine harness fails and under 5 s passes", () => {
+  test("run.ts's own loop-held and stall-watch lines are merged into the runner-stall print, and the unit still fails over 5 s", () => {
     const block = (s: number, from: string) => `[loop] the event loop was blocked ${s.toFixed(1)} s from ${from}; this process used 2.9 s of CPU in the time; no named step ran in it; no sync call`;
     const rec = (s: number) => `[loop] the longest block in this run: ${s.toFixed(1)} s (2.9 s CPU), no named step; the last point before it: plugin MCP: a server answered its listing (2.3 s before it); the most a block had with no named step: ${s.toFixed(1)} s; the longest named step: 2.0 s (plugin MCP: refresh)`;
 
-    // 11.6 s engine block with harness held 20.7 s in the same window -> reported as runner stall with both numbers, not failed.
+    // 11.6 s engine block with harness held 20.7 s in the same window -> runner stall is printed and the unit still fails.
     const starvedLogs = [{ file: "daemon-1.log", text: [block(11.6, "2026-12-18T18:54:50.000Z"), rec(11.6)].join("\n") }];
     const starvedProgress = `acceptance: this process's own loop was held 20.7 s from 2026-12-18T18:54:45.200Z, in no step (before the first one)\n${OK_PROGRESS}`;
     const starved = judge({ exit: 0, table: TABLE, progress: starvedProgress, logs: starvedLogs });
-    expect(starved.ok).toBe(true);
-    expect(starved.problems).toEqual([]);
-    expect(starved.blocks?.some((l) => l.includes("runner stall") && l.includes("11.6 s") && l.includes("20.7 s"))).toBe(true);
+    expect(starved.ok).toBe(false);
+    expect(starved.problems.some((p) => p.includes("11.6 s with no named step"))).toBe(true);
+    expect(starved.blocks).toContain("daemon-1.log: a block of 11.6 s from 2026-12-18T18:54:50.000Z: the runner stalled too (the harness was late 20.7 s)");
 
-    // 6.0 s engine block with harness loop fine -> FAIL as today.
+    // 6.0 s engine block with harness loop fine -> fails with no runner-stall line.
     const slowLogs = [{ file: "daemon-1.log", text: [block(6.0, "2026-12-18T18:56:00.000Z"), rec(6.0)].join("\n") }];
     const slow = judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs: slowLogs });
     expect(slow.ok).toBe(false);
     expect(slow.problems.some((p) => p.includes("6.0 s with no named step"))).toBe(true);
+    expect(slow.blocks?.some((l) => l.includes("the runner stalled too"))).toBe(false);
 
-    // 6.0 s engine block with harness held 20.7 s in a DIFFERENT window -> FAIL as today.
+    // 6.0 s engine block with harness held 20.7 s in a DIFFERENT window -> fails with no runner-stall line.
     const wrongWindow = judge({ exit: 0, table: TABLE, progress: starvedProgress, logs: slowLogs });
     expect(wrongWindow.ok).toBe(false);
     expect(wrongWindow.problems.some((p) => p.includes("6.0 s with no named step"))).toBe(true);
+    expect(wrongWindow.blocks?.some((l) => l.includes("the runner stalled too"))).toBe(false);
 
     // Under 5 s engine block with harness loop fine -> PASS as today.
     const okLogs = [{ file: "daemon-1.log", text: [block(4.2, "2026-12-18T18:56:00.000Z"), rec(4.2)].join("\n") }];
@@ -266,7 +268,7 @@ describe("the acceptance unit's verdict", () => {
     expect(ok.ok).toBe(true);
     expect(ok.problems).toEqual([]);
 
-    // Split consecutive harness stalls (5.8 s + 5.3 s = 11.1 s) spanning one 13.4 s engine block -> merged union explains it.
+    // Split consecutive harness stalls (5.8 s + 5.3 s = 11.1 s) spanning one 13.4 s engine block -> merged union is printed and the unit still fails.
     const splitLogs = [{ file: "daemon-1.log", text: [block(13.4, "2026-12-19T00:43:07.747Z"), rec(13.4)].join("\n") }];
     const splitProgress = [
       "acceptance: this process's own loop was held 5.8 s from 2026-12-19T00:43:08.040Z, in no step (before the first one)",
@@ -274,11 +276,11 @@ describe("the acceptance unit's verdict", () => {
       OK_PROGRESS,
     ].join("\n");
     const split = judge({ exit: 0, table: TABLE, progress: splitProgress, logs: splitLogs });
-    expect(split.ok).toBe(true);
-    expect(split.problems).toEqual([]);
-    expect(split.blocks?.some((l) => l.includes("runner stall") && l.includes("13.4 s") && l.includes("11.1 s"))).toBe(true);
+    expect(split.ok).toBe(false);
+    expect(split.problems.some((p) => p.includes("13.4 s with no named step"))).toBe(true);
+    expect(split.blocks).toContain("daemon-1.log: a block of 13.4 s from 2026-12-19T00:43:07.747Z: the runner stalled too (the harness was late 11.1 s)");
 
-    // Duplicate overlapping reports of the same small 2.5 s stall do not double-count to excuse an 8.3 s engine block.
+    // Duplicate overlapping reports of the same 2.5 s stall do not double-count in the printed figure, and the unit still fails.
     const dupLogs = [{ file: "daemon-1.log", text: [block(8.3, "2026-12-19T00:44:00.000Z"), rec(8.3)].join("\n") }];
     const dupProgress = [
       "acceptance: this process's own loop was held 2.5 s from 2026-12-19T00:44:02.000Z, in no step (before the first one)",
@@ -288,6 +290,7 @@ describe("the acceptance unit's verdict", () => {
     const dup = judge({ exit: 0, table: TABLE, progress: dupProgress, logs: dupLogs, harnessLate: [{ at: Date.parse("2026-12-19T00:44:02.000Z"), ms: 2_500 }] });
     expect(dup.ok).toBe(false);
     expect(dup.problems.some((p) => p.includes("8.3 s with no named step"))).toBe(true);
+    expect(dup.blocks).toContain("daemon-1.log: a block of 8.3 s from 2026-12-19T00:44:00.000Z: the runner stalled too (the harness was late 2.5 s)");
   });
 
   test("the harness ticker keeps a tick more than a second late, with its wall start", () => {
