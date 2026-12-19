@@ -292,23 +292,30 @@ export async function cpuBusy(windowMs = 1_000): Promise<number> {
   return all <= 0 ? 0 : Math.max(0, Math.min(1, 1 - (b.idle - a.idle) / all));
 }
 
-/** Before the first row: wait until the machine is quiet (the CPUs under half busy over a second, three times running), at most `maxMs`
- *  (`MOSS_ACCEPT_SETTLE_MS`, default 120 s), and say how long it waited and where the rows start. Never fails: a machine that stays busy is
- *  run on, with the wait on record (row 70 once failed on a start at load 71 with 3 CPUs). Seams: `busy`, `sleep`, `now`, `load`. */
-export async function settleLoad(say: (line: string) => void, o: { maxMs?: number; busy?: () => Promise<number>; load?: () => number; sleep?: (ms: number) => Promise<void>; now?: () => number } = {}): Promise<{ waitedMs: number; busy: number }> {
+/** Before the first row: wait until the machine is quiet, at most `maxMs` (`MOSS_ACCEPT_SETTLE_MS`, default 240 s), and say how long it
+ *  waited and where the rows start. Quiet is BOTH halves, three samples running: the CPUs under half busy over a second AND the one-minute
+ *  load under two per CPU. Either half alone lies: an idle second on a runner whose load is 41 on 3 CPUs is a gap between the background
+ *  services' bursts (the rows then starve in them and a daemon's main thread is held seconds at a time), and the load alone is a lagging
+ *  decay that reads high for a minute after the burst that made it ended — so the load half is a gate on top of the measured CPU, never the
+ *  only reading, and the bound ends the wait either way. Never fails: a machine that stays busy is run on, with the wait on record (row 70
+ *  once failed on a start at load 71 with 3 CPUs). Seams: `busy`, `sleep`, `now`, `load`, `cpus`. */
+export async function settleLoad(say: (line: string) => void, o: { maxMs?: number; busy?: () => Promise<number>; load?: () => number; cpus?: () => number; sleep?: (ms: number) => Promise<void>; now?: () => number } = {}): Promise<{ waitedMs: number; busy: number; load: number }> {
   const envMs = Number(process.env.MOSS_ACCEPT_SETTLE_MS);
-  const maxMs = o.maxMs ?? (Number.isFinite(envMs) && envMs >= 0 && process.env.MOSS_ACCEPT_SETTLE_MS !== undefined ? envMs : 120_000);
+  const maxMs = o.maxMs ?? (Number.isFinite(envMs) && envMs >= 0 && process.env.MOSS_ACCEPT_SETTLE_MS !== undefined ? envMs : 240_000);
   const busy = o.busy ?? (() => cpuBusy()), load = o.load ?? (() => loadavg()[0]!), now = o.now ?? Date.now;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const loadBound = 2 * Math.max(1, o.cpus?.() ?? cpus().length);
+  const isQuiet = (busyShare: number, loadNow: number): boolean => busyShare < 0.5 && loadNow < loadBound;
   const start = now();
-  let current = await busy(), quiet = current < 0.5 ? 1 : 0, said = false;
+  let current = await busy(), currentLoad = load(), quiet = isQuiet(current, currentLoad) ? 1 : 0, said = false;
   while (quiet < 3 && now() - start < maxMs) {
-    if (!said) { said = true; say(`the CPUs are ${(current * 100).toFixed(0)}% busy (load ${load().toFixed(1)}): waiting up to ${Math.round(maxMs / 1000)} s before the first row`); }
+    if (!said) { said = true; say(`the CPUs are ${(current * 100).toFixed(0)}% busy (load ${currentLoad.toFixed(1)}): waiting up to ${Math.round(maxMs / 1000)} s before the first row`); }
     await sleep(2_000);
     current = await busy();
-    quiet = current < 0.5 ? quiet + 1 : 0;
+    currentLoad = load();
+    quiet = isQuiet(current, currentLoad) ? quiet + 1 : 0;
   }
   const waitedMs = now() - start;
-  say(`the rows start after ${(waitedMs / 1000).toFixed(0)} s of waiting, the CPUs ${(current * 100).toFixed(0)}% busy, load ${load().toFixed(1)}${quiet < 3 && current >= 0.5 ? ": still busy, run on" : ""}`);
-  return { waitedMs, busy: current };
+  say(`the rows start after ${(waitedMs / 1000).toFixed(0)} s of waiting, the CPUs ${(current * 100).toFixed(0)}% busy, load ${currentLoad.toFixed(1)}${quiet < 3 ? ": still busy, run on" : ""}`);
+  return { waitedMs, busy: current, load: currentLoad };
 }
