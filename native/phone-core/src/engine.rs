@@ -477,6 +477,8 @@ fn reply_files(v: &Value) -> Vec<ReplyFile> {
             })
         })
         .collect()
+}
+
 /// The protocol's bounds for a reasoning block (`THINKING_*_MAX_LENGTH`, UTF-16 units).
 const THINKING_TEXT_MAX: usize = 20_000;
 const THINKING_TITLE_MAX: usize = 200;

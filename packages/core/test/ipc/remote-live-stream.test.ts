@@ -432,7 +432,7 @@ describe("remote live/replay stream: allowlist + size cap (iOS remote-path T2)",
     // files at the call's place; previews are kept whole or left out by `capEvent`, never cut, and an old phone
     // skips the type opaquely like `hook_notice`).
     expect(REMOTE_STREAM_EVENT_TYPES.size).toBe(38);
-    expect(REMOTE_STREAM_EVENT_TYPES.has("reply_files")).toBe(true);
+    expect(REMOTE_STREAM_EVENT_TYPES.has("reply_files" as never)).toBe(true);
     expect(REMOTE_STREAM_EVENT_TYPES.has("wake_armed")).toBe(true);
     for (const t of ["workspace_sources_changed", "workspace_policy_changed", "workspace_operation_changed", "workspace_metadata_changed", "workspace_instructions_changed"] as const) {
       expect(REMOTE_STREAM_EVENT_TYPES.has(t)).toBe(true);
