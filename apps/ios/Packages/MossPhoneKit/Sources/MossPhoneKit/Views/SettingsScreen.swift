@@ -8,6 +8,7 @@ public struct SettingsScreen: View {
     @Bindable var model: SettingsModel
     let appName: String
     let bot: Bot?
+    let onLookSaved: (String, String) -> Void
     let simulatedCamera: Bool
     let onHostChanged: ((PairedComputer?, String?) -> Void)?
     let onUnpaired: () -> Void
@@ -25,6 +26,7 @@ public struct SettingsScreen: View {
         model: SettingsModel,
         appName: String,
         bot: Bot? = nil,
+        onLookSaved: @escaping (String, String) -> Void = { _, _ in },
         simulatedCamera: Bool = false,
         onHostChanged: ((PairedComputer?, String?) -> Void)? = nil,
         onUnpaired: @escaping () -> Void,
@@ -33,6 +35,7 @@ public struct SettingsScreen: View {
         self.model = model
         self.appName = appName
         self.bot = bot
+        self.onLookSaved = onLookSaved
         self.simulatedCamera = simulatedCamera
         self.onHostChanged = onHostChanged
         self.onUnpaired = onUnpaired
@@ -44,7 +47,10 @@ public struct SettingsScreen: View {
     public var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if let bot { botPage(bot) } else { firstPage }
+                if let bot {
+                    BotLookEditor(bot: bot, model: model, onChange: onLookSaved,
+                                  onHelp: { helpEntry = $0 }, onDone: onDone)
+                } else { firstPage }
             }
                 .navigationDestination(isPresented: $previewShard) { ShardPreview() }
                 .navigationDestination(for: SettingsPage.self) { page in
@@ -148,24 +154,6 @@ public struct SettingsScreen: View {
             if phase == .active && model.loadedSettings { Task { await model.reloadSettings() } }
         }
         .tint(Theme.accent)
-    }
-
-    private func botPage(_ bot: Bot) -> some View {
-        PhoneList {
-            if model.environments.count > 1 { environmentSection }
-            ForEach(model.botTabs(bot.id)) { tab in
-                tabLink(.tab(tab.id, focus: nil), symbol: tab.id == "look" ? "face.smiling" : tab.id == "conversation" ? "bubble.left" : "puzzlepiece.extension",
-                        title: tab.title, line: model.tabLine(tab), id: "bot-tab-" + tab.id)
-            }
-            if !model.loadedSettings { ProgressView("Loading") }
-            if model.olderMoss { Text(model.olderMossLine) }
-        }
-        .onChange(of: model.environments.map(\.computer), initial: true) { _, names in
-            if let computer = bot.computer, names.contains(computer) { model.selectedEnvironment = computer }
-        }
-        .navigationTitle(bot.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
     }
 
     /// The first page: this phone's tab, then the engine's tabs in its list's order; the search covers every setting.
@@ -306,19 +294,9 @@ public struct SettingsScreen: View {
 
     /// One of the engine's tabs: its settings, each changed on the environment as before; opened from a search, at that setting.
     private func tabPage(_ id: String, focus: String?) -> some View {
-        let sections = bot.map { model.botTabs($0.id) } ?? model.appSections
-        let section = sections.first { $0.id == id }
+        let section = model.appSections.first { $0.id == id }
         return ScrollViewReader { proxy in
             PhoneList {
-                if let bot, id == "look" {
-                    Section {
-                        HStack {
-                            Spacer()
-                            BotFaceView(name: bot.name, face: bot.face, size: 96)
-                            Spacer()
-                        }.padding(.vertical, 12)
-                    }
-                }
                 if let section {
                     Section {
                         ForEach(section.entries) { entry in
@@ -441,7 +419,7 @@ public struct SettingsScreen: View {
     }
 }
 
-private struct SettingEntryRow: View {
+struct SettingEntryRow: View {
     @Bindable var model: SettingsModel
     let entry: SettingsEntry
     let onHelp: () -> Void

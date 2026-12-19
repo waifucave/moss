@@ -140,7 +140,7 @@ public actor FakeEngineClient: EngineClient {
     public func setFail(_ f: Failure?) { failNext = f }
 
     private let waitForComputer: Bool
-    public init(scenario: Scenario = .idle, waitForComputer: Bool = false, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
+    public init(scenario: Scenario = .idle, waitForComputer: Bool = false, previewGlow: Bool = false, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
         self.clock = clock
         self.scenario = scenario
         self.waitForComputer = waitForComputer
@@ -151,6 +151,10 @@ public actor FakeEngineClient: EngineClient {
         for bot in SampleData.bots { conversations[bot.mainSession] = SampleData.conversation(for: bot.id) }
         conversations["s_alpha"] = SampleData.conversation(for: "alpha")
         for s in SampleData.sessions { conversations[s.id] = SampleData.sessionMessages(for: s.id) }
+        if previewGlow, let i = settingsEnvironments[0].entries.firstIndex(where: { $0.id == "bot:alpha.material" }) {
+            settingsEnvironments[0].entries[i].value = .text("glow")
+            botList[0].face?.material = "glow"
+        }
         switch scenario {
         case .headerFade:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
@@ -1085,6 +1089,17 @@ public actor FakeEngineClient: EngineClient {
             }
         case .yes:
             break
+        }
+        if case .bot(let botID) = entry.belongs, case .text(let text) = value,
+           let i = botList.firstIndex(where: { $0.id == botID }) {
+            let key = String(id.dropFirst("bot:\(botID).".count))
+            if BotLook.traits.contains(key) {
+                guard entry.choices?.contains(where: { $0.value == value }) == true else { throw SettingsRefused(words: "Unknown choice") }
+                botList[i].face = BotLook.updated(botList[i].face, key: key, value: text)
+            } else if key == "name" {
+                botList[i].name = text
+            }
+            emit(.botChanged(botList[i]))
         }
         settingsSetCalls.append((computer, id, value, confirmed))
         let nowMs = clock()

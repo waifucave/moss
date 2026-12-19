@@ -54,7 +54,7 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertTrue(alpha.waitForExistence(timeout: 30))
         alpha.press(forDuration: 0.8)
         app.buttons["Bot settings"].firstMatch.tap()
-        XCTAssertTrue(element(app, "bot-tab-look").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.segmentedControls.buttons["Look"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.navigationBars["Alpha"].exists)
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(element(app, "bot-top-name").waitForExistence(timeout: 10))

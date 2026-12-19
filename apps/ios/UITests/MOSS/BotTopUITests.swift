@@ -116,11 +116,18 @@ final class BotTopUITests: XCTestCase {
         app.buttons["tab-chat"].tap()
         XCTAssertTrue(app.navigationBars["Routines"].waitForNonExistence(timeout: 10))
         face.press(forDuration: 0.8)
-        let look = element(app, "bot-tab-look")
+        let look = app.segmentedControls.buttons["Look"].firstMatch
         XCTAssertTrue(look.waitForExistence(timeout: 10))
-        let conversation = element(app, "bot-tab-conversation")
-        XCTAssertTrue(conversation.waitForExistence(timeout: 10))
-        XCTAssertLessThan(look.frame.midY, conversation.frame.midY)
+        XCTAssertTrue(look.isSelected)
+        XCTAssertTrue(app.segmentedControls.buttons["Conversation"].firstMatch.exists)
+        let mint = app.buttons["look-color-mint"]
+        XCTAssertTrue(mint.waitForExistence(timeout: 10))
+        mint.tap()
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        done.tap()
+        XCTAssertTrue(face.waitForExistence(timeout: 10))
+        XCTAssertTrue((face.value as? String)?.contains("mint") == true)
         XCTAssertFalse(element(app, "settings-tab-phone").exists)
     }
 
