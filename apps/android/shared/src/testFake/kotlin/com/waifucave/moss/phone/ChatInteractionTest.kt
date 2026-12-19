@@ -80,7 +80,10 @@ class ChatInteractionTest {
 
     @Test fun aRealScrollUpStopsFollowingAndMyMessageGoesToTheEnd() {
         val c = chat(top = false)
-        compose.onNodeWithTag("conversation-list").performTouchInput { swipeDown() }
+        // Begin in the visible messages, below the floating header and above the composer.
+        compose.onNodeWithTag("conversation-list").performTouchInput {
+            swipeDown(startY = bottom * .30f, endY = bottom * .80f, durationMillis = 450)
+        }
         compose.waitForIdle()
         compose.onNodeWithTag("jump-to-end").assertIsDisplayed()
         compose.runOnIdle { c.finishTurn("s_alpha", "A later reply") }
@@ -94,10 +97,10 @@ class ChatInteractionTest {
     @Test fun openingTheComposerJumpsAndATapOnTheTranscriptClosesIt() {
         chat()
         compose.onNodeWithTag("jump-to-end").assertIsDisplayed()
-        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNode(hasSetTextAction()).performTouchInput { click(center) }
         compose.waitForIdle()
-        compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
         compose.onNode(hasSetTextAction()).assertIsFocused()
+        compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
         compose.onNodeWithTag("conversation-list").performTouchInput { click(center) }
         compose.onNode(hasSetTextAction()).assertIsNotFocused()
     }

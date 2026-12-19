@@ -119,6 +119,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     var presetOpen by remember(preset.focus) { mutableStateOf(preset.focus) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val expanded = focused || presetOpen || (twoRow && pickerOpen)
+    val tall = expanded && twoRow
+    val opened by rememberUpdatedState(onOpened)
     LaunchedEffect(closeRequest) {
         if (closeRequest != 0) {
             presetOpen = false
@@ -126,7 +128,6 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             keyboard?.hide()
         }
     }
-    LaunchedEffect(focused) { if (focused) onOpened() }
     LaunchedEffect(model.quote) {
         if (model.quote != null) { focus.requestFocus(); keyboard?.show() }
     }
@@ -146,17 +147,20 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.Add, null, tint = c.text, modifier = Modifier.size(24.dp).alpha(if (pickerOpen) 0f else 1f)) }
     }
-    val field = remember(model, c) { movableContentOf { m: Modifier ->
+    val field: @Composable (Modifier) -> Unit = { m ->
         Box(m, contentAlignment = Alignment.CenterStart) {
             if (model.draft.isEmpty()) FadingText(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 2, modifier = Modifier.testTag("composer-hint"))
             BasicTextField(
                 model.draft, { model.draft = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { focused = it.isFocused }
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged {
+                    if (it.isFocused && !focused) opened()
+                    focused = it.isFocused
+                }
                     .semantics { contentDescription = model.placeholder },
             )
         }
-    } }
+    }
     val trailing: @Composable () -> Unit = {
         Row(Modifier.testTag("composer-trailing"), verticalAlignment = Alignment.CenterVertically) {
             if (ComposerRules.showsMic(model.isRunning, model.draft)) {
@@ -187,9 +191,9 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     }) {
         model.quote?.let { QuoteStrip(it) { model.replyTo(null) } }
         if (model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()) StagedStrip(model)
-        val shape = RoundedCornerShape(if (expanded) 28.dp else 24.dp)
+        val shape = RoundedCornerShape(if (tall) 28.dp else 24.dp)
         Column(
-            Modifier.padding(start = if (expanded) 12.dp else 28.dp, end = if (expanded) 12.dp else 28.dp, bottom = if (expanded) 12.dp else 8.dp)
+            Modifier.padding(start = if (expanded) 12.dp else 28.dp, end = if (expanded) 12.dp else 28.dp, bottom = if (tall) 12.dp else 8.dp)
                 .fillMaxWidth()
                 .shadow(6.dp, shape, ambientColor = c.text.copy(alpha = 0.25f), spotColor = c.text.copy(alpha = 0.25f))
                 .background(c.softButton, shape)
@@ -197,26 +201,23 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 .animateContentSize()
                 .testTag("composer-row"),
         ) {
-            if (expanded) {
-                field(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp))
+            // The input stays in the same slot as it gains focus. Only a coding session moves its controls below.
+            Row(
+                if (tall) Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp)
+                else Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (hasRows) 2.dp else 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!tall && hasRows) plus()
+                field(Modifier.weight(1f).padding(horizontal = if (tall) 0.dp else 4.dp))
+                if (!tall) trailing()
+            }
+            if (tall) {
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (hasRows) plus()
-                    if (twoRow) {
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            if (modelName != null) ModelEffortChip(modelName, offers.effort, onClick = { onControls(Controls.MODEL) }, modifier = Modifier.weight(1f, fill = false))
-                            LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { onControls(Controls.LEVEL) })
-                        }
-                    } else Spacer(Modifier.weight(1f))
-                    trailing()
-                }
-            } else {
-                Row(
-                    // At least 48 dp, and as tall as the field needs (a hint that wraps at a large text size).
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (hasRows) 2.dp else 16.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (hasRows) plus()
-                    field(Modifier.weight(1f).padding(horizontal = 4.dp))
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        if (modelName != null) ModelEffortChip(modelName, offers.effort, onClick = { onControls(Controls.MODEL) }, modifier = Modifier.weight(1f, fill = false))
+                        LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { onControls(Controls.LEVEL) })
+                    }
                     trailing()
                 }
             }

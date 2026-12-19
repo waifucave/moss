@@ -280,7 +280,6 @@ fun ConversationScreen(
     LaunchedEffect(openRequest) {
         if (openRequest > 0) {
             following = true
-            withFrameNanos { }
             scrollToEnd()
         }
     }
