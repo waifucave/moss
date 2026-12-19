@@ -112,6 +112,7 @@ final class TabBarUITests: XCTestCase {
         on.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Change icon"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Edit bar…"].exists)
+        print("IW BAR before remove: \(tabs(app).allElementsBoundByIndex.map(\.label))")
         app.buttons["Remove from bar"].tap()
         XCTAssertFalse(tab(app, "Read the failing CI log").waitForExistence(timeout: 3))
         XCTAssertEqual(tabs(app).count, 4)
@@ -120,8 +121,12 @@ final class TabBarUITests: XCTestCase {
         let add = app.buttons["Add to bar"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
-        XCTAssertTrue(tab(app, "Rebuild the landing page header").waitForExistence(timeout: 10))
+        // Five tabs again (the bar's four and Search), the added session among them; what the bar holds is printed.
+        let five = NSPredicate { _, _ in self.tabs(app).count == 5 }
+        _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: five, object: nil)], timeout: 10)
+        print("IW BAR after add: \(tabs(app).allElementsBoundByIndex.map(\.label))")
         XCTAssertEqual(tabs(app).count, 5)
+        XCTAssertTrue(tab(app, "Rebuild the landing page header").exists)
     }
 }
 
