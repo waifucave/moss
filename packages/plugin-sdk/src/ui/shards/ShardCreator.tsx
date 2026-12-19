@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { SessionAgentMark } from "../index";
+import { SessionIdentity } from "../SessionIdentity";
 import { COLORS, MOODS, SHAPES, SessionShard, ShardProvider, shardBot, type ShardDesign, type ShardMood } from "./index";
 
 const swatches = [
@@ -25,9 +25,9 @@ function Example({ title, agent, environment, state, block = false }: {
   title: string; agent: string; environment: string; state: "Working" | "Ready" | "Waiting"; block?: boolean;
 }) {
   return <div style={{ ...row, padding: "5px 6px", border: block ? "1px solid var(--edge)" : undefined, borderRadius: 9 }}>
-    <SessionAgentMark backend={{ id: agent, name: agent }} size={block ? 26 : 16}
+    <SessionIdentity backend={{ id: agent, name: agent }} variant={block ? "block" : "list"}
+      title={<b>{title}</b>} detail={<small>{agent} · {environment}</small>}
       mood={state === "Working" ? "working" : "idle"} attention={state === "Waiting" ? "needs-you" : undefined} />
-    <span style={{ flex: 1 }}><b>{title}</b><br /><small>{agent} · {environment}</small></span>
     <small>{state}</small>
   </div>;
 }
@@ -40,7 +40,7 @@ function Places({ dark, mood }: { dark: boolean; mood: ShardMood }) {
     <div data-placement={label} onMouseEnter={() => setHover(label)} onMouseLeave={() => setHover("")}>
       <small style={{ display: "block", margin: "8px 0 3px" }}>{label}</small>
       <div style={strip}>
-        <SessionShard size={size} mood={mood} calm={hover === label ? undefined : true} />
+        <SessionShard size={size} mood={mood} calm={hover === label && size >= 20 ? undefined : true} />
         {content}
       </div>
     </div>
@@ -69,6 +69,7 @@ function Places({ dark, mood }: { dark: boolean; mood: ShardMood }) {
 export function ShardCreator({ value, onSave, onCancel, saveLabel }: {
   value: ShardDesign; onSave: (design: ShardDesign) => Promise<void>; onCancel: () => void; saveLabel?: string;
 }) {
+  const [initial] = useState(value);
   const [draft, setDraft] = useState(value);
   const [recent, setRecent] = useState<ShardDesign[]>([]);
   const [mood, setMood] = useState<ShardMood>("idle");
@@ -81,6 +82,7 @@ export function ShardCreator({ value, onSave, onCancel, saveLabel }: {
     setDraft(next);
   };
   const save = async () => {
+    if (draft === initial && !saveLabel) { onCancel(); return; }
     setSaving(true);
     setFailed(false);
     try { await onSave(draft); }
@@ -92,7 +94,7 @@ export function ShardCreator({ value, onSave, onCancel, saveLabel }: {
       <div style={{ ...row, marginBottom: 16 }}>
         <h2 style={{ margin: "0 auto 0 0", fontSize: 24 }}>Your shard</h2>
         <button type="button" style={{ ...control, paddingInline: 14, background: "transparent" }} onClick={onCancel}>Cancel</button>
-        <button type="button" style={action} onClick={save}>{saveLabel ?? (draft === value ? "Done" : "Save")}</button>
+        <button type="button" style={action} onClick={save}>{saveLabel ?? (draft === initial ? "Done" : "Save")}</button>
       </div>
       {failed && <p role="alert">Couldn’t save the shard. Try again.</p>}
       <div style={{ ...row, gap: 24, alignItems: "start" }}>

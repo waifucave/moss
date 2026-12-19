@@ -808,7 +808,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [props.panelEscape, panelFull]);
 
   return (
-    <ShardProvider value={design}>
+    <ShardProvider value={design} paused={dialog !== undefined}>
     <Window
       translucent={props.translucent}
       panelWidth={panelWidth}

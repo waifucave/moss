@@ -44,6 +44,7 @@ export interface Block {
   shardMood?: ShardMood;
   shardAttention?: ShardAttention;
   backend?: string;
+  environment?: string;
   /** When it started, for the layout's order. */
   startedAt: number;
   /** A person may message it (a code session that has not ended). */
@@ -173,7 +174,7 @@ export function buildModel(
       meta: metaLine([look?.icon === undefined ? agent : undefined, modelLabel(s.model), s.effort]),
       ...(agent !== undefined ? { agent } : {}),
       status: statusLine(s), motion, ...brandOf(s.backend, look), ...(s.backend !== undefined ? { backend: s.backend } : {}),
-      shardMood: shard.mood, ...(shard.attention !== undefined ? { shardAttention: shard.attention } : {}),
+      environment: s.computer, shardMood: shard.mood, ...(shard.attention !== undefined ? { shardAttention: shard.attention } : {}),
       startedAt: s.startedAt, messageable: motion !== "ended",
     });
   }
@@ -189,7 +190,7 @@ export function buildModel(
         ...(parent.agent !== undefined ? { agent: parent.agent } : {}),
         status: row.state === "running" ? S.running : row.state === "failed" ? S.failed : S.done,
         motion: row.state === "running" ? "running" : "ended",
-        shardMood: subMood, ...(subAttention !== undefined ? { shardAttention: subAttention } : {}),
+        environment: s.computer, shardMood: subMood, ...(subAttention !== undefined ? { shardAttention: subAttention } : {}),
         ...(parent.brand !== undefined ? { brand: parent.brand } : {}), ...(parent.brand2 !== undefined ? { brand2: parent.brand2 } : {}), ...(parent.backend !== undefined ? { backend: parent.backend } : {}),
         startedAt: row.startedAt, messageable: false,
       });

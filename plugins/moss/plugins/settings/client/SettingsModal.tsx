@@ -27,7 +27,7 @@ const INDEX: Record<SettingsSection, string[]> = {
   account: [S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything],
   keys: [S.keysAdd, S.keysFind, "key", "sign in"],
   devices: [S.devices, "attach", "environments"],
-  appearance: ["Shard", S.theme, S.themePlugin, S.textSize, S.language],
+  appearance: [S.shard, S.theme, S.themePlugin, S.textSize, S.language],
   notifications: [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds],
   plugins: [S.plugins, S.pluginManager, S.pluginLogs],
   tools: [S.toolsTitle, S.toolAllow, S.toolDeny],
@@ -617,9 +617,9 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "appearance":
       return (
         <>
-          {props.shard && <Row label="Shard" help="One design across MOSS Code. Each session keeps its own activity and status." mark={marks(props.item, "appearance.shard")}>
+          {props.shard && <Row label={S.shard} help={S.shardHelp} mark={marks(props.item, "appearance.shard")}>
             <ShardProvider value={props.shard.value}><SessionShard size={32} calm /></ShardProvider>
-            <button type="button" className="cl-settings__button" onClick={props.onEditShard}>Edit shard</button>
+            <button type="button" className="cl-settings__button" onClick={props.onEditShard}>{S.editShard}</button>
           </Row>}
           <Row label={S.theme}>
             <Choice label={S.theme} value={values.appearance.theme} options={["light", "dark", "system"] as const} labels={S.themes} onChange={(v) => onChange("appearance.theme", v)} />
@@ -789,7 +789,14 @@ export function SettingsModal(props: SettingsModalProps) {
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLElement>(null);
-  useEffect(() => search.current?.focus(), []);
+  const editor = useRef<HTMLDivElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (editing) editor.current?.querySelector("button")?.focus();
+    else if (wasEditing.current) page.current?.querySelector<HTMLButtonElement>('[data-item="appearance.shard"] button.cl-settings__button')?.focus();
+    else search.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   // The marked row is brought into view once per section and item; its rows may arrive after the page, so this looks
   // again on each render until the row is there.
   const shownItem = useRef<string | undefined>(undefined);
@@ -820,10 +827,14 @@ export function SettingsModal(props: SettingsModalProps) {
   ];
   if (editing && props.shard) {
     const { value, save } = props.shard;
-    return <div className="cl-settings" role="dialog" aria-modal="true" aria-label="Your shard"
+    return <div ref={editor} className="cl-settings" role="dialog" aria-modal="true" aria-label="Your shard"
       style={{ overflow: "auto", padding: 24 }} onKeyDown={(e) => {
-        if (e.key === "Escape") { e.stopPropagation(); setEditing(false); }
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          if (!e.currentTarget.querySelector("fieldset:disabled")) setEditing(false);
+        }
       }}>
+      {props.cards}
       <small>Settings　 /　 MOSS Code</small>
       <ShardCreator value={value} onCancel={() => setEditing(false)} onSave={async (design) => {
         await save(design);

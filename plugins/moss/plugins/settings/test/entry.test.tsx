@@ -361,6 +361,8 @@ describe("settings on the runtime", () => {
     for (const tone of ["light", "dark"]) {
       const column = document.querySelector(`[data-tone="${tone}"]`)!;
       expect([...column.querySelectorAll("[data-placement] [data-shard] svg")].map((svg) => svg.getAttribute("width"))).toEqual(["32", "20", "20", "18", "26", "22", "40"]);
+      expect(column.querySelectorAll("[data-session-identity=list]")).toHaveLength(3);
+      expect(column.querySelectorAll("[data-session-identity=block]")).toHaveLength(1);
       expect(column.querySelectorAll("[data-agent-mark]")).toHaveLength(4);
       expect(column.querySelector("[data-shard]:not([data-still])")).toBeNull();
     }

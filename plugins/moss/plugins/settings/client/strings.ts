@@ -139,6 +139,9 @@ export const S = {
   relayInvalid: "A relay server's address is an https:// address.",
   relayPlugins: "Relay plugins",
   // Appearance.
+  shard: "Shard",
+  editShard: "Edit shard",
+  shardHelp: "One design across MOSS Code. Each session keeps its own activity and status.",
   theme: "Light or dark",
   themeDetail: "Or follow the system.",
   themes: { light: "Light", dark: "Dark", system: "System" } as const,

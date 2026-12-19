@@ -2,7 +2,19 @@
 // size cut rules, reduced-motion CSS, and real session state -> shard mood + attention badge mapping.
 import { describe, expect, test } from "bun:test";
 import golden from "./fixtures/shard-bots-golden.json" with { type: "json" };
-import { MOODS, VERSION, botLiveSVG, botSVG, cutFor, makeBot, sessionShardState } from "../src/ui/shards";
+import { MOODS, VERSION, botLiveSVG, botSVG, cutFor, makeBot, readShard, sessionShardState } from "../src/ui/shards";
+
+test("the personal shard defaults to the starter tile and only accepts the kit’s drawing options", () => {
+  for (const raw of [undefined, null, "", "{", '{"seed":1}']) {
+    const design = readShard(raw);
+    expect(design).toEqual({ seed: "session-5" });
+    expect(makeBot(design.seed, design).shape).toBe("tile");
+  }
+  expect(readShard("Garden")).toEqual({ seed: "Garden" });
+  expect(readShard('{"seed":"Garden","pieces":2,"seam":"url(body)","shape":"square","cut":"tiny"}')).toEqual({ seed: "Garden" });
+  const chosen = { seed: "Garden", shape: "disc", pieces: 5, seam: "#E76F81" };
+  expect(readShard(JSON.stringify(chosen))).toEqual(chosen);
+});
 
 describe("shard-bots library fidelity", () => {
   test("VERSION is 1 and size cuts match full >= 56, mid 32-55, small 20-31, tiny < 20", () => {

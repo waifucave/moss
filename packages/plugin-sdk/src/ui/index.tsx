@@ -25,8 +25,8 @@ import type {
 } from "../api/ui-api";
 import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk } from "./bridge";
 import { EMPTY_STRINGS, translate } from "./strings";
-import { agentMark, type AgentMarkProps, type BotFaceProps } from "./marks";
-import { badgeStyle, type ShardAttention, type ShardMood } from "./shards";
+import type { BotFaceProps } from "./marks";
+export { AgentMark, SessionIdentity } from "./SessionIdentity";
 import { FaceCanvas, makeBot } from "./faces";
 
 export * from "./bridge";
@@ -1848,44 +1848,6 @@ export function BotFace({ bot, name, face, size = 40, state = "idle" }: BotFaceP
 export function botFaceLook(name: string, face?: BotFaceProps["face"]): { shape: string; colorName: string; color: string; eyes: string; temper: string } {
   const b = makeBot(name, (face ?? {}) as Parameters<typeof makeBot>[1]);
   return { shape: b.shape, colorName: b.colorName, color: b.color, eyes: b.eye.kind, temper: b.temper };
-}
-
-/** An agent backend's mark (spec revision 20, §9.5): the icon its plugin ships, drawn as an image only (never markup in the
- *  page), in its colour where it is a one-colour glyph; else ours, the name's first letter on its colour. */
-export function AgentMark({ backend, size = 24 }: AgentMarkProps) {
-  const look = agentMark(backend);
-  const box: CSSProperties = { width: size, height: size, flex: "none", display: "inline-block" };
-  if (look.kind === "icon") {
-    const img = <img src={look.src} alt="" width={size} height={size} draggable={false} style={{ ...box, objectFit: "contain" }} data-agent-mark="icon" />;
-    // A backend with a mark for each theme (the built-in one's): the dark one where the theme is dark.
-    return look.srcDark === undefined ? img : <picture style={box}><source media="(prefers-color-scheme: dark)" srcSet={look.srcDark} />{img}</picture>;
-  }
-  if (look.kind === "mask") {
-    const url = `url("${look.src}")`;
-    return <span role="img" aria-label={typeof backend.name === "string" ? backend.name : backend.id} data-agent-mark="mask" style={{ ...box, background: look.fill === undefined ? "currentColor" : look.fill2 === undefined ? look.fill : `linear-gradient(135deg, ${look.fill}, ${look.fill2})`, WebkitMask: `${url} center / contain no-repeat`, mask: `${url} center / contain no-repeat` }} />;
-  }
-  return (
-    <span role="img" aria-label={typeof backend.name === "string" ? backend.name : backend.id} data-agent-mark="letter"
-      style={{ ...box, borderRadius: Math.round(size * 0.24), background: look.background2 === undefined ? look.background : `linear-gradient(135deg, ${look.background}, ${look.background2})`, color: look.foreground, fontSize: Math.round(size * 0.56), fontWeight: 600, lineHeight: `${size}px`, textAlign: "center", fontFamily: "inherit" }}>
-      {look.letter}
-    </span>
-  );
-}
-
-/** Session lists identify the agent and show state without repeating the personal shard. */
-export function SessionAgentMark({ backend, size = 16, mood, attention, className, label }: AgentMarkProps & {
-  mood: ShardMood; attention?: ShardAttention; className?: string; label?: string;
-}) {
-  const name = typeof backend.name === "string" ? backend.name : backend.id;
-  const active = mood === "working" || mood === "thinking";
-  return (
-    <span className={className} title={name} role="img" aria-label={label ?? `${name}, ${attention ?? mood}`}
-      data-mood={mood} data-still="" style={{ position: "relative", display: "inline-flex", width: size, height: size, flex: "none" }}>
-      <AgentMark backend={backend} size={size} />
-      {attention ? <span data-shard-badge="" data-status={attention} aria-hidden="true" style={badgeStyle(attention)} />
-        : active || mood === "done" ? <span aria-hidden="true" style={{ ...badgeStyle("needs-you"), background: active ? "currentColor" : "var(--moss-color-text-muted)" }} /> : null}
-    </span>
-  );
 }
 
 /** The display names of the agent backends (`agent.backends`), for a part that shows which agent a session runs on: a
