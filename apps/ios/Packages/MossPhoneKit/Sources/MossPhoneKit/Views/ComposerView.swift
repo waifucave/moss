@@ -360,7 +360,7 @@ struct ComposerView: View {
                 else if chevron { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
             }
             .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: offers.modes.isEmpty ? 68 : 52, alignment: .leading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

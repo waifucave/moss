@@ -725,7 +725,33 @@ describe("the new sessions methods", () => {
     await b.shutdown();
   });
 
-  test("session.setConfig: the person’s app, CLI or paired phone, an agent's or coding session's never a bot's, and the agent's refusal is the caller's to see", async () => {
+  test("a paired phone can choose only an offered mode in a local coding session", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alpha() });
+    const set: string[] = [];
+    let paired = true;
+    const methods = sessionsMethods({
+      home: b.home, computer: "Studio", bots: b.bots, host: b.host, clock: b.clock, localDevice: "studio",
+      phoneMay: () => paired,
+      composerModels: async () => ({ models: [], options: [
+        { id: "mode", values: [{ value: "work" }, { value: "plan" }] },
+        { id: "verbosity", values: [{ value: "high" }, { value: "low" }] },
+      ] }),
+      setAgentOption: async (id, option, value) => { set.push(`${id} ${option}=${value}`); },
+    });
+    b.host.open({ id: "s_code", kind: "coding", computer: "Studio", backend: "codex" }, new FakeSessionDriver({ canFold: false }));
+    const caller: Caller = { kind: "user", client: "ios", device: "phone0000000000000" };
+    const choose = (option: string, value: string, id = "s_code") => methods[M.sessionSetConfig.name]!({ id, option, value }, { caller });
+    await choose("mode", "plan");
+    await expect(choose("verbosity", "high")).rejects.toThrow("isn't offered");
+    await expect(choose("mode", "missing")).rejects.toThrow("isn't offered");
+    await expect(choose("mode", "work", "b_alpha")).rejects.toThrow("local coding session");
+    paired = false;
+    await expect(choose("mode", "work")).rejects.toThrow("isn't paired");
+    expect(set).toEqual(["s_code mode=plan"]);
+    await b.shutdown();
+  });
+
+  test("session.setConfig: the person's app or CLI, an agent's or coding session's never a bot's, and the agent's refusal is the caller's to see", async () => {
     const b = await boot({ home: tempDir(), plugins: await alpha() });
     const set: string[] = [];
     const methods = sessionsMethods({

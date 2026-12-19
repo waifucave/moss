@@ -592,8 +592,12 @@ public actor FakeEngineClient: EngineClient {
             let backend = row?.backend ?? "claude-code"
             let options = SampleData.options(for: backend)
             let grouped = scenario == .composerControls && session == "c2"
-            let choices = options.models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts, variantOf: $0.variantOf,
-                                                           usual: grouped ? $0.id == "astra-6-3" : nil) }
+            let choices = options.models.map { item in
+                let usual = item.id == "astra-6-3"
+                return ModelChoice(id: item.id, name: grouped && usual ? "Series " + item.name : item.name,
+                                   efforts: item.efforts, variantOf: item.variantOf,
+                                   shortName: grouped && usual ? item.name : nil, usual: grouped ? usual : nil)
+            }
             let modes = grouped ? ["Work", "Plan"].map {
                 ComposerMode(option: "mode", id: $0, name: $0, selected: $0 == (selectedModes[session] ?? "Work"))
             } : []
