@@ -577,6 +577,7 @@ struct QuestionComposerView: View {
     var onSkip: ((AskQuestion) async -> Bool)? = nil
     /// The person's choices for this call only (the view is keyed on the call, so a new one starts clean).
     @State private var draft: QuestionDraft
+    @State private var questionHeight: CGFloat?
     @State private var submitting = false
 
     init(question: AskQuestion, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)? = nil) {
@@ -591,8 +592,9 @@ struct QuestionComposerView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(question.questions.indices, id: \.self) { p in part(p) }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { questionHeight = $0 }
             }
-            .frame(maxHeight: question.questions.count > 1 ? 420 : 520).scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: min(questionHeight ?? 520, question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
             if !question.answerableHere {
                 // Two of its questions read the same: one answer would stand for both, so it is answered on the computer.
                 Label("Answer this one on your computer: two of its questions read the same.", systemImage: "desktopcomputer")
@@ -659,8 +661,8 @@ struct QuestionComposerView: View {
                     Button { draft.toggle(i, in: p) } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: q.options[i].label).font(.body).lineLimit(3)
-                                if let d = q.options[i].detail { Text(verbatim: d).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(4) }
+                                Text(verbatim: q.options[i].label).font(.body).fadesWhenLong(wrapLines: 3)
+                                if let d = q.options[i].detail { Text(verbatim: d).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 4) }
                                 if let pv = q.options[i].preview {
                                     ScrollView([.vertical, .horizontal]) { Text(verbatim: pv).font(.caption.monospaced()).fixedSize().padding(8) }
                                         .frame(maxHeight: 96).background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
@@ -677,7 +679,7 @@ struct QuestionComposerView: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
                 Divider()
-                TextField("Something else", text: Binding(get: { draft.other[p] ?? "" }, set: { draft.other[p] = $0 }))
+                TextField("Something else", text: Binding(get: { draft.other[p] ?? "" }, set: { draft.other[p] = $0 }), prompt: Text("Something else").foregroundStyle(Theme.subtle))
                     .padding(.vertical, 12).accessibilityLabel(question.questions.count > 1 ? "Something else, question \(p + 1)" : "Something else")
             }
         }

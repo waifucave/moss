@@ -56,22 +56,17 @@ final class BotTopUITests: XCTestCase {
         XCTAssertFalse(app.buttons["They match"].exists)
     }
 
-    func testVisibleFacePacing() {
-        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
-        app.launchArguments = ["-screen", "conversation", "-scenario", "midTurn", "-measureFaces"]
-        app.launch()
-        let report = app.staticTexts["face-measurements"]
-        XCTAssertTrue(report.waitForExistence(timeout: 30))
-        Thread.sleep(forTimeInterval: 5)
-        print("IW FACE conversation \(report.label)")
-        XCTAssertTrue(report.label.contains("fps="))
-        app.buttons["drawer-open"].tap()
-        XCTAssertTrue(app.buttons["rail-settings"].waitForExistence(timeout: 10))
-        Thread.sleep(forTimeInterval: 5)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.45)).tap()
-        XCTAssertTrue(report.waitForExistence(timeout: 10))
-        print("IW FACE rail \(report.label)")
-        XCTAssertTrue(report.label.contains("fps="))
+    func testRoutineRequestIsAnOrdinaryMessage() {
+        let app = launch(["-scenario", "quiet"])
+        let face = element(app, "bot-top-name")
+        XCTAssertTrue(face.waitForExistence(timeout: 30))
+        face.tap()
+        let ask = app.buttons["Ask Alpha about Morning summary"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 10))
+        ask.tap()
+        app.buttons["Ask Alpha to run it now"].firstMatch.tap()
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Please run the routine named' AND label CONTAINS 'Morning summary'")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 15))
     }
 
     func testFaceTapOpensRoutinesAndHoldOpensSettings() {
@@ -170,5 +165,26 @@ final class BotTopUITests: XCTestCase {
         let b = name.screenshot().pngRepresentation
         print("BOTTOP still: two pictures of the top \(a.count) and \(b.count) bytes, equal \(a == b)")
         XCTAssertEqual(a, b, "the face holds still under Reduce Motion")
+    }
+}
+
+@MainActor
+final class FacePacingUITests: XCTestCase {
+    func testVisibleFacePacing() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "conversation", "-scenario", "midTurn", "-measureFaces"]
+        app.launch()
+        let report = app.staticTexts["face-measurements"]
+        XCTAssertTrue(report.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 5)
+        print("IW FACE conversation \(report.label)")
+        XCTAssertTrue(report.label.contains("fps="))
+        app.buttons["drawer-open"].tap()
+        XCTAssertTrue(app.buttons["rail-settings"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 5)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.45)).tap()
+        XCTAssertTrue(report.waitForExistence(timeout: 10))
+        print("IW FACE rail \(report.label)")
+        XCTAssertTrue(report.label.contains("fps="))
     }
 }

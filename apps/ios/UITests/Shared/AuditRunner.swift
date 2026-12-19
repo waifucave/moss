@@ -183,6 +183,7 @@ enum AuditRunner {
         let (name, args) = try XCTUnwrap(screensByApp[bundleID]?.first { $0.0 == screen })
         do {
             print("IW audit start \(bundleID) \(name) \(size ?? "default")")
+            fflush(stdout)
             let app = XCUIApplication(bundleIdentifier: bundleID)
             // Still motion (as Reduce Motion asks, Debug builds only): the shimmering status line and a bot's face hold
             // still, so the screen settles and the audit reads one picture of it.
@@ -208,7 +209,7 @@ enum AuditRunner {
             for b in unlabelledButtons {
                 print("AUDIT UNLABELLED \(name) \(size ?? "default"): frame \(b.frame) id '\(b.identifier)' value '\(String(describing: b.value ?? ""))'")
             }
-            print("AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
+            print("IW AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
             XCTAssertEqual(unlabelled, 0, "\(name): a button with no label")
             // Dynamic type is checked at the large size; contrast and the rest at both.
             var types: XCUIAccessibilityAuditType = [.sufficientElementDescription, .hitRegion, .contrast, .textClipped, .trait]
@@ -288,6 +289,7 @@ enum AuditRunner {
             let gone = app.wait(for: .notRunning, timeout: 30)
             let previousEnd = "gone \(gone) after \(String(format: "%.1f", Date().timeIntervalSince(endStart))) s, state \(app.state.rawValue)"
             print("IW audit end \(bundleID) \(name) \(size ?? "default"): \(previousEnd)")
+            fflush(stdout)
         }
     }
 }
