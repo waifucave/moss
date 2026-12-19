@@ -32,7 +32,7 @@ struct SessionMap: View {
 
     var body: some View {
         let blocks = rows
-        let columns = max(1, Int(ceil(sqrt(Double(blocks.count)))))
+        let columns = max(1, Int(ceil(sqrt(Double(blocks.count) * 0.45))))
         let size = CGSize(width: CGFloat(columns) * 238, height: CGFloat((blocks.count + columns - 1) / columns) * 132)
         let points = Dictionary(uniqueKeysWithValues: blocks.enumerated().map { index, row in
             (row.id, CGPoint(x: CGFloat(index % columns) * 238 + 119, y: CGFloat(index / columns) * 132 + 66))
@@ -107,7 +107,7 @@ private struct ZoomSurface<Content: View>: UIViewControllerRepresentable {
         let canvas: UIHostingController<Content>
         var size = CGSize.zero
         var fit = 0
-        private var applied = 0
+        private var applied = -1
         init(_ content: Content) {
             canvas = UIHostingController(rootView: content)
             super.init(nibName: nil, bundle: nil)
@@ -135,6 +135,7 @@ private struct ZoomSurface<Content: View>: UIViewControllerRepresentable {
                 scroll.contentSize = canvas.view.frame.size
             }
             let area = scroll.bounds.inset(by: scroll.adjustedContentInset)
+            guard area.width > 0, area.height > 0 else { return }
             let scale = min(1, area.width / size.width, area.height / size.height)
             scroll.minimumZoomScale = max(0.001, min(scale, 0.4))
             if applied != fit {

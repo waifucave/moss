@@ -132,8 +132,10 @@ public struct ConversationScreen: View {
                 .environment(\.replyInterface, replyInterface)
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
+                .background { TranscriptPan().allowsHitTesting(false) }
                 .cardContent()
             }
+            .modifier(TranscriptEdges())
             .accessibilityIdentifier("conversation-transcript")
             }
           }

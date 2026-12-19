@@ -81,6 +81,7 @@ struct ComposerView: View {
     /// keyboard-tracking safe-area bar.
     @State private var keyboardUp = false
     @State private var compacted = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -165,7 +166,8 @@ struct ComposerView: View {
     private var composerBody: some View {
         fieldBody
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
-        .frame(minHeight: tall ? nil : Self.restingHeight)
+        .frame(minHeight: tall ? nil : Self.restingHeight,
+               maxHeight: tall || textSize.isAccessibilitySize ? nil : Self.restingHeight)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
         // A coding session's open card reads as one solid card (the conversation does not show through its glass), as the
         // question box does; at rest it is the bots' pill.
@@ -250,7 +252,7 @@ struct ComposerView: View {
             .padding(.leading, tall ? 16 : (hasRows ? 6 : 18))
             .padding(.trailing, tall ? 16 : 2)
 
-            if tall && twoRow {
+            if tall {
                 // A coding session's second row: the plus, the model and effort as one label; then the approval level, the
                 // microphone and, once there is something to send, the send button (Stop while a turn runs).
                 HStack(spacing: 0) {

@@ -56,7 +56,8 @@ public struct NewSessionScreen: View {
                                 model.pickedFolder = f; model.typedFolder = ""
                             } label: {
                                 HStack {
-                                    Label(f, systemImage: "folder").foregroundStyle(.primary).fadesWhenLong(wrapLines: 2)
+                                    Image(systemName: "folder")
+                                    Text(f).foregroundStyle(.primary).fadesWhenLong(wrapLines: 2)
                                     Spacer()
                                     if model.typedFolder.isEmpty, model.pickedFolder == f { Image(systemName: "checkmark").foregroundStyle(.primary) }
                                 }
@@ -65,7 +66,7 @@ public struct NewSessionScreen: View {
                         }
                         // The prompt in the readable grey (the system's placeholder grey is fainter).
                         TextField("Another folder: type or paste a path", text: $model.typedFolder,
-                                  prompt: Text("Another folder: type or paste a path").foregroundStyle(Theme.subtle), axis: .vertical)
+                                  prompt: Text("Folder path").foregroundStyle(Theme.subtle), axis: .vertical)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .font(.system(.body, design: .monospaced))
                     } header: { FormHeader("Folder") } footer: { Text("Folders of your existing sessions come first. A path is the folder's place on your computer.").foregroundStyle(Theme.subtle) }

@@ -157,7 +157,7 @@ struct HostRail: View {
                     }
                     .scrollIndicators(.hidden)
                     .scrollEdgeEffectStyle(.soft, for: .vertical)
-                    .safeAreaBar(edge: .bottom, spacing: 0) {
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
                         VStack(spacing: 4) {
                             Button(action: onSearch) { Image(systemName: "magnifyingglass") }
                                 .buttonStyle(.plain)
@@ -166,7 +166,10 @@ struct HostRail: View {
                                 .buttonStyle(.plain)
                                 .railButton("Settings", id: "rail-settings")
                         }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 6)
                         .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["question-actions"] ?? metrics["bottom"] ?? frame.maxY - 22) - 22)))
+                        .background(Theme.panel)
                     }
                 }
                 .containerBackground(Theme.panel, for: .navigation)

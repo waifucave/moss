@@ -323,6 +323,7 @@ public struct MossRoot: View {
                     }
                 }
             }.id(host.id)
+            .onPreferenceChange(RailMetrics.self) { if !$0.isEmpty { metrics = $0 } }
         }
     }
 
@@ -343,7 +344,6 @@ public struct MossRoot: View {
                         select(row.bot, on: paired, closeRail: false)
                     }
                 }
-                .onPreferenceChange(RailMetrics.self) { if !$0.isEmpty { metrics = $0 } }
                 .task {
                     guard launch.cycleDrawer else { return }
                     while !Task.isCancelled {

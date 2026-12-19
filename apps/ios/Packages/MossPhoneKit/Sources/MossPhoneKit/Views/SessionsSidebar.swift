@@ -108,9 +108,9 @@ struct SessionsSidebar: View {
             .launchScroll()
             // The system's navigation bar: the bell while something waits, plus (and in the search tab, the panel's button).
             .firstScreenBar(waiting: cards.waitingCount, plusLabel: "New session", drawerLabel: "Sessions", onBell: onBell, onPlus: onNew)
-            .safeAreaBar(edge: .bottom, spacing: 0) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let onSwitchHost {
-                    HostStrip(hosts: hosts, onSwitch: onSwitchHost)
+                    HostStrip(hosts: hosts, onSwitch: onSwitchHost).background(Theme.panel)
                 }
             }
 

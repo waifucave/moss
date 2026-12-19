@@ -59,7 +59,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .safeAreaBar(edge: .bottom, spacing: 0) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !keyboard { PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice) }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }

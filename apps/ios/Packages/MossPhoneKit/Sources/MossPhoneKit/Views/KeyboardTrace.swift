@@ -7,6 +7,7 @@ import UIKit
 final class KeyboardTrace: NSObject {
     static let shared = KeyboardTrace()
     let enabled = ProcessInfo.processInfo.arguments.contains("-measureKeyboard")
+    @ObservationIgnored weak var surface: UIView?
     @ObservationIgnored weak var message: UIView?
     @ObservationIgnored weak var composer: UIView?
     @ObservationIgnored private var link: CADisplayLink?
@@ -29,7 +30,8 @@ final class KeyboardTrace: NSObject {
               let c = composer.layer.presentation() else { return }
         let bottom = m.convert(m.bounds, to: root).maxY
         let top = c.convert(c.bounds, to: root).minY
-        samples.append(String(format: "%.4f,%.2f,%.2f", CACurrentMediaTime(), bottom, top))
+        let keyboard = surface.map { $0.convert($0.keyboardLayoutGuide.layoutFrame, to: window).minY } ?? -1
+        samples.append(String(format: "%.4f,%.2f,%.2f,%.2f", CACurrentMediaTime(), bottom, top, keyboard))
         if samples.count > 2400 { finish() }
     }
 

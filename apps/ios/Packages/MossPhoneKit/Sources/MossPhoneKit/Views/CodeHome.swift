@@ -49,7 +49,7 @@ struct CodeHome: View {
                 }
             }
             HStack(spacing: 8) {
-                TextField("Message", text: $model.firstMessage, axis: .vertical)
+                TextField("Message", text: $model.firstMessage, prompt: Text("Message").foregroundStyle(Theme.subtle), axis: .vertical)
                     .focused($focused)
                     .lineLimit(1...(focused ? 5 : 1))
                     .multilineTextAlignment(focused || !model.firstMessage.isEmpty ? .leading : .center)
@@ -85,14 +85,19 @@ struct CodeHome: View {
     }
 
     private func chip(_ title: String, _ symbol: String) -> some View {
-        Label(title, systemImage: symbol).font(.subheadline)
-            .fixedSize().padding(.horizontal, 12).frame(height: 36)
+        HStack(spacing: 5) {
+            Image(systemName: symbol)
+            Text(title).fadesWhenLong(wrapLines: 1, alwaysFade: true)
+        }
+            .font(.subheadline)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .padding(.horizontal, 10).frame(height: 36)
             .background(Color.primary.opacity(0.08), in: Capsule())
     }
 
     private var choices: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 6) {
+        HStack(spacing: 6) {
                 Button { focused = false; folderPicker = true } label: {
                     chip(model.folder.split(separator: "/").last.map(String.init) ?? "Folder", "folder")
                 }.accessibilityLabel("Folder, " + model.folder)
@@ -109,11 +114,13 @@ struct CodeHome: View {
                             if level.needsConfirmation { confirm = true } else { model.permission = level }
                         }
                     }
-                } label: { chip(model.permission?.title ?? "Level", model.permission?.symbol ?? "shield") }
+                } label: {
+                    Image(systemName: model.permission?.symbol ?? "shield")
+                        .frame(width: 40, height: 36).background(Color.primary.opacity(0.08), in: Capsule())
+                }
+                .accessibilityLabel(model.permission?.title ?? "Approval level")
             }
-            .padding(.horizontal, ComposerMetrics.side)
-        }
-        .scrollIndicators(.hidden)
+        .padding(.horizontal, ComposerMetrics.side)
         .buttonStyle(.plain)
         .fixedSize(horizontal: false, vertical: true)
     }

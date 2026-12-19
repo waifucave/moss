@@ -15,18 +15,21 @@ final class KeyboardMotionUITests: XCTestCase {
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
         XCTAssertEqual(field.frame.width, rest.width, accuracy: 1)
         XCTAssertEqual(field.frame.height, rest.height, accuracy: 1)
-        XCTAssertEqual(bar.frame.maxY, keyboard.frame.minY, accuracy: 2)
+        // The keyboard accessibility frame excludes the prediction strip. Measure the layout guide instead.
+        let openPillBottom = field.frame.midY + 24
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.42))
         start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.98)),
                     withVelocity: .slow, thenHoldForDuration: 0.1)
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
         let trace = app.staticTexts["keyboard-frames"].label
         let record = XCTAttachment(string: trace)
-        record.name = "Time, message bottom, composer top"
+        record.name = "Time, message bottom, composer top, keyboard guide"
         record.lifetime = .keepAlways
         add(record)
         let rows = trace.split(separator: "|").map { $0.split(separator: ",").compactMap { Double($0) } }
-        guard rows.count > 6, rows.allSatisfy({ $0.count == 3 }) else { return XCTFail("Missing display frames") }
+        guard rows.count > 6, rows.allSatisfy({ $0.count == 4 }) else { return XCTFail("Missing display frames") }
+        let keyboardTop = try XCTUnwrap(rows.map { $0[3] }.min())
+        XCTAssertEqual(keyboardTop - Double(openPillBottom), 12, accuracy: 2)
         let gaps = rows.map { $0[2] - $0[1] }
         let steps = zip(rows, rows.dropFirst()).map { $1[2] - $0[2] }
         print("IW keyboard \(rows.count) frames, gaps \(gaps.min()!) ... \(gaps.max()!), trace \(trace)")
