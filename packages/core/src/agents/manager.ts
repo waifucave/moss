@@ -1256,11 +1256,11 @@ export class AgentManager {
 
   /** While paused (the owner's ruling), waits until the switch is back, or the turn is withdrawn. A held agent isn't
    *  stalled. */
-  async #hold(e: Entry): Promise<void> {
+  async #hold(e: Entry, signal = e.driver.currentSignal()): Promise<void> {
     const gate = this.#gateFor(e);
     if (e.gone.signal.aborted) throw new ContractError("closed", "this agent's session has ended");
     if (!gate || gate.mayAct()) return;
-    const signals = [e.driver.currentSignal(), e.gone.signal].filter((x): x is AbortSignal => x !== undefined);
+    const signals = [signal, e.gone.signal].filter((x): x is AbortSignal => x !== undefined);
     e.held++;
     try {
       await new Promise<void>((resolve) => {
@@ -1646,7 +1646,7 @@ export class AgentManager {
     if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
     e.record = { ...e.record, agentSessionId: session.agentSessionId };
     e.transcript.writeRecord(e.record);
-    session.onPermission((ask) => this.#permission(e, ask));
+    session.onPermission((ask, childSignal?: AbortSignal) => this.#permission(e, ask, e.background ? childSignal : undefined));
     // A fresh session has no history until the agent says something; a reattached one has kept the one it had.
     e.heard = reattach !== undefined;
     session.onEvent((ev) => { if (ev.type === "text" || ev.type === "thought" || ev.type === "tool_call" || ev.type === "usage") e.heard = true; });
@@ -1738,12 +1738,12 @@ export class AgentManager {
     this.#oks.grant(key, { ...(decision.cardId === undefined ? {} : { cardId: decision.cardId }), at: this.#o.clock.now(), ...(placed !== undefined && placed.path === program.path ? { pin: placed.pin } : {}) });
   }
 
-  async #permission(e: Entry, raw: AgentPermissionAsk): Promise<AgentPermissionAnswer> {
-    const origin = e.driver.currentOrigin() ?? "agent";
-    const signal = e.driver.currentSignal();
+  async #permission(e: Entry, raw: AgentPermissionAsk, childSignal?: AbortSignal): Promise<AgentPermissionAnswer> {
+    const origin = childSignal ? "agent" : e.driver.currentOrigin() ?? "agent";
+    const signal = childSignal ?? e.driver.currentSignal();
     // Paused: the agent waits here, its call unanswered, until the switch is back (a withdrawn turn cancels it).
     try {
-      await this.#hold(e);
+      await this.#hold(e, signal);
     } catch {
       return { outcome: "cancelled" };
     }
