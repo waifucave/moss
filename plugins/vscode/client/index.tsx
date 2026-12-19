@@ -23,18 +23,14 @@ const centered = { position: "absolute", inset: 0, display: "grid", placeItems: 
 export function EditorPanel({ props }: { props: EditorPanelProps }) {
   const api = usePluginApi();
   const tokens = useTokens();
-  /** The panel's own width, folded or wide (`shared/look.ts`): measured on the root below, before the open asks with it. */
+  /** The panel's own width, folded or wide (`shared/look.ts`): measured once on the root below, before the open asks with it.
+   *  Once only: the fold it drives is the editor's start-up hiding of its side bar, and a live subscription would chase the panel's
+   *  own resizes (the drawer animating, the frame loading) for no later effect. */
   const box = useRef<HTMLDivElement | null>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
-    const el = box.current;
-    if (el === null) return;
-    const measure = (width: number) => { if (width > 0) setNarrow(foldedAt(width)); };
-    measure(el.clientWidth);
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver((entries) => { const w = entries[0]?.contentRect.width; if (w !== undefined) measure(w); });
-    ro.observe(el);
-    return () => ro.disconnect();
+    const w = box.current?.clientWidth ?? 0;
+    if (w > 0) setNarrow(foldedAt(w));
   }, []);
   const look = useRef(lookOf(tokens, narrow));
   look.current = lookOf(tokens, narrow);

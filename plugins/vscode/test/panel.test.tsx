@@ -226,36 +226,26 @@ describe("the MOSS Editor panel", () => {
     }
   });
 
-  test("in a narrow panel its look folds the editor's bars whole, and widening the panel unfolds them again", async () => {
+  test("in a narrow panel the look it opens with folds the editor's bars whole; measured wide, it keeps them", async () => {
     const f = fakes(READY);
-    let notify: ((width: number) => void) | undefined = undefined;
-    const RealRO = globalThis.ResizeObserver;
-    (globalThis as { ResizeObserver: unknown }).ResizeObserver = class {
-      constructor(cb: (entries: { contentRect: { width: number } }[]) => void) { notify = (width) => cb([{ contentRect: { width } }]); }
-      observe() {}
-      disconnect() {}
-    };
+    const realWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get() { return 460; } });
     try {
       mount(f);
       await flush();
-      await primed();
-      expect(document.querySelector('iframe[data-vscode="frame"]')).not.toBeNull();
-      const looks = () => f.calls.filter((c) => c.name === "look");
-      // The panel measured wide (no width yet): no fold in the look it opened with.
       const open = f.calls.find((c) => c.name === "open")!;
-      expect(open.args.look["workbench.primarySideBar.defaultVisibility"]).toBeUndefined();
-      // Narrow, as the drawer's side panel is: the look now folds the primary side bar and the breadcrumbs.
-      await act(async () => { notify!(460); await new Promise((r) => setTimeout(r, 5)); });
-      const folded = looks().at(-1)!;
-      expect(folded.args.settings).toMatchObject({ "workbench.primarySideBar.defaultVisibility": "hidden", "breadcrumbs.enabled": false });
-      // Wide again: the fold leaves the look that is sent.
-      await act(async () => { notify!(900); await new Promise((r) => setTimeout(r, 5)); });
-      const widened = looks().at(-1)!;
-      expect(widened.args.settings["workbench.primarySideBar.defaultVisibility"]).toBeUndefined();
-      expect(widened.args.settings["breadcrumbs.enabled"]).toBeUndefined();
+      expect(open.args.look).toMatchObject({ "workbench.primarySideBar.defaultVisibility": "hidden", "breadcrumbs.enabled": false });
     } finally {
-      (globalThis as { ResizeObserver: unknown }).ResizeObserver = RealRO;
+      if (realWidth !== undefined) Object.defineProperty(HTMLElement.prototype, "clientWidth", realWidth);
+      else delete (HTMLElement.prototype as { clientWidth?: unknown }).clientWidth;
     }
+    // Measured wide (here: not measured at all, as above): no fold in the look it opens with.
+    const f2 = fakes(READY);
+    mount(f2);
+    await flush();
+    const open2 = f2.calls.find((c) => c.name === "open")!;
+    expect(open2.args.look["workbench.primarySideBar.defaultVisibility"]).toBeUndefined();
+    expect(open2.args.look["breadcrumbs.enabled"]).toBeUndefined();
   });
 
   test("while it shows the editor it beats with its lease, and when it closes it releases that lease", async () => {
