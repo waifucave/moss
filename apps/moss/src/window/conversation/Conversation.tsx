@@ -22,7 +22,7 @@ import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/c
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
-import { Face, MoodWords } from "../faces/Face";
+import { ACTIVE_FPS, Face, MoodWords } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
 import { CardFrame } from "../cards/CardFrame";
 import type { Attached, BotRow, CardRow, Message, MossView } from "../../shared/view";
@@ -67,6 +67,8 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
     return () => observer.disconnect();
   }, [props.bot.id, followEnd]);
   const id = props.bot.id;
+  const known = useRef(new Set<string>());
+  known.current = new Set(messages.map((m) => m.id));
   /** Why a press in a reply's interface did not go (the send's own refusal), told under the messages. */
   const [pressWhy, setPressWhy] = useState<string | undefined>(undefined);
   /** A press in a bot's reply (OpenUI Lang) is the person's next message, through the same door as the composer's Send
@@ -96,7 +98,6 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
     more.current = { hasMore: false, loading: false, gen };
     anchor.current = undefined;
     if (!again) {
-      anchor.current = undefined;
       setState("loading");
       setOlder("idle");
       setMessages([]);
@@ -188,8 +189,6 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   const runKeyRef = useRef(runKey);
   runKeyRef.current = runKey;
   const [replied, setReplied] = useState<string | undefined>(undefined);
-  const known = useRef(new Set<string>());
-  known.current = new Set(messages.map((m) => m.id));
   useEffect(() => {
     setReplied(undefined);
     // Only a message the conversation did not hold yet is a reply (a replayed one is not).
@@ -488,7 +487,7 @@ function TurnDots() {
     let last = -1;
     let ink = "";
     const draw = (t: number) => {
-      const tick = Math.floor(t * 12 / 1000);
+      const tick = Math.ceil(t / (1000 / ACTIVE_FPS));
       if (tick !== last) {
         last = tick;
         ctx.clearRect(0, 0, canvas.width, canvas.height);

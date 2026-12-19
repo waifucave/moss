@@ -8,9 +8,9 @@ import type { BotFace } from "../../shared/view";
 /** Whether faces hold still (the renders; the system's reduced-motion setting is the kit's own default otherwise). */
 export { faceMotion };
 
-// Even when a bot appears three times, the list, header and turn indicator
-// share one wake-up. A change of mood still paints immediately.
-faceMotion.activeFps = 12;
+// The header, list and turn dots share the display's frame slots.
+export const ACTIVE_FPS = 12;
+faceMotion.activeFps = ACTIVE_FPS;
 
 export function Face(props: { name: string; face?: BotFace; mood: Mood; size: number; surface?: "list" | "page" | "header" }) {
   return <FaceCanvas {...props} />;

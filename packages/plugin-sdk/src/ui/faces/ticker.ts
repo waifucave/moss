@@ -142,7 +142,7 @@ export interface FaceTicker {
 /** Small faces can share a capped cadence. Dirty faces always draw on the next frame. */
 export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: number): FaceTicker {
   const activeInterval = activeFps !== undefined && activeFps > 0 ? 1000 / activeFps : 0;
-  let nextActive = 0;
+  let lastActiveSlot = -1;
   const mounted = new Set<FaceEntry>();
   const handleOf = new WeakMap<Element, FaceEntry>();
   let rafId = 0;
@@ -225,12 +225,13 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
     if (fromRaf && activeInterval) {
       let changed = false;
       for (const h of mounted) if (h.seen && h.dirty) { changed = true; break; }
-      if (!changed && now < nextActive) {
+      // Use display time slots so other small indicators can paint in the same frame.
+      const slot = Math.ceil(now / activeInterval);
+      if (!changed && slot === lastActiveSlot) {
         schedule(now);
         return;
       }
-      // Carry fractional frame time forward, but never replay missed frames.
-      nextActive = changed || now - nextActive >= activeInterval ? now + activeInterval : nextActive + activeInterval;
+      lastActiveSlot = slot;
     }
     let anyBlinkHold = false;
     let sharedIdleTicked = false;
