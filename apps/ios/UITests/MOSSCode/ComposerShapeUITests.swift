@@ -168,7 +168,7 @@ final class ComposerShapeUITests: XCTestCase {
             print("IW sheet model row \(modelRow.frame) '\(words(modelRow))'")
             XCTAssertTrue(words(modelRow).contains("6.3 Astra"))
             modelRow.tap()
-            _ = menuItem(app, "GPT-5")
+            _ = menuItem(app, "Other models")
             picture("menu-model", name)
             menuItem(app, "6.3 Astra").tap()   // the one in use: the menu closes, nothing changes
             // Its effort levels; Medium chosen.
@@ -213,6 +213,19 @@ final class ComposerShapeUITests: XCTestCase {
         edits.tap()
         XCTAssertTrue(any(app, "composer-permission-sheet").waitForNonExistence(timeout: 5), "a choice closes the sheet")
         XCTAssertTrue(waitFor(app.buttons["composer-permission"], toSay: "edits allowed"), "the session's level changed: \(app.buttons["composer-permission"].label)")
+    }
+
+    func testChoosingAModeMovesTheCheck() {
+        let app = launch()
+        open(app)
+        let plus = app.buttons["Add to message"]
+        plus.tap()
+        XCTAssertTrue(waitFor(app.buttons["Work"], toSay: "Selected"))
+        app.buttons["Plan"].tap()
+        XCTAssertTrue(app.buttons["Plan"].waitForNonExistence(timeout: 5))
+        plus.tap()
+        XCTAssertTrue(waitFor(app.buttons["Plan"], toSay: "Selected"))
+        XCTAssertFalse(words(app.buttons["Work"]).contains("Selected"))
     }
 
     func testThePlusMenuGrowsOutOfThePlus() {

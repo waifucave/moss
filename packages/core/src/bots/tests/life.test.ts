@@ -725,7 +725,7 @@ describe("the new sessions methods", () => {
     await b.shutdown();
   });
 
-  test("session.setConfig: the person's app or CLI only, an agent's or coding session's never a bot's, and the agent's refusal is the caller's to see", async () => {
+  test("session.setConfig: the person’s app, CLI or paired phone, an agent's or coding session's never a bot's, and the agent's refusal is the caller's to see", async () => {
     const b = await boot({ home: tempDir(), plugins: await alpha() });
     const set: string[] = [];
     const methods = sessionsMethods({
@@ -737,7 +737,7 @@ describe("the new sessions methods", () => {
     });
     b.host.open({ id: "s_agent", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "codex" }, new FakeSessionDriver({ canFold: false }));
     const spec = M.sessionSetConfig;
-    expect(spec.roles).toEqual(["app", "cli"]);
+    expect(spec.roles).toEqual(["app", "cli", "remote"]);
     await methods[spec.name]!({ id: "s_agent", option: "verbosity", value: "chatty" }, { caller: theUser });
     await methods[spec.name]!({ id: "s_agent", option: "verbosity", value: "terse" }, { caller: { kind: "user", client: "cli" } });
     expect(set).toEqual(["s_agent verbosity=chatty", "s_agent verbosity=terse"]);

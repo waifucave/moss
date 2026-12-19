@@ -92,12 +92,15 @@ struct ComposerView: View {
     private var wide: Bool { isExpanded || keptOpen }
     private var permission: PermissionLevel? { PermissionLevel.of(level: model.level) }
     /// The model's own name as the engine lists it (its speed is chosen in the sheet, not spelled in the label).
-    private var modelName: String? { ModelGroup.group(of: offers.model, in: ModelGroup.groups(offers.models))?.title }
+    private var modelName: String? {
+        let group = ModelGroup.group(of: offers.model, in: ModelGroup.groups(offers.models))
+        return group?.base.shortName ?? group?.title
+    }
     private var isStreaming: Bool { model.isRunning }
     private var offers: ComposerOffers { model.offers ?? ComposerOffers() }
     private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
     /// The rows this conversation offers, in the old picker's order (a coding session's model and effort are its own label).
-    private var hasRows: Bool { offers.pictures || offers.files || !offers.commands.isEmpty }
+    private var hasRows: Bool { offers.pictures || offers.files || !offers.commands.isEmpty || !offers.modes.isEmpty }
     private var text: String { model.draft }
     /// Something to send: text, a picture or a file (the send button shows only then).
     private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
@@ -315,6 +318,12 @@ struct ComposerView: View {
                 if offers.pictures { action("Photos", "photo") { close(); showPhotos = true } }
                 if offers.files { action("Files", "paperclip", value: offers.fileKeptDays.map { "Kept \($0) days" }) { close(); showFiles = true } }
                 if !offers.commands.isEmpty { action("Plugins", "puzzlepiece", chevron: true) { go(.plugins) } }
+                ForEach(offers.modes, id: \.self) { mode in
+                    action(mode.name, "switch.2", selected: mode.selected) {
+                        close()
+                        Task { await model.setMode(mode) }
+                    }
+                }
             case .plugins:
                 back("Plugins")
                 ForEach(offers.commands) { command in
@@ -344,10 +353,10 @@ struct ComposerView: View {
         Button(action: run) {
             HStack(spacing: 16) {
                 Circle().fill(.primary.opacity(0.10)).frame(width: 44, height: 44)
-                    .overlay(Image(systemName: symbol).font(Font.body.weight(.semibold)).foregroundStyle(selected ? Theme.accent : .primary))
-                Text(title).font(.body).foregroundStyle(selected ? Theme.accent : .primary)
+                    .overlay(Image(systemName: symbol).font(Font.body.weight(.semibold)).foregroundStyle(Color.primary))
+                Text(title).font(.body).fadesWhenLong().foregroundStyle(Color.primary)
                 Spacer(minLength: 8)
-                                if selected { Image(systemName: "checkmark").font(Font.body.weight(.semibold)).foregroundStyle(Theme.accent) }
+                if selected { Image(systemName: "checkmark").font(Font.body.weight(.semibold)).foregroundStyle(Color.primary) }
                 else if chevron { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
             }
             .padding(.horizontal, 12)

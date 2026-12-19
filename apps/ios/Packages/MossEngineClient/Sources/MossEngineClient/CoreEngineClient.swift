@@ -972,6 +972,10 @@ public actor CoreEngineClient: EngineClient {
         do { return LevelChange(appliesWhenTurnEnds: try await c.setSessionLevel(session: session, level: level, confirmed: confirmed)) }
         catch let e as LinkError where e.isNotOffered { throw LevelNotOffered() }
     }
+    public func setMode(session: String, option: String, mode: String) async throws {
+        let c = try await link()
+        try await c.setMode(session: session, option: option, mode: mode)
+    }
     public func setModel(session: String, model: String?, effort: String?) async throws {
         let c = try await link()
         // `session.setModel` always names the model: an effort alone keeps the session's model now.

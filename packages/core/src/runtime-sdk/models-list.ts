@@ -18,6 +18,7 @@
 //
 // Owner: lane A. The method's spec is the protocol's (`SESSIONS_METHODS.modelsList`).
 import { z } from "zod";
+import { choicesOf, FAMILY_DEFAULTS, FAMILY_LIGHT_MODELS } from "./model-plugins/family-defaults";
 import { ModelListing, SESSIONS_METHODS, Text, type SessionOption } from "@waifucave/moss-protocol";
 import type { WinterCatalog, WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
 import { ContractError } from "../contracts/common";
@@ -119,6 +120,9 @@ export function catalogModelListings(
   for (const p of catalog.providers) {
     if (p.risk.class === "blocked" || p.scope !== "llm") continue;
     const facts = providerFacts(p.id, p.displayName);
+    const families = (catalog.families ?? []).filter(f => f.vendorProviders?.includes(p.id));
+    const usual = new Set(families
+      .flatMap(f => [...choicesOf(FAMILY_DEFAULTS[f.id]), ...choicesOf(FAMILY_LIGHT_MODELS[f.id])]).map(c => c.model));
     if (local !== undefined && isLocalServerProvider(catalog, p.id)) {
       // Its live models replace its catalog rows; a server that doesn't answer offers none.
       // Only models that can chat: an embedding model a server lists too is left out (`chatModels`).
@@ -136,8 +140,13 @@ export function catalogModelListings(
       if (toolsRefusedFor(row)) continue;
       const variant = variantOfRow(catalog, row, accountTiers);
       if (variant === null) continue;
+      const prefix = [p.displayName, ...families.map(f => f.id)].find(word =>
+        word && row.displayName.toLowerCase().startsWith(word.toLowerCase()) && /^[ -]/.test(row.displayName.slice(word.length)));
+      const shortName = prefix && row.displayName.slice(prefix.length + 1).trim();
       out.push({
         id: row.key,
+        ...(usual.size ? { usual: usual.has(row.canonicalModelId ?? "") } : {}),
+        ...(shortName ? { shortName } : {}),
         name: row.displayName.length > 0 ? row.displayName : row.upstreamId,
         provider: p.id,
         providerName: facts.providerName,

@@ -836,6 +836,8 @@ fn variant_of(m: &Value) -> Option<VariantOf> {
 /// A model on offer, with its effort levels.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModelOption {
+    pub short_name: Option<String>,
+    pub usual: Option<bool>,
     pub id: String,
     pub name: String,
     pub efforts: Vec<String>,
@@ -847,6 +849,8 @@ pub struct ModelOption {
 fn model_option(m: &Value) -> Option<ModelOption> {
     let id = value(m, "id", 200)?;
     Some(ModelOption {
+        short_name: text(m, "shortName", 200).filter(|s| !s.trim().is_empty()),
+        usual: boolean(m, "usual"),
         name: text(m, "name", 200).unwrap_or_else(|| id.clone()),
         efforts: strings(m, "efforts", 32),
         default_effort: value(m, "defaultEffort", 32),
@@ -991,9 +995,18 @@ pub struct PictureLimits {
     pub chunk_bytes: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ComposerMode {
+    pub option: String,
+    pub id: String,
+    pub name: String,
+    pub selected: bool,
+}
+
 /// What a conversation's composer offers (`session.composerOffers`).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ComposerOffers {
+    pub modes: Vec<ComposerMode>,
     pub kind: ConversationKind,
     pub pictures: bool,
     pub picture_chunks: Option<PictureLimits>,
@@ -1018,6 +1031,12 @@ fn commands_of(r: &Value) -> Vec<PluginCommand> {
 pub fn composer_offers(r: &Value) -> Result<ComposerOffers, CoreError> {
     answer_of(r, "session.composerOffers")?;
     Ok(ComposerOffers {
+        modes: arr(r, "modes").iter().take(200).filter_map(|m| Some(ComposerMode {
+            option: value(m, "option", 128)?,
+            id: value(m, "id", 200)?,
+            name: text(m, "name", 200)?,
+            selected: boolean(m, "selected")?,
+        })).collect(),
         kind: match raw_str(r, "kind").unwrap_or("") {
             "bot" => ConversationKind::Bot,
             "coding" => ConversationKind::Coding,
@@ -1206,6 +1225,11 @@ pub async fn set_model(c: &impl Caller, session: &str, model: &str, effort: Opti
         p["effort"] = json!(e);
     }
     c.call_json("session.setModel", p).await.map(|_| ())
+}
+
+pub async fn set_mode(c: &impl Caller, session: &str, option: &str, mode: &str) -> Result<(), CoreError> {
+    need_session(session)?;
+    c.call_json("session.setConfig", json!({ "id": session, "option": option, "value": mode })).await.map(|_| ())
 }
 
 /// `session.setIcon`: the person's icon for a session; `None` clears it.

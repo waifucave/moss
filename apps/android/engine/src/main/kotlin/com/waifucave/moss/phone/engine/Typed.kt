@@ -231,7 +231,8 @@ object Typed {
         pictures = o.pictures,
         commands = o.commands.map { PluginCommand(it.name, it.description) },
         efforts = o.efforts, effort = o.effort,
-        models = o.models.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf)) }, model = o.model,
+        modes = o.modes.map { ComposerMode(it.option, it.id, it.name, it.selected) },
+        models = o.models.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf), it.shortName, it.usual) }, model = o.model,
         files = o.files != null, fileLimit = o.files?.maxBytes, fileCount = o.files?.perMessage?.toInt(),
     )
 

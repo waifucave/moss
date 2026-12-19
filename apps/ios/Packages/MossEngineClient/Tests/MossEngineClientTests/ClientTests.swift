@@ -224,6 +224,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func sessions() async throws -> [SessionRow] { lock.withLock { sessionRows } }
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage { LinkPage(session: session, items: [], hasMore: false) }
     func stop(session: String) async throws {}
+    func setMode(session: String, option: String, mode: String) async throws {}
     func setModel(session: String, model: String, effort: String?) async throws {}
     /// The sessions the engine lists; an icon set on one shows on its row, `nil` clears it.
     var sessionRows: [SessionRow] = []

@@ -415,7 +415,10 @@ class StartException(val error: StartError) : Exception(error.name)
 data class PluginCommand(val id: String, val title: String)
 
 /** A model a session lets the person switch to (`models.list {session}`, `session.setModel`). */
-data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList(), val variantOf: ModelVariant? = null)
+data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList(), val variantOf: ModelVariant? = null,
+                       val shortName: String? = null, val usual: Boolean? = null)
+
+data class ComposerMode(val option: String, val id: String, val name: String, val selected: Boolean)
 
 /** `variantOf`: the base model's id and the provider's own word for the mode ("fast"). */
 data class ModelVariant(val model: String, val label: String)
@@ -495,8 +498,9 @@ data class ComposerOffers(
     val fileLimit: Long? = null,
     /** How many files one message may carry. */
     val fileCount: Int? = null,
+    val modes: List<ComposerMode> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = !pictures && !files && commands.isEmpty() && efforts.isEmpty() && models.isEmpty()
+    val isEmpty: Boolean get() = !pictures && !files && commands.isEmpty() && efforts.isEmpty() && models.isEmpty() && modes.isEmpty()
 }
 
 enum class ConversationKind { bot, codingSession }
