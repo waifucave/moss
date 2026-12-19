@@ -403,7 +403,7 @@ pub enum ItemKind {
     /// A message from another bot (`bot_message`).
     FromBot { bot: Option<String>, text: String },
     /// A message from another session (`session_message`).
-    FromSession { text: String },
+    FromSession { session: Option<String>, text: String },
     /// A plugin's message (`plugin_message`).
     FromPlugin { text: String },
     /// A background agent's message while it works (`agent_message`): `agent` is its session id. It has no end.
@@ -412,7 +412,7 @@ pub enum ItemKind {
     /// the app names it), how it ended and its report (empty when it left none).
     AgentFinished { agent: Option<String>, backend: Option<String>, end: AgentEnd, text: String },
     /// A routine's result (`routine_result`).
-    Routine { name: Option<String>, text: String },
+    Routine { name: Option<String>, text: String, failed: bool },
     /// A note (`note`). `approval` is the structured outcome of a bot's command that waited for the person (the core's
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
     Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
@@ -690,7 +690,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v) },
         "assistant_message" => ItemKind::Assistant { text: msg("text")? },
         "bot_message" => ItemKind::FromBot { bot: raw_str(v, "from").filter(|b| is_bot_id(b)).map(str::to_string), text: msg("text")? },
-        "session_message" => ItemKind::FromSession { text: msg("text")? },
+        "session_message" => ItemKind::FromSession { session: raw_str(v, "fromSession").filter(|id| is_session_id(id)).map(str::to_string), text: msg("text")? },
         "plugin_message" => ItemKind::FromPlugin { text: msg("text")? },
         "agent_message" => ItemKind::Agent { agent: agent_id(v), text: msg("text").unwrap_or_default() },
         "agent_finished" => ItemKind::AgentFinished {
@@ -699,7 +699,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             end: agent_end(raw_str(v, "stopReason")),
             text: msg("text").unwrap_or_default(),
         },
-        "routine_result" => ItemKind::Routine { name: text(v, "name", 200), text: msg("text").unwrap_or_default() },
+        "routine_result" => ItemKind::Routine { name: text(v, "name", 200), text: msg("text").unwrap_or_default(), failed: boolean(v, "failed").unwrap_or(false) },
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         "agent_error" => ItemKind::TurnError { text: text(v, "message", 2000).unwrap_or_default() },
         "turn_completed" => ItemKind::TurnEnded { reason: raw_str(v, "stopReason").map(other).unwrap_or_default() },
@@ -2045,12 +2045,13 @@ impl SessionItem {
         let kind = match &self.kind {
             ItemKind::User { text, device, answers_question, disposition } =>
                 text.len() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
-            ItemKind::Assistant { text } | ItemKind::FromSession { text } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::Assistant { text } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::FromSession { session, text } => opt(session) + text.len(),
             ItemKind::Agent { agent, text } => opt(agent) + text.len(),
             ItemKind::AgentFinished { agent, backend, end, text } =>
                 opt(agent) + opt(backend) + text.len() + if let AgentEnd::Other { value } = end { value.len() } else { 0 },
             ItemKind::FromBot { bot, text } => opt(bot) + text.len(),
-            ItemKind::Routine { name, text } => opt(name) + text.len(),
+            ItemKind::Routine { name, text, .. } => opt(name) + text.len(),
             ItemKind::Note { label, text, approval } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
             ItemKind::TurnEnded { reason } => reason.len(),
             ItemKind::QuestionAsked { question } => question.size(),

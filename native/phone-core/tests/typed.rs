@@ -44,8 +44,11 @@ fn the_protocols_fixtures_decode() {
         item("agent_finished").kind,
         ItemKind::AgentFinished { agent: Some("s_agent_1".into()), backend: Some("claude-code".into()), end: AgentEnd::EndTurn, text: "Fixed the login bug; PR #12.".into() }
     );
-    assert_eq!(item("routine_result").kind, ItemKind::Routine { name: Some("Morning brief".into()), text: "3 new issues, no failed deploys.".into() });
-    assert_eq!(item("session_message").kind, ItemKind::FromSession { text: "The API moved to v2; update the client.".into() });
+    assert_eq!(item("routine_result").kind, ItemKind::Routine { name: Some("Morning brief".into()), text: "3 new issues, no failed deploys.".into(), failed: false });
+    let mut failed = fixture("routine_result");
+    failed["failed"] = json!(true);
+    assert!(matches!(engine::session_item(&failed).unwrap().kind, ItemKind::Routine { failed: true, .. }));
+    assert_eq!(item("session_message").kind, ItemKind::FromSession { session: Some("s_code_1".into()), text: "The API moved to v2; update the client.".into() });
     assert_eq!(item("plugin_message").kind, ItemKind::FromPlugin { text: "Render the next frame.".into() });
 }
 

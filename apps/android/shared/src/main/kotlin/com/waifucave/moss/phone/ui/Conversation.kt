@@ -435,7 +435,7 @@ internal fun DeliveryMark(delivery: Delivery) {
 }
 
 @Composable
-private fun MessageRow(
+internal fun MessageRow(
     message: ChatMessage,
     speaker: String,
     style: ReplyStyle,
@@ -471,7 +471,7 @@ private fun MessageRow(
             message.delivery?.let { DeliveryMark(it) }
         }
         MessageRole.bot, MessageRole.agent -> {
-            val reply = LocalReplyInterface.current
+            val reply = LocalReplyInterface.current.takeUnless { message.markdownOnly }
             // A reply's interface blocks sit outside the bubble, each in its own slot; the prose around them stays in it.
             val segments = remember(message.text, reply != null) {
                 if (reply == null) listOf(MarkdownParser.Segment.Prose(message.text)) else MarkdownParser.segments(message.text)

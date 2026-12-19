@@ -140,6 +140,20 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var delivery: Delivery?
     /// A reasoning block (`role == .thinking`): its row's title, state and text.
     public var thinking: ThinkingBlock?
+    public var markdownOnly = false
+
+    public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
+        var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
+        message.markdownOnly = true
+        return message
+    }
+
+    public static func routine(id: String, name: String?, text: String, failed: Bool, at: Int64) -> ChatMessage {
+        let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = (label.isEmpty ? "Routine" : label) + (failed ? " failed" : "")
+        return report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
+    }
+
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
                 question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil,
                 approval: CommandApproval? = nil, delivery: Delivery? = nil, thinking: ThinkingBlock? = nil) {

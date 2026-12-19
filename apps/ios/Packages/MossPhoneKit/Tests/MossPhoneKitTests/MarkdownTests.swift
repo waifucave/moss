@@ -151,6 +151,12 @@ extension MarkdownTests {
 }
 
 final class AgentReportTests: XCTestCase {
+    func testFailedRoutineWithoutWordsStillNamesTheRun() {
+        let result = ChatMessage.routine(id: "failed", name: "Morning brief", text: "", failed: true, at: 0)
+        XCTAssertEqual(result.title, "Morning brief failed")
+        XCTAssertFalse(result.text.isEmpty)
+    }
+
     func testTheTitleNamesTheAgentAndHowItEnded() {
         XCTAssertEqual(AgentReport.title(backend: "codex", end: .finished), "Codex finished")
         XCTAssertEqual(AgentReport.title(backend: "claude-code", end: .signIn), "Claude Code needs sign-in")

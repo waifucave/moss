@@ -244,6 +244,9 @@ object SampleData {
     )
 
     fun conversation(bot: String): List<ChatMessage> = when (bot) {
+        "wren" -> listOf(
+            ChatMessage.routine("wren-1", "Morning brief", "**Two updates** before the team meeting.\n\n- The release checks passed.\n- Three new issues need review.\n\nRead the [weekly report](https://example.com/report).", false, ago(240)),
+        )
         "alpha" -> listOf(
             ChatMessage("m1", MessageRole.user, "Can you ship the docs fix tonight?", ago(3900)),
             ChatMessage("m2", MessageRole.bot, "Yes. I will run the checks first and tell you when it is out.", ago(3880)),
