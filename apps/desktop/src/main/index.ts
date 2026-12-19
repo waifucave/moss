@@ -3437,7 +3437,7 @@ function syncSurfaces(): void {
         if (!win.isDestroyed()) win.setIgnoreMouseEvents(ignore, ignore ? { forward: true } : undefined);
       }),
     };
-    // Where the OS forwards them, the cursor's moves decide click-through: no timer.
+    // Forwarded moves are the fast path. A Mac panel may miss moves while another app is active.
     win.webContents.on("before-mouse-event", (_event, mouse) => {
       if (mouse.type === "mouseMove" || mouse.type === "mouseEnter") s.clicks.move({ x: mouse.x, y: mouse.y });
       else if (mouse.type === "mouseLeave") s.clicks.move(undefined);
@@ -3666,8 +3666,8 @@ function tellSurfaces(): void {
   }
 }
 
-/** Clicks pass through the surface outside its regions (ClickThrough): the cursor's moves decide on macOS and Windows,
- *  which forward them to a window that ignores the mouse; Linux, which doesn't, reads the cursor's place now and then. */
+/** Recheck the screen point on every resize, even under a stationary cursor. On macOS also sample while a card
+ *  is out so missing a forwarded move cannot strand the panel in ignore mode. The idle strip needs no timer. */
 function clickThrough(s: Surface): void {
   clearInterval(s.poll);
   s.poll = undefined;
@@ -3680,10 +3680,11 @@ function clickThrough(s: Surface): void {
     return at.x >= 0 && at.y >= 0 && at.x < b.width && at.y < b.height ? at : undefined;
   };
   s.clicks.set(s.regions, s.win.isVisible(), cursor());
-  if (process.platform === "linux" && s.clicks.active) {
+  const macCard = process.platform === "darwin" && s.cards && (s.regions.length > 1 || islandHoldsCard());
+  if ((process.platform === "linux" || macCard) && s.clicks.active) {
     s.poll = setInterval(() => {
       if (!s.win.isDestroyed()) s.clicks.move(cursor());
-    }, CLICK_THROUGH_POLL_MS);
+    }, macCard ? 16 : CLICK_THROUGH_POLL_MS);
   }
 }
 
