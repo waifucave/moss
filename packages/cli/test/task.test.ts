@@ -420,3 +420,61 @@ describe("the command line", () => {
     expect(JSON.parse(j.out[0]!)).toMatchObject({ ok: false, code: "bad_id" });
   });
 });
+
+test("moss selects the built-in coding session with its model, effort, folder and level before sending", async () => {
+  const e = engine();
+  const code = await runTaskCommand(["start", "--agent", "moss", "--computer", "Beta", "--folder", "home/Beta/app", "--model", "m1", "--effort", "high", "--level", "ask", "test"], { call: e.call, log() {}, error: console.error });
+  expect(code).toBe(0);
+  expect(e.calls[0]).toEqual(["agent.start", { backend: "moss-code", computer: "Beta", root: "home/Beta/app", model: "m1", effort: "high" }]);
+  expect(e.calls.map(([m]) => m)).toEqual(["agent.start", "session.setLevel", "session.send"]);
+});
+
+test("send new uses this computer with two paired computers and sends the prompt on agent.start", async () => {
+  const e = engine({ computers: [{ name: "Beta" }, { name: "Delta", link: "self" }] });
+  const result = await runTaskCommand(["start", "--agent", "moss-code", "--folder", ".", "-"], {
+    local: true, readStdin: async () => "check this", call: e.call, env: {}, cwd: "/Users/me/app", home: "/Users/me", log() {}, error: console.error,
+  });
+  expect(result).toBe(0);
+  expect(e.calls.at(-1)).toEqual(["agent.start", { backend: "moss-code", computer: "Delta", root: "home/Delta/app", prompt: "check this" }]);
+});
+
+test("unknown agents list only names a person can start", async () => {
+  const errors: string[] = [];
+  await runTaskCommand(["start", "--agent", "oops", "--folder", "home/Beta/app", "test"], {
+    call: async method => {
+      if (method === "agent.backends") return { backends: [{ id: "moss-code", userStartable: true }, { id: "internal", userStartable: false }] };
+      throw new Error("no agent backend named oops");
+    }, log() {}, error: l => errors.push(l),
+  });
+  expect(errors[0]).toContain("Choose one of moss-code");
+  expect(errors[0]).not.toContain("internal");
+});
+
+test("wait attaches once and catches a change even during its first snapshot", async () => {
+  const { watchTask } = await import("../src/task/watch");
+  let opens = 0, closes = 0, reads = 0;
+  let tell: (e: Record<string, unknown>) => void;
+  const calls: string[] = [];
+  const output: string[] = [];
+  const code = await runTaskCommand(["wait", "agent:s", "--timeout", "60"], {
+    log: l => output.push(l), error: console.error, call: async () => { throw new Error("unexpected connection"); },
+    watch: id => watchTask(id, async () => {
+      opens++;
+      return {
+        onEvent(fn) { tell = fn; }, close() { closes++; },
+        async request<T>(method: string) {
+          calls.push(method);
+          if (method === "session.get") {
+            if (++reads === 1) tell({ type: "session_changed", session: { id } });
+            return { session: { status: reads === 1 ? "prompting" : "idle" } } as T;
+          }
+          if (method === "session.history") return { events: [started(1), said(2, "done here"), ended(3)] } as T;
+          return {} as T;
+        },
+      };
+    }),
+  });
+  expect([code, opens, closes]).toEqual([0, 1, 1]);
+  expect(calls).toEqual(["events.subscribe", "session.attach", "session.get", "session.get", "session.history"]);
+  expect(output.at(-1)).toBe("done here");
+});

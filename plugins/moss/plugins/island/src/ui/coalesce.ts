@@ -29,7 +29,7 @@ export function coalesced(surface: (patch: Patch) => unknown): CoalescedHost {
   const push = (patch: Patch) => {
     pending = Object.assign(pending ?? {}, patch);
     // Goes at once: a window asking to be shown for the first time (a hidden window's timers are throttled), and a region
-    // that shrinks (a click must never land on what was drawn away). Growth and the rest ride the frame's time.
+    // that shrinks or exposes a card below the strip. Send its bounds and hit regions together before paint.
     const showing = patch.visible === true && !shown;
     if (patch.visible !== undefined) shown = patch.visible;
     let shrinks = false;
@@ -38,7 +38,7 @@ export function coalesced(surface: (patch: Patch) => unknown): CoalescedHost {
       shrinks = next < regionsArea;
       regionsArea = next;
     }
-    if (showing || shrinks) queueMicrotask(flush);
+    if (showing || shrinks || (Array.isArray(patch.regions) && patch.regions.length > 1)) queueMicrotask(flush);
     else if (timer === undefined) timer = setTimeout(flush, COALESCE_MS);
   };
   return {

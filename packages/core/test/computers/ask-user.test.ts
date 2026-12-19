@@ -167,6 +167,31 @@ describe("through two computers: Studio's bot writes on Laptop1, which asks; the
   let cluster: Cluster | undefined;
   afterEach(() => cluster?.close());
 
+  test("a coding session's command reaches Beta only after its paired device approves the call card", async () => {
+    if (process.platform === "win32") return;
+    const w = await world("real");
+    cluster = new Cluster();
+    const opts = {
+      answers: () => ({ devices: w.registry, ledger: new MemoryAnswerLedger(), render }),
+      askUser: (name: string) => name === "Studio" ? brokerAsker({ broker: w.broker }) : undefined,
+    };
+    const studio = await cluster.add("Studio", opts);
+    const ran: unknown[] = [];
+    const beta = await cluster.add("Beta", { ...opts, executor: () => ({
+      async run(_tool, input) { ran.push(input); return { output: { stdout: "ok", stderr: "", code: 0 }, isError: false }; },
+    }) });
+    await beta.node.registry.setLevel("Beta", "ask", { via: "terminal" });
+    await cluster.join();
+    const run = (callId: string) => studio.node.tools.run("Bash", { command: "cd home/Beta && npm install" }, { session: "agent_1", sessionKind: "coding", cwd: "home/Studio", callId });
+    expect((await run("first")).isError).toBe(false);
+    expect(w.shown[0]).toMatchObject({ computer: "Beta", session: "agent_1", binds: { method: "tool.run" } });
+    expect(ran).toHaveLength(1);
+    w.set("deny");
+    expect((await run("second")).isError).toBe(true);
+    expect(w.shown).toHaveLength(2);
+    expect(ran).toHaveLength(1);
+  }, 30_000);
+
   test("the phone approves on Studio's broker and the file is written on Laptop1; a deny leaves nothing", async () => {
     const w = await world("real");
     cluster = new Cluster();
