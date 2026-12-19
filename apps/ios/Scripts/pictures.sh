@@ -91,7 +91,10 @@ for AP in light dark; do
   shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
-  shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost
+  shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
+  # Settings as a first page of tabs, and two tabs' pages.
+  shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
+  shoot $AP moss $MOSS settings-tab-alpha -screen settings -settingsTab bot:alpha
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
   # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop
@@ -142,7 +145,9 @@ for AP in light dark; do
   shoot $AP code $CODE pair-link -screen pairWords -pairLink
   shoot $AP code $CODE pair-link-other -screen pairWords -pairLinkOther
   shoot $AP code $CODE settings -screen settings
-  shoot $AP code $CODE settings-hosts -screen settings -scenario multiHost
+  shoot $AP code $CODE settings-hosts -screen settings -scenario multiHost -settingsTab phone
+  shoot $AP code $CODE settings-tab-appearance -screen settings -settingsTab appearance
+  shoot $AP code $CODE settings-tab-levels -screen settings -settingsTab levels
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
