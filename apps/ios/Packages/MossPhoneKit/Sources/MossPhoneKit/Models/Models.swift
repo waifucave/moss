@@ -519,11 +519,12 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     }
     public let id, bot, name, state: String
     public let triggers: [Trigger]
+    public let lastRunAt: Int64?
     public let nextRunAt: Int64?
     public let pausedWhy: String?
-    public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], nextRunAt: Int64? = nil, pausedWhy: String? = nil) {
+    public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil) {
         self.id = id; self.bot = bot; self.name = name; self.state = state
-        self.triggers = triggers; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
+        self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
     }
 }
 

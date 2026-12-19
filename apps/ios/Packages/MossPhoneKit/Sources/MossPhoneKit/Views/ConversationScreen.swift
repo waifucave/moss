@@ -269,9 +269,9 @@ public struct ConversationScreen: View {
         #if DEBUG
         .overlay(alignment: .topTrailing) { if KeyboardTrace.shared.enabled { KeyboardReport() } }
         #endif
-        .task { model.start() }
+        .task { if topBot == nil { model.start() } }
         .onPreferenceChange(ComposerCoveringKey.self) { composerCovering = $0 }
-        .onDisappear { model.stopListening() }
+        .onDisappear { if topBot == nil { model.stopListening() } }
     }
 
     /// Each question asked in this conversation, by call id: what an answer bubble names.
@@ -589,7 +589,7 @@ struct ReplyFilesRow: View {
                     Button { onOpen?(f) } label: {
                         HStack(spacing: 8) {
                             Image(systemName: f.picture ? "photo" : "doc").foregroundStyle(.secondary)
-                            Text(detail(f)).font(.subheadline).lineLimit(1)
+                            Text(detail(f)).font(.subheadline).fadesWhenLong(wrapLines: 1)
                             Spacer(minLength: 8)
                             Image(systemName: "arrow.down.circle").foregroundStyle(.secondary)
                         }

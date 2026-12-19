@@ -168,7 +168,7 @@ public struct MossRoot: View {
     @State private var selectedID: String?
     @State private var searchTarget: String?
     @State private var showSearch = false
-    @State private var routineBot: Bot?
+    @State private var botTab: BotTab = .chat
     @State private var settingsBot: Bot?
     @State private var metrics: [String: CGFloat] = [:]
     @State private var recent: [String: String] = [:]
@@ -226,7 +226,7 @@ public struct MossRoot: View {
         #if DEBUG
         if !real, launch.screen == .conversation, let id = launch.openID, let bot = Fake.bots.first(where: { $0.id == id }) {
             if launch.settingsTab == "bot" { _settingsBot = State(initialValue: bot) }
-            if launch.settingsTab == "routines" { _routineBot = State(initialValue: bot) }
+            if launch.settingsTab == "routines" { _botTab = State(initialValue: .routines) }
         }
         #endif
     }
@@ -242,7 +242,7 @@ public struct MossRoot: View {
         searchTarget = nil
         railOpen = false
         showSearch = false
-        routineBot = nil
+        botTab = .chat
         settingsBot = nil
         showCards = false
         showNotices = false
@@ -271,6 +271,7 @@ public struct MossRoot: View {
 
     private func select(_ bot: Bot, on host: PairedComputer, target: String? = nil, closeRail: Bool = true) {
         selectedID = bot.id
+        if target != nil { botTab = .chat }
         searchTarget = target
         if closeRail { railOpen = false }
         recent[host.id] = bot.id
@@ -286,33 +287,35 @@ public struct MossRoot: View {
                      onSettings: { railOpen = false; showSettings = true },
                      onSearch: { railOpen = false; showSearch = true })
         } content: {
-            NavigationStack {
+            Group {
                 if let bot = bots.rows.first(where: { $0.id == selectedID })?.bot {
-                    BotConversationView(bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts)
+                    BotTabs(tab: $botTab, bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts)
                         .id("\(host.id)::\(bot.id)")
                         .environment(\.conversationScrollTo, searchTarget ?? launch.scrollTo)
                         .environment(\.botControls, BotControls(bot: bot, activity: bots.activity[bot.id],
-                            routines: { routineBot = bot }, settings: { settingsBot = bot }, open: { railOpen = true },
+                            routines: { botTab = .routines }, settings: { settingsBot = bot }, open: { railOpen = true },
                             bell: { if cards.waitingCount > 0 { showCards = true } else { showNotices = true } },
                             notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty))
                 } else if !bots.loaded || !bots.rows.isEmpty {
                     ProgressView("Loading")
                 } else {
-                    Group {
-                        if bots.loadFailed {
-                            UnreachableNotice(computer: host.name, since: host.lastSeen, onRetry: { Task { await bots.load() } })
-                        } else {
-                            ContentUnavailableView {
-                                Label("No bots yet", systemImage: "face.smiling")
-                            } actions: {
-                                Button("New bot") { showNewBot = true }.buttonStyle(.bordered)
+                    NavigationStack {
+                        Group {
+                            if bots.loadFailed {
+                                UnreachableNotice(computer: host.name, since: host.lastSeen, onRetry: { Task { await bots.load() } })
+                            } else {
+                                ContentUnavailableView {
+                                    Label("No bots yet", systemImage: "face.smiling")
+                                } actions: {
+                                    Button("New bot") { showNewBot = true }.buttonStyle(.bordered)
+                                }
                             }
                         }
-                    }
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            SidebarButton { railOpen = true }
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                SidebarButton { railOpen = true }
+                            }
                         }
                     }
                 }
@@ -347,9 +350,6 @@ public struct MossRoot: View {
                         } else { railOpen.toggle() }
                     }
                 }
-                .sheet(item: $routineBot) { bot in
-                    BotRoutines(bot: bot, client: client)
-                }
                 .sheet(item: $settingsBot) { bot in
                     BotPreferences(bot: bot, client: client, simulated: !real)
                 }
@@ -360,7 +360,7 @@ public struct MossRoot: View {
                     }
                 }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, railOpen || routineBot != nil || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices)
+                .environment(\.cardsCovered, railOpen || botTab != .chat || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices)
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
@@ -834,22 +834,6 @@ public struct MossCodeRoot: View {
             }
             #endif
         }
-    }
-}
-
-struct BotConversationView: View {
-    @State private var model: ConversationModel
-    let cards: CardsModel
-    let bot: Bot
-    init(bot: Bot, client: EngineClient, cards: CardsModel, link: LinkKeeper? = nil, autoSend: String? = nil, hostID: String = "default", draftStore: HostDraftStore? = nil) {
-        self.bot = bot; self.cards = cards
-        let m = ConversationModel(source: .bot(bot), client: client, autoSend: autoSend, hostID: hostID, draftStore: draftStore)
-        m.link = link
-        _model = State(initialValue: m)
-    }
-    var body: some View {
-        // The bot's face and name are the conversation's top (`BotTopBar`), drawn by the conversation itself.
-        ConversationScreen(model: model, cards: cards)
     }
 }
 

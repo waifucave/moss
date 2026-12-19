@@ -26,7 +26,8 @@ struct BotRoutines: View {
     @State private var failed = false
     @State private var sending = false
     @State private var sendFailed = false
-    @Environment(\.dismiss) private var dismiss
+    let onChat: () -> Void
+    @Environment(\.botControls) private var controls
 
     var body: some View {
         NavigationStack {
@@ -39,6 +40,11 @@ struct BotRoutines: View {
                                 Text(state(routine.state)).font(.subheadline).foregroundStyle(Theme.subtle)
                                 ForEach(routine.triggers.indices, id: \.self) { i in
                                     Text(Sealed.visible(routine.triggers[i].summary)).font(.body)
+                                }
+                                if let last = routine.lastRunAt {
+                                    let date = Date(timeIntervalSince1970: Double(last) / 1000)
+                                    Text("Last run \(date.formatted(date: .abbreviated, time: .shortened))")
+                                        .font(.footnote).foregroundStyle(Theme.subtle)
                                 }
                                 if let next = routine.nextRunAt, routine.state == "active" {
                                     let date = Date(timeIntervalSince1970: Double(next) / 1000)
@@ -72,7 +78,7 @@ struct BotRoutines: View {
             }
             .navigationTitle("Routines")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { controls?.open() } } }
             .alert("Couldn’t send the request", isPresented: $sendFailed) { Button("OK") {} }
             .task(id: bot.id) { await load() }
             .refreshable { await load() }
@@ -90,7 +96,7 @@ struct BotRoutines: View {
             defer { sending = false }
             do {
                 try await client.send(session: bot.mainSession, text: text, clientMessageId: UUID().uuidString)
-                dismiss()
+                onChat()
             } catch { sendFailed = true }
         }
     }
