@@ -85,6 +85,7 @@ const hereLine = (name: string) => `Do this on ${name}`;
 /** Where a plugin's settings sit on the pages: MOSS Code's own settings part puts its text size under Appearance; the
  *  notifier's four switches are the Notifications section. Every other plugin has a section of its own. */
 function pluginPlace(pluginId: string, key: string): { section: string; apps: SettingsApp[] } | "skip" {
+  if (pluginId === "moss/shell" && key === "appearance.shard") return { section: "appearance", apps: CODE };
   if (pluginId === "moss/settings") return key === "appearance.textSize" ? { section: "appearance", apps: CODE } : "skip";
   if (pluginId === "moss/notifications") return { section: "notifications", apps: BOTH };
   return { section: `plugin:${pluginId}`, apps: CODE };

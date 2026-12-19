@@ -36,3 +36,7 @@ Never edit an output by hand. To change an icon:
 `scripts/brand-icons.ts` draws with `@resvg/resvg-js` at exactly the locked version, so nothing depends on the machine it runs on. `--check` writes nothing and fails if any drawn output differs; `--preview <png>` draws a contact sheet. `scripts/brand-icons.test.ts` checks the committed files against `outputs.json`, on every OS.
 
 `docs/brand.md` is the MOSS look standard. The other files directly in `assets/brand/` belong to the predecessor app. They are not MOSS's.
+
+## Your shard in MOSS Code
+
+Settings → Appearance → Shard edits one personal design. Tabs and the working indicator follow each session’s mood. The list heading and canvas toolbar show the same design, while rows and blocks identify the agent and its state. Paired phones read and write the account entry `plugin:moss/shell.appearance.shard` through `settings.list` and `settings.set`. Its text value is a seed alone or JSON text such as `{"seed":"Garden","shape":"tile","pieces":4,"seam":"#E76F81"}`. Only the seed is required. Version 1 accepts disc, egg, tile, dome, pebble or lozenge, 3–5 pieces and a six-digit hex seam. Use `makeBot("session-5")` (pink tile) when absent. Let the kit choose the cut by size. Use `moss settings get plugin:moss/shell.appearance.shard` to print the design or `moss settings set plugin:moss/shell.appearance.shard Garden` to set a seed.

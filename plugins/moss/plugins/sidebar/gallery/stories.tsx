@@ -43,11 +43,11 @@ const SHARD_MOOD_PROJECTS: SidebarProject[] = [
     name: "moss",
     path: "home/Studio/projects/moss",
     sessions: [
-      { id: "session-panels", title: "Working on panels", branch: "lane/shards", changes: 14, status: "running", mood: "working" },
-      { id: "session-hub", title: "Thinking through migrations", branch: "hub-staging", changes: 3, status: "running", mood: "thinking" },
-      { id: "session-docs", title: "Finished docs update", branch: "main", changes: 0, status: "completed", mood: "done" },
-      { id: "session-spread", title: "Waiting for next prompt", branch: "spread", changes: 6, status: "idle", mood: "idle" },
-      { id: "session-sleep", title: "Stopped overnight session", branch: "archive", changes: 0, status: "stopped", mood: "asleep" },
+      { id: "session-panels", backend: "Built-in", computer: "Studio", title: "Working on panels", branch: "lane/shards", changes: 14, status: "running", mood: "working" },
+      { id: "session-hub", backend: "Built-in", computer: "Studio", title: "Thinking through migrations", branch: "hub-staging", changes: 3, status: "running", mood: "thinking" },
+      { id: "session-docs", backend: "Built-in", computer: "Studio", title: "Finished docs update", branch: "main", changes: 0, status: "completed", mood: "done" },
+      { id: "session-spread", backend: "Built-in", computer: "Studio", title: "Waiting for next prompt", branch: "spread", changes: 6, status: "idle", mood: "idle" },
+      { id: "session-sleep", backend: "Built-in", computer: "Studio", title: "Stopped overnight session", branch: "archive", changes: 0, status: "stopped", mood: "asleep" },
     ],
   },
   {
@@ -55,9 +55,9 @@ const SHARD_MOOD_PROJECTS: SidebarProject[] = [
     name: "tarot-panel",
     path: "home/Laptop/code/tarot-panel",
     sessions: [
-      { id: "session-needs", title: "Needs your approval", branch: "deploy", changes: 2, status: "needs-you", mood: "idle", needsYou: { cards: 1, questions: 0 } },
-      { id: "session-stalled", title: "Stalled on flaky test", branch: "ci-fix", changes: 1, status: "stalled", mood: "idle" },
-      { id: "session-icons", title: "Failed build step", branch: "icons", changes: 2, status: "failed", mood: "asleep" },
+      { id: "session-needs", backend: "Local", computer: "Laptop", title: "Needs your approval", branch: "deploy", changes: 2, status: "needs-you", mood: "idle", needsYou: { cards: 1, questions: 0 } },
+      { id: "session-stalled", backend: "Local", computer: "Laptop", title: "Stalled on flaky test", branch: "ci-fix", changes: 1, status: "stalled", mood: "idle" },
+      { id: "session-icons", backend: "Local", computer: "Laptop", title: "Failed build step", branch: "icons", changes: 2, status: "failed", mood: "asleep" },
     ],
   },
 ];
@@ -73,8 +73,8 @@ export const stories: Story[] = [
   },
   {
     id: "sidebar/shard-moods",
-    title: "Session shards across all five moods and attention badges",
-    notes: "Working, thinking, done, idle and asleep shards at 16 px, plus needs-you, stalled and failed lower-right badges.",
+    title: "One shard above the sessions, with agent marks and attention badges",
+    notes: "Agent marks at 16 px for working, thinking, done, idle and asleep sessions, plus needs-you, stalled and failed lower-right badges.",
     width: 264,
     height: TALL,
     render: () => <Framed><SidebarDemo projects={SHARD_MOOD_PROJECTS} start={{ kind: "agent", agentId: "session-panels" }} initialFoldedProjects={[]} /></Framed>,

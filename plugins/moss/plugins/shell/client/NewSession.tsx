@@ -143,7 +143,7 @@ export function NewSession({ onStarted, firstProject, layout = "page" }: { first
   return (
     <section className="cl-new-session" data-layout={layout} aria-label={S.newSession}>
       <div className="cl-new-session__page">
-        {firstProject && <div className="cl-first-sun"><SessionShard id="session-5" size={76} /></div>}
+        {firstProject && <div className="cl-first-sun"><SessionShard size={76} /></div>}
         <h1 className="cl-new-session__title">{firstProject ? "Where shall we work?" : S.newSession}</h1>
         <p className="cl-new-session__detail">{firstProject ? "Choose a folder you trust. Other agents may need their own sign-in." : S.newSessionDetail}</p>
         <AgentList agents={agents} value={agent} onChange={setAgent} />

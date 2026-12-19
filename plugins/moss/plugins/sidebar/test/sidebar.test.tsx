@@ -155,21 +155,24 @@ describe("the room for the window's controls, and ids", () => {
     expect(screen.queryByRole("button", { name: /^Close Stuck/ })).toBeNull();
   });
 
-  test("coding sessions draw their shard at 16 px, keep needs-you and stalled distinct as lower-right badges, and stop motion under reduced motion or off screen", () => {
+  test("coding sessions draw their agent mark at 16 px, keep needs-you and stalled distinct as lower-right badges, and stop motion under reduced motion or off screen", () => {
     const { container } = setup({ projects: [...PROJECTS, { id: "stuck", name: "stuck", path: "home/Studio/stuck", sessions: [{ id: "st", title: "Stuck", status: "stalled" as const }] }] });
-    const running = container.querySelector('[data-shard="session-panels"]') as HTMLElement | null;
+    const running = container.querySelector('[data-session="session-panels"] .cl-sidebar__shard') as HTMLElement | null;
     expect(running).not.toBeNull();
+    expect(running!.querySelector("[data-agent-mark]")).not.toBeNull();
+    expect(container.querySelector("[data-session] [data-shard]")).toBeNull();
+    expect(container.querySelectorAll('[data-shard="session-5"]')).toHaveLength(1);
     expect(running!.style.width).toBe("16px");
     expect(running!.getAttribute("data-mood")).toBe("thinking");
     expect(running!.querySelector("[data-shard-badge]")).toBeNull();
 
-    const needsYou = container.querySelector('[data-shard="session-hub"]')!;
+    const needsYou = container.querySelector('[data-session="session-hub"] .cl-sidebar__shard')!;
     const needsBadge = needsYou.querySelector('[data-shard-badge][data-status="needs-you"]') as HTMLElement | null;
     expect(needsBadge).not.toBeNull();
     expect(needsBadge!.style.background).toContain("--moss-color-attention");
     expect(needsBadge!.style.boxShadow).toContain("--moss-shard-ring");
 
-    const stalled = container.querySelector('[data-shard="st"]')!;
+    const stalled = container.querySelector('[data-session="st"] .cl-sidebar__shard')!;
     const stalledBadge = stalled.querySelector('[data-shard-badge][data-status="stalled"]') as HTMLElement | null;
     expect(stalledBadge).not.toBeNull();
     expect(stalledBadge!.style.borderColor).toContain("--moss-color-danger");
@@ -185,7 +188,7 @@ describe("the room for the window's controls, and ids", () => {
     })) as unknown as typeof globalThis.matchMedia;
     try {
       const reduced = setup();
-      const still = reduced.container.querySelector('[data-shard="session-panels"]')!;
+      const still = reduced.container.querySelector('[data-session="session-panels"] .cl-sidebar__shard')!;
       expect(still.hasAttribute("data-still")).toBe(true);
       expect(still.innerHTML).not.toContain("@keyframes");
     } finally {

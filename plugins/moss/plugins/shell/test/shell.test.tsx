@@ -140,6 +140,11 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
     settings: startSettings,
     sessions: { list: async () => { await listGate; return sessions; }, get: async (id: string) => sessions.find((x) => x.id === id)!, watch: (l: (v: SessionView) => void) => { onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, ...sessionsApi } as never,
   });
+  let notifyShard: (() => void) | undefined;
+  api.settings.watch = (key, listener) => {
+    if (key === "appearance.shard") notifyShard = () => listener("appearance.shard");
+    return () => {};
+  };
   const runtime = runtimeWith({
     spot: catalogSpot,
     entries: [...ENTRIES, ...extra],
@@ -158,7 +163,7 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
   await act(() => settle(20));
   /** The window's `act` prop arriving after it has drawn (what a plugin frame's `shell.openPanel` becomes). */
   const send = async (extraProps: Record<string, unknown>) => { rendered.rerender(tree(extraProps)); await act(() => settle(20)); };
-  return { core, approvals, send, api };
+  return { core, approvals, send, api, changedShard: () => notifyShard?.() };
 }
 
 /** The shown tab's name: the selected tab of the strip in the title bar. */
@@ -1160,11 +1165,23 @@ describe("the session tabs in the top bar", () => {
     expect(toggles()).toContain("Terminal");
   });
 
+  test("two open sessions use one default shard and change together on a settings event", async () => {
+    const { api, changedShard } = await mount({ route: { route: "agent", params: { session: "code-1" } }, tabs: ["code-1", "code-0"] });
+    const seeds = () => [...document.querySelectorAll(".cl-tab[data-tab] [data-shard]")].map((node) => node.getAttribute("data-shard"));
+    expect(seeds()).toEqual(["session-5", "session-5"]);
+    await act(async () => {
+      await api.settings.set("appearance.shard", JSON.stringify({ seed: "Garden", shape: "egg" }));
+      changedShard();
+      await settle();
+    });
+    expect(seeds()).toEqual(["Garden", "Garden"]);
+  });
+
   test("a turn blocked on a card reads Waiting for you, in the line and on the tab's mark, though the engine keeps it at prompting; after the answer the engine's word returns", async () => {
     const working = [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The panels", backend: "Codex", startedAt: 5, status: "prompting" })];
     const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], working);
     const line = () => document.querySelector(".cl-agent-tab__status")?.textContent ?? null;
-    const shard = () => document.querySelector('.cl-tab[data-tab="code-1"] [data-shard="code-1"]');
+    const shard = () => document.querySelector('.cl-tab[data-tab="code-1"] [data-shard="session-5"]');
     const badge = () => shard()?.querySelector("[data-shard-badge]")?.getAttribute("data-status") ?? null;
     await waitFor(() => expect(line()).toBe("Working"));
     expect(shard()?.getAttribute("data-mood")).toBe("thinking");

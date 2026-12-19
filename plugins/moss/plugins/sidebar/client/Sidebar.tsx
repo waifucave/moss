@@ -5,7 +5,7 @@
 // accessible name. It paints no background of its own: the window frame puts the sidebar's material
 // (or its solid colour) behind it.
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { HelpMark, SessionShard, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, SessionShard, SessionIdentity, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import {
   MossMark,
   IconArchive,
@@ -89,7 +89,8 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
   const derived = sessionShardState({ status: session.status, needsYou: session.needsYou });
   const mood = session.mood ?? derived.mood;
   const attention = derived.attention;
-  const statusLabel = attention !== undefined ? S.agentStatus[attention] : undefined;
+  const backend = session.look ?? { id: session.backend ?? "agent", name: session.backend ?? "Agent" };
+  const statusLabel = [backend.name, session.computer, attention ? S.agentStatus[attention] : mood].filter(Boolean).join(", ");
   // In a window of its own: a small mark, and a click brings that window forward (the shell's navigate does it).
   const own = props.windows?.includes(session.id) === true;
   return (
@@ -107,16 +108,18 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
         }}
         onContextMenu={props.onSessionMenu === undefined ? undefined : (e) => { e.preventDefault(); props.onSessionMenu?.(session.id, { x: e.clientX, y: e.clientY }); }}
       >
-        <SessionShard
-          id={session.id}
+        <SessionIdentity
+          variant="list"
+          title={<Fade className="cl-sidebar__title">{session.title}</Fade>}
+          detail={session.backend && <small style={{ display: "grid" }}>
+            <Fade className="cl-sidebar__title">{[backend.name, session.computer].filter(Boolean).join(" · ")}</Fade>
+          </small>}
+          backend={backend}
           mood={mood}
           attention={attention}
-          size={16}
           label={statusLabel}
-          title={statusLabel}
           className="cl-sidebar__shard"
         />
-        <Fade className="cl-sidebar__title">{session.title}</Fade>
         {own && (
           <span className="cl-sidebar__own-window" role="img" aria-label={S.inOwnWindow} title={S.inOwnWindow}>
             <IconOwnWindow />
@@ -305,6 +308,9 @@ export function Sidebar(props: SidebarProps) {
 
       <div className="cl-sidebar__scroll" ref={scroller} onScroll={onScroll}>
         <section className="cl-sidebar__section" aria-label={S.projects}>
+          <h2 className="cl-sidebar__heading" style={{ gap: 8 }}>
+            <SessionShard size={20} calm /> Sessions
+          </h2>
           <ul className="cl-sidebar__list cl-sidebar__projects">
             {(props.projects ?? []).map((project) => (
               <ProjectGroup key={project.id} project={project} folded={folded.has(project.id)} onFold={() => fold(project.id)} props={props} />

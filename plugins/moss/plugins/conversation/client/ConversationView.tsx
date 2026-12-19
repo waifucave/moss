@@ -555,7 +555,7 @@ export function ConversationView(props: ConversationViewProps) {
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <span className="cl-conv-working__glyph" aria-hidden="true">
                 {props.session !== undefined && props.session !== "" ? (
-                  <SessionShard id={props.session} mood={turn?.phase === "working" ? "working" : "thinking"} size={18} />
+                  <SessionShard mood={turn?.phase === "working" ? "working" : "thinking"} size={18} />
                 ) : (
                   <IconMoss />
                 )}

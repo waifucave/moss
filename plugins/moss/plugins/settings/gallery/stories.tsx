@@ -1,5 +1,6 @@
 // Every settings state the gallery shows.
 import { useState, type ReactNode } from "react";
+import { DEFAULT_SHARD, ShardCreator, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SettingsModal } from "../client/SettingsModal";
 import type { SettingsPairing, SettingsSection, ToolsView } from "../client/types";
@@ -31,6 +32,7 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
   return (
     <SettingsModal
       section={section}
+      shard={{ value: DEFAULT_SHARD, save: async () => {} }}
       onSection={(s) => {
         setShowLogs(false);
         setSection(s);
@@ -59,7 +61,16 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
   );
 }
 
+function shardStory(id: string, title: string, value: ShardDesign): Story {
+  return { id, title, width: 1060, height: 820, render: () =>
+    <div className="cl-settings" style={{ padding: 24 }}><small>Settings　 /　 MOSS Code</small>
+      <ShardCreator value={value} onCancel={noop} onSave={async () => {}} />
+    </div> };
+}
+
 export const settingsStories: Story[] = [
+  shardStory("settings/shard", "Your shard", DEFAULT_SHARD),
+  shardStory("settings/shard-saved", "Your shard with a saved design", { seed: "Garden", shape: "lozenge", pieces: 5, seam: "#59B98C" }),
   { id: "settings/appearance", title: "Settings: Appearance", notes: "Light or dark, the theme (themes are plugins), text size, and the language, which opens the chooser.", width: 1060, height: 820, render: () => <SettingsDemo start="appearance" /> },
   { id: "settings/plugins", title: "Settings: Plugins", notes: "Each plugin with its state, the OKs it runs with, its logs and its switch (spec §5.8).", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" /> },
   { id: "settings/plugin-logs", title: "Settings: a plugin's logs", notes: "A plugin's log in place of the list, with Back (spec §5.8). Story mode stopped after an error.", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" logs /> },

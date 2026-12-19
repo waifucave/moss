@@ -229,8 +229,8 @@ export const STORIES: Story[] = [
   { id: "scene", title: "The sample scene, live", notes: "SAMPLE_SESSION_SCENE played on real timers. Press Replay to watch it again.", render: () => <Live /> },
   {
     id: "shard-moods",
-    title: "Session shards across all five moods, plus listening and asleep bots",
-    notes: "Working, thinking, done, idle and asleep shards plus a needs-you lower-right badge, beside MOSS listening and Juno asleep.",
+    title: "Agent marks across all five states, plus listening and asleep bots",
+    notes: "Working, thinking, done, idle and asleep sessions plus a needs-you lower-right badge, beside MOSS listening and Juno asleep.",
     render: () => (
       <World
         scene={shardMoodsScene()}
