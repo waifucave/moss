@@ -124,7 +124,10 @@
       "libsRev": "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39",
       "eguiRev": "6d518fc799681571963842f95b55a6b68431b15a",
       "libsPatches": [],
-      "patches": {},
+      "patches": {
+        "0001-page-palette.patch": "c528c44eb879201222af4f6177cbc173767102901c122bd52e42bba78157772e",
+        "0002-host-and-chrome.patch": "e1a701abcb2de9fae05989e07e2d08cc2b859cca4857ee5cabd9f100ff0e9f31"
+      },
       "craftFonts": true
     }
   },
