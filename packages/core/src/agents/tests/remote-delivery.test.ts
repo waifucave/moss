@@ -233,7 +233,7 @@ describe("a stop or an interrupt to an environment that is off is given up after
     expect(await manager.placedOff(r.sessionId)).toBe("Laptop was removed from your environments");
     expect(Date.now() - at).toBeLessThan(500);
     const taskStop = agentToolDefs(manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"] }).find((t) => t.name === "TaskStop")!;
-    expect(await taskStop.run({ id: r.sessionId })).toEqual({ text: "Not delivered: Laptop was removed from your computers.", isError: true });
+    expect(await taskStop.run({ id: r.sessionId })).toEqual({ text: "Not delivered: Laptop was removed from your environments.", isError: true });
     expect(Date.now() - at).toBeLessThan(1_000);
   });
 

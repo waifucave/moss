@@ -384,7 +384,7 @@ describe("forks: two environments that wrote the same place", () => {
     w.c.net.heal(studioDev.key.publicKey, laptopDev.key.publicKey);
     await reconnect(laptopDev, studioDev);
     await waitFor(() => laptop.lateRefusals >= 2, 10_000); // asked, refused, asked again
-    expect(syncLogs.some((l) => l.startsWith("Studio") && /didn't take what this computer set aside \(busy\); trying again/.test(l))).toBe(true);
+    expect(syncLogs.some((l) => l.startsWith("Studio") && /didn't take what this environment set aside \(busy\); trying again/.test(l))).toBe(true);
     expect(laptop.head("b_alpha")).toBe(11);
     expect(studio.asides[0]?.delivered).toBeUndefined();
     laptop.busy = false;
