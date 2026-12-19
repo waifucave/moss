@@ -398,6 +398,15 @@ for (const name of readdirSync(join(root, "crates/ui-egui/locales")).sort()) {
   if (kept.length !== lines.length) writeFileSync(file, kept.join("\n"));
 }
 
+// --- 0007: names out of the embedded what's-new text and a doc comment ---
+edit("docs/whats-new.md", [
+  ["About's Discord link", "About's community link"],
+]);
+
+edit("crates/ui-egui/src/widgets/button.rs", [
+  ["(the welcome, About's Discord link)", "(the welcome, About's community link)"],
+]);
+
 if (misses.length > 0) {
   console.log("[light-diff] MISSES:");
   for (const m of misses) console.log(`[light-diff] ${m}`);
