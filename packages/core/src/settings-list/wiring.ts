@@ -162,8 +162,19 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     },
   };
 
+  const registryKey = (self = sources.self()) => JSON.stringify([self, sources.mainName()]);
+  let lastRegistry: string | undefined;
   const list = new SettingsList({
-    sources,
+    sources: {
+      ...sources,
+      self() {
+        // A client can open Settings before linksUp. Compare the first link event with
+        // the registry values that read already used, even without a startup refresh.
+        const self = sources.self();
+        lastRegistry = registryKey(self);
+        return self;
+      },
+    },
     computers: () => {
       const n = o.node();
       if (n === undefined) return [];
@@ -187,8 +198,6 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     log: (line) => o.log(line),
   });
 
-  const registryKey = () => JSON.stringify([sources.self(), sources.mainName()]);
-  let lastRegistry: string | undefined;
   const changed = () => {
     if (o.node() === undefined) { list.invalidate(); return; }
     lastRegistry = registryKey();
