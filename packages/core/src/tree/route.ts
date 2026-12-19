@@ -63,6 +63,26 @@ export interface TreeRouteDeps {
   /** Whether a path is one of the places THIS computer's engine named to the session (its scratch folder, memory, saved tool
    *  output, copies, what the person sent, a plugin's skills: `tree/engine-places.ts`). Attached, those open here. */
   here?(path: string): boolean;
+  /** The person's phones that serve their browser (`browser/phone.ts`), in memory: environments with a browser only. A session
+   *  attached to one has no shell and no files there (`phoneOnlyLine`). */
+  phones?(): readonly PhoneEnvironment[];
+}
+
+/** A paired phone as an environment: its place name (the Browser's name for it), its device id, whether its app is open and
+ *  connected now, and its OS. */
+export interface PhoneEnvironment {
+  name: string;
+  device: string;
+  online: boolean;
+  os?: "ios" | "android";
+  /** The name the person gave it, when it differs from `name`. */
+  alias?: string;
+}
+
+/** The one line a shell or file call answers while the session is attached to a phone: what a phone has, the tool to use,
+ *  and how to come back. */
+export function phoneOnlyLine(phone: string, self: string): string {
+  return `The shell and the file tools don't run on ${phone}: a phone has a browser only (use the Browser tool there); to use them again, call attach_environment with ${self}.`;
 }
 
 export type TreeRoute =
@@ -142,11 +162,14 @@ export class TreeRouter {
   /** Attached mode: where a command starts there when `attach` named a folder: its path below that computer's home (`""` for the
    *  home itself), so a rename of the computer keeps it; undefined: its home. */
   #folderRest: string | undefined;
+  /** Attached mode: the phone the session is attached to (`attachPhone`), by its device id and its place name as last known.
+   *  While set, the shell and the file tools answer `phoneOnlyLine` and nothing runs; the Browser opens its tabs there. */
+  #phone: { device: string; name: string } | undefined;
 
   /** `o.shell`: how calls pick their computer (`DEFAULT_SHELL_MODE`). `o.attached`: the computer an attached session starts
    *  on (a child starts on its parent's current computer), by name; `o.attachedDevice`, by device id, wins when the directory
-   *  knows it. This computer when both are left out. */
-  constructor(deps: TreeRouteDeps, as: Caller, o: { shell?: ShellMode; attached?: string; attachedDevice?: string } = {}) {
+   *  knows it. This computer when both are left out. `o.phone`: a phone it starts attached to instead (recorded by device). */
+  constructor(deps: TreeRouteDeps, as: Caller, o: { shell?: ShellMode; attached?: string; attachedDevice?: string; phone?: { device: string; name: string } } = {}) {
     this.#d = deps;
     this.#as = as;
     this.#shell = o.shell ?? DEFAULT_SHELL_MODE;
@@ -154,10 +177,39 @@ export class TreeRouter {
     const named = byDevice ?? deps.directory.get(o.attached ?? deps.directory.self());
     this.#attachedName = named?.name ?? o.attached ?? deps.directory.self();
     this.#attachedDevice = named?.device ?? o.attachedDevice;
+    if (o.phone !== undefined && this.#shell === "attached") this.#phone = { ...o.phone };
   }
 
-  /** The attached computer's name now: by its device when the directory knows it (a rename is followed), else as last known. */
+  /** Attached mode: the phone the session is attached to now (its place name followed by device), or undefined. */
+  get attachedPhone(): { device: string; name: string } | undefined {
+    const p = this.#phone;
+    if (p === undefined) return undefined;
+    const now = this.#d.phones?.().find((x) => x.device === p.device);
+    return { device: p.device, name: now?.name ?? p.name };
+  }
+
+  /** The phone a call's own environment names (its place name or the person's name for it, in any case, or a start of its
+   *  device id of 8 characters or more), or undefined. */
+  #phoneNamed(name: string): { device: string; name: string } | undefined {
+    const w = name.trim().toLowerCase();
+    if (w === "") return undefined;
+    const p = this.#d.phones?.().find((x) => x.name.toLowerCase() === w || x.alias?.toLowerCase() === w || (w.length >= 8 && x.device.toLowerCase().startsWith(w)));
+    return p === undefined ? undefined : { device: p.device, name: p.name };
+  }
+
+  /** Attached mode: the session acts on a phone from now on (the caller checked it is there and online). Its shell and file
+   *  tools answer `phoneOnlyLine` until it attaches elsewhere. */
+  attachPhone(phone: { device: string; name: string }): void {
+    this.#phone = { ...phone };
+    this.#folderRest = undefined;
+    this.#folderKept = undefined;
+  }
+
+  /** The attached computer's name now: by its device when the directory knows it (a rename is followed), else as last known.
+   *  A phone's place name while attached to one. */
   get #attached(): string {
+    const phone = this.attachedPhone;
+    if (phone !== undefined) return phone.name;
     if (this.#attachedDevice !== undefined) {
       const c = this.#d.directory.byDevice?.(this.#attachedDevice);
       if (c !== undefined) return c.name;
@@ -174,7 +226,7 @@ export class TreeRouter {
 
   /** Attached mode: the device id of the computer the session acts on, when the directory knows it. */
   get attachedDevice(): string | undefined {
-    return this.#attachedDevice;
+    return this.#phone?.device ?? this.#attachedDevice;
   }
 
   get shell(): ShellMode {
@@ -187,14 +239,17 @@ export class TreeRouter {
   }
 
   /** Attached mode: where a command starts on the attached computer when it is another one (its home, or the folder
-   *  `attach` named); undefined here. */
+   *  `attach` named); undefined here. Attached to a phone: `home/<phone>`, so a caller that runs a command elsewhere sends it
+   *  through the door, whose router answers `phoneOnlyLine` (a phone has no folders). */
   get attachedFolder(): string | undefined {
+    if (this.#phone !== undefined) return `home/${this.#attached}`;
     return this.#attached === this.#d.directory.self() ? undefined : (this.#folder ?? `home/${this.#attached}`);
   }
 
   /** Attached mode: the session acts on `computer` from now on (the caller checked it is there and online), starting in
    *  `folder`, a tree path on it (its home when left out). */
   attach(computer: string, folder?: string): void {
+    this.#phone = undefined;
     const c = this.#d.directory.get(computer);
     const name = c?.name ?? computer;
     this.#attachedName = name;
@@ -216,6 +271,7 @@ export class TreeRouter {
     c.#attachedDevice = this.#attachedDevice;
     c.#folderRest = this.#folderRest;
     c.#folderKept = this.#folderKept;
+    c.#phone = this.#phone;
     c.#treeCwd = this.#treeCwd;
     c.#keptHere = this.#keptHere;
     c.#shellAt = this.#shellAt;
@@ -419,6 +475,12 @@ export class TreeRouter {
   route(tool: string, input: unknown, o: { computer?: string } = {}): TreeRoute {
     if (input === null || typeof input !== "object" || Array.isArray(input)) return LOCAL;
     const i = input as Record<string, unknown>;
+    // A phone has a browser only: the shell and the file tools answer one line there, and nothing runs.
+    const routed = tool === "Bash" || PATH_FIELD[tool] !== undefined;
+    if (routed && this.#shell === "attached") {
+      const phone = o.computer !== undefined ? this.#phoneNamed(o.computer) : this.attachedPhone;
+      if (phone !== undefined) return { kind: "refused", reason: phoneOnlyLine(phone.name, this.#d.directory.self()) };
+    }
     if (o.computer !== undefined) {
       if (this.#shell !== "attached") return { kind: "refused", reason: "a call's own environment_id is for a session attached to an environment; here a command picks where it runs with `cd home/<Computer>/…`" };
       const c = this.#d.directory.get(o.computer);

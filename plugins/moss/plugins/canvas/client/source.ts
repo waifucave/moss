@@ -11,7 +11,8 @@ import { applyLink, applyPairs, EMPTY_LINKS, waveDone, type LinkEvent, type Link
 import type { BackendLook, BotState } from "./look";
 import type { BotFacePins } from "./model";
 
-/** A record's face pins, kept only as short strings (its shape, colour, eyes and temper). */
+/** A record's face pins, kept only as short strings (its shape, colour, eyes and temper), and its seed, a whole number
+ *  the kit draws the rest from. */
 function facePins(v: unknown): BotFacePins | undefined {
   if (typeof v !== "object" || v === null) return undefined;
   const o = v as Record<string, unknown>;
@@ -21,6 +22,7 @@ function facePins(v: unknown): BotFacePins | undefined {
     const v = short(o[k]);
     if (v !== undefined) out[k] = v;
   }
+  if (typeof o.seed === "number" && Number.isInteger(o.seed) && o.seed >= 0 && o.seed <= 4_294_967_295) out.seed = o.seed;
   return out;
 }
 import { buildModel } from "./model";

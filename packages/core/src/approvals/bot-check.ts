@@ -20,6 +20,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
+import { isReadOnlyPowerShellCommand } from "./powershell-read-only";
 import { getLongPathName } from "../platform/long-name";
 import { LEVELS, canonicalJson, type Level, type Os, type SealedValue, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { ActionEffect, ApprovalBroker } from "../contracts/approval-broker";
@@ -199,15 +200,20 @@ function drawnOnce<T>(ctx: object, draw: (ctx: never) => T): T {
 }
 
 /** Why a bot's file write to a run-later place is refused (no card is raised for it). */
-/** Whether a shell call is a read-only command by the runtime's own rule (`isReadOnlyShellCommand`, agent SDK 0.0.86:
- *  the decision its default-mode pre-approval makes for its own Bash; a substitution, a redirection, a writer anywhere in
- *  a chain, a here-document that runs one, or anything it can't parse is not), for a call that stays in the sandbox.
- *  Bash only: no such rule exists for PowerShell, whose every call keeps reaching MOSS's own check. Lane WS9. */
+/** Whether a shell call is a read-only command, for a call that stays in the sandbox. Bash by the runtime's own rule
+ *  (`isReadOnlyShellCommand`, agent SDK 0.0.86: the decision its default-mode pre-approval makes for its own Bash; a
+ *  substitution, a redirection, a writer anywhere in a chain, a here-document that runs one, or anything it can't parse
+ *  is not). Lane WS9. PowerShell by its equal (`isReadOnlyPowerShellCommand`, powershell-read-only.ts: a closed list of
+ *  read-only cmdlets and their aliases, git's read-only subcommands, plain words; a script block, a call operator, a
+ *  subexpression, a redirection, a writing parameter, a provider that is not the file system or anything it can't read
+ *  is not), so an ordinary PowerShell read gets no more cards than its bash counterpart. Every other tool: never. */
 export function fencedReadOnlyCommand(tool: string, input: unknown): boolean {
-  if (tool !== "Bash" || input === null || typeof input !== "object" || Array.isArray(input)) return false;
+  if ((tool !== "Bash" && tool !== "PowerShell") || input === null || typeof input !== "object" || Array.isArray(input)) return false;
   const i = input as Record<string, unknown>;
   if (i.dangerouslyDisableSandbox !== undefined && i.dangerouslyDisableSandbox !== false) return false;
   if (typeof i.command !== "string" || i.command.trim() === "") return false;
+  // A PowerShell command that visibly names a share asks too (the same helper); its own rule also asks for `-Path:\\host`.
+  if (tool === "PowerShell") return !namesNetworkPath(i.command) && isReadOnlyPowerShellCommand(i.command);
   // Read as bash joins the lines (a backslash-newline outside single quotes is gone). A command that VISIBLY names a share
   // gets no allowance (`namesNetworkPath`). One that builds a path while it runs (`$HOME/x`, `${x:-/}/host`, `~-/x`) is
   // allowed as on macOS (lane WS11, the controller's ruling): the fence itself refuses a fenced command's share open,
@@ -614,7 +620,7 @@ export function botApprovalCheck(
      *  drawn from this computer's fence (#353's S3; lane C's `sandboxSettingsOf`, #356, wires it). */
     commandsAlwaysCard?: boolean;
     /** Windows (lane WS9): whether MOSS's fence holds every command of a bot's Bash here (the daemon's: Windows, the fence
-     *  set up). Then a read-only one (`fencedReadOnlyCommand`) runs with no card, as the runtime's Bash does elsewhere.
+     *  set up). Then a read-only one (`fencedReadOnlyCommand`, Bash or PowerShell) runs with no card, as the runtime's Bash does elsewhere.
      *  Absent: nothing of the kind (macOS and Linux, whose runtime decides it before this check). */
     fencedReadOnlyCommands?: () => boolean;
     /** A bot's commands run in a sandbox drawn from this computer's fence (#356, #362: no network, writes only to the
@@ -950,8 +956,9 @@ export function botApprovalCheck(
     } else if (opts.commandsAlwaysCard && builtin && COMMAND_TOOLS.has(tool)) req.cardAlways = true;
     // A command that stays in the sandbox (`dangerouslyDisableSandbox` absent or `false`) is contained, as before.
     else if (opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
-    // Windows (lane WS9): a read-only command of MOSS's fenced Bash runs with no card, as the runtime's own Bash does on
-    // macOS and Linux (its default-mode pre-approval, which since agent SDK 0.0.86 no host tool of that name gets). Only
+    // Windows (lane WS9): a read-only command of MOSS's fenced Bash, or of its PowerShell by that shell's equal rule, runs
+    // with no card, as the runtime's own Bash does on macOS and Linux (its default-mode pre-approval, which since agent SDK
+    // 0.0.86 no host tool of that name gets). Only
     // where the daemon says the fence holds every such command (`fencedReadOnlyCommands`: Windows, its fence set up),
     // the command sandboxed by this computer's fence (`commandsSandboxed`, never `commandsAlwaysCard`), and judged by the
     // runtime's own rule (`fencedReadOnlyCommand`); at every level, as there. Nothing anywhere else changes.

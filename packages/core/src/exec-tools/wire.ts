@@ -59,7 +59,8 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools {
   })();
   const tools = createMossExecTools({
     local, tasksRoot,
-    // Windows: Git Bash by the fenced spawner's own lookup (the setting `gitBashPath` in the MOSS home included); without it, PowerShell.
+    // Windows: PowerShell by default; a command that names bash finds Git Bash by the fenced spawner's own lookup (the setting
+    // `gitBashPath` in the MOSS home included), and without it is answered in one line.
     ...(w.windows === undefined ? {} : { gitBash: () => gitBashInstalled(w.mossHome) }),
     patch: { sandbox: (session) => { const s = w.sandboxOf(session.id); return s === undefined ? undefined : { filesystem: { allowWrite: [...(s.filesystem?.allowWrite ?? []), tempOf(session.id)], denyWrite: [...(s.filesystem?.denyWrite ?? [])], denyRead: [...(s.filesystem?.denyRead ?? [])] } }; }, tempDir: tempOf, home: w.userHome },
     ...(w.log === undefined ? {} : { log: w.log }),

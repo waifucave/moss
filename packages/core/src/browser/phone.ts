@@ -30,6 +30,18 @@ export interface PhoneDevice {
   device: string;
   /** The name the person gave it ("Sam's iPhone"). */
   name: string;
+  /** Its OS, when the registry knows it. */
+  os?: "ios" | "android";
+}
+
+/** A phone as an environment for agents (`list_environments`): its place name, the person's name for it, its OS, and whether
+ *  it is online: its link is up, which it is only while its MOSS app is open and connected. */
+export interface PhonePlace {
+  name: string;
+  device: string;
+  online: boolean;
+  os?: "ios" | "android";
+  alias?: string;
 }
 
 /** What a phone's events do to the service, for the tab's own phone only. */
@@ -44,7 +56,8 @@ export interface PhoneSink {
 }
 
 export interface PhoneBrowsersOptions {
-  transport: Pick<LinkTransport, "connect" | "watch">;
+  /** `links`, when given, says which phones are online now (`environments`). */
+  transport: Pick<LinkTransport, "connect" | "watch"> & Partial<Pick<LinkTransport, "links">>;
   /** The person's paired, unrevoked phones now. */
   list(): readonly PhoneDevice[];
   /** Whether `name` is one of the person's computers: a phone never takes a computer's name. */
@@ -237,6 +250,16 @@ export class PhoneBrowsers {
       out.push({ name, device: p.device });
     }
     return out;
+  }
+
+  /** The phones as environments: each place, online only while its link is up (its app open and connected). In memory. */
+  environments(): PhonePlace[] {
+    const up = new Set((this.opts.transport.links?.() ?? []).filter((v) => v.up).map((v) => v.peer));
+    const byDevice = new Map(this.opts.list().map((p) => [p.device, p]));
+    return this.places().map((p) => {
+      const d = byDevice.get(p.device);
+      return { name: p.name, device: p.device, online: up.has(p.device), ...(d?.os === undefined ? {} : { os: d.os }), ...(d === undefined || d.name === p.name ? {} : { alias: d.name }) };
+    });
   }
 
   /** The phone a place name picks (the name the tool uses, or the phone's device name as the person wrote it). */

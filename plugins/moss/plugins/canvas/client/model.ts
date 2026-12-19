@@ -73,7 +73,7 @@ export const subBlockId = (session: string, row: string) => `sub:${session}:${ro
 const isBotKind = (s: SessionView) => s.kind === "bot" || s.kind === "side-thread";
 
 /** A bot's face pins from its record (any trait left out is drawn from its name). */
-export interface BotFacePins { shape?: string; color?: string; eyes?: string; temper?: string }
+export interface BotFacePins { shape?: string; color?: string; eyes?: string; temper?: string; seed?: number }
 
 /** The model of `sessions` (latest views by id), with each backend's look and each bot's name. Archived sessions are
  *  left out, as the sidebar leaves them out. */

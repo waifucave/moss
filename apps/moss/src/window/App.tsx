@@ -47,6 +47,10 @@ export function App() {
   // The person's look (MOSS Code's Settings sets the same one): main applies it to this window as it answers.
   useEffect(() => { void bridge().appearance?.().catch(() => undefined); }, []);
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
+  /** The test build's renders only: the bot panel's tab a scene opens it at (`botTab`), and a count of the scenes' opens, so each
+   *  scene's open draws the panel afresh, on its face unless the scene names a tab (as a person's open always starts there). */
+  const [botTab, setBotTab] = useState<string | undefined>(undefined);
+  const [botOpens, setBotOpens] = useState(0);
   // Counts the bot panel's closes: the side panel under it stayed open, and reads its routines again on each (one written
   // meanwhile is listed once the dialog is gone).
   const [panelCloses, setPanelCloses] = useState(0);
@@ -97,7 +101,9 @@ export function App() {
   if (typeof __MOSS_TEST_BUILD__ === "string") {
     // The test build's hook for the UI test and the renders: open a bot, its panel or a page, and hold the faces still.
     (window as unknown as { __mossTest: unknown }).__mossTest = {
-      go: (g: { bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; calm?: boolean; strip?: boolean; guide?: SetupStep | false }) => {
+      go: (g: { bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false }) => {
+        setBotTab(g.botTab);
+        if (typeof g.botPanel === "string" || (g.page === "settings" && g.bot !== undefined && g.bot !== "")) setBotOpens((n) => n + 1);
         if (g.calm !== undefined) faceMotion.calm = g.calm;
         if (g.guide !== undefined) { setGuideStep(g.guide === false ? undefined : g.guide); setGuide(g.guide === false ? "closed" : "open"); }
         setStripShown(g.strip !== false);
@@ -184,7 +190,10 @@ export function App() {
         />
       ) : null}
       {botPanel !== undefined && settings === undefined && view.bots.some((b) => b.id === botPanel) ? (
-        <BotPanel bot={view.bots.find((b) => b.id === botPanel)!} aside={dialogAside} onClose={() => { const id = botPanel; setBotPanel(undefined); document.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(id)}"]`)?.focus(); }} />
+        <BotPanel
+          key={botOpens} bot={view.bots.find((b) => b.id === botPanel)!} aside={dialogAside} {...(botTab !== undefined ? { tab: botTab } : {})}
+          onClose={() => { const id = botPanel; setBotPanel(undefined); setBotTab(undefined); document.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(id)}"]`)?.focus(); }}
+        />
       ) : null}
     </div>
   );
