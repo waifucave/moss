@@ -34,28 +34,35 @@ struct BotRoutines: View {
                 if let routines, !routines.isEmpty {
                     Section {
                         ForEach(routines) { routine in
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(Sealed.visible(routine.name)).font(.headline).fadesWhenLong(wrapLines: 2)
-                                Text(state(routine.state)).font(.subheadline).foregroundStyle(Theme.subtle)
-                                ForEach(routine.triggers.indices, id: \.self) { i in
-                                    Text(Sealed.visible(routine.triggers[i].summary)).font(.body)
+                            HStack(alignment: .center, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(Sealed.visible(routine.name)).font(.headline).fadesWhenLong(wrapLines: 2)
+                                    Text(state(routine.state)).font(.subheadline).foregroundStyle(Theme.subtle)
+                                    ForEach(routine.triggers.indices, id: \.self) { i in
+                                        Text(Sealed.visible(routine.triggers[i].summary)).font(.body)
+                                    }
+                                    if let next = routine.nextRunAt, routine.state == "active" {
+                                        let date = Date(timeIntervalSince1970: Double(next) / 1000)
+                                        Text("Next run \(date.formatted(date: .abbreviated, time: .shortened))")
+                                            .font(.footnote).foregroundStyle(Theme.subtle)
+                                    }
+                                    if let why = routine.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
                                 }
-                                if let next = routine.nextRunAt, routine.state == "active" {
-                                    let date = Date(timeIntervalSince1970: Double(next) / 1000)
-                                    Text("Next run \(date.formatted(date: .abbreviated, time: .shortened))")
-                                        .font(.footnote).foregroundStyle(Theme.subtle)
+                                .accessibilityElement(children: .combine)
+                                Spacer(minLength: 0)
+                                Menu("Ask \(bot.name)", systemImage: "bubble.left") {
+                                    Button("Ask \(bot.name) to run it now") { ask(routine, pause: false) }
+                                    if routine.state == "active" {
+                                        Button("Ask \(bot.name) to pause it") { ask(routine, pause: true) }
+                                    }
                                 }
-                                if let why = routine.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.bordered)
+                                .buttonBorderShape(.circle)
+                                .controlSize(.large)
+                                .disabled(sending)
+                                .accessibilityLabel("Ask \(bot.name) about \(Sealed.visible(routine.name))")
                             }
-                            .accessibilityElement(children: .combine)
-                            Menu("Ask \(bot.name)", systemImage: "bubble.left") {
-                                Button("Ask \(bot.name) to run it now") { ask(routine, pause: false) }
-                                if routine.state == "active" {
-                                    Button("Ask \(bot.name) to pause it") { ask(routine, pause: true) }
-                                }
-                            }
-                            .disabled(sending)
-                            .accessibilityLabel("Ask \(bot.name) about \(Sealed.visible(routine.name))")
                         }
                     } header: { FormHeader(bot.name) } footer: {
                         Text("Asking sends a message in this conversation. Edit routines on your computer.").foregroundStyle(Theme.subtle)
