@@ -40,6 +40,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func markRead(bot: String) async throws
 
     /// `session.list`.
+    func sessionConnections() async throws -> [SessionConnection]
+    func environmentStates() async throws -> [CodeEnvironment]
     func sessions() async throws -> [SessionRow]
     /// `session.history`.
     func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage
@@ -166,6 +168,8 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 
 public extension EngineClient {
     func botMoods() async -> [String: String] { [:] }
+    func sessionConnections() async throws -> [SessionConnection] { [] }
+    func environmentStates() async throws -> [CodeEnvironment] { [] }
     func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)

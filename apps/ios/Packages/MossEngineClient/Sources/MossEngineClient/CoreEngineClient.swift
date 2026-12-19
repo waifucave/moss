@@ -884,6 +884,18 @@ public actor CoreEngineClient: EngineClient {
         catch LinkError.rpc(let code, let words, _) where code != -32603 && code != -32700 { throw SettingsRefused(words: words) }
     }
 
+    public func sessionConnections() async throws -> [SessionConnection] {
+        let c = try await link()
+        let connections = try await c.sessionConnections()
+        guard conn === c else { throw CancellationError() }
+        return connections
+    }
+    public func environmentStates() async throws -> [CodeEnvironment] {
+        let c = try await link()
+        let states = try await c.environmentStates()
+        guard conn === c else { throw CancellationError() }
+        return states
+    }
     public func sessions() async throws -> [SessionRow] { try await link().sessions() }
 
     // MARK: Sending

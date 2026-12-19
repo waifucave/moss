@@ -442,6 +442,16 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { Records.settingsEntry(try await c.settingsSet(computer: computer, id: id, value: Records.coreSettingValue(value), confirmed: confirmed)) }
     }
     func createBot(name: String, model: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model)) } }
+    private struct Links: Decodable { let pairs: [SessionConnection] }
+    private struct Computers: Decodable { let computers: [CodeEnvironment] }
+    func sessionConnections() async throws -> [SessionConnection] {
+        let json = try await mapped { try await c.call(method: "session.links", paramsJson: "{}") }
+        return try JSONDecoder().decode(Links.self, from: Data(json.utf8)).pairs
+    }
+    func environmentStates() async throws -> [CodeEnvironment] {
+        let json = try await mapped { try await c.call(method: "computer.list", paramsJson: "{}") }
+        return try JSONDecoder().decode(Computers.self, from: Data(json.utf8)).computers
+    }
     func sessions() async throws -> [MossPhoneKit.SessionRow] { try await mapped { try await c.sessions().map(Records.session) } }
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
         try await mapped { Records.page(try await c.history(session: session, before: beforeSeq, limit: limit)) }
