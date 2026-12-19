@@ -159,7 +159,7 @@ export function App() {
     setListeningBot((cur) => (on ? botId : cur === botId ? undefined : cur));
   }, [botId]);
   if (typeof __MOSS_TEST_BUILD__ === "string" && menuScene) {
-    return <div style={{ background: "#333", width: 340 }}><MenuPanel key={menuScene} preview={menuScene} /></div>;
+    return <div style={{ background: "#393735", width: 340, height: 620 }}><MenuPanel key={menuScene} preview={menuScene} /></div>;
   }
   return (
     <div className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>

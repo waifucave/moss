@@ -58,7 +58,7 @@ export function MenuPanel({ preview }: { preview?: string }) {
   const cards = view.cards.filter(c => !c.bot || c.bot === bot?.id);
   const mood = cards.length ? "asking" : view.botsRun?.state === "paused" ? "asleep" : bot?.mood ?? "idle";
   const tint = makeBot(bot?.name ?? "MOSS", bot?.face as Parameters<typeof makeBot>[1]).color;
-  return <div className="bot-menu" ref={box} style={{ "--tint": tint } as CSSProperties}>
+  return <div className="menu-bar-panel" ref={box} style={{ "--tint": tint } as CSSProperties}>
     <button className="menu-full icon-button" aria-label="Open conversation in MOSS" onClick={() => api.menuAction?.({ open: "conversation" })}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg>
     </button>
