@@ -285,7 +285,7 @@ export interface PluginMcpOptions {
    *  indexes it in `Glossary`, and a call to it is refused (`call`); `always` preloads it; `on-demand` puts it behind
    *  `Glossary`. Read at each listing and each call, so a change reaches the next turn and the next call. */
   availability?(server: string, tool: string): ToolAvailability | undefined;
-  /** Yields one event-loop turn between starting or publishing servers (default `setImmediate`). */
+  /** Yields one event-loop turn between starting or publishing servers (default `setTimeout(..., 0)`). */
   turn?(): Promise<void>;
 }
 
@@ -405,7 +405,7 @@ export class PluginMcp {
 
   constructor(o: PluginMcpOptions) {
     this.#o = o;
-    this.#turn = o.turn ?? (() => new Promise<void>((resolve) => { setImmediate(resolve); }));
+    this.#turn = o.turn ?? (() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
     const offWatch = o.registry.watch((change) => {
       if (change.type !== "entries" || change.point === "mcpServers") void this.refresh();
     });

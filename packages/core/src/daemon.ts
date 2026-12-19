@@ -6417,14 +6417,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       });
       console.error("[parts] the computer node, the browser and the agents are up");
       point("parts: the computer node, the browser and the agents are up");
-      if (windowSeen) daemonParts.node?.appConnected();
+      const startedParts = daemonParts;
+      const nextPartsTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+      if (windowSeen) blocking("parts: app connected", () => startedParts.node?.appConnected());
       // G1: the settings list's record stream and its two link methods, over the links and this environment's node.
       void settingsListWire.linksUp(links, contractSecrets).catch((err: unknown) => console.error(`[settings list] not started (${err instanceof Error ? err.name : "error"})`));
       // The screen's viewer doors, on the plugin host's one stream hub: a plugin holding `screen.remote` opens the session's streams
       // (`streams.fromEngine` / `streams.intoEngine`), and the app's window opens the same by name (`stream.*`).
-      {
+      blocking("parts: screen doors wired", () => {
         const hub = pluginHost?.streams;
-        const remote = daemonParts.screen?.remote;
+        const remote = startedParts.screen?.remote;
         // A closed window's remote screen sessions end at once, not after the attach wait.
         // The MOSS server is made before the parts start (createMossServer, above); said loudly if it isn't there, never silently skipped.
         const server = mossServer;
@@ -6443,22 +6445,26 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             for (const name of Object.keys(doors)) delete mossLaneHandlers[name];
           };
         }
-      }
+      });
+      await nextPartsTurn();
+      if (partsStopping || daemonParts !== startedParts) return void (await closeStarted());
       try {
         const made = blocking("parts: the scratch folders' home backfilled", () => backfillEntryHomes(mossHome));
         if (made > 0) console.error(`[mounts] ${made} scratch folder${made === 1 ? "" : "s"} given the home/ the engine keeps for live folders`);
       } catch (err) { console.error(`[mounts] the scratch folders' home/ weren't backfilled: ${err instanceof Error ? err.message : String(err)}`); }
-      const cloudPoint = daemonParts.node?.cloud;
+      const cloudPoint = startedParts.node?.cloud;
       if (cloudPoint) beforeCloudPluginRemoved = (id, action) => cloudPoint.guardRemoval(id, action);
-      okTicks.flush();
-      if (partsStopping) return void (await closeStarted());
+      blocking("parts: ok ticks flushed", () => okTicks.flush());
+      if (partsStopping || daemonParts !== startedParts) return void (await closeStarted());
       // The lease is read now: a `host.start: "main"` host half starts here when this computer is the main (no lease
       // here: it is its own).
-      const mainHere = daemonParts.main;
+      const mainHere = startedParts.main;
       blocking("parts: the main computer told to the plugin host", () => setPluginMain(mainHere));
+      await nextPartsTurn();
+      if (partsStopping || daemonParts !== startedParts) return void (await closeStarted());
       // The record bots' definitions on the person's other computers: in the background, never on the start path (its first
       // look and each catch-up run without being waited for); never fatal to the rest.
-      const syncedService = daemonParts.bots?.bots;
+      const syncedService = startedParts.bots?.bots;
       const syncedRecords = syncedService?.records;
       if (syncedService !== undefined && syncedRecords !== undefined) {
         void blocking("parts: the bots' sync asked", () => startBotSync({
@@ -6472,7 +6478,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       }
       // A bot's commands that were waiting for the person when MOSS last stopped: their cards raised again, and an answer
       // recorded but not yet told sent now (bots/deferred-commands.ts). Never awaited: a paused bot's message only waits.
-      const waitingSide = daemonParts.bots;
+      const waitingSide = startedParts.bots;
       if (waitingSide !== undefined && waitingCommands !== undefined) {
         const waiting = waitingCommands;
         blocking("parts: the bots' waiting commands asked", () => {
@@ -6488,34 +6494,39 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // or is deleted (`onSessionDeleted`). Off Windows none ever runs.
       // The listeners go with the gate, the bot service and the registry when the parts close.
       if (process.platform === "win32") {
-        const side = daemonParts.bots;
-        const levels = daemonParts.node?.registry;
+        const side = startedParts.bots;
+        const levels = startedParts.node?.registry;
         blocking("parts: the background commands' ends wired", () => endWindowsBackgroundOn({ ...(side === undefined ? {} : { gate: side.gate, bots: side.bots }), ...(levels === undefined ? {} : { levels }) }));
       }
+      await nextPartsTurn();
+      if (partsStopping || daemonParts !== startedParts) return void (await closeStarted());
       // The activity feed reads the session host: its sessions' states, tools and cards, never their words. A session that
       // stops takes its live pictures with it.
-      const botsSide = daemonParts?.bots;
+      const botsSide = startedParts.bots;
       if (botsSide !== undefined) {
-        activityTracker = new ActivityTracker({
-          host: botsSide.host, feed: activityFeed, now: () => Date.now(),
-          botName: (id) => { const name = botsSide.bots.get(id)?.name; return typeof name === "string" ? name : undefined; },
-          botIds: () => botsSide.bots.list().map((b) => b.id),
-          isPaused: () => botsSide.gate.paused,
-          isBotAsleep: (id) => {
-            const b = botsSide.bots.get(id);
-            if (b === undefined) return false;
-            return b.state === "paused" || b.state === "asleep" || botsSide.host.isAsleep(b.mainSession);
-          },
-          watchAvailability: (fn) => {
-            const offGate = botsSide.gate.watch(fn);
-            const offBots = botsSide.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bots_paused") fn(); });
-            return () => { offGate(); offBots(); };
-          },
-          onSessionEnded: (id) => { browserDrives.sessionEnded(id); livePictures.sessionEnded(id); void endWindowsBackgroundOf(id, "its conversation ended"); },
+        blocking("parts: the activity feed started", () => {
+          activityTracker = new ActivityTracker({
+            host: botsSide.host, feed: activityFeed, now: () => Date.now(),
+            botName: (id) => { const name = botsSide.bots.get(id)?.name; return typeof name === "string" ? name : undefined; },
+            botIds: () => botsSide.bots.list().map((b) => b.id),
+            isPaused: () => botsSide.gate.paused,
+            isBotAsleep: (id) => {
+              const b = botsSide.bots.get(id);
+              if (b === undefined) return false;
+              return b.state === "paused" || b.state === "asleep" || botsSide.host.isAsleep(b.mainSession);
+            },
+            watchAvailability: (fn) => {
+              const offGate = botsSide.gate.watch(fn);
+              const offBots = botsSide.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bots_paused") fn(); });
+              return () => { offGate(); offBots(); };
+            },
+            onSessionEnded: (id) => { browserDrives.sessionEnded(id); livePictures.sessionEnded(id); void endWindowsBackgroundOf(id, "its conversation ended"); },
+          });
+          activityTracker.start();
         });
-        const tracker = activityTracker;
-        blocking("parts: the activity feed started", () => tracker.start());
       }
+      await nextPartsTurn();
+      if (partsStopping || daemonParts !== startedParts) return void (await closeStarted());
       // The node is up with its ticks loaded: list the plugins' servers again, so a per-computer server this computer
       // ticks starts now (the registry's first listing ran before the node, when no server was ticked here yet).
       void pluginMcp?.refresh();

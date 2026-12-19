@@ -15,6 +15,7 @@ import type { DeviceChange, DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import type { SecretStore } from "../contracts/secret-store";
+import { during } from "../loop-watch";
 import { RecordStream } from "../sync/record-stream";
 import type { SettingsSources } from "./entries";
 import { mountSettingsLink } from "./rpc";
@@ -199,8 +200,12 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
           isPairedComputer: (device) => { const d = l.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
           peerFeatures: (device) => l.transport.links().find((v) => v.peer === device && v.up)?.features,
         });
+        // Yield one loop turn before building this environment's record so start-up handlers don't pile into one tick.
+        await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+        if (links !== l) return;
         // This environment's record is built first, so the stream's first look finds it.
-        await list.refresh().catch((e: unknown) => o.log(`[settings list] build: ${e instanceof Error ? e.message : String(e)}`));
+        await during("settings list: initial refresh", () => list.refresh()).catch((e: unknown) => o.log(`[settings list] build: ${e instanceof Error ? e.message : String(e)}`));
+        if (links !== l) return;
         stream?.close();
         stream = await RecordStream.start<string>({
           home: o.home, prefix: SETTINGS_LIST_STREAM_PREFIX, fileName: "settings-list-records", self: l.key.id, key: l.key, store, transport: l.transport, registry: l.registry,

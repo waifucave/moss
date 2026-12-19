@@ -57,7 +57,7 @@ export interface CorePluginHostOptions {
   invocations?: InvocationTable;
   /** A worker's log lines (`pluginHost.log`), for `logs/plugins/<id>.log`; only for a plugin on that link. */
   log?(pluginId: string, lines: readonly string[]): void;
-  /** Yields one event-loop turn before connecting a new host process (default `setImmediate`; in-process fake hosts override). */
+  /** Yields one event-loop turn before connecting a new host process (default `setTimeout(..., 0)`; in-process fake hosts override). */
   turn?(): Promise<void>;
 }
 
@@ -96,7 +96,7 @@ export class CorePluginHost implements PluginHost {
 
   constructor(o: CorePluginHostOptions) {
     this.#o = o;
-    this.#turn = o.turn ?? (() => new Promise<void>((resolve) => { setImmediate(resolve); }));
+    this.#turn = o.turn ?? (() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
     this.computer = o.computer;
     this.invocations = o.invocations ?? new InvocationTable();
   }
