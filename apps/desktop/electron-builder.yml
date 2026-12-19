@@ -103,6 +103,9 @@ publish:
   owner: waifucave
   repo: moss
 mac:
+  extraResources:
+    - from: out/daemon/preview
+      to: preview
   # The dmg to install, and the zip electron-updater updates from. Apple silicon only (spec §3.1).
   target:
     - target: dmg

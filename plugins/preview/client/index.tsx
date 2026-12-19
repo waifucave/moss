@@ -3,7 +3,7 @@
 // and shows a plain state for each thing that can be missing: the tool, a running device, a stream this MOSS can't run yet, a run that ended.
 import { usePluginApi, useT } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ENDED_EVENT, FRAMES_STREAM, type Device, type EndedEvent, type OpenAnswer, type StatusAnswer } from "../shared/protocol";
+import { DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, type Device, type EndedEvent, type OpenAnswer, type StatusAnswer } from "../shared/protocol";
 import { Screen } from "./screen";
 
 export { screenDecoders } from "./screen";
@@ -33,6 +33,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
   const [owner] = useState(() => crypto.randomUUID());
   const [liveInput, setLiveInput] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [getting, setGetting] = useState(false);
   const [ended, setEnded] = useState(false);
   const attempted = useRef("");
   const latest = useRef(0);
@@ -43,20 +44,30 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
       const s = await api.host.call<StatusAnswer>("status", { udid: preferred ?? shownUdid.current });
       if (request !== latest.current) return;
       setStatus(s);
+      if (shownUdid.current && !s.devices.some((d) => d.udid === shownUdid.current && d.state === "Booted")) {
+        const previous = shownUdid.current;
+        shownUdid.current = "";
+        attempted.current = "";
+        setStream(null);
+        setEnded(false);
+        setNote(null);
+        void api.host.call("close", { owner, udid: previous }).catch(() => undefined);
+      }
       setUdid((now) => (s.devices.some((d) => d.udid === now) ? now : (s.devices.find((d) => d.state === "Booted") ?? s.devices[0])?.udid ?? ""));
     } catch (err) {
+      if (request !== latest.current) return;
       setNote({ text: t("preview.failed", { message: err instanceof Error ? err.message : String(err) }), problem: true });
     }
-  }, [api, t]);
+  }, [api, t, owner]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
   // A download can outlive a panel or its RPC. Only watch while it is in flight.
   useEffect(() => {
-    if (status?.tool.kind !== "needs-tool" || status.tool.state !== "fetching") return;
+    if (getting || status?.tool.kind !== "needs-tool" || status.tool.state !== "fetching") return;
     const timer = setTimeout(() => void refresh(), 750);
     return () => clearTimeout(timer);
-  }, [status, refresh]);
+  }, [status, refresh, getting]);
 
   useEffect(() => {
     if (!ended) return;
@@ -98,7 +109,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
   }, [api, t, owner]);
 
   const call = useCallback(async (name: string, args: unknown) => {
-    const r = (await api.host.call(name, args).catch((e) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }))) as { ok?: boolean; message?: string };
+    const r = (await api.host.call(name, args, name === "boot" ? { timeoutMs: 330_000 } : undefined).catch((e) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }))) as { ok?: boolean; message?: string };
     if (r?.ok === false && r.message) setNotice(t("preview.failed", { message: r.message }));
     else if (r?.ok === true) setNotice(null);
     return r;
@@ -115,7 +126,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
       if (a.kind === "streaming") setLiveInput(a.liveInput === true);
       else if (a.kind === "cannot-stream") setNote({ text: t("preview.cantStream", { message: a.message }), problem: true });
       else if (a.kind === "failed") setNote({ text: t("preview.failed", { message: a.message }), problem: true });
-      else if (a.kind === "needs-tool") await refresh();
+      else if (a.kind === "needs-tool") { attempted.current = ""; await refresh(); }
     } catch (err) {
       setNote({ text: t("preview.failed", { message: err instanceof Error ? err.message : String(err) }), problem: true });
     }
@@ -124,7 +135,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
 
   useEffect(() => {
     if (status?.devices.some((d) => d.udid === udid && d.state === "Booted") && !stream && !busy && !ended && attempted.current !== udid) void show();
-  }, [status, udid]);
+  }, [status, udid, busy]);
 
   const boot = async () => {
     setNote({ text: t("preview.booting") });
@@ -139,6 +150,21 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
     setBusy(false);
     setNote((n) => (n?.problem ? n : null));
     await refresh();
+  };
+
+  const selectDevice = async (next: string) => {
+    setBusy(true);
+    setEnded(false);
+    attempted.current = "";
+    const previous = shownUdid.current;
+    shownUdid.current = "";
+    setUdid(next);
+    setStream(null);
+    setNote(null);
+    setNotice(null);
+    setCharNotice(null);
+    await Promise.all([refresh(next), api.host.call("close", { owner, udid: previous }).catch(() => undefined)]);
+    setBusy(false);
   };
 
   const shutdown = async () => {
@@ -156,16 +182,17 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
   };
 
   const getTool = async () => {
-    setBusy(true);
-    setStatus({ tool: { kind: "needs-tool", state: "fetching", size: 0 }, devices: [] });
-    // The durable download status is authoritative even when this call times out.
-    setBusy(false);
+    if (status?.tool.kind !== "needs-tool") return;
+    setGetting(true);
+    setNote(null);
     try {
-      await api.host.call("fetchTool");
+      // The SDK's component download waits through a layer timeout. A generic host
+      // invocation can time out while the engine is still unpacking the archive.
+      await api.downloads.fetch(DOWNLOAD);
+      await refresh();
     } catch (err) {
-      setNote({ text: err instanceof Error ? err.message : String(err), problem: true });
-    }
-    await refresh();
+      setStatus({ tool: { kind: "needs-tool", state: "failed", size: status.tool.size, error: err instanceof Error ? err.message : String(err) }, devices: [] });
+    } finally { setGetting(false); }
   };
 
   if (status === undefined) {
@@ -181,9 +208,9 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
     return (
       <div className="pv">
         <div className="pv__note" data-preview="status" role="status">
-          <p>{busy || tool.state === "fetching" ? t("preview.fetching") : t("preview.needsTool", { size: megabytes(tool.size) })}</p>
-          {tool.state === "failed" && <p data-problem="true">{t("preview.getFailed", { error: tool.error ?? t("preview.retry") })}</p>}
-          <button type="button" className="pv__button" disabled={busy || tool.state === "fetching"} onClick={() => void getTool()}>{tool.state === "failed" ? t("preview.retry") : t("preview.getTool")}</button>
+          <p>{getting || tool.state === "fetching" ? t("preview.fetching") : t("preview.needsTool", { size: megabytes(tool.size) })}</p>
+          {!getting && tool.state === "failed" && <p data-problem="true">{t("preview.getFailed", { error: tool.error ?? t("preview.retry") })}</p>}
+          <button type="button" className="pv__button" disabled={getting || tool.state === "fetching"} onClick={() => void getTool()}>{tool.state === "failed" ? t("preview.retry") : t("preview.getTool")}</button>
         </div>
       </div>
     );
@@ -195,13 +222,13 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
     <div className="pv">
       <div className="pv__bar">
         <label className="pv__label" htmlFor="pv-device">{t("preview.device")}</label>
-        <select id="pv-device" className="pv__select" value={udid} disabled={busy} onChange={(e) => { setEnded(false); attempted.current = ""; setUdid(e.target.value); void refresh(e.target.value); setStream(null); setNote(null); setNotice(null); setCharNotice(null); void api.host.call("close", { owner, udid: shownUdid.current }).catch(() => undefined); }}>
+        <select id="pv-device" className="pv__select" value={udid} disabled={busy} onChange={(e) => void selectDevice(e.target.value)}>
           {status.devices.map((d) => <option key={d.udid} value={d.udid}>{`${d.name} (${d.runtime})`}{d.state === "Booted" ? t("preview.running") : ""}</option>)}
         </select>
-        {on && <button type="button" className="pv__button" disabled={busy} onClick={() => void shutdown()}>{t("preview.shutdown")}</button>}
+        {on && <button type="button" className="pv__button" disabled={busy} data-preview="shutdown" onClick={() => void shutdown()}>{t("preview.shutdown")}</button>}
         {on && (note?.problem || waiting) && <button type="button" className="pv__button" disabled={busy} onClick={() => void show()}>{t("preview.show")}</button>}
-        {device !== undefined && !on && <button type="button" className="pv__button" disabled={busy} onClick={() => void boot()}>{t("preview.boot")}</button>}
-        <button type="button" className="pv__button" onClick={() => void refresh()}>{t("preview.refresh")}</button>
+        {device !== undefined && !on && <button type="button" className="pv__button" disabled={busy} data-preview="boot" onClick={() => void boot()}>{t("preview.boot")}</button>}
+        <button type="button" className="pv__button" disabled={busy} onClick={() => void refresh(udid)}>{t("preview.refresh")}</button>
       </div>
       {stream !== null && note === null ? (
         <>

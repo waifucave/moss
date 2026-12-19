@@ -1,7 +1,7 @@
 // The panel, with a fake plugin API and fake decoders: the states (loading, needs the tool, can't stream yet, streaming), frames that arrive over the
 // stream and are drawn, a tap and a swipe on the picture as points of the picture, typing, and the beat of release on close.
 import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, jest, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,11 +31,17 @@ function fakes(status: StatusAnswer, open: OpenAnswer): { api: any } & Fakes {
   const listeners = new Map<string, (d: unknown) => void>();
   const attach = () => { const s = new ReadableStream<Uint8Array>({ start: (c) => { controller = c; } }); accepting.get(FRAMES_STREAM)?.(s, { udid: UDID }); };
   const api = {
+    downloads: { fetch: async (name: string) => {
+      calls.push({ name: "downloads.fetch", args: name });
+      if (replies.error) throw replies.error;
+      if (replies.ready) Object.assign(status, READY_STATUS);
+      return { base: "/_x/preview/baguette/" };
+    } },
     sessions: { get: async (id: string) => ({ id }) },
     host: {
       call: async (name: string, args: any) => {
         calls.push({ name, args });
-        if (name === "status") return status;
+        if (name === "status") return { ...status };
         if (name === "open") {
           if (open.kind === "streaming") {
             attach();
@@ -97,7 +103,85 @@ describe("the panel's states", () => {
     expect(document.querySelector("canvas")).toBeNull();
     fireEvent.click(screen.getByText(text("preview.getTool")));
     await flush();
-    expect(f.calls.map((c) => c.name)).toContain("fetchTool");
+    expect(f.calls.map((c) => c.name)).toContain("downloads.fetch");
+  });
+
+  test("a fetch already in progress becomes a list and a picture without reopening", async () => {
+    const before: StatusAnswer = { tool: { kind: "needs-tool", state: "fetching", size: 9 }, devices: [] };
+    const f = fakes(before, STREAMING);
+    jest.useFakeTimers();
+    try {
+      await act(async () => { mount(f); });
+      expect(status()?.textContent).toContain(text("preview.fetching"));
+      Object.assign(before, READY_STATUS);
+      await act(async () => { jest.advanceTimersByTime(800); });
+      expect(document.querySelector("select")?.textContent).toContain("iPhone 17");
+      expect(f.calls.filter((c) => c.name === "open")).toHaveLength(1);
+    } finally { jest.useRealTimers(); }
+  });
+
+  test("a failed download is retryable and the retry opens the booted simulator", async () => {
+    const f = fakes({ tool: { kind: "needs-tool", state: "absent", size: 9 }, devices: [] }, STREAMING);
+    f.replies.error = new Error("Connection interrupted");
+    mount(f);
+    await flush();
+    fireEvent.click(screen.getByText(text("preview.getTool")));
+    await flush();
+    expect(status()?.textContent).toContain("Connection interrupted");
+    delete f.replies.error;
+    f.replies.ready = true;
+    fireEvent.click(screen.getByText(text("preview.retry")));
+    await flush();
+    expect(document.querySelector("canvas")).not.toBeNull();
+    expect(f.calls.filter((c) => c.name === "downloads.fetch")).toHaveLength(2);
+  });
+
+  test("a slow first picture leaves the decoder mounted and a stream end reconnects after checking the device", async () => {
+    jest.useFakeTimers();
+    try {
+      const current = structuredClone(READY_STATUS);
+      const f = fakes(current, STREAMING);
+      await act(async () => { mount(f); });
+      await act(async () => { jest.advanceTimersByTime(10_001); });
+      expect(screen.getByText(text("preview.waiting"))).toBeDefined();
+      expect(document.querySelector("canvas")).not.toBeNull();
+      await f.emit(ENDED_EVENT, { udid: UDID, code: 0 });
+      await act(async () => { jest.advanceTimersByTime(2501); });
+      expect(f.calls.filter((c) => c.name === "open")).toHaveLength(2);
+      current.devices[0]!.state = "Shutdown";
+      await f.emit(ENDED_EVENT, { udid: UDID, code: 0 });
+      await act(async () => { jest.advanceTimersByTime(2501); });
+      expect(screen.getByText(text("preview.boot"))).toBeDefined();
+      expect(f.calls.filter((c) => c.name === "open")).toHaveLength(2);
+    } finally { jest.useRealTimers(); }
+  });
+
+  test("missing Xcode or an empty device list gives installation steps", async () => {
+    mount(fakes({ tool: { kind: "ready" }, devices: [], problem: "simctl unavailable" }, STREAMING));
+    await flush();
+    expect(status()?.textContent).toContain("Install Xcode");
+    cleanup();
+    mount(fakes({ tool: { kind: "ready" }, devices: [] }, STREAMING));
+    await flush();
+    expect(status()?.textContent).toContain("Install an iOS runtime");
+  });
+
+  test("boot shows the picture and manual shutdown returns to the list", async () => {
+    const devices = structuredClone(READY_STATUS);
+    devices.devices[0]!.state = "Shutdown";
+    const f = fakes(devices, STREAMING);
+    mount(f);
+    await flush();
+    devices.devices[0]!.state = "Booted";
+    fireEvent.click(screen.getByText(text("preview.boot")));
+    await flush();
+    expect(document.querySelector("canvas")).not.toBeNull();
+    expect(document.querySelector("option")?.textContent).toContain("Running");
+    devices.devices[0]!.state = "Shutdown";
+    fireEvent.click(screen.getByText(text("preview.shutdown")));
+    await flush();
+    expect(f.calls.some((c) => c.name === "shutdown")).toBe(true);
+    expect(document.querySelector("canvas")).toBeNull();
   });
 
   test("off a Mac it says in one plain sentence that it needs a Mac with Xcode's iOS Simulator, with no button and no RpcCallError text", async () => {

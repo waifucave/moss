@@ -700,7 +700,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     if (r === undefined || !r.enabled || !RUNNING_STATES.has(r.state)) pointMessages.endPlugin(c.id);
   });
   // A plugin's pinned downloads (`downloads.*`): fetched when it asks, removed with it.
-  const downloads = new PluginDownloads({ home: o.home, log });
+  const downloads = new PluginDownloads({ home: o.home, log, ...(process.platform === "darwin" && process.arch === "arm64" ? { carriedPreview: join(dirname(process.execPath), "..", "preview") } : {}) });
   /** Set below, once the servers and spawns exist: it asks them what still runs from a download. */
   let sweepDownloads: (id: string) => void = () => {};
   const offDownloadsRegistry = o.registry.watch((c) => {

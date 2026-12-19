@@ -68,6 +68,21 @@
         "lang": "en",
         "file": "locales/en.json"
       }
-    ]
+    ],
+    "mcpServers": {
+      "preview": {
+        "type": "host",
+        "scope": "agents",
+        "perComputer": true,
+        "when": {
+          "os": [
+            "macos"
+          ]
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      }
+    }
   }
 }

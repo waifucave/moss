@@ -1,11 +1,16 @@
-import { Input } from "./input";
 // The host half of the device preview (its `host.entry`). It lists the simulators and boots, installs and launches on them through `xcrun simctl`,
-// runs baguette's `tap`, `swipe` and `type` for the touches and the typing the panel sends, and pumps baguette's `stream` (AVCC) to the panel over
+// uses a persistent baguette input session for touches and typing, and pumps baguette's `stream` (AVCC) to the panel over
 // the `frames` stream, one chunk at a time, so a panel that reads slowly slows the tool. The tool is a download of this plugin: until it is ready
 // every command says it needs the tool. How the stream's bytes arrive is `stream-source.ts`'s alone.
 //
 // Exports (the plugin SDK's host module): start(api) / stop(), and `ui`, what the panel calls: status, fetchTool, boot, install, launch, open,
 // close, tap, swipe, key, type.
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { HostPluginApi, McpServerTransport } from "@waifucave/moss-plugin-sdk";
+import { Input } from "./input";
+import { servePreview } from "./tools";
 import { devicePoint, framePoint, type DevicePoint } from "../shared/geometry";
 import { BAGUETTE, DEFAULT_PIXELS_PER_POINT, DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, KEY_CODES, PIXELS_PER_POINT_BY_FAMILY, PLUTIL, TYPE_MAX, XCRUN, type Device, type Done, type OpenAnswer, type PicturePoint, type PictureSwipe, type StatusAnswer, type ToolState } from "../shared/protocol";
 import { makeStartStream, type SpawnOutside, type StartStream, type StreamHandle } from "./stream-source";
@@ -103,6 +108,7 @@ export class PreviewHost {
       const all = (JSON.parse(r.stdout) as { devices?: Record<string, { udid?: unknown; name?: unknown; state?: unknown; deviceTypeIdentifier?: unknown }[]> }).devices ?? {};
       const out: Device[] = [];
       for (const [runtime, list] of Object.entries(all)) {
+        if (!runtime.includes(".SimRuntime.iOS-")) continue;
         for (const d of list) {
           if (typeof d.udid !== "string" || !UDID_RE.test(d.udid) || typeof d.name !== "string") continue;
           const type = typeof d.deviceTypeIdentifier === "string" ? types.get(d.deviceTypeIdentifier) : undefined;
@@ -184,6 +190,8 @@ export class PreviewHost {
     return d?.points !== undefined ? framePoint(x, y, fw, fh, d.points.width, d.points.height) : devicePoint(x, y, fw, fh, d?.scale ?? DEFAULT_PIXELS_PER_POINT);
   }
 
+  devices() { return this.#devices(); }
+
   async status(preferred?: string): Promise<StatusAnswer> {
     const tool = await this.#tool();
     if (tool.kind !== "ready") return { tool, devices: [] };
@@ -193,6 +201,8 @@ export class PreviewHost {
 
   /** Fetches the tool (the engine checks its size and SHA-256 before it unpacks anything). */
   async fetchTool(): Promise<ToolState> {
+    const before = await this.#tool();
+    if (before.kind !== "needs-tool") return before;
     try {
       await this.#api.downloads.fetch(DOWNLOAD);
     } catch (err) {
@@ -268,6 +278,20 @@ export class PreviewHost {
     const result = await this.#simctl(["bootstatus", udid, "-b"], BOOT_MS);
     if (!agent && this.#session?.udid !== udid) this.#release(udid);
     return result;
+  }
+
+  async screenshot(a: unknown) {
+    if (!isObject(a) || typeof a.udid !== "string" || !UDID_RE.test(a.udid)) throw new Error("That isn't a simulator's id");
+    // outside.run decodes stdout as text. Use a private, host-chosen file for the PNG.
+    const dir = await mkdtemp(join(tmpdir(), "preview-screen-"));
+    try {
+      const file = join(dir, "screen.png");
+      const result = await this.#simctl(["io", a.udid, "screenshot", "--type=png", file]);
+      if (!result.ok) throw new Error(result.message);
+      const png = await readFile(file);
+      if (png.length < 24 || png.toString("hex", 0, 8) !== "89504e470d0a1a0a") throw new Error("Simulator returned no PNG picture.");
+      return { data: png.toString("base64"), width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+    } finally { await rm(dir, { recursive: true, force: true }); }
   }
 
   async install(a: unknown): Promise<Done> {
@@ -391,7 +415,7 @@ export class PreviewHost {
   }
 
   async touch(a: unknown): Promise<Done> {
-    if (!isObject(a) || !["down", "move", "up"].includes(String(a.phase))) return refuse("Unknown touch phase");
+    if (!isObject(a) || typeof a.phase !== "string" || !["down", "move", "up"].includes(a.phase)) return refuse("Unknown touch phase");
     const frame = this.#frame(a.udid, a.frameWidth, a.frameHeight);
     const x = num(a.x), y = num(a.y);
     if (typeof frame === "string" || x === undefined || y === undefined) return refuse("A touch needs a point");
@@ -486,4 +510,8 @@ export const ui = {
   swipe: (a: unknown) => ready().swipe(a),
   key: (a: unknown) => ready().key(a),
   type: (a: unknown) => ready().type(a),
+};
+
+export const mcp = {
+  preview: (transport: McpServerTransport, api: HostPluginApi) => servePreview(transport, ready(), api.tools),
 };

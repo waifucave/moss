@@ -8,7 +8,7 @@
 // id and switches the bundled one off, as the conversation copy's row does. The copy is the plugin built as the release builds it (a folder install
 // builds a client load-time and cannot reach the SDK's screen viewer from outside the checkout), with only its id changed.
 //
-// Later steps of this unit (a booted device, the stream, a tap) are further rows after these two, in the same shape.
+// On runners with an available iOS device, exercise the same panel through its first decoded picture and shutdown.
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { OUTSIDE_PROGRAM_LINE, downloadSizeWords } from "../../packages/plugin-sdk/src/manifest/validate";
@@ -318,6 +318,42 @@ async function openPanel(ctx: ExampleCtx, title: string, key: string): Promise<P
   });
 }
 
+// Called only under previewDownloadStep's GitHub-hosted Mac guard. The panel does the
+// boot, stream and shutdown. Never stop a simulator that was already running.
+async function firstPicture(ctx: ExampleCtx) {
+  const count = await inLayer<number>(ctx, "document.querySelectorAll('#pv-device option').length");
+  if (!count) {
+    row("picture unavailable: " + JSON.stringify(await panelState(ctx)));
+    return;
+  }
+  const boot = !!await inLayer(ctx, "!!document.querySelector('[data-preview=boot]')");
+  row("devices count=" + count + " boot_needed=" + boot);
+  const started = Date.now();
+  if (boot) await pressInLayer(ctx, "Start this device", "[data-preview=boot]");
+  try {
+    const picture = await until("first decoded Simulator picture", 90_000, async () => {
+      const state = await panelState(ctx);
+      if (state?.problem) fail("preview startup: " + state.problem);
+      return inLayer<string>(ctx, `(() => {
+        const c = document.querySelector("canvas[data-preview=screen]");
+        if (!c?.width || !c.height) return;
+        const r = c.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        return JSON.stringify({ width: c.width, height: c.height, cssWidth: r.width, cssHeight: r.height });
+      })()`);
+    }, () => diagnose(ctx));
+    row("picture ms_including_boot=" + (Date.now() - started) + " " + picture);
+    const p = JSON.parse(picture);
+    if (Math.abs(p.width * p.cssHeight / (p.height * p.cssWidth) - 1) > 0.01) fail("the picture is stretched: " + picture);
+  } finally {
+    if (boot && await inLayer(ctx, "!!document.querySelector('[data-preview=shutdown]')")) {
+      await pressInLayer(ctx, "Shut down", "[data-preview=shutdown]");
+      await until("simulator shut down", 30_000, () => inLayer(ctx, "!!document.querySelector('[data-preview=boot]')"));
+      row("picture shutdown=confirmed");
+    }
+  }
+}
+
 async function fetchAndRead(ctx: ExampleCtx, parsed: { name: string; path: string }, d: PreviewManifest["downloads"][string], title: string): Promise<string> {
   await codingTab(ctx);
   const key = readManifest().contributes.ui[0]?.key ?? fail("the manifest names no panel key");
@@ -356,6 +392,7 @@ async function fetchAndRead(ctx: ExampleCtx, parsed: { name: string; path: strin
   // The plugin has no path that runs the tool for its version (its host half only spawns the stream and runs boot/tap/swipe/type), and the row runs nothing itself.
   row("tool version=not shown");
   if (layout.length > 0) fail(`the unpacked layout differs from the manifest's (root ${d.root ?? "none"}, program ${parsed.path}): ${layout.join("; ")}`);
+  await firstPicture(ctx);
   return `the engine fetched ${parsed.name} in ${ms} ms (the panel's state after: ${last?.state}), its stamp carries the pinned size ${d.size} and SHA-256, and ${parsed.path} is in the unpacked folder and executable`;
 }
 
