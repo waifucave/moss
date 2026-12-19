@@ -243,3 +243,18 @@ describe("a coding agent's card has a line of its own", () => {
     expect(summarize({ ...card, bot: "alpha" }, "Alpha", "/Users/k")!.who).toBe("Alpha's agent");
   });
 });
+
+describe("a card MOSS can't answer from here (the engine's card about MOSS's own new key)", () => {
+  test("no button is offered; one line says where it is answered, the command in code", () => {
+    const fields = { title: text("Accept MOSS's new key on this computer?"), what: text("MOSS on this computer has a new answer key.") };
+    const page = ownCardPage({ ...base, options: [{ id: "approve", kind: "approve", label: "Accept the new key" }, { id: "deny", kind: "deny", label: "Keep the old key" }], fields, notHere: "Answer it in MOSS Code on this computer, or run `moss device key reset moss` in a terminal." });
+    const body = page.slice(page.indexOf("<main"));
+    expect(body).not.toContain("seal-button");
+    expect(body).not.toContain("Accept the new key");
+    expect(body).toContain('data-state="not-here"');
+    expect(body).toContain("Answer it in MOSS Code on this computer, or run <code>moss device key reset moss</code> in a terminal.");
+    // The same card without it keeps its buttons.
+    const plain = ownCardPage({ ...base, options: [{ id: "deny", kind: "deny", label: "Keep the old key" }], fields });
+    expect(plain.slice(plain.indexOf("<main"))).toContain("seal-button");
+  });
+});

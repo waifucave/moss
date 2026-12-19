@@ -11,7 +11,7 @@
 //   it (§6.4): the model's answer is cancelled, a running tool call is recorded interrupted, and the step's pending
 //   cards are withdrawn. It never touches side threads or background agents.
 // * To an agent or a coding session, the user's message is its next prompt, queued while a turn runs, since ACP has no
-//   standard mid-turn input (S5 §8).
+//   standard mid-turn input (S5 §8); where the agent has its own (`SessionDriver.steer`, Codex's), it joins the running turn.
 // * Messages from other bots, agents, routines, plugins and task notifications fold into a running turn after its next
 //   tool call where the driver can fold (the embedded runtime), are queued where it can't (ACP agents), and start a
 //   turn when the session is idle. A note never starts a turn (§5.4 `conversation.post`, §6.1).
@@ -217,6 +217,12 @@ export interface SessionDriver {
    *  message it there. */
   readonly drivenFrom?: string;
   turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd>;
+  /** True while the person's message can reach the running turn through the agent's own way (Codex's steering), for a driver
+   *  that can't fold. Then the host records it as joining the turn (`folded`) and hands it to `steer`; when the agent took
+   *  nothing (`refused`) it goes in line for the next turn (a `message_delivery` `waiting`); when no answer came (`unclear`)
+   *  it is never sent again and is marked not delivered, saying it may have reached the agent. */
+  canSteer?(): boolean;
+  steer?(input: UserInput): Promise<"delivered" | "refused" | "unclear">;
   /** Stops the current step; the turn then ends `interrupted`. */
   interrupt(): Promise<void>;
   /** Ends the session: for an agent, ACP's cancel, then the end of its process group (§9.3). */

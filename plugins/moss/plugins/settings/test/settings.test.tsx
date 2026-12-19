@@ -4,6 +4,7 @@ import { LanguageChooser } from "../client/LanguageChooser";
 import { SECTIONS, SettingsModal, sectionsMatching } from "../client/SettingsModal";
 import type { SettingsModalProps } from "../client/types";
 import { LANGUAGES, VALUES } from "../gallery/fixtures";
+import { S } from "../client/strings";
 
 afterEach(cleanup);
 
@@ -451,15 +452,30 @@ describe("the question mark", () => {
     expect(screen.getByRole("tooltip")).toBeTruthy();
   });
 
-  test("no explanation longer than about twelve words stays visible on any page, unless it warns", () => {
+  test("no explanation longer than about twelve words stays visible on any page", () => {
     for (const section of ["account", "appearance", "notifications", "plugins", "levels"] as const) {
       cleanup();
-      setup({ section, onOpenSetup: () => undefined, onEraseEverything: () => undefined, onRequestLevel: () => undefined });
+      setup({ section, onOpenSetup: () => undefined, onDeleteAccount: () => undefined, onEraseEverything: () => undefined, onRequestLevel: () => undefined });
       const page = document.querySelector(".cl-settings__page")!;
       // A plugin's OKs are what it may do (what a setting exposes): a list of states, kept.
       const lines = [...page.querySelectorAll(".cl-settings__detail:not(.cl-settings__oks), .cl-settings__note")].map((e) => e.textContent ?? "");
-      const warns = ["Deletes everything MOSS keeps on this computer, keys too."];
-      expect(lines.filter((l) => l.split(/\s+/).length > 12 && !warns.includes(l)), section).toEqual([]);
+      expect(lines.filter((l) => l.split(/\s+/).length > 12), section).toEqual([]);
+    }
+  });
+
+  test("Delete account and Erase everything show their titles and buttons only: every word of theirs is behind the question mark", () => {
+    setup({ section: "account", onDeleteAccount: () => undefined, onEraseEverything: () => undefined });
+    for (const [title, words] of [
+      ["Delete account", [S.deleteAccountDetail, S.deleteAccountHelp]],
+      ["Erase everything", [S.eraseEverythingDetail, S.eraseEverythingHelp]],
+    ] as const) {
+      const row = [...document.querySelectorAll<HTMLElement>(".cl-settings__row")].find((r) => r.querySelector(".cl-settings__label")?.textContent === title)!;
+      expect([title, row.querySelector(".cl-settings__detail")]).toEqual([title, null]);
+      for (const w of words) expect(row.textContent).not.toContain(w);
+      const mark = row.querySelector(".cl-settings__label [data-help-mark]")!;
+      fireEvent.mouseEnter(mark);
+      expect(row.querySelector("[data-help-text]")?.textContent).toBe(`${words[0]} ${words[1]}`);
+      fireEvent.mouseLeave(mark);
     }
   });
 });

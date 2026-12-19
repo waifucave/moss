@@ -181,18 +181,18 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
    *  as each path opens), Linux (the agent runtime's own sandbox holds them, as for a local bot: the peer spawner's
    *  `peerFolderSpawnerLinux`) and Windows (the fence stamps what exists and the peer spawner checks the folder by
    *  identity before and after the run, `peerFolderSpawnerWindows`, which says itself when the folder can't be given). */
-  const prepare = (folder: string, level?: Level): { folder: PeerWriteFolder } | { why: string } => {
+  const prepare = (folder: string, level?: Level, heldLinks?: readonly string[]): { folder: PeerWriteFolder } | { why: string } => {
     const held = (os: Os | undefined) => os === "macos" || os === "linux" || os === "windows";
     if (floor === undefined || !held(floor.os) || !held(o.os) || floor.os !== o.os) return { why: `this computer gives another computer's commands no folder, so it ran without access to ${folder}` };
     let real: string;
     try { real = realpathSync.native(folder); } catch { real = ""; }
     if (real !== folder || !lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return { why: `${folder} changed before the command started, so it ran without access to it` };
     const f = { ...floor, pathFolders: floor.pathFolders() };
-    return { folder: { path: folder, denyWrite: peerFolderDenies(folder, f, level) } };
+    return { folder: { path: folder, denyWrite: peerFolderDenies(folder, f, level, heldLinks) } };
   };
   /** The look for repositories `prepare`'s denies make, made first off the event loop where `prepare` would draw them. */
-  const prepareLook = (folder: string, level?: Level): Promise<void> => {
-    if (floor === undefined || floor.os !== o.os || (floor.os !== "macos" && floor.os !== "linux" && floor.os !== "windows")) return Promise.resolve();
+  const prepareLook = (folder: string, level?: Level): Promise<string[] | undefined> => {
+    if (floor === undefined || floor.os !== o.os || (floor.os !== "macos" && floor.os !== "linux" && floor.os !== "windows")) return Promise.resolve(undefined);
     return peerFolderLookOffLoop(folder, { ...floor, pathFolders: floor.pathFolders() }, level);
   };
   return {
@@ -237,8 +237,9 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
           const parent = peerFolderParent(o.temp, o.mossHome);
           mkdirNoLinks(parent);
           peerRoot = mkdtempSync(join(parent, "peer-"));
-          if (wants !== undefined) await prepareLook(wants, ctx.level);
-          ready = wants === undefined ? undefined : prepare(wants, ctx.level);
+          // The look's held-link targets, handed to this command's draw as a value, once: the draw reads no link.
+          const heldLinks = wants === undefined ? undefined : await prepareLook(wants, ctx.level);
+          ready = wants === undefined ? undefined : prepare(wants, ctx.level, heldLinks);
           if (ready !== undefined && "why" in ready) note = ready.why;
           const folder = ready !== undefined && "folder" in ready ? ready.folder : undefined;
           spawner = folder === undefined ? o.peerSpawner(peerRoot) : o.peerSpawner(peerRoot, folder);

@@ -144,6 +144,16 @@ export const MODELS = [
   { id: "openai/gpt-5.4-mini", name: "GPT-5.4 mini", provider: "openai", providerName: "OpenAI", plugin: "moss/model-openai", efforts: ["low", "high"], images: true, signedIn: false },
 ];
 
+/** A model title of about 140 characters (the renders' long-model scene): a provider's catalogue can name a model this long. */
+export const LONG_MODEL_TITLE = "Claude Sonnet with the extended context window, the long-form research preset and the regional data residency option for European workloads";
+
+/** `models.list` for the renders' long-model scene: the fixture's models with Juniper's (Claude Sonnet) under that long title, and
+ *  a fast mode of it (`variantOf`), so a bot panel on it shows Runs on, Speed and Effort together. */
+export const LONG_MODELS = [
+  ...MODELS.map((m) => (m.id === "anthropic/claude-sonnet" ? { ...m, name: LONG_MODEL_TITLE } : m)),
+  { id: "anthropic/claude-sonnet-fast", name: `${LONG_MODEL_TITLE} (fast)`, provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", efforts: ["low", "medium", "high"], defaultEffort: "medium", images: true, signedIn: true, variantOf: { model: "anthropic/claude-sonnet", label: "fast" } },
+];
+
 /** The person's own values on the tools (one differs from its declared default; permissions mixed). */
 export const TOOL_VALUES: readonly { server: string; tool: string; availability?: "off" | "on-demand" | "always"; permission?: "allow" | "ask" | "deny" }[] = [
   { server: "moss_browser", tool: "Read", permission: "allow" },

@@ -17,7 +17,7 @@ import {
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
-import { BOTS, botId, cardsAt, sealedCard, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
+import { BOTS, botId, cardsAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
 
 export const FAKE_DEVICE = "devstudio0000000001";
 
@@ -74,6 +74,8 @@ export interface FakeEngineOptions {
   /** Bots drawn under another name (by id: the fixture's id stays, so a scene still opens it by that): the renders' long name. */
   names?: Record<string, string>;
   longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
+  /** While this file exists `models.list` answers `LONG_MODELS` (the renders' long-model scene: the page's own process writes it). */
+  longModelsWhileFile?: string;
   /** While this file exists `account.status` answers signed out (the renders' signed-out Account scene: the page's own process writes it). */
   signedOutWhileFile?: string;
   /** What `host.status` answers (the background host's state). */
@@ -626,7 +628,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "host.status":
         return o.host ?? { state: "running", crashes: 0, since: now };
       case "models.list":
-        return { models: o.models ?? (readme ? README_MODELS : MODELS), default: readme ? README_DEFAULT_MODEL : "anthropic/claude-sonnet" };
+        return { models: o.models ?? (readme ? README_MODELS : o.longModelsWhileFile !== undefined && existsSync(o.longModelsWhileFile) ? LONG_MODELS : MODELS), default: readme ? README_DEFAULT_MODEL : "anthropic/claude-sonnet" };
       case "plugin.install":
         return { id: "added-plugin", state: "found", card: "card_added_plugin" };
       case "account.status":
