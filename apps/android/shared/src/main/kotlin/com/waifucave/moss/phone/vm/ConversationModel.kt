@@ -27,6 +27,8 @@ class ConversationModel(
         data class OfSession(val session: SessionRow) : Source()
     }
 
+    var currentSession by mutableStateOf((source as? Source.OfSession)?.session)
+        private set
     var messages by mutableStateOf<List<ChatMessage>>(emptyList())
         private set
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
@@ -224,6 +226,7 @@ class ConversationModel(
             is EngineEvent.QuestionChanged -> if (event.subject == sessionID) refreshQuestion()
             // The computer's own answer for this session: the Mac and the phone show the same level and model.
             is EngineEvent.SessionChanged -> if (source is Source.OfSession && event.session.id == sessionID) {
+                currentSession = event.session
                 level = event.session.level?.takeIf { PermissionLevel.of(it) != null }
                 computerName = event.session.computer
                 val m = event.session.model

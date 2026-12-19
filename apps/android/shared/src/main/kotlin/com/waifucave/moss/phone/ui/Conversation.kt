@@ -118,6 +118,10 @@ fun ConversationScreen(
     val scope = rememberCoroutineScope()
     var pickerOpen by remember { mutableStateOf(preset.picker) }
     var controlsOpen by remember { mutableStateOf(preset.controls) }
+    androidx.activity.compose.BackHandler(enabled = controlsOpen != null || pickerOpen) {
+        if (controlsOpen == Controls.CONFIRM) controlsOpen = Controls.LEVEL
+        else { controlsOpen = null; pickerOpen = false }
+    }
     val density = LocalDensity.current
     LaunchedEffect(model) { model.run() }
     LaunchedEffect(preset.draft) { preset.draft?.let { model.draft = it } }
@@ -400,10 +404,10 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onB
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     NameText(s.session.title ?: "Session", MossType.name.copy(fontSize = MossType.line.fontSize), c.text, Modifier.testTag("session-title"))
-                    Text(listOfNotNull(AgentLook.of(s.session.backend).name, s.session.model).joinToString(" · "), style = MossType.small, color = c.secondary, maxLines = 1, modifier = Modifier.testTag("session-subtitle"))
+                    FadingText(listOfNotNull(AgentLook.of(s.session.backend).name, s.session.model).joinToString(" · "), style = MossType.small, color = c.secondary, maxLines = 1, modifier = Modifier.testTag("session-subtitle"))
                 }
                 Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(40.dp).background(c.softButton, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
-                    AgentMark(s.session.backend, 26.dp)
+                    SessionShard(model.currentSession ?: s.session, 26.dp, working = model.isRunning)
                 }
             }
         }

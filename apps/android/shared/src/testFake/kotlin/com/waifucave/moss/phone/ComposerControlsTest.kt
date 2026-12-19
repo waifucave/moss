@@ -54,6 +54,26 @@ class ComposerControlsLogicTest {
         assertEquals("ask-risky", m.level)
     }
 
+    @Test fun retryPreservesSessionChoicesAndMessageIdentity() = runTest {
+        val c = FakeEngineClient(Scenario.composerControls)
+        val m = model(c)
+        m.loadComposer()
+        m.setModel(requireNotNull(m.offers).models.first())
+        m.setEffort("medium")
+        m.setPermission(PermissionLevel.Ask)
+        val before = requireNotNull(m.offers)
+        m.draft = "Continue"
+        c.failNext = IllegalStateException("Offline")
+        assertFalse(m.send())
+        val failed = requireNotNull(m.failedSend)
+        m.retry()
+        assertEquals(failed.second, c.sent.single().third)
+        assertEquals(before.model, m.offers?.model)
+        assertEquals("medium", m.offers?.effort)
+        assertEquals(PermissionLevel.Ask.id, m.level)
+        assertEquals(1, c.levelCalls.size)
+    }
+
     @Test fun theFiveLevelsAreInTheDesktopsOrderAndOnlyFullyAutomaticAsksFirst() {
         assertEquals(listOf("read-only", "ask", "ask-risky", "accept-edits", "automatic"), PermissionLevel.values().map { it.id })
         assertEquals(listOf(PermissionLevel.Automatic), PermissionLevel.values().filter { it.needsConfirmation })

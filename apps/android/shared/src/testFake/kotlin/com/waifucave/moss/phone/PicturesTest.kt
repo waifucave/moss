@@ -44,6 +44,8 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    moss("60-living-faces", FakeLaunch.of(scenario = Scenario.multiHost)),
+    code("49-session-shards", FakeLaunch.of(scenario = Scenario.composerControls)),
     moss("01-list", FakeLaunch.of(scenario = Scenario.quiet)),
     moss("02-list-waiting", FakeLaunch.of()),
     moss("03-search", FakeLaunch.of(Screen.search)),

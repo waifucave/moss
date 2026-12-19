@@ -10,7 +10,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.ui.input.pointer.pointerInput
 import com.waifucave.moss.phone.model.PairedComputer
 import androidx.compose.material.icons.outlined.SearchOff
@@ -71,8 +74,7 @@ internal fun Modifier.fadingEdges(state: LazyListState, top: Dp = FADING_EDGE, b
     }
 
 /**
- * A first screen's fixed top: the top row, and the search field while searching, then [list] below it. The list's rows fade out at
- * its top edge as they scroll past it (Android's fading edge); nothing of ours is drawn over them. Read first by TalkBack.
+ * The list scrolls between the fixed app bar and bottom search control.
  */
 @Composable
 private fun ListWithTop(bottom: @Composable () -> Unit, top: @Composable ColumnScope.() -> Unit, list: @Composable (PaddingValues, LazyListState) -> Unit) {
@@ -232,12 +234,24 @@ private fun BotListRow(row: BotRow, now: Long, waiting: Boolean, pinned: Boolean
     }
     val pinLabel = if (pinned) "Unpin" else "Pin to the top"
     var revealed by remember(row.id) { mutableStateOf(false) }
-    Box(Modifier.pointerInput(row.id) {
-        var distance = 0f
-        detectHorizontalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
-            if (distance < -32.dp.toPx()) revealed = true
-            if (distance > 32.dp.toPx()) revealed = false
-        }) { change, dx -> distance += dx; change.consume() }
+    Box(Modifier.pointerInput(row.id, revealed) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (down.position.x < 24.dp.toPx()) return@awaitEachGesture
+            var distance = 0f
+            val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, dx ->
+                if (dx < 0 || revealed) {
+                    distance = dx
+                    change.consume()
+                }
+            } ?: return@awaitEachGesture
+            val finished = horizontalDrag(drag.id) { change ->
+                distance += change.position.x - change.previousPosition.x
+                change.consume()
+            }
+            if (finished && distance < -32.dp.toPx()) revealed = true
+            if (finished && distance > 32.dp.toPx()) revealed = false
+        }
     }) {
         if (revealed) IconButton(modifier = Modifier.align(Alignment.CenterEnd), onClick = { revealed = false; onPin() }) {
             Icon(Icons.Filled.PushPin, pinLabel, tint = c.text)
@@ -341,7 +355,7 @@ fun SessionsScreen(
         }
     }) {
         Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
-            TopBar(cards.waitingCount, "New session", { scope.launch { drawer.open() } }, onBell, onNew)
+            if (drawer.isClosed) TopBar(cards.waitingCount, "New session", { scope.launch { drawer.open() } }, onBell, onNew)
             EmptyState(Icons.Outlined.Terminal, "No session open", "Start one, or pick one from your sessions.",
                 "Sessions" to { scope.launch { drawer.open() } }, Modifier.align(Alignment.Center))
         }
@@ -370,11 +384,11 @@ private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabB
             .padding(horizontal = SIDE, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AgentMark(s.backend, 48.dp)
+        SessionShard(s, 48.dp)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             if (large) {
-                Text(s.title ?: "Untitled", style = MossType.name, color = c.text, maxLines = 3)
+                FadingText(s.title ?: "Untitled", style = MossType.name, color = c.text, maxLines = 3)
                 Text(TimeText.stamp(s.updatedAt, now), style = MossType.line, color = c.secondary)
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 NameText(s.title ?: "Untitled", MossType.name, c.text, Modifier.weight(1f).testTag("name"))
