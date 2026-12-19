@@ -1251,7 +1251,7 @@ export function botPathsJudge(
       }
       if (op.effect === "read") return;
       if (!op.top) {
-        if (!decided) throw new ContractError("refused", "a transfer's write here wasn't judged for its command first");
+        if (!decided) throw new ContractError("refused", "This environment has no approval for this transfer. Run transfer_files again and answer any approval card.");
         // The level read again at each landing (the review's should-fix 2): lowered during a long transfer, the rest
         // that the lower level wouldn't let through without asking doesn't land.
         const now = levelNow();
@@ -1274,7 +1274,7 @@ export function botPathsJudge(
         delete req.fields.detail;
         const d = await broker.request(req, signal === undefined ? {} : { signal });
         if (!d.allowed) {
-          throw new ContractError("refused", `the command was refused: ${d.by === "level" ? "this computer's level doesn't allow it" : d.by === "expired" ? "no one answered its card in time" : d.by === "withdrawn" || d.by === "cancelled" ? "the turn was stopped" : "the person declined it"}`);
+          throw new ContractError("refused", `The transfer was refused: ${d.by === "level" ? "this computer's level doesn't allow it" : d.by === "expired" ? "no one answered its card in time" : d.by === "withdrawn" || d.by === "cancelled" ? "the turn was stopped" : "the person declined it"}`);
         }
       }
       decided = true;

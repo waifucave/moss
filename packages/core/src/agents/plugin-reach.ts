@@ -674,9 +674,14 @@ export function lateAgentPlugins(deps: () => AgentPluginReachDeps | undefined, w
       ...(watch === undefined ? {} : { watch }),
     },
     // Late as the rest: until the approvals run, a transfer's read or write of this disk is refused, never let through unjudged.
-    judgeHere: (ctx, origin, signal) => (op) => {
-      const j = deps()?.judgeHere;
-      return j === undefined ? Promise.reject(new ContractError("refused", "this computer's approvals aren't running for agents yet; try again in a moment.")) : j(ctx, origin, signal)(op);
+    judgeHere: (ctx, origin, signal) => {
+      // The command and its landings share one decision, only for this transfer.
+      const factory = deps()?.judgeHere;
+      const judge = factory?.(ctx, origin, signal);
+      return async (op) => {
+        if (!judge || deps()?.judgeHere !== factory) throw new ContractError("refused", "this computer's approvals aren't running for agents yet; try again in a moment.");
+        await judge(op);
+      };
     },
     glossary: async (id, q, s) => { const d = deps(); return d === undefined ? { results: [], loaded: [] } : agentGlossary(d)(id, q, s); },
   };
