@@ -55,7 +55,7 @@ struct ProfileMark: View {
     }
 }
 
-private extension View {
+extension View {
     func railButton(_ label: String, id: String, selected: Bool = false) -> some View {
         self.frame(width: 44, height: 44).contentShape(Rectangle())
             .accessibilityLabel(label)
@@ -101,17 +101,13 @@ struct HostRail: View {
     }
 }
 
-/// The same hosts and profile at the bottom edge of MOSS Code's sessions panel: the profile first, then the hosts.
+/// Other hosts scroll with the session list. The active one stays in the navigation bar.
 struct HostStrip: View {
     let hosts: [PairedHost]
     let onSwitch: (PairedHost) -> Void
-    let onSettings: () -> Void
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                Button(action: onSettings) { ProfileMark(size: 36) }
-                    .buttonStyle(.plain)
-                    .railButton("Settings", id: "rail-settings")
                 ForEach(hosts) { host in
                     Button { onSwitch(host) } label: { HostMark(host: host, size: 36) }
                         .buttonStyle(.plain)

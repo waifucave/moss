@@ -39,7 +39,8 @@ shoot() { # appearance, prefix, bundle, name, args...
   # PICTURES_ONLY (a regular expression over "<app>-<name>"): draw only those, to keep a lane's own run short.
   if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
   xcrun simctl terminate "$SIM" "$bid" 2>/dev/null || true
-  if ! xcrun simctl launch "$SIM" "$bid" -stillMotion "${appearance[@]}" "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
+  if [ "$ap" = dark ]; then set -- -dark "$@"; fi
+  if ! xcrun simctl launch "$SIM" "$bid" -stillMotion "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
   # Wait for the screen to settle: at least 10 s, then until two shots 2 s apart are the same picture (up to 15 s more).
   sleep 10
   local f="$OUT/$pre-$name-$ap.png" prev="" cur="" i
@@ -58,7 +59,8 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
   if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
   xcrun simctl terminate "$SIM" "$bundle" 2>/dev/null || true
   echo "@@RECORDING $pre-$name-$ap $(date -u +%H:%M:%S)"
-  if ! xcrun simctl launch "$SIM" "$bundle" "${appearance[@]}" "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
+  if [ "$ap" = dark ]; then set -- -dark "$@"; fi
+  if ! xcrun simctl launch "$SIM" "$bundle" "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
   sleep 8
   local f="$OUT/$pre-$name-$ap.mp4"
   xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$f" >/dev/null 2>&1 &
@@ -75,8 +77,6 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
 
 for AP in light dark; do
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
-  appearance=()
-  if [ "$AP" = dark ]; then appearance=(-dark); fi
   # MOSS
   shoot $AP moss $MOSS home -screen home
   # The first screen on the system's own bar, the host rail revealed behind it (one host, three), search at the bottom with the

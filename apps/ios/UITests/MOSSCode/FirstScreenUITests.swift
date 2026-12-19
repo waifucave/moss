@@ -50,6 +50,10 @@ final class FirstScreenCodeUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 30))
         let profile = app.buttons["rail-settings"]
         XCTAssertFalse(search.frame.intersects(profile.frame))
+        XCTAssertEqual(profile.frame.midY, search.frame.midY, accuracy: 1)
+        let active = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'rail-host-' AND selected == true")).firstMatch
+        XCTAssertTrue(active.waitForExistence(timeout: 10))
+        XCTAssertEqual(active.frame.midY, app.buttons["new"].frame.midY, accuracy: 1)
         XCTAssertGreaterThan(search.frame.width, app.windows.firstMatch.frame.width * 0.5)
         XCTAssertGreaterThan(search.frame.midY, app.windows.firstMatch.frame.height * 0.7)
         search.tap()
