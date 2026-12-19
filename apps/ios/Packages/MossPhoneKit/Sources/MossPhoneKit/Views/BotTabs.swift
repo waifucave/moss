@@ -9,7 +9,6 @@ struct BotTabs: View {
     let cards: CardsModel
     @Binding var tab: BotTab
     @Environment(\.botControls) private var controls
-    @State private var keyboardUp = false
 
     init(tab: Binding<BotTab>, bot: Bot, client: any EngineClient, cards: CardsModel, link: LinkKeeper,
          autoSend: String?, hostID: String, draftStore: HostDraftStore) {
@@ -27,22 +26,23 @@ struct BotTabs: View {
             Tab(value: BotTab.chat) {
                 NavigationStack {
                     ConversationScreen(model: model, cards: cards)
-                        .toolbar(keyboardUp ? .hidden : .visible, for: .tabBar)
                 }
+                .toolbarVisibility(.hidden, for: .tabBar)
             } label: { Image(systemName: "bubble.left").accessibilityLabel("Chat") }
             Tab(value: BotTab.routines) {
                 BotRoutines(bot: bot, client: client, onChat: { tab = .chat })
+                .toolbarVisibility(.hidden, for: .tabBar)
             } label: { Image(systemName: "calendar").accessibilityLabel("Routines") }
             Tab(value: BotTab.files) {
                 NavigationStack {
                     BotFiles(model: model)
                         .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { controls?.open() } } }
                 }
+                .toolbarVisibility(.hidden, for: .tabBar)
             } label: { Image(systemName: "folder").accessibilityLabel("Files") }
         }
         .tint(Color.primary)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .phoneTabs($tab, items: [(.chat, "Chat", "bubble.left"), (.routines, "Routines", "calendar"), (.files, "Files", "folder")])
         .task { model.start() }
         .onDisappear { model.stopListening() }
     }

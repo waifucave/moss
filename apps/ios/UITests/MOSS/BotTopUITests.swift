@@ -82,10 +82,9 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 10))
         let routine = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary'")).firstMatch
         XCTAssertTrue(routine.waitForExistence(timeout: 10))
-        let tabs = app.tabBars.firstMatch
-        tabs.buttons["Files"].tap()
+        app.buttons["tab-files"].tap()
         XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 10))
-        tabs.buttons["Chat"].tap()
+        app.buttons["tab-chat"].tap()
         XCTAssertTrue(app.navigationBars["Routines"].waitForNonExistence(timeout: 10))
         face.press(forDuration: 0.8)
         let look = element(app, "bot-tab-look")
