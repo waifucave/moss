@@ -4286,6 +4286,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
   Object.assign(mossLaneHandlers, cardMethods(() => daemonParts?.broker, (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)), {
+    log: (line) => console.error(`[approvals] ${line}`),
     press: (conn, id) => (mossServer === undefined ? "MOSS isn't taking answers yet" : cardPressGate(mossServer.surfaces, conn.connId, id)),
     acting: () => computerUse?.anyActing() ?? false,
   }), laneMethodHandlers(lateAgentMethods(() => daemonParts?.agents, {

@@ -253,7 +253,7 @@ fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -
                     BasicTextField(query, { query = it }, singleLine = true, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
                         modifier = Modifier.fillMaxWidth().testTag("bar-search").semantics { contentDescription = "Search sessions" })
                 }
-                if (query.isNotEmpty()) IconButton(onClick = { query = "" }, Modifier.size(24.dp)) { Icon(Icons.Filled.Close, "Clear search", tint = c.secondary, modifier = Modifier.size(18.dp)) }
+                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Clear search", tint = c.secondary) }
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (!searching) {

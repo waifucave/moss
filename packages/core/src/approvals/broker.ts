@@ -117,6 +117,8 @@ export interface MossApprovalBrokerOptions {
   reviewer?: Reviewer;
   /** Checks a paired device's signature (`deviceProofVerifier(registry)`); without one, no device answer counts. */
   verify?: ProofVerifier;
+  /** This engine's link identity, distinct from its computer name. */
+  localDevice?: string;
   /** Saved rules' store (`fileRuleStore(home)`); without one they last as long as the broker. */
   rules?: RuleStore;
   /** This computer's name: a request with paths that names another computer has paths this one didn't resolve. */
@@ -173,6 +175,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   readonly #fence: MossApprovalBrokerOptions["fence"];
   readonly #reviewer: Reviewer;
   readonly #verify: ProofVerifier;
+  readonly #localDevice: string | undefined;
   readonly #deviceKind: ((device: string) => string | undefined) | undefined;
   readonly #store: RuleStore | undefined;
   readonly #log: (line: string) => void;
@@ -192,6 +195,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     this.#fence = opts.fence;
     this.#reviewer = opts.reviewer ?? (async () => "unavailable");
     this.#verify = opts.verify ?? (() => false);
+    this.#localDevice = opts.localDevice;
     this.#deviceKind = opts.deviceKind;
     this.#store = opts.rules;
     this.#log = opts.log ?? (() => {});
@@ -261,7 +265,14 @@ export class MossApprovalBroker implements ApprovalBroker {
     // A card about a device is never that device's to answer: not by its own link, and not as a signed answer another computer relays.
     // Refused here, at the engine, by the answering device's id, before any proof is looked at.
     // A computers-only card is a computer's alone (or its requester's), by the registry's kind of the device, not by anything it says.
-    if (!deviceMayHaveCard(p.req, from.device, this.#deviceKind) || (a.proof.via === "device" && !deviceMayHaveCard(p.req, a.proof.device, this.#deviceKind))) return "bad-origin";
+    if (!deviceMayHaveCard(p.req, from.device, this.#deviceKind)) return "bad-origin";
+    if (a.proof.via === "device") {
+      // The local app signs with this computer's answer key even though its connection has no link device.
+      if (p.req.computersOnly?.thisOnly) {
+        if (from.role !== "app" || from.device !== undefined || this.#localDevice === undefined ||
+            a.proof.device !== this.#localDevice || a.proof.device === p.req.aboutDevice) return "bad-origin";
+      } else if (!deviceMayHaveCard(p.req, a.proof.device, this.#deviceKind)) return "bad-origin";
+    }
     if (a.hash !== p.card.hash) return "hash-mismatch";
     const option = p.card.options.find((o) => o.id === a.optionId);
     if (!option) return "bad-option";
