@@ -438,7 +438,7 @@ export interface MossBridge {
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
   releaseAttachments(ids: readonly string[]): void;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
-  createBot(name: string, model?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
+  createBot(name: string, model?: string, material?: BotFace["material"]): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
   routines(bot: string): Promise<RoutineRow[] | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */

@@ -18,6 +18,17 @@ const WHOLE = ["color", "eyes", "seed", "shape", "temper"];
 const drawing = (b: ReturnType<typeof makeBot>) => JSON.stringify({ outline: b.outline, eye: b.eye, face: b.face, breath: b.breathSeconds, home: b.home, tilt: b.tilt, shape: b.shape, color: b.color, temper: b.temper });
 
 describe("a bot's look", () => {
+  test("material is optional, survives partial edits and can be changed back", async () => {
+    const home = tempDir();
+    const b = await start(home);
+    const made = await b.bots.createBot({ name: "Sky", face: { material: "glow" } }, { kind: "user" });
+    await b.bots.editBot(made.id, { face: { eyes: "dot" } });
+    expect(onDisk(home, made.id).face).toEqual({ ...made.face, eyes: "dot", material: "glow" });
+    await b.bots.editBot(made.id, { face: { material: "flat" } });
+    expect(onDisk(home, made.id).face).toEqual({ ...made.face, eyes: "dot", material: "flat" });
+    await b.shutdown();
+  });
+
   test("a new bot holds its whole look, the one its name gives (the kit's seed too), in its record", async () => {
     const home = tempDir();
     const b = await start(home);

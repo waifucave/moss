@@ -798,7 +798,9 @@ function wireBridge(): void {
     const name = typeof a.name === "string" ? a.name.trim().slice(0, 80) : "";
     if (name === "") return { ok: false, why: "A bot needs a name." };
     if (!personPressed(w)) return { ok: false, why: "A bot is made only right after your own key press or click." };
-    return engine.createBot(name, str(a.model, 200));
+    const pin = ProtocolBotFace.safeParse({ material: a.material });
+    if (!pin.success) return { ok: false, why: "Unknown material." };
+    return engine.createBot(name, str(a.model, 200), pin.data.material);
   });
   on("moss:mark-read", (_w, a) => {
     const bot = str(a.bot, 64);

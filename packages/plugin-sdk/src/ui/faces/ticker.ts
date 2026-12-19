@@ -15,7 +15,6 @@ import {
   lookAt,
   makeBot,
   poke,
-  render,
   setMood,
   step,
   wake,
@@ -26,6 +25,11 @@ import {
   type Mood,
   type MountOptions,
 } from "./living-bots";
+
+import { renderFace } from "./materials";
+import type { BotFace } from "@waifucave/moss-protocol";
+
+type FaceOptions = MountOptions & Pick<BotFace, "material">;
 
 const WINDOW_PAUSED_ATTR = "data-moss-paused";
 const WINDOW_VISIBILITY_EVENT = "moss:visibilitychange";
@@ -132,7 +136,7 @@ function restIntervalOf(h: FaceEntry): number {
 }
 
 export interface FaceTicker {
-  mount(canvas: HTMLCanvasElement, who: string | Bot, options?: MountOptions): Handle;
+  mount(canvas: HTMLCanvasElement, who: string | Bot, options?: FaceOptions): Handle;
   /** Inspect scheduler state (used by unit tests). */
   stats(): { mounted: number; visible: number; mode: "stopped" | "raf" | "timer" };
   /** Tear down observers and timers (used by unit tests). */
@@ -326,7 +330,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock): FaceTicker 
     window.addEventListener("pointerdown", onPointer, { passive: true });
   }
 
-  function mount(canvas: HTMLCanvasElement, who: string | Bot, options: MountOptions = {}): Handle {
+  function mount(canvas: HTMLCanvasElement, who: string | Bot, options: FaceOptions = {}): Handle {
     ensureDocumentHooks();
     const ctx = canvas.getContext("2d");
     const botFor = (w: string | Bot, o?: BotOptions): Bot =>
@@ -445,7 +449,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock): FaceTicker 
         const caughtBlink = stepElapsed(h.bot, h.life, elapsed, h.isCalm(), stopAtBlink);
         const s = Math.min(W, H) * h.scale;
         h.ctx.clearRect(0, 0, W, H);
-        render(h.ctx, h.bot, h.life, {
+        renderFace(h.ctx, h.bot, h.life, {
           x: (W - s) / 2,
           y: (H - s) / 2,
           size: s,
@@ -453,7 +457,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock): FaceTicker 
           dark: h.dark,
           ...(h.surface !== undefined ? { surface: h.surface } : {}),
           ...(h.eye !== undefined ? { eye: h.eye } : {}),
-        });
+        }, options.material);
         return caughtBlink;
       },
       destroy() {
@@ -562,6 +566,6 @@ export function createFaceTicker(clock: TickerClock = defaultClock): FaceTicker 
 const sharedTicker = createFaceTicker();
 
 /** Mount a living bot face onto the window's single shared demand-driven ticker. */
-export function mount(canvas: HTMLCanvasElement, who: string | Bot, options: MountOptions = {}): Handle {
+export function mount(canvas: HTMLCanvasElement, who: string | Bot, options: FaceOptions = {}): Handle {
   return sharedTicker.mount(canvas, who, options);
 }

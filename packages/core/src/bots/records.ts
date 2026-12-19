@@ -421,7 +421,7 @@ export class BotRecordStore implements BotRecords {
     if (typeof f.effort === "string" && !EFFORT_RE.test(f.effort)) throw new ContractError("invalid", `"${f.effort.slice(0, 32)}" is not an effort`);
     if (typeof f.greeting === "string" && f.greeting.length > GREETING_MAX_CHARS) throw new ContractError("invalid", `a greeting is at most ${GREETING_MAX_CHARS} characters`);
     // A face being given here pins only the kit's traits (strict); a face that arrived by sync is kept as it came (loose).
-    if (f.face !== undefined && f.face !== null && !(syncedFace ? BotFace : BotFaceInput).safeParse(f.face).success) throw new ContractError("invalid", "a face pins a shape and a colour only");
+    if (f.face !== undefined && f.face !== null && !(syncedFace ? BotFace : BotFaceInput).safeParse(f.face).success) throw new ContractError("invalid", "invalid bot face traits");
   }
 
   async create(input: { name: Text; instructions?: string; model?: string; effort?: string; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
