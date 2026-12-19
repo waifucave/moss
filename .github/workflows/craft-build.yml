@@ -378,6 +378,18 @@ jobs:
           grep -rn 'bottombar::show' -B10 -A4 .craft-work/lightcraft/crates/ui-egui/src --include='*.rs' | head -60 || true
           echo "--bottombar-head"
           nl -ba .craft-work/lightcraft/crates/ui-egui/src/panels/bottombar.rs | sed -n '1,95p'
+      - name: LightCraft libs rev probe (no cargo)
+        if: inputs.targets == 'b2-inputs-light-libs'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --libs-only --libs-rev b2d2a1e948c43d95aa769d4f0a06fe6b869edc39 --into .craft-work
+          ls .craft-work/libs/crates | head -40
+          echo "--theme-crate"
+          ls .craft-work/libs/crates/theme 2>/dev/null || echo "no theme crate dir"
+          grep -rn '^name = ' .craft-work/libs/crates/*/Cargo.toml 2>/dev/null | grep -i theme | head -10 || true
+          echo "--workspace-members"
+          grep -n 'members' -A 8 .craft-work/libs/Cargo.toml | head -20 || true
       - name: VectorCraft names probe (the last name hit's exact file and context)
         if: inputs.targets == 'b2-inputs-names'
         run: |
