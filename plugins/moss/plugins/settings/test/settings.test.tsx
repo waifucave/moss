@@ -30,15 +30,33 @@ describe("the settings window", () => {
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     const nav = screen.getByRole("navigation", { name: "Sections" });
     // Keys and sign-ins is listed only where the host gives its doors (the Keys tab's own test).
-    expect(within(nav).getAllByRole("button")).toHaveLength(SECTIONS.length - 1);
-    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([
+    expect(within(nav).getAllByRole("tab")).toHaveLength(SECTIONS.length - 1);
+    expect(within(nav).getAllByRole("tab").map((b) => b.textContent)).toEqual([
       "Account", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "Approval level",
     ]);
-    expect(within(nav).getByRole("button", { name: "Appearance" }).getAttribute("aria-current")).toBe("page");
-    fireEvent.click(within(nav).getByRole("button", { name: "Approval level" }));
+    expect(within(nav).getByRole("tab", { name: "Appearance" }).getAttribute("aria-current")).toBe("page");
+    fireEvent.click(within(nav).getByRole("tab", { name: "Approval level" }));
     expect(h.onSection).toHaveBeenCalledWith("levels");
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(h.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("the sections are a tablist: only the open tab is in the Tab order, and an arrow key moves to the next tab and opens it", () => {
+    const h = setup();
+    const list = screen.getByRole("tablist", { name: "Sections" });
+    expect(list.getAttribute("aria-orientation")).toBe("vertical");
+    const open = within(list).getByRole("tab", { name: "Appearance" });
+    expect([open.getAttribute("aria-selected"), open.tabIndex]).toEqual(["true", 0]);
+    expect(within(list).getByRole("tab", { name: "Account" }).tabIndex).toBe(-1);
+    expect(screen.getByRole("tabpanel", { name: "Appearance" }).id).toBe(open.getAttribute("aria-controls")!);
+    open.focus();
+    fireEvent.keyDown(open, { key: "ArrowDown" });
+    expect(h.onSection).toHaveBeenLastCalledWith("notifications");
+    expect(document.activeElement?.textContent).toBe("Notifications");
+    fireEvent.keyDown(document.activeElement!, { key: "Home" });
+    expect(h.onSection).toHaveBeenLastCalledWith("account");
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(h.onSection).toHaveBeenLastCalledWith("levels");
   });
 
   test("the search box keeps sections whose name or settings match", () => {
@@ -49,7 +67,7 @@ describe("the settings window", () => {
     const search = screen.getByRole("searchbox", { name: "Find a setting" });
     expect(document.activeElement).toBe(search);
     fireEvent.change(search, { target: { value: "sounds" } });
-    expect(within(screen.getByRole("navigation")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Notifications"]);
+    expect(within(screen.getByRole("navigation")).getAllByRole("tab").map((b) => b.textContent)).toEqual(["Notifications"]);
   });
 
   test("every plain control sends its change through one door", () => {
@@ -136,7 +154,7 @@ describe("the settings window", () => {
   test("nothing of the reference app's own features: no code page, no desktop page", () => {
     setup();
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    for (const name of ["Code", "Desktop app", "Capabilities", "Customize"]) expect(within(nav).queryByRole("button", { name })).toBeNull();
+    for (const name of ["Code", "Desktop app", "Capabilities", "Customize"]) expect(within(nav).queryByRole("tab", { name })).toBeNull();
   });
 
   test("appearance opens the language chooser; devices can be removed, but never this one", () => {
@@ -364,7 +382,7 @@ describe("Keys and sign-ins", () => {
     const onKeySave = mock(async (_id: string, _key: string) => "Key saved.");
     setup({ section: "keys", keys: rows, onKeySave, onKeySignIn: async () => undefined, onKeyRemove: async () => undefined });
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    expect(within(nav).getAllByRole("button").map((b) => b.textContent).slice(0, 2)).toEqual(["Account", "Keys and sign-ins"]);
+    expect(within(nav).getAllByRole("tab").map((b) => b.textContent).slice(0, 2)).toEqual(["Account", "Keys and sign-ins"]);
     // Two rows, never a wall of 28 empty fields.
     expect(document.querySelectorAll("[data-key-row]")).toHaveLength(2);
     expect(document.querySelectorAll("[data-key-field]")).toHaveLength(0);
@@ -395,9 +413,9 @@ describe("Keys and sign-ins", () => {
   test("a host that shows only some sections lists only them, and an added section with a section's id draws that page in its place", () => {
     setup({ section: "devices", sections: ["account", "keys", "devices", "levels"], keys: [], onKeySave: async () => undefined, extraSections: [{ id: "devices", title: "Devices", render: () => <p>MOSS's own devices</p> }, { id: "archived", title: "Archived bots", render: () => <p>none</p> }] });
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["Account", "Keys and sign-ins", "Devices", "Approval level", "Archived bots"]);
+    expect(within(nav).getAllByRole("tab").map((b) => b.textContent)).toEqual(["Account", "Keys and sign-ins", "Devices", "Approval level", "Archived bots"]);
     expect(screen.getByText("MOSS's own devices")).toBeTruthy();
-    expect(within(nav).getByRole("button", { name: "Devices" }).getAttribute("data-section")).toBe("devices");
+    expect(within(nav).getByRole("tab", { name: "Devices" }).getAttribute("data-section")).toBe("devices");
   });
 });
 
