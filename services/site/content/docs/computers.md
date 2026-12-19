@@ -56,7 +56,7 @@ A link through those relays is slow. It carries only about 90 KB a second, so a 
 
 ## Whose rules apply
 
-Every action is judged by the [approval level](/docs/approvals/) of the computer it touches, and the computer that holds the files applies its own fence to every request, whoever asks. A move between two computers is judged by both, and one card covers it. A tool that runs on another computer (computer use while attached there, or a tool run with `run_tool`) is judged there too: that computer's level and cards apply, and a tool set to **Always block** on that computer is refused there.
+Every action is judged by the [approval level](/docs/approvals/) of the computer it touches, and the computer that holds the files applies its own fence to every request, whoever asks. A move between two computers is judged by both, and one card covers it. A tool that runs on another computer (computer use while attached there, or a tool run with `run_tool`) is judged there too: that computer's level and cards apply, a tool set to **Always block** on that computer is refused there, and one set to **Always allow** there runs with no card.
 
 ## The main computer
 
