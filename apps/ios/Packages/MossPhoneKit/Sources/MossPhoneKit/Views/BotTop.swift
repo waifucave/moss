@@ -53,7 +53,6 @@ struct BotTopBar: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
         .padding(.top, 4).padding(.bottom, 6)
-        .background(.regularMaterial, ignoresSafeAreaEdges: .top)
         // The element's frame is the bar itself (the inset the conversation keeps clear).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bot-top")
