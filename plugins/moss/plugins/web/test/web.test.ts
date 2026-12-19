@@ -52,10 +52,10 @@ describe("the web plugin", () => {
     client.send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     expect(((await client.next()).result as { tools: { name: string }[] }).tools.map((t) => t.name)).toEqual(["WebSearch", "WebFetch"]);
     client.send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "WebFetch", arguments: { url: "https://example.com/" } } });
-    const r = (await client.next()).result as { content: ({ text: string } | { type: "resource_link"; uri: string; name: string })[]; isError?: boolean };
+    const r = (await client.next()).result as { content: ({ type: "text"; text: string } | { type: "resource_link"; uri: string; name: string })[]; isError?: boolean };
     expect(r.isError).toBeUndefined();
-    expect(r.content[0]!.text).toContain("saved as a document file");
-    expect(r.content[0]!.text).toContain('"T"');
+    expect((r.content[0] as { text: string }).text).toContain("saved as a document file");
+    expect((r.content[0] as { text: string }).text).toContain('"T"');
     const doc = r.content.find((c) => c.type === "resource_link") as { type: "resource_link"; uri: string; name: string };
     expect(readFileSync(fileURLToPath(doc.uri), "utf8")).toContain("hello");
     client.send({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "Nope" } });
