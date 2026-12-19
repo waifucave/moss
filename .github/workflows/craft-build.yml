@@ -416,6 +416,12 @@ jobs:
           nl -ba .craft-work/lightcraft/crates/ui-egui/src/widgets/button.rs | sed -n '1,60p'
           echo "--darkens"
           grep -rn 'darkens' .craft-work/lightcraft --exclude-dir=.git 2>/dev/null | grep -v 'locales/' | head -10 | cut -c1-600 || true
+          echo "--dialogs-apos"
+          grep -rn "Dialogs" .craft-work/lightcraft/crates/ui-egui/src/i18n.rs .craft-work/lightcraft/crates/ui-egui/src/i18n/gaps.rs 2>/dev/null | head -10 | cut -c1-400 || true
+          echo "--i18n-rs-head"
+          nl -ba .craft-work/lightcraft/crates/ui-egui/src/i18n.rs | sed -n '1,70p'
+          echo "--gaps-head"
+          nl -ba .craft-work/lightcraft/crates/ui-egui/src/i18n/gaps.rs | sed -n '1,40p'
       - name: Derive LightCraft's names patch and print it (no cargo)
         if: inputs.targets == 'b2-inputs-light-names'
         run: |
