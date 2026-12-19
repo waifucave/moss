@@ -742,6 +742,7 @@ private fun ActionRow(action: ToolAction, open: Boolean, toggle: () -> Unit) {
         .heightIn(min = if (nested) 48.dp else 36.dp), verticalAlignment = Alignment.CenterVertically) {
         if (nested) Icon(if (open) Icons.Filled.ExpandMore else Icons.Filled.ChevronRight,
             if (open) "Collapse actions" else "Show actions", tint = c.secondary)
+        else if (action.depth > 0) Spacer(Modifier.width(24.dp))
         NameText(action.name.orEmpty(), MossType.line, c.text, Modifier.weight(1f))
         val status = when (action.failed) { true -> "Failed"; false -> "Done"; null -> "Started" }
         Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
