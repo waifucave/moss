@@ -10,7 +10,7 @@ function edit(rel: string, pairs: [string | RegExp, string][], global = false): 
   let s = readFileSync(file, "utf8");
   for (const [pattern, value] of pairs) {
     const re = pattern instanceof RegExp ? (global ? new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`) : pattern) : pattern;
-    const changed = typeof re === "string" ? s.replace(re, value) : s.replace(re, value);
+    const changed = typeof re === "string" ? (global ? s.split(re).join(value) : s.replace(re, value)) : s.replace(re, value);
     if (changed === s) misses.push(`${rel}: missed ${String(pattern).slice(0, 90)}`);
     s = changed;
   }
