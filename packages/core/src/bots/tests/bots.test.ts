@@ -638,6 +638,25 @@ describe("a bot's state and its sessions", () => {
     await b.shutdown();
   });
 
+  test("a routine report with nothing for the person ends its turn quietly: no message shown, no raw result, no fallback", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
+    const run = b.bots.runSideThread("alpha", { routine: "r_watch", name: "Release watch", text: "Check for new model releases." });
+    await flush();
+    b.drivers.made.at(-1)!.driver.end({ text: "No new model releases found since yesterday." });
+    expect(await run).toMatchObject({ outcome: "done", summary: "No new model releases found since yesterday." });
+    await flush();
+    // The bot took its turn on the notification and ended it saying nothing (the deliberate quiet end).
+    expect(b.drivers.for("b_alpha").turns.at(-1)).toMatchObject({ origin: "routine", input: { from: "routine", notify: true, name: "Release watch", text: "No new model releases found since yesterday." } });
+    b.drivers.for("b_alpha").end({});
+    await flush();
+    const projected = projectRecords(b.host.history("b_alpha"), { kind: "bot" });
+    expect(projected.filter((e) => e.type === "routine_notification")).toHaveLength(1);
+    expect(projected.filter((e) => e.type === "assistant_message")).toEqual([]);
+    expect(projected.filter((e) => e.type === "routine_result")).toEqual([]);
+    expect(b.bots.get("alpha")?.state).toBe("idle");
+    await b.shutdown();
+  });
+
   test("when the main conversation has stopped, the raw result is shown once instead of a notification", async () => {
     const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
     const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy." });

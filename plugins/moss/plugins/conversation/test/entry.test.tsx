@@ -161,6 +161,17 @@ describe("project", () => {
     ]);
     expect(unwritten.items.map((i) => i.kind)).toEqual(["note", "bot"]);
     expect(unwritten.items[1]).not.toHaveProperty("threadId");
+    // A quiet turn (the bot deliberately says nothing for a nothing-new report) draws no bubble at all.
+    const quiet = project([
+      ev("routine_notification", { routine: "watch", name: "Release watch", sideThread: "t9", text: "No new releases.", failed: false }),
+      ev("turn_started"),
+      ev("assistant_delta", { delta: "" }),
+      ev("assistant_message", { text: "" }),
+      ev("turn_completed", { stopReason: "end_turn" }),
+    ]);
+    expect(quiet.items).toEqual([]);
+    expect(quiet.turn.running).toBe(false);
+    expect(quiet.items.some((i) => i.kind === "bot")).toBe(false);
   });
 
   test("a tool's hint is its command's first line, a path, a URL or a query", () => {

@@ -142,6 +142,16 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   const takeThread = (item: BotItem): void => {
     if (item.threadId === undefined && pendingThreads.length > 0) item.threadId = pendingThreads.shift();
   };
+  /** A turn that ended saying nothing (a routine's report deliberately left quiet) leaves no bubble behind:
+   *  its empty streaming item goes, files-bearing ones stay. */
+  const pruneEmpty = (item: BotItem): boolean => {
+    if (item.text.trim() !== "" || item.files !== undefined) return false;
+    const at = items.indexOf(item);
+    if (at >= 0) items.splice(at, 1);
+    byId.delete(item.id);
+    if (streaming === item.id) streaming = undefined;
+    return true;
+  };
   /** A message as the log first showed it: its `disposition` (the protocol's `MessageDisposition`; this view reads core events as plain
    *  records, as it does every other field, and imports no protocol type). `queued` is the only one that marks; later events change the mark (`turn_started`, `message_delivery`). */
   const mark = <T extends ConversationItem & { delivery?: Delivery }>(item: T, seq: number | undefined, e: CoreEvent): T => {
@@ -182,7 +192,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const delta = str(e.delta) ?? "";
         const open = streaming ? byId.get(streaming) : undefined;
         if (open && open.kind === "bot") { open.text += delta; takeThread(open); }
-        else {
+        else if (delta.trim() !== "") {
           const item = add<BotItem>({ id: `s${++streams}`, kind: "bot", at, text: delta, streaming: true });
           takeThread(item);
           streaming = item.id;
@@ -198,9 +208,9 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           open.text = text;
           delete open.streaming;
           if (seq !== undefined) open.seq = seq;
-          takeThread(open);
           if (files !== undefined) open.files = files;
-        } else if (text || files !== undefined) {
+          if (!pruneEmpty(open)) takeThread(open);
+        } else if (text.trim() !== "" || files !== undefined) {
           const item = add<BotItem>({ id: `m${key}`, kind: "bot", at, text, ...(seq !== undefined ? { seq } : {}), ...(files !== undefined ? { files } : {}) });
           takeThread(item);
         }
@@ -333,6 +343,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if (open && open.kind === "bot") {
           delete open.streaming;
           if (e.stopReason === "aborted") open.interrupted = true;
+          pruneEmpty(open);
         }
         streaming = undefined;
         for (const it of items) if (it.kind === "tool" && (it.call.status === "running" || it.call.status === "waiting")) it.call.status = "interrupted";

@@ -13,7 +13,7 @@
 // a bot's instructions edited in Settings, making bots (the person's and a bot's MakeBot), and archive and bring back.
 // Kept apart from run.ts: run.ts gives it the run's helpers (`MossUnitCtx`) and records its rows.
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ChildProcess } from "node:child_process";
 import { instructionsEditRule, LEVELS, programCardAnswerSigningInput } from "../../packages/protocol/src/index";
@@ -36,7 +36,7 @@ export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is a
 export const MOSS_TRY_AGAIN_STEP = "MOSS: a turn that fails in MOSS's conversation shows Try again; one press sends the same words once more (session.resend), the next turn completes, and the button goes";
 export const MOSS_ARCHIVE_STEP = "MOSS's Settings: a bot archived leaves the list and is listed under Archived bots; brought back, it is in the list again with its conversation whole";
 export const MOSS_LONG_STEP = "MOSS: a long conversation the home already holds (a bot whose one conversation has 20,000 events, as the upgrade's copy brings the owner's): it opens on its latest page, scrolling up with the wheel reads the pages before it from the engine with the message under the eye kept in place, and the oldest message is reached by scrolling; its first paint and its page loads are timed";
-export const MOSS_ROUTINE_RUN_STEP = "MOSS's side panel: Run now on MOSS's routine starts it at once (routine.runNow, the person's press), its run is in routine.runs, its report reaches her conversation as a notification only she sees (no raw result drawn), and her own written reply to it is drawn";
+export const MOSS_ROUTINE_RUN_STEP = "MOSS's side panel: Run now on MOSS's routine starts it at once (routine.runNow, the person's press), its run is in routine.runs, its report reaches her conversation as a notification only she sees (no raw result drawn), and her own written reply to it is drawn; a second routine whose report finds nothing new ends its turn saying nothing: no message drawn, no raw result, and her row stays read";
 export const MOSS_ROUTINE_PAUSE_STEP = "MOSS's side panel: Pause on MOSS's routine pauses it (routine.edit: its file says paused, the engine lists it paused, Run now is off); Resume runs it again on its schedule (the file's paused taken out)";
 export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine shows what it does as its file has it now (routine.get) and saves a new name, schedule, instructions and model to its file (routine.edit); a routine above the computer's level waits for its OK card, pressed in MOSS, and an edit to it raises the card again, pressed in MOSS";
 export const MOSS_MEMORY_STEP = "MOSS's Settings, a bot's own page: its memory folder's files listed as the engine serves them (memory.list), and a file opened shows its text as text (memory.read), read only";
@@ -1085,7 +1085,40 @@ async function routineRunRow(s: UnitState): Promise<string> {
   const bubble = await s.w.waitFor<string>("her written reply drawn in the conversation", `[...document.querySelectorAll('.messages [data-bubble=bot]')].map((n) => n.textContent).find((t) => (t ?? "").includes("ACCEPTANCE-TAG-MOSSROUTINE")) ?? null`, 60_000);
   const rawDrawn = await s.w.eval<boolean>(`[...document.querySelectorAll('.messages [data-bubble=note]')].some((n) => (n.textContent ?? "").startsWith(${JSON.stringify(`Routine "${r.name}"`)}))`);
   if (rawDrawn) s.x.fail(`the raw result of ${r.name}'s run is drawn in her conversation as a note`);
-  return `Run now pressed on "${r.name}": "${said}"; routine.runs has the run (${run.outcome}${run.summary !== undefined ? `: ${run.summary.slice(0, 50)}` : ""}); her conversation shows her own reply ("${bubble.slice(0, 90)}") to a notification carrying "${written.notice.slice(0, 60)}", and no raw result`;
+  // A second routine whose report finds nothing new: she ends her turn saying nothing — no bubble, no raw
+  // result, and her list row stays read (the run itself is in routine.runs and its side thread opens from the panel).
+  const qid = randomBytes(3).toString("hex").toUpperCase();
+  const quietId = `r_quiet${randomBytes(4).toString("hex")}`;
+  const quietName = `Acceptance quiet ${qid}`;
+  mkdirSync(join(s.x.home, "routines", "alpha"), { recursive: true });
+  const quietFile = join(s.x.home, "routines", "alpha", `acceptance-quiet-${qid.toLowerCase()}.md`);
+  writeFileSync(quietFile, `---\nid: ${quietId}\nname: "${quietName}"\ntriggers:\n  - schedule: "every 24h"\n---\nACCEPTANCE-TAG-QUIET9 Release watch: if nothing new was found, say nothing.\n`);
+  try {
+    await s.x.until("the quiet routine listed", 30_000, async () => ((await routineOf(s, quietId))?.state === "active" ? true : undefined), 300);
+    const qsel = await routineRowInPanel(s, quietId);
+    const bubblesBefore = await s.w.eval<number>("document.querySelectorAll('.messages [data-bubble]').length");
+    await s.w.click(`${qsel} [data-routine-run]`, "Run now");
+    const qrun = await s.x.until("the quiet run in routine.runs, ended", 120_000, async () => {
+      const runs = (await s.c.request<{ runs: { outcome: string; session: string }[] }>("routine.runs", { id: quietId })).runs;
+      return runs[0] !== undefined && runs[0].outcome === "done" ? runs[0] : undefined;
+    }, 500);
+    await s.x.until("her quiet turn ended with nothing drawn", 120_000, async () => {
+      const events = (await s.c.request<{ events: { type: string; sideThread?: string }[] }>("bot.conversation", { id: "alpha", limit: 400 })).events;
+      const at = events.findIndex((e) => e.type === "routine_notification" && e.sideThread === qrun.session);
+      if (at < 0) return undefined;
+      if (events.some((e) => e.type === "routine_result" && e.sideThread === qrun.session)) s.x.fail("the quiet run's raw result was drawn beside her notification");
+      if (events.slice(at + 1).some((e) => e.type === "assistant_message")) s.x.fail("the quiet run still put a message in her conversation");
+      return events.slice(at + 1).some((e) => e.type === "turn_completed") ? true : undefined;
+    }, 500);
+    const bubblesAfter = await s.w.eval<number>("document.querySelectorAll('.messages [data-bubble]').length");
+    if (bubblesAfter !== bubblesBefore) s.x.fail(`the quiet run changed the conversation's bubbles (${bubblesBefore} -> ${bubblesAfter})`);
+    const unread = await s.w.eval<boolean>(`document.querySelector('[data-bot-row="alpha"]')?.classList.contains('is-unread') ?? false`);
+    if (unread) s.x.fail("the quiet run left Alpha's row unread");
+  } finally {
+    await s.c.request("routine.edit", { bot: "alpha", id: quietId, patch: { paused: true } }).catch(() => undefined);
+    rmSync(quietFile, { force: true });
+  }
+  return `Run now pressed on "${r.name}": "${said}"; routine.runs has the run (${run.outcome}${run.summary !== undefined ? `: ${run.summary.slice(0, 50)}` : ""}); her conversation shows her own reply ("${bubble.slice(0, 90)}") to a notification carrying "${written.notice.slice(0, 60)}", and no raw result; the quiet routine's run left no bubble and no unread row`;
 }
 
 async function routinePauseRow(s: UnitState): Promise<string> {

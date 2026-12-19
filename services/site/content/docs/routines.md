@@ -11,7 +11,9 @@ A routine runs a bot with saved instructions when something happens: a time come
 
 Ask the bot in your own words: *"Every weekday at 9, sort my Downloads folder and tell me what you moved."* It writes the routine for itself and tells you.
 
-Each run happens in a side thread of the bot, so it never gets in the way of your conversation. When it's done, its short report goes to the bot as a notification only the bot sees — not to you — and the bot tells you about it in its own words, briefly: one line when there's nothing new. Losing detail in that telling isn't a problem: the report stays in the bot's context, so it can answer from it if you ask. Only if the bot can't write it up — its conversation stopped, or its reply failed — do you get the raw result, titled with the routine's name, as before.
+Each run happens in a side thread of the bot, so it never gets in the way of your conversation. When it's done, its short report goes to the bot as a notification only the bot sees — not to you — and the bot tells you about it in its own words, briefly. Losing detail in that telling isn't a problem: the report stays in the bot's context, so it can answer from it if you ask. Only if the bot can't write it up — its conversation stopped, or its reply failed — do you get the raw result, titled with the routine's name, as before.
+
+A routine can also stay quiet. If a run finds nothing you need to know, there is nothing to tell: put that wish in its instructions ("If nothing new was found, don't reply at all"), and the bot ends its turn with no message — nothing appears in the conversation, and no line says "nothing new". The run is still there to open from the side panel, and the bot keeps the report in its context, so it can still answer "did the watch run today?".
 
 If a run fails, the bot is told it failed and why, and tells you plainly.
 
