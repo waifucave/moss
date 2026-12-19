@@ -419,11 +419,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-window body { background: transparent; }
 .bot-menu {
   --text: #fff; --muted: #fffc; --faint: #fff9; --surface: #393939; --bot-bg: #ffffff19;
-  --user-bg: #ffffff30; --user-text: white; --hover: #ffffff1a; --line: #ffffff20;
+  --user-bg: #ffffff30; --user-text: white; --bot-text: white; --hover: #ffffff1a; --line: #ffffff20;
   color-scheme: dark; color: var(--text); width: 340px; padding: 3px 9px 9px; text-align: center;
   background: linear-gradient(160deg, #36363666, #24242450); border: 1px solid #ffffff30; border-radius: 28px;
-  transform-origin: top left; transform: scale(calc(100vw / 340px)); position: relative; overflow: hidden;
+  transform-origin: top left; position: relative; overflow: hidden;
 }
+.menu-window .bot-menu { transform: scale(calc(100vw / 340px)); }
 .bot-menu button { color: inherit; }
 .menu-face { margin: 0 auto -6px; width: 44px; height: 44px; filter: drop-shadow(0 0 15px color-mix(in srgb, var(--tint) 75%, transparent)); }
 .menu-face canvas { display: block; }
@@ -442,9 +443,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-tip kbd { display: inline-block; font: inherit; line-height: 19px; text-align: center; min-width: 20px; border-radius: 5px; background: #fff2; margin-right: 2px; }
 .menu-tip button { border: none; background: none; padding: 0; text-decoration: underline; }
 .menu-tip > button { text-decoration: none; font-size: 18px; width: 18px; }
+.bot-menu:has(.menu-bots) .messages { max-height: 190px; }
+.bot-menu .composer__files { max-height: 72px; overflow-y: auto; }
+.bot-menu .file-chip { max-width: 100%; overflow-wrap: anywhere; }
 .bot-menu .messages { flex: none; max-height: 310px; padding: 0 4px; }
 .bot-menu .messages > * { flex-shrink: 0; }
-.bot-menu .messages__note { display: none; }
+.bot-menu .messages__note:not([role="status"]) { display: none; }
 .bot-menu .composer { padding: 0; }
 .bot-menu .composer__box { padding: 2px 0; border: none; box-shadow: none; background: transparent; align-items: center; }
 .bot-menu .composer__box textarea { min-width: 0; padding-inline: 0; font-size: 15px; }

@@ -149,7 +149,8 @@ let mainWindow: BrowserWindow | undefined;
 let menuPanel: MenuPanel | undefined;
 let menuBot: string | undefined;
 function senderWindow(event: IpcMainEvent | IpcMainInvokeEvent) {
-  return menuPanel?.window?.webContents === event.sender ? menuPanel.window : mainWindow;
+  const panel = menuPanel?.window;
+  return panel && !panel.isDestroyed() && panel.webContents === event.sender ? panel : mainWindow;
 }
 /** Tracks whether MOSS's window is hidden, minimised, or covered by OS lock/sleep so living faces draw 0 frames when unseen. */
 const windowPause = new WindowPauseTracker();
@@ -328,11 +329,12 @@ async function offerReleaseChoice(n: ReleaseNotice | undefined): Promise<void> {
 /** A bot's conversation the engine asked this window to show, held until the window's page has asked for it. */
 let pendingShow: ShowWhat | undefined;
 /** The app menu's and Ctrl+,'s Settings: the window shows the settings page (a window already open is told; a new one reads it at load). */
-function showSettings(): void {
+function showSettings(section?: "menu-bar"): void {
+  const page: ShowWhat = { page: "settings", ...(section ? { section } : {}) };
   const open = mainWindow !== undefined && !mainWindow.isDestroyed();
-  if (!open) pendingShow = { page: "settings" };
+  if (!open) pendingShow = page;
   if (!headless) void openWindow();
-  if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", { page: "settings" }); }
+  if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", page); }
 }
 connection.handle("app.show", async (params) => {
   // `what` (spec revision 20, §9.5): a bot's conversation opens in the window (MOSS's own place for a bot); a place MOSS has none
@@ -539,7 +541,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   });
   // The press record: what MOSS's main process saw come to its window (§5.5), never a page's word.
   win.webContents.on("before-mouse-event", (_event, mouse) => {
-    if (mouse.type !== "mouseDown") return;
+    if (mouse.type !== "mouseDown" || (panel && !menuPanel?.settled)) return;
     // A window point (press.ts windowPointOf): the screen point less the window's content origin.
     const point = windowPointOf(mouse, win.getContentBounds());
     record.mouseDown(id, point);
@@ -564,6 +566,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   for (const e of ["focus", "blur", "show", "hide", "minimize", "restore"] as const) win.on(e as "focus", () => { if (e === "blur" || e === "hide" || e === "minimize") talk.cancel(); pushPresence(); });
   windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushWindowPaused(win, paused) });
   win.on("show", () => windowPause.setShown(id, true));
+  if (panel) win.on("focus", () => { if (menuBot) engine.markRead(menuBot, Date.now()); });
   win.on("hide", () => windowPause.setShown(id, false));
   win.on("minimize", () => windowPause.setMinimized(id, true));
   win.on("restore", () => windowPause.setMinimized(id, false));
@@ -573,6 +576,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   });
   win.on("closed", () => {
     windowPause.unregister(id);
+    sealed.forgetWindow(id);
     if (panel) {
       record.forget(id);
       talk.cancel();
@@ -668,7 +672,9 @@ function startFrontSeam(): void {
 }
 
 function standing(windowId: number): { window: string; visible: boolean; focused: boolean; minimized: boolean } | undefined {
-  const w = menuPanel?.window?.id === windowId ? menuPanel.window : mainWindow;
+  const panel = menuPanel?.window;
+  if (panel?.id === windowId && !menuPanel?.settled) return undefined;
+  const w = panel?.id === windowId ? panel : mainWindow;
   if (w === undefined || w.isDestroyed() || w.id !== windowId) return undefined;
   if (testFrontSeam !== undefined) return { window: MAIN_WINDOW_ID, visible: true, focused: testFrontSeam, minimized: false };
   if (testFront) return { window: MAIN_WINDOW_ID, visible: true, focused: true, minimized: false };
@@ -719,7 +725,7 @@ function textMap(v: unknown): Record<string, string> | null {
 const str = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length > 0 && v.length <= max ? v : undefined);
 
 const panelChannels = new Set([
-  "view", "menu-preferences", "menu-action", "conversation", "send", "pick-attachments", "drop-attachments",
+  "view", "menu-draft", "menu-preferences", "menu-action", "conversation", "send", "pick-attachments", "drop-attachments",
   "release-attachments", "mark-read", "talk", "card-frame", "retry", "answer", "skip-question", "stop",
   "open-link", "open-reply-file",
 ].map(name => "moss:" + name));
@@ -777,6 +783,9 @@ const talk = new Talk(async (held) => {
 }, log);
 
 function wireBridge(): void {
+  // Text survives an outside click but is never written to preferences or the log.
+  const drafts = new Map<string, string>();
+  handle("moss:menu-draft", (w, a) => w === menuPanel?.window && typeof a.bot === "string" ? drafts.get(a.bot) ?? "" : "");
   handle("moss:menu-preferences", (w, a) => {
     if (menuPanel && w === mainWindow && typeof a.enabled === "boolean" && typeof a.shortcut === "string" && personPressed(w)) {
       menuPanel.configure(a.enabled, a.shortcut);
@@ -785,16 +794,21 @@ function wireBridge(): void {
   });
   on("moss:menu-action", (w, a) => {
     if (!menuPanel || menuPanel.window !== w) return;
+    if (typeof a.bot === "string" && engine.hasBot(a.bot) && typeof a.draft === "string") {
+      if (a.draft) drafts.set(a.bot, a.draft.slice(0, 100_000));
+      else drafts.delete(a.bot);
+    }
     if (typeof a.height === "number") menuPanel.resize(a.height, a.reduced === true);
     if (typeof a.select === "string" && engine.hasBot(a.select)) {
       menuBot = a.select;
       menuPanel.select(menuBot);
+      if (w.isFocused()) engine.markRead(menuBot, Date.now());
       pushPresence();
     }
     if (a.dismiss === true) menuPanel.dismiss();
     if (a.open && personPressed(w)) {
       menuPanel.close();
-      if (a.open === "settings") showSettings();
+      if (a.open === "settings") showSettings("menu-bar");
       else if (menuBot) {
         const bot = menuBot;
         if (!mainWindow) pendingShow = { bot };
@@ -832,7 +846,10 @@ function wireBridge(): void {
     const pressed = pressOf(w, "send");
     if (!pressed.ok) return { ok: false, why: writeRefusalWords(pressed) };
     const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })));
-    if (r.ok) attachments.release([...ids, ...fileIds]);
+    if (r.ok) {
+      attachments.release([...ids, ...fileIds]);
+      if (w !== mainWindow && drafts.get(bot)?.trim() === text) drafts.delete(bot);
+    }
     return r;
   });
   handle("moss:pick-attachments", async (w) => {
@@ -860,7 +877,8 @@ function wireBridge(): void {
     if (!personPressed(w)) return { ok: false, why: "A bot is made only right after your own key press or click." };
     return engine.createBot(name, str(a.model, 200));
   });
-  on("moss:mark-read", (_w, a) => {
+  on("moss:mark-read", (w, a) => {
+    if (w !== mainWindow && !w.isFocused()) return;
     const bot = str(a.bot, 64);
     if (bot !== undefined) engine.markRead(bot, Date.now());
   });

@@ -20,3 +20,36 @@ export function panelFrame(item: Box, target: Box, progress: number, reduced: bo
   };
   return { bounds, alpha };
 }
+
+/** One clock for both directions. No pending tick at rest or after destruction. */
+export class PanelMotion {
+  progress = 0;
+  closing = false;
+  private cancel?: () => void;
+
+  constructor(private now = () => performance.now(), private schedule = (tick: () => void) => {
+    const timer = setTimeout(tick, 16);
+    return () => clearTimeout(timer);
+  }) {}
+
+  stop() {
+    this.cancel?.();
+    this.cancel = undefined;
+  }
+
+  move(close: boolean, reduced: boolean, paint: () => void, finish: () => void) {
+    this.stop();
+    this.closing = close;
+    const start = this.now();
+    const from = this.progress;
+    const tick = () => {
+      const elapsed = (this.now() - start) / (reduced ? 150 : close ? 270 : 360);
+      this.progress = Math.max(0, Math.min(1, from + (close ? -elapsed : elapsed)));
+      this.cancel = undefined;
+      if (this.progress !== (close ? 0 : 1)) this.cancel = this.schedule(tick);
+      paint();
+      if (close && this.progress === 0) finish();
+    };
+    this.cancel = this.schedule(tick);
+  }
+}

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MenuPreferences, MossView } from "../shared/view";
 import { botPixels, currentBot, needsAttention } from "./bot-item";
-import { panelFrame, panelTarget } from "./menu-motion";
+import { panelFrame, panelTarget, PanelMotion } from "./menu-motion";
 
 const shortcutPattern = /^Command\+Option\+Shift\+[A-Z]$/;
 
@@ -16,11 +16,14 @@ export class MenuPanel {
   private file = join(app.getPath("userData"), "bot-menu.json");
   private prefs: MenuPreferences = { enabled: true, shortcut: "Command+Option+Shift+M", tip: true };
   private reduced = false;
-  private progress = 0;
-  private closing = false;
-  private timer?: ReturnType<typeof setTimeout>;
+  private motion = new PanelMotion();
   private height = 0;
+
+  get settled() { return this.motion.progress === 1 && !this.motion.closing; }
+
   private lastBlur = 0;
+  private anchor?: Electron.Rectangle;
+  private area?: Electron.Rectangle;
   private refresh = () => this.update(this.view());
 
   constructor(private view: () => MossView, private options: BrowserWindowConstructorOptions, private pending: () => boolean, private wire: (w: BrowserWindow) => void) {
@@ -28,7 +31,7 @@ export class MenuPanel {
       const saved = JSON.parse(readFileSync(this.file, "utf8")) as MenuPreferences;
       if (typeof saved.enabled === "boolean" && shortcutPattern.test(saved.shortcut)) this.prefs = saved;
     } catch { /* first launch */ }
-    this.configure(this.prefs.enabled, this.prefs.shortcut);
+    this.configure(this.prefs.enabled, this.prefs.shortcut, false);
     nativeTheme.on("updated", this.refresh);
     app.once("will-quit", () => {
       nativeTheme.off("updated", this.refresh);
@@ -87,6 +90,7 @@ export class MenuPanel {
   select(id: string) {
     if (this.prefs.selected === id) return;
     this.prefs.selected = id;
+    this.save();
     this.refresh();
   }
 
@@ -97,12 +101,20 @@ export class MenuPanel {
 
   private toggle = () => {
     if (this.window) {
-      if (this.closing) { this.window.focus(); this.animate(false); }
+      if (this.motion.closing) { this.window.focus(); this.animate(false); }
       else this.close();
       return;
     }
-    this.height = this.progress = 0;
-    this.closing = false;
+    const anchor = this.tray!.getBounds();
+    // A hidden status item may temporarily have no screen coordinates.
+    const valid = anchor.width > 0 && anchor.height > 0;
+    this.area = (valid ? screen.getDisplayMatching(anchor) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).workArea;
+    this.anchor = valid ? anchor : {
+      x: this.area.x + Math.round(this.area.width / 2) - 12,
+      y: this.area.y - 24, width: 24, height: 24,
+    };
+    this.height = this.motion.progress = 0;
+    this.motion.closing = false;
     const w = this.window = new BrowserWindow({
       ...this.options, width: 340, height: 185, show: false, frame: false, type: "panel",
       transparent: true, backgroundColor: "#00000000", vibrancy: "hud", visualEffectState: "active",
@@ -111,12 +123,12 @@ export class MenuPanel {
     w.setOpacity(0);
     this.wire(w);
     w.on("blur", () => {
-      if (this.picking || this.closing) return;
+      if (this.picking || this.motion.closing) return;
       this.lastBlur = Date.now();
       this.close();
     });
     w.on("closed", () => {
-      clearTimeout(this.timer);
+      this.motion.stop();
       this.window = undefined;
       this.picking = false;
     });
@@ -124,46 +136,36 @@ export class MenuPanel {
   };
 
   close() {
-    if (!this.window || this.closing) return;
-    if (!this.progress) this.window.destroy();
+    if (!this.window || this.motion.closing) return;
+    if (!this.motion.progress) this.window.destroy();
     else this.animate(true);
   }
 
   resize(height: number, reduced: boolean) {
     this.reduced = reduced;
     const w = this.window;
-    if (!w || this.closing || !Number.isFinite(height)) return;
+    if (!w || this.motion.closing || !Number.isFinite(height)) return;
     this.height = Math.max(100, Math.min(620, height));
-    if (!w.isVisible()) this.animate(false);
-    else if (this.progress === 1) this.draw(false);
+    if (!w.isVisible()) {
+      this.draw(reduced);
+      w.show();
+      w.focus();
+      this.animate(false);
+    }
+    else if (this.motion.progress === 1) this.draw(false);
   }
 
   private draw(reduced: boolean) {
-    const item = this.tray!.getBounds();
-    const area = screen.getDisplayMatching(item).workArea;
+    const item = this.anchor!;
+    const area = this.area!;
     const target = panelTarget(item, area, this.height);
-    const { bounds, alpha } = panelFrame(item, target, this.progress, reduced);
+    const { bounds, alpha } = panelFrame(item, target, this.motion.progress, reduced);
     const w = this.window!;
     w.setBounds(bounds);
     w.setOpacity(alpha);
   }
 
   private animate(close: boolean) {
-    this.closing = close;
-    clearTimeout(this.timer);
-    const reduced = this.reduced;
-    const start = performance.now();
-    const from = this.progress;
-    const tick = () => {
-      const w = this.window;
-      if (!w) return;
-      const elapsed = (performance.now() - start) / (reduced ? 150 : close ? 270 : 360);
-      this.progress = Math.max(0, Math.min(1, from + (close ? -elapsed : elapsed)));
-      this.draw(reduced);
-      if (!close && !w.isVisible()) w.show();
-      if (close && this.progress === 0) w.destroy();
-      else if (close || this.progress < 1) this.timer = setTimeout(tick, 16);
-    };
-    tick();
+    this.motion.move(close, this.reduced, () => this.draw(this.reduced), () => this.window?.destroy());
   }
 }
