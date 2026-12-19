@@ -85,7 +85,7 @@ export interface BotMcpServer {
 /** Lane J's MCP router (`ComputerNode.mcp`, `McpRouter.run`), as the driver calls it. */
 export interface McpRunner {
   /** `at`: the computer a local server's call runs on (`McpCallContext.at`): an attached session names it itself. */
-  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level; at?: string }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
+  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level; at?: string; inlineImages?: boolean }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
 }
 
 function text(t: string, isError: boolean): { content: unknown[]; isError: boolean } {
@@ -191,6 +191,8 @@ export function routedMcpServer(o: {
           ...(here === undefined ? {} : { here }),
           ...(sessionLevel === undefined ? {} : { sessionLevel }),
           ...(place === undefined ? {} : { at: place.at }),
+          // A picture in the result reaches the model as the picture (a screenshot), here or from another environment.
+          inlineImages: true,
         });
         o.onRan?.({ server: server.server, tool: name, computer });
         // A call cancelled while it ran shows nothing: its result never reaches the conversation as a success.

@@ -295,7 +295,7 @@ function pipeline(d: AgentPluginReachDeps) {
     const served = `mcp__${found.server.server}__${found.tool.name}`;
     at("the plugin's server (sent, no answer yet)");
     // `place`: the environment the call runs on (an attached session's built-in that follows it, or `run_tool`'s), judged there.
-    const { result } = await d.runner.run(found.server.server, found.tool.name, g.input, { session: s.id, as: agentCallerOf(s), callId, ...(signal === undefined ? {} : { signal }), ...(place === undefined ? {} : { at: place }) });
+    const { result } = await d.runner.run(found.server.server, found.tool.name, g.input, { session: s.id, as: agentCallerOf(s), callId, ...(signal === undefined ? {} : { signal }), ...(place === undefined ? {} : { at: place }), inlineImages: true });
     const out = { content: Array.isArray(result.content) && result.content.length > 0 ? result.content : [{ type: "text", text: "" }], isError: result.isError === true };
     try { d.observeResult?.(agentCheckContext(s, ctx.level), served, out, g.input); } catch { /* an observer never fails a call */ }
     let final = out;

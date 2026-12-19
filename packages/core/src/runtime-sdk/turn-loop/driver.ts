@@ -1528,7 +1528,7 @@ export class BotSessionDriver implements SessionDriver {
         const epoch = this.#d.epoch?.();
         const sessionLevel = mcp.level?.(ctx);
         const { result } = await mcp.runner.run(c.server, c.tool, c.input, {
-          session: ctx.sessionId, as: ctx.caller, callId: c.callId ?? `run-tool-${crypto.randomUUID()}`, at: c.at,
+          session: ctx.sessionId, as: ctx.caller, callId: c.callId ?? `run-tool-${crypto.randomUUID()}`, at: c.at, inlineImages: true,
           ...(epoch === undefined ? {} : { epoch }), ...(c.signal === undefined ? {} : { signal: c.signal }), ...(sessionLevel === undefined ? {} : { sessionLevel }),
         });
         return result;
