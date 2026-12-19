@@ -624,7 +624,7 @@ class SettingsModel(
     companion object {
         fun sectionTitle(sectionId: String, entries: List<SettingsEntry> = emptyList()): String = when (sectionId) {
             "account" -> "Account"
-            "keys" -> "Keys"
+            "keys" -> "Keys and sign-ins"
             "devices" -> "Devices"
             "appearance" -> "Appearance"
             "notifications" -> "Notifications"
