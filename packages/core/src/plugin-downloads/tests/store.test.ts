@@ -490,9 +490,16 @@ test("the meter sees a held copy: holding the 256 MiB at once reads as at least 
   Bun.gc(true);
   const start = process.memoryUsage().external;
   const held = new Uint8Array(256 * 1024 * 1024);
-  held[1] = 1;
+  // Fault in every page and then wait for the meter itself to read the copy: a fresh typed array's pages are not
+  // resident until touched, and the allocator's accounting can lag the allocation, so one read right after the
+  // allocation (and one touched byte) could read under the held size on a loaded runner (run 50479968328).
+  for (let at = 0; at < held.byteLength; at += 4096) held[at] = 1;
   Bun.gc(true);
-  const seen = process.memoryUsage().external - start;
+  let seen = process.memoryUsage().external - start;
+  for (let i = 0; i < 100 && seen < 255 * 1024 * 1024; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    seen = process.memoryUsage().external - start;
+  }
   console.log(`evidence: the meter's control: a 256 MiB array held reads as ${Math.round(seen / (1024 * 1024))} MiB`);
   expect(seen).toBeGreaterThanOrEqual(255 * 1024 * 1024);
   expect(held[1]).toBe(1);
