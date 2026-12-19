@@ -927,7 +927,7 @@ function diffCpu(a: CpuSnapshot, b: CpuSnapshot): { total: number; byType: Recor
   return { total: Math.round(total * 1000) / 1000, byType };
 }
 
-/** Offscreen measure of face drawing rates: idle bot list (20 s + CPU seconds), hidden window (3 s), and one bot working (3 s). */
+/** Measure actual face paints and process CPU during idle, thinking, hidden and working phases. */
 export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine; file: string; log: (l: string) => void; logLines: string[] }): Promise<void> {
   const { win, engine } = o;
   const ready = await until(async () => {
@@ -954,6 +954,18 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   const idle = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   const idleCpu = diffCpu(cpuBefore, cpuAfter);
 
+  // One thinking bot appears in the list, header and conversation. Measure all three together.
+  const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
+  writeFileSync(workMarker, "thinking");
+  const thinkingVisible = await until(async () => await win.webContents.executeJavaScript(`["[data-bot-row=juniper]", ".conversation__head", "[data-status-line]"].every((place) => document.querySelector(place + ' canvas[data-face="Juniper"][data-mood="thinking"]'))`) as boolean, 10_000);
+  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+  const thinkingBefore = snapshotCpu();
+  await sleep(20_000);
+  const thinkingCpu = diffCpu(thinkingBefore, snapshotCpu());
+  const thinking = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
+  console.log(`moss: THINKING-MEASURE ${process.platform} ${String(thinking.framesPerSec)} fps, CPU seconds ${JSON.stringify(thinkingCpu.byType)}`);
+
+  // Keep the active turn running through both hide paths.
   // Phase 2a: hidden via main-process `hide` event (`data-moss-paused` / `moss:visibilitychange`), 2 s.
   win.emit("hide");
   await sleep(400);
@@ -984,7 +996,6 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   };
 
   // Phase 3: switch one bot (Juniper) to working via marker file, 3 s.
-  const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
   writeFileSync(workMarker, "working");
   await until(async () => (await win.webContents.executeJavaScript(`document.querySelector('[data-bot-row="juniper"] canvas[data-mood="working"]') !== null`).catch(() => false)) as boolean, 10_000);
   await sleep(400);
@@ -998,6 +1009,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
     visibleWindows: win.isVisible() ? 1 : 0,
     idle: { ...idle, cpuSeconds20s: idleCpu.total, cpuByType20s: idleCpu.byType },
     hidden,
+    thinking: { ...thinking, visible: thinkingVisible, cpuByType20s: thinkingCpu.byType },
     working,
     log: o.logLines.slice(-80),
   };
