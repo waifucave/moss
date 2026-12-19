@@ -67,13 +67,14 @@ describe("the Browser tool's browser.* calls", () => {
     await expect(call("browser.open", luna, { owner: { kind: "bot", bot: "alpha" } })).rejects.toThrow(/own tabs only/);
   });
 
-  test("a tab on another computer, or shown in a view, isn't the tool's to ask for", async () => {
+  test("a call that names a place other than where the session is attached, or a view, isn't the tool's to ask for", async () => {
     const { call } = setup();
-    await expect(call("browser.open", alpha, { computer: "Other" })).rejects.toThrow(/this computer/);
-    await expect(call("browser.tabs", alpha, { computer: "Other" })).rejects.toThrow(/this computer/);
-    // This computer, named as the tool names it, is where it opens.
+    await expect(call("browser.open", alpha, { computer: "Other" })).rejects.toThrow(/where the session is attached \(Studio\), never where a call says; to open one elsewhere, call attach_environment first/);
+    // A filter by place on the list is not the tool's: it gets its own tabs wherever they are.
+    expect(await call("browser.tabs", alpha, { computer: "Other" })).toEqual([]);
+    // Where it is attached (this computer, unattached), named, is where it opens.
     expect(await call("browser.open", alpha, { computer: "Studio" })).toMatchObject({ computer: "Studio" });
-    await expect(call("browser.open", alpha, { show: { view: "x", viewport: { width: 10, height: 10 } } })).rejects.toThrow(/out of sight/);
+    await expect(call("browser.open", luna, { show: { view: "x", viewport: { width: 10, height: 10 } } })).rejects.toThrow(/out of sight/);
   });
 
   test("DevTools passes only the tool's nine methods; cookies, fetch interception and scripts on every page are refused", async () => {

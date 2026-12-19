@@ -74,7 +74,7 @@ import { bundledFailure } from "./bundled-failed";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, createPublicKey, generateKeyPairSync, type KeyObject, randomBytes, randomUUID, sign } from "node:crypto";
 import { createSocket } from "node:dgram";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, chmodSync, closeSync, lstatSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, chmodSync, closeSync, lstatSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -180,6 +180,7 @@ import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SI
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
 import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
+import { ENV_SHELL_BASH_STEP, ENV_SHELL_NO_BASH_STEP, ENV_SHELL_PS_REFUSED_STEP, ENV_SHELL_PS_STEP, ENV_SHELL_STEPS, envShellBashStep, envShellNoBashStep, envShellPsRefusedStep, envShellPsStep, type EnvShellDeps } from "./env-shell-step";
 import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_GIT_ROUTED_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP, startDiskWatch } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
@@ -4602,7 +4603,7 @@ async function computersRun(): Promise<void> {
   // its link sidecar and its mount helper by its own layout, takes its link through the test build's variables
   // (packages/core/src/ipc/test-build-links.ts) and lets this run say hello as the app (MOSS_TEST_APP_PEER_PID).
   const packaged = packagedComputers();
-  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...KEYS_SYNC_STEPS] : PACKAGED_COMPUTERS_STEPS;
+  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS, ...KEYS_SYNC_STEPS] : PACKAGED_COMPUTERS_STEPS;
   const runs = (name: string) => unitSteps.includes(name);
   if (packaged !== undefined && "problem" in packaged) {
     for (const s of unitSteps) record(row(s), "BLOCKED", packaged.problem);
@@ -6391,6 +6392,39 @@ async function computersRun(): Promise<void> {
       }).catch((e: unknown) => fail(`${why(e)}: after both engines restarted, Alpha did not take the bots back by itself`));
       return `both engines stopped and started again on their homes with no handshake service, relay or lookup (Alpha holds the bots' lease again with nothing pressed): Alpha had kept ${alphaKept.join(", ")} for Beta and Beta ${betaKept.join(", ")} for Alpha; Beta is online on Alpha again`;
     });
+
+    // ── the shell-choice rows (env-shell-step.ts): a Bash line on Beta with its per-call shell choice, after the
+    // restart row (both engines up again) and before the key rows (the last unpairs Beta). On Windows, the last
+    // row hides this runner's Git Bash `bash.exe` by renaming it (the lookup then finds none, registry included)
+    // and puts it back after, whatever the row did. ──
+    const envShellDeps: EnvShellDeps = {
+      platform: process.platform,
+      bash: (input) => callOn("Bash", input),
+      hideGitBash: async (fn) => {
+        const places = [
+          process.env.ProgramFiles === undefined ? undefined : join(process.env.ProgramFiles, "Git", "bin", "bash.exe"),
+          process.env.LOCALAPPDATA === undefined ? undefined : join(process.env.LOCALAPPDATA, "Programs", "Git", "bin", "bash.exe"),
+        ].filter((p): p is string => p !== undefined);
+        const hidden: [string, string][] = [];
+        try {
+          for (const p of places) {
+            if (!existsSync(p)) continue;
+            const to = `${p}.moss-row-hidden`;
+            try { renameSync(p, to); } catch (e) { fail(`Git Bash (${p}) couldn't be hidden for this row: ${why(e)}`); }
+            hidden.push([p, to]);
+          }
+          if (hidden.length === 0) fail("no Git Bash was found on this runner to hide (Program Files\\Git, or this user's Programs\\Git)");
+          await fn();
+        } finally {
+          for (const [p, to] of hidden.reverse()) { try { renameSync(to, p); } catch { /* said by the next command that finds no bash */ } }
+        }
+      },
+      fail,
+    };
+    await step(ENV_SHELL_BASH_STEP, () => envShellBashStep(envShellDeps));
+    await step(ENV_SHELL_PS_STEP, () => envShellPsStep(envShellDeps));
+    await step(ENV_SHELL_PS_REFUSED_STEP, () => envShellPsRefusedStep(envShellDeps));
+    await step(ENV_SHELL_NO_BASH_STEP, () => envShellNoBashStep(envShellDeps));
 
     // ── the key rows (keys-sync-step.ts): after every other row of the unit, since the first restarts Beta on plugins, the second
     // restarts Alpha's engine and the last one unpairs Beta. Settings' data is each engine's `plugin.auth.list`; `c` and `betaApp`

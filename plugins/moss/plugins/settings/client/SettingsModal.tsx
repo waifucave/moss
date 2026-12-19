@@ -6,7 +6,8 @@
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
 import { Component, createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AccountControls } from "./account";
-import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
+import { IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
+import { SettingsFrame, type SettingsTab } from "./SettingsFrame";
 import { OpenSourceRow } from "./OpenSource";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "./qr";
@@ -758,7 +759,6 @@ export function SettingsModal(props: SettingsModalProps) {
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLElement>(null);
-  const titleId = useId();
   useEffect(() => search.current?.focus(), []);
   // The marked row is brought into view once per section and item; its rows may arrive after the page, so this looks
   // again on each render until the row is there.
@@ -781,72 +781,47 @@ export function SettingsModal(props: SettingsModalProps) {
   shown.sort((a, b) => among.indexOf(a) - among.indexOf(b));
   const extras = (props.extraSections ?? []).filter((x) => !replaced.has(x.id) && (q.length === 0 || x.title.toLowerCase().includes(q) || (x.index ?? []).some((w) => w.toLowerCase().includes(q))));
   const title = (SECTIONS as readonly string[]).includes(section) ? S.section[section as SettingsSection] : (props.extraSections?.find((x) => x.id === section)?.title ?? "");
+  const tabs: SettingsTab[] = [
+    ...shown.map((s) => {
+      const Icon = SECTION_ICONS[s];
+      return { id: s, title: S.section[s], icon: <Icon />, groupEnd: GROUP_ENDS.has(s) && query.length === 0 && among.indexOf(s) < among.length - 1 };
+    }),
+    ...extras.map((x) => ({ id: x.id, title: x.title, icon: x.icon ?? <IconPlugin /> })),
+  ];
   return (
-    <div
-      className="cl-settings"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
+    <SettingsFrame
+      title={S.title}
+      closeLabel={S.close}
+      onClose={onClose}
+      above={props.cards}
+      navLabel={S.sections}
+      navTop={
+        <label className="cl-settings__search">
+          <IconSearch />
+          <input ref={search} className="cl-settings__search-input" type="search" placeholder={S.search} aria-label={S.search} value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      }
+      tabs={tabs}
+      current={section}
+      onPick={onSection}
+      empty={<p className="cl-settings__note">{S.noMatch}</p>}
+      pageLabel={title}
+      pageRef={page}
+      pageTitle={
+        <>
+          {title}
+          {/* A page that is one list (Approval level, Keys and sign-ins) has its question mark on its title, not on a second heading of the same words. */}
+          {section === "levels" ? <HelpMark text={props.onRequestLevel ? S.levelsDetail : S.levelsDetailFixed} /> : section === "keys" ? <HelpMark text={S.keysHelp} /> : null}
+        </>
+      }
     >
-      <header className="cl-settings__head">
-        <h2 className="cl-settings__title" id={titleId}>
-          {S.title}
-        </h2>
-        <button type="button" className="cl-settings__close" aria-label={S.close} onClick={onClose}>
-          <IconClose />
-        </button>
-      </header>
-      {props.cards}
-      <div className="cl-settings__body">
-        <nav className="cl-settings__nav" aria-label={S.sections}>
-          <label className="cl-settings__search">
-            <IconSearch />
-            <input ref={search} className="cl-settings__search-input" type="search" placeholder={S.search} aria-label={S.search} value={query} onChange={(e) => setQuery(e.target.value)} />
-          </label>
-          <ul className="cl-settings__sections">
-            {shown.map((s) => {
-              const Icon = SECTION_ICONS[s];
-              return (
-                <li key={s} data-group-end={(GROUP_ENDS.has(s) && query.length === 0 && among.indexOf(s) < among.length - 1) || undefined}>
-                  <button type="button" className="cl-settings__section" data-section={s} aria-current={s === section ? "page" : undefined} onClick={() => onSection(s)}>
-                    <Icon />
-                    <span>{S.section[s]}</span>
-                  </button>
-                </li>
-              );
-            })}
-            {extras.map((x) => (
-              <li key={x.id}>
-                <button type="button" className="cl-settings__section" data-section={x.id} aria-current={x.id === section ? "page" : undefined} onClick={() => onSection(x.id)}>
-                  {x.icon ?? <IconPlugin />}
-                  <span>{x.title}</span>
-                </button>
-              </li>
-            ))}
-            {shown.length === 0 && extras.length === 0 && <li className="cl-settings__note">{S.noMatch}</li>}
-          </ul>
-        </nav>
-        <section className="cl-settings__page" aria-label={title} ref={page}>
-          <h3 className="cl-settings__page-title">
-            {title}
-            {/* A page that is one list (Approval level, Keys and sign-ins) has its question mark on its title, not on a second heading of the same words. */}
-            {section === "levels" ? <HelpMark text={props.onRequestLevel ? S.levelsDetail : S.levelsDetailFixed} /> : section === "keys" ? <HelpMark text={S.keysHelp} /> : null}
-          </h3>
-          {props.failure !== undefined && <p role="alert" className="cl-settings__failure">{props.failure}</p>}
-          <Saves.Provider value={props.saves ?? { busy: new Set(), failed: new Set() }}>
-            <PageBoundary key={section}>
-              <Page props={section === asked ? props : { ...props, section }} />
-            </PageBoundary>
-          </Saves.Provider>
-        </section>
-      </div>
-    </div>
+      {props.failure !== undefined && <p role="alert" className="cl-settings__failure">{props.failure}</p>}
+      <Saves.Provider value={props.saves ?? { busy: new Set(), failed: new Set() }}>
+        <PageBoundary key={section}>
+          <Page props={section === asked ? props : { ...props, section }} />
+        </PageBoundary>
+      </Saves.Provider>
+    </SettingsFrame>
   );
 }
 

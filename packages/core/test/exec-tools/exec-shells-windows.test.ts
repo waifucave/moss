@@ -1,4 +1,4 @@
-// exec_command's shell on Windows, in real shells: Git Bash by default, Windows PowerShell when `shell: "powershell"` asks for it. The command
+// exec_command's shell on Windows, in real shells: Windows PowerShell by default, Git Bash when `shell: "bash"` asks for it. The command
 // goes from `exec_command` through the Windows starter (`fencedLocalStarter`) to a spawner that runs it with the fence's own shell lookup and
 // argv (`windowsShells`, `shellArgv`, `runCommand`), with no sandbox account (the fence's own rows have those). Windows only: the windows
 // fence unit job runs it.
@@ -7,7 +7,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
-import { createMossExecTools, fencedLocalStarter, POWERSHELL_FALLBACK_NOTE } from "../../src/exec-tools";
+import { createMossExecTools, fencedLocalStarter, GIT_BASH_MISSING } from "../../src/exec-tools";
 import { runCommand, type FencedSpawner } from "../../src/fence/spawn";
 import { shellArgv, windowsShells } from "../../src/fence/win-fenced";
 
@@ -29,9 +29,12 @@ describe.skipIf(process.platform !== "win32")("exec_command's shell on Windows",
     },
   } as Pick<FencedSpawner, "available" | "run"> as FencedSpawner;
   const env = (): Record<string, string> => Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
-  const tools = () => createMossExecTools({
-    local: fencedLocalStarter({ spawner, caller: (session) => ({ kind: "session", sessionId: session, sessionKind: "agent" }) as Extract<Caller, { kind: "session" }>, env }),
-    gitBash: () => shells.bash !== null, patch: { tempDir: () => dir(), home: dir() },
+  /** The shell each run was asked for, as the fenced run records it. */
+  const ran: Array<string | undefined> = [];
+  const recording = { ...spawner, run: (r: Parameters<FencedSpawner["run"]>[0]) => { ran.push(r.shell); return spawner.run(r); } } as FencedSpawner;
+  const tools = (gitBash = () => shells.bash !== null) => createMossExecTools({
+    local: fencedLocalStarter({ spawner: recording, caller: (session) => ({ kind: "session", sessionId: session, sessionKind: "agent" }) as Extract<Caller, { kind: "session" }>, env }),
+    gitBash, patch: { tempDir: () => dir(), home: dir() },
   });
 
   test("this runner has both shells", () => {
@@ -39,13 +42,30 @@ describe.skipIf(process.platform !== "win32")("exec_command's shell on Windows",
     expect(shells.powershell).not.toBeNull();
   });
 
-  test("with no shell named the command runs in Git Bash", async () => {
-    const r = await tools().exec_command({ id: "s1", folder: dir() }, { cmd: "echo bash=$BASH_VERSION", yield_time_ms: 20_000 }, signal());
+  test("with no shell named the command runs in Windows PowerShell, and the fenced run records it", async () => {
+    ran.length = 0;
+    const r = await tools().exec_command({ id: "s1", folder: dir() }, { cmd: "Write-Output ('edition=' + $PSVersionTable.PSEdition)", yield_time_ms: 20_000 }, signal());
     console.log(`default shell: ${JSON.stringify(r.text)}`);
     expect(r.isError).toBe(false);
     expect(r.text).toContain("Process exited with code 0");
+    expect(r.text).toContain("edition=Desktop");
+    expect(ran).toEqual(["powershell"]);
+  }, 60_000);
+
+  test('shell "bash" runs it in Git Bash', async () => {
+    ran.length = 0;
+    const r = await tools().exec_command({ id: "s1", folder: dir() }, { cmd: "echo bash=$BASH_VERSION", shell: "bash", yield_time_ms: 20_000 }, signal());
+    console.log(`bash: ${JSON.stringify(r.text)}`);
+    expect(r.isError).toBe(false);
     expect(r.text).toMatch(/bash=\d+\.\d+/);
-    expect(r.text).not.toContain(POWERSHELL_FALLBACK_NOTE);
+    expect(ran).toEqual(["bash"]);
+  }, 60_000);
+
+  test('shell "bash" where Git Bash isn\'t installed is answered in one line, and nothing runs', async () => {
+    ran.length = 0;
+    const r = await tools(() => false).exec_command({ id: "s1", folder: dir() }, { cmd: "echo hi", shell: "bash", yield_time_ms: 20_000 }, signal());
+    expect(r).toEqual({ text: GIT_BASH_MISSING, isError: true });
+    expect(ran).toEqual([]);
   }, 60_000);
 
   test('shell "powershell" runs it in Windows PowerShell', async () => {
