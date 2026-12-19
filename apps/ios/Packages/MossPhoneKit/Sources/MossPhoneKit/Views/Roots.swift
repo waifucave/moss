@@ -168,6 +168,8 @@ public struct MossRoot: View {
     @State private var selectedID: String?
     @State private var searchTarget: String?
     @State private var showSearch = false
+    @State private var routineBot: Bot?
+    @State private var settingsBot: Bot?
     @State private var metrics: [String: CGFloat] = [:]
     @State private var recent: [String: String] = [:]
     @State private var showCards = false
@@ -221,6 +223,12 @@ public struct MossRoot: View {
         _showSettings = State(initialValue: launch.screen == .settings)
         _selectedID = State(initialValue: launch.screen == .conversation ? (launch.openID ?? "alpha") : launch.openID)
         _showSearch = State(initialValue: launch.searchOpen)
+        #if DEBUG
+        if !real, launch.screen == .conversation, let id = launch.openID, let bot = Fake.bots.first(where: { $0.id == id }) {
+            if launch.settingsTab == "bot" { _settingsBot = State(initialValue: bot) }
+            if launch.settingsTab == "routines" { _routineBot = State(initialValue: bot) }
+        }
+        #endif
     }
 
     private func switchToHost(_ next: PairedComputer?, removedHostID: String? = nil) {
@@ -234,6 +242,8 @@ public struct MossRoot: View {
         searchTarget = nil
         railOpen = false
         showSearch = false
+        routineBot = nil
+        settingsBot = nil
         showCards = false
         showNotices = false
         showNewBot = false
@@ -271,6 +281,7 @@ public struct MossRoot: View {
         SideDrawer(open: $railOpen, width: HostRail.width) {
             HostRail(model: bots, cards: cards, current: selectedID, metrics: metrics,
                      onPick: { select($0, on: host) },
+                     onBotSettings: { railOpen = false; settingsBot = $0 },
                      onNew: { railOpen = false; showNewBot = true },
                      onSettings: { railOpen = false; showSettings = true })
         } content: {
@@ -279,7 +290,8 @@ public struct MossRoot: View {
                     BotConversationView(bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts)
                         .id("\(host.id)::\(bot.id)")
                         .environment(\.conversationScrollTo, searchTarget ?? launch.scrollTo)
-                        .environment(\.botControls, BotControls(bot: bot, open: { railOpen = true }, search: { showSearch = true },
+                        .environment(\.botControls, BotControls(bot: bot, activity: bots.activity[bot.id],
+                            routines: { routineBot = bot }, settings: { settingsBot = bot }, open: { railOpen = true }, search: { showSearch = true },
                             bell: { if cards.waitingCount > 0 { showCards = true } else { showNotices = true } },
                             notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty))
                 } else if !bots.loaded || !bots.rows.isEmpty {
@@ -329,6 +341,12 @@ public struct MossRoot: View {
                         } else { railOpen.toggle() }
                     }
                 }
+                .sheet(item: $routineBot) { bot in
+                    BotRoutines(bot: bot, client: client)
+                }
+                .sheet(item: $settingsBot) { bot in
+                    BotPreferences(bot: bot, client: client, simulated: !real)
+                }
                 .sheet(isPresented: $showSearch) {
                     BotSearch(rows: bots.pinned + bots.others, client: client) { bot, target in
                         select(bot, on: paired, target: target)
@@ -336,7 +354,7 @@ public struct MossRoot: View {
                     }
                 }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, railOpen || showSearch || showSettings || showCards || showNewBot || showNotices)
+                .environment(\.cardsCovered, railOpen || routineBot != nil || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices)
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
@@ -406,8 +424,11 @@ public struct MossRoot: View {
             let stream = await client.events()
             for await event in stream {
                 if Task.isCancelled { break }
-                if case .hostChanged(let active) = event {
-                    switchToHost(active)
+                switch event {
+                case .hostChanged(let active): switchToHost(active)
+                case .answerFinished where UIApplication.shared.applicationState == .active:
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                default: break
                 }
             }
         }
@@ -785,8 +806,11 @@ public struct MossCodeRoot: View {
             let stream = await client.events()
             for await event in stream {
                 if Task.isCancelled { break }
-                if case .hostChanged(let active) = event {
-                    switchToHost(active)
+                switch event {
+                case .hostChanged(let active): switchToHost(active)
+                case .answerFinished where UIApplication.shared.applicationState == .active:
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                default: break
                 }
             }
         }

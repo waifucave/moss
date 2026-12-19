@@ -351,6 +351,27 @@ final class ClientTests: XCTestCase {
         do { try await c.answer(card: card, option: card.options[0]); XCTFail("answered twice") } catch is CardNotShown {}
     }
 
+    func testOnlyOneCompletionPerLiveTurnEvenWithDuplicateActivityAndLogEvents() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.push(.up)
+        for (index, state) in ["idle", "thinking", "working", "done", "done", "idle"].enumerated() {
+            let json = #"{"subject":{"kind":"bots","id":"alpha"},"state":"\#(state)","since":\#(index)}"#
+            conn.push(.activity(try JSONDecoder().decode(PhoneActivity.self, from: Data(json.utf8))))
+        }
+        conn.push(.sessionItem(session: "s1", seq: 10, item: .turnEnded))
+        conn.push(.sessionItem(session: "s1", seq: 11, item: .turnStarted(messages: [])))
+        var count = 0
+        for await event in stream {
+            if case .answerFinished = event { count += 1 }
+            if case .statusLine(_, .some) = event { break }
+        }
+        XCTAssertEqual(count, 1)
+    }
+
     func testTypedEventsBecomeMessagesAndTheStatusLine() async throws {
         let conn = FakeConnection()
         conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]

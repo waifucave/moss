@@ -177,6 +177,11 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 }
             }))
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.32), value: open)
+            // The binding changes once at the snap. Finger movement changes only drag.
+            .onChange(of: open) { _, isOpen in
+                guard UIApplication.shared.applicationState == .active else { return }
+                UIImpactFeedbackGenerator(style: isOpen ? .medium : .light).impactOccurred()
+            }
             .accessibilityAction(.escape) { if open { open = false } }
         }
     }

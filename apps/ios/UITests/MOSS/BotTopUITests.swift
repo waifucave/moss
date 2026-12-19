@@ -30,6 +30,33 @@ final class BotTopUITests: XCTestCase {
         XCTAssertEqual(centre, app.windows.firstMatch.frame.midX, accuracy: 2, "centred at the top")
     }
 
+    func testFaceTapOpensRoutinesAndHoldOpensSettings() {
+        let app = launch()
+        let face = element(app, "bot-top-name")
+        XCTAssertTrue(face.waitForExistence(timeout: 30))
+        face.tap()
+        XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 10))
+        let routine = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary'")).firstMatch
+        XCTAssertTrue(routine.waitForExistence(timeout: 10))
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Routines"].waitForNonExistence(timeout: 10))
+        face.press(forDuration: 0.8)
+        let look = element(app, "bot-tab-look")
+        XCTAssertTrue(look.waitForExistence(timeout: 10))
+        let conversation = element(app, "bot-tab-conversation")
+        XCTAssertTrue(conversation.waitForExistence(timeout: 10))
+        XCTAssertLessThan(look.frame.midY, conversation.frame.midY)
+        XCTAssertFalse(element(app, "settings-tab-phone").exists)
+    }
+
+    func testTurnFaceKeepsItsSpokenStatus() {
+        let app = launch(["-scenario", "midTurn"])
+        let face = element(app, "bot-turn-face")
+        XCTAssertTrue(face.waitForExistence(timeout: 30))
+        XCTAssertEqual(face.label, "Alpha is working")
+        XCTAssertFalse(app.staticTexts["Alpha is working"].exists)
+    }
+
     /// Opened at its top, the conversation's first row (the time divider) and its first message sit wholly below the
     /// name's capsule.
     func testAtRestTheFirstMessageIsWhollyBelowTheName() {

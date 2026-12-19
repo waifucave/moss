@@ -115,7 +115,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
-  shoot $AP moss $MOSS settings-tab-alpha -screen settings -settingsTab bot:alpha
+  shoot $AP moss $MOSS settings-tab-alpha -screen conversation -open alpha -settingsTab bot
+  shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
   # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop

@@ -45,6 +45,19 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Unpin"].waitForExistence(timeout: 5))
     }
 
+    func testRailOpensAnotherBotsSettingsWithoutSwitchingTheTranscript() {
+        let app = launch(["-screen", "home", "-rail"])
+        let alpha = app.buttons["rail-bot-alpha"]
+        XCTAssertTrue(alpha.waitForExistence(timeout: 30))
+        alpha.press(forDuration: 0.8)
+        app.buttons["Bot settings"].firstMatch.tap()
+        XCTAssertTrue(element(app, "bot-tab-look").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Alpha"].exists)
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(element(app, "bot-top-name").waitForExistence(timeout: 10))
+        XCTAssertEqual(element(app, "bot-top-name").label, "Luna")
+    }
+
     func testRailFollowsTheBarsAndSwitchesHosts() {
         let app = launch(["-screen", "home", "-scenario", "threeHosts"])
         let drawer = app.buttons["drawer-open"]

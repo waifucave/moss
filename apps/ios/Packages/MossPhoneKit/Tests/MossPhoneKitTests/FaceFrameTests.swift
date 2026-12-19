@@ -16,6 +16,14 @@ final class FaceFrameTests: XCTestCase {
         XCTAssertEqual(BotState.idle.mood(waiting: false, working: true), .working)
     }
 
+    func testFeedMoodsAndLocalAttention() {
+        for name in ["listening", "thinking", "working", "asking", "stuck", "done", "asleep"] {
+            XCTAssertEqual(BotState.idle.mood(waiting: false, working: false, activity: name).rawValue, name)
+        }
+        XCTAssertEqual(BotState.paused.mood(waiting: true, working: true, activity: "working"), .asleep)
+        XCTAssertEqual(BotState.idle.mood(waiting: true, working: true, activity: "thinking"), .asking)
+    }
+
     func testSessionCutIsCachedAndIndependentOfDisplaySize() throws {
         let library = ShardLibrary.shared
         let live = try XCTUnwrap(library.cut("c1", stillSize: nil))

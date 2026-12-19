@@ -366,7 +366,10 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         case .settingsChanged(let computer, let ids): return .settingsChanged(computer: computer, ids: ids)
         case .tamperedCard: return .tamperedCard
         case .messageDropped: return .messageDropped
-        case .notification(let method, let json): return .notification(method: method, paramsJSON: json)
+        case .notification(let method, let json):
+            if method == "core.event", let change = try? JSONDecoder().decode(ActivityChange.self, from: Data(json.utf8)),
+               change.type == "activity_changed" { return .activity(change.activity) }
+            return .notification(method: method, paramsJSON: json)
         case .down(let reason): return .down(reason: reason)
         case .unpaired: return .unpaired
         case .revoked: return .revoked
@@ -397,6 +400,26 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     }
     func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data {
         try await mapped { try await c.replyFile(session: session, seq: seq, n: n) }
+    }
+
+    private struct ActivityChange: Decodable { let type: String; let activity: PhoneActivity }
+    private struct ActivityList: Decodable { let activity: [PhoneActivity] }
+    private struct RoutineList: Decodable { let routines: [PhoneRoutine] }
+
+    // These two read-only methods use the core's existing remote call transport.
+    func activities(kind: String) async throws -> [PhoneActivity] {
+        // Subscribe separately on every connection. Older hosts may reject this
+        // area without interrupting the mandatory card and conversation streams.
+        _ = try await mapped { try await c.call(method: "events.subscribe", paramsJson: #"{"areas":["activity"]}"#) }
+        let params = String(decoding: try JSONEncoder().encode(["kind": kind]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "activity.list", paramsJson: params) }
+        return try JSONDecoder().decode(ActivityList.self, from: Data(json.utf8)).activity
+    }
+
+    func routines(bot: String) async throws -> [PhoneRoutine] {
+        let params = String(decoding: try JSONEncoder().encode(["bot": bot]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "routine.list", paramsJson: params) }
+        return try JSONDecoder().decode(RoutineList.self, from: Data(json.utf8)).routines.filter { $0.bot == bot }
     }
 
     func bots() async throws -> [MossPhoneKit.Bot] { try await mapped { try await c.bots().map(Records.bot) } }

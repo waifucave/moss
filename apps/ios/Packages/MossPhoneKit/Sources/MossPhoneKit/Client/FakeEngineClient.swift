@@ -516,6 +516,13 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Bots
 
+    public func routines(bot: String) async throws -> [PhoneRoutine] {
+        try await maybeFail()
+        guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return [] }
+        return [PhoneRoutine(id: "morning", bot: bot, name: "Morning summary", state: "active", triggers: [.init(summary: "Every day at 9 AM")]),
+                PhoneRoutine(id: "weekly", bot: bot, name: "Weekly review", state: "paused", triggers: [.init(summary: "Fridays at 4 PM")])]
+    }
+
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }
     public func botSummaries() async throws -> [BotSummary] { try await maybeFail(); return summaryList }
     public func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage {

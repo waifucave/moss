@@ -77,6 +77,7 @@ struct ComposerView: View {
     /// Drives the widen choreography off the keyboard's own notifications too: focus alone proved unreliable inside the
     /// keyboard-tracking safe-area bar.
     @State private var keyboardUp = false
+    @State private var compacted = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -89,7 +90,7 @@ struct ComposerView: View {
         twoRow && (!model.draft.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty || isPickerPresented
                    || sliderOpen || showModelSheet || showPermissionSheet || showConfirmMock)
     }
-    private var wide: Bool { isExpanded || keptOpen }
+    private var wide: Bool { isExpanded || (keptOpen && !compacted) }
     private var permission: PermissionLevel? { PermissionLevel.of(level: model.level) }
     /// The model's own name as the engine lists it (its speed is chosen in the sheet, not spelled in the label).
     private var modelName: String? {
@@ -173,10 +174,21 @@ struct ComposerView: View {
                 }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { drag in
+            let delta = drag.translation
+            guard wide, delta.height > 36, delta.height > abs(delta.width) * 1.5 else { return }
+            compacted = true
+            isPickerPresented = false
+            sliderOpen = false
+            refocusAfterSheet = false
+            focused = false
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        })
+        .onChange(of: focused) { _, active in if active { compacted = false } }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true; compacted = false }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .onChange(of: scenePhase) { _, phase in if phase != .active { isPickerPresented = false; sliderOpen = false } }
-        .onChange(of: isPickerPresented) { _, open in if !open { page = .rows } }
+        .onChange(of: isPickerPresented) { _, open in if open { compacted = false } else { page = .rows } }
         .onChange(of: showModelSheet || showPermissionSheet) { _, open in
             if !open, refocusAfterSheet { refocusAfterSheet = false; focused = true }
         }

@@ -6,6 +6,7 @@ import UIKit
 public struct SettingsScreen: View {
     @Bindable var model: SettingsModel
     let appName: String
+    let bot: Bot?
     let simulatedCamera: Bool
     let onHostChanged: ((PairedComputer?, String?) -> Void)?
     let onUnpaired: () -> Void
@@ -21,6 +22,7 @@ public struct SettingsScreen: View {
     public init(
         model: SettingsModel,
         appName: String,
+        bot: Bot? = nil,
         simulatedCamera: Bool = false,
         onHostChanged: ((PairedComputer?, String?) -> Void)? = nil,
         onUnpaired: @escaping () -> Void,
@@ -28,6 +30,7 @@ public struct SettingsScreen: View {
     ) {
         self.model = model
         self.appName = appName
+        self.bot = bot
         self.simulatedCamera = simulatedCamera
         self.onHostChanged = onHostChanged
         self.onUnpaired = onUnpaired
@@ -38,7 +41,9 @@ public struct SettingsScreen: View {
 
     public var body: some View {
         NavigationStack(path: $path) {
-            firstPage
+            Group {
+                if let bot { botPage(bot) } else { firstPage }
+            }
                 .navigationDestination(for: SettingsPage.self) { page in
                     switch page {
                     case .phone: phonePage
@@ -48,7 +53,7 @@ public struct SettingsScreen: View {
         }
         .onAppear {
             // For pictures and tests (Debug): open at one tab.
-            if let opensAt, path.isEmpty { path = [opensAt == "phone" ? SettingsPage.phone : SettingsPage.tab(opensAt, focus: nil)] }
+            if bot == nil, let opensAt, !opensAt.hasPrefix("bot:"), path.isEmpty { path = [opensAt == "phone" ? SettingsPage.phone : SettingsPage.tab(opensAt, focus: nil)] }
         }
         .confirmationDialog("Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
             Button("Unpair", role: .destructive) {
@@ -138,6 +143,24 @@ public struct SettingsScreen: View {
         .tint(Theme.accent)
     }
 
+    private func botPage(_ bot: Bot) -> some View {
+        List {
+            if model.environments.count > 1 { environmentSection }
+            ForEach(model.botTabs(bot.id)) { tab in
+                tabLink(.tab(tab.id, focus: nil), symbol: tab.id == "look" ? "face.smiling" : tab.id == "conversation" ? "bubble.left" : "puzzlepiece.extension",
+                        title: tab.title, line: model.tabLine(tab), id: "bot-tab-" + tab.id)
+            }
+            if !model.loadedSettings { ProgressView("Loading") }
+            if model.olderMoss { Text(model.olderMossLine) }
+        }
+        .onChange(of: model.environments.map(\.computer), initial: true) { _, names in
+            if let computer = bot.computer, names.contains(computer) { model.selectedEnvironment = computer }
+        }
+        .navigationTitle(bot.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
+    }
+
     /// The first page: this phone's tab, then the engine's tabs in its list's order; the search covers every setting.
     private var firstPage: some View {
         List {
@@ -162,7 +185,7 @@ public struct SettingsScreen: View {
                         environmentSection
                     }
                     Section {
-                        ForEach(model.sections) { section in
+                        ForEach(model.appSections) { section in
                             tabLink(.tab(section.id, focus: nil), symbol: SettingsModel.tabSymbol(for: section.id), title: section.title,
                                     line: model.tabLine(section), id: "settings-tab-\(section.id)")
                         }
@@ -263,9 +286,19 @@ public struct SettingsScreen: View {
 
     /// One of the engine's tabs: its settings, each changed on the environment as before; opened from a search, at that setting.
     private func tabPage(_ id: String, focus: String?) -> some View {
-        let section = model.sections.first { $0.id == id }
+        let sections = bot.map { model.botTabs($0.id) } ?? model.appSections
+        let section = sections.first { $0.id == id }
         return ScrollViewReader { proxy in
             Form {
+                if let bot, id == "look" {
+                    Section {
+                        HStack {
+                            Spacer()
+                            BotFaceView(name: bot.name, face: bot.face, size: 96)
+                            Spacer()
+                        }.padding(.vertical, 12)
+                    }
+                }
                 if let section {
                     Section {
                         ForEach(section.entries) { entry in

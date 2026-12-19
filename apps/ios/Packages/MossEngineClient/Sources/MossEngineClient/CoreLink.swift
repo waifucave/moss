@@ -83,6 +83,7 @@ public enum LinkEvent: Sendable {
     case pendingCards([ShownCard])
     case cardRequested(ShownCard)
     case cardResolved(id: String, outcome: String)
+    case activity(PhoneActivity)
     case botChanged(Bot)
     case botSummaryChanged(BotSummary)
     case botRemoved(id: String)
@@ -156,6 +157,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.
     func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data
 
+    func activities(kind: String) async throws -> [PhoneActivity]
+    func routines(bot: String) async throws -> [PhoneRoutine]
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
@@ -210,6 +213,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
 }
 
 public extension ConnectionLink {
+    func activities(kind: String) async throws -> [PhoneActivity] { throw NotAvailableYet("activity.list") }
+    func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
     /// A link that doesn't know icons can't keep one.

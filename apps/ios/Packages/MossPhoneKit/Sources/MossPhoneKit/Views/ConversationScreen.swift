@@ -30,6 +30,12 @@ public struct ConversationScreen: View {
     /// A bot's top is soft where the messages pass under it; a session's system bar keeps its hard edge.
     private var topEdgeStyle: ScrollEdgeEffectStyle { topBot == nil ? .hard : .soft }
 
+    private var botMood: BotFaceView.Mood {
+        (topBot?.state ?? .idle).mood(
+            waiting: model.question != nil || waitingCards.contains { cards.note(for: $0) == nil },
+            working: model.turnLine != nil, activity: botControls?.activity)
+    }
+
     private var waitingCards: [Card] {
         cards.cards.filter { c in
             switch model.source {
@@ -78,7 +84,17 @@ public struct ConversationScreen: View {
                             .padding(.top, 6)
                             .id(card.id)
                     }
-                    if let line = model.turnLine {
+                    if let bot = topBot, model.turnLine != nil || botMood == .thinking || botMood == .working {
+                        HStack {
+                            BotFaceView(name: bot.name, face: bot.face, mood: botMood, size: 30)
+                            Spacer()
+                        }
+                        .padding(4)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(model.turnLine ?? "\(bot.name) is \(botMood.rawValue)")
+                        .accessibilityIdentifier("bot-turn-face")
+                        .id("status")
+                    } else if let line = model.turnLine {
                         StatusLineView(line).padding(.horizontal, 4).padding(.top, 2).id("status")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
@@ -178,9 +194,7 @@ public struct ConversationScreen: View {
         // The link coming back: one quiet line in a fixed place under the top (the bot's top or the bar), wherever the person is
         // in the conversation; the conversation is inset below it, so it never covers a message.
         .safeAreaBar(edge: .top, spacing: 0) { if model.reconnecting { ReconnectingBar() } }
-        .modifier(BotTopChrome(bot: topBot, mood: (topBot?.state ?? .idle).mood(
-            waiting: model.question != nil || waitingCards.contains { cards.note(for: $0) == nil },
-            working: model.turnLine != nil), onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil, siteIcon: model.browserTab?.icon))
+        .modifier(BotTopChrome(bot: topBot, mood: botMood, onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil, siteIcon: model.browserTab?.icon))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Only while the bot or session has a tab open that the computer lets this phone watch (a bot's has it in its own top).

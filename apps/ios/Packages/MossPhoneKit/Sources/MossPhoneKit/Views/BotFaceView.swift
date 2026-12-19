@@ -18,7 +18,7 @@ final class TickBox {
 
 /// A bot's own living face, drawn by the kit (`FaceEngine`). Still when Reduce Motion is on.
 public struct BotFaceView: View {
-    public enum Mood: String, Sendable { case idle, thinking, working, asking, asleep }
+    public enum Mood: String, Sendable { case idle, listening, thinking, working, asking, stuck, done, asleep }
     let name: String
     let face: BotFaceSpec?
     let mood: Mood
@@ -125,9 +125,12 @@ public struct BotFaceView: View {
 }
 
 public extension BotState {
-    func mood(waiting: Bool, working: Bool) -> BotFaceView.Mood {
+    func mood(waiting: Bool, working: Bool, activity: String? = nil) -> BotFaceView.Mood {
         if self == .paused || self == .asleep { return .asleep }
         if waiting { return .asking }
+        if let activity, let derived = BotFaceView.Mood(rawValue: activity), derived != .idle || !working {
+            return derived
+        }
         return working ? .working : faceMood
     }
     var faceMood: BotFaceView.Mood {

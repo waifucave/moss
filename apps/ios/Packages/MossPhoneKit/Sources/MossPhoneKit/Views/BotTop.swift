@@ -2,6 +2,9 @@ import SwiftUI
 
 struct BotControls {
     let bot: Bot
+    let activity: String?
+    let routines: () -> Void
+    let settings: () -> Void
     let open: () -> Void
     let search: () -> Void
     let bell: () -> Void
@@ -69,7 +72,17 @@ struct BotTopBar: View {
             // One element named for the bot: the face and the capsule are its picture.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(bot.name)
-            .accessibilityAddTraits(.isHeader)
+            .contentShape(Rectangle())
+            .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture()).onEnded { action in
+                switch action {
+                case .first: controls?.settings()
+                case .second: controls?.routines()
+                }
+            })
+            .accessibilityAddTraits([.isHeader, .isButton])
+            .accessibilityHint("Tap for routines. Hold for bot settings.")
+            .accessibilityAction { controls?.routines() }
+            .accessibilityAction(named: "Bot settings") { controls?.settings() }
             .accessibilityIdentifier("bot-top-name")
         }
         .padding(.horizontal, 12)

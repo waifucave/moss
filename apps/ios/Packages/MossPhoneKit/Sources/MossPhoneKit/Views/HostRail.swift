@@ -98,6 +98,7 @@ struct HostRail: View {
     let current: String?
     let metrics: [String: CGFloat]
     let onPick: (Bot) -> Void
+    let onBotSettings: (Bot) -> Void
     let onNew: () -> Void
     let onSettings: () -> Void
     static let width: CGFloat = 76
@@ -105,7 +106,7 @@ struct HostRail: View {
     private func face(_ row: BotRow) -> some View {
         let waiting = cards.cards.contains { ($0.bot == row.id || $0.session == row.bot.mainSession) && cards.note(for: $0) == nil }
         let state = row.bot.state ?? .idle
-        let mood = state.mood(waiting: waiting, working: row.statusLine != nil)
+        let mood = state.mood(waiting: waiting, working: row.statusLine != nil, activity: model.activity[row.id])
         let selected = current == row.id
         return Button { onPick(row.bot) } label: {
             BotFaceView(name: row.bot.name, face: row.bot.face, mood: mood, size: 40)
@@ -123,6 +124,7 @@ struct HostRail: View {
         .accessibilityIdentifier("rail-bot-" + row.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
+            Button("Bot settings", systemImage: "gearshape") { onBotSettings(row.bot) }
             Button(model.isPinned(row.id) ? "Unpin" : "Pin", systemImage: model.isPinned(row.id) ? "pin.slash" : "pin") { model.togglePin(row.id) }
         }
     }

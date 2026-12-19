@@ -26,6 +26,9 @@ public protocol EngineClient: AnyObject, Sendable {
     func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer
     func cancelPairing(_ proposal: PairingProposal) async
 
+    /// Remote viewers can read a bot's routines and current activity.
+    func routines(bot: String) async throws -> [PhoneRoutine]
+    func botMoods() async -> [String: String]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
@@ -147,6 +150,8 @@ public struct LevelChange: Equatable, Sendable {
     public var appliesWhenTurnEnds: Bool
     public init(appliesWhenTurnEnds: Bool = false) { self.appliesWhenTurnEnds = appliesWhenTurnEnds }
 }
+public struct RoutineListUnavailable: Error, Sendable { public init() {} }
+
 /// A computer whose MOSS does not let a phone set the approval level yet (an older engine refuses the call).
 public struct LevelNotOffered: Error, LocalizedError, Equatable, Sendable {
     public init() {}
@@ -160,6 +165,8 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 }
 
 public extension EngineClient {
+    func botMoods() async -> [String: String] { [:] }
+    func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)

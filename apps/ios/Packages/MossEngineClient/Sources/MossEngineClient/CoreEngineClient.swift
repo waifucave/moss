@@ -55,6 +55,22 @@ public actor CoreEngineClient: EngineClient {
     private var oldestSeq: [String: Int64] = [:]
     /// What the status line and the message roles need: which sessions are bots' and their bots' names.
     private var botOfSession: [String: Bot] = [:]
+    private var activity: [String: PhoneActivity] = [:]
+    private var activityKind: String { app == .moss ? "bots" : "sessions" }
+    private var lastFinished: [String: UInt64] = [:]
+
+    private func receive(_ item: PhoneActivity, live: Bool) {
+        guard item.subject.kind == activityKind else { return }
+        let id = item.subject.id
+        let old = activity[id]
+        if let old, old.since > item.since || old == item { return }
+        activity[id] = item
+        if app == .moss, old?.state != item.state { emit(.activity(item)) }
+        // An initial list, a replayed state and streamed fragments are silent.
+        if live, item.state == "done", let old, ["thinking", "working", "asking", "listening"].contains(old.state) {
+            emit(.answerFinished)
+        }
+    }
     /// Creates whose answer never came (a timeout after the call went out): matched against the lists before another goes.
     private var unsureBots: [(name: String, model: String?, before: Set<String>)] = []
     private var unsureStarts: [(request: StartRequest, before: Set<String>, at: Int64)] = []
@@ -165,6 +181,7 @@ public actor CoreEngineClient: EngineClient {
         pinned = []
         oldestSeq = [:]
         botOfSession = [:]
+        activity = [:]; lastFinished = [:]
         unsureBots = []
         unsureStarts = []
         offers = [:]
@@ -261,6 +278,7 @@ public actor CoreEngineClient: EngineClient {
         case .cardResolved(let id, _):
             shelf.resolve(id)
             emit(.cardResolved(id: id))
+        case .activity(let item): receive(item, live: true)
         case .botChanged(let b):
             botOfSession[b.mainSession] = b
             emit(.botChanged(b))
@@ -271,10 +289,13 @@ public actor CoreEngineClient: EngineClient {
         case .sessionItem(let session, let seq, let item):
             sessionItem(item, seq: seq, session: session)
         case .botRemoved(let id):
+            if app == .moss { activity[id] = nil }
             // Its sessions are no longer followed: a reconnect doesn't attach them again.
             for (s, b) in botOfSession where b.id == id { botOfSession[s] = nil; unfollow(s) }
             emit(.botRemoved(id: id))
         case .sessionRemoved(let id):
+            if app == .code { activity[id] = nil }
+            lastFinished[id] = nil
             botOfSession[id] = nil
             unfollow(id)
             emit(.sessionRemoved(id: id))
@@ -313,7 +334,15 @@ public actor CoreEngineClient: EngineClient {
         case .turnStarted(let seqs):
             emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
             emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
-        case .turnEnded: emit(.statusLine(subject: session, line: nil))
+        case .turnEnded:
+            emit(.statusLine(subject: session, line: nil))
+            // Older hosts have no activity feed. Only use the numbered end event
+            // for those conversations, never an empty status line on reconnect.
+            if (bot != nil) == (app == .moss), activity[bot?.id ?? session] == nil,
+               !EarlierShown.isShown(seq), seq > (lastFinished[session] ?? 0) {
+                lastFinished[session] = seq
+                emit(.answerFinished)
+            }
         case .turnAborted(let note):
             emit(.statusLine(subject: session, line: nil))
             emit(.message(subject: session, note))
@@ -419,6 +448,9 @@ public actor CoreEngineClient: EngineClient {
         thinkingSaid = [:]; thinkingOrder = []
         if let bots = try? await c.bots() { for b in bots { botOfSession[b.mainSession] = b; emit(.botChanged(b)) } }
         if let sums = try? await c.botSummaries() { for s in sums { emit(.botSummaryChanged(s)) } }
+        let snapshot = try? await c.activities(kind: activityKind)
+        guard conn === c else { return }
+        for item in snapshot ?? [] { receive(item, live: false) }
         let rows = (try? await c.sessions()) ?? []
         for r in rows { emit(.sessionChanged(r)) }
         for s in attachOrder {
@@ -728,6 +760,17 @@ public actor CoreEngineClient: EngineClient {
     }
 
     // MARK: Bots and sessions
+
+    public func botMoods() async -> [String: String] {
+        app == .moss ? activity.mapValues(\.state) : [:]
+    }
+
+    public func routines(bot: String) async throws -> [PhoneRoutine] {
+        let c = try await link()
+        let list = try await c.routines(bot: bot)
+        guard conn === c else { throw RoutineListUnavailable() }
+        return list.filter { $0.bot == bot }
+    }
 
     public func bots() async throws -> [Bot] {
         let bots = try await link().bots()
