@@ -17,6 +17,36 @@ final class BotTopUITests: XCTestCase {
 
     /// The top's face and name read as one element named for the bot: the face is drawn above the capsule, so the element
     /// is taller than the face alone (64 pt) and reaches down to the capsule's bottom edge.
+    func testTranscriptFadesUnderTheHeaderWithoutASlab() throws {
+        for dark in [false, true] {
+            let app = launch(["-scenario", "headerFade", "-scrollTop"] + (dark ? ["-dark"] : []))
+            let header = element(app, "bot-top")
+            XCTAssertTrue(header.waitForExistence(timeout: 30))
+            let transcript = app.scrollViews["conversation-transcript"].firstMatch
+            XCTAssertTrue(transcript.waitForExistence(timeout: 15))
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.66))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -230)),
+                        withVelocity: .slow, thenHoldForDuration: 0.3)
+            let shot = XCUIScreen.main.screenshot()
+            let pixels = try XCTUnwrap(BotTopEdgeUITests.Pixels(shot.image))
+            let width = app.windows.firstMatch.frame.width
+            let k = CGFloat(pixels.w) / width
+            let edge = header.frame.maxY
+            // The gutter is bare page above and below the edge, including in dark mode.
+            let gutter = (0...32).map { pixels.luma(Int(8 * k), Int((edge - 16 + CGFloat($0)) * k)) }
+            XCTAssertLessThan((gutter.max() ?? 1) - (gutter.min() ?? 0), 0.045)
+            // Measure the solid part of the tall outgoing bubble away from its text and from the face.
+            let profile = (-65...16).map { pixels.redness(Int((width - 32) * k), Int((edge + CGFloat($0)) * k)) }
+            let full = try XCTUnwrap(profile.last)
+            print("IW header dark=\(dark) red profile \(profile.map(Int.init))")
+            XCTAssertGreaterThan(full, 80)
+            XCTAssertLessThan(profile.first ?? full, full * 0.65)
+            XCTAssertGreaterThan(profile.filter { $0 > full * 0.15 && $0 < full * 0.9 }.count, 3,
+                                 "A soft fade has several intermediate rows")
+            app.terminate()
+        }
+    }
+
     func testTheTopShowsTheBotsFaceAndItsName() {
         let app = launch()
         let name = element(app, "bot-top-name")

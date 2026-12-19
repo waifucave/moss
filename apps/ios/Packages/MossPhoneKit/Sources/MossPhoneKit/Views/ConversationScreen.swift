@@ -378,16 +378,14 @@ struct JumpToEnd: View {
     }
 }
 
-/// How an agent's or bot's answer is drawn: in a grey bubble held short of the right edge (MOSS), or across the whole
+/// How an agent's or bot's answer is drawn: in a grey bubble (MOSS), or across the whole
 /// reading width with no bubble (MOSS Code, as the desktop draws it). The person's own message keeps its bubble in both.
 /// Interactive blocks (a card, table, chart, form) sit in the same column as the words, never narrower than it.
 enum ReplyStyle: Equatable {
     case bubbles, fullWidth
     var hasBubble: Bool { self == .bubbles }
-    /// What is kept free at the right of an answer: its words and its interactive blocks share this one column.
-    var trailingInset: CGFloat { self == .bubbles ? 64 : 0 }
     /// The room between the conversation and the screen's edges: bubbles stand a little further in than full-width answers.
-    var sideMargin: CGFloat { self == .bubbles ? 22 : 16 }
+    var sideMargin: CGFloat { self == .bubbles ? ComposerMetrics.side : 16 }
     /// MOSS Code's sessions run full width; a bot's conversation keeps its bubbles.
     static func of(_ kind: ConversationKind) -> ReplyStyle { kind == .codingSession ? .fullWidth : .bubbles }
 }
@@ -454,7 +452,6 @@ struct MessageRow: View {
             if !message.files.isEmpty { ReplyFilesRow(message: message, onOpen: onOpenReplyFile) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, style.trailingInset)
     }
 
     /// A reply with interface: its prose in bubbles and each `openui-lang` block in its own slot outside them, in order.
@@ -485,7 +482,6 @@ struct MessageRow: View {
             if !message.files.isEmpty { ReplyFilesRow(message: message, onOpen: onOpenReplyFile) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, style.trailingInset)
     }
 
     var body: some View {

@@ -7,7 +7,7 @@ import XCTest
 /// reads at full contrast. The values are printed (`IW EDGES …`).
 @MainActor
 final class BotTopEdgeUITests: XCTestCase {
-    private struct Pixels {
+    struct Pixels {
         let w: Int, h: Int, data: [UInt8]
         init?(_ image: UIImage) {
             guard let cg = image.cgImage else { return nil }
@@ -29,6 +29,10 @@ final class BotTopEdgeUITests: XCTestCase {
             let i = (min(max(y, 0), h - 1) * w + min(max(x, 0), w - 1)) * 4
             let rgb = dark ? [240, 105, 76] : [236, 66, 30]
             return rgb.indices.allSatisfy { abs(Int(data[i + $0]) - rgb[$0]) <= 18 }
+        }
+        func redness(_ x: Int, _ y: Int) -> Double {
+            let i = (min(max(y, 0), h - 1) * w + min(max(x, 0), w - 1)) * 4
+            return Double(data[i]) - Double(data[i + 1])
         }
         func luma(_ x: Int, _ y: Int) -> Double {
             let i = (min(max(y, 0), h - 1) * w + min(max(x, 0), w - 1)) * 4

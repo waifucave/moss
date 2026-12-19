@@ -12,6 +12,7 @@ public actor FakeEngineClient: EngineClient {
         /// Paired, and nothing waits for the person (no cards): the plain list.
         case quiet
         case replyFiles
+        case headerFade
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         /// Not paired yet.
@@ -151,6 +152,12 @@ public actor FakeEngineClient: EngineClient {
         conversations["s_alpha"] = SampleData.conversation(for: "alpha")
         for s in SampleData.sessions { conversations[s.id] = SampleData.sessionMessages(for: s.id) }
         switch scenario {
+        case .headerFade:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = [
+                ChatMessage(id: "header", role: .user, text: String(repeating: "A line of text.\n", count: 60), at: SampleData.now)
+            ]
         case .replyFiles:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
