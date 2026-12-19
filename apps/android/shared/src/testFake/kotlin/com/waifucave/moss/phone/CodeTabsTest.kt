@@ -17,6 +17,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 class CanvasGraphTest {
+    @Test fun thePersonalShardUsesTheLibraryDefault() {
+        assertEquals("session-5", personalShardSeed())
+    }
+
     @Test fun onlyKnownConnectionsAreDrawnAndSlotsDoNotShift() = runTest {
         val c = FakeEngineClient()
         val directory = c.codeDirectory()

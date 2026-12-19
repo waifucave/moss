@@ -66,19 +66,16 @@ fun RoundButton(icon: ImageVector, label: String, badge: Int = 0, onClick: () ->
 fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () -> Unit, onPlus: () -> Unit, surface: androidx.compose.ui.graphics.Color = MossTheme.colors.background) {
     val c = MossTheme.colors
     TopAppBar(
+        modifier = Modifier.softTop(surface),
         title = {},
         windowInsets = WindowInsets(0, 0, 0, 0),
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = surface),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         navigationIcon = {
-            if (onDrawer != null) IconButton(onClick = onDrawer) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) }
+            if (onDrawer != null) PanelButton(onDrawer)
         },
         actions = {
-            if (waiting > 0) IconButton(onClick = onBell) {
-                BadgedBox(badge = { Badge { Text(waiting.toString()) } }) {
-                    Icon(Icons.Outlined.Notifications, if (waiting == 1) "1 thing needs you" else "$waiting things need you", tint = c.text)
-                }
-            }
-            IconButton(onClick = onPlus) { Icon(Icons.Filled.Add, plusLabel, tint = c.text) }
+            if (waiting > 0) RoundButton(Icons.Outlined.Notifications, if (waiting == 1) "1 thing needs you" else "$waiting things need you", waiting, onBell)
+            RoundButton(Icons.Filled.Add, plusLabel, onClick = onPlus)
         },
     )
 }
@@ -219,3 +216,8 @@ fun GroupHeading(text: String, modifier: Modifier = Modifier) {
 /** The rounded, outlined surface cards and file tiles sit on. */
 fun Modifier.cardSurface(c: MossColors, radius: Dp = 18.dp): Modifier =
     this.background(c.card, RoundedCornerShape(radius)).border(0.5.dp, c.stroke, RoundedCornerShape(radius))
+
+/** A translucent edge over scrolling content, with no solid toolbar or divider. */
+@Composable
+internal fun Modifier.softTop(surface: Color = MossTheme.colors.background): Modifier =
+    background(Brush.verticalGradient(0f to surface, .48f to surface.copy(alpha = .94f), 1f to Color.Transparent))

@@ -54,9 +54,11 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
         confirmButton = { TextButton(onClick = { showLevel = false }) { Text("Done") } })
     LaunchedEffect(model) { if (model.backends.isEmpty()) model.load() }
     Scaffold(containerColor = c.background, topBar = {
-        CenterAlignedTopAppBar(title = { Text("New session", style = MossType.title) },
+        CenterAlignedTopAppBar(modifier = Modifier.softTop(),
+            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
+            title = { Text("New session", style = MossType.title) },
             navigationIcon = { PanelButton(open) },
-            actions = { IconButton(onClick = options) { Icon(Icons.Outlined.Tune, "Session options") } })
+            actions = { RoundButton(Icons.Outlined.Tune, "Session options", onClick = options) })
     }, bottomBar = {
         Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = LocalTabSpace.current)
             .dismissOnDown { focusManager.clearFocus() }) {
@@ -82,18 +84,23 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
             }
         }
     }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(20.dp),
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(horizontal = 22.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             when {
                 starting || model.loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 pending -> TextButton(onClick = start) { Text("Session created. Try opening it again") }
                 model.loadFailed -> UnreachableNotice(null, null, { scope.launch { model.load() } })
                 else -> {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+                        PersonalShard(null, 64.dp, working = starting)
+                    }
                     Text("Folder", style = MossType.footnote, color = c.secondary)
                     Box {
                         OutlinedTextField(model.typedFolder.ifEmpty { model.pickedFolder.orEmpty() },
                             { model.typedFolder = it; model.pickedFolder = null }, modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Folder path") }, singleLine = true,
+                            placeholder = { Text("Folder path") }, singleLine = true, shape = RoundedCornerShape(20.dp),
+                            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Color.Transparent,
+                                focusedBorderColor = c.secondary, focusedContainerColor = c.softButton, unfocusedContainerColor = c.softButton),
                             leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
                             trailingIcon = { IconButton(onClick = { folders = true }, enabled = model.folders.isNotEmpty()) {
                                 Icon(Icons.Filled.ExpandMore, "Recent folders")
@@ -107,7 +114,8 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
                     }
                     Text("Agent", style = MossType.footnote, color = c.secondary)
                     Box {
-                        OutlinedButton(onClick = { agents = true }, shape = RoundedCornerShape(12.dp),
+                        FilledTonalButton(onClick = { agents = true }, shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = c.softButton, contentColor = c.text),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                             AgentMark(model.backend, 24.dp)
                             Spacer(Modifier.width(10.dp))
@@ -134,7 +142,7 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
 }
 
 @Composable
-private fun StatusDot(state: String) {
+internal fun StatusDot(state: String) {
     val c = MossTheme.colors
     val color = when (state.lowercase()) {
         "online", "running", "working" -> c.success
@@ -184,17 +192,18 @@ private fun CodeBrowserPage(tab: PhoneTab, model: SessionsListModel, directory: 
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     Scaffold(containerColor = c.background, topBar = {
-        CenterAlignedTopAppBar(title = { Text(tab.title, style = MossType.title) }, navigationIcon = { PanelButton(open) },
-            actions = { IconButton(onClick = { refresh(); scope.launch { model.load() } }) { Icon(Icons.Filled.Refresh, "Refresh") } })
+        CenterAlignedTopAppBar(modifier = Modifier.softTop(), colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
+            title = { Text(tab.title, style = MossType.title) }, navigationIcon = { PanelButton(open) },
+            actions = { RoundButton(Icons.Filled.Refresh, "Refresh") { refresh(); scope.launch { model.load() } } })
     }) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             when {
                 !model.loaded -> Loading(Modifier.align(Alignment.Center))
                 model.loadFailed && model.sessions.isEmpty() -> UnreachableNotice(null, null, { refresh(); scope.launch { model.load() } })
-                tab == PhoneTab.Environments -> Environments(model.sessions, directory, browser, pick)
+                tab == PhoneTab.Environments -> Environments(model.sessions, directory, browser, pad, pick)
                 else -> {
                     val graph = remember(model.sessions, bots, directory) { canvasGraph(model.sessions, bots, directory) }
-                    SessionCanvas(graph, browser, directory, pick)
+                    SessionCanvas(graph, browser, directory, pad, pick)
                 }
             }
         }
@@ -202,7 +211,7 @@ private fun CodeBrowserPage(tab: PhoneTab, model: SessionsListModel, directory: 
 }
 
 @Composable
-private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, browser: CodeBrowserState, pick: (SessionRow) -> Unit) {
+private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, browser: CodeBrowserState, pad: PaddingValues, pick: (SessionRow) -> Unit) {
     val c = MossTheme.colors
     val selected = browser.selected
     val folded = browser.folded
@@ -212,15 +221,15 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
     val list = browser.projects
     val scope = rememberCoroutineScope()
     Column {
-        LazyRow(state = browser.filters, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
-            item { FilterChip(selected == null, { browser.selected = null; scope.launch { list.scrollToItem(0) } }, label = { Text("All") }) }
+        LazyRow(modifier = Modifier.padding(top = pad.calculateTopPadding()), state = browser.filters, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+            item { FilterChip(selected == null, { browser.selected = null; scope.launch { list.scrollToItem(0) } }, shape = CircleShape, border = null, label = { Text("All") }) }
             items(hosts, key = { it.name }) { host ->
                 val chosen = selected == host.name
                 FilterChip(chosen, { browser.selected = host.name; scope.launch { list.scrollToItem(0) } },
-                    modifier = Modifier.testTag("environment-" + host.name).semantics { this.selected = chosen }, label = { Text(host.name) }, leadingIcon = { StatusDot(host.state ?: "Unknown") })
+                    border = null, shape = CircleShape, modifier = Modifier.testTag("environment-" + host.name).semantics { this.selected = chosen }, label = { Text(host.name) }, leadingIcon = { StatusDot(host.state ?: "Unknown") })
             }
         }
-        LazyColumn(Modifier.fillMaxSize().testTag("project-list"), state = list, contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = LocalTabSpace.current + 18.dp)) {
+        LazyColumn(Modifier.fillMaxSize().fadingEdges(list, top = 26.dp, bottom = LocalTabSpace.current).testTag("project-list"), state = list, contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = LocalTabSpace.current + 18.dp)) {
             item { Text("Projects", style = MossType.title, modifier = Modifier.padding(vertical = 12.dp)) }
             if (groups.isEmpty()) item { Text("No sessions here yet.", color = c.secondary) }
             groups.forEach { (key, sessions) ->
@@ -240,7 +249,10 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
                 if (group !in folded) items(sessions, key = { it.id }) { row ->
                     Row(Modifier.fillMaxWidth().testTag("project-session-" + row.id).clickable { pick(row) }.padding(start = 36.dp, end = 8.dp)
                         .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        NameText(row.title ?: "Untitled", MossType.body, c.text, Modifier.weight(1f))
+                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            NameText(row.title ?: "Untitled", MossType.body, c.text)
+                            NameText(AgentLook.of(row.backend).name + " · " + row.computer, MossType.footnote, c.secondary)
+                        }
                         Spacer(Modifier.width(12.dp))
                         StatusDot(row.badge.text.ifEmpty { "Idle" })
                     }
@@ -251,26 +263,28 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
 }
 
 @Composable
-private fun SessionCanvas(graph: CanvasGraph, browser: CodeBrowserState, directory: CodeDirectory, pick: (SessionRow) -> Unit) {
+private fun SessionCanvas(graph: CanvasGraph, browser: CodeBrowserState, directory: CodeDirectory, pad: PaddingValues, pick: (SessionRow) -> Unit) {
     val c = MossTheme.colors
     val density = LocalDensity.current.density
     val initialZoom = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 584f).coerceIn(.5f, 1f)
     val placed = remember(graph) { browser.slots.place(graph.blocks) }
     val zoom = browser.zoom.takeIf { it > 0 } ?: initialZoom
     val panX = browser.pan.x
-    val panY = browser.pan.y
+    val topInset = pad.calculateTopPadding().value
+    val panY = browser.pan.y + topInset
     val lines = c.secondary.copy(alpha = .65f)
     if (graph.blocks.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No sessions yet", color = c.secondary) }
         return
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.grouped).clipToBounds().testTag("session-canvas")
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.background).clipToBounds().testTag("session-canvas")
         .semantics { stateDescription = "${(zoom * 100).roundToInt()}% zoom" }
-        .pointerInput(browser, density, initialZoom) {
+        .pointerInput(browser, density, initialZoom, topInset) {
             detectTransformGestures { centroid, pan, change, _ ->
                 val old = browser.zoom.takeIf { it > 0 } ?: initialZoom
                 val next = (old * change).coerceIn(.25f, 2.5f)
-                browser.pan = (browser.pan - centroid / density) * (next / old) + (centroid + pan) / density
+                val pivot = centroid / density - Offset(0f, topInset)
+                browser.pan = (browser.pan - pivot) * (next / old) + pivot + pan / density
                 browser.zoom = next
             }
         }) {
@@ -318,14 +332,16 @@ private fun SessionCanvas(graph: CanvasGraph, browser: CodeBrowserState, directo
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
                         scaleX = zoom; scaleY = zoom
                     }.testTag("block-" + block.key),
-                    shape = RoundedCornerShape(18.dp), color = c.card, border = BorderStroke(1.dp, c.stroke)) {
+                    shape = RoundedCornerShape(20.dp), color = c.botBubble) {
                     Row(Modifier.fillMaxSize().then(if (row != null) Modifier.clickable { pick(row) } else Modifier)
                         .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (row != null) SessionShard(row, 34.dp, working = state == "Running")
-                        else BotFace(block.title, block.bot?.face, block.bot?.state?.faceMood ?: FaceMood.idle, 34.dp)
-                        Spacer(Modifier.width(10.dp))
+                        if (row == null) {
+                            BotFace(block.title, block.bot?.face, block.bot?.state?.faceMood ?: FaceMood.idle, 34.dp)
+                            Spacer(Modifier.width(10.dp))
+                        }
                         Column(Modifier.weight(1f)) {
                             NameText(block.title, MossType.name, c.text)
+                            if (row != null) NameText(AgentLook.of(row.backend).name + " · " + row.computer, MossType.footnote, c.secondary)
                             if (!meta.isNullOrBlank()) NameText(meta, MossType.footnote, c.secondary)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 StatusDot(state)

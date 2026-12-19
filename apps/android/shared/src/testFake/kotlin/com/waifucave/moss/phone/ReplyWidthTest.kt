@@ -6,11 +6,11 @@ import com.waifucave.moss.phone.ui.openui.VisualWidth
 import org.junit.Assert.*
 import org.junit.Test
 
-/** MOSS Code's answers run full width with no bubble; a card for a table or chart takes the column, a form a readable width, any other its content. MOSS keeps its bubbles. */
+/** MOSS Code's answers run in a full-width bubble; a card for a table or chart takes the column, a form a readable width, any other its content. MOSS keeps its bubbles. */
 class ReplyWidthTest {
-    @Test fun aCodingSessionRunsFullWidthWithNoBubbleAndABotKeepsItsBubble() {
+    @Test fun bothUseBubblesWithDifferentWidths() {
         assertEquals(ReplyStyle.FullWidth, ReplyStyle.of(ConversationKind.codingSession))
-        assertFalse(ReplyStyle.FullWidth.hasBubble)
+        assertTrue(ReplyStyle.FullWidth.hasBubble)
         assertEquals(ReplyStyle.Bubbles, ReplyStyle.of(ConversationKind.bot))
         assertTrue(ReplyStyle.Bubbles.hasBubble)
     }

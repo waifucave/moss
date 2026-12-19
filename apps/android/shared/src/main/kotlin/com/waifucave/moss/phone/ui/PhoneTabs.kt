@@ -84,5 +84,5 @@ internal val LocalTabSpace = compositionLocalOf { 0.dp }
 
 @Composable
 internal fun PanelButton(open: () -> Unit) {
-    IconButton(onClick = open) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = MossTheme.colors.text) }
+    RoundButton(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", onClick = open)
 }

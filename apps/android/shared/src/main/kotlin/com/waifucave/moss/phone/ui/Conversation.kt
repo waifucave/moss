@@ -89,14 +89,14 @@ data class ComposerPreset(
 data class PresetFile(val name: String, val size: Long)
 
 /**
- * How an agent's or bot's answer is drawn: in a grey bubble held short of the right edge (MOSS), or across the whole reading
- * width with no bubble (MOSS Code, as the desktop draws it). The person's own message keeps its bubble in both. Interactive
+ * Bot answers leave room for the person's side. Coding answers use the full column.
+ * Both use the same bubble shape and inner padding.
  * blocks (a table, chart, form, card) sit in the same column as the words.
  */
 enum class ReplyStyle {
     Bubbles, FullWidth;
 
-    val hasBubble: Boolean get() = this == Bubbles
+    val hasBubble: Boolean get() = true
     /** What is kept free at the right of an answer. A bubble leaves room for the person's side; blocks leave a little. */
     fun trailingInset(hasBlocks: Boolean): Dp = when {
         this == FullWidth -> 0.dp
@@ -286,17 +286,15 @@ fun ConversationScreen(
     }
     // A conversation the tab bar keeps is not closed by leaving the screen: the bar closes it when it lets the conversation go.
     DisposableEffect(model) { onDispose { if (!hosted && !model.ownerDriven) model.blocks.close() } }
-    // MOSS Code answers run the reading width with no bubble (as the desktop draws it); MOSS's bots keep their bubbles.
+    // Code answers use the entire column, including their bubble.
     val replyStyle = ReplyStyle.of(model.kind)
-    val side = if (replyStyle.hasBubble) 22.dp else 16.dp
+    val side = 22.dp
+    val headerHeight = if (bot != null) BOT_TOP_HEIGHT else if (largeText()) 148.dp else 116.dp
     val appCtx = LocalContext.current
     CompositionLocalProvider(LocalReplyInterface provides reply) {
-    // A bot's conversation has its own top (its face and name) drawn over the list, which passes under it; a session keeps its header row.
+    // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
-        if (bot == null) ConversationHeader(model, onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
-        // The link coming back: one quiet line under the header, wherever the person is in the conversation.
-        if (bot == null && model.reconnecting) ReconnectingBar()
         // The composer is measured first and its height handed to the list, the fade and the picker in the same pass
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
@@ -317,8 +315,8 @@ fun ConversationScreen(
                     state = list, modifier = Modifier.fillMaxSize().dismissOnDown(taps = true, drags = !imeOpen || android.os.Build.VERSION.SDK_INT < 30) {
                         closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
                     }
-                        .fadingEdges(list, top = if (bot != null) BOT_TOP_HEIGHT else 0.dp, bottom = composerH).testTag("conversation-list"),
-                    contentPadding = PaddingValues(start = side, end = side, top = if (bot != null) BOT_TOP_HEIGHT + 8.dp else 8.dp, bottom = composerH + 14.dp),
+                        .fadingEdges(list, top = headerHeight, bottom = composerH).testTag("conversation-list"),
+                    contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 14.dp),
                     // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
                 ) {
@@ -354,9 +352,7 @@ fun ConversationScreen(
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) },
                                 modifier = Modifier.testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
-                            Item.Status -> if (bot != null) {
-                                TurnBubble(model.turnLine ?: "${bot.name} is ${mood.name}")
-                            } else StatusLine(model.turnLine ?: "", Modifier.padding(start = 4.dp, top = 2.dp))
+                            Item.Status -> TurnBubble(model.turnLine ?: "${bot?.name ?: "Session"} is ${mood.name}")
                         }
                     }
                 }
@@ -417,8 +413,8 @@ fun ConversationScreen(
         )
     }
     if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
-    // Under a bot's top, over the list (which passes under the top as it does): the line stays put wherever the person is.
-    if (bot != null && model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = BOT_TOP_HEIGHT))
+    else ConversationHeader(model, onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
     }
     }
 }
@@ -505,28 +501,25 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
 private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     val session = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session ?: return
-    CenterAlignedTopAppBar(
-        modifier = Modifier.testTag("session-top"),
-        windowInsets = WindowInsets(0, 0, 0, 0),
-        expandedHeight = if (largeText()) 96.dp else 64.dp,
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.background),
-        navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) }
-        },
-        title = {
-            Column(Modifier.semantics(mergeDescendants = true) { heading() }, horizontalAlignment = Alignment.CenterHorizontally) {
+    val height = if (largeText()) 148.dp else 116.dp
+    Box(Modifier.fillMaxWidth().height(height).softTop().padding(horizontal = 8.dp).testTag("session-top")) {
+        CenterAlignedTopAppBar(
+            title = {}, windowInsets = WindowInsets(0, 0, 0, 0),
+            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
+            navigationIcon = { PanelButton(onBack) },
+            actions = { if (model.browserTab != null) RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser) },
+        )
+        Column(Modifier.align(Alignment.TopCenter).padding(top = 5.dp).widthIn(max = 264.dp)
+            .semantics(mergeDescendants = true) { heading() }, horizontalAlignment = Alignment.CenterHorizontally) {
+            PersonalShard(session, 50.dp, working = model.isRunning)
+            Column(Modifier.background(c.card.copy(alpha = .94f), RoundedCornerShape(22.dp))
+                .padding(horizontal = 16.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 NameText(session.title ?: "Session", MossType.name.copy(fontSize = MossType.line.fontSize), c.text, Modifier.testTag("session-title"))
-                NameText(listOfNotNull(AgentLook.of(session.backend).name, session.model).joinToString(" · "),
+                NameText(listOfNotNull(AgentLook.of(session.backend).name, session.computer, session.model).joinToString(" · "),
                     MossType.small, c.secondary, Modifier.testTag("session-subtitle"))
             }
-        },
-        actions = {
-            if (model.browserTab != null) RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser)
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                SessionShard(session, 26.dp, working = model.isRunning)
-            }
-        },
-    )
+        }
+    }
 }
 
 /** A small muted line under the person's bubble: "Queued", or "Not delivered: <why>" with the danger tone on the first words only. */
@@ -602,7 +595,7 @@ internal fun MessageRow(
                         is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
                             val first = !named
                             named = true
-                            Column(if (style.hasBubble) Modifier.background(c.botBubble, shape).padding(horizontal = 16.dp, vertical = 11.dp) else Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            Column((if (style == ReplyStyle.FullWidth) Modifier.fillMaxWidth() else Modifier).background(c.botBubble, shape).padding(horizontal = 16.dp, vertical = 11.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
                                 if (first) message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }

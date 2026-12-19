@@ -113,24 +113,23 @@ fun SettingsScreen(
     val scroll = key(page, query) { rememberScrollState() }
 
     Scaffold(
-        containerColor = c.grouped,
+        containerColor = c.background,
         topBar = {
             CenterAlignedTopAppBar(
+                modifier = Modifier.softTop(),
                 title = { NameText(bot?.name ?: if (page == "") "This phone" else current?.title ?: "Settings", MossType.title, c.text) },
                 navigationIcon = {
-                    IconButton(onClick = back) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.text)
-                    }
+                    RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = back)
                 },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.grouped),
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
         Column(
             Modifier
-                .padding(pad)
                 .fillMaxSize()
                 .verticalScroll(scroll)
+                .padding(pad)
                 .padding(bottom = 28.dp),
         ) {
             if (bot != null) {
@@ -149,7 +148,9 @@ fun SettingsScreen(
             if (page == null && bot == null) {
                 val q = query.trim()
                 OutlinedTextField(query, { query = it }, singleLine = true,
-                    placeholder = { Text("Find a setting") },
+                    placeholder = { Text("Find a setting") }, shape = RoundedCornerShape(24.dp),
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = c.softButton, focusedContainerColor = c.softButton,
+                        unfocusedBorderColor = Color.Transparent, focusedBorderColor = c.secondary),
                     modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("settings-search"))
                 if (q.isEmpty()) SettingsGroup {
                     TabLink("", "This phone", model.computer?.name ?: "Not paired") { page = "" }
@@ -164,7 +165,7 @@ fun SettingsScreen(
                 SettingsSectionHeader("Hosts")
                 SettingsGroup {
                     model.hosts.forEachIndexed { index, host ->
-                        if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                        if (index > 0) Spacer(Modifier.height(2.dp))
                         HostRow(
                             host = host,
                             enabled = !model.switchingHost,
@@ -179,7 +180,7 @@ fun SettingsScreen(
                         )
                     }
                     if (model.hosts.isNotEmpty()) {
-                        HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                        Spacer(Modifier.height(2.dp))
                     }
                     PhoneTarget(focus, "Add a host")
                     Row(
@@ -307,7 +308,7 @@ fun SettingsScreen(
                 SettingsGroup {
                     current.entries.forEachIndexed { idx, entry ->
                         key(entry.id) {
-                            if (idx > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                            if (idx > 0) Spacer(Modifier.height(2.dp))
                             val request = remember { BringIntoViewRequester() }
                             Box(Modifier.bringIntoViewRequester(request)) {
                                 SettingEntryRow(model, entry.copy(title = entry.tabName()),
@@ -328,10 +329,10 @@ fun SettingsScreen(
                     if (pc != null) {
                         PhoneTarget(focus, "Environment")
                         FadingDetailRow("Environment", pc.name)
-                        HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                        Spacer(Modifier.height(2.dp))
                         PhoneTarget(focus, "This phone")
                         FadingDetailRow("This phone", pc.deviceName)
-                        HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                        Spacer(Modifier.height(2.dp))
                         PhoneTarget(focus, "Status")
                         FadingDetailRow("Status", model.lastSeenText(now))
                     } else {
@@ -974,24 +975,23 @@ private fun SettingsChoicePickerScreen(
     }
 
     Scaffold(
-        containerColor = c.grouped,
+        containerColor = c.background,
         topBar = {
             CenterAlignedTopAppBar(
+                modifier = Modifier.softTop(),
                 title = { FadingText(currentEntry.title, MossType.title, c.text, maxLines = 1) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.text)
-                    }
+                    RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
                 },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.grouped),
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
         Column(
             Modifier
-                .padding(pad)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .padding(pad)
                 .padding(bottom = 24.dp),
         ) {
             OutlinedTextField(
@@ -1027,7 +1027,7 @@ private fun SettingsChoicePickerScreen(
                 else -> {
                     SettingsGroup {
                         filtered.forEachIndexed { idx, choice ->
-                            if (idx > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                            if (idx > 0) Spacer(Modifier.height(2.dp))
                             val isSelected = choice.value == currentEntry.value
                             Row(
                                 modifier = Modifier
@@ -1084,7 +1084,7 @@ private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
         Modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .background(c.card, RoundedCornerShape(20.dp))
+            .background(c.softButton, RoundedCornerShape(20.dp))
             .padding(vertical = 4.dp),
         content = content,
     )
