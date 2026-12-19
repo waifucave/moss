@@ -12,6 +12,12 @@ function runner(works: Record<string, boolean>, asked: string[][]): Runner {
 }
 
 describe("mounting a dmg (scripts/release/disk-image.ts)", () => {
+  test("a new device at the mount point counts even when diskutil exits nonzero", () => {
+    const asked: string[][] = [];
+    expect(attachDmg("/d/a.dmg", "/m", runner({}, asked), () => asked.length ? 42 : 1)).toEqual({ ok: true, why: "", tool: "diskutil" });
+    expect(asked).toEqual([diskutilAttachCommand("/d/a.dmg", "/m")]);
+  });
+
   test("diskutil image attach, read-only, not browsable, at the mount point; hdiutil only as the fallback", () => {
     expect(diskutilAttachCommand("/d/a.dmg", "/m")).toEqual(["diskutil", "image", "attach", "--mountOptions", "nobrowse", "--readOnly", "--mountPoint", "/m", "/d/a.dmg"]);
     expect(hdiutilAttachCommand("/d/a.dmg", "/m")).toEqual(["hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", "/m", "/d/a.dmg"]);

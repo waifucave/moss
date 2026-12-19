@@ -175,7 +175,7 @@ function copyIfDifferent(from: string, to: string): void {
  *  same entry from their scripts (packaging/linux/after-install.sh); an AppImage has none, so the copy-out writes it, `Exec` the copied helper. */
 export function screenDesktopEntry(helper: string): string {
   const exec = /[\s"`$\\]/.test(helper) ? `"${helper.replace(/(["`$\\])/g, "\\$1")}"` : helper;
-  return `[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=${exec}\nNoDisplay=true\n`;
+  return `[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=${exec.replaceAll("%", "%%")}\nNoDisplay=true\n`;
 }
 
 /** On Linux the app copies the daemon out of the AppImage (§3.1), since the AppImage's mount goes away when the app
@@ -183,7 +183,7 @@ export function screenDesktopEntry(helper: string): string {
  *  atomically when the AppImage carries a different one. The files beside it (`LINUX_ENGINE_SIDECARS`) come with it: `engine
  *  install` runs from the copy and takes them from beside it. A sidecar the AppImage doesn't carry is skipped here (the install
  *  then names it). */
-export function copyOutOfAppImage(bundled: string, env: NodeJS.ProcessEnv, userHome: string): string {
+export function copyOutOfAppImage(bundled: string, env: NodeJS.ProcessEnv, userHome: string, refresh = refreshDesktopDatabase): string {
   const dataHome = env.XDG_DATA_HOME !== undefined && env.XDG_DATA_HOME !== "" ? env.XDG_DATA_HOME : join(userHome, ".local", "share");
   const dir = join(dataHome, env.MOSS_PROFILE === "dev" ? "moss-dev" : "moss", "bin");
   const target = join(dir, DAEMON_BINARY_NAME);
@@ -203,10 +203,15 @@ export function copyOutOfAppImage(bundled: string, env: NodeJS.ProcessEnv, userH
         const temp = `${entry}.new-${process.pid}`;
         writeFileSync(temp, text, { mode: 0o644 });
         renameSync(temp, entry);
+        refresh(dirname(entry));
       }
     } catch { /* the entry only names the helper in the portal's dialog */ }
   }
   return target;
+}
+
+function refreshDesktopDatabase(directory: string): void {
+  execFile("update-desktop-database", [directory], { timeout: 5000 }, () => { /* optional desktop utility */ });
 }
 
 /** What `moss-core engine install` printed: the binary every start goes through, whichever app's copy won the lock. */
