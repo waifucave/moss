@@ -525,7 +525,24 @@ async function openFromPreview(ctx: ExampleCtx): Promise<void> {
     else await pressInTree(ctx, "the panel button (to show the shortcuts)", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]", undefined, 5_000).catch(() => undefined);
     return undefined;
   });
-  await pressInTree(ctx, `${WORKBOOK} in the Files tree`, "[role=treeitem]", WORKBOOK, 20_000);
+  // The headless rows add files to this tree. Its rows can move between measuring a
+  // centre and pressing it. Require the exact workbook selected before judging its preview.
+  const path = await treePath(ctx, WORKBOOK);
+  const item = `.cl-files__tree [role=treeitem][data-path=${JSON.stringify(path)}]`;
+  await until(`${WORKBOOK} selected in Files`, 20_000, async () => {
+    for (const d of await treeDocs(ctx.cdp)) {
+      const first = await ctx.cdp.centerOf(d.session, item).catch(() => undefined);
+      if (!first) continue;
+      await sleep(250);
+      const at = await ctx.cdp.centerOf(d.session, item).catch(() => undefined);
+      if (!at || at.x !== first.x || at.y !== first.y) continue;
+      await ctx.cdp.click(d.session, at.x, at.y);
+      await sleep(700);
+      if (await inTreeHas(ctx, `${item}[aria-selected=true]`)) return true;
+      out(`the Files press missed ${WORKBOOK}: ${await coverFacts(ctx, item)}`);
+    }
+    return undefined;
+  }, () => coverFacts(ctx, item));
   await pressInLayer(ctx, "the preview's Open in Sheets", "[data-office-preview=gridcraft] button", "Open in Sheets", 20_000);
   const said = await until("the preview's answer", 60_000, async () => {
     const t = (await inLayer<string>(ctx, "(document.querySelector('[data-office-preview] [role=status]') || {}).textContent || ''"))?.value;
