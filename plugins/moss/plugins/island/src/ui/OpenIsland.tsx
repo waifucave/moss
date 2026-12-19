@@ -8,7 +8,8 @@
 // blur and fade are inline only while it moves: Needs you places sealed approval parts in here.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactElement, type ReactNode } from "react";
-import type { IslandCard, QuestionDraft } from "../model/cards";
+import type { Mood } from "@waifucave/moss-plugin-sdk/ui";
+import type { CardFacePins, IslandCard, QuestionDraft } from "../model/cards";
 import { emptyDraft, isSealed } from "../model/cards";
 import { ISLAND, islandRect, topInset, type Rect, type ScreenShape, type Size } from "../model/geometry";
 import { clampedShoulder, morphFrame, restingFrame, type MorphFrame } from "../model/morph";
@@ -248,6 +249,8 @@ export interface NeedsYouProps {
   /** The plugins' lines (`island.line`), drawn below the cards in the island's own rows (a card never moves for a line). */
   lines?: LinePoll;
   botName?: (id: string) => string | undefined;
+  botFace?: (id: string) => CardFacePins | undefined;
+  botMood?: (id: string) => Mood | undefined;
   onChoose?: (card: IslandCard, question: number, option: number) => void;
   onType?: (card: IslandCard, question: number, text: string) => void;
   onBack?: (card: IslandCard) => void;
@@ -255,7 +258,7 @@ export interface NeedsYouProps {
   scrolls?: boolean;
 }
 
-export function NeedsYou({ cards, drafts = {}, errors = {}, lines, botName, onChoose, onType, onBack, onAdvance, scrolls = true }: NeedsYouProps): ReactElement {
+export function NeedsYou({ cards, drafts = {}, errors = {}, lines, botName, botFace, botMood, onChoose, onType, onBack, onAdvance, scrolls = true }: NeedsYouProps): ReactElement {
   const shown = lines !== undefined && lines.lines.length > 0;
   if (cards.length === 0 && !shown) return <EmptyTab line={t("moss.island.nothingNeedsYou")} />;
   return (
@@ -281,7 +284,7 @@ export function NeedsYou({ cards, drafts = {}, errors = {}, lines, botName, onCh
           </div>
         ))}
       </div>}
-      {shown ? <LineRows poll={lines} botName={botName} /> : null}
+      {shown ? <LineRows poll={lines} botName={botName} botFace={botFace} botMood={botMood} /> : null}
     </TabScroll>
   );
 }

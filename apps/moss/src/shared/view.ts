@@ -68,7 +68,7 @@ export interface MossView {
   bots: BotRow[];
   cards: CardRow[];
   /** Whether the microphone can run the voice plugin's talk command now, and why not when it can't. */
-  talk?: { ready: true } | { ready: false; why: string };
+  talk?: { ready: true; speaking?: boolean } | { ready: false; why: string };
   /** The engine's release, when connected. */
   engine?: string;
   /** One plain notice for the person (the background host the engine gave up starting), or none. */

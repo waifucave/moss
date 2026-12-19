@@ -717,11 +717,13 @@ const talk = new Talk(async (held) => {
   const client = connection.client;
   // The active voice plugin's own held command (voice.ts `talkCommandOf`), read from the plugins' declarations.
   const command = engine.talkCommand();
-  if (client === undefined || !("command" in command)) return false;
+  if (client === undefined || !("command" in command)) { engine.setSpeaking(false); return false; }
+  engine.setSpeaking(held === "down");
   try {
     await client.request("command.run", { name: command.command, held }, 10_000);
     return true;
   } catch {
+    engine.setSpeaking(false);
     return false;
   }
 }, log);

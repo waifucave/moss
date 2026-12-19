@@ -5,7 +5,7 @@
 // accessible name. It paints no background of its own: the window frame puts the sidebar's material
 // (or its solid colour) behind it.
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { HelpMark, useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, SessionShard, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import {
   MossMark,
   IconArchive,
@@ -86,6 +86,10 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
   const selected = sameRoute(props.route, target);
   const finished = FINISHED.has(session.status);
+  const derived = sessionShardState({ status: session.status, needsYou: session.needsYou });
+  const mood = session.mood ?? derived.mood;
+  const attention = derived.attention;
+  const statusLabel = attention !== undefined ? S.agentStatus[attention] : undefined;
   // In a window of its own: a small mark, and a click brings that window forward (the shell's navigate does it).
   const own = props.windows?.includes(session.id) === true;
   return (
@@ -103,6 +107,15 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
         }}
         onContextMenu={props.onSessionMenu === undefined ? undefined : (e) => { e.preventDefault(); props.onSessionMenu?.(session.id, { x: e.clientX, y: e.clientY }); }}
       >
+        <SessionShard
+          id={session.id}
+          mood={mood}
+          attention={attention}
+          size={16}
+          label={statusLabel}
+          title={statusLabel}
+          className="cl-sidebar__shard"
+        />
         <Fade className="cl-sidebar__title">{session.title}</Fade>
         {own && (
           <span className="cl-sidebar__own-window" role="img" aria-label={S.inOwnWindow} title={S.inOwnWindow}>
@@ -116,9 +129,6 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
           </span>
         )}
         <Count count={needsYouCount(session.needsYou)} label={S.needsYou} />
-        {session.status !== "idle" && session.status !== "completed" && session.status !== "stopped" && (
-          <span className="cl-sidebar__dot" data-status={session.status} role="img" aria-label={S.agentStatus[session.status]} title={S.agentStatus[session.status]} />
-        )}
       </button>
       {props.onDeleteSession && (
         <button type="button" className="cl-sidebar__close" data-delete-session={session.id} aria-label={S.deleteSession} title={S.deleteSession} onClick={() => props.onDeleteSession?.(session.id)}>

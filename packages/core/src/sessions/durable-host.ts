@@ -1744,10 +1744,23 @@ export class DurableSessionHost implements SessionHost {
     return this.#viewOf(s);
   }
 
+  readonly #asleepListeners = new Set<() => void>();
+
+  /** Fires whenever any session's asleep flag changes (without emitting a synthetic session_changed event). */
+  watchAsleep(fn: () => void): () => void {
+    this.#asleepListeners.add(fn);
+    return () => {
+      this.#asleepListeners.delete(fn);
+    };
+  }
+
   /** The device lost (or regained) its connection to the computer running this session (§6.4). */
   setAsleep(id: string, asleep: boolean): void {
     const s = this.#sessions.get(id);
-    if (s) s.asleep = asleep;
+    if (s && s.asleep !== asleep) {
+      s.asleep = asleep;
+      for (const fn of this.#asleepListeners) fn();
+    }
   }
 
   isAsleep(id: string): boolean {

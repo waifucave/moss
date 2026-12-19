@@ -40,6 +40,7 @@ export const PART_TOKENS: readonly string[] = [
   "plugin.moss.bar.height",
   "plugin.moss.branch",
   "plugin.moss.mark",
+  "plugin.moss.sidebar.solid",
   "plugin.moss.unread",
 ];
 

@@ -33,7 +33,7 @@ const OLDER_AT = 600;
 /** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
 const EMPTY_PAGES_MAX = 20;
 
-export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void }) {
+export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -220,7 +220,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
         {phrase !== undefined ? <StatusLine phrase={phrase} /> : null}
         <div ref={end} />
       </div>
-      <Composer bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} />
+      <Composer bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
 }
@@ -400,12 +400,18 @@ export function kindOf(name: string): string {
   return ext.toUpperCase();
 }
 
-function Composer(props: { bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"] }) {
+function Composer(props: { bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<{ id: string; name: string }[]>([]);
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
   const [why, setWhy] = useState<string | undefined>(undefined);
   const [holding, setHolding] = useState(false);
+  const listening = text.trim().length > 0 || holding || (props.talk?.ready === true && props.talk.speaking === true);
+  const onListening = props.onListening;
+  useEffect(() => {
+    onListening?.(listening);
+  }, [listening, onListening]);
+  useEffect(() => () => onListening?.(false), [props.bot.id, onListening]);
   // A turn is running, or waits on a card of this conversation: the person may stop it from here (a new message would only fold in
   // behind the tool call it waits on). An open question waits for no turn, so "asking" alone (a question left open while the bot is idle)
   // is no turn to stop.

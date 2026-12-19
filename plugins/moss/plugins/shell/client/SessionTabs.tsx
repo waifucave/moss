@@ -5,6 +5,7 @@
 // are not part of this strip.
 import { END_LABEL, endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import { SessionShard, type ShardAttention, type ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type WheelEvent } from "react";
 import { IconStart } from "./icons";
 import { TabPill } from "./TabPill";
@@ -43,6 +44,7 @@ export interface OpenTab {
   id: string;
   title: string;
   mark?: TabMark | undefined;
+  mood?: ShardMood | undefined;
 }
 
 export interface SessionTabsProps {
@@ -113,6 +115,9 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
       <div className="cl-tabs__scroll" ref={scroller} role="presentation" data-more-left={more.left || undefined} data-more-right={more.right || undefined} onWheel={onWheel} onScroll={measure}>
         {tabs.map((t) => {
           const on = t.id === selected;
+          const attention: ShardAttention | undefined = t.mark !== undefined && t.mark !== "running" ? t.mark : undefined;
+          const mood: ShardMood = t.mood ?? (t.mark === "running" ? "thinking" : "idle");
+          const label = t.mark !== undefined ? markLabel(t.mark) : undefined;
           return (
             <TabPill
               key={t.id}
@@ -120,7 +125,7 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
               title={t.title}
               others={titles}
               selected={on}
-              lead={t.mark !== undefined ? <span className="cl-tab__dot" data-status={t.mark} role="img" aria-label={markLabel(t.mark)} title={markLabel(t.mark)} /> : undefined}
+              lead={<SessionShard id={t.id} mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />}
               closeLabel={S.close(t.title)}
               onSelect={() => onSelect(t.id)}
               {...(single ? {} : { onClose: () => onClose(t.id) })}
