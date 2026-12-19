@@ -121,7 +121,12 @@ describe("the sessions area's methods", () => {
     expect((await fails(M.sessionResend, { session: side.ctx.sessionId })).message).toMatch(/only a bot's own conversation/);
     side.driver.end({ text: "ok" });
     await run;
-    expect((await fails(M.sessionResend, { session: "b_alpha" })).message).toMatch(/no turn has ended/);
+    await flush();
+    // The routine's report came as a notification: its write-up turn is running on the conversation now.
+    expect((await fails(M.sessionResend, { session: "b_alpha" })).message).toMatch(/running/);
+    driver().end({ text: "ok" });
+    await flush();
+    expect((await fails(M.sessionResend, { session: "b_alpha" })).message).toMatch(/did not fail/);
     // A bot's message starts the turn, and it fails: not the user's.
     await b.host.deliver("b_alpha", { from: "bot", bot: "pack/luna", session: "s_luna", text: "from luna" });
     await flush();
