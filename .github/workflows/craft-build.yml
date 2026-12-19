@@ -410,6 +410,10 @@ jobs:
           grep -rn 'aboutDiscord\|about\.discord\|Discord.*[Ll]ightCraft\|[Ll]ightCraft website' .craft-work/lightcraft/crates .craft-work/lightcraft/apps --include='*.rs' | grep -v 'test\|//' | head -15 | cut -c1-400
           echo "--button-component"
           grep -rn 'one button component\|filled with the accent\|About'\''s Discord' .craft-work/lightcraft/crates .craft-work/lightcraft/apps 2>/dev/null | grep -v '\.git/\|locales/' | head -10 | cut -c1-600
+          echo "--button-component-2"
+          grep -rn 'button component' .craft-work/lightcraft/crates .craft-work/lightcraft/apps --include='*.rs' 2>/dev/null | grep -v 'locales/' | head -10 | cut -c1-600
+          echo "--widgets-button-head"
+          nl -ba .craft-work/lightcraft/crates/ui-egui/src/widgets/button.rs | sed -n '1,60p'
       - name: Derive LightCraft's names patch and print it (no cargo)
         if: inputs.targets == 'b2-inputs-light-names'
         run: |
