@@ -82,10 +82,18 @@
   max-width: 800px;
   max-height: calc(100cqh - var(--cl-inset-top, 0px) - 120px);
   margin: var(--cl-inset-top, 0px) auto calc(var(--moss-space-xl) + var(--moss-space-xs));
-  padding: 0 clamp(8px, calc((100cqw - 549px) / 2), 36px);
+  /* Leave the session corner control outside the card. In a narrow pane the card
+     moves below it instead, keeping the full width for the buttons. */
+  padding: 0 44px 0 36px;
   border-top: var(--moss-space-s) solid var(--moss-color-surface);
   background: var(--moss-color-surface);
   box-shadow: 0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface);
+}
+
+@container (max-width: 640px) {
+  .cl-conv__stack {
+    padding: 32px clamp(8px, calc((100cqw - 549px) / 2), 36px) 0;
+  }
 }
 
 /* The transcript starts under the stack with the room the stack already left. */
