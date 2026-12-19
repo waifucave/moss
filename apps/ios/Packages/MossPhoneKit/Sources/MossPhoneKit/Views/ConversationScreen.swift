@@ -135,7 +135,6 @@ public struct ConversationScreen: View {
                 .background { TranscriptPan().allowsHitTesting(false) }
                 .cardContent()
             }
-            .modifier(TranscriptEdges())
             .accessibilityIdentifier("conversation-transcript")
             }
           }

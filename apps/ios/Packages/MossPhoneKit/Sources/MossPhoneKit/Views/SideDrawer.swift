@@ -109,13 +109,10 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     }
 
     public var body: some View {
-        KeyboardSurface {
-            GeometryReader { safe in
-                layers(insets: safe.safeAreaInsets)
-                    .ignoresSafeArea(.container)
-            }
+        GeometryReader { safe in
+            layers(insets: safe.safeAreaInsets)
+                .ignoresSafeArea(.container)
         }
-        .ignoresSafeArea()
     }
 
     private func layers(insets: EdgeInsets) -> some View {
