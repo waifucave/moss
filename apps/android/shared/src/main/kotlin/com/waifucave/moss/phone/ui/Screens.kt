@@ -83,7 +83,7 @@ fun PairingScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { Text(if (onCancel != null) "Add a host" else "Pair with your computer", style = MossType.title) },
+                title = { Text(if (onCancel != null) "Add an environment" else "Pair with an environment", style = MossType.title) },
                 navigationIcon = {
                     if (onCancel != null && !waiting) {
                         RoundButton(Icons.Filled.Close, "Cancel", onClick = onCancel)
@@ -111,7 +111,7 @@ fun PairingScreen(
         ) {
             when (val step = model.step) {
                 PairingModel.Step.Scanning, PairingModel.Step.Checking -> {
-                    Text("On your computer, open $appName and choose Pair a phone. Then point this camera at the code.",
+                    Text("Open $appName in your environment, choose Show a code, then scan it here.",
                         style = MossType.body, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                     Spacer(Modifier.height(20.dp))
                     Box(
@@ -148,7 +148,7 @@ fun PairingScreen(
                     }
                 }
                 is PairingModel.Step.Confirming -> Words(step.proposal)
-                PairingModel.Step.AskingLink -> Done(Icons.Outlined.QrCodeScanner, "Pair this phone with a computer?", "Go on only if this code is on your own computer's screen.")
+                PairingModel.Step.AskingLink -> Done(Icons.Outlined.QrCodeScanner, "Pair this phone with an environment?", "Continue only if you opened the code in your own environment.")
                 is PairingModel.Step.Paired -> Done(Icons.Outlined.CheckCircle, "Paired with ${step.computer.name}", "This phone can now see $appName and answer cards from it.")
                 is PairingModel.Step.Failed -> Done(Icons.Outlined.ErrorOutline, null, step.error.message)
             }
@@ -188,7 +188,7 @@ private fun Words(p: PairingProposal) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    Text("Check these words and confirm on your computer.", style = MossType.footnote, color = c.secondary)
+    Text("Compare these words and approve in your environment.", style = MossType.footnote, color = c.secondary)
 }
 
 @Composable

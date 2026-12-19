@@ -19,6 +19,7 @@ public struct MessagePage: Hashable, Sendable {
 public protocol EngineClient: AnyObject, Sendable {
     /// The computer this phone is paired with; `nil` before the first pairing.
     var pairedComputer: PairedComputer? { get async }
+    func joinSharedEnvironments() async
 
     /// Pairing. `code` is the text of the QR the computer shows (`device.pair.begin`'s `qr`); the proposal holds the
     /// four words both screens show. `confirmPairing` is the person's yes when the words agree.
@@ -158,6 +159,7 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 }
 
 public extension EngineClient {
+    func joinSharedEnvironments() async {}
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange { throw LevelNotOffered() }
     func networkChanged() async {}

@@ -65,6 +65,7 @@ class CoreEngineClient(
     context: Context,
     private val app: PhoneApp,
     private val config: Config,
+    private val invitations: PhoneInvitations = SiblingInvitations(context.applicationContext),
 ) : EngineClient {
     data class Config(
         /** The phone's name as computers list it. */
@@ -79,6 +80,7 @@ class CoreEngineClient(
 
     private val ctx = context.applicationContext
     val store = KeystoreStore(ctx, config.storeAlias)
+    private val outgoing = LocalInvitations(ctx)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val coreApp = if (app == PhoneApp.moss) CoreApp.MOSS else CoreApp.CODE
     private val tag = "MossEngine"
@@ -184,7 +186,7 @@ class CoreEngineClient(
         core = legacy
         activePrefix = ""
         val upgraded = HostIndex(
-            slots = listOf(HostSlot(HostIndex.DEFAULT_ID, "", visibleText(mine.name, true), legacy.identity().name)),
+            slots = listOf(HostSlot(HostIndex.DEFAULT_ID, "", visibleText(mine.name, true), legacy.identity().name, mine.id)),
             activeId = HostIndex.DEFAULT_ID,
         )
         withContext(Dispatchers.IO) { HostIndex.save(store, upgraded) }
@@ -653,6 +655,7 @@ class CoreEngineClient(
         lock.withLock {
             val idx = ensureIndexLocked()
             val removed = idx.slots.firstOrNull { it.id == id } ?: return@withLock
+            removed.environmentId?.let { runCatching { outgoing.withdraw(it) } }
             val remaining = idx.slots.filter { it.id != id }
             val wasActive = idx.activeId == id
 
@@ -733,6 +736,58 @@ class CoreEngineClient(
         },
     )
 
+    /** Issue a new grant only for this environment. The engine still enforces a single sibling. */
+    private fun sharePairing(current: PhoneCore, id: String) {
+        current.sharePhonePairing(id, outgoing.storage(id))
+    }
+
+    suspend fun shareActivePairing() = io {
+        lock.withLock {
+            val current = core ?: throw PairingException(PairingError.unreachable)
+            val host = current.pairedComputers().first { it.app == coreApp }
+            sharePairing(current, host.id)
+        }
+    }
+
+    /** Every environment gets its own private slot. Keep an existing active selection and
+     * check the actual records of legacy slots before attempting to add anything. */
+    override suspend fun joinSharedEnvironments(): Unit = withContext(Dispatchers.IO + NonCancellable) {
+        val invited = runCatching { invitations.environments() }.getOrNull().orEmpty()
+        if (invited.isEmpty()) return@withContext
+        lock.withLock {
+            if (synchronized(this@CoreEngineClient) { pairings.isNotEmpty() }) return@withLock
+            var idx = ensureIndexLocked()
+            val known = idx.slots.mapNotNull { it.environmentId }.toMutableSet()
+            for (slot in idx.slots.filter { it.environmentId == null }) {
+                val existing = openCore(slot.prefix)
+                try { known.addAll(existing.pairedComputers().map { it.id }) }
+                finally { existing.shutdown(); existing.destroy() }
+            }
+            for (id in invited.distinct().sorted()) {
+                if (id in known) continue
+                val prefix = HostIndex.prefixFor("shared-$id")
+                val opened = openCore(prefix)
+                try {
+                    val record = opened.pairedComputers().firstOrNull { it.id == id && it.app == coreApp }
+                        ?: opened.joinPhonePairing(id, coreApp, invitations.storage(id))
+                    if (record.id != id || record.app != coreApp) continue
+                    val slot = HostSlot(UUID.randomUUID().toString(), prefix, visibleText(record.name, true), opened.identity().name, id)
+                    val updated = HostIndex(idx.slots + slot, idx.activeId ?: slot.id)
+                    HostIndex.save(store, updated)
+                    hostIndex = updated
+                    idx = updated
+                    known.add(id)
+                } catch (_: Exception) {
+                    // A missing, refused or stale invitation must never replace a saved pairing.
+                    if (runCatching { opened.pairedComputers().isEmpty() }.getOrDefault(false)) store.deletePrefix(prefix)
+                } finally {
+                    opened.shutdown()
+                    opened.destroy()
+                }
+            }
+        }
+    }
+
     override suspend fun beginPairing(code: String): PairingProposal = io {
         // The core reads the code and refuses anything that isn't a pairing QR (`Invalid` -> unreadable). A code that isn't
         // even shaped like one (`<name>:<version>:<base64url>`) is refused here, before any core exists, so nothing is written.
@@ -802,11 +857,12 @@ class CoreEngineClient(
             activePrefix = pending.prefix
             val name = visibleText(mine.name, true)
             val deviceName = pending.core.identity().name
-            val slot = HostSlot(pending.slotId, pending.prefix, name, deviceName)
+            val slot = HostSlot(pending.slotId, pending.prefix, name, deviceName, mine.id)
             val updated = HostIndex(idx.slots.filter { it.id != slot.id } + slot, slot.id)
             hostIndex = updated
             withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
             val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
+            runCatching { sharePairing(pending.core, mine.id) }
             val c = pending.core.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
             generation += 1L
             val gen = generation

@@ -209,7 +209,7 @@ fun MossApp(
 
     LaunchedEffect(client) {
         if (sample == null) {
-            val current = runCatching { client.pairedComputer() }.getOrNull()
+            val current = runCatching { pairing.restore() }.getOrNull()
             activeHost = current
             paired = current != null
         }
@@ -232,12 +232,20 @@ fun MossApp(
             else -> {}
         }
     }
+    LaunchedEffect(foreground.inFront) {
+        if (sample == null && foreground.inFront && paired != null) {
+            val restored = runCatching { pairing.restore() }.getOrNull()
+            if (restored != null && paired == false) applyHostChange(restored, null, keepSettings = false)
+        }
+    }
     PairingLinkEffect(links, paired, pairing, "MOSS")
 
     MossTheme(dark) {
-        if (paired == null) {
+        if (paired == null || (paired == false && pairing.restoring)) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
-                Box(Modifier.fillMaxSize().background(MossTheme.colors.background))
+                Box(Modifier.fillMaxSize().background(MossTheme.colors.background), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    androidx.compose.material3.Text("Connecting to your environments…", color = MossTheme.colors.text)
+                }
             }
         } else if (paired == false) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
@@ -462,7 +470,7 @@ fun MossCodeApp(
 
     LaunchedEffect(client) {
         if (sample == null) {
-            val current = runCatching { client.pairedComputer() }.getOrNull()
+            val current = runCatching { pairing.restore() }.getOrNull()
             activeHost = current
             paired = current != null
         }
@@ -476,6 +484,12 @@ fun MossCodeApp(
         }
     }
 
+    LaunchedEffect(foreground.inFront) {
+        if (sample == null && foreground.inFront && paired != null) {
+            val restored = runCatching { pairing.restore() }.getOrNull()
+            if (restored != null && paired == false) applyHostChange(restored, null, keepSettings = false)
+        }
+    }
     PairingLinkEffect(links, paired, pairing, "MOSS Code")
     LaunchedEffect(launch.screen) {
         when (launch.screen) {
@@ -487,9 +501,11 @@ fun MossCodeApp(
     }
 
     MossTheme(dark) {
-        if (paired == null) {
+        if (paired == null || (paired == false && pairing.restoring)) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
-                Box(Modifier.fillMaxSize().background(MossTheme.colors.background))
+                Box(Modifier.fillMaxSize().background(MossTheme.colors.background), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    androidx.compose.material3.Text("Connecting to your environments…", color = MossTheme.colors.text)
+                }
             }
         } else if (paired == false) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {

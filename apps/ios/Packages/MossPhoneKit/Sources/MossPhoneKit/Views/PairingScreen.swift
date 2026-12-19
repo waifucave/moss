@@ -2,7 +2,7 @@ import SwiftUI
 import VisionKit
 import AVFoundation
 
-/// First run: scan the code shown on the computer, check the four words, confirm. The same screen in both apps.
+/// Scan the code, then show the comparison words while the environment approves. The same screen in both apps.
 public struct PairingScreen: View {
     @Bindable var model: PairingModel
     let appName: String
@@ -25,10 +25,10 @@ public struct PairingScreen: View {
                 case .failed(let e): failedStep(e)
                 }
             }
-            .navigationTitle("Pair with your computer")
+            .navigationTitle("Pair with an environment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let onCancel {
+                if let onCancel, !model.waitingForApproval {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") {
                             Task {
@@ -40,12 +40,13 @@ public struct PairingScreen: View {
                 }
             }
         }
+        .interactiveDismissDisabled(model.waitingForApproval)
         .tint(Theme.accent)
     }
 
     private var scanStep: some View {
         VStack(spacing: 20) {
-            Text("On your computer, open \(appName) and choose Pair a phone. Then point this camera at the code.")
+            Text("Open \(appName) in your environment, choose Show a code, then scan it here.")
                 .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 24)
             ZStack {
                 RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.background.secondary)
@@ -78,8 +79,8 @@ public struct PairingScreen: View {
         VStack(spacing: 16) {
             Spacer(minLength: 40)
             Image(systemName: "qrcode.viewfinder").font(.system(size: 56, weight: .thin)).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
-            Text("Pair this phone with a computer?").font(.title2.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
-            Text("Go on only if this code is on your own computer's screen.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
+            Text("Pair this phone with an environment?").font(.title2.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
+            Text("Continue only if you opened the code in your own environment.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
         }
         .scrollable()
         .safeAreaInset(edge: .bottom) {
@@ -100,7 +101,7 @@ public struct PairingScreen: View {
 
     private func wordsStep(_ p: PairingProposal) -> some View {
         VStack(spacing: 22) {
-            Text("Do these four words match the ones on \(p.computer)?")
+            Text("Waiting for \(p.computer)")
                 .font(.title3.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 24)
             VStack(spacing: 10) {
                 ForEach(Array(p.words.enumerated()), id: \.offset) { i, w in
@@ -116,25 +117,12 @@ public struct PairingScreen: View {
             .padding(.horizontal, 32)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("The four words: \(p.words.joined(separator: ", "))")
-            Text("Only confirm if all four are the same.").font(.footnote).foregroundStyle(.secondary)
+            Text("Compare these words and approve in your environment.").font(.footnote).foregroundStyle(.secondary)
         }
         .padding(.top, 20).padding(.bottom, 16)
         .scrollable()
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                Button { Task { await model.confirm() } } label: { Text("They match").frame(maxWidth: .infinity).foregroundStyle(Color(uiColor: .systemBackground)) }
-                    .buttonStyle(.borderedProminent).tint(Theme.accent).controlSize(.large)
-                // An opaque fill of its own, the size and shape of the large bordered button it replaces: the bordered
-                // fill is see-through, and over the bar's material the audit can't read the label against it.
-                Button { Task { await model.cancel() } } label: {
-                    Text("They don't match").font(.body).foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Theme.quietButtonFill, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(UndimmedButtonStyle())
-            }
-            .padding(.horizontal, 24).padding(.vertical, 12).background(.bar)
+        .task(id: p.pairingId) {
+            await model.confirm()
         }
     }
 

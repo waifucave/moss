@@ -23,10 +23,25 @@ public final class PairingModel {
 
     public init(client: EngineClient, app: PhoneApp, step: Step = .scanning) { self.client = client; self.app = app; self.step = step }
 
+    public private(set) var restoring = false
+
+    /// Called before showing the scanner. A missing invitation simply leaves the scanner available.
+    public func restore() async -> PairedComputer? {
+        guard !restoring else { return nil }
+        switch step {
+        case .scanning, .paired: break
+        default: return await client.pairedComputer
+        }
+        restoring = true
+        defer { restoring = false }
+        await client.joinSharedEnvironments()
+        return await client.pairedComputer
+    }
+
     /// A code the person scanned inside the app (or pasted): the raw code an older computer shows, or the link its QR is now
     /// (`PairingAddress`). Both reach the engine as the same code and go through the same steps from there.
     public func scanned(_ text: String) async {
-        guard step == .scanning else { return }
+        guard step == .scanning, !restoring else { return }
         switch PairingAddress.resolve(text, for: app) {
         case .unreadable: step = .failed(.unreadableCode)
         case .otherApp(let other): step = .failed(.openInOtherApp(other))
@@ -71,16 +86,25 @@ public final class PairingModel {
         catch { step = .failed(.unreachable) }
     }
 
-    /// The person says the four words match what the computer shows.
+    private var submitted = false
+    public var waitingForApproval: Bool {
+        if case .confirming = step { return true }
+        return false
+    }
+
+    /// The environment owns the approval. Send our half only once.
     public func confirm() async {
-        guard case .confirming(let p) = step else { return }
+        guard case .confirming(let p) = step, !submitted else { return }
+        submitted = true
+        defer { submitted = false }
         do { step = .paired(try await client.confirmPairing(p)) }
         catch let e as PairingError { step = .failed(e) }
         catch { step = .failed(.unreachable) }
     }
 
-    /// The words do not match, or the person backs out.
+    /// An offer can be rejected locally only until it has been submitted.
     public func cancel() async {
+        guard !submitted else { return }
         if case .confirming(let p) = step { await client.cancelPairing(p) }
         step = .scanning
     }

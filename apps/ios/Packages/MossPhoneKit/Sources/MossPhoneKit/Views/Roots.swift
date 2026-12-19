@@ -301,8 +301,8 @@ public struct MossRoot: View {
                         Task { await bots.load(); path.append(bot) }
                     }, onCancel: { showNewBot = false })
                 }
-            } else if !checked {
-                ProgressView()
+            } else if !checked || pairing.restoring {
+                ProgressView("Connecting to your environments…")
             } else {
                 PairingScreen(model: pairing, appName: "MOSS", simulatedCamera: !real) { switchToHost($0) }
             }
@@ -319,6 +319,12 @@ public struct MossRoot: View {
             default: break
             }
         }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, checked, real else { return }
+            Task {
+                if let restored = await pairing.restore(), paired == nil { switchToHost(restored) }
+            }
+        }
         .opensPairingLinks(pairing, appName: "MOSS", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
@@ -329,7 +335,7 @@ public struct MossRoot: View {
         .environment(\.composerPreset, launch.composer)
         .task {
             if real {
-                let p = await client.pairedComputer
+                let p = await pairing.restore()
                 checked = true
                 if let p {
                     switchToHost(p)
@@ -675,14 +681,20 @@ public struct MossCodeRoot: View {
                         }
                     }, onCancel: { showNew = false })
                 }
-            } else if !checked {
-                ProgressView()
+            } else if !checked || pairing.restoring {
+                ProgressView("Connecting to your environments…")
             } else {
                 PairingScreen(model: pairing, appName: "MOSS Code", simulatedCamera: !real) { switchToHost($0) }
             }
         }
         .tint(Theme.accent)
         .environment(\.linkReconnecting, link.reconnecting)
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, checked, real else { return }
+            Task {
+                if let restored = await pairing.restore(), paired == nil { switchToHost(restored) }
+            }
+        }
         .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
@@ -693,7 +705,7 @@ public struct MossCodeRoot: View {
         .environment(\.composerPreset, launch.composer)
         .task {
             if real {
-                let p = await client.pairedComputer
+                let p = await pairing.restore()
                 checked = true
                 if let p {
                     switchToHost(p)

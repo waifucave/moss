@@ -135,12 +135,29 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
     /** The code a link carried, held in memory while the person is asked. Never in [step], so no printout of the model can show it. */
     private var heldCode: String? = null
 
+    var restoring by mutableStateOf(false)
+        private set
+
+    suspend fun restore(): PairedComputer? {
+        if (restoring) return null
+        if (step != Step.Scanning && step !is Step.Paired) return client.pairedComputer()
+        restoring = true
+        try {
+            try { client.joinSharedEnvironments() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* The private pairing can still be used. */ }
+            return client.pairedComputer()
+        } finally {
+            restoring = false
+        }
+    }
+
     /**
      * A code the person scanned inside the app or pasted: the raw code an older computer shows, or the link its QR is now
      * ([PairingLink]). Both reach the engine as the same code and go through the same steps from there.
      */
     suspend fun scanned(text: String) {
-        if (step != Step.Scanning) return
+        if (step != Step.Scanning || restoring) return
         when (val input = PairingLink.resolve(text, app)) {
             PairingInput.Unreadable -> step = Step.Failed(PairingError.unreadableCode)
             is PairingInput.OtherApp -> step = Step.Failed(if (input.app == PhoneApp.moss) PairingError.openInMoss else PairingError.openInMossCode)

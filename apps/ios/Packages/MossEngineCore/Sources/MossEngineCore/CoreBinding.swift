@@ -56,7 +56,22 @@ extension MossPhoneCore.PairedComputer {
 
 final class CoreLinkImpl: CoreLink, @unchecked Sendable {
     let core: PhoneCore
-    init(_ core: PhoneCore) { self.core = core }
+    private let incoming: KeychainItems?
+    private let outgoing: KeychainItems?
+    init(_ core: PhoneCore, incoming: KeychainItems? = nil, outgoing: KeychainItems? = nil) {
+        self.core = core
+        self.incoming = incoming
+        self.outgoing = outgoing
+    }
+    func sharePhonePairing(_ id: String) throws {
+        guard let outgoing else { return }
+        try core.sharePhonePairing(computerId: id, shared: KeychainSecretStorage(outgoing, prefix: "host:\(id):"))
+    }
+    func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer {
+        guard let incoming else { throw PairingError.unreachable }
+        let storage = KeychainSecretStorage(incoming, prefix: "host:\(id):")
+        return try await mapped { try await core.joinPhonePairing(computerId: id, app: app == .moss ? .moss : .code, shared: storage).link }
+    }
     var deviceName: String { core.identity().name }
     func pairedComputers() throws -> [LinkComputer] {
         do { return try core.pairedComputers().map(\.link) } catch { throw linkError(error) }
@@ -612,14 +627,19 @@ public enum MossEngine {
     public static let service = "com.waifucave.moss.phone"
 
     /// `relays: false` dials only the addresses the pairing gave (tests on one machine).
-    public static func client(app: MossPhoneKit.PhoneApp, service: String = MossEngine.service, deviceName: String? = nil, relays: Bool = true, phoneBrowser: PhoneBrowserBackend? = nil) -> CoreEngineClient {
+    public static func client(app: MossPhoneKit.PhoneApp, service: String = MossEngine.service, enrollmentService: String? = nil, deviceName: String? = nil, relays: Bool = true, phoneBrowser: PhoneBrowserBackend? = nil) -> CoreEngineClient {
         let items = KeychainItems(service: service)
         let name = deviceName ?? "iPhone"
         let indexKey = "hosts"
-        let factory = CoreFactory(
+        // Keep private host slots in the default group. Only the other app's one-use grant goes in this group.
+        let group = Bundle.main.object(forInfoDictionaryKey: "MossPairingGroup") as? String
+        let base = (enrollmentService ?? service) + ".enrollment."
+        let incoming = group.map { KeychainItems(service: base + (app == .moss ? "moss" : "code"), group: $0) }
+        let outgoing = group.map { KeychainItems(service: base + (app == .moss ? "code" : "moss"), group: $0) }
+        var factory = CoreFactory(
             makeForPrefix: { prefix in
                 do {
-                    return CoreLinkImpl(try PhoneCore(storage: KeychainSecretStorage(items, prefix: prefix), config: CoreConfig(deviceName: name, holder: .keychain, os: .ios, relay: relays ? .default : .disabled, bindAddr: nil)))
+                    return CoreLinkImpl(try PhoneCore(storage: KeychainSecretStorage(items, prefix: prefix), config: CoreConfig(deviceName: name, holder: .keychain, os: .ios, relay: relays ? .default : .disabled, bindAddr: nil)), incoming: incoming, outgoing: outgoing)
                 } catch { throw linkError(error) }
             },
             wipePrefix: { prefix in
@@ -640,6 +660,17 @@ public enum MossEngine {
             visible: { visibleText(text: $0, name: false) },
             visibleName: { visibleText(text: $0, name: true) }
         )
+        factory.invitations = {
+            try (incoming?.names() ?? []).compactMap { name -> String? in
+                let parts = name.split(separator: ":")
+                guard parts.count == 3, parts[0] == "host", parts[2] == "phone-app-grant-v1",
+                      parts[1].count == 32, parts[1].allSatisfy({ "abcdefghijklmnopqrstuvwxyz234567".contains($0) }) else { return nil }
+                return String(parts[1])
+            }
+        }
+        factory.withdrawInvitation = { id in
+            try outgoing?.delete("host:\(id):phone-app-grant-v1")
+        }
         return CoreEngineClient(factory: factory, app: app, phoneBrowser: phoneBrowser, phoneName: name)
     }
 }
