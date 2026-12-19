@@ -653,7 +653,7 @@ describe("a bot's state and its sessions", () => {
     const projected = projectRecords(b.host.history("b_alpha"), { kind: "bot" });
     expect(projected.filter((e) => e.type === "routine_notification")).toHaveLength(1);
     // Nothing new said: the only assistant message in the log is still the greeting the conversation opened with.
-    expect(projected.filter((e) => e.type === "assistant_message" && !(e.text ?? "").includes("Hi, I'm Alpha"))).toEqual([]);
+    expect(projected.filter((e) => e.type === "assistant_message" && (typeof e.text !== "string" || !e.text.includes("Hi, I'm Alpha")))).toEqual([]);
     expect(projected.filter((e) => e.type === "routine_result")).toEqual([]);
     expect(b.bots.get("alpha")?.state).toBe("idle");
     await b.shutdown();
