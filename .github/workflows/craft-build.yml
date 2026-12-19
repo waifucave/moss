@@ -366,6 +366,8 @@ jobs:
           (cd .craft-work/lightcraft && cargo check -p lightcraft-ui-egui -p lightcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -15
           (cd .craft-work/lightcraft && cargo test -p lightcraft-ui-egui --lib moss_text_ink_tests 2>&1 | tail -30) || true
           echo "==INK-TEST-DONE"
+          (cd .craft-work/lightcraft && cargo test -p lightcraft-ui-egui --lib moss_toolbar_fit_tests 2>&1 | tail -30) || true
+          echo "==FIT-TEST-DONE"
       - name: VectorCraft names probe (the last name hit's exact file and context)
         if: inputs.targets == 'b2-inputs-names'
         run: |

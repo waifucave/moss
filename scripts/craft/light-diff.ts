@@ -306,6 +306,64 @@ edit("crates/ui-egui/src/lib.rs", [
   ["#[cfg(test)]\nmod tests;", "#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod moss_text_ink_tests;"],
 ]);
 
+// --- 0004: the bottom bar fits its panel at every width ---
+writeFileSync(join(root, "crates/ui-egui/src/moss_toolbar_fit_tests.rs"), `//! MOSS: the bottom bar's controls sit inside the panel at every width MOSS gives an editor
+//! (its column minimum 360, the 460 drawer, 700, and every 20 px up to 2000): nothing hangs
+//! past the panel's edge, in the hosted page or out of it.
+
+use egui::accesskit::Role;
+use egui::vec2;
+
+use crate::{LightcraftApp, Services, headless::HeadlessView};
+
+/// The panel widths MOSS gives an editor.
+fn widths() -> Vec<f32> {
+    let mut w = vec![360.0, 460.0, 700.0];
+    w.extend((360..=2000).step_by(20).map(|x| x as f32));
+    w
+}
+
+#[test]
+fn every_control_sits_inside_the_panel_at_every_width() {
+    for w in widths() {
+        let mut app = LightcraftApp::new(lightcraft_engine::Session::with_demo(), Services::default());
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        crate::theme::apply(&ctx);
+        ctx.enable_accesskit();
+        let mut nodes_seen = 0usize;
+        for frame in 0..3 {
+            let raw = HeadlessView::raw_input(vec2(w, 900.0), 1.0, frame as f64 / 60.0, vec![]);
+            let mut out = ctx.run_ui(raw, |ui| {
+                egui::TopBottomPanel::bottom("moss-fit").show(ui, |ui| {
+                    crate::panels::bottombar::show(&mut app, ui);
+                });
+            });
+            out.textures_delta.clear();
+            if let Some(update) = out.platform_output.accesskit_update.take() {
+                for (_, node) in &update.nodes {
+                    if node.role() != Role::Button {
+                        continue;
+                    }
+                    let Some(b) = node.bounds() else { continue };
+                    if b.x1 <= b.x0 || b.y1 <= b.y0 {
+                        continue;
+                    }
+                    nodes_seen += 1;
+                    assert!(b.x0 >= -0.5 && b.y0 >= -0.5 && b.x1 <= f64::from(w) + 0.5 && b.y1 <= 900.5,
+                        "canvas {w}: {:?} {:?} at ({:.0},{:.0})-({:.0},{:.0}) hangs past the panel", node.role(), node.label(), b.x0, b.y0, b.x1, b.y1);
+                }
+            }
+        }
+        assert!(nodes_seen > 0, "canvas {w}: no controls were drawn");
+    }
+}
+`);
+
+edit("crates/ui-egui/src/lib.rs", [
+  ["#[cfg(test)]\nmod moss_text_ink_tests;", "#[cfg(test)]\nmod moss_text_ink_tests;\n#[cfg(test)]\nmod moss_toolbar_fit_tests;"],
+]);
+
 if (misses.length > 0) {
   console.log("[light-diff] MISSES:");
   for (const m of misses) console.log(`[light-diff] ${m}`);
