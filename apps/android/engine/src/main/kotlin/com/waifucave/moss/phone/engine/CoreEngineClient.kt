@@ -10,6 +10,8 @@ import com.waifucave.moss.phone.client.LevelNotOffered
 import com.waifucave.moss.phone.client.MessagePage
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.drawable
+import com.waifucave.moss.phone.vm.PrefsBarStore
+import com.waifucave.moss.phone.vm.PrefsPinStore
 import com.waifucave.moss.phonecore.AnswerKeyHolder
 import com.waifucave.moss.phonecore.CardView
 import com.waifucave.moss.phonecore.ConnEvent
@@ -18,6 +20,7 @@ import com.waifucave.moss.phonecore.Connection
 import com.waifucave.moss.phonecore.CoreConfig
 import com.waifucave.moss.phonecore.CoreException
 import com.waifucave.moss.phonecore.ItemKind
+import com.waifucave.moss.phonecore.LinkState
 import com.waifucave.moss.phonecore.Pairing
 import com.waifucave.moss.phonecore.PhoneCore
 import com.waifucave.moss.phonecore.PhoneOs
@@ -82,11 +85,22 @@ class CoreEngineClient(
     /** The engine's one rule for the computer's text drawn outside a typed field. */
     private val clean: (String) -> String = { visibleText(it, false) }
 
+    private class PendingPairing(
+        val pairing: Pairing,
+        val core: PhoneCore,
+        val slotId: String,
+        val prefix: String,
+        val wasEmpty: Boolean,
+    )
+
     private val lock = Mutex()
+    private var hostIndex: HostIndex? = null
+    private var activePrefix: String = ""
     private var core: PhoneCore? = null
     private var conn: Connection? = null
     private var reader: Job? = null
     private var firstUp = CompletableDeferred<Unit>()
+    @Volatile private var generation: Long = 0L
 
     private val events = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 512, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     @Volatile private var state: ConnectionState = ConnectionState.Connected
@@ -94,7 +108,7 @@ class CoreEngineClient(
     @Volatile private var treeName: String? = null
 
     // What the client keeps, guarded by `this`.
-    private val pairings = HashMap<String, Pairing>()
+    private val pairings = HashMap<String, PendingPairing>()
     /** The cards the core issued and that are still pending, by id, in arrival order. */
     private val issued = LinkedHashMap<String, CardView>()
     private val bots = HashMap<String, Bot>()                // by id
@@ -136,38 +150,120 @@ class CoreEngineClient(
         }
     }
 
-    // The core and the connection
+    // The core and the connection (one active host at a time; each host has its own prefix in [KeystoreStore])
 
-    private suspend fun phoneCore(): PhoneCore = lock.withLock { coreLocked() }
-
-    private suspend fun coreLocked(): PhoneCore {
-        core?.let { return it }
-        // The constructor reads (or makes and saves) the keys through the store: off the main thread.
-        val made = withContext(Dispatchers.IO) {
-            PhoneCore(store, CoreConfig(config.deviceName, AnswerKeyHolder.KEYSTORE_WRAPPED, PhoneOs.ANDROID, config.relay, null))
-        }
-        core = made
-        return made
+    private suspend fun openCore(prefix: String): PhoneCore = withContext(Dispatchers.IO) {
+        PhoneCore(
+            PrefixedSecretStorage(store, prefix),
+            CoreConfig(config.deviceName, AnswerKeyHolder.KEYSTORE_WRAPPED, PhoneOs.ANDROID, config.relay, null),
+        )
     }
 
-    /** The connection to this app's paired computer, started on first use; `null` when this app isn't paired. */
+    /** Loads the encrypted host index from [store], transparently upgrading a single legacy pairing with zero user step. */
+    private suspend fun ensureIndexLocked(): HostIndex {
+        hostIndex?.let { return it }
+        val stored = withContext(Dispatchers.IO) { HostIndex.load(store) }
+        if (stored != null) {
+            hostIndex = stored
+            return stored
+        }
+        // An empty store has no pairing yet: do not create keys.
+        if (core == null && withContext(Dispatchers.IO) { store.itemCount() } == 0) {
+            return HostIndex()
+        }
+        // Upgrade a legacy single pairing (unprefixed items in KeystoreStore) to slot "default" with prefix "".
+        val legacy = core ?: openCore("")
+        val mine = withContext(Dispatchers.IO) { legacy.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt }
+        if (mine == null) {
+            if (core == null) {
+                runCatching { legacy.shutdown() }
+                legacy.destroy()
+            }
+            return HostIndex()
+        }
+        core = legacy
+        activePrefix = ""
+        val upgraded = HostIndex(
+            slots = listOf(HostSlot(HostIndex.DEFAULT_ID, "", visibleText(mine.name, true), legacy.identity().name)),
+            activeId = HostIndex.DEFAULT_ID,
+        )
+        withContext(Dispatchers.IO) { HostIndex.save(store, upgraded) }
+        hostIndex = upgraded
+        return upgraded
+    }
+
+    private suspend fun activeSlotAndCoreLocked(): Pair<HostSlot, PhoneCore>? {
+        val idx = ensureIndexLocked()
+        val slot = idx.activeSlot() ?: return null
+        val active = if (core != null && activePrefix == slot.prefix) {
+            core!!
+        } else {
+            disconnectActiveLocked()
+            val opened = openCore(slot.prefix)
+            core = opened
+            activePrefix = slot.prefix
+            opened
+        }
+        return slot to active
+    }
+
+    private suspend fun phoneCore(): PhoneCore = lock.withLock {
+        activeSlotAndCoreLocked()?.second ?: throw IllegalStateException("not paired")
+    }
+
+    private suspend fun disconnectActiveLocked() {
+        generation += 1L
+        conn?.disconnect()
+        conn = null
+        reader?.cancel()
+        reader = null
+        core?.let { c ->
+            runCatching { c.shutdown() }
+            c.destroy()
+        }
+        core = null
+        activePrefix = ""
+        firstUp = CompletableDeferred()
+    }
+
+    private fun clearActiveState() {
+        synchronized(this) {
+            issued.clear()
+            bots.clear()
+            sessionKinds.clear()
+            sessionModels.clear()
+            devices = null
+            followed.clear()
+            seqAt.clear()
+            questionTexts.clear()
+            lookedFor.clear()
+            trackers.clear()
+            thinkingSaid.clear()
+        }
+        treeName = null
+        lastUp = null
+        state = ConnectionState.Connected
+    }
+
+    /** The connection to the active paired host, started on first use; `null` when unpaired. */
     private suspend fun connection(): Connection? = lock.withLock {
         conn?.let { return it }
-        // An empty store is an unpaired phone with no identity yet: asking about it makes no keys (a pairing does).
-        if (core == null && withContext(Dispatchers.IO) { store.itemCount() } == 0) return null
-        val core = coreLocked()
-        val mine = withContext(Dispatchers.IO) { core.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt } ?: return null
+        val (_, activeCore) = activeSlotAndCoreLocked() ?: return null
+        val mine = withContext(Dispatchers.IO) { activeCore.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt } ?: return null
         val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
-        val c = core.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
+        val c = activeCore.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
+        generation += 1L
+        val gen = generation
         conn = c
-        reader = scope.launch { read(c) }
+        reader = scope.launch { read(c, gen) }
         c
     }
 
-    private suspend fun read(c: Connection) {
-        while (true) {
+    private suspend fun read(c: Connection, gen: Long) {
+        while (gen == generation) {
             val e = try { c.nextEvent() } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: break
-            try { handle(e) } catch (x: CancellationException) { throw x } catch (x: Exception) { Log.w(tag, "an event couldn't be handled: ${x.javaClass.simpleName}") }
+            if (gen != generation) break
+            try { handle(e, gen) } catch (x: CancellationException) { throw x } catch (x: Exception) { Log.w(tag, "an event couldn't be handled: ${x.javaClass.simpleName}") }
         }
     }
 
@@ -183,13 +279,14 @@ class CoreEngineClient(
     /** What the screens are given for a card the core issued: the card, or one to answer on the computer. */
     private fun shownOf(v: CardView): Card = cardOf(v) ?: Decode.unreadable(v.id(), v.hash(), v.bot(), v.session())
 
-    private fun handle(e: ConnEvent) {
+    private fun handle(e: ConnEvent, gen: Long) {
+        if (gen != generation) return
         when (e) {
             is ConnEvent.Up -> {
                 lastUp = System.currentTimeMillis()
                 setState(ConnectionState.Connected)
                 firstUp.complete(Unit)
-                scope.launch { afterUp() }
+                scope.launch { if (gen == generation) afterUp() }
             }
             is ConnEvent.Connecting -> if (e.attempt > 0u) setState(ConnectionState.Unreachable(lastUp))
             is ConnEvent.Down, is ConnEvent.Unpaired, is ConnEvent.Revoked -> setState(ConnectionState.Unreachable(lastUp))
@@ -244,13 +341,14 @@ class CoreEngineClient(
             }
             is ConnEvent.SessionEvent -> sessionItem(e.item)
             is ConnEvent.NoticeChanged -> events.tryEmit(EngineEvent.NoticesChanged(e.notices.map(Typed::notice), e.gone))
+            is ConnEvent.SettingsChanged -> events.tryEmit(EngineEvent.SettingsChanged(e.computer, e.ids))
             is ConnEvent.Notification -> if (e.method == "core.event" && e.paramsJson.contains("\"device_")) synchronized(this) { devices = null }
             // Events went past before they were read (the core's queue overflowed): an open conversation reads its page again (the
             // gap before the next record heard is filled), the lists and followed conversations as after a connect, and the cards
             // from the engine's list.
             is ConnEvent.Lagged -> {
                 events.tryEmit(EngineEvent.EventsMissed)
-                scope.launch { afterUp(); cardsAgain() }
+                scope.launch { if (gen == generation) { afterUp(); cardsAgain() } }
             }
             is ConnEvent.SessionRemoved -> {
                 val wasFollowed = synchronized(this) {
@@ -448,13 +546,149 @@ class CoreEngineClient(
         }
     }
 
-    // Pairing
+    // Pairing and hosts
 
     override suspend fun pairedComputer(): PairedComputer? = io {
         val c = connection() ?: return@io null
         val pc = c.computer()
+        val (slotId, deviceName) = lock.withLock {
+            val idx = ensureIndexLocked()
+            val slot = idx.activeSlot()
+            (slot?.id ?: HostIndex.DEFAULT_ID) to (core?.identity()?.name ?: slot?.deviceName ?: config.deviceName)
+        }
         if (treeName == null) scope.launch { runCatching { treeName = calls.selfComputerName() } }
-        PairedComputer(treeName ?: pc.name, phoneCore().identity().name, lastUp)
+        PairedComputer(treeName ?: visibleText(pc.name, true), deviceName, lastUp, id = slotId)
+    }
+
+    override suspend fun hosts(): List<PairedHost> = io {
+        val idx = lock.withLock { ensureIndexLocked() }
+        idx.slots.map { slot ->
+            val active = slot.id == idx.activeId
+            PairedHost(
+                id = slot.id,
+                name = if (active) (treeName ?: slot.name) else slot.name,
+                deviceName = slot.deviceName,
+                lastSeen = if (active) lastUp else null,
+                isActive = active,
+            )
+        }
+    }
+
+    override suspend fun selectHost(id: String): PairedComputer = io {
+        val next = lock.withLock {
+            val idx = ensureIndexLocked()
+            val slot = idx.slots.firstOrNull { it.id == id } ?: throw PairingException(PairingError.unreachable)
+            if (idx.activeId == id && core != null && activePrefix == slot.prefix) {
+                if (conn == null) {
+                    val mine = withContext(Dispatchers.IO) { core!!.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt }
+                        ?: throw PairingException(PairingError.unreachable)
+                    val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+                    val c = core!!.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
+                    generation += 1L
+                    val gen = generation
+                    conn = c
+                    reader = scope.launch { read(c, gen) }
+                }
+                return@io PairedComputer(treeName ?: slot.name, core!!.identity().name, lastUp, id = slot.id)
+            }
+            disconnectActiveLocked()
+            clearActiveState()
+            val updated = idx.copy(activeId = slot.id)
+            hostIndex = updated
+            withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
+            val opened = openCore(slot.prefix)
+            val mine = withContext(Dispatchers.IO) { opened.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt }
+            if (mine == null) {
+                runCatching { opened.shutdown() }
+                opened.destroy()
+                throw PairingException(PairingError.unreachable)
+            }
+            core = opened
+            activePrefix = slot.prefix
+            val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+            val c = opened.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
+            generation += 1L
+            val gen = generation
+            conn = c
+            reader = scope.launch { read(c, gen) }
+            PairedComputer(visibleText(mine.name, true), opened.identity().name, lastUp, id = slot.id)
+        }
+        events.tryEmit(EngineEvent.HostChanged(next))
+        events.tryEmit(EngineEvent.Connection(state))
+        next
+    }
+
+    override suspend fun removeHost(id: String): PairedComputer? = io {
+        PrefsPinStore.clear(ctx, id)
+        PrefsBarStore.clear(ctx, id)
+        var emittedChanged = false
+        var activeAfter: PairedComputer? = null
+        lock.withLock {
+            val idx = ensureIndexLocked()
+            val removed = idx.slots.firstOrNull { it.id == id } ?: return@withLock
+            val remaining = idx.slots.filter { it.id != id }
+            val wasActive = idx.activeId == id
+
+            if (!wasActive) {
+                withContext(Dispatchers.IO) { store.deletePrefix(removed.prefix) }
+                val updated = idx.copy(slots = remaining)
+                hostIndex = updated
+                withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
+                activeAfter = null
+                return@withLock
+            }
+
+            // Active host removed: cancel open pairings, forget computers, disconnect, clear active state.
+            val open = synchronized(this@CoreEngineClient) { pairings.values.toList().also { pairings.clear() } }
+            for (p in open) {
+                runCatching { p.pairing.reject() }
+                runCatching { p.core.shutdown() }
+                p.core.destroy()
+            }
+            core?.let { c ->
+                withContext(Dispatchers.IO) { runCatching { c.pairedComputers().forEach { pc -> c.forgetComputer(pc.id) } } }
+            }
+            disconnectActiveLocked()
+            clearActiveState()
+            emittedChanged = true
+
+            if (remaining.isEmpty()) {
+                hostIndex = HostIndex()
+                withContext(Dispatchers.IO) { store.wipe() }
+                PrefsPinStore.clearAll(ctx)
+                PrefsBarStore.clearEveryHost(ctx)
+                activeAfter = null
+                return@withLock
+            }
+
+            withContext(Dispatchers.IO) { store.deletePrefix(removed.prefix) }
+            val nextSlot = remaining.first()
+            val updated = HostIndex(remaining, nextSlot.id)
+            hostIndex = updated
+            withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
+            val opened = runCatching { openCore(nextSlot.prefix) }.getOrNull()
+            val mine = opened?.let { o -> runCatching { withContext(Dispatchers.IO) { o.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt } }.getOrNull() }
+            if (opened != null && mine != null) {
+                core = opened
+                activePrefix = nextSlot.prefix
+                val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+                val c = opened.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
+                generation += 1L
+                val gen = generation
+                conn = c
+                reader = scope.launch { read(c, gen) }
+                activeAfter = PairedComputer(visibleText(mine.name, true), opened.identity().name, lastUp, id = nextSlot.id)
+            } else {
+                opened?.let { runCatching { it.shutdown() }; it.destroy() }
+                activeAfter = null
+            }
+        }
+        if (emittedChanged) {
+            events.tryEmit(EngineEvent.HostChanged(activeAfter))
+            activeAfter
+        } else {
+            pairedComputer()
+        }
     }
 
     private fun pairingError(e: Exception): PairingException = PairingException(
@@ -474,46 +708,93 @@ class CoreEngineClient(
 
     override suspend fun beginPairing(code: String): PairingProposal = io {
         // The core reads the code and refuses anything that isn't a pairing QR (`Invalid` -> unreadable). A code that isn't
-        // even shaped like one (`<name>:<version>:<base64url>`) is refused here, before the core exists, so nothing is written.
+        // even shaped like one (`<name>:<version>:<base64url>`) is refused here, before any core exists, so nothing is written.
         val qr = code.trim()
         if (!ReadBack.looksLikePairingCode(qr)) throw PairingException(PairingError.unreadableCode)
-        // Making the core makes this phone's keys and saves them. A first pairing that then fails leaves nothing behind:
-        // the store is wiped again, as it was.
-        // Whether the store was empty and the core that read it are taken under one hold of the lock.
-        val (wasEmpty, made) = lock.withLock {
-            val empty = core == null && withContext(Dispatchers.IO) { store.itemCount() } == 0
-            empty to coreLocked()
+        // Allocate a fresh prefixed slot when adding another host (or the legacy unprefixed slot when unpaired),
+        // never disturbing the currently active host while pairing is in progress.
+        val (slotId, prefix, wasEmpty) = lock.withLock {
+            val idx = ensureIndexLocked()
+            if (idx.slots.isEmpty()) {
+                val empty = core == null && withContext(Dispatchers.IO) { store.itemCount() } == 0
+                Triple(HostIndex.DEFAULT_ID, "", empty)
+            } else {
+                val nextId = UUID.randomUUID().toString()
+                Triple(nextId, HostIndex.prefixFor(nextId), false)
+            }
         }
-        val pairing = try { made.beginPairing(qr, coreApp) } catch (e: CancellationException) {
-            if (wasEmpty) forgetIdentity(); throw e
+        val pairingCore = openCore(prefix)
+        val pairing = try {
+            pairingCore.beginPairing(qr, coreApp)
+        } catch (e: CancellationException) {
+            cleanupFailedPairing(pairingCore, prefix, wasEmpty)
+            throw e
         } catch (e: Exception) {
-            if (wasEmpty) forgetIdentity(); throw pairingError(e)
+            cleanupFailedPairing(pairingCore, prefix, wasEmpty)
+            throw pairingError(e)
         }
         val id = UUID.randomUUID().toString()
-        synchronized(this) { pairings[id] = pairing }
+        synchronized(this) { pairings[id] = PendingPairing(pairing, pairingCore, slotId, prefix, wasEmpty) }
         PairingProposal(id, visibleText(pairing.computerName(), true), pairing.words())
     }
 
-    /** The phone's keys, made for a first pairing that didn't happen, go again: the store is as it was before. */
-    private suspend fun forgetIdentity() = withContext(NonCancellable) {
+    /** Cleans up keys made for a pairing attempt that failed or was cancelled, leaving any existing host untouched. */
+    private suspend fun cleanupFailedPairing(pairingCore: PhoneCore, prefix: String, wasEmpty: Boolean) = withContext(NonCancellable) {
+        runCatching { pairingCore.shutdown() }
+        pairingCore.destroy()
         lock.withLock {
-            if (conn != null) return@withLock
-            core?.let { c -> runCatching { c.shutdown() }; c.destroy() }
-            core = null
-            store.wipe()
+            if (wasEmpty && (hostIndex == null || hostIndex!!.slots.isEmpty()) && conn == null) {
+                store.wipe()
+            } else {
+                withContext(Dispatchers.IO) { store.deletePrefix(prefix) }
+            }
         }
     }
 
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer = io {
-        val pairing = synchronized(this) { pairings.remove(proposal.pairingId) } ?: throw PairingException(PairingError.expired)
-        try { pairing.confirm() } catch (e: CancellationException) { throw e } catch (e: Exception) { throw pairingError(e) }
-        // A new pairing replaces this app's connection to the one before, if any.
-        lock.withLock { conn?.disconnect(); conn = null; reader?.cancel(); firstUp = CompletableDeferred() }
-        pairedComputer() ?: throw PairingException(PairingError.unreachable)
+        val pending = synchronized(this) { pairings.remove(proposal.pairingId) } ?: throw PairingException(PairingError.expired)
+        try {
+            pending.pairing.confirm()
+        } catch (e: CancellationException) {
+            cleanupFailedPairing(pending.core, pending.prefix, pending.wasEmpty)
+            throw e
+        } catch (e: Exception) {
+            cleanupFailedPairing(pending.core, pending.prefix, pending.wasEmpty)
+            throw pairingError(e)
+        }
+        val mine = withContext(Dispatchers.IO) { pending.core.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt }
+        if (mine == null) {
+            cleanupFailedPairing(pending.core, pending.prefix, pending.wasEmpty)
+            throw PairingException(PairingError.unreachable)
+        }
+        val next = lock.withLock {
+            val idx = ensureIndexLocked()
+            disconnectActiveLocked()
+            clearActiveState()
+            core = pending.core
+            activePrefix = pending.prefix
+            val name = visibleText(mine.name, true)
+            val deviceName = pending.core.identity().name
+            val slot = HostSlot(pending.slotId, pending.prefix, name, deviceName)
+            val updated = HostIndex(idx.slots.filter { it.id != slot.id } + slot, slot.id)
+            hostIndex = updated
+            withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
+            val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+            val c = pending.core.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
+            generation += 1L
+            val gen = generation
+            conn = c
+            reader = scope.launch { read(c, gen) }
+            PairedComputer(name, deviceName, lastUp, id = slot.id)
+        }
+        events.tryEmit(EngineEvent.HostChanged(next))
+        next
     }
 
     override suspend fun cancelPairing(proposal: PairingProposal): Unit = io {
-        synchronized(this) { pairings.remove(proposal.pairingId) }?.reject()
+        val pending = synchronized(this) { pairings.remove(proposal.pairingId) } ?: return@io
+        runCatching { pending.pairing.reject() }
+        cleanupFailedPairing(pending.core, pending.prefix, pending.wasEmpty)
     }
 
     // Bots
@@ -534,6 +815,34 @@ class CoreEngineClient(
     override suspend fun notices(): List<EngineNotice> = io { c().notices().notices.map(Typed::notice) }
     override suspend fun noticesSeen(id: String?): Unit = io { c().noticesSeen(id); Unit }
     override suspend fun noticesDismiss(id: String?): Unit = io { c().noticesDismiss(id); Unit }
+
+    // The one settings list (`settings.list`, `settings.choices`, `settings.set`)
+
+    private suspend fun <T> settingsMapped(body: suspend () -> T): T = try {
+        body()
+    } catch (e: CoreException.Rpc) {
+        if (e.code == -32601L || e.code == -32010L) throw SettingsNotOffered()
+        if (e.code != -32603L && e.code != -32700L) throw SettingsRefused(e.computersWords)
+        throw e
+    }
+
+    override suspend fun settingsList(computer: String?): List<SettingsComputerList> = io {
+        val conn = c()
+        if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()
+        settingsMapped { conn.settingsList(computer).map(Typed::settingsComputerList) }
+    }
+
+    override suspend fun settingsChoices(computer: String, list: String): List<SettingChoice> = io {
+        val conn = c()
+        if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()
+        settingsMapped { conn.settingsChoices(computer, list).map(Typed::settingChoice) }
+    }
+
+    override suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean): SettingsEntry = io {
+        val conn = c()
+        if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()
+        settingsMapped { Typed.settingsEntry(conn.settingsSet(computer, id, Typed.coreSettingValue(value), confirmed)) }
+    }
 
     // Sessions
 
@@ -763,25 +1072,26 @@ class CoreEngineClient(
      * this phone until the person revokes it there: a phone revoking itself would put a card on the computer.)
      */
     override suspend fun unpair(): Unit = io {
-        // An open pairing first: the core won't forget the last computer while one is open.
+        val activeId = lock.withLock { ensureIndexLocked().activeSlot()?.id }
+        if (activeId != null) {
+            removeHost(activeId)
+            return@io
+        }
+        // Fallback when unpaired or legacy leftovers exist: wipe the store completely.
         val open = synchronized(this) { pairings.values.toList().also { pairings.clear() } }
-        for (p in open) runCatching { p.reject() }
+        for (p in open) {
+            runCatching { p.pairing.reject() }
+            runCatching { p.core.shutdown() }
+            p.core.destroy()
+        }
         lock.withLock {
-            conn?.disconnect(); conn = null; reader?.cancel(); reader = null
-            core?.let { c ->
-                withContext(Dispatchers.IO) { runCatching { c.pairedComputers().forEach { pc -> c.forgetComputer(pc.id) } } }
-                runCatching { c.shutdown() }
-                c.destroy()
-            }
-            core = null
-            firstUp = CompletableDeferred()
+            disconnectActiveLocked()
+            hostIndex = HostIndex()
             withContext(Dispatchers.IO) { store.wipe() }
         }
-        synchronized(this) {
-            pairings.clear(); issued.clear(); bots.clear(); sessionKinds.clear(); sessionModels.clear(); devices = null; followed.clear(); seqAt.clear(); questionTexts.clear(); lookedFor.clear()
-        }
-        treeName = null; lastUp = null
-        state = ConnectionState.Connected
+        PrefsPinStore.clearAll(ctx)
+        PrefsBarStore.clearEveryHost(ctx)
+        clearActiveState()
     }
 
     /** The app came back to the front: the core dials at once (it follows each session again from its last seq in `afterUp`). */

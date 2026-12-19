@@ -80,6 +80,10 @@ class FakeEngineClient(
         noLevel,
         /** Paired; a running coding session (c1) with its reasoning rows: titled and done, done with no title, hidden, and one still thinking. */
         thinking,
+        /** Paired with two separate hosts (Studio active, Workstation inactive): never merged. */
+        multiHost,
+        /** Paired with an older MOSS that does not offer `settings.list`. */
+        olderSettings,
     }
 
     class Failure(message: String) : Exception(message)
@@ -91,6 +95,25 @@ class FakeEngineClient(
         const val BOTS_PER_DAY = 5
     }
 
+    data class SettingsSetCall(val computer: String, val id: String, val value: SettingValue, val confirmed: Boolean)
+
+    private class HostData(
+        var paired: PairedComputer,
+        var bots: MutableList<Bot>,
+        var summaries: MutableList<BotSummary>,
+        var conversations: MutableMap<String, MutableList<ChatMessage>>,
+        var sessions: MutableList<SessionRow>,
+        var cards: MutableList<Card>,
+        var notices: List<EngineNotice>,
+        var settingsEnvironments: MutableList<SettingsComputerList>,
+        var connection: ConnectionState = ConnectionState.Connected,
+        var offersSettingsList: Boolean = true,
+    )
+
+    private val hostEntries = mutableListOf<HostData>()
+    private var activeHostId: String? = null
+    private var addedHostCounter = 0
+
     private var paired: PairedComputer?
     private var botList = SampleData.bots.toMutableList()
     private var summaryList = SampleData.summaries.toMutableList()
@@ -98,6 +121,11 @@ class FakeEngineClient(
     private val sessionList = SampleData.sessions.toMutableList()
     private var cardList = SampleData.cards.toMutableList()
     private var noticeList = emptyList<EngineNotice>()
+    private var settingsEnvironments = SampleData.settingsEnvironments.toMutableList()
+    var offersSettingsList: Boolean = scenario != Scenario.olderSettings
+    var refuseNextSetting: String? = null
+    val settingsSetCalls = mutableListOf<SettingsSetCall>()
+    val settingsChoicesCalls = mutableListOf<Pair<String, String>>()
     private val statusLines = linkedMapOf<String, String>()
     private val subscribers = mutableListOf<SendChannel<EngineEvent>>()
     private var connection: ConnectionState = ConnectionState.Connected
@@ -190,11 +218,144 @@ class FakeEngineClient(
                 if (i >= 0) cardList[i] = cardList[i].copy(expiresAt = SampleData.now - 60_000)
                 answeredElsewhereIDs = setOf("card_55aa66bb")
             }
+            Scenario.multiHost, Scenario.olderSettings -> {}
         }
         if (paired != null && scenario != Scenario.unreachable && scenario != Scenario.empty) paired = paired?.copy(lastSeen = SampleData.now - 20_000)
+        paired?.let { p ->
+            hostEntries.add(
+                HostData(
+                    paired = p,
+                    bots = botList,
+                    summaries = summaryList,
+                    conversations = conversations,
+                    sessions = sessionList,
+                    cards = cardList,
+                    notices = noticeList,
+                    settingsEnvironments = settingsEnvironments,
+                    connection = connection,
+                    offersSettingsList = offersSettingsList,
+                ),
+            )
+            activeHostId = p.id
+        }
+        if (scenario == Scenario.multiHost) {
+            val secondConvs = mutableMapOf<String, MutableList<ChatMessage>>()
+            for (b in SampleData.secondHostBots) {
+                secondConvs[b.mainSession] = mutableListOf(ChatMessage("${b.id}-1", MessageRole.bot, "Hello from ${b.name} on Workstation.", SampleData.ago(300)))
+            }
+            for (s in SampleData.secondHostSessions) {
+                secondConvs[s.id] = mutableListOf(ChatMessage("${s.id}-1", MessageRole.agent, "Working on Workstation.", SampleData.ago(120)))
+            }
+            hostEntries.add(
+                HostData(
+                    paired = PairedComputer(SampleData.secondHostName, SampleData.phoneName, lastSeen = SampleData.now - 60_000, id = SampleData.secondHostId),
+                    bots = SampleData.secondHostBots.toMutableList(),
+                    summaries = SampleData.secondHostSummaries.toMutableList(),
+                    conversations = secondConvs,
+                    sessions = SampleData.secondHostSessions.toMutableList(),
+                    cards = mutableListOf(),
+                    notices = emptyList(),
+                    settingsEnvironments = SampleData.secondHostSettingsEnvironments.toMutableList(),
+                    connection = ConnectionState.Connected,
+                    offersSettingsList = true,
+                ),
+            )
+        }
+    }
+
+    private fun saveActiveHostSnapshot() {
+        val id = activeHostId ?: return
+        val h = hostEntries.firstOrNull { it.paired.id == id } ?: return
+        paired?.let { h.paired = it }
+        h.bots = botList
+        h.summaries = summaryList
+        h.conversations = conversations.toMutableMap()
+        h.sessions = sessionList
+        h.cards = cardList
+        h.notices = noticeList
+        h.settingsEnvironments = settingsEnvironments
+        h.connection = connection
+        h.offersSettingsList = offersSettingsList
+    }
+
+    private fun loadHostSnapshot(h: HostData) {
+        activeHostId = h.paired.id
+        paired = h.paired
+        botList = h.bots
+        summaryList = h.summaries
+        conversations.clear()
+        conversations.putAll(h.conversations)
+        sessionList.clear()
+        sessionList.addAll(h.sessions)
+        cardList = h.cards
+        noticeList = h.notices
+        settingsEnvironments = h.settingsEnvironments
+        connection = h.connection
+        offersSettingsList = h.offersSettingsList
     }
 
     override suspend fun pairedComputer(): PairedComputer? = paired
+
+    override suspend fun hosts(): List<PairedHost> {
+        saveActiveHostSnapshot()
+        return hostEntries.map { h ->
+            PairedHost(
+                id = h.paired.id,
+                name = h.paired.name,
+                deviceName = h.paired.deviceName,
+                lastSeen = h.paired.lastSeen,
+                isActive = h.paired.id == activeHostId,
+            )
+        }
+    }
+
+    override suspend fun selectHost(id: String): PairedComputer {
+        saveActiveHostSnapshot()
+        val target = hostEntries.firstOrNull { it.paired.id == id } ?: throw PairingException(PairingError.unreachable)
+        loadHostSnapshot(target)
+        emit(EngineEvent.HostChanged(target.paired))
+        emit(EngineEvent.Connection(connection))
+        return target.paired
+    }
+
+    override suspend fun removeHost(id: String): PairedComputer? {
+        saveActiveHostSnapshot()
+        val pos = hostEntries.indexOfFirst { it.paired.id == id }
+        if (pos < 0) return paired
+        val wasActive = hostEntries[pos].paired.id == activeHostId
+        hostEntries.removeAt(pos)
+        if (!wasActive) return paired
+        if (hostEntries.isEmpty()) {
+            activeHostId = null
+            paired = null
+            botList = mutableListOf()
+            summaryList = mutableListOf()
+            conversations.clear()
+            sessionList.clear()
+            cardList = mutableListOf()
+            noticeList = emptyList()
+            settingsEnvironments = mutableListOf()
+            connection = ConnectionState.Connected
+            emit(EngineEvent.HostChanged(null))
+            return null
+        }
+        val next = hostEntries.first()
+        loadHostSnapshot(next)
+        emit(EngineEvent.HostChanged(next.paired))
+        emit(EngineEvent.Connection(connection))
+        return next.paired
+    }
+
+    /** Tests: changes one host's reachability without affecting other hosts. */
+    fun setHostConnection(hostId: String, state: ConnectionState) {
+        saveActiveHostSnapshot()
+        val target = hostEntries.firstOrNull { it.paired.id == hostId } ?: return
+        target.connection = state
+        if (hostId == activeHostId) {
+            connection = state
+            emit(EngineEvent.Connection(state))
+        }
+    }
 
     private suspend fun maybeFail() {
         if (scenario == Scenario.loading) awaitCancellation()
@@ -217,16 +378,83 @@ class FakeEngineClient(
     var pairingDials = 0
     override suspend fun beginPairing(code: String): PairingProposal {
         pairingDials += 1
-        maybeFail()
+        // Adding a host when another host is unreachable still dials the new host cleanly.
+        if (scenario == Scenario.loading) awaitCancellation()
+        failNext?.let { failNext = null; throw it }
         if (!code.startsWith(acceptedCodePrefix)) throw PairingException(PairingError.unreadableCode)
         // A code whose time has run out, as the engine refuses one.
         if (code == "moss-pair:expired") throw PairingException(PairingError.expired)
-        return PairingProposal("pair_1", SampleData.computerName, listOf("maple", "orbit", "velvet", "canyon"))
+        val suffix = code.removePrefix(acceptedCodePrefix).trim()
+        val hostName = when {
+            suffix.equals("workstation", ignoreCase = true) -> SampleData.secondHostName
+            hostEntries.isEmpty() -> SampleData.computerName
+            suffix.isNotEmpty() && suffix != "abc" && suffix != "sample" -> suffix.replaceFirstChar { it.uppercase() }
+            else -> "Host ${hostEntries.size + 1}"
+        }
+        return PairingProposal("pair_1", hostName, listOf("maple", "orbit", "velvet", "canyon"))
     }
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer {
-        maybeFail()
-        val p = PairedComputer(proposal.computer, SampleData.phoneName)
-        paired = p
+        if (scenario == Scenario.loading) awaitCancellation()
+        failNext?.let { failNext = null; throw it }
+        saveActiveHostSnapshot()
+        val id = if (hostEntries.isEmpty()) "default" else {
+            addedHostCounter += 1
+            "host_added_$addedHostCounter"
+        }
+        val p = PairedComputer(proposal.computer, SampleData.phoneName, id = id)
+        if (hostEntries.isEmpty()) {
+            paired = p
+            hostEntries.add(
+                HostData(
+                    paired = p,
+                    bots = botList,
+                    summaries = summaryList,
+                    conversations = conversations.toMutableMap(),
+                    sessions = sessionList.toMutableList(),
+                    cards = cardList,
+                    notices = noticeList,
+                    settingsEnvironments = settingsEnvironments,
+                    connection = ConnectionState.Connected,
+                    offersSettingsList = offersSettingsList,
+                ),
+            )
+            activeHostId = p.id
+            connection = ConnectionState.Connected
+        } else {
+            val botId = "bot_${id}"
+            val bot = Bot(botId, "${proposal.computer} Bot", model = "openai/gpt-5", state = BotState.idle, computer = proposal.computer, mainSession = "s_$botId")
+            val sum = BotSummary(botId, BotSummary.Last("Connected to ${proposal.computer}.", BotSummary.From.bot, clock()), unread = false)
+            val sess = SessionRow("sess_$id", computer = proposal.computer, title = "${proposal.computer} session", status = SessionStatus.idle, startedAt = clock(), updatedAt = clock(), backend = "codex", model = "gpt-5-codex", root = "home/${proposal.computer}/repo")
+            val env = SettingsComputerList(
+                computer = proposal.computer,
+                device = "dev_$id",
+                isSelf = true,
+                online = true,
+                asOf = clock(),
+                entries = listOf(
+                    SettingsEntry("account.version", "account", "Engine", apps = listOf("moss", "moss-code"), kind = "state", value = SettingValue.Text("0.9.5"), change = SettingChange.no, asOf = clock()),
+                ),
+            )
+            val added = HostData(
+                paired = p,
+                bots = mutableListOf(bot),
+                summaries = mutableListOf(sum),
+                conversations = mutableMapOf(
+                    bot.mainSession to mutableListOf(ChatMessage("$botId-1", MessageRole.bot, "Hello from ${proposal.computer}.", clock())),
+                    sess.id to mutableListOf(ChatMessage("${sess.id}-1", MessageRole.agent, "Ready on ${proposal.computer}.", clock())),
+                ),
+                sessions = mutableListOf(sess),
+                cards = mutableListOf(),
+                notices = emptyList(),
+                settingsEnvironments = mutableListOf(env),
+                connection = ConnectionState.Connected,
+                offersSettingsList = true,
+            )
+            hostEntries.add(added)
+            loadHostSnapshot(added)
+            emit(EngineEvent.HostChanged(p))
+            emit(EngineEvent.Connection(ConnectionState.Connected))
+        }
         return p
     }
     override suspend fun cancelPairing(proposal: PairingProposal) {}
@@ -261,6 +489,66 @@ class FakeEngineClient(
     override suspend fun noticesDismiss(id: String?) {
         noticeCalls.add("dismiss" to id)
         noticeList = if (id == null) emptyList() else noticeList.filter { it.id != id }
+    }
+
+    // The one settings list (`settings.list`, `settings.choices`, `settings.set`)
+
+    override suspend fun settingsList(computer: String?): List<SettingsComputerList> {
+        maybeFail()
+        if (!offersSettingsList) throw SettingsNotOffered()
+        return if (computer == null) settingsEnvironments.toList()
+        else settingsEnvironments.filter { it.computer == computer }
+    }
+
+    override suspend fun settingsChoices(computer: String, list: String): List<SettingChoice> {
+        maybeFail()
+        if (!offersSettingsList) throw SettingsNotOffered()
+        settingsChoicesCalls.add(computer to list)
+        return SampleData.settingsChoicesByList[list] ?: emptyList()
+    }
+
+    override suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean): SettingsEntry {
+        maybeFail()
+        if (!offersSettingsList) throw SettingsNotOffered()
+        refuseNextSetting?.let { refuseNextSetting = null; throw SettingsRefused(it) }
+        val ci = settingsEnvironments.indexOfFirst { it.computer == computer }
+        if (ci < 0) throw SettingsRefused("Unknown environment.")
+        val list = settingsEnvironments[ci]
+        if (!list.online) throw SettingsRefused("$computer is offline.")
+        val ei = list.entries.indexOfFirst { it.id == id }
+        if (ei < 0) throw SettingsRefused("Unknown setting.")
+        val entry = list.entries[ei]
+        if (entry.change == SettingChange.here || entry.change == SettingChange.no) {
+            throw SettingsRefused(entry.hereLine ?: "Can't change this setting from the phone.")
+        }
+        if (entry.change == SettingChange.confirm) {
+            val matched = entry.choices?.firstOrNull { it.value == value }
+            if (matched?.confirm == true && !confirmed) {
+                throw SettingsRefused("Confirm this change first.")
+            }
+        }
+        settingsSetCalls.add(SettingsSetCall(computer, id, value, confirmed))
+        val updated = if (entry.kind == "secret") {
+            // A secret entry never carries its secret value back.
+            entry.copy(value = null, set = value !is SettingValue.Null, asOf = clock())
+        } else {
+            entry.copy(value = value, asOf = clock())
+        }
+        val nextEntries = list.entries.toMutableList()
+        nextEntries[ei] = updated
+        settingsEnvironments[ci] = list.copy(entries = nextEntries, asOf = clock())
+        emit(EngineEvent.SettingsChanged(computer, listOf(id)))
+        return updated
+    }
+
+    /** Tests: changes a setting on another device and announces `settings_changed`. */
+    fun changeSettingElsewhere(computer: String, entry: SettingsEntry) {
+        val ci = settingsEnvironments.indexOfFirst { it.computer == computer }
+        if (ci < 0) return
+        val list = settingsEnvironments[ci]
+        val nextEntries = list.entries.map { if (it.id == entry.id) entry else it }
+        settingsEnvironments[ci] = list.copy(entries = nextEntries, asOf = entry.asOf)
+        emit(EngineEvent.SettingsChanged(computer, listOf(entry.id)))
     }
 
     // Sessions
@@ -723,7 +1011,11 @@ class FakeEngineClient(
     fun setConnection(c: ConnectionState) { connection = c; emit(EngineEvent.Connection(c)) }
     var unpairCount = 0
         private set
-    override suspend fun unpair() { unpairCount += 1; paired = null }
+    override suspend fun unpair() {
+        unpairCount += 1
+        val id = activeHostId
+        if (id != null) removeHost(id) else paired = null
+    }
 
     // Events
 

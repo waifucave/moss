@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.vm
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,6 +17,30 @@ interface PinStore {
 }
 
 class MemoryPinStore(override var pinned: List<String> = emptyList()) : PinStore
+
+/** Per-host pinned bot ids in app preferences (never holds keys or pairing data). */
+class PrefsPinStore(context: Context, private val hostID: String = "default") : PinStore {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    override var pinned: List<String>
+        get() = prefs.getString(keyFor(hostID), null)?.let { s -> if (s.isEmpty()) emptyList() else s.split('\n') } ?: emptyList()
+        set(value) { prefs.edit().putString(keyFor(hostID), value.joinToString("\n")).apply() }
+
+    companion object {
+        private const val PREFS_NAME = "moss.pins"
+        private fun keyFor(hostID: String) = if (hostID == "default") "pinned" else "host.$hostID.pinned"
+
+        fun clear(context: Context, hostID: String) {
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().remove(keyFor(hostID)).apply()
+        }
+
+        fun clearAll(context: Context) {
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().clear().apply()
+        }
+    }
+}
 
 /** One line of the bots list. */
 data class BotRow(val bot: Bot, val summary: BotSummary?, val statusLine: String?) {

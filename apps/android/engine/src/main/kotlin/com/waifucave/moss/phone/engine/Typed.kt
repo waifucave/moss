@@ -25,6 +25,12 @@ import com.waifucave.moss.phonecore.SessionKind as CKind
 import com.waifucave.moss.phonecore.SessionRow as CRow
 import com.waifucave.moss.phonecore.SessionStatus as CStatus
 import com.waifucave.moss.phonecore.Notice as CNotice
+import com.waifucave.moss.phonecore.SettingBelongs as CSettingBelongs
+import com.waifucave.moss.phonecore.SettingChange as CSettingChange
+import com.waifucave.moss.phonecore.SettingChoice as CSettingChoice
+import com.waifucave.moss.phonecore.SettingValue as CSettingValue
+import com.waifucave.moss.phonecore.SettingsComputerList as CSettingsComputerList
+import com.waifucave.moss.phonecore.SettingsEntry as CSettingsEntry
 
 /**
  * The core's typed records (`native/phone-core/src/engine.rs`, decoded once in Rust for both phones) as the screens'
@@ -236,4 +242,66 @@ object Typed {
         val c = choices(m)
         return NewBotOptions(c, m.defaultModel?.takeIf { d -> c.any { it.id == d } })
     }
+
+    // The one settings list (`settings.list`, `settings.choices`, `settings.set`)
+
+    fun settingValue(v: CSettingValue): SettingValue = when (v) {
+        is CSettingValue.Bool -> SettingValue.Bool(v.value)
+        is CSettingValue.Number -> SettingValue.Number(v.value)
+        is CSettingValue.Text -> SettingValue.Text(v.value)
+        is CSettingValue.Null -> SettingValue.Null
+    }
+
+    fun coreSettingValue(v: SettingValue): CSettingValue = when (v) {
+        is SettingValue.Bool -> CSettingValue.Bool(v.value)
+        is SettingValue.Number -> CSettingValue.Number(v.value)
+        is SettingValue.Text -> CSettingValue.Text(v.value)
+        SettingValue.Null -> CSettingValue.Null
+    }
+
+    fun settingChoice(c: CSettingChoice): SettingChoice =
+        SettingChoice(settingValue(c.value), c.title, c.confirm)
+
+    fun settingChange(c: CSettingChange): SettingChange = when (c) {
+        CSettingChange.YES -> SettingChange.yes
+        CSettingChange.CONFIRM -> SettingChange.confirm
+        CSettingChange.HERE -> SettingChange.here
+        CSettingChange.NO -> SettingChange.no
+    }
+
+    fun settingBelongs(b: CSettingBelongs): SettingBelongs = when (b) {
+        is CSettingBelongs.Computer -> SettingBelongs.Computer
+        is CSettingBelongs.Person -> SettingBelongs.Person
+        is CSettingBelongs.Bot -> SettingBelongs.Bot(b.id)
+    }
+
+    fun settingsEntry(e: CSettingsEntry): SettingsEntry = SettingsEntry(
+        id = e.id,
+        section = e.section,
+        title = e.title,
+        help = e.help,
+        apps = e.apps,
+        kind = e.kind,
+        choices = e.choices?.map(::settingChoice),
+        choicesFrom = e.choicesFrom,
+        min = e.min,
+        max = e.max,
+        // Never populated on a secret entry.
+        value = if (e.kind == "secret") null else e.value?.let(::settingValue),
+        set = e.set,
+        belongs = settingBelongs(e.belongs),
+        hereLine = e.hereLine,
+        change = settingChange(e.change),
+        asOf = e.asOf,
+    )
+
+    fun settingsComputerList(l: CSettingsComputerList): SettingsComputerList = SettingsComputerList(
+        computer = l.computer,
+        device = l.device,
+        isSelf = l.isSelf,
+        online = l.online,
+        older = l.older,
+        asOf = l.asOf,
+        entries = l.entries.map(::settingsEntry),
+    )
 }

@@ -19,6 +19,8 @@ class ConversationModel(
     private val client: EngineClient,
     private val makeID: () -> String = { UUID.randomUUID().toString() },
     private val autoSend: String? = null,
+    private val hostID: String = "default",
+    private val draftStore: HostDraftStore? = null,
 ) {
     sealed class Source {
         data class OfBot(val bot: Bot) : Source()
@@ -43,7 +45,17 @@ class ConversationModel(
     /** A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice). */
     var failedSend by mutableStateOf<Pair<String, String>?>(null)
         private set
-    var draft by mutableStateOf("")
+    private val draftSessionID: String = when (source) {
+        is Source.OfBot -> source.bot.mainSession
+        is Source.OfSession -> source.session.id
+    }
+    private var _draft by mutableStateOf(draftStore?.draft(hostID, draftSessionID) ?: "")
+    var draft: String
+        get() = _draft
+        set(value) {
+            _draft = value
+            draftStore?.setDraft(value, hostID, draftSessionID)
+        }
     /** What the composer's picker may offer here; `null` until read. */
     var offers by mutableStateOf<ComposerOffers?>(null)
         private set

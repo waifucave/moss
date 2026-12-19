@@ -208,17 +208,392 @@ val PairingError.message: String
         PairingError.openInMossCode -> "That code is for MOSS Code. Open MOSS Code on this phone to pair it."
     }
 
-/** The Settings screen: the paired computer, Unpair behind a confirmation, and the app's version. */
-class SettingsModel(private val client: EngineClient, val version: String) {
+/** One ordered section of the selected environment's settings list. */
+data class SettingsSectionGroup(
+    val id: String,
+    val title: String,
+    val entries: List<SettingsEntry>,
+)
+
+/** A choice marked `confirm` waiting for the person's one plain confirmation dialog before `settings.set` is sent. */
+data class PendingSettingConfirmation(
+    val computer: String,
+    val entry: SettingsEntry,
+    val choice: SettingChoice,
+)
+
+/** Result of confirming a host removal in Settings. */
+data class HostRemovalResult(
+    val removedID: String,
+    val nextActive: PairedComputer?,
+    val switched: Boolean,
+)
+
+/**
+ * The Settings screen: paired hosts, every environment's settings from the engine's one settings list,
+ * plus this phone's pairing, Screen, Unpair, and About rows.
+ */
+class SettingsModel(
+    private val client: EngineClient,
+    val version: String,
+    val app: PhoneApp = PhoneApp.moss,
+) {
+    val olderMossLine = "Update MOSS on this environment to view and change its settings here."
+
+    var hosts by mutableStateOf<List<PairedHost>>(emptyList())
+        private set
     var computer by mutableStateOf<PairedComputer?>(null)
         private set
     var connection by mutableStateOf<ConnectionState>(ConnectionState.Connected)
         private set
+    var environments by mutableStateOf<List<SettingsComputerList>>(emptyList())
+        private set
+    var selectedEnvironment by mutableStateOf("")
+    var olderMoss by mutableStateOf(false)
+        private set
+    var loadedSettings by mutableStateOf(false)
+        private set
+    var pendingConfirmation by mutableStateOf<PendingSettingConfirmation?>(null)
+        private set
+    var rowErrors by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    /** Editable drafts for `number` and `text` fields only; secrets are never stored in this model. */
+    var drafts by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    var remoteChoices by mutableStateOf<Map<String, List<SettingChoice>>>(emptyMap())
+        private set
+    var loadingChoices by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var choicesErrors by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
     var confirmingUnpair by mutableStateOf(false)
+    var confirmingRemoveHost by mutableStateOf<PairedHost?>(null)
+    var switchingHost by mutableStateOf(false)
+        private set
+    var hostError by mutableStateOf<String?>(null)
+        private set
+
+    private val listener = Listener()
+
+    val selectedList: SettingsComputerList?
+        get() = environments.firstOrNull { it.computer == selectedEnvironment }
+            ?: environments.firstOrNull { it.isSelf }
+            ?: environments.firstOrNull()
+
+    /** Sections in the list's order, filtered to this app and known kinds; empty sections are omitted. */
+    val sections: List<SettingsSectionGroup>
+        get() {
+            val list = selectedList ?: return emptyList()
+            val order = ArrayList<String>()
+            val grouped = LinkedHashMap<String, MutableList<SettingsEntry>>()
+            for (entry in list.entries) {
+                if (!entry.shown(app) || entry.knownKind == null) continue
+                val bucket = grouped[entry.section]
+                if (bucket == null) {
+                    order.add(entry.section)
+                    grouped[entry.section] = mutableListOf(entry)
+                } else {
+                    bucket.add(entry)
+                }
+            }
+            return order.mapNotNull { sectionId ->
+                val items = grouped[sectionId]?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                SettingsSectionGroup(sectionId, sectionTitle(sectionId, items), items)
+            }
+        }
+
+    fun entry(id: String): SettingsEntry? = selectedList?.entries?.firstOrNull { it.id == id }
+
+    fun canEdit(entry: SettingsEntry): Boolean {
+        val list = selectedList ?: return false
+        if (!list.online || list.older) return false
+        val kind = entry.knownKind ?: return false
+        if (kind == SettingKind.state) return false
+        return entry.change == SettingChange.yes || entry.change == SettingChange.confirm
+    }
 
     suspend fun load() {
-        computer = client.pairedComputer()
-        connection = client.connectionState()
+        hosts = try { client.hosts() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        computer = try { client.pairedComputer() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        connection = try { client.connectionState() } catch (e: CancellationException) { throw e } catch (e: Exception) { ConnectionState.Unreachable(null) }
+        if (computer == null) {
+            resetHostSettings()
+            loadedSettings = true
+            return
+        }
+        reloadSettings()
+    }
+
+    /** Loads and listens to live events while Settings is open. */
+    suspend fun run() = listener.run(client, ::load) { apply(it) }
+
+    private fun resetHostSettings() {
+        environments = emptyList()
+        selectedEnvironment = ""
+        olderMoss = false
+        pendingConfirmation = null
+        rowErrors = emptyMap()
+        drafts = emptyMap()
+        remoteChoices = emptyMap()
+        loadingChoices = emptySet()
+        choicesErrors = emptyMap()
+    }
+
+    suspend fun reloadSettings() {
+        try {
+            val list = client.settingsList(null)
+            olderMoss = false
+            environments = list
+            if (selectedEnvironment.isEmpty() || list.none { it.computer == selectedEnvironment }) {
+                selectedEnvironment = list.firstOrNull { it.isSelf }?.computer ?: list.firstOrNull()?.computer ?: ""
+            }
+        } catch (e: SettingsNotOffered) {
+            olderMoss = true
+            environments = emptyList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Keep the last list shown if a refresh fails while offline or reconnecting.
+        }
+        loadedSettings = true
+    }
+
+    suspend fun apply(event: EngineEvent) {
+        when (event) {
+            is EngineEvent.HostChanged -> {
+                computer = event.active
+                hostError = null
+                resetHostSettings()
+                load()
+            }
+            is EngineEvent.SettingsChanged, EngineEvent.EventsMissed -> reloadSettings()
+            is EngineEvent.Connection -> {
+                connection = event.state
+                if (event.state == ConnectionState.Connected) reloadSettings()
+            }
+            else -> {}
+        }
+    }
+
+    // Hosts
+
+    suspend fun switchHost(id: String): PairedComputer? {
+        if (switchingHost) return null
+        val target = hosts.firstOrNull { it.id == id } ?: return null
+        if (target.isActive) return computer
+        switchingHost = true
+        hostError = null
+        return try {
+            val next = client.selectHost(id)
+            resetHostSettings()
+            load()
+            next
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            hostError = "Couldn't switch host."
+            null
+        } finally {
+            switchingHost = false
+        }
+    }
+
+    fun requestRemoveHost(host: PairedHost) { confirmingRemoveHost = host }
+    fun cancelRemoveHost() { confirmingRemoveHost = null }
+
+    suspend fun confirmRemoveHost(): HostRemovalResult? {
+        val target = confirmingRemoveHost ?: return null
+        confirmingRemoveHost = null
+        hostError = null
+        val wasActive = target.isActive
+        val next = client.removeHost(target.id)
+        if (wasActive) resetHostSettings()
+        load()
+        return HostRemovalResult(target.id, next, wasActive)
+    }
+
+    suspend fun hostAdded(next: PairedComputer) {
+        hostError = null
+        resetHostSettings()
+        load()
+    }
+
+    fun pairingModelForAddHost(): PairingModel = PairingModel(client, app)
+
+    // Row errors, drafts, and choices
+
+    private fun rowKey(computer: String, id: String) = "$computer|$id"
+    private fun choicesKey(computer: String, list: String) = "$computer|$list"
+
+    fun error(entry: SettingsEntry): String? {
+        val env = selectedList?.computer ?: return null
+        return rowErrors[rowKey(env, entry.id)]
+    }
+
+    fun draft(entry: SettingsEntry): String {
+        val env = selectedList?.computer ?: return entry.value?.editableText ?: ""
+        return drafts[rowKey(env, entry.id)] ?: (entry.value?.editableText ?: "")
+    }
+
+    fun setDraft(text: String, entry: SettingsEntry) {
+        if (entry.knownKind != SettingKind.text && entry.knownKind != SettingKind.number) return
+        val env = selectedList?.computer ?: return
+        drafts = drafts + (rowKey(env, entry.id) to text)
+    }
+
+    fun choices(entry: SettingsEntry): List<SettingChoice> {
+        entry.choices?.let { return it }
+        val list = entry.choicesFrom ?: return emptyList()
+        val env = selectedList?.computer ?: return emptyList()
+        return remoteChoices[choicesKey(env, list)] ?: emptyList()
+    }
+
+    fun isLoadingChoices(entry: SettingsEntry): Boolean {
+        val list = entry.choicesFrom ?: return false
+        val env = selectedList?.computer ?: return false
+        return choicesKey(env, list) in loadingChoices
+    }
+
+    fun choicesError(entry: SettingsEntry): String? {
+        val list = entry.choicesFrom ?: return null
+        val env = selectedList?.computer ?: return null
+        return choicesErrors[choicesKey(env, list)]
+    }
+
+    fun displayTitle(entry: SettingsEntry): String {
+        val current = entry.value ?: return "None"
+        if (current is SettingValue.Null) return "None"
+        choices(entry).firstOrNull { it.value == current }?.let { return it.title }
+        return current.displayText
+    }
+
+    suspend fun loadChoices(entry: SettingsEntry) {
+        val list = entry.choicesFrom ?: return
+        val env = selectedList?.computer ?: return
+        val key = choicesKey(env, list)
+        loadingChoices = loadingChoices + key
+        choicesErrors = choicesErrors - key
+        try {
+            val loaded = client.settingsChoices(env, list)
+            remoteChoices = remoteChoices + (key to loaded)
+        } catch (e: SettingsRefused) {
+            choicesErrors = choicesErrors + (key to e.words)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            choicesErrors = choicesErrors + (key to (e.message ?: "Couldn't load choices."))
+        } finally {
+            loadingChoices = loadingChoices - key
+        }
+    }
+
+    // Edits
+
+    suspend fun setToggle(entry: SettingsEntry, value: Boolean) {
+        if (!canEdit(entry) || entry.knownKind != SettingKind.toggle) return
+        sendSet(entry, value = SettingValue.Bool(value), confirmed = false)
+    }
+
+    suspend fun choose(entry: SettingsEntry, value: SettingValue, choice: SettingChoice? = null) {
+        if (!canEdit(entry) || entry.knownKind != SettingKind.choice) return
+        if (entry.value == value) return
+        val matched = choice ?: choices(entry).firstOrNull { it.value == value }
+        if (entry.change == SettingChange.confirm && matched != null && matched.confirm) {
+            val env = selectedList?.computer ?: return
+            pendingConfirmation = PendingSettingConfirmation(env, entry, matched)
+            return
+        }
+        sendSet(entry, value = value, confirmed = false)
+    }
+
+    suspend fun confirmPending() {
+        val pending = pendingConfirmation ?: return
+        pendingConfirmation = null
+        sendSet(pending.entry, givenComputer = pending.computer, value = pending.choice.value, confirmed = true)
+    }
+
+    fun cancelConfirmation() { pendingConfirmation = null }
+
+    suspend fun setNumber(entry: SettingsEntry, text: String) {
+        if (!canEdit(entry) || entry.knownKind != SettingKind.number) return
+        val env = selectedList?.computer ?: return
+        val key = rowKey(env, entry.id)
+        val trimmed = text.trim()
+        val number = trimmed.toDoubleOrNull()?.takeIf { it.isFinite() }
+        if (number == null) {
+            rowErrors = rowErrors + (key to "${entry.title} takes a number")
+            return
+        }
+        sendSet(entry, givenComputer = env, value = SettingValue.Number(number), confirmed = false)
+    }
+
+    suspend fun setText(entry: SettingsEntry, text: String) {
+        if (!canEdit(entry) || entry.knownKind != SettingKind.text) return
+        sendSet(entry, value = SettingValue.Text(text), confirmed = false)
+    }
+
+    /** Sends a secret directly to the environment (or `null` to remove it). Never keeps the secret string in this model. */
+    suspend fun setSecret(entry: SettingsEntry, value: String?) {
+        if (!canEdit(entry) || entry.knownKind != SettingKind.secret) return
+        val payload = if (value != null) {
+            val trimmed = value.trim()
+            if (trimmed.isEmpty()) return
+            SettingValue.Text(trimmed)
+        } else {
+            SettingValue.Null
+        }
+        sendSet(entry, value = payload, confirmed = false)
+    }
+
+    private suspend fun sendSet(
+        entry: SettingsEntry,
+        givenComputer: String? = null,
+        value: SettingValue,
+        confirmed: Boolean,
+    ) {
+        val env = givenComputer ?: selectedList?.computer ?: return
+        val key = rowKey(env, entry.id)
+        rowErrors = rowErrors - key
+        try {
+            val updated = client.settingsSet(env, entry.id, value, confirmed)
+            replace(updated, env)
+            if (entry.knownKind != SettingKind.secret) {
+                drafts = drafts - key
+            }
+        } catch (e: SettingsRefused) {
+            rowErrors = rowErrors + (key to e.words)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            rowErrors = rowErrors + (key to (e.message ?: "That didn't work."))
+        }
+    }
+
+    private fun replace(entry: SettingsEntry, computer: String) {
+        environments = environments.map { list ->
+            if (list.computer != computer) list
+            else {
+                val updatedEntries = list.entries.map { if (it.id == entry.id) entry else it }
+                list.copy(entries = updatedEntries, asOf = maxOf(list.asOf ?: 0L, entry.asOf))
+            }
+        }
+    }
+
+    // Formatting
+
+    /** Offline banner line for the selected environment: `"Offline · as of <time>"`, or `null` when online. */
+    fun offlineAsOfText(now: Long): String? {
+        val list = selectedList ?: return null
+        if (list.online) return null
+        val asOf = list.asOf ?: return "Offline"
+        return "Offline · as of ${com.waifucave.moss.phone.ui.TimeText.divider(asOf, now)}"
+    }
+
+    /** Older-MOSS line for a remote environment in the picker, or `null` when current. */
+    fun olderEnvironmentText(): String? {
+        val list = selectedList ?: return null
+        if (!list.older) return null
+        return "Update MOSS on ${list.computer} to change its settings here."
     }
 
     /** "Connected now", "Last seen 2 hours ago": when the link last carried anything. */
@@ -229,11 +604,37 @@ class SettingsModel(private val client: EngineClient, val version: String) {
         return "Last seen ${com.waifucave.moss.phone.ui.TimeText.relative(at, now)}"
     }
 
-    /** The person confirmed. Forgets this computer; the app goes back to the pairing screen. */
+    /** The person confirmed. Forgets the active host; switches to another if one remains, or back to the pairing screen. */
     suspend fun unpair() {
         client.unpair()
-        computer = null
+        resetHostSettings()
+        load()
         confirmingUnpair = false
+    }
+
+    companion object {
+        fun sectionTitle(sectionId: String, entries: List<SettingsEntry> = emptyList()): String = when (sectionId) {
+            "account" -> "Account"
+            "keys" -> "Keys"
+            "devices" -> "Devices"
+            "appearance" -> "Appearance"
+            "notifications" -> "Notifications"
+            "plugins" -> "Plugins"
+            "tools" -> "Tools"
+            "levels" -> "Approval level"
+            else -> when {
+                sectionId.startsWith("bot:") -> {
+                    val first = entries.firstOrNull()?.title
+                    val colon = first?.indexOf(": ") ?: -1
+                    if (colon > 0) first!!.substring(0, colon)
+                    else sectionId.removePrefix("bot:").replaceFirstChar { it.uppercase() }
+                }
+                sectionId.startsWith("plugin:") -> {
+                    sectionId.removePrefix("plugin:").removePrefix("moss/").replaceFirstChar { it.uppercase() }
+                }
+                else -> sectionId.replaceFirstChar { it.uppercase() }
+            }
+        }
     }
 }
 

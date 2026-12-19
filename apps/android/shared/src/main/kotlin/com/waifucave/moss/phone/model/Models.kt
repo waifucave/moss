@@ -299,7 +299,23 @@ data class CardChild(val id: String, val label: String, val checked: Boolean) {
 // Pairing and events
 
 /** The computer a phone is paired with. */
-data class PairedComputer(val name: String, val deviceName: String, /** When the link last carried anything (epoch ms). */ val lastSeen: Long? = null)
+data class PairedComputer(
+    val name: String,
+    val deviceName: String,
+    /** When the link last carried anything (epoch ms). */
+    val lastSeen: Long? = null,
+    /** Stable slot id on this phone (`"default"` for a single or upgraded pairing). */
+    val id: String = "default",
+)
+
+/** One host in this phone's list of paired hosts (Settings -> Hosts). Never merged with another host. */
+data class PairedHost(
+    val id: String,
+    val name: String,
+    val deviceName: String,
+    val lastSeen: Long? = null,
+    val isActive: Boolean = false,
+)
 
 /** What a scanned code starts: the id of the pairing and the four words both screens show. */
 data class PairingProposal(val pairingId: String, val computer: String, val words: List<String>)
@@ -331,6 +347,10 @@ sealed class EngineEvent {
     data class NoticesChanged(val notices: List<EngineNotice>, val gone: Boolean) : EngineEvent()
     /** The whole list as it stands, read again after a connect (`notices.list`). */
     data class NoticesListed(val notices: List<EngineNotice>) : EngineEvent()
+    /** One environment's settings changed (`settings_changed`): re-read `settings.list`. */
+    data class SettingsChanged(val computer: String, val ids: List<String>) : EngineEvent()
+    /** The active host changed (switched, added, or removed); `null` when no paired host remains. */
+    data class HostChanged(val active: PairedComputer?) : EngineEvent()
     /** Events were dropped before this phone read them (the core's queue overflowed, `Lagged`): an open conversation reads its page again. */
     data object EventsMissed : EngineEvent()
 }
