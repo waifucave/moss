@@ -404,6 +404,18 @@ jobs:
           grep -rn 'ArtCraft Website' .craft-work/lightcraft/crates .craft-work/lightcraft/apps 2>/dev/null | grep -v '\.git/' | head -8 | cut -c1-400
           echo "--locale-files"
           git -C .craft-work/lightcraft ls-files | grep -i 'i18n\|locale\|lang' | head -50
+      - name: Derive LightCraft's names patch and print it (no cargo)
+        if: inputs.targets == 'b2-inputs-light-names'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor lightcraft --into .craft-work
+          git -C .craft-work/lightcraft add -A && git -C .craft-work/lightcraft -c user.name=MOSS -c user.email=moss@example.invalid commit -qm pinned
+          bun scripts/craft/light-diff.ts .craft-work/lightcraft
+          echo "==PATCH-BEGIN"
+          git -C .craft-work/lightcraft add -A
+          git -C .craft-work/lightcraft diff --cached
+          echo "==PATCH-END"
       - name: VectorCraft names probe (the last name hit's exact file and context)
         if: inputs.targets == 'b2-inputs-names'
         run: |

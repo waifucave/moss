@@ -1,5 +1,5 @@
 // Derive the LightCraft MOSS patches on the runner at the pinned revision (deleted once the patches are saved).
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = process.argv[2] ?? ".craft-work/lightcraft";
@@ -368,6 +368,29 @@ fn every_control_sits_inside_the_panel_at_every_width() {
 edit("crates/ui-egui/src/lib.rs", [
   ["#[cfg(test)]\nmod moss_text_ink_tests;", "#[cfg(test)]\nmod moss_text_ink_tests;\n#[cfg(test)]\nmod moss_toolbar_fit_tests;"],
 ]);
+
+// --- 0005: names out of the locale tables (the old strings' entries go with them) ---
+const OLD_KEYS = [
+  "ArtCraft Website",
+  "ArtCraft — more creative apps",
+  "Join the ArtCraft Discord",
+  "Join the ArtCraft Discord…",
+  "Join the ArtCraft community on Discord",
+];
+for (const name of readdirSync(join(root, "crates/ui-egui/locales")).sort()) {
+  if (!name.endsWith(".json")) continue;
+  const file = join(root, "crates/ui-egui/locales", name);
+  const lines = readFileSync(file, "utf8").split("\n");
+  const kept = lines.filter((l) => !OLD_KEYS.some((k) => l.includes(`"${k}":`)));
+  // A dropped last entry leaves its predecessor's trailing comma before the closing brace: take it off.
+  const entry = (l: string) => /^\s*"/.test(l);
+  const lastEntry = kept.map((l, i) => [l, i] as const).filter(([l]) => entry(l)).at(-1);
+  if (lastEntry !== undefined && kept[lastEntry[1]]!.trimEnd().endsWith(",")) {
+    const after = kept.slice(lastEntry[1] + 1).map((l) => l.trim()).filter((l) => l !== "");
+    if (after[0] !== undefined && after[0].startsWith("}")) kept[lastEntry[1]] = kept[lastEntry[1]]!.trimEnd().slice(0, -1);
+  }
+  if (kept.length !== lines.length) writeFileSync(file, kept.join("\n"));
+}
 
 if (misses.length > 0) {
   console.log("[light-diff] MISSES:");
