@@ -136,6 +136,11 @@ export function environmentIdOf(c: Pick<TreeComputer, "name" | "device">): strin
   return c.device === undefined ? c.name : c.device.slice(0, ENVIRONMENT_ID_LENGTH).toLowerCase();
 }
 
+/** What an agent reads of a Windows environment's shell, in its listing and when it attaches there: Windows PowerShell by default
+ *  (MOSS installs no Git Bash), Git Bash only by name. */
+export const WINDOWS_SHELL_SHORT = `commands run in Windows PowerShell; shell "bash" runs Git Bash where it is installed; paths C:\\…`;
+export const WINDOWS_SHELL_ATTACHED = `On Windows, commands run in Windows PowerShell 5.1 (join steps with ;, there is no &&); pass shell: "bash" to run one in Git Bash where Git for Windows is installed. Paths take C:\\….`;
+
 /** The environments, this computer first and the others by name, each with its place in that list; then the phones that serve
  *  their browser (`phones`), by name. `attachedPhone`: the device of the phone the session is attached to, if any. */
 export function environmentsOf(d: { directory: Pick<TreeDirectory, "self" | "get">; names(): readonly string[]; attachedTo?: string; phones?: readonly PhoneEnvironment[]; attachedPhone?: string }): KnownEnvironment[] {
@@ -148,7 +153,8 @@ export function environmentsOf(d: { directory: Pick<TreeDirectory, "self" | "get
     const os: EnvironmentOs = c?.os === "macos" || c?.os === "linux" || c?.os === "windows" ? c.os : "unknown";
     const selected = d.attachedPhone === undefined && d.attachedTo !== undefined && name === d.attachedTo;
     const status: EnvironmentStatus = c === undefined ? "unknown" : c.online !== true ? "offline" : selected ? "attached" : "online";
-    const description = [name, osName(os === "unknown" ? undefined : os), kind === "unknown" ? undefined : kind].filter((x): x is string => x !== undefined).join(" · ");
+    const base = [name, osName(os === "unknown" ? undefined : os), kind === "unknown" ? undefined : kind].filter((x): x is string => x !== undefined).join(" · ");
+    const description = os === "windows" ? `${base} · ${WINDOWS_SHELL_SHORT}` : base;
     return {
       entry: { environment_id: environmentIdOf({ name, ...(c?.device === undefined ? {} : { device: c.device }) }), name, description, kind, os, list_index, status, selected_for_turn: selected, session_start: name === self },
       device: c?.device?.toLowerCase(),
@@ -349,22 +355,23 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
           const was = before === c.name ? "" : fromPhone ? ` New Browser tabs open here again; a tab on ${before} stays there.` : ` ${before}'s files are home/${before}/…, and a path you give is no longer ${before}'s.`;
           const back = { environment_id: id, status: "attached", workspace_roots: [`home/${c.name}`], persists_across_turns: true };
           if (d.builtIns === true) {
-            return answer(back, false, `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's.${was} ${DETACH_BUILTINS_CLAUSE} ${PERSISTS}`);
+            return answer(back, false, `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's.${c.os === "windows" ? ` ${WINDOWS_SHELL_ATTACHED}` : ""}${was} ${DETACH_BUILTINS_CLAUSE} ${PERSISTS}`);
           }
           return answer(back, false,
             `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this environment's.${was} ${BROWSER_FOLLOWS_ATTACH} ${PERSISTS}`);
         }
         const start = folder ?? `home/${c.name}`;
         const there = { environment_id: id, status: "attached", workspace_roots: [start], persists_across_turns: true };
+        const winShell = c.os === "windows" ? ` ${WINDOWS_SHELL_ATTACHED}` : "";
         // A coding harness's own tools (shell, file reading and editing, search, images) stay where the session runs: its result names only this server's tools as acting there.
         if (d.builtIns === true) {
           return answer(there, false,
-            `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. exec_command, apply_patch and view_image act on ${c.name} now, starting in ${start}${folder === undefined ? " (its home folder)" : ""}. ${PERSISTS}\n`
+            `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. exec_command, apply_patch and view_image act on ${c.name} now, starting in ${start}${folder === undefined ? " (its home folder)" : ""}.${winShell} ${PERSISTS}\n`
             + `A path you give them (/…, ~, C:\\… or a relative one) is ${c.name}'s, outside its home folder too, judged there as a command there is: its rules and level apply. ${ATTACH_BUILTINS_CLAUSE} `
             + `To run exec_command, apply_patch or view_image on ${self()} for one call, pass environment_id: "${all.find((x) => x.entry.session_start)?.entry.environment_id ?? self()}"; transfer_files moves files between the two.${toolsLine(c.name)}`);
         }
         return answer(there, false,
-          `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. Your shell commands run there, starting in ${start}${folder === undefined ? " (its home folder)" : ""}, and your file tools act there. ${BROWSER_FOLLOWS_ATTACH} ${PERSISTS}\n`
+          `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. Your shell commands run there, starting in ${start}${folder === undefined ? " (its home folder)" : ""}, and your file tools act there.${winShell} ${BROWSER_FOLLOWS_ATTACH} ${PERSISTS}\n`
           + `A path you give (/…, ~, C:\\… or a relative one) is ${c.name}'s; the files of ${self()}, where this session runs, are home/${self()}/…, and the places MOSS named to you there (your scratch folder, your memory, saved tool output, what the person sent) still open there. Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on ${c.name} too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between environments.${toolsLine(c.name)}`);
       },
     },

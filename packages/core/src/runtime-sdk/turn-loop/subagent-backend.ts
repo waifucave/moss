@@ -435,8 +435,8 @@ class InProcessSession implements AgentSession {
     if (outsideSandboxFlagOf(toolName, input) !== "off") {
       return { behavior: "deny", message: `${toolName} was refused: an agent's commands always run in the sandbox; a command can't run outside it here. Run the command in the sandbox instead.` };
     }
-    // Windows (lane W8): a read-only command of MOSS's fenced Bash runs with no card, as the runtime's own Bash does on macOS
-    // and Linux, while the fence is set up and by the runtime's own rule (`fencedReadOnlyCommand`); PowerShell keeps asking.
+    // Windows (lane W8): a read-only command of MOSS's fenced Bash or PowerShell runs with no card, as the runtime's own Bash
+    // does on macOS and Linux, while the fence is set up and by the rule of its shell (`fencedReadOnlyCommand`).
     const answer: Awaited<ReturnType<CanUseTool>> = this.deps.windowsShell !== undefined && this.deps.sandboxReady?.() === true && fencedReadOnlyCommand(toolName, input)
       ? { behavior: "allow", updatedInput: input as Record<string, unknown> }
       : await this.#ask(toolName, input, opts);
