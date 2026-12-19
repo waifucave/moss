@@ -121,7 +121,15 @@ class FakeEngineClient(
     private val sessionList = SampleData.sessions.toMutableList()
     private var cardList = SampleData.cards.toMutableList()
     private var noticeList = emptyList<EngineNotice>()
-    private var settingsEnvironments = SampleData.settingsEnvironments.toMutableList()
+    private var settingsEnvironments = SampleData.settingsEnvironments.map { env ->
+        if (scenario != Scenario.quiet || !env.isSelf) env else env.copy(entries = env.entries + listOf(
+            SettingsEntry("bot:alpha.name", "bot:alpha", "Alpha: name", apps = listOf("moss"), kind = "text",
+                value = SettingValue.Text("Alpha"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
+            SettingsEntry("bot:alpha.color", "bot:alpha", "Alpha: color", apps = listOf("moss"), kind = "state",
+                value = SettingValue.Text("Coral"), belongs = SettingBelongs.Bot("alpha")),
+            SettingsEntry("bot:alpha.model", "bot:alpha", "Alpha: model", apps = listOf("moss"), kind = "state",
+                value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha"))))
+    }.toMutableList()
     var offersSettingsList: Boolean = scenario != Scenario.olderSettings
     var refuseNextSetting: String? = null
     val settingsSetCalls = mutableListOf<SettingsSetCall>()
@@ -393,7 +401,11 @@ class FakeEngineClient(
         }
         return PairingProposal("pair_1", hostName, listOf("maple", "orbit", "velvet", "canyon"))
     }
+    var waitingForComputer = false
+    var confirmationCount = 0
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer {
+        confirmationCount++
+        if (waitingForComputer) awaitCancellation()
         if (scenario == Scenario.loading) awaitCancellation()
         failNext?.let { failNext = null; throw it }
         saveActiveHostSnapshot()
@@ -461,7 +473,25 @@ class FakeEngineClient(
 
     // Bots
 
-    override suspend fun bots(): List<Bot> { maybeFail(); return botList.toList() }
+    override suspend fun routines(bot: String): List<PhoneRoutine> {
+        maybeFail()
+        return listOf(
+            PhoneRoutine("morning", bot, "Morning brief", "active", listOf("Every weekday at 9:00"), SampleData.now + 86400000),
+            PhoneRoutine("week", bot, "Weekly review", "paused", listOf("Every Friday at 17:00")),
+        )
+    }
+
+    override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)
+        botList.mapIndexed { i, bot -> BotActivity(bot.id, BotMood.entries[i % BotMood.entries.size], SampleData.now) }
+    else emptyList()
+
+    override suspend fun bots(): List<Bot> {
+        maybeFail()
+        return botList.map { bot ->
+            if (scenario == Scenario.multiHost && bot.id == "alpha")
+                bot.copy(face = bot.face?.copy(seed = 4294967295L)) else bot
+        }
+    }
     override suspend fun botSummaries(): List<BotSummary> { maybeFail(); return summaryList.toList() }
     override suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage {
         maybeFail()

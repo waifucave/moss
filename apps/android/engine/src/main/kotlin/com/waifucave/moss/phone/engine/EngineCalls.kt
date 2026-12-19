@@ -33,6 +33,14 @@ object Decode {
         return o["en"].str() ?: o.values.firstNotNullOfOrNull { it.str() }
     }
 
+    fun activity(item: JsonElement?, kind: String = "bots"): BotActivity? {
+        val subject = item["subject"]
+        if (subject["kind"].str() != kind) return null
+        val id = subject["id"].str()?.takeIf { it.length in 1..256 } ?: return null
+        val mood = BotMood.entries.firstOrNull { it.name == item["state"].str() } ?: return null
+        return BotActivity(id, mood, item["since"].long() ?: return null)
+    }
+
     private fun sealed(e: JsonElement?, clean: (String) -> String): SealedValue? {
         val o = e.obj() ?: return null
         return when (o["type"].str()) {
@@ -115,6 +123,20 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     /** Follows a session live (its events come as the core's `SessionEvent`s); with `since`, the ones after it come first. */
     suspend fun sessionAttach(id: String, since: Long?) { call("session.attach", p("id" to id, "since" to since)) }
     suspend fun sessionDetach(id: String) { call("session.detach", p("id" to id)) }
+    suspend fun routines(bot: String): List<PhoneRoutine> {
+        val listed = call("routine.list", p("bot" to bot))["routines"] as? JsonArray
+            ?: throw IllegalStateException("Routines unavailable")
+        return listed.mapNotNull { item ->
+            if (item["bot"].str() != bot) return@mapNotNull null
+            PhoneRoutine(item["id"].str() ?: return@mapNotNull null, bot,
+                clean(item["name"].str() ?: return@mapNotNull null),
+                clean(item["state"].str() ?: return@mapNotNull null),
+                item["triggers"].arr().mapNotNull { it["summary"].str()?.let(clean) },
+                item["nextRunAt"].long(), item["pausedWhy"].str()?.let(clean))
+        }
+    }
+
+    suspend fun botActivity(kind: String = "bots") = call("activity.list", p("kind" to kind))["activity"].arr().take(4096).mapNotNull { Decode.activity(it, kind) }
     suspend fun devices(): List<Decode.Device> = Decode.devices(call("device.list", p()), clean)
     /** Each bot's stored model (`bot.records`: as it was asked for; absent when none was), by id. */
     suspend fun botStoredModels(): Map<String, String?> =

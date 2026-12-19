@@ -51,6 +51,13 @@ class ConversationModel(
         is Source.OfBot -> source.bot.mainSession
         is Source.OfSession -> source.session.id
     }
+    var quote by mutableStateOf(draftStore?.quote(hostID, draftSessionID))
+        private set
+    fun replyTo(message: ChatMessage?) {
+        quote = message?.let { MessageQuote.excerpt(it.text) }?.takeIf { it.isNotBlank() }
+        draftStore?.setQuote(quote, hostID, draftSessionID)
+    }
+
     private var _draft by mutableStateOf(draftStore?.draft(hostID, draftSessionID) ?: "")
     var draft: String
         get() = _draft
@@ -169,15 +176,20 @@ class ConversationModel(
      * `null` when it could not be fetched (gone, too large, or the engine refused it).
      */
     suspend fun fetchReplyFile(file: ChatReplyFile, inMessage: ChatMessage, dir: java.io.File): java.io.File? {
+        if (gone || file !in inMessage.files || file.state !in setOf("ok", "unchecked")) return null
+        if (messages.none { it.id == inMessage.id && file in it.files }) return null
         val seq = inMessage.id.substringAfterLast('#', "").toLongOrNull() ?: return null
-        val bytes = try { client.replyFile(sessionID, seq, file.n) } catch (e: CancellationException) { throw e } catch (e: Exception) { return null }
-        val safe = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "file" }
-        val out = java.io.File(dir, safe)
-        return try {
-            out.writeBytes(bytes)
-            out
-        } catch (e: Exception) {
-            null
+        if (seq < 0 || inMessage.id != "$sessionID#$seq" || file.n !in 1..20) return null
+        val bytes = try { client.replyFile(sessionID, seq, file.n) }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+        val safe = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').takeLast(180).ifBlank { "file" }
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            // A fresh directory keeps an earlier reader's URI bound to the exact bytes it opened.
+            val folder = java.io.File(dir, java.util.UUID.randomUUID().toString())
+            try {
+                if (!folder.mkdirs()) return@withContext null
+                java.io.File(folder, safe).apply { writeBytes(bytes) }
+            } catch (_: java.io.IOException) { null } catch (_: SecurityException) { null }
         }
     }
 
@@ -272,12 +284,15 @@ class ConversationModel(
     /** Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture). */
     suspend fun send(): Boolean {
         if (gone) return false
-        val text = draft.trim()
-        if (text.isEmpty()) return false
+        val body = draft.trim()
+        if (body.isEmpty()) return false
+        val sentQuote = quote
+        val text = MessageQuote.compose(sentQuote, body)
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
         return try {
             client.send(sessionID, text, id, staged.map { it.path }, stagedFiles.map { it.path })
-            draft = ""
+            if (draft.trim() == body) draft = ""
+            if (quote == sentQuote) replyTo(null)
             staged = emptyList(); stagedFiles = emptyList()
             errorText = null
             failedSend = null

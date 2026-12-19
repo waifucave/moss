@@ -6,6 +6,12 @@ package com.waifucave.moss.phone.vm
  */
 class HostDraftStore {
     private val drafts = HashMap<String, String>()
+    private val quotes = HashMap<String, String>()
+    fun quote(hostID: String, sessionID: String) = quotes[key(hostID, sessionID)]
+    fun setQuote(value: String?, hostID: String, sessionID: String) {
+        val id = key(hostID, sessionID)
+        if (value == null) quotes.remove(id) else quotes[id] = value
+    }
 
     private fun key(hostID: String, sessionID: String) = "$hostID\u0000$sessionID"
 
@@ -18,10 +24,12 @@ class HostDraftStore {
 
     fun clear(hostID: String) {
         val prefix = "$hostID\u0000"
+        quotes.keys.removeAll { it.startsWith(prefix) }
         drafts.keys.removeAll { it.startsWith(prefix) }
     }
 
     fun clearAll() {
         drafts.clear()
+        quotes.clear()
     }
 }
