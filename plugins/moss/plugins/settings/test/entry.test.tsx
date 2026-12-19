@@ -591,7 +591,7 @@ describe("settings on the runtime", () => {
   test("a section a plugin adds shows after MOSS's own and draws its page", async () => {
     const Section: EntryComponent = () => <p>Tarot settings</p>;
     await mount({}, { component: Section });
-    fireEvent.click(screen.getByRole("button", { name: "Tarot" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Tarot" }));
     await act(() => settle()); // the section's spot resolves through the layer, as in the app
     expect(screen.getByText("Tarot settings")).toBeTruthy();
   });
