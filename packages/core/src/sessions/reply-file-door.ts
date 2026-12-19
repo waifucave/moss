@@ -52,7 +52,7 @@ function treeComputer(tree: string): string | undefined {
 /** A listed file's real path ON THIS COMPUTER, or undefined when it lives on another (or nowhere nameable):
  *  its written absolute path, or its folder-tree path under this computer's name. */
 export function localPathOf(deps: ReplyFileDoorDeps, entry: ReplyFile): string | undefined {
-  const wp = writtenPlace(entry.written, deps.userHome);
+  const wp = entry.written === undefined ? undefined : writtenPlace(entry.written, deps.userHome);
   if (wp !== undefined && "path" in wp) return wp.path;
   const tree = entry.treePath ?? (wp !== undefined && "tree" in wp ? wp.tree : undefined);
   if (tree === undefined) return undefined;
