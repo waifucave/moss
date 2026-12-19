@@ -48,7 +48,7 @@ import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
 import { CLEAR_BACKING, materialOf, materialOptions, type Material } from "./window-plan";
-import { runSmoke, runRender, renderTheme } from "./test-runs";
+import { runSmoke, runRender, runIdleMeasure, renderTheme } from "./test-runs";
 
 declare const __MOSS_TEST_BUILD__: string | false;
 
@@ -480,7 +480,7 @@ async function openWindow(): Promise<BrowserWindow> {
   windowSession ??= session.fromPartition(WINDOW_PARTITION);
   // A test-marked headless run draws offscreen (a never-shown window paints nothing, and a card's visibility reading would
   // never say it shows); a real headless run is never one a person presses in.
-  const offscreen = args.render !== undefined || args.smoke !== undefined || ((typeof __MOSS_TEST_BUILD__ === "string") && headless);
+  const offscreen = args.render !== undefined || args.smoke !== undefined || args.idleMeasure !== undefined || ((typeof __MOSS_TEST_BUILD__ === "string") && headless);
   // A real visible macOS window has the sidebar material behind its list and bars (the test build's glass seam stands one in, below).
   const material = materialOf({ platform: process.platform, headless, offscreen });
   windowMaterial = material;
@@ -1445,6 +1445,7 @@ if (!app.requestSingleInstanceLock()) {
     void connection.start();
     const win = await opened;
     if ((typeof __MOSS_TEST_BUILD__ === "string") && args.smoke !== undefined) void runSmoke({ win, engine, file: args.smoke, log, logLines, connection });
+    else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.idleMeasure !== undefined) void runIdleMeasure({ win, engine, file: args.idleMeasure, log, logLines });
     else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.render !== undefined) void runRender({ win, engine, dir: args.render, log, logLines });
   });
 }

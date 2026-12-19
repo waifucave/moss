@@ -41,6 +41,8 @@ export interface LaunchArgs {
   headless: boolean;
   /** `--moss-smoke=<file>`: a headless run that writes what it drew to the file and quits (the UI test). Test builds. */
   smoke?: string;
+  /** `--moss-idle-measure=<file>`: a headless run that measures face draw rates (idle, hidden, working) and 20 s idle CPU. Test builds. */
+  idleMeasure?: string;
   /** `--moss-render=<dir>`: a headless run that draws the window offscreen, scene by scene, into PNGs. Test builds. */
   render?: string;
   /** `--moss-render-scale=2`: with `--moss-render`, the offscreen window draws at twice the pixels (sharp pictures). Absent: 1. */
@@ -56,13 +58,15 @@ export function parseLaunchArgs(argv: readonly string[]): LaunchArgs {
     return v === undefined || v === "" ? undefined : v;
   };
   const smoke = value("--moss-smoke");
+  const idleMeasure = value("--moss-idle-measure");
   const render = value("--moss-render");
   // Only 2 is a scale; anything else is the default (1).
   const scale = render !== undefined && value("--moss-render-scale") === "2" ? (2 as const) : undefined;
   return {
-    headless: smoke !== undefined || render !== undefined || argv.includes("--moss-headless"),
+    headless: smoke !== undefined || idleMeasure !== undefined || render !== undefined || argv.includes("--moss-headless"),
     quit: argv.includes("--quit"),
     ...(smoke !== undefined ? { smoke } : {}),
+    ...(idleMeasure !== undefined ? { idleMeasure } : {}),
     ...(render !== undefined ? { render } : {}),
     ...(scale !== undefined ? { renderScale: scale } : {}),
   };

@@ -13,7 +13,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
+import { BOTS, botId } from "./fake-engine/fixtures";
 import { pagePng } from "./picture";
+import { IDLE_WORK_FILE } from "../src/main/render-marker";
 
 const root = join(import.meta.dir, "..");
 const ci = process.env.CI === "true" && process.env.MOSS_UI_TESTS === "1";
@@ -143,4 +145,56 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       await e.close();
     }
   }, 120_000);
+
+  test("idle bot list draws at a low rate, draws 0 frames when hidden, and animates when one bot works", async () => {
+    const home = mkdtempSync(join(tmpdir(), "mu-idle-"));
+    tmp.push(home);
+    const e = await startFakeEngine({ home, noCards: true, peerPid: () => pid });
+    // Put all bots idle (Onyx stays asleep) so the bot list is genuinely idle.
+    for (const b of BOTS) {
+      e.feed.set({ subject: { kind: "bots", id: botId(b.name) }, state: b.mood === "asleep" ? "asleep" : "idle", name: b.name, since: Date.now() - b.ago * 60_000 });
+    }
+    const out = join(home, "idle-measure.json");
+    const workMarker = join(home, IDLE_WORK_FILE);
+    let flipped = false;
+    const watchWork = setInterval(() => {
+      if (flipped || !existsSync(workMarker)) return;
+      flipped = true;
+      e.feed.set({ subject: { kind: "bots", id: "juniper" }, state: "working", name: "Juniper", tool: "Read", since: Date.now() });
+    }, 100);
+    try {
+      const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1", ELECTRON_ENABLE_LOGGING: "1" };
+      delete env.MOSS_PROFILE;
+      delete env.ELECTRON_RUN_AS_NODE;
+      delete env.MOSS_APP_TOKEN;
+      const child = spawn(electron(), [root, `--moss-idle-measure=${out}`], { env, stdio: ["ignore", "pipe", "pipe"] });
+      pid = child.pid;
+      let output = "";
+      child.stdout.on("data", (d: Buffer) => { output += d.toString(); });
+      child.stderr.on("data", (d: Buffer) => { output += d.toString(); });
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(() => { child.kill("SIGKILL"); resolve(); }, 120_000);
+        child.on("exit", () => { clearTimeout(t); resolve(); });
+      });
+      expect(existsSync(out), output.slice(-6000)).toBe(true);
+      interface Phase { seconds: number; frames: number; framesPerSec: number; draws: number; drawsPerSec: number; faces: number; byFace: Record<string, number> }
+      interface IdleResult { ok: boolean; platform: string; visibleWindows: number; idle: Phase & { cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: Phase; working: Phase }
+      const m = JSON.parse(readFileSync(out, "utf8")) as IdleResult;
+      console.log(`IDLE-MEASURE [${m.platform}] faces=${m.idle.faces} | idle: ${m.idle.framesPerSec} fps (${m.idle.drawsPerSec} draws/s, 20s CPU=${m.idle.cpuSeconds20s}s ${JSON.stringify(m.idle.cpuByType20s)}) | hidden: ${m.hidden.framesPerSec} fps (${m.hidden.draws} draws) | working: ${m.working.framesPerSec} fps (${m.working.drawsPerSec} draws/s)`);
+      expect(m.ok, output.slice(-6000)).toBe(true);
+      expect(m.visibleWindows).toBe(0);
+      expect(m.idle.faces).toBeGreaterThanOrEqual(9);
+      // Hidden window must draw 0 frames.
+      expect(m.hidden.frames).toBe(0);
+      expect(m.hidden.draws).toBe(0);
+      // Idle bot list must rest at a low frame rate (a few frames/sec at most).
+      expect(m.idle.framesPerSec).toBeLessThanOrEqual(5);
+      // Working bot must animate actively (faster than idle).
+      expect(m.working.framesPerSec).toBeGreaterThan(m.idle.framesPerSec * 2);
+      expect(m.working.framesPerSec).toBeGreaterThanOrEqual(10);
+    } finally {
+      clearInterval(watchWork);
+      await e.close();
+    }
+  }, 150_000);
 });
