@@ -629,6 +629,26 @@ pub fn question_end(by: Option<&str>, skipped: bool, cause: Option<&str>) -> Que
     }
 }
 
+/// Display metadata only. Never copy a tool's arguments, script or output into a phone action row.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ToolAction {
+    pub call_id: String,
+    pub parent_call_id: Option<String>,
+    pub name: Option<String>,
+    pub failed: Option<bool>,
+}
+
+fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
+    let (name, failed) = match kind {
+        "tool_call" => (Some(value(v, "name", 256)?), None),
+        "tool_result" => (None, Some(boolean(v, "isError")?)),
+        _ => return None,
+    };
+    let id = call_id(v, "callId", 256)?;
+    let parent = call_id(v, "parentCallId", 256).filter(|p| p != &id);
+    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed })
+}
+
 /// One event of a session's log.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SessionItem {
@@ -640,6 +660,8 @@ pub struct SessionItem {
     /// It reached the log late (`late`): it happened earlier than its place says.
     pub late: bool,
     pub kind: ItemKind,
+    #[uniffi(default = None)]
+    pub action: Option<ToolAction>,
 }
 
 const MESSAGE_MAX: usize = 1_000_000;
@@ -734,12 +756,12 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         },
         x => ItemKind::Other { kind: other(x) },
     };
-    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind })
+    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind, action: tool_action(v, kind_name) })
 }
 
 /// An event this phone can't use (a kind it doesn't know, or a known one that says nothing usable): `Other`, never dropped.
 fn other_item(v: &Value, kind_name: &str, session: String, seq: u64) -> Option<SessionItem> {
-    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind: ItemKind::Other { kind: other(kind_name) } })
+    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), action: None, kind: ItemKind::Other { kind: other(kind_name) } })
 }
 
 /// A page of a conversation's log, oldest first (`bot.conversation`, `session.history`).
@@ -2088,5 +2110,6 @@ impl SessionItem {
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind
+            + self.action.as_ref().map_or(0, |a| a.call_id.len() + opt(&a.parent_call_id) + opt(&a.name) + 2)
     }
 }
