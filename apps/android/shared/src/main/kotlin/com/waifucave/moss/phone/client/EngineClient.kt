@@ -51,6 +51,7 @@ interface EngineClient {
     suspend fun cancelPairing(proposal: PairingProposal)
 
     /** `bot.list` joined with `bot.summaries`. */
+    suspend fun botActivity(): List<BotActivity> = emptyList()
     suspend fun bots(): List<Bot>
     suspend fun botSummaries(): List<BotSummary>
     /** `bot.conversation`: a page of the bot's one conversation, newest last. */

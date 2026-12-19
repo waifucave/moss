@@ -15,7 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Notifications
@@ -72,14 +72,14 @@ fun RoundButton(icon: ImageVector, label: String, badge: Int = 0, onClick: () ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () -> Unit, onPlus: () -> Unit) {
+fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () -> Unit, onPlus: () -> Unit, surface: androidx.compose.ui.graphics.Color = MossTheme.colors.background) {
     val c = MossTheme.colors
     TopAppBar(
         title = {},
         windowInsets = WindowInsets(0, 0, 0, 0),
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = c.background),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = surface),
         navigationIcon = {
-            if (onDrawer != null) IconButton(onClick = onDrawer) { Icon(Icons.Filled.Menu, "Computers", tint = c.text) }
+            if (onDrawer != null) IconButton(onClick = onDrawer) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) }
         },
         actions = {
             if (waiting > 0) IconButton(onClick = onBell) {

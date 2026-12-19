@@ -33,6 +33,14 @@ object Decode {
         return o["en"].str() ?: o.values.firstNotNullOfOrNull { it.str() }
     }
 
+    fun activity(item: JsonElement?): BotActivity? {
+        val subject = item["subject"]
+        if (subject["kind"].str() != "bots") return null
+        val id = subject["id"].str()?.takeIf { it.length in 1..256 } ?: return null
+        val mood = BotMood.entries.firstOrNull { it.name == item["state"].str() } ?: return null
+        return BotActivity(id, mood, item["since"].long() ?: return null)
+    }
+
     private fun sealed(e: JsonElement?, clean: (String) -> String): SealedValue? {
         val o = e.obj() ?: return null
         return when (o["type"].str()) {
@@ -115,6 +123,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     /** Follows a session live (its events come as the core's `SessionEvent`s); with `since`, the ones after it come first. */
     suspend fun sessionAttach(id: String, since: Long?) { call("session.attach", p("id" to id, "since" to since)) }
     suspend fun sessionDetach(id: String) { call("session.detach", p("id" to id)) }
+    suspend fun botActivity() = call("activity.list", p("kind" to "bots"))["activity"].arr().take(4096).mapNotNull(Decode::activity)
     suspend fun devices(): List<Decode.Device> = Decode.devices(call("device.list", p()), clean)
     /** Each bot's stored model (`bot.records`: as it was asked for; absent when none was), by id. */
     suspend fun botStoredModels(): Map<String, String?> =

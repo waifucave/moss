@@ -18,6 +18,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.outlined.ArrowCircleDown
@@ -112,6 +117,9 @@ fun ConversationScreen(
     scrollBy: Int = 0,
     /** The Browser button was pressed: the watching of this conversation's tab, to show. */
     onBrowser: (TabWatchModel) -> Unit = {},
+    botRow: com.waifucave.moss.phone.vm.BotRow? = null,
+    onSearch: (() -> Unit)? = null,
+    onBell: (() -> Unit)? = null,
 ) {
     val c = MossTheme.colors
     val now = nowMs()
@@ -150,9 +158,11 @@ fun ConversationScreen(
             }
         }
     }
+    var expandedActions by remember(model) { mutableStateOf(emptySet<String>()) }
+    val visible = remember(model.messages, expandedActions) { visibleActions(model.messages, expandedActions) }
     val rows = buildList<Item> {
-        model.messages.forEachIndexed { i, m ->
-            val prev = model.messages.getOrNull(i - 1)
+        visible.forEachIndexed { i, m ->
+            val prev = visible.getOrNull(i - 1)
             if (prev == null || m.at - prev.at > 30 * 60_000) add(Item.Divider("d-" + m.id, TimeText.divider(m.at, now)))
             add(Item.Msg(m, prev != null && prev.role != m.role))
         }
@@ -218,7 +228,7 @@ fun ConversationScreen(
     val replyStyle = ReplyStyle.of(model.kind)
     CompositionLocalProvider(LocalReplyInterface provides reply) {
     // A bot's conversation has its own top (its face and name) drawn over the list, which passes under it; a session keeps its header row.
-    val bot = (model.source as? ConversationModel.Source.OfBot)?.bot
+    val bot = botRow?.bot ?: (model.source as? ConversationModel.Source.OfBot)?.bot
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
         if (bot == null) ConversationHeader(model, onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
@@ -258,7 +268,9 @@ fun ConversationScreen(
                             is Item.Divider -> Text(item.text, style = MossType.footnote, color = c.secondary,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { heading() })
-                            is Item.Msg -> MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp))
+                            is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions) {
+                                expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
+                            } else MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp))
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
                                 onAnswer = { o -> scope.launch { cards.answer(item.card, o) } },
                                 onSettle = { if (cards.note(item.card) == CardNote.failed) cards.clearFailure(item.card) else cards.dismiss(item.card) },
@@ -314,7 +326,7 @@ fun ConversationScreen(
             },
         )
     }
-    if (bot != null) BotTop(bot, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    if (bot != null) BotTop(bot, botRow?.let { moodOf(it, waitingCards.isNotEmpty()) } ?: (bot.state ?: BotState.idle).faceMood, onSearch, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
     // Under a bot's top, over the list (which passes under the top as it does): the line stays put wherever the person is.
     if (bot != null && model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = BOT_TOP_HEIGHT))
     }
@@ -347,18 +359,24 @@ private val BOT_CAPSULE_OVERLAP = 14.dp
  * alpha with a hairline and a soft shadow (no blur library). The face is the bot's, from its record, still when animations are off.
  */
 @Composable
-private fun BotTop(bot: Bot, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
+private fun BotTop(bot: Bot, mood: FaceMood, search: (() -> Unit)?, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).padding(horizontal = 8.dp)) {
-            Box(Modifier.align(Alignment.TopStart).padding(top = 12.dp)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }
-            if (browser) Box(Modifier.align(Alignment.TopEnd).padding(top = 12.dp)) { RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser) }
+            Row(Modifier.align(Alignment.TopStart).padding(top = 8.dp)) {
+                IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) }
+                if (search != null) IconButton(onClick = search) { Icon(Icons.Filled.Search, "Search bots", tint = c.text) }
+            }
+            Row(Modifier.align(Alignment.TopEnd).padding(top = 8.dp)) {
+                if (bell != null) RoundButton(Icons.Outlined.Notifications, if (count > 0) "Needs you" else "Notices", count, bell)
+                if (browser) RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser)
+            }
             Column(
                 Modifier.align(Alignment.TopCenter).padding(top = 4.dp).testTag("bot-top-title")
                     .semantics(mergeDescendants = true) { heading(); contentDescription = bot.name },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BotFace(bot.name, bot.face, (bot.state ?: BotState.idle).faceMood, BOT_FACE, Modifier.testTag("bot-top-face"))
+                BotFace(bot.name, bot.face, mood, BOT_FACE, Modifier.testTag("bot-top-face"))
                 // The capsule overlaps the face's foot: its layout height is shorter than it draws, so the title's bottom is the capsule's.
                 val overlap = with(LocalDensity.current) { BOT_CAPSULE_OVERLAP.roundToPx() }
                 val density = LocalDensity.current
@@ -388,7 +406,7 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onB
     val c = MossTheme.colors
     // At the largest text the title and the subtitle make the row taller: the list starts below them, never under them.
     Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp, vertical = 4.dp).testTag("session-top")) {
-        Box(Modifier.align(Alignment.CenterStart)) { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) }
+        Box(Modifier.align(Alignment.CenterStart)) { IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) } }
         when (val s = model.source) {
             is ConversationModel.Source.OfBot -> Row(
                 Modifier.align(Alignment.Center).semantics(mergeDescendants = true) { heading(); contentDescription = s.bot.name },
@@ -617,5 +635,20 @@ private fun ComposerOverlay(
             bar.forEach { it.place(0, height - it.height) }
             over.forEach { it.place(0, 0) }
         }
+    }
+}
+
+@Composable
+private fun ActionRow(action: ToolAction, open: Boolean, toggle: () -> Unit) {
+    val c = MossTheme.colors
+    val nested = action.childCount > 0
+    Row(Modifier.fillMaxWidth().padding(start = (action.depth.coerceAtMost(5) * 16).dp)
+        .then(if (nested) Modifier.clickable(onClick = toggle) else Modifier)
+        .heightIn(min = if (nested) 48.dp else 36.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (nested) Icon(if (open) Icons.Filled.ExpandMore else Icons.Filled.ChevronRight,
+            if (open) "Collapse actions" else "Show actions", tint = c.secondary)
+        NameText(action.name.orEmpty(), MossType.line, c.text, Modifier.weight(1f))
+        val status = when (action.failed) { true -> "Failed"; false -> "Done"; null -> "Started" }
+        Text(if (nested) "${action.childCount} · $status" else status, color = c.secondary, style = MossType.footnote)
     }
 }

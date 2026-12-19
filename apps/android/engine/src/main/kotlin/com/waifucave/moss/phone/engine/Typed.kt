@@ -94,6 +94,10 @@ object Typed {
      * bot's, a coding session's the agent's; `deviceName` names another device a user message came from (`null`: this phone).
      */
     fun message(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {
+        if (!bot) i.action?.let { action ->
+            return ChatMessage(i.id, MessageRole.note, "", i.at,
+                action = ToolAction(action.callId, action.parentCallId, action.name, action.failed))
+        }
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }
         return when (val k = i.kind) {
             // A message that arrived `queued` waits for the next turn; later events change that (`DeliveryTracker`).

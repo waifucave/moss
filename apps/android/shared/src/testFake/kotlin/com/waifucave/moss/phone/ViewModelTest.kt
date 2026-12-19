@@ -185,6 +185,16 @@ class ViewModelTest {
         assertTrue(c.sessions().any { it.id == id })
     }
 
+    @Test fun activityUsesEveryEngineMoodAndIgnoresOlderUpdates() = runTest {
+        val model = BotsListModel(fake(), MemoryPinStore())
+        model.load()
+        for ((index, mood) in BotMood.entries.withIndex()) {
+            model.apply(EngineEvent.Activity(BotActivity("alpha", mood, index.toLong() + 1)))
+            model.apply(EngineEvent.Activity(BotActivity("alpha", BotMood.idle, 0)))
+            assertEquals(mood, model.rows.single { it.id == "alpha" }.activity)
+        }
+    }
+
     @Test fun retryKeepsStartChoices() = runTest {
         val c = fake()
         val m = NewSessionModel(c, "Studio")
@@ -202,8 +212,15 @@ class ViewModelTest {
         assertEquals("low", m.effort)
         assertEquals(folder, m.folder)
         m.chooseBackend("moss-code")
+        m.typedFolder = "personal/project"
+        val chosen = m.model to m.effort
+        c.failNext = FakeEngineClient.Failure("down")
+        m.load()
+        assertTrue(m.loadFailed)
         m.load()
         assertEquals("moss-code", m.backend)
+        assertEquals("personal/project", m.folder)
+        assertEquals(chosen, m.model to m.effort)
     }
 
     @Test fun newSessionDefaultsFollowTheAgentChosen() = runTest {

@@ -44,10 +44,15 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
-    moss("60-living-faces", FakeLaunch.of(scenario = Scenario.multiHost)),
-    code("49-session-shards", FakeLaunch.of(scenario = Scenario.composerControls)),
-    moss("01-list", FakeLaunch.of(scenario = Scenario.quiet)),
-    moss("02-list-waiting", FakeLaunch.of()),
+    moss("63-stored-seed", FakeLaunch.of(Screen.conversation, scenario = Scenario.multiHost, openID = "alpha")),
+    moss("61-first-conversation", FakeLaunch.of(scenario = Scenario.multiHost)),
+    code("50-first-session", FakeLaunch.of(scenario = Scenario.multiHost)),
+    moss("62-face-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Open the side panel"),
+    Picture("code-51-session-drawer", true, FakeLaunch.of(scenario = Scenario.multiHost).still(), press = "Open the side panel"),
+    moss("60-living-faces", FakeLaunch.of(Screen.search, scenario = Scenario.multiHost)),
+    code("49-session-shards", FakeLaunch.of(Screen.search, scenario = Scenario.composerControls)),
+    moss("01-list", FakeLaunch.of(Screen.search, scenario = Scenario.quiet)),
+    moss("02-list-waiting", FakeLaunch.of(Screen.search)),
     moss("03-search", FakeLaunch.of(Screen.search)),
     moss("04-conversation", FakeLaunch.of(Screen.conversation)),
     moss("05-conversation-top", FakeLaunch.of(Screen.conversation, scrollTop = true)),
@@ -68,7 +73,7 @@ val PICTURES = listOf(
     moss("18-unreachable", FakeLaunch.of(scenario = Scenario.unreachable)),
     moss("19-loading", FakeLaunch.of(scenario = Scenario.loading)),
     moss("20-empty", FakeLaunch.of(scenario = Scenario.empty)),
-    moss("21-largest-text", FakeLaunch.of(), fontScale = 2f),
+    moss("21-largest-text", FakeLaunch.of(Screen.search), fontScale = 2f),
     moss("22-new-bot-empty", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet)),
     moss("23-file-chip", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(file = true))),
     moss("24-files-row", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(picker = true))),
@@ -100,7 +105,7 @@ val PICTURES = listOf(
     moss("48-colours-text", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, scrollTo = "x2")),
     moss("40-approvals", FakeLaunch.of(Screen.conversation, scenario = Scenario.approvals)),
     moss("41-delivery", FakeLaunch.of(Screen.conversation, scenario = Scenario.delivery)),
-    moss("42-notices-row", FakeLaunch.of(scenario = Scenario.notices), waitFor = "Notices"),
+    moss("42-notices-row", FakeLaunch.of(Screen.search, scenario = Scenario.notices), waitFor = "Notices"),
     moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
     // Scrolled under the conversation's top at the largest text (the bot's face and name; a session's title and agent).
     moss("44-visual-trip-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2"), fontScale = 2f),
@@ -122,14 +127,14 @@ val PICTURES = listOf(
     code("28-composer-largest", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln1"), fontScale = 2f),
     moss("54-short-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.shortChat)),
     code("29-short-session", FakeLaunch.of(Screen.session, scenario = Scenario.shortChat, openID = "c3")),
-    moss("55-long-names", FakeLaunch.of(scenario = Scenario.longNames)),
+    moss("55-long-names", FakeLaunch.of(Screen.search, scenario = Scenario.longNames)),
     moss("56-long-name-conversation", FakeLaunch.of(Screen.conversation, scenario = Scenario.longNames, openID = "longbot")),
-    code("30-long-names", FakeLaunch.of(scenario = Scenario.longNames)),
+    code("30-long-names", FakeLaunch.of(Screen.search, scenario = Scenario.longNames)),
     code("31-long-name-session", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln1")),
-    moss("58-host-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Computers"),
-    code("47-session-panel", FakeLaunch.of(scenario = Scenario.multiHost)),
-    code("01-sessions", FakeLaunch.of(scenario = Scenario.quiet)),
-    code("02-sessions-waiting", FakeLaunch.of()),
+    moss("58-host-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Open the side panel"),
+    code("47-session-panel", FakeLaunch.of(Screen.search, scenario = Scenario.multiHost)),
+    code("01-sessions", FakeLaunch.of(Screen.search, scenario = Scenario.quiet)),
+    code("02-sessions-waiting", FakeLaunch.of(Screen.search)),
     code("03-session", FakeLaunch.of(Screen.session)),
     code("04-composer-expanded", FakeLaunch.of(Screen.session, scenario = Scenario.quiet,
         composer = FakeComposer("Also run the settings tests after each page and tell me which ones fail before you go on.", focus = true))),
@@ -145,14 +150,14 @@ val PICTURES = listOf(
     code("14-unreachable", FakeLaunch.of(scenario = Scenario.unreachable)),
     code("15-loading", FakeLaunch.of(scenario = Scenario.loading)),
     code("16-empty", FakeLaunch.of(scenario = Scenario.empty)),
-    code("17-largest-text", FakeLaunch.of(), fontScale = 2f),
+    code("17-largest-text", FakeLaunch.of(Screen.search), fontScale = 2f),
     code("18-file-chip", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, composer = FakeComposer(file = true))),
     // A plugin's OK card is the computer's, no bot's: MOSS Code shows it (the fake's rule for cards of no bot).
     code("20-visual-reply", FakeLaunch.of(Screen.session, scenario = Scenario.visualReply, openID = "c2")),
     code("21-visual-trip", FakeLaunch.of(Screen.session, scenario = Scenario.visualReply, openID = "c2", scrollTo = "v2")),
     code("25-colours-lines-picked", FakeLaunch.of(Screen.session, scenario = Scenario.cardColours, openID = "c2", scrollTo = "l2")),
     code("22-delivery", FakeLaunch.of(Screen.session, scenario = Scenario.delivery, openID = "c2")),
-    code("23-notices-row", FakeLaunch.of(scenario = Scenario.notices), waitFor = "Notices"),
+    code("23-notices-row", FakeLaunch.of(Screen.search, scenario = Scenario.notices), waitFor = "Notices"),
     code("24-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
     code("25-pair-link", FakeLaunch.of(Screen.pairLink)),
     code("26-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
@@ -185,8 +190,8 @@ val PICTURES = listOf(
     code("43-thinking-largest", FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1"), fontScale = 2f),
     Picture("code-44-thinking-open-largest", true, FakeLaunch.of(Screen.session, scenario = Scenario.thinking, openID = "c1", scrollTop = true).still(), fontScale = 2f, press = "Reading the pairing test and its fixtures · 6s"),
     // Both first screens scrolled: the top row stays at the top and the list passes under its fade.
-    Picture("moss-53-list-scrolled", false, FakeLaunch.of().still(), scroll = "bots-list"),
-    Picture("code-37-sessions-scrolled", true, FakeLaunch.of().still(), scroll = "sessions-list"),
+    Picture("moss-53-list-scrolled", false, FakeLaunch.of(Screen.search).still(), scroll = "bots-list"),
+    Picture("code-37-sessions-scrolled", true, FakeLaunch.of(Screen.search).still(), scroll = "sessions-list"),
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
@@ -227,7 +232,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         }
         compose.waitForIdle()
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
-        picture.press?.let { (if (it == "Computers") compose.onNodeWithContentDescription(it) else compose.onNodeWithText(it)).performClick(); compose.waitForIdle() }
+        picture.press?.let { (if (it == "Open the side panel") compose.onNodeWithContentDescription(it) else compose.onNodeWithText(it)).performClick(); compose.waitForIdle() }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()

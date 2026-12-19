@@ -64,12 +64,12 @@ class BotTopTest {
         assertTrue("the title holds the face and the capsule: ${t.height}", t.height >= 76.dp)
     }
 
-    @Test fun backReturnsToTheList() {
+    @Test fun theDoubleChevronOpensTheFaceRailOverTheConversation() {
         open()
-        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("bot-top"))).performClick()
+        compose.onNode(hasContentDescription("Open the side panel") and hasAnyAncestor(hasTestTag("bot-top"))).performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("bot-top").fetchSemanticsNodes().isEmpty() &&
-                compose.onAllNodes(hasContentDescription("Alpha", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("bot-top").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onNodeWithTag("bot-rail").fetchSemanticsNode().boundsInRoot.width > 0f
         }
     }
 

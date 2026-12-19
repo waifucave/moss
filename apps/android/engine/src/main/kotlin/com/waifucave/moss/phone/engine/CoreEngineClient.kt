@@ -250,7 +250,7 @@ class CoreEngineClient(
         conn?.let { return it }
         val (_, activeCore) = activeSlotAndCoreLocked() ?: return null
         val mine = withContext(Dispatchers.IO) { activeCore.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt } ?: return null
-        val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+        val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
         val c = activeCore.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
         generation += 1L
         val gen = generation
@@ -342,7 +342,12 @@ class CoreEngineClient(
             is ConnEvent.SessionEvent -> sessionItem(e.item)
             is ConnEvent.NoticeChanged -> events.tryEmit(EngineEvent.NoticesChanged(e.notices.map(Typed::notice), e.gone))
             is ConnEvent.SettingsChanged -> events.tryEmit(EngineEvent.SettingsChanged(e.computer, e.ids))
-            is ConnEvent.Notification -> if (e.method == "core.event" && e.paramsJson.contains("\"device_")) synchronized(this) { devices = null }
+            is ConnEvent.Notification -> if (e.method == "core.event") {
+                val event = Decode.parse(e.paramsJson)
+                val type = event["type"].str()
+                if (type?.startsWith("device_") == true) synchronized(this) { devices = null }
+                if (type == "activity_changed") Decode.activity(event["activity"])?.let { events.tryEmit(EngineEvent.Activity(it)) }
+            }
             // Events went past before they were read (the core's queue overflowed): an open conversation reads its page again (the
             // gap before the next record heard is filled), the lists and followed conversations as after a connect, and the cards
             // from the engine's list.
@@ -381,6 +386,11 @@ class CoreEngineClient(
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             Log.w(tag, "re-reading after a connect failed: ${e.javaClass.simpleName}")
         }
+        val activeGeneration = generation
+        try {
+            val rows = botActivity()
+            if (generation == activeGeneration) rows.forEach { events.tryEmit(EngineEvent.Activity(it)) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Older hosts only have bot state. */ }
         // Its own read: an earlier failure above must not skip it, nor its failure the lists above.
         try {
             events.tryEmit(EngineEvent.NoticesListed(c().notices().notices.map(Typed::notice)))
@@ -582,7 +592,7 @@ class CoreEngineClient(
                 if (conn == null) {
                     val mine = withContext(Dispatchers.IO) { core!!.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt }
                         ?: throw PairingException(PairingError.unreachable)
-                    val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+                    val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
                     val c = core!!.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
                     generation += 1L
                     val gen = generation
@@ -605,7 +615,7 @@ class CoreEngineClient(
             }
             core = opened
             activePrefix = slot.prefix
-            val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+            val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
             val c = opened.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
             generation += 1L
             val gen = generation
@@ -671,7 +681,7 @@ class CoreEngineClient(
             if (opened != null && mine != null) {
                 core = opened
                 activePrefix = nextSlot.prefix
-                val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+                val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
                 val c = opened.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
                 generation += 1L
                 val gen = generation
@@ -779,7 +789,7 @@ class CoreEngineClient(
             val updated = HostIndex(idx.slots.filter { it.id != slot.id } + slot, slot.id)
             hostIndex = updated
             withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
-            val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+            val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
             val c = pending.core.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
             generation += 1L
             val gen = generation
@@ -799,6 +809,7 @@ class CoreEngineClient(
 
     // Bots
 
+    override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }
 

@@ -137,6 +137,17 @@ fun <T : Any> BackStack(stack: SnapshotStateList<T>, content: @Composable (T) ->
     }
 }
 
+/** Selection is local UI state. Only the active host's own list can resolve the saved id. */
+private class RecentConversation(context: Context, app: String, host: String, real: Boolean) {
+    private val prefs = if (real) context.getSharedPreferences("moss.recent.$app", Context.MODE_PRIVATE) else null
+    private val key = "host.$host"
+    var id: String? = prefs?.getString(key, null)
+        set(value) {
+            field = value
+            prefs?.edit()?.putString(key, value)?.apply()
+        }
+}
+
 sealed class MossDest {
     data object Home : MossDest()
     data class Conversation(val bot: Bot) : MossDest()
@@ -170,7 +181,10 @@ fun MossApp(
     fun applyHostChange(next: PairedComputer?, removedID: String?, keepSettings: Boolean) {
         if (removedID != null) {
             draftStore.clear(removedID)
-            if (sample == null) PrefsPinStore.clear(context, removedID)
+            if (sample == null) {
+                PrefsPinStore.clear(context, removedID)
+                RecentConversation(context, "bots", removedID, true).id = null
+            }
         }
         if (next == null) {
             activeHost = null
@@ -256,6 +270,18 @@ fun MossApp(
                         }
                     }
                 }
+                val recent = remember { RecentConversation(context, "bots", hostID, sample == null) }
+                LaunchedEffect(bots) { bots.run() }
+                var opened by remember { mutableStateOf(hostEpoch == 0 && launch.screen != AppLaunch.Screen.home) }
+                val top = stack.last()
+                LaunchedEffect(bots.rows, top) {
+                    if (top is MossDest.Conversation) recent.id = top.bot.id
+                    if (!opened && top == MossDest.Home && bots.rows.isNotEmpty()) {
+                        val first = bots.rows.firstOrNull { it.id == recent.id } ?: (bots.pinned + bots.others).first()
+                        opened = true
+                        stack.add(MossDest.Conversation(first.bot))
+                    }
+                }
                 LaunchedEffect(cards) { cards.run() }
                 LaunchedEffect(notices) { notices.run() }
                 LaunchedEffect(link) { link.run() }
@@ -285,8 +311,18 @@ fun MossApp(
                                     ConversationModel(ConversationModel.Source.OfBot(dest.bot), client, autoSend = sample?.sendsOnOpen, hostID = hostID, draftStore = draftStore)
                                         .also { it.link = link }
                                 }
-                                ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
-                                    onBrowser = { stack.add(MossDest.Browser(it)) })
+                                BotDrawer(bots, cards, dest.bot.id, settings,
+                                    onSettings = { reopenSettings = true; stack.add(MossDest.Settings) },
+                                    switch = { applyHostChange(it, null, keepSettings = false) },
+                                    onNew = { showNewBot = true },
+                                    pick = { if (it.id != dest.bot.id) stack[stack.lastIndex] = MossDest.Conversation(it) }) { open ->
+                                    ConversationScreen(model, cards, onBack = open, preset = launch.composer,
+                                        startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
+                                        botRow = bots.rows.firstOrNull { it.id == dest.bot.id },
+                                        onSearch = { stack.removeAt(stack.lastIndex) },
+                                        onBell = { stack.add(if (cards.waitingCount > 0) MossDest.NeedsYou else MossDest.Notices) },
+                                        onBrowser = { stack.add(MossDest.Browser(it)) })
+                                }
                             }
                             is MossDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
                             MossDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
@@ -307,7 +343,12 @@ fun MossApp(
                     if (showNewBot) NewBotSheet(newBot, computerName, onCreated = { bot ->
                         showNewBot = false
                         newBot.name = ""
-                        scope.launch { bots.load(); stack.add(MossDest.Conversation(bot)) }
+                        scope.launch {
+                            bots.load()
+                            opened = true
+                            if (stack.last() is MossDest.Conversation) stack.removeAt(stack.lastIndex)
+                            stack.add(MossDest.Conversation(bot))
+                        }
                     }, onCancel = { showNewBot = false })
                 }
             }
@@ -361,7 +402,10 @@ fun MossCodeApp(
     fun applyHostChange(next: PairedComputer?, removedID: String?, keepSettings: Boolean) {
         if (removedID != null) {
             draftStore.clear(removedID)
-            if (sample == null) PrefsBarStore.clear(context, removedID)
+            if (sample == null) {
+                PrefsBarStore.clear(context, removedID)
+                RecentConversation(context, "code", removedID, true).id = null
+            }
         }
         if (next == null) {
             activeHost = null
@@ -461,6 +505,16 @@ fun MossCodeApp(
                 LaunchedEffect(computerName) { bar.computer = computerName; bar.start() }
                 val top = stack.lastOrNull()
                 val shownSession = (top as? CodeDest.Session)?.session?.id
+                val recent = remember { RecentConversation(context, "code", hostID, sample == null) }
+                var opened by remember { mutableStateOf(hostEpoch == 0 && launch.screen != AppLaunch.Screen.home) }
+                LaunchedEffect(sessions.sessions, top) {
+                    if (shownSession != null) recent.id = shownSession
+                    if (!opened && top == CodeDest.Home && sessions.groups.isNotEmpty()) {
+                        val all = sessions.groups.flatMap { it.sessions }
+                        opened = true
+                        selectOnBar(stack, all.firstOrNull { it.id == recent.id } ?: all.first())
+                    }
+                }
                 LaunchedEffect(shownSession) { bar.show(shownSession) }
                 val barItems = bar.items
                 LaunchedEffect(barItems.size) { KeepCount.set(barItems.size) }
@@ -476,7 +530,7 @@ fun MossCodeApp(
                         newSession.load()
                         newSession.start()?.let { id ->
                             sessions.load()
-                            sessions.sessions.firstOrNull { it.id == id }?.let { stack.add(CodeDest.Session(it)) }
+                            sessions.sessions.firstOrNull { it.id == id }?.let { selectOnBar(stack, it) }
                         }
                     }
                 }
@@ -497,8 +551,17 @@ fun MossCodeApp(
                                     CodeDest.Notices -> NoticesScreen(notices) { stack.removeAt(stack.lastIndex) }
                                     is CodeDest.Session -> {
                                         val model = remember(dest) { bar.conversation(dest.session, sample?.sendsOnOpen) }
-                                        ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
-                                            onBrowser = { stack.add(CodeDest.Browser(it)) })
+                                        SessionsScreen(sessions, cards, computerName, settings = settings,
+                                            switch = { applyHostChange(it, null, keepSettings = false) },
+                                            onSettings = { reopenSettings = true; stack.add(CodeDest.Settings) },
+                                            onBell = { stack.add(CodeDest.NeedsYou) },
+                                            onNew = { stack.add(CodeDest.NewSession) },
+                                            onOpen = { selectOnBar(stack, it) }, notices = notices,
+                                            onNotices = { stack.add(CodeDest.Notices) }, bar = bar) { open ->
+                                            ConversationScreen(model, cards, onBack = open, preset = launch.composer,
+                                                startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
+                                                onBrowser = { stack.add(CodeDest.Browser(it)) })
+                                        }
                                     }
                                     is CodeDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
                                     CodeDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
@@ -521,7 +584,7 @@ fun MossCodeApp(
                                         stack.removeAt(stack.lastIndex)
                                         scope.launch {
                                             sessions.load()
-                                            sessions.sessions.firstOrNull { it.id == id }?.let { stack.add(CodeDest.Session(it)) }
+                                            sessions.sessions.firstOrNull { it.id == id }?.let { selectOnBar(stack, it) }
                                         }
                                     }, onCancel = { stack.removeAt(stack.lastIndex) })
                                 }
