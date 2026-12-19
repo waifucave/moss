@@ -45,6 +45,27 @@ final class ComposerControlsTests: XCTestCase {
         XCTAssertEqual(EffortSlider.stop(at: 100, width: width, count: 0), 0)
     }
 
+    func testAnEffortIsShownAsAWordAndOnlyThePersistentOneSaysItCanCostMore() {
+        XCTAssertEqual(EffortWord.label("xhigh"), "Extra high")
+        XCTAssertEqual(EffortWord.label("persistent"), "Persistent")
+        XCTAssertEqual(EffortWord.label("medium"), "Medium")
+        XCTAssertEqual(EffortWord.label("none"), "None")
+        XCTAssertTrue(EffortWord.costsMore("persistent"))
+        for level in ["none", "low", "medium", "high", "xhigh", "max"] { XCTAssertFalse(EffortWord.costsMore(level), level) }
+        XCTAssertFalse(EffortWord.costsMore(nil))
+    }
+
+    func testTheOpenComposersHintSaysWhereTheWorkHappens() {
+        XCTAssertEqual(ComposerControls.workHint(computer: "Studio"), "Work on Studio")
+        XCTAssertNil(ComposerControls.workHint(computer: nil), "no computer known: the plain hint")
+        XCTAssertNil(ComposerControls.workHint(computer: ""))
+    }
+
+    func testOnlyTheWidestLevelIsDrawnAsARisk() {
+        XCTAssertEqual(PermissionLevel.allCases.filter(\.isWidest), [.automatic])
+        XCTAssertEqual(PermissionLevel.allCases.last, .automatic, "the widest is the last, most careful first")
+    }
+
     func testTheSessionsPolicyFollowsWhatTheComputerSaysAndAChangeDuringATurnSaysWhenItTakesEffect() async {
         let c = FakeEngineClient(scenario: .composerControls)
         let row = SampleData.sessions.first { $0.id == "c2" }!
