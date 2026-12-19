@@ -152,7 +152,7 @@ describe("the reap task's status lookup: missing, disabled and a failed lookup a
   test("a task that is there reads as present with its status; a comma inside a quoted field does not shift the row", () => {
     expect(parseReapTaskQuery(0, row("Ready", "Enabled"))).toEqual({ kind: "present", status: "Ready" });
     expect(parseReapTaskQuery(0, row("Running", "Enabled"))).toEqual({ kind: "present", status: "Running" });
-    expect(parseReapTaskQuery(0, row("Ready", "Enabled").replace("sandbox reap", "sandbox reap, again")))).toEqual({ kind: "present", status: "Ready" });
+    expect(parseReapTaskQuery(0, row("Ready", "Enabled").replace("sandbox reap", "sandbox reap, again"))).toEqual({ kind: "present", status: "Ready" });
   });
   test("disabled reads from the status word or the scheduled-task state", () => {
     expect(parseReapTaskQuery(0, row("Disabled", "Disabled"))).toEqual({ kind: "disabled", status: "Disabled" });
