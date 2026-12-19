@@ -145,7 +145,8 @@ page and removes the upstream names and links, `0003-text-ink-tests.patch` is it
 LightCraft `0001-page-palette.patch` paints the host's palette over its tokens (the photo's surround keeps the
 light pins in both appearances) and carries the theme over its own `lightcraft:theme` message; the hosted library
 starts empty. `0002-host-and-chrome.patch` leaves out its own top bar in the hosted page and removes the upstream
-names and links. Its web build is upstream's `cargo xtask web` (wasm-bindgen), staged like the Trunk builds.
+names and links. `0003`/`0004` are its text-ink and toolbar-fit tests (run by craft-build). Its web build is
+upstream's `cargo xtask web` (wasm-bindgen), staged like the Trunk builds.
 
 ## What ships, and the credit
 

@@ -497,6 +497,14 @@ jobs:
           set -euo pipefail
           test -n "${CRAFT_FONTS_DIR:-}" && test "${CRAFT_FONTS_REQUIRED:-}" = 1
           cargo test -p pdfcraft-fonts --lib moss_text_ink_tests
+      - name: LightCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the bottom bar fits its panel)
+        if: env.EDITOR_ID == 'lightcraft'
+        working-directory: .craft-work/lightcraft
+        run: |
+          set -euo pipefail
+          test -n "${CRAFT_FONTS_DIR:-}" && test "${CRAFT_FONTS_REQUIRED:-}" = 1
+          cargo test -p lightcraft-ui-egui --lib moss_text_ink_tests
+          cargo test -p lightcraft-ui-egui --lib moss_toolbar_fit_tests
       - name: Design's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the tool bar fits its panel)
         if: env.EDITOR_ID == 'figcraft'
         working-directory: .craft-work/figcraft
