@@ -9,6 +9,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -98,13 +102,22 @@ fun SettingsScreen(
         }
     }
 
+    var page by remember(model) { mutableStateOf<String?>(if (model.confirmingUnpair) "" else null) }
+    var focus by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    val sections = model.sections
+    val current = sections.firstOrNull { it.id == page }
+    val back: () -> Unit = { if (page == null) onBack() else { page = null; focus = null } }
+    BackHandler(enabled = page != null, onBack = back)
+    val scroll = key(page, query) { rememberScrollState() }
+
     Scaffold(
         containerColor = c.grouped,
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("Settings", style = MossType.title, color = c.text) },
+                title = { NameText(if (page == "") "This phone" else current?.title ?: "Settings", MossType.title, c.text) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = back) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.text)
                     }
                 },
@@ -116,10 +129,24 @@ fun SettingsScreen(
             Modifier
                 .padding(pad)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(bottom = 28.dp),
         ) {
-            // 1. Hosts section at the top
+            if (page == null) {
+                val q = query.trim()
+                OutlinedTextField(query, { query = it }, singleLine = true,
+                    placeholder = { Text("Find a setting") },
+                    modifier = Modifier.fillMaxWidth().padding(16.dp))
+                if (q.isEmpty()) SettingsGroup {
+                    TabLink("", "This phone", model.computer?.name ?: "Not paired") { page = "" }
+                } else SettingsGroup {
+                    listOf("Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version")
+                        .filter { it.contains(q, true) || "This phone".contains(q, true) }
+                        .forEach { label -> TabLink("", label, "This phone") { page = ""; focus = label } }
+                }
+            }
+            if (page == "") {
+            // Hosts
             SettingsSectionHeader("Hosts")
             SettingsGroup {
                 model.hosts.forEachIndexed { index, host ->
@@ -164,7 +191,8 @@ fun SettingsScreen(
                 )
             }
 
-            // 2. Environment picker and the one settings list
+            }
+            if (page == null) {
             if (model.olderMoss) {
                 Spacer(Modifier.height(16.dp))
                 SettingsGroup {
@@ -238,23 +266,51 @@ fun SettingsScreen(
                     )
                 }
 
-                model.sections.forEach { section ->
-                    SettingsSectionHeader(section.title)
-                    SettingsGroup {
-                        section.entries.forEachIndexed { idx, entry ->
-                            if (idx > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
-                            SettingEntryRow(
-                                model = model,
-                                entry = entry,
-                                onHelp = { helpEntry = entry },
-                                onOpenChoices = { choicePickerEntry = entry },
-                            )
+                Spacer(Modifier.height(16.dp))
+                SettingsGroup {
+                    val q = query.trim()
+                    sections.forEach { section ->
+                        if (q.isEmpty()) {
+                            val only = section.entries.singleOrNull()
+                            val line = if (only == null) section.entries.joinToString(", ") { it.tabName() }
+                            else only.tabName() + ": " + when (only.knownKind) {
+                                SettingKind.secret -> if (only.set == true) "Set" else "Not set"
+                                SettingKind.choice -> model.displayTitle(only)
+                                else -> only.value?.displayText ?: "—"
+                            }
+                            TabLink(section.id, section.title, line) { page = section.id }
+                        } else section.entries.filter {
+                            section.title.contains(q, true) || it.title.contains(q, true) || it.help?.contains(q, true) == true
+                        }.forEach { entry ->
+                            TabLink(section.id, entry.tabName(), section.title) { focus = entry.id; page = section.id }
                         }
                     }
                 }
             }
-
-            // 3. This phone
+            } else if (current != null) {
+                Spacer(Modifier.height(16.dp))
+                SettingsGroup {
+                    current.entries.forEachIndexed { idx, entry ->
+                        key(entry.id) {
+                            if (idx > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                            val request = remember { BringIntoViewRequester() }
+                            Box(Modifier.bringIntoViewRequester(request)) {
+                                SettingEntryRow(model, entry.copy(title = entry.tabName()),
+                                    onHelp = { helpEntry = entry }, onOpenChoices = { choicePickerEntry = entry })
+                            }
+                            LaunchedEffect(focus) {
+                                if (focus == entry.id) { withFrameNanos { }; request.bringIntoView() }
+                            }
+                        }
+                    }
+                }
+            }
+            if (page == "") {
+            LaunchedEffect(focus) {
+                withFrameNanos { }
+                if (focus in listOf("Screen", "Unpair", "About", "Version")) scroll.scrollTo(scroll.maxValue)
+            }
+            // Pairing
             SettingsSectionHeader("This phone")
             SettingsGroup {
                 val pc = model.computer
@@ -319,6 +375,7 @@ fun SettingsScreen(
             SettingsSectionHeader("About")
             SettingsGroup {
                 FadingDetailRow("Version", model.version)
+            }
             }
         }
     }
@@ -1068,5 +1125,35 @@ private fun SettingsLabeledRow(
             Text(label, style = MossType.body, color = c.text, modifier = Modifier.weight(1f))
             control()
         }
+    }
+}
+
+private fun SettingsEntry.tabName() = if (section.startsWith("bot:"))
+    title.substringAfter(": ").replaceFirstChar { it.uppercase() } else title
+
+@Composable
+private fun TabLink(id: String, title: String, detail: String, open: () -> Unit) {
+    val c = MossTheme.colors
+    val icon = when (id.substringBefore(':')) {
+        "" -> Icons.Outlined.PhoneAndroid
+        "account" -> Icons.Outlined.Person
+        "keys" -> Icons.Outlined.Key
+        "devices" -> Icons.Outlined.Devices
+        "appearance" -> Icons.Outlined.Palette
+        "notifications" -> Icons.Outlined.Notifications
+        "plugins", "plugin" -> Icons.Outlined.Extension
+        "tools" -> Icons.Outlined.Build
+        "levels" -> Icons.Outlined.VerifiedUser
+        "bot" -> Icons.Outlined.SentimentSatisfied
+        else -> Icons.Outlined.Settings
+    }
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Icon(icon, null, tint = c.text)
+        Column(Modifier.weight(1f)) {
+            NameText(title, MossType.body, c.text)
+            NameText(detail, MossType.line, c.secondary)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.secondary)
     }
 }

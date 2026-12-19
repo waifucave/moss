@@ -213,6 +213,7 @@ class SettingsUiTest {
         }
         compose.waitForIdle()
 
+        compose.onNodeWithText("Approval level").performScrollTo().performClick()
         // Help text is hidden behind the ? icon, not drawn under the row title.
         assertTrue(compose.onAllNodesWithText("Controls when MOSS asks for your approval", substring = true).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithContentDescription("About Approval level").performScrollTo().performClick()
@@ -235,6 +236,7 @@ class SettingsUiTest {
         compose.waitForIdle()
         compose.onNodeWithText(m.olderMossLine).assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText("This phone").fetchSemanticsNodes().isNotEmpty())
-        compose.onNodeWithText("About").assertIsDisplayed()
+        compose.onNodeWithText("This phone").performClick()
+        compose.onNodeWithText("About").performScrollTo().assertIsDisplayed()
     }
 }
