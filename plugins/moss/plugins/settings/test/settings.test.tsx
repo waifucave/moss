@@ -214,6 +214,13 @@ describe("the settings window", () => {
     expect(marked()).toEqual(["Cloud environment"]);
   });
 
+  test("a verified phone shows both apps with a single removal button", () => {
+    setup({ section: "devices", values: { ...VALUES, devices: [{ id: "phone", name: "One phone", kind: "phone", apps: ["moss", "code"] }] } });
+    expect(screen.getAllByText("One phone")).toHaveLength(1);
+    expect(screen.getByText(/MOSS · MOSS Code/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Remove One phone/ })).toHaveLength(1);
+  });
+
   test("devices: make another environment the main one, and pair a device by a code or by joining one", () => {
     const onMakeMain = mock((_id: string) => undefined);
     const onPairBegin = mock(() => undefined);
@@ -226,7 +233,9 @@ describe("the settings window", () => {
     expect(onMakeMain).toHaveBeenCalledWith("d2");
     fireEvent.click(screen.getByRole("button", { name: "Show a code" }));
     expect(onPairBegin).toHaveBeenCalledTimes(1);
-    fireEvent.change(screen.getByRole("textbox", { name: "Code from another device" }), { target: { value: "KQ7-M2P" } });
+    const codeField = screen.getByLabelText("Code from another device");
+    expect(codeField.getAttribute("type")).toBe("password");
+    fireEvent.change(codeField, { target: { value: "KQ7-M2P" } });
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
     expect(onPairJoin).toHaveBeenCalledWith("KQ7-M2P");
     rerender(<SettingsModal {...props} onMakeMain={onMakeMain} onPairBegin={onPairBegin} pairing={{ code: "KQ7-M2P" }} />);

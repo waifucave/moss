@@ -149,7 +149,9 @@ export interface PageDeps {
   lang(): string;
   /** Opens a page in the user's own browser (a provider's sign-in or terms). */
   openExternal(url: string): Promise<void>;
-  /** The guide is finished: the window lands on a new code session (the coding side). */
+  siblingSetup?(): boolean;
+  checkpoint?(step?: unknown): string | undefined;
+  /** The guide is finished: open the first project chooser in the coding shell. */
   welcomeDone(): void;
   /** The page the root should show now, and closing it. */
   page(): CorePage | null;
@@ -159,7 +161,9 @@ export interface PageDeps {
   keyTarget?(): { target: KeyTarget; session: string; shown?: boolean } | undefined;
   /** Whether the daemon has answered with its registry open (its plugin list is not the empty one it gives while opening). */
   registryReady(): boolean;
-  /** Set when the app has had no daemon for a long time (the pair's `stuck`): the root says MOSS can't start. */
+  environment?(): string | undefined;
+  unverified?(): boolean;
+  /** The engine failed to start or could not be verified. */
   daemonDown?(): boolean;
   /** What the app says about its release (release.ts): updating before it connects, offline, or waiting for work to finish. */
   releaseNotice?(): unknown;
@@ -170,7 +174,7 @@ export interface PageDeps {
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -198,7 +202,8 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   }
   if (name === "registry.state") {
     const release = deps.releaseNotice?.();
-    return { ready: deps.registryReady(), ...(deps.daemonDown?.() === true ? { down: true } : {}), ...(release !== undefined ? { release } : {}) };
+    const environment = deps.environment?.();
+    return { ready: deps.registryReady(), ...(environment ? { environment } : {}), ...(deps.unverified?.() ? { unverified: true } : {}), ...(deps.daemonDown?.() === true ? { down: true } : {}), ...(release !== undefined ? { release } : {}) };
   }
   if (name === "release.switchNow") {
     deps.switchNow?.();
@@ -212,6 +217,7 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     deps.closePage();
     return { ok: true };
   }
+  if (name === "welcome.step") return deps.checkpoint?.(p.step);
   if (name === "welcome.done") {
     deps.closePage();
     deps.welcomeDone();
@@ -231,9 +237,22 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     deps.closePage();
     return { ok: true };
   }
+  if (name === "welcome.level") {
+    const { computers } = await client.request<{ computers: { name: string; link?: string; level: string }[] }>("computer.list", {});
+    const here = computers.find(c => c.link === "self");
+    if (!here) throw new Error("This environment is unavailable.");
+    if (p.level === undefined) return { level: here.level };
+    if (p.level !== "ask-risky" && p.level !== "ask" && p.level !== "read-only") throw new Error("Review this level in Settings.");
+    if (here.level !== p.level) await client.request("computer.setLevel", { name: here.name, level: p.level });
+    return { ok: true };
+  }
   if (name === "welcome.setup") {
     const state = await client.request<SetupState>("setup.state", {});
-    if (state.signedOut === undefined) return state;
+    if (state.signedOut === undefined) {
+      if (!state.ready || !deps.siblingSetup?.()) return state;
+      const devices = await client.request<{ devices: { isThis?: boolean }[] }>("device.list", {}).catch(() => undefined);
+      return { ...state, shared: true, paired: devices?.devices.filter(d => !d.isThis).length };
+    }
     // The default model's provider is signed out: the guide says so, in the provider's and the model's own names (any provider).
     const row = await client.request<{ models: ModelListing[] }>("models.list", {}).then((r) => r.models.find((m) => m.id === state.signedOut), () => undefined);
     const lang = deps.lang();

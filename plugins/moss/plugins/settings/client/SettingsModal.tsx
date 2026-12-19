@@ -287,13 +287,13 @@ function QrPicture({ text, label }: { text: string; label: string }) {
 const clock = (ms: number): string => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
 /** Pairing a device without an account (§8.1): show a code here (and a picture of it for a phone), or enter the other device's. The
- *  four words are never on this page: once another device is in, the engine raises a sealed card that draws them, and the person
- *  compares them with the other screen and presses it there. */
+ *  joining screen shows the words to compare with the host's sealed card. */
 function Pairing({ props }: { props: SettingsModalProps }) {
   const [code, setCode] = useState("");
   // The QR is a link the phone's own Camera can open, in the app the person picks (the code itself doesn't say which).
   const [phoneApp, setPhoneApp] = useState<PairApp>("moss");
   const p = props.pairing;
+  const joining = props.item === "setup-join";
   // The code's own clock: it stops working at its expiry whether or not the engine has said so.
   const [now, setNow] = useState(() => Date.now());
   const ticking = p !== undefined && p.ended === undefined && p.checking !== true && p.expiresAt !== undefined && p.expiresAt > 0;
@@ -306,12 +306,13 @@ function Pairing({ props }: { props: SettingsModalProps }) {
   const lapsed = ticking && p!.expiresAt! <= now;
   return (
     <section className="cl-settings__pairing" aria-label={S.pairTitle}>
-      <h3 className="cl-settings__subhead">{S.pairTitle}</h3>
+      <h3 className="cl-settings__subhead">{joining ? "Join your computers" : S.pairTitle}</h3>
+      {joining && <p className="cl-settings__note">Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each computer. Compare all four words on the cards. Cancel if any word differs.</p>}
       {!p ? (
         <>
           <p className="cl-settings__note">{S.pairDetail}</p>
           <div className="cl-settings__control cl-settings__pair-row">
-            {props.onPairBegin && (
+            {!joining && props.onPairBegin && (
               <button type="button" className="cl-settings__button" onClick={props.onPairBegin}>
                 {S.pairBegin}
               </button>
@@ -321,10 +322,10 @@ function Pairing({ props }: { props: SettingsModalProps }) {
                 className="cl-settings__control"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (code.trim()) props.onPairJoin?.(code.trim());
+                  if (code.trim()) { props.onPairJoin?.(code.trim()); setCode(""); }
                 }}
               >
-                <input className="cl-settings__input" aria-label={S.pairJoinLabel} placeholder={S.pairJoinLabel} value={code} onChange={(e) => setCode(e.target.value)} />
+                <input type="password" autoComplete="off" maxLength={4096} className="cl-settings__input" aria-label={S.pairJoinLabel} placeholder={S.pairJoinLabel} value={code} onChange={(e) => setCode(e.target.value)} />
                 <button type="submit" className="cl-settings__button" disabled={code.trim() === ""}>
                   {S.pairJoin}
                 </button>
@@ -336,6 +337,8 @@ function Pairing({ props }: { props: SettingsModalProps }) {
         <div className="cl-settings__pair" role="status">
           {p.ended !== undefined ? (
             <p className="cl-settings__note">{p.ended}</p>
+          ) : p.joining ? (
+            <p className="cl-settings__note" data-pairing-step="joining">{S.pairWaitingHost(p.peerName)}<br /><strong>{p.words?.join(" ")}</strong></p>
           ) : p.checking ? (
             <p className="cl-settings__note" data-pairing-step="card">{S.pairWaitingCard(p.peerName)}</p>
           ) : lapsed ? (
@@ -740,13 +743,20 @@ function Page({ props }: { props: SettingsModalProps }) {
         </>
       );
     case "devices":
+      if (props.item === "setup-join" && props.onPairJoin) return <>
+        <Pairing props={props} />
+        {props.onOpenSetup && (!props.pairing || props.pairing.ended !== undefined) &&
+          <button type="button" className="cl-settings__button" onClick={props.onOpenSetup}>
+            {props.pairing?.ended === S.pairDone ? "Review this computer’s setup" : "Set up separately"}
+          </button>}
+      </>;
       return (
         <>
           <h3 className="cl-settings__subhead">{S.devices}</h3>
           <p className="cl-settings__note">{S.devicesDetail}</p>
           {values.botsRun && <p className="cl-settings__note" role="status">{values.botsRun}</p>}
           {values.devices.map((d) => (
-            <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words))].filter(Boolean).join(" · ")}>
+            <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], ...(d.apps ?? []).map((app) => app === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words))].filter(Boolean).join(" · ")}>
               {d.kind === "computer" && !d.main && props.onMakeMain && (
                 <button type="button" className="cl-settings__button" aria-label={S.makeMain(d.name)} onClick={() => props.onMakeMain?.(d.id)}>
                   {S.makeMainLabel}

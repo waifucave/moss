@@ -58,7 +58,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
 
   // The welcome setup guide (§3.3)
   "moss.core.welcome.title": "Welcome to MOSS Code",
-  "moss.core.welcome.intro": "MOSS Code needs a model to talk to. Sign in to a subscription you have, or paste an API key.",
+  "moss.core.welcome.intro": "Use your provider. Eligible keys and supported sign-ins sync to paired computers.",
   "moss.core.welcome.loading": "Looking for model providers…",
   "moss.core.welcome.search": "Search providers",
   "moss.core.welcome.no-match": "No provider matches that.",

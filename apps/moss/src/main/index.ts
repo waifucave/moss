@@ -6,6 +6,8 @@ import { MenuPanel } from "./menu-panel";
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
+import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,6 +67,8 @@ const headless = args.headless;
 // The dev overrides (the engine binary, the token, the user-data folder) count only in an unpackaged or dev run.
 const devOverrides = !app.isPackaged || profile === "dev";
 const home = engineHome(process.env);
+const guideProgress = setupProgress(home, "moss");
+const localEnvironment = hostname().split(".")[0];
 /** The dev copy (`bun run dev:copy`; unpackaged and dev only, never a packaged build): its mark in the title. */
 const devCopy = devCopyOf(process.env, { packaged: app.isPackaged, profile });
 const devIcon = devAppIcon({ profile, packaged: app.isPackaged, platform: process.platform });
@@ -854,7 +858,8 @@ function wireBridge(): void {
       } else void openWindow();
     }
   });
-  handle("moss:view", () => engine.view());
+  handle("moss:view", () => ({ ...engine.view(), localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current }));
+  handle("moss:guide-step", (_w, a) => { guideProgress.save(a.step); });
   // The page's start: what is behind it (sync, so its first paint is the right one). Only MOSS's own page is told.
   ipcMain.on("moss:material", (event) => { event.returnValue = fromPage(event) !== undefined ? windowMaterial : "none"; });
   ipcMain.on(WINDOW_PAUSED_SYNC_CHANNEL, (event) => {
@@ -912,9 +917,9 @@ function wireBridge(): void {
     const name = typeof a.name === "string" ? a.name.trim().slice(0, 80) : "";
     if (name === "") return { ok: false, why: "A bot needs a name." };
     if (!personPressed(w)) return { ok: false, why: "A bot is made only right after your own key press or click." };
-    const pin = ProtocolBotFace.safeParse({ material: a.material });
-    if (!pin.success) return { ok: false, why: "Unknown material." };
-    return engine.createBot(name, str(a.model, 200), pin.data.material);
+    const face = ProtocolBotFace.safeParse(a.face);
+    if (a.face !== undefined && !face.success) return { ok: false, why: "Choose a face again." };
+    return engine.createBot(name, str(a.model, 200), face.data);
   });
   on("moss:mark-read", (w, a) => {
     if (w !== mainWindow && !w.isFocused()) return;
@@ -1024,6 +1029,7 @@ function wireBridge(): void {
     return engine.setBotSetting(bot, pluginId, key, a.value ?? null);
   });
   // The look: read (and applied) when the window asks; a pick is the person's own press, applied once the engine kept it.
+  handle("moss:retry-engine", () => { connection.retryNow(); });
   handle("moss:appearance", async () => {
     const r = await engine.appearance();
     if ("theme" in r) applyTheme(r.theme);
@@ -1068,7 +1074,7 @@ function wireBridge(): void {
   });
 
   // Pairing a device and removing one (spec §8.1): each the person's own press; the engine raises the sealed card for adding
-  // (itself, once the other device is in: it draws the four words, this window never has them) and for removing, and the router places
+  // (itself, once the other device is in: the joining window shows the words for comparison) and for removing, and the router places
   // it in this window. Nothing here applies either, and there is no call that confirms.
   const pairingPress = (w: BrowserWindow): { ok: false; why: string } | undefined =>
     personPressed(w) ? undefined : { ok: false, why: "Pairing starts only right after your own key press or click." };
@@ -1270,7 +1276,7 @@ function wireBridge(): void {
     menuPanel?.update(v);
     menuPanel?.window?.webContents.send("moss:view", v);
     const w = mainWindow;
-    if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", v);
+    if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", { ...v, localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current });
     pushPresence();
   });
   engine.onMessage((bot, m) => { mainWindow?.webContents.send("moss:message", bot, m); menuPanel?.window?.webContents.send("moss:message", bot, m); });

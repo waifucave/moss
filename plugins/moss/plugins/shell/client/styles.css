@@ -1723,3 +1723,23 @@ button.cl-tab--start[data-selected] {
     mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
 }
+
+.cl-first-project {
+  box-sizing: border-box;
+  width: min(94vw, 560px);
+  max-height: 92vh;
+  overflow: auto;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-large);
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+  padding: var(--moss-space-l);
+}
+.cl-first-project > button { float: right; }
+.cl-first-sun {
+  display: grid;
+  place-items: center;
+  height: 134px;
+  background: radial-gradient(ellipse 42% 10% at 50% 86%, color-mix(in srgb, var(--moss-color-attention-text) 38%, transparent), transparent),
+    radial-gradient(circle 66px, color-mix(in srgb, var(--moss-color-attention-text) 40%, transparent), color-mix(in srgb, var(--moss-color-attention-text) 5%, transparent) 99%, transparent);
+}

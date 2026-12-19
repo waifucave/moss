@@ -257,8 +257,8 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   // value as it was and must not put it back on the screen (the stored value is the press's already; window row 13).
   const pressedSince = useRef(new Set<string>());
   // Pairing and removing a device (spec §8.1): the user's own press in this page's frame (`devices.manage`). Adding a device is the
-  // engine's sealed card, raised by the engine itself once the other device is in: it draws the four words, this page never has them
-  // (the door cuts them from every result, the engine from every event) and has no call that confirms. What the page is told is the
+  // engine's sealed card, raised by the engine itself once the other device is in: only the join result carries the comparison words
+  // (the engine cuts them from every app event) and has no call that confirms. What the page is told is the
   // step and the other device's name (`pairing_changed`); removing a device is a card too (`device.revoke` answers `applied: false`
   // and its id, and the window closes Settings while the card waits).
   const [pairing, setPairing] = useState<SettingsPairing | undefined>(undefined);
@@ -338,7 +338,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
   const pairingFailed = (err: unknown): void => {
     pairingRef.current = undefined;
-    setPairing({ ended: S.pairFailed(err instanceof Error ? err.message : "") });
+    setPairing({ ended: S.pairFailed(item !== "setup-join" && err instanceof Error ? err.message : "") });
   };
   // The core's choice, read again, is what the control shows from then on.
   useEffect(() => setThemePick(undefined), [loaded]);
@@ -421,7 +421,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       { id: "automatic", label: "Fully automatic" },
     ],
     ...(botsRun ? { botsRun } : {}),
-    devices: devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
+    devices: devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
   };
 
   const onChange = (path: string, value: unknown) => {
@@ -530,7 +530,10 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
             },
             onPairJoin: (code: string) => {
               void pairCall("device.pair.join", { code }).then(
-                (r: { pairingId: string }) => { pairingRef.current = { id: r.pairingId }; setPairing({ checking: true }); },
+                (r: { pairingId: string; peerName?: string; words?: string[] }) => {
+                  pairingRef.current = { id: r.pairingId };
+                  setPairing({ checking: true, joining: true, ...(r.peerName ? { peerName: r.peerName } : {}), ...(r.words ? { words: r.words } : {}) });
+                },
                 pairingFailed,
               );
             },

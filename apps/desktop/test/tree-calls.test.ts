@@ -767,7 +767,21 @@ describe("the door, table by table: what each entry needs, with what press", () 
     for (const [m, w] of Object.entries(WORST)) if (w === "read") expect([m, EXPECTED[m]!.gesture]).toEqual([m, false]);
   });
 
-  test("each entry: a third party's part holding the capability passes (with the press where one is needed); without the press, or with none of the capabilities, nothing reaches the app's connection", async () => {
+  test("only the bundled Settings page with a fresh press can join and show comparison words", async () => {
+    const method = "device.pair.join";
+    const calls: string[] = [];
+    const result = { pairingId: "pair", peerName: "Studio", words: ["apple", "tree", "green", "field"] };
+    const join = (gesture: boolean) => routeCall(route({
+      tree: { windowId: 1, pluginId: SETTINGS_PART }, method, params: { code: "example" }, gesture,
+      request: async (name) => { calls.push(name); return result; },
+    }).r);
+    await expect(join(false)).rejects.toThrow("only right after the user's own");
+    expect(calls).toEqual([]);
+    expect(await join(true)).toEqual(result);
+    expect(calls).toEqual([method]);
+  });
+
+  test("each entry enforces its capabilities, press and Settings-only restrictions", async () => {
     for (const [method, want] of Object.entries(EXPECTED)) {
       expect([method, needsOf(TREE_CALLS[method]!, paramsFor(method, THIRD, new PickTokens())).slice().sort()]).toEqual([method, want.needs.slice().sort()]);
       expect([method, TREE_CALLS[method]!.disposition === "gesture"]).toEqual([method, want.gesture]);
@@ -781,8 +795,8 @@ describe("the door, table by table: what each entry needs, with what press", () 
           const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
-          // The settings list is the bundled settings part's alone: a third party holding app.settings is refused it.
-          if (SETTINGS_LIST_CALLS.has(method)) {
+          // A third party cannot supply a pairing code, even when it holds devices.manage and a fresh press.
+          if (SETTINGS_LIST_CALLS.has(method) || method === "device.pair.join") {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, `${method} is MOSS's own Settings page's`, []]);
             continue;
           }
@@ -817,7 +831,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
     };
     for (const [part, methods] of Object.entries(makes)) for (const m of methods) expect([part, m, verdict(part, m, paramsFor(m, part, new PickTokens(), part === BOT_EDITOR_PART ? "bots.edit" : part === SHELL_PART ? "sessions.start" : "")).ok]).toEqual([part, m, true]);
     const src = readFileSync(join(import.meta.dir, "../src/main/ui/tree-calls.ts"), "utf8");
-    // The one bundled id the door names: the settings part, for the settings list alone (SETTINGS_PART).
+    // The one bundled id the door names: the settings part, for the settings list and entering a pairing code (SETTINGS_PART).
     expect(src.match(/"moss\/[a-z-]+"/g)).toEqual(['"moss/settings"']);
   });
 

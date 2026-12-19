@@ -138,6 +138,10 @@ export async function proveServer(client: Pick<DaemonClient, "request">, appToke
 export class Pair {
   private readonly timing: PairTiming;
   private readonly now: () => number;
+  // Wake the existing loop, never launch a concurrent dial or bypass its checks.
+  private wakeRetry?: () => void;
+  retryNow(): void { this.wakeRetry?.(); }
+
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly log: (line: string) => void;
   private readonly handlers = new Map<string, RequestHandler>();
@@ -450,7 +454,8 @@ export class Pair {
         this.log(`pair: no daemon for ${Math.round(down / 1000)} s: the window says MOSS can't start; still trying`);
         this.setState({ kind: "unavailable", reason: STUCK_REASON });
       }
-      await this.sleep(gap);
+      await Promise.race([this.sleep(gap), new Promise<void>((resolve) => { this.wakeRetry = resolve; })]);
+      this.wakeRetry = undefined;
       if (down > 10_000) gap = Math.min(this.timing.maxBackoffMs, gap * 2);
     }
   }

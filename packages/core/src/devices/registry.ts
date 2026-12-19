@@ -372,6 +372,15 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return d ? { ...d } : undefined;
   }
 
+  /** One removal unit, with separate link and answer keys for the two apps. */
+  phoneFamily(id: string): string[] {
+    const d = this.#find(id);
+    if (d?.kind !== "phone") return [id];
+    const root = d.phoneParent ?? id;
+    const child = this.#state.devices.find((x) => x.phoneParent === root && x.revokedAt === undefined);
+    return child ? [root, child.id] : [root];
+  }
+
   async add(device: Omit<DeviceRecord, "addedAt" | "addedBy" | "revokedAt">, proof: PairingProof): Promise<DeviceRecord> {
     const existing = this.#find(device.id);
     if (existing && existing.revokedAt === undefined) throw new ContractError("conflict", `${device.id} is already paired`);
@@ -390,7 +399,18 @@ export class FileDeviceRegistry implements DeviceRegistry {
     // Every computer has its tree name (§9.1; lane J's ask): the one it names, if it passes lane J's rules, else one made
     // from its name; unique here ignoring case, with a `-2` on a collision (S4 of H-M1's review).
     const computer = device.runsCore ? { computer: this.#treeName(device.computer ?? device.name, device.id) } : {};
+    // Recheck after the asynchronous id derivation. No await between eligibility, insertion and save.
+    if (this.#find(device.id) || device.phoneParent !== undefined) throw new ContractError("refused", "invalid device registration");
     const record: DeviceRecord = { ...stripUndefined(device), ...computer, addedAt: this.#clock.now(), addedBy: proof.via };
+    if ("phoneParent" in proof) {
+      const first = this.#find(proof.phoneParent);
+      if (!first || first.kind !== "phone" || first.runsCore || first.revokedAt !== undefined || first.phoneParent || !first.app ||
+          !first.answerKey || !this.pairWith(first.id) || device.kind !== "phone" || device.runsCore || !device.app ||
+          first.app === device.app || !device.answerKey || first.answerKey.publicKey === device.answerKey.publicKey ||
+          first.os !== device.os || this.phoneFamily(first.id).length !== 1) throw new ContractError("refused", "this phone cannot add another app");
+      record.phoneParent = first.id;
+      record.name = first.name;
+    }
     this.#state.devices.push(record);
     this.#save();
     this.#listeners.emit({ type: "added", device: { ...record } });
@@ -409,11 +429,22 @@ export class FileDeviceRegistry implements DeviceRegistry {
   }
 
   async revoke(id: string, reason?: string): Promise<void> {
-    if (id === this.#state.self) throw new ContractError("refused", "this device can't revoke itself");
+    // Mark every member before starting any asynchronous rotation or notifying listeners.
+    const family = this.phoneFamily(id);
+    if (family.includes(this.#state.self)) throw new ContractError("refused", "this device can't revoke itself");
+    const active = family.filter((member) => this.#find(member)?.revokedAt === undefined);
+    for (const member of active) {
+      const d = this.#find(member);
+      if (!d) throw new ContractError("not_found", `no device ${member}`);
+      d.revokedAt = this.#clock.now();
+    }
+    await Promise.all(active.map((member) => this.#finishRevoke(member, reason)));
+  }
+
+  async #finishRevoke(id: string, reason?: string): Promise<void> {
     const d = this.#find(id);
     if (!d) throw new ContractError("not_found", `no device ${id}`);
-    if (d.revokedAt !== undefined) return;
-    d.revokedAt = this.#clock.now();
+    if (d.revokedAt === undefined) return;
     // Its program keys go at once (lane XC): nothing it signed counts here again. And everything this holder kept about
     // them (xc-6): the last message's time, when each key was taken, a key waiting on a card, the declined and the
     // retired keys, so none of it outlives the record.

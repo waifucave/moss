@@ -104,10 +104,10 @@ export function cardMethods(broker: () => CardBroker | undefined, capabilitiesOf
     },
     [APPROVALS_METHODS.cardAnswer.name]: async (conn, params) => {
       const p = params as { id: string; hash: string; option: string; proof: CardAnswerProof; children?: string[] };
-      const refuse = (why: Exclude<AnswerResult, "accepted">, reason = REASONS[why]) => {
+      const refuse = (why: Exclude<AnswerResult, "accepted">, gateReason?: string) => {
         // Only log an engine-issued id and a fixed reason, never the submitted id or answer.
-        gates.log?.(`card ${up().get(p.id)?.card.id ?? "unknown"} answer refused: ${why}`);
-        return { accepted: false, reason };
+        gates.log?.(`card ${up().get(p.id)?.card.id ?? "unknown"} answer refused: ${gateReason ?? why}`);
+        return { accepted: false, reason: gateReason ?? REASONS[why] };
       };
       const device = linkDevice(conn.role, conn.caller);
       // A test-marked build: the harness's own `cli` connection (the user's, outside any session) is marked, so the

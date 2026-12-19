@@ -333,6 +333,56 @@ async fn pairs_calls_hears_and_answers_cards_then_is_revoked() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn two_apps_have_independent_links_and_one_removal_on_each_computer() {
+    if !enabled() { return; }
+    let mut first = Engine::start().await;
+    let mut second = Engine::start().await;
+    // Each app has a separate private host slot for each computer, as in the two platform clients.
+    for engine in [&mut first, &mut second] {
+        let moss = phone(Arc::new(MemStorage::default()));
+        let code = phone(Arc::new(MemStorage::default()));
+        let shared = Arc::new(MemStorage::default());
+        let host = pair(engine, &moss, None, true).await.0.unwrap();
+        moss.share_phone_pairing(host.id.clone(), shared.clone()).unwrap();
+        let other_store = Arc::new(MemStorage::default());
+        assert!(code.clone().join_phone_pairing(host.id.clone(), PhoneApp::Code, other_store).await.is_err());
+        assert!(code.clone().join_phone_pairing(host.id.clone(), PhoneApp::Moss, shared.clone()).await.is_err());
+        let before = engine.ok(json!({ "cmd": "devices" })).await;
+        assert_eq!(before["devices"].as_array().unwrap().iter().find(|d| d["kind"] == "phone").unwrap()["apps"], json!(["moss"]));
+        let attached = code.clone().join_phone_pairing(host.id.clone(), PhoneApp::Code, shared.clone()).await.unwrap();
+        assert_eq!(attached.id, host.id);
+        assert_ne!(attached.pair_id, host.pair_id);
+        assert_ne!(code.identity().device_id, moss.identity().device_id);
+        assert_ne!(code.identity().answer_key, moss.identity().answer_key);
+        assert!(shared.0.lock().unwrap().is_empty());
+        assert_eq!(engine.ok(json!({ "cmd": "addCards" })).await, json!(0));
+        let opts = || ConnectOptions { client_name: "phone apps".into(), areas: vec!["devices".into()], call_timeout_ms: 30_000 };
+        let a = moss.clone().connect(host.id.clone(), opts()).await.unwrap();
+        let b = code.clone().connect(host.id.clone(), opts()).await.unwrap();
+        for link in [&a, &b] {
+            until_event(link, "both apps connected", |e| matches!(e, ConnEvent::Up)).await;
+        }
+        for link in [&a, &b] {
+            let devices: Value = serde_json::from_str(&link.call("device.list".into(), "{}".into()).await.unwrap()).unwrap();
+            let phones: Vec<_> = devices["devices"].as_array().unwrap().iter().filter(|d| d["kind"] == "phone").collect();
+            assert_eq!(phones.len(), 1);
+            assert_eq!(phones[0]["apps"], json!(["moss", "code"]));
+            assert_eq!(phones[0]["online"], true);
+        }
+        engine.ok(json!({ "cmd": "revoke", "device": moss.identity().device_id })).await;
+        for link in [&a, &b] {
+            until_event(link, "both apps revoked", |e| matches!(e, ConnEvent::Revoked)).await;
+            assert!(link.call("device.list".into(), "{}".into()).await.is_err());
+            link.disconnect();
+        }
+        moss.shutdown().await;
+        code.shutdown().await;
+    }
+    first.stop().await;
+    second.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn refusals_at_pairing() {
     if !enabled() {
         return;

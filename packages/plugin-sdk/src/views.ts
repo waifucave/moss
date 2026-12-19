@@ -125,6 +125,7 @@ export type DeviceView = {
   computer?: string;
   hasDisplay?: boolean;
   app?: "moss" | "code";
+  apps?: ("moss" | "code")[];
   online: boolean;
   link?: {
     peer: string;

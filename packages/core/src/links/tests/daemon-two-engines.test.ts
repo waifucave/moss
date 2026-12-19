@@ -1,6 +1,6 @@
 // Lane XC, step 4's host-level proof: two real daemons on two temp homes, each with its own link sidecar (the built
 // `moss-link`) on loopback with no relay and no lookup, pair as a person does in the apps (A's QR, B's join, the engine's
-// own add card on each side with the four words, each pressed) and then A reads a file on B's disk through the tree. Run by
+// own add card on Alpha with the four words) and then A reads a file on B's disk through the tree. Run by
 // the link job, which builds the sidecar (`MOSS_LINK_REQUIRE_BINARY=1`); skipped where it isn't built, and on Windows.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -152,15 +152,17 @@ const wordsHeard = (c: Conn): string[] | undefined => c.heard
 type Engine = Awaited<ReturnType<typeof engine>>;
 
 /** As a person pairs today (in the apps): Alpha's app begins, Beta's joins with the QR, the engine raises its own add card
- *  on each side with the four words, and each is pressed. The terminals only listen: the same four words on both. */
+ *  on Alpha with the four words. The terminals only listen: the same four words on both. */
 async function pairEngines(a: Engine, b: Engine): Promise<void> {
   const begun = await ok<{ pairingId: string; qr: string }>(a.app, "device.pair.begin", {});
-  await ok(b.app, "device.pair.join", { code: begun.qr });
+  const joined = await ok<{ words: string[] }>(b.app, "device.pair.join", { code: begun.qr });
   const wa = await until("Alpha's terminal hearing the words", () => wordsHeard(a.terminal));
   const wb = await until("Beta's terminal hearing the words", () => wordsHeard(b.terminal));
   expect(wa).toEqual(wb);
-  for (const e of [a, b]) {
-    const broker = e.daemon.mossParts.broker()!;
+  expect(joined.words).toEqual(wa);
+  expect(b.daemon.mossParts.broker()!.cards().some((k) => k.change === "device-add")).toBe(false);
+  {
+    const broker = a.daemon.mossParts.broker()!;
     const card = await until("the add card", () => broker.cards().find((k) => JSON.stringify(k).includes(wa.join(" "))));
     expect(await broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
   }
