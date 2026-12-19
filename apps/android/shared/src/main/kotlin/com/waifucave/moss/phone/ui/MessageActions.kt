@@ -51,7 +51,7 @@ internal fun QuoteStrip(text: String, close: (() -> Unit)? = null) {
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(3.dp).height(28.dp).background(c.secondary, RoundedCornerShape(2.dp)))
         FadingText(text, MossType.footnote, c.text, Modifier.weight(1f).padding(10.dp), maxLines = 2)
-        if (close != null) IconButton(onClick = close) { Icon(Icons.Filled.Close, "Cancel reply") }
+        if (close != null) IconButton(onClick = close) { Icon(Icons.Filled.Close, "Cancel reply", tint = c.text) }
     }
 }
 

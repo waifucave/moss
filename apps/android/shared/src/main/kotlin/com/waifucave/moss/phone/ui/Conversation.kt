@@ -424,7 +424,7 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
                 navigationIcon = {
-                    Row {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         RoundButton(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", onClick = onBack)
                         if (search != null) RoundButton(Icons.Filled.Search, "Search bots", onClick = search)
                     }
