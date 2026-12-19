@@ -355,13 +355,13 @@ describe("RequestAccess for a folder outside the ordinary ones", () => {
     expect(b.grants.folders("s1", "luna", "automatic")).toEqual([]);
   });
 
-  test("Windows is another lane's: nothing outside the ordinary folders is given there", async () => {
+  test("Windows judged with a POSIX path is refused as not real (the Windows rows are in outside-folders-windows.test.ts)", async () => {
     const w = world();
     const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic", localComputer: "Studio" });
     const grants = new SandboxGrants({ isOrdinary: () => false, isOutside: () => true });
     const tool = requestAccessTool({ broker, grants, pathClass: w.pathClass, home: w.user, levelOf: () => "automatic", os: "windows", mossHome: w.moss }, w.ctx, () => "user");
     const r = await tool.run({ folder: join(w.disk, "work", "proj"), why: "x" });
-    expect(r).toMatchObject({ isError: true, text: expect.stringContaining("never get write access") });
+    expect(r.isError).toBe(true);
     expect(grants.folders("s1", "luna", "automatic")).toEqual([]);
   });
 

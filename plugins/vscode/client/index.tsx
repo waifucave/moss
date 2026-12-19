@@ -4,8 +4,8 @@
 // stops it 15 minutes after the last one closed; this half asks it for the page, says it is still open, and shows a Reload
 // bar when the engine started the server again.
 import { useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState } from "react";
-import { lookOf } from "../shared/look";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { foldedAt, lookOf } from "../shared/look";
 import { BEAT_MS, DIRTY_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
 
 export interface EditorPanelProps { session?: string }
@@ -23,8 +23,27 @@ const centered = { position: "absolute", inset: 0, display: "grid", placeItems: 
 export function EditorPanel({ props }: { props: EditorPanelProps }) {
   const api = usePluginApi();
   const tokens = useTokens();
-  const look = useRef(lookOf(tokens));
-  look.current = lookOf(tokens);
+  /** The panel's own width, folded or wide (`shared/look.ts`): measured on the root below, before the open asks with it, and —
+   *  because a panel can mount hidden (width 0) before its tab comes to the front — once more at the first nonzero width, then
+   *  never again: the fold it drives is the editor's start-up hiding of its side bar, and chasing every later resize would churn
+   *  the editor's settings for no later effect. */
+  const box = useRef<HTMLDivElement | null>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el === null) return;
+    const at = el.clientWidth;
+    if (at > 0) { setNarrow(foldedAt(at)); return; }
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? 0;
+      if (w > 0) { setNarrow(foldedAt(w)); ro.disconnect(); }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const look = useRef(lookOf(tokens, narrow));
+  look.current = lookOf(tokens, narrow);
   /** The look the host half last got (with the open, or after a change). */
   const lookGiven = useRef<string | undefined>(undefined);
   const lease = useRef(newLease());
@@ -136,7 +155,7 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
 
   if (view.kind === "ready") {
     return (
-      <div style={{ position: "relative", width: "100%", height: "100%", display: "flex", flexDirection: "column" }}>
+      <div ref={box} style={{ position: "relative", width: "100%", height: "100%", display: "flex", flexDirection: "column" }}>
         {restarted && (
           <div role="status" data-vscode="reload-bar" style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 10px" }}>
             <span style={{ flex: 1 }}>The editor's server was restarted.</span>
@@ -151,7 +170,7 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
     );
   }
   return (
-    <div style={{ position: "relative", width: "100%", height: "100%" }}>
+    <div ref={box} style={{ position: "relative", width: "100%", height: "100%" }}>
       <div role="status" data-vscode={view.kind} style={centered}>
         {view.kind === "loading" && "Opening MOSS Editor…"}
         {view.kind === "elsewhere" && elsewhereLine(view.computer)}

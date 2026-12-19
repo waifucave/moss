@@ -223,8 +223,16 @@ const font = (tokens: Tokens, name: string): string | undefined => {
   return typeof v === "string" && v.length < 300 && !/[;{}<>]/.test(v) ? v : undefined;
 };
 
-/** The editor's look for these tokens. A token that is missing or isn't a hex colour leaves its key out (the theme's own stays). */
-export function lookOf(tokens: Tokens): Look {
+/** Below this width (px) the panel is a narrow side panel (the drawer's default is 460): the editor folds its bars, as the
+ *  neighbouring panels fold theirs (the Files header drops its computer whole, Sheets puts what doesn't fit in More): the primary
+ *  side bar starts folded (its activity-bar mark unfolds it, the click behaviour already set below) and the breadcrumb row is off,
+ *  so the editor itself has the room. A width of 0 (not measured yet) is wide. */
+export const NARROW_PANEL_PX = 600;
+export const foldedAt = (width: number): boolean => width > 0 && width < NARROW_PANEL_PX;
+
+/** The editor's look for these tokens. A token that is missing or isn't a hex colour leaves its key out (the theme's own stays).
+ *  `narrow` is the panel's own width folding its bars (above); the person's own settings still win over both forms. */
+export function lookOf(tokens: Tokens, narrow = false): Look {
   const scheme = schemeOf(tokens);
   const colors: Record<string, string> = {};
   for (const [key, token] of Object.entries(COLOR_KEYS)) {
@@ -255,6 +263,8 @@ export function lookOf(tokens: Tokens): Look {
     // maximise and close marks doubling the panel's own: it starts hidden, and the chat it is for is off (MOSS's sessions are the chat).
     "workbench.secondarySideBar.defaultVisibility": "hidden",
     "chat.disableAIFeatures": true,
+    // A narrow panel folds its bars whole (above): the primary side bar and the breadcrumbs give way before the editor's text does.
+    ...(narrow ? { "workbench.primarySideBar.defaultVisibility": "hidden", "breadcrumbs.enabled": false } : {}),
   };
   if (mono !== undefined) settings["editor.fontFamily"] = mono;
   if (mono !== undefined) settings["terminal.integrated.fontFamily"] = mono;
@@ -266,6 +276,7 @@ export const LOOK_KEYS: readonly string[] = [
   "workbench.colorTheme", "window.autoDetectColorScheme", "workbench.colorCustomizations", "workbench.startupEditor", "workbench.tips.enabled",
   "workbench.layoutControl.enabled", "window.commandCenter", "window.menuBarVisibility", "telemetry.telemetryLevel", "update.mode",
   "editor.minimap.enabled", "workbench.activityBar.iconClickBehavior", "workbench.secondarySideBar.defaultVisibility", "chat.disableAIFeatures",
+  "workbench.primarySideBar.defaultVisibility", "breadcrumbs.enabled",
   "editor.fontFamily", "terminal.integrated.fontFamily",
 ];
 
