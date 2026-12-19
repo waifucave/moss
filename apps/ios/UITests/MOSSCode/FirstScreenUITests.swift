@@ -30,6 +30,7 @@ final class FirstScreenCodeUITests: XCTestCase {
     func testThePanelHasTheSystemBarAndTheHostsAtItsBottom() {
         let app = launch(["-screen", "sessions", "-scenario", "threeHosts"])
         XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 30))
+        XCTAssertFalse(app.scrollViews["conversation-transcript"].exists, "the covered session is not an accessible page")
         let plus = app.buttons["new"]
         XCTAssertTrue(plus.isHittable); XCTAssertEqual(plus.label, "New session")
         XCTAssertTrue(app.navigationBars.firstMatch.exists)
