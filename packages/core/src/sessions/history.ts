@@ -278,16 +278,17 @@ export function phoneViewOf(event: SessionEvent, log?: () => readonly SessionEve
   // keeps its `n`, `name`, `kind`, `state`, `size`, `reason` and `preview`; `written` and `treePath` go. The
   // preview rides along (kept whole by `capEvent` below, or left out past its ceiling): it is the picture the
   // phone draws without fetching the file.
-  if ((event.type === "assistant_message" || (event.type as string) === "reply_files") && event.files !== undefined) {
+  const replyFiles = (event as { files?: readonly { n: number; name: string; kind: string; state: string; size?: number; reason?: string; preview?: string }[] }).files;
+  if ((event.type === "assistant_message" || (event.type as string) === "reply_files") && replyFiles !== undefined) {
     return {
       ...event,
-      files: event.files.map((f) => ({
+      files: replyFiles.map((f) => ({
         n: f.n, name: f.name, kind: f.kind, state: f.state,
         ...(f.size === undefined ? {} : { size: f.size }),
         ...(f.reason === undefined ? {} : { reason: f.reason }),
         ...(f.preview === undefined ? {} : { preview: f.preview }),
       })),
-    };
+    } as SessionEvent;
   }
   // A plugin tool's display title and result display (`runtime-sdk/tool-display.ts`): plugin-supplied text the phone
   // has no renderer for, withheld rather than relied on to be ignored.
