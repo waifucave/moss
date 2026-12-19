@@ -650,7 +650,10 @@ export class PluginMcp {
           const need = needs?.[t.name as string];
           return need === undefined || granted.includes(need);
         }).map((t) => {
-          // The tool's `title`, for display only (plain, one line, 60 at most); its MCP `annotations` are never read.
+          // The tool's `title`, for display only (plain, one line, 60 at most). Of its MCP `annotations` only
+          // `readOnlyHint` is read, and only `true` is kept: it rides this computer's listing to another
+          // computer, where it decides only whether a `run_tool` call of this tool may run beside a round's
+          // other calls (`tree/run-tool.ts`); every other annotation is never read.
           const title = toolDisplayTitle(t.title);
           // MCP Apps: the page the tool names and who may call it (`_meta.ui`), read once here, checked, and kept small.
           const resourceUri = uiResourceUriOf(t);
@@ -666,6 +669,7 @@ export class PluginMcp {
             inputSchema: (isObject(t.inputSchema) ? { ...t.inputSchema, type: "object" } : { type: "object" }) as McpToolDef["inputSchema"],
             ...(title === undefined ? {} : { title }),
             ...(ui === undefined ? {} : { ui }),
+            ...(isObject(t.annotations) && t.annotations.readOnlyHint === true ? { annotations: { readOnlyHint: true } } : {}),
             ...(byLevel.texts === undefined ? {} : { descriptionByLevel: byLevel.texts }),
           };
         });

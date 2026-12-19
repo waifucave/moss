@@ -287,7 +287,11 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.117 → 0.0.119 (the shell-task kit, exec's top level when offered, path keys without starting git): checked 2026-12-18 with `git diff v0.0.117 v0.0.119 --
     // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.119");
+    // 0.0.119 → 0.0.120 (a host server's per-call `concurrentCalls` answer): checked 2026-12-19 with `git diff v0.0.119 v0.0.120 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.120 → 0.0.121 (the web package's media entry): checked 2026-12-19 with `git diff v0.0.120 v0.0.121 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.121");
   });
 
 

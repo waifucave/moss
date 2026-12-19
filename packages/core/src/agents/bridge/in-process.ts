@@ -57,6 +57,23 @@ export async function inProcessBridgeServer(h: BridgeHandlers, o: InProcessBridg
       }
     },
   };
+  // Agent SDK 0.0.120: the per-call concurrency answers the listed tools carry (`BridgeToolDef.concurrentWhen`,
+  // `run_tool`'s today), keyed by the server's own tool name. Asked again here at scheduling time and only an
+  // exact `true` is concurrent, a throw or any other answer serial, so a predicate that cannot answer never
+  // fails the call it was judging (the runtime swallows the same way). Absent on every tool: no declaration,
+  // and the runtime schedules as before. This server runs in-process with the runtime, so the functions reach
+  // it; the stdio bridge's external agent gets none, as its listing carries none.
+  const concurrentCalls: Record<string, (input: unknown) => boolean> = {};
+  for (const t of list) {
+    if (t.concurrentWhen === undefined) continue;
+    concurrentCalls[t.name] = (input) => {
+      try {
+        return t.concurrentWhen?.(input) === true;
+      } catch {
+        return false;
+      }
+    };
+  }
   // `Glossary` is the runtime's host tool search (`hostToolSearch`), which it takes by its plain name.
-  return { type: "sdk", name: o.name, instance, toolNames: { [GLOSSARY.name]: GLOSSARY.name } };
+  return { type: "sdk", name: o.name, instance, toolNames: { [GLOSSARY.name]: GLOSSARY.name }, ...(Object.keys(concurrentCalls).length > 0 ? { concurrentCalls } : {}) };
 }
