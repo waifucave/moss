@@ -554,6 +554,20 @@ describe("posts, prompts and the reader", () => {
     expect(calls.map((c) => c.url)).toEqual([oembed, "https://t.co/abc"]);
   });
 
+  test("an X post with a video goes to the video tools for its file (here: not installed, said once)", async () => {
+    const oembed = `https://publish.x.com/oembed?url=${encodeURIComponent("https://x.com/u/status/20")}`;
+    const htmlBody = `<blockquote class="twitter-tweet"><p lang="en">watch <a href="https://t.co/abc">this</a></p>&mdash; U Ser (@u) <a href="https://twitter.com/u/status/20">March 1, 2024</a></blockquote>`;
+    const { tools } = fake({
+      [oembed]: () => new Response(JSON.stringify({ html: htmlBody, author_name: "U Ser" }), { headers: { "content-type": "application/json" } }),
+      "https://t.co/abc": () => new Response("", { status: 302, headers: { location: "https://x.com/u/status/20/video/1" } }),
+    });
+    const r = await tools.call("WebFetch", { url: "https://x.com/u/status/20" }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(docText(r)).toContain("https://x.com/u/status/20/video/1");
+    expect(textOf(r)).toContain("aren't installed");
+    expect(links(r)).toEqual([]);
+  });
+
   test("a Reddit post without sign-in gives its title, author and community only", async () => {
     const R = "https://www.reddit.com/r/example/comments/abc123/a_title/";
     const oembed = `https://www.reddit.com/oembed?url=${encodeURIComponent(R)}`;
