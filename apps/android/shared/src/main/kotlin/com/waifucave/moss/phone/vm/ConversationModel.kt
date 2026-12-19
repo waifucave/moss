@@ -72,6 +72,9 @@ class ConversationModel(
     /** What a change of model or effort made during a turn says: when it takes effect. Cleared by the next one. */
     var changeNote by mutableStateOf<String?>(null)
         private set
+    /** The bot or conversation was deleted on the computer while open here: nothing more can be sent. */
+    var gone by mutableStateOf(false)
+        private set
     /** A read failed while the link was down: the conversation is read again when it is back. */
     private var readAgain = false
 
@@ -87,7 +90,7 @@ class ConversationModel(
         is Source.OfSession -> source.session.title ?: "Session"
     }
     val isRunning: Boolean get() = turnLine != null
-    val canSend: Boolean get() = draft.isNotBlank()
+    val canSend: Boolean get() = draft.isNotBlank() && !gone
 
     /** What this conversation keeps of its replies' interfaces (the verdict on each block, what was typed in it); in memory only. */
     val blocks = ReplyBlocks()
@@ -95,7 +98,7 @@ class ConversationModel(
     var pressInFlight by mutableStateOf(false)
         private set
     /** A reply's interface may send a press now: the turn is not running, no question waits and no press is on its way. */
-    val canPress: Boolean get() = !isRunning && question == null && !pressInFlight
+    val canPress: Boolean get() = !isRunning && question == null && !pressInFlight && !gone
     val placeholder: String get() = when (source) {
         is Source.OfBot -> "Message ${source.bot.name}"
         is Source.OfSession -> "Message"
@@ -215,12 +218,27 @@ class ConversationModel(
                 val o = offers
                 if (m != null && o != null && m != o.model) offers = o.copy(model = m, efforts = o.models.firstOrNull { it.id == m }?.efforts ?: o.efforts)
             }
+            is EngineEvent.BotRemoved -> if (source is Source.OfBot && event.id == source.bot.id) {
+                markGone("This bot was deleted on your computer.")
+            }
+            is EngineEvent.SessionRemoved -> if (event.id == sessionID) {
+                markGone(if (source is Source.OfBot) "This bot was deleted on your computer." else "This conversation was deleted on your computer.")
+            }
             else -> {}
         }
     }
 
+    private fun markGone(notice: String) {
+        gone = true
+        turnLine = null
+        question = null
+        failedSend = null
+        errorText = notice
+    }
+
     /** Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture). */
     suspend fun send(): Boolean {
+        if (gone) return false
         val text = draft.trim()
         if (text.isEmpty()) return false
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
@@ -244,6 +262,7 @@ class ConversationModel(
      * as they are. Says whether it went; when it didn't, the person is told and may press again.
      */
     suspend fun sendPress(text: String): Boolean {
+        if (gone) return false
         val words = text.trim()
         if (words.isEmpty() || pressInFlight) return false
         pressInFlight = true

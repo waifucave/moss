@@ -91,8 +91,12 @@ object Typed {
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }
         return when (val k = i.kind) {
             // A message that arrived `queued` waits for the next turn; later events change that (`DeliveryTracker`).
-            is ItemKind.User -> ChatMessage(i.id, MessageRole.user, k.text, i.at, device = k.device?.let(deviceName),
-                delivery = if (k.disposition is CDisposition.Queued) Delivery.Queued else null)
+            is ItemKind.User -> ChatMessage(
+                i.id, MessageRole.user, k.text, i.at,
+                device = k.device?.let(deviceName),
+                delivery = if (k.disposition is CDisposition.Queued) Delivery.Queued else null,
+                answersQuestion = k.answersQuestion,
+            )
             is ItemKind.Assistant -> k.text.takeIf { it.isNotEmpty() }?.let { ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, it, i.at) }
             // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
             is ItemKind.Agent -> ChatMessage.agentMessage(i.id, null, k.text, i.at, k.agent)
@@ -112,8 +116,11 @@ object Typed {
             is ItemKind.AgentStartRefused -> note(DeliveryWords.agentNotStarted(com.waifucave.moss.phone.ui.AgentLook.of(k.backend).name, k.reason))
             // A question where it was asked, then how it closed (the core decided the ending once: `QuestionEnd`).
             is ItemKind.QuestionAsked -> k.question.questions.firstOrNull()?.let { q ->
-                ChatMessage(i.id, MessageRole.question, q.question, i.at,
-                    question = AskedQuestion(k.question.callId, q.header, q.question, q.options.map { it.label }))
+                val parts = k.question.questions.map { p -> AskedQuestion.Part(p.header, p.question, p.options.map { it.label }) }
+                ChatMessage(
+                    i.id, MessageRole.question, q.question, i.at,
+                    question = AskedQuestion(k.question.callId, q.header, q.question, q.options.map { it.label }, parts = parts),
+                )
             }
             is ItemKind.QuestionResolved -> ChatMessage(i.id, MessageRole.question, "", i.at,
                 question = AskedQuestion(k.callId, text = "", state = questionState(k.end), closing = true))

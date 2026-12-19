@@ -108,6 +108,9 @@ class CoreEngineClient(
     private val followed = FollowSet()
     /** Per session: a message's time -> the smallest seq at that time (the screens page back by a message's time). */
     private val seqAt = HashMap<String, TreeMap<Long, Long>>()
+    /** Asked question text by call id (bounded), so an answer bubble whose question is on an older page can name it. */
+    private val questionTexts = LinkedHashMap<String, String>()
+    private val lookedFor = LinkedHashSet<String>()
 
     private suspend fun c(): Connection = connection() ?: throw IllegalStateException("not paired")
 
@@ -218,7 +221,20 @@ class CoreEngineClient(
                 events.tryEmit(EngineEvent.StatusLine(b.mainSession, if (b.state == BotState.thinking) "${b.name} is thinking" else null))
             }
             is ConnEvent.BotSummaryChanged -> events.tryEmit(EngineEvent.BotSummaryChanged(Typed.summary(e.summary)))
-            is ConnEvent.BotRemoved -> synchronized(this) { bots.remove(e.id) }
+            is ConnEvent.BotRemoved -> {
+                val main = synchronized(this) {
+                    val gone = bots.remove(e.id)
+                    gone?.mainSession?.also { s ->
+                        sessionKinds.remove(s)
+                        sessionModels.remove(s)
+                        trackers.remove(s)
+                        seqAt.remove(s)
+                        followed.stop(s)
+                    }
+                }
+                if (main != null) scope.launch { runCatching { calls.sessionDetach(main) } }
+                events.tryEmit(EngineEvent.BotRemoved(e.id))
+            }
             is ConnEvent.SessionChanged -> {
                 val s = Typed.session(e.session)
                 remember(s)
@@ -236,8 +252,17 @@ class CoreEngineClient(
                 events.tryEmit(EngineEvent.EventsMissed)
                 scope.launch { afterUp(); cardsAgain() }
             }
-            // A deleted session (`session_removed`): the Android lists don't drop it live yet; they do on their next read.
-            is ConnEvent.SessionRemoved -> {}
+            is ConnEvent.SessionRemoved -> {
+                val wasFollowed = synchronized(this) {
+                    sessionKinds.remove(e.id)
+                    sessionModels.remove(e.id)
+                    trackers.remove(e.id)
+                    seqAt.remove(e.id)
+                    followed.stop(e.id)
+                }
+                if (wasFollowed) scope.launch { runCatching { calls.sessionDetach(e.id) } }
+                events.tryEmit(EngineEvent.SessionRemoved(e.id))
+            }
             is ConnEvent.TamperedCard, is ConnEvent.MessageDropped, is ConnEvent.Closed -> {}
         }
     }
@@ -326,9 +351,25 @@ class CoreEngineClient(
         synchronized(t) { return Typed.observe(i, t) }
     }
 
+    private fun noteQuestionText(callId: String, text: String) {
+        if (text.isEmpty()) return
+        synchronized(this) {
+            questionTexts.remove(callId)
+            questionTexts[callId] = text
+            while (questionTexts.size > 256) questionTexts.remove(questionTexts.keys.first())
+        }
+    }
+
     private fun message(i: SessionItem): ChatMessage? {
         var m = Typed.message(i, isBot(i.session), ::deviceName) ?: return null
         m = tracker(i.session).let { t -> synchronized(t) { Typed.withMark(i, m, t) } }
+        val asked = m.question
+        if (asked != null && !asked.closing && asked.text.isNotEmpty()) noteQuestionText(asked.callId, asked.text)
+        val ans = m.answersQuestion
+        if (ans != null && m.answersQuestionText == null) {
+            val text = synchronized(this) { questionTexts[ans] }
+            if (text != null) m = m.copy(answersQuestionText = text)
+        }
         // A record shown as set aside ([EarlierShown]) has no place in the log to page back from.
         // A live reasoning event borrows the log's newest seq: no place to page back from either.
         if (m.thinking?.live != true && !EarlierShown.isShown(i.seq.toLong())) synchronized(this) { seqAt.getOrPut(i.session) { TreeMap() }.merge(m.at, i.seq.toLong()) { a, b -> minOf(a, b) } }
@@ -358,9 +399,53 @@ class CoreEngineClient(
     private suspend fun page(p: com.waifucave.moss.phonecore.MessagePage): MessagePage {
         // The whole page's delivery events first (oldest first), so each message shows its mark as of the page's end.
         for (item in p.items) observe(item)
-        val msgs = p.items.mapNotNull { message(it) }
+        var msgs = p.items.mapNotNull { message(it) }
+        val inPage = msgs.mapNotNull { it.question?.takeIf { q -> !q.closing && q.text.isNotEmpty() }?.callId }.toSet()
+        val missing = msgs.mapNotNull { m ->
+            val id = m.answersQuestion ?: return@mapNotNull null
+            if (id in inPage || m.answersQuestionText != null) null else id
+        }.filter { id -> synchronized(this) { id !in questionTexts && id !in lookedFor } }.toMutableSet()
+        if (missing.isNotEmpty() && p.hasMore) {
+            findAskedTexts(p.session, p.items.minOfOrNull { it.seq.toLong() }, missing)
+            msgs = msgs.map { m ->
+                val id = m.answersQuestion
+                if (id != null && m.answersQuestionText == null) {
+                    val found = synchronized(this) { questionTexts[id] }
+                    if (found != null) m.copy(answersQuestionText = found) else m
+                } else m
+            }
+        }
         follow(p.session, p.items.lastOrNull()?.seq?.toLong())
         return MessagePage(p.session, msgs, p.hasMore)
+    }
+
+    /** Looks back at most two older pages for the text of questions answered on this page (bounded, never looping). */
+    private suspend fun findAskedTexts(session: String, startBefore: Long?, want: MutableSet<String>) {
+        synchronized(this) {
+            for (id in want) {
+                lookedFor.add(id)
+                while (lookedFor.size > 256) lookedFor.remove(lookedFor.first())
+            }
+        }
+        var before = startBefore ?: return
+        val conn = runCatching { c() }.getOrNull() ?: return
+        repeat(2) {
+            if (want.isEmpty()) return
+            val older = runCatching { conn.history(session, before, 60u) }.getOrNull() ?: return
+            for (item in older.items) {
+                val k = item.kind
+                if (k is ItemKind.QuestionAsked) {
+                    k.question.questions.firstOrNull()?.let { q ->
+                        noteQuestionText(k.question.callId, q.question)
+                        want.remove(k.question.callId)
+                    }
+                }
+            }
+            if (!older.hasMore) return
+            val low = older.items.minOfOrNull { it.seq.toLong() } ?: return
+            if (low >= before) return
+            before = low
+        }
     }
 
     // Pairing
@@ -693,7 +778,7 @@ class CoreEngineClient(
             withContext(Dispatchers.IO) { store.wipe() }
         }
         synchronized(this) {
-            pairings.clear(); issued.clear(); bots.clear(); sessionKinds.clear(); sessionModels.clear(); devices = null; followed.clear(); seqAt.clear()
+            pairings.clear(); issued.clear(); bots.clear(); sessionKinds.clear(); sessionModels.clear(); devices = null; followed.clear(); seqAt.clear(); questionTexts.clear(); lookedFor.clear()
         }
         treeName = null; lastUp = null
         state = ConnectionState.Connected

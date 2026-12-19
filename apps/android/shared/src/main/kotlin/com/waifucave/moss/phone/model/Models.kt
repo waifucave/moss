@@ -48,7 +48,11 @@ data class AskedQuestion(
     val state: QuestionState = QuestionState.Open,
     /** This record only closes a question asked earlier (a `question_resolved`): its state goes onto that question's row. */
     val closing: Boolean = false,
-)
+    /** Every question of the call, in order. */
+    val parts: List<Part> = if (text.isNotEmpty()) listOf(Part(header, text, options)) else emptyList(),
+) {
+    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList())
+}
 
 /** How an asked question stands. */
 sealed class QuestionState {
@@ -106,6 +110,10 @@ data class ChatMessage(
     val delivery: Delivery? = null,
     /** A reasoning block (`role == thinking`): its row's title, state and text. */
     val thinking: ThinkingBlock? = null,
+    /** For a `user` message that answers (or skips) an open question: that question's `callId`. */
+    val answersQuestion: String? = null,
+    /** The answered question's text when the question itself was asked before this page. */
+    val answersQuestionText: String? = null,
 ) {
     companion object {
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
@@ -306,6 +314,7 @@ class PairingException(val error: PairingError) : Exception(error.name)
 sealed class EngineEvent {
     data class BotChanged(val bot: Bot) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
+    data class BotRemoved(val id: String) : EngineEvent()
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
     data class StatusLine(val subject: String, val line: String?) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
@@ -314,6 +323,7 @@ sealed class EngineEvent {
     /** A question was asked or closed in this session: an open conversation reads its open question again. */
     data class QuestionChanged(val subject: String) : EngineEvent()
     data class SessionChanged(val session: SessionRow) : EngineEvent()
+    data class SessionRemoved(val id: String) : EngineEvent()
     data class CardRequested(val card: Card) : EngineEvent()
     data class CardResolved(val id: String) : EngineEvent()
     data class Connection(val state: ConnectionState) : EngineEvent()

@@ -100,6 +100,16 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
         when (event) {
             is EngineEvent.BotChanged -> bots = if (bots.any { it.id == event.bot.id }) bots.map { if (it.id == event.bot.id) event.bot else it } else bots + event.bot
             is EngineEvent.BotSummaryChanged -> summaries[event.summary.id] = event.summary
+            is EngineEvent.BotRemoved -> {
+                val gone = bots.firstOrNull { it.id == event.id }
+                bots = bots.filter { it.id != event.id }
+                summaries.remove(event.id)
+                gone?.let { lines.remove(it.mainSession) }
+                if (event.id in pinnedIDs) {
+                    pinnedIDs = pinnedIDs - event.id
+                    store.pinned = pinnedIDs
+                }
+            }
             is EngineEvent.StatusLine -> if (event.line == null) lines.remove(event.subject) else lines[event.subject] = event.line
             is EngineEvent.Message -> {
                 val b = bots.firstOrNull { it.mainSession == event.subject }
@@ -176,6 +186,7 @@ class SessionsListModel(private val client: EngineClient) {
         when (event) {
             is EngineEvent.SessionChanged -> sessions =
                 if (sessions.any { it.id == event.session.id }) sessions.map { if (it.id == event.session.id) event.session else it } else sessions + event.session
+            is EngineEvent.SessionRemoved -> sessions = sessions.filter { it.id != event.id }
             is EngineEvent.Connection -> connection = event.state
             else -> {}
         }

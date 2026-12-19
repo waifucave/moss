@@ -305,6 +305,7 @@ class FakeEngineClient(
     val commandsRun = mutableListOf<String>()
     val questionsAnswered = mutableListOf<Pair<String, Map<String, String>>>()
     private val answeredQuestions = mutableSetOf<String>()
+    private val extraQuestions = mutableMapOf<String, AskQuestion>()
 
     override suspend fun composerOffers(session: String, kind: ConversationKind): ComposerOffers {
         maybeFail()
@@ -367,7 +368,7 @@ class FakeEngineClient(
     override suspend fun runCommand(session: String, command: String) { maybeFail(); commandsRun.add(command) }
     override suspend fun pendingQuestion(session: String): AskQuestion? {
         maybeFail()
-        val q = when (scenario) {
+        val q = extraQuestions[session] ?: when (scenario) {
             Scenario.tallQuestion -> SampleData.tallQuestion
             Scenario.severalQuestions -> SampleData.severalQuestions.takeIf { session == "s_luna" }
             else -> SampleData.questions[session]
@@ -378,6 +379,28 @@ class FakeEngineClient(
         maybeFail()
         answeredQuestions.add(question.callId)
         questionsAnswered.add(session to answers)
+        val body = answers.values.joinToString("\n")
+        val reply = ChatMessage(
+            id = "ans-${questionsAnswered.size}",
+            role = MessageRole.user,
+            text = body,
+            at = clock(),
+            answersQuestion = question.callId,
+            answersQuestionText = question.questions.firstOrNull()?.text,
+        )
+        val resolved = ChatMessage(
+            id = "qres-${questionsAnswered.size}",
+            role = MessageRole.question,
+            text = "",
+            at = clock(),
+            question = AskedQuestion(question.callId, text = "", state = QuestionState.Answered, closing = true),
+        )
+        val list = conversations.getOrPut(session) { mutableListOf() }
+        list.add(resolved)
+        list.add(reply)
+        emit(EngineEvent.Message(session, resolved))
+        emit(EngineEvent.Message(session, reply))
+        emit(EngineEvent.QuestionChanged(session))
     }
     /** The questions skipped, by session. */
     val questionsSkipped = mutableListOf<Pair<String, String>>()
@@ -385,6 +408,64 @@ class FakeEngineClient(
         maybeFail()
         answeredQuestions.add(question.callId)
         questionsSkipped.add(session to question.callId)
+        val resolved = ChatMessage(
+            id = "qskip-${questionsSkipped.size}",
+            role = MessageRole.question,
+            text = "",
+            at = clock(),
+            question = AskedQuestion(question.callId, text = "", state = QuestionState.Skipped, closing = true),
+        )
+        conversations.getOrPut(session) { mutableListOf() }.add(resolved)
+        emit(EngineEvent.Message(session, resolved))
+        emit(EngineEvent.QuestionChanged(session))
+    }
+
+    /** Tests: asks a live question in [session] and notifies open conversations. */
+    fun askQuestion(session: String, question: AskQuestion) {
+        extraQuestions[session] = question
+        answeredQuestions.remove(question.callId)
+        val parts = question.questions.map { p -> AskedQuestion.Part(p.header, p.text, p.options.map { it.label }) }
+        val first = question.questions.firstOrNull()
+        if (first != null) {
+            val asked = ChatMessage(
+                id = "qask-${question.callId}",
+                role = MessageRole.question,
+                text = first.text,
+                at = clock(),
+                question = AskedQuestion(question.callId, first.header, first.text, first.options.map { it.label }, parts = parts),
+            )
+            conversations.getOrPut(session) { mutableListOf() }.add(asked)
+            emit(EngineEvent.Message(session, asked))
+        }
+        emit(EngineEvent.QuestionChanged(session))
+    }
+
+    /** Tests: closes an open question from another device. */
+    fun closeQuestionElsewhere(session: String, callId: String, state: QuestionState = QuestionState.Answered) {
+        answeredQuestions.add(callId)
+        val resolved = ChatMessage(
+            id = "qelse-$callId",
+            role = MessageRole.question,
+            text = "",
+            at = clock(),
+            question = AskedQuestion(callId, text = "", state = state, closing = true),
+        )
+        conversations.getOrPut(session) { mutableListOf() }.add(resolved)
+        emit(EngineEvent.Message(session, resolved))
+        emit(EngineEvent.QuestionChanged(session))
+    }
+
+    /** Tests: a bot was deleted on the computer. */
+    fun removeBot(id: String) {
+        botList.removeAll { it.id == id }
+        summaryList.removeAll { it.id == id }
+        emit(EngineEvent.BotRemoved(id))
+    }
+
+    /** Tests: a session was deleted on the computer. */
+    fun removeSession(id: String) {
+        sessionList.removeAll { it.id == id }
+        emit(EngineEvent.SessionRemoved(id))
     }
 
     override suspend fun stop(session: String) {
