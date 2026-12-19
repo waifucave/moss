@@ -51,6 +51,13 @@ class ConversationModel(
         is Source.OfBot -> source.bot.mainSession
         is Source.OfSession -> source.session.id
     }
+    var quote by mutableStateOf(draftStore?.quote(hostID, draftSessionID))
+        private set
+    fun replyTo(message: ChatMessage?) {
+        quote = message?.let { MessageQuote.excerpt(it.text) }?.takeIf { it.isNotBlank() }
+        draftStore?.setQuote(quote, hostID, draftSessionID)
+    }
+
     private var _draft by mutableStateOf(draftStore?.draft(hostID, draftSessionID) ?: "")
     var draft: String
         get() = _draft
@@ -277,12 +284,15 @@ class ConversationModel(
     /** Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture). */
     suspend fun send(): Boolean {
         if (gone) return false
-        val text = draft.trim()
-        if (text.isEmpty()) return false
+        val body = draft.trim()
+        if (body.isEmpty()) return false
+        val sentQuote = quote
+        val text = MessageQuote.compose(sentQuote, body)
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
         return try {
             client.send(sessionID, text, id, staged.map { it.path }, stagedFiles.map { it.path })
-            draft = ""
+            if (draft.trim() == body) draft = ""
+            if (quote == sentQuote) replyTo(null)
             staged = emptyList(); stagedFiles = emptyList()
             errorText = null
             failedSend = null

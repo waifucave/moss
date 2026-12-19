@@ -354,3 +354,14 @@ fn action_rows_keep_only_call_identity_parent_name_and_result_status() {
     event["callId"] = json!("");
     assert!(engine::session_item(&event).unwrap().action.is_none());
 }
+
+#[test]
+fn a_routine_notification_has_no_visible_words_but_a_result_stays_a_reply() {
+    let mut event = json!({"sessionId":"s_alpha", "seq":21, "type":"routine_notification",
+        "name":"Brief", "text":"private report", "failed":false, "ts":1});
+    let hidden = engine::session_item(&event).unwrap();
+    assert!(matches!(hidden.kind, ItemKind::Other { .. }));
+    assert!(hidden.action.is_none());
+    event["type"] = json!("routine_result");
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::Routine { .. }));
+}

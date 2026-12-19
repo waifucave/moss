@@ -104,6 +104,9 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
             // Read whole before anything shown is replaced: a read that fails half way leaves the list as it was.
             val read = client.bots()
             val sums = client.botSummaries()
+            withContext(kotlinx.coroutines.Dispatchers.Default) {
+                read.take(32).forEach { com.waifucave.moss.phone.ui.FaceLooks.get(it.name, it.face) }
+            }
             bots = read
             try { client.botActivity().forEach(::updateActivity) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { /* State fallback. */ }
