@@ -230,7 +230,7 @@ fn a_persons_text_draws_ink_without_system_fonts() {
     let doc = s.doc().expect("a document");
     let mut renderer = vectorcraft_render::Renderer::new();
     let region = vectorcraft_geom::Rect::new(0.0, 0.0, 200.0, 100.0);
-    let rendered = renderer.render_region(&doc.document, region, 4.0, true);
+    let rendered = renderer.render_region(&doc.doc, region, 4.0, true);
     let ink = rendered.pixels.chunks_exact(4).filter(|p| p[0] < 250 || p[1] < 250 || p[2] < 250).count();
     assert!(ink > 20, "the text drew {ink} pixels of ink");
     let _ = id;
