@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// Runs Apple's accessibility audit on every screen of an app, at the default text size and at the largest accessibility
 /// size, and prints each element's spoken label (what VoiceOver reads). Headless on a simulator.
@@ -85,18 +86,14 @@ enum AuditRunner {
 
     /// A failed contrast's evidence, kept in the result bundle: the whole screen (the bars and whatever is behind the
     /// element) and the element's own crop, with what the audit says it is, so the cause can be read, not guessed.
-    static func keepPicture(of issue: XCUIAccessibilityAuditIssue, app: XCUIApplication, screen: String, size: String?, in test: XCTestCase) {
-        let tag = "\(screen) \(size ?? "default") \(firstLine(issue.element?.label))"
-        if let e = issue.element {
-            print("AUDIT ELEMENT \(tag): type \(e.elementType.rawValue) id '\(e.identifier)' frame \(e.frame) :: \(issue.detailedDescription)")
-        } else {
-            print("AUDIT ELEMENT \(tag): no element :: \(issue.detailedDescription)")
-        }
-        let whole = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        whole.name = "contrast \(tag) (screen)"; whole.lifetime = .keepAlways
-        test.add(whole)
-        if let e = issue.element, e.exists, !e.frame.isEmpty {
-            let crop = XCTAttachment(screenshot: e.screenshot())
+    static func keepPicture(of issue: XCUIAccessibilityAuditIssue, element: XCUIElementSnapshot?, image: UIImage,
+                            screen: String, size: String?, in test: XCTestCase) {
+        let tag = "\(screen) \(size ?? "default") \(firstLine(element?.label))"
+        guard let e = element, !e.frame.isEmpty else { return }
+        print("IW AUDIT ELEMENT \(tag): type \(e.elementType.rawValue) id '\(e.identifier)' frame \(e.frame) :: \(issue.detailedDescription)")
+        let rect = e.frame.applying(CGAffineTransform(scaleX: image.scale, y: image.scale)).integral
+        if let cg = image.cgImage?.cropping(to: rect) {
+            let crop = XCTAttachment(image: UIImage(cgImage: cg))
             crop.name = "contrast \(tag) (element)"; crop.lifetime = .keepAlways
             test.add(crop)
         }
@@ -117,12 +114,8 @@ enum AuditRunner {
     /// frame overlaps the header's (the system navigation bar, which SwiftUI can't name) or the composer bar's frame by a
     /// non-zero area. A bar's own elements are never exempt, nor is an element that only touches a bar's edge. Returns
     /// the bar it is under, or nil.
-    static func underChrome(_ element: XCUIElement?, in app: XCUIApplication) -> String? {
-        guard let e = element, e.exists else { return nil }
-        // Read a single hierarchy. Nested live queries inside the audit callback
-        // used to wait for the UI to idle again for every descendant.
-        guard let root = try? app.snapshot() else { return nil }
-        let nodes = descendants(root)
+    static func underChrome(_ element: XCUIElementSnapshot?, in nodes: [XCUIElementSnapshot]) -> String? {
+        guard let e = element else { return nil }
         guard let composer = nodes.first(where: { $0.identifier == "chrome-composer" }) else { return nil }
         let header = nodes.first { $0.identifier == "bot-top" } ?? nodes.first { $0.elementType == .navigationBar }
         let frame = e.frame, label = e.label, type = e.elementType
@@ -169,28 +162,27 @@ enum AuditRunner {
 
     /// A failing element on a conversation screen whose frame lies within twice the fade's height above the composer's
     /// bar but outside the band: printed, so a changed effect is noticed rather than failing or passing silently.
-    static func nearFade(_ element: XCUIElement?, in app: XCUIApplication) -> Bool {
-        guard let e = element, e.exists else { return false }
-        let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
-        guard composer.exists else { return false }
+    static func nearFade(_ element: XCUIElementSnapshot?, in nodes: [XCUIElementSnapshot]) -> Bool {
+        guard let e = element, let composer = nodes.first(where: { $0.identifier == "chrome-composer" }) else { return false }
         let top = composer.frame.minY
         let near = CGRect(x: -10_000, y: top - 2 * composerFadeHeight, width: 20_000, height: composerFadeHeight)
         let o = e.frame.intersection(near)
         return !o.isNull && o.width > 0 && o.height > 0
     }
 
-    static func run(bundleID: String, size: String?, in test: XCTestCase) throws {
+    static func run(bundleID: String, screen: String, size: String?, in test: XCTestCase) throws {
         test.continueAfterFailure = true
         // Known entries this run matched; one that matched nothing is printed as AUDIT STALE (its fix may have worked:
         // the entry is to be removed once a run shows it quiet), so the list can't keep an entry nobody needs.
         var matchedKnown: Set<String> = []
         defer {
-            for k in knownContrast where k.app == bundleID && !matchedKnown.contains("\(k.screen)\t\(k.element)") {
+            for k in knownContrast where k.app == bundleID && k.screen == screen && !matchedKnown.contains("\(k.screen)\t\(k.element)") {
                 print("AUDIT STALE \(size ?? "default"): \(k.screen) :: \(k.element) matched nothing in this run")
             }
         }
-        var previousEnd = "no earlier screen"
-        for (name, args) in screensByApp[bundleID] ?? [] {
+        let (name, args) = try XCTUnwrap(screensByApp[bundleID]?.first { $0.0 == screen })
+        try XCTContext.runActivity(named: "Audit \(name) \(size ?? "default")") { _ in
+            print("IW audit start \(bundleID) \(name) \(size ?? "default")")
             let app = XCUIApplication(bundleIdentifier: bundleID)
             // Still motion (as Reduce Motion asks, Debug builds only): the shimmering status line and a bot's face hold
             // still, so the screen settles and the audit reads one picture of it.
@@ -200,7 +192,7 @@ enum AuditRunner {
             // if it still is not, launch once more and wait again, then say so plainly. What was read is printed.
             let launchStart = Date()
             var up = app.wait(for: .runningForeground, timeout: 30)
-            print("IW audit launch \(bundleID) \(name) \(size ?? "default"): previous app \(previousEnd); foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
+            print("IW audit launch \(bundleID) \(name) \(size ?? "default"): foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
             if !up {
                 app.launch()
                 up = app.wait(for: .runningForeground, timeout: 30)
@@ -208,7 +200,7 @@ enum AuditRunner {
                 XCTAssertTrue(up, "\(name): the app did not come to the foreground after two launches")
             }
             settle(app, name: name, size: size)
-            let elements = descendants(try app.snapshot())
+            var elements = descendants(try app.snapshot())
             let labels = elements.filter { [.button, .staticText, .textField, .switch, .searchField].contains($0.elementType) && !$0.label.isEmpty }.map(\.label)
             let unlabelledButtons = elements.filter { $0.elementType == .button && $0.label.isEmpty }
             let unlabelled = unlabelledButtons.count
@@ -222,15 +214,15 @@ enum AuditRunner {
             var types: XCUIAccessibilityAuditType = [.sufficientElementDescription, .hitRegion, .contrast, .textClipped, .trait]
             if size != nil { types.insert(.dynamicType) }
             // A failed contrast that isn't known: nil when it isn't one, else the element's first label line.
-            func unknownFailedContrast(_ issue: XCUIAccessibilityAuditIssue) -> String? {
+            func unknownFailedContrast(_ issue: XCUIAccessibilityAuditIssue, _ snapshot: XCUIElementSnapshot?) -> String? {
                 guard issue.auditType == .contrast, !issue.compactDescription.localizedCaseInsensitiveContains("nearly") else { return nil }
-                let element = firstLine(issue.element?.label)
-                if let bar = underChrome(issue.element, in: app) {
-                    print("AUDIT UNDER CHROME \(bar) \(name) \(size ?? "default"): \(element) (frame \(issue.element?.frame ?? .zero))")
+                let element = firstLine(snapshot?.label)
+                if let bar = underChrome(snapshot, in: elements) {
+                    print("AUDIT UNDER CHROME \(bar) \(name) \(size ?? "default"): \(element) (frame \(snapshot?.frame ?? .zero))")
                     return nil
                 }
-                if nearFade(issue.element, in: app) {
-                    print("AUDIT NEAR FADE \(name) \(size ?? "default"): \(element) (frame \(issue.element?.frame ?? .zero)) within twice the fade's \(composerFadeHeight) points above the composer: re-measure the fade if this repeats")
+                if nearFade(snapshot, in: elements) {
+                    print("AUDIT NEAR FADE \(name) \(size ?? "default"): \(element) (frame \(snapshot?.frame ?? .zero)) within twice the fade's \(composerFadeHeight) points above the composer: re-measure the fade if this repeats")
                 }
                 if let known = knownContrast.first(where: { $0.app == bundleID && $0.screen == name && $0.element == element }) {
                     matchedKnown.insert("\(known.screen)\t\(known.element)")
@@ -241,34 +233,45 @@ enum AuditRunner {
             }
             // First pass: every type. A failed contrast is only noted here; it fails in the second pass when the SAME
             // element fails again on the settled screen.
-            var failedOnce: Set<String> = []
-            try app.performAccessibilityAudit(for: types) { issue in
-                print("IW AUDIT ISSUE \(name) \(size ?? "default"): \(issue.compactDescription) :: \(issue.element?.label ?? "-")")
-                // Missing descriptions, wrong traits, small hit regions and FAILED contrast (twice) fail the test. A contrast
-                // that nearly passed, clipped text and Dynamic Type are reported only (the audit flags the system's own bars
-                // and scrolled-away labels with those as well).
-                // A file path is read out letter by letter on purpose: what a card shows is what it covers.
-                if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
-                if issue.auditType == .contrast {
-                    if !issue.compactDescription.localizedCaseInsensitiveContains("nearly") { keepPicture(of: issue, app: app, screen: name, size: size, in: test) }
-                    if let element = unknownFailedContrast(issue) { failedOnce.insert(element) }
-                    return true
-                }
-                return [XCUIAccessibilityAuditType.dynamicType, .textClipped].contains(issue.auditType)
-            }
-            // Second pass: contrast only, after the screen settles again.
-            var failedTwice: Set<String> = []
-            if !failedOnce.isEmpty {
-                settle(app, name: name, size: size)
-                try app.performAccessibilityAudit(for: .contrast) { issue in
-                    guard let element = unknownFailedContrast(issue) else { return true }
-                    print("IW AUDIT ISSUE (second pass) \(name) \(size ?? "default"): \(issue.compactDescription) :: \(issue.element?.label ?? "-")")
-                    guard failedOnce.contains(element) else {
-                        print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the second pass only)")
+            // The audit owns the accessibility server while it calls back. Never
+            // walk the live app or take screenshots there. Resolve each issue once
+            // afterwards, and use one picture for all crops on the settled screen.
+            func contrasts(_ checks: XCUIAccessibilityAuditType, evidence: Bool) throws -> Set<String> {
+                var issues: [XCUIAccessibilityAuditIssue] = []
+                try app.performAccessibilityAudit(for: checks) { issue in
+                    if issue.auditType == .contrast {
+                        if !issue.compactDescription.localizedCaseInsensitiveContains("nearly") { issues.append(issue) }
                         return true
                     }
-                    failedTwice.insert(element)
-                    return false
+                    if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
+                    return [XCUIAccessibilityAuditType.dynamicType, .textClipped].contains(issue.auditType)
+                }
+                var failures = Set<String>()
+                let shot = evidence && !issues.isEmpty ? XCUIScreen.main.screenshot() : nil
+                if let shot {
+                    let whole = XCTAttachment(screenshot: shot)
+                    whole.name = "contrast \(name) \(size ?? "default") (screen)"
+                    whole.lifetime = .keepAlways
+                    test.add(whole)
+                }
+                for issue in issues {
+                    let snapshot = try issue.element?.snapshot()
+                    if let shot { keepPicture(of: issue, element: snapshot, image: shot.image, screen: name, size: size, in: test) }
+                    if let element = unknownFailedContrast(issue, snapshot) { failures.insert(element) }
+                }
+                return failures
+            }
+            let failedOnce = try contrasts(types, evidence: true)
+            if !failedOnce.isEmpty {
+                settle(app, name: name, size: size)
+                elements = descendants(try app.snapshot())
+                let second = try contrasts(.contrast, evidence: false)
+                let failedTwice = failedOnce.intersection(second)
+                for element in failedTwice.sorted() {
+                    XCTFail("Contrast failed twice on \(name), \(size ?? "default"): \(element)")
+                }
+                for element in second.subtracting(failedOnce).sorted() {
+                    print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the second pass only)")
                 }
                 for element in failedOnce.subtracting(failedTwice).sorted() {
                     print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the first pass only)")
@@ -283,7 +286,7 @@ enum AuditRunner {
             }
             let endStart = Date()
             let gone = app.wait(for: .notRunning, timeout: 30)
-            previousEnd = "gone \(gone) after \(String(format: "%.1f", Date().timeIntervalSince(endStart))) s, state \(app.state.rawValue)"
+            let previousEnd = "gone \(gone) after \(String(format: "%.1f", Date().timeIntervalSince(endStart))) s, state \(app.state.rawValue)"
             print("IW audit end \(bundleID) \(name) \(size ?? "default"): \(previousEnd)")
         }
     }

@@ -2,7 +2,7 @@ import Foundation
 import JavaScriptCore
 
 /// One frame of a bot, as the kit's `poseOf` gives it: plain numbers in a 1000 by 1000 square.
-struct FacePose: Decodable {
+struct FacePose: Decodable, Sendable {
     var fill: String
     var outline: [[Double]]
     var foot: Double
@@ -15,13 +15,12 @@ private struct FaceShape: Decodable { var outline: [[Double]]; var foot: Double 
 
 /// Runs the living-bots kit itself (`packages/plugin-sdk/src/ui/faces/living-bots.js`, the same file the desktop draws
 /// with, kept byte for byte in `Resources/`) in JavaScriptCore, so a bot's face is exactly the desktop's.
-@MainActor
 final class FaceEngine {
-    static let shared = FaceEngine()
+    @MainActor static let shared = FaceEngine()
     private let context = JSContext()!
     private(set) var ready = false
 
-    private init() {
+    init() {
         guard let url = Bundle.module.url(forResource: "living-bots", withExtension: "js"),
               var source = try? String(contentsOf: url, encoding: .utf8) else { return }
         source = source.replacingOccurrences(of: "\nexport ", with: "\n")

@@ -499,7 +499,7 @@ public struct PairingProposal: Hashable, Sendable {
     public init(pairingId: String, computer: String, words: [String]) { self.pairingId = pairingId; self.computer = computer; self.words = words }
 }
 
-public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, unreachable, openInOtherApp(PhoneApp) }
+public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, computerDeclined, unreachable, openInOtherApp(PhoneApp) }
 
 /// Only the state and identity from the engine's activity feed.
 public struct PhoneActivity: Decodable, Hashable, Sendable {

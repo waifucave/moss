@@ -76,7 +76,7 @@ public struct ConversationScreen: View {
                         }
                         MessageRow(message: m, botName: speaker, answered: answeredText, onOpenReplyFile: { f in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
-                        }).id(m.id)
+                        }).modifier(MessageActions(message: m, model: model)).id(m.id)
                             .padding(.top, prev != nil && prev?.role != m.role ? 6 : 0)
                     }
                     ForEach(waitingCards) { card in
@@ -106,6 +106,7 @@ public struct ConversationScreen: View {
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
                 .cardContent()
             }
+            .accessibilityIdentifier("conversation-transcript")
             }
           }
             .modifier(ScrollByHook(by: scrollBy))
@@ -348,13 +349,15 @@ struct MessageRow: View {
     var body: some View {
         switch message.role {
         case .user:
+            let parts = style.hasBubble ? MessageQuote.split(message.text) : (quote: nil, body: message.text)
             VStack(alignment: .trailing, spacing: 2) {
                 if let id = message.answersQuestion {
                     // The person's answer to (or skip of) a question asked above: said so, never read as a plain message.
                     Label((answered[id] ?? message.answersQuestionText).map { "Answer to: \($0)" } ?? "Answer to a question", systemImage: "arrowshape.turn.up.left")
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Text(message.text)
+                if let quote = parts.quote { QuoteStrip(text: quote) }
+                Text(parts.body)
                     .padding(.horizontal, 16).padding(.vertical, 11)
                     // In a bot's conversation the person's bubble wears the bot's face colour (black words, as every fill of the ten has);
                     // a coding session has no face colour and keeps the neutral bubble.
@@ -366,7 +369,7 @@ struct MessageRow: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.leading, 64)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel((message.answersQuestion == nil ? "You: \(message.text)" : "Your answer: \(message.text)") + (message.delivery.map { ". \($0.label)" } ?? ""))
+            .accessibilityLabel((parts.quote.map { "Replying to \($0). " } ?? "") + (message.answersQuestion == nil ? "You: \(parts.body)" : "Your answer: \(parts.body)") + (message.delivery.map { ". \($0.label)" } ?? ""))
         case .bot, .agent:
             if let visual, let segments = visualSegments, segments.contains(where: { if case .visual = $0 { return true }; return false }) {
                 drawnReply(segments, visual)

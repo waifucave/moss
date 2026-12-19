@@ -120,7 +120,7 @@ struct HostRail: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(row.bot.name)
-        .accessibilityValue((waiting ? "Needs you" : row.statusLine ?? state.rawValue) + (row.unread ? ", unread" : ""))
+        .accessibilityValue((waiting ? "Needs you" : row.statusLine ?? state.rawValue) + (row.unread ? ", unread" : "") + (model.isPinned(row.id) ? ", pinned" : ""))
         .accessibilityIdentifier("rail-bot-" + row.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
@@ -132,23 +132,28 @@ struct HostRail: View {
     var body: some View {
         GeometryReader { geo in
             let frame = geo.frame(in: .global)
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(model.pinned + model.others) { row in face(row) }
-                }.padding(.vertical, 8)
-            }
-            .scrollIndicators(.hidden)
-            .safeAreaBar(edge: .top, spacing: 0) {
-                RoundButton(symbol: "plus", label: "New bot", action: onNew)
-                    .accessibilityIdentifier("new")
-                    .padding(.top, max(0, (metrics["top"] ?? frame.minY + 22) - frame.minY - 22))
-                    .padding(.bottom, 8)
-            }
-            .safeAreaBar(edge: .bottom, spacing: 0) {
-                Button(action: onSettings) { ProfileMark() }
-                    .buttonStyle(.plain)
-                    .railButton("Settings", id: "rail-settings")
-                    .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["bottom"] ?? frame.maxY - 22) - 22)))
+            NavigationStack {
+                VStack(spacing: 0) {
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            ForEach(model.pinned + model.others) { row in face(row) }
+                        }.padding(.vertical, 8)
+                    }
+                    .scrollIndicators(.hidden)
+                    Button(action: onSettings) { ProfileMark() }
+                        .buttonStyle(.plain)
+                        .railButton("Settings", id: "rail-settings")
+                        .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["bottom"] ?? frame.maxY - 22) - 22)))
+                }
+                .containerBackground(Theme.panel, for: .navigation)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        Button("New bot", systemImage: "plus", action: onNew)
+                            .labelStyle(.iconOnly)
+                            .accessibilityIdentifier("new")
+                    }
+                }
             }
         }
     }

@@ -37,6 +37,9 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertTrue(String(describing: alpha.value).contains("Needs you"))
         alpha.press(forDuration: 1)
         app.buttons["Pin"].tap()
+        XCTAssertTrue(app.buttons["Pin"].waitForNonExistence(timeout: 10))
+        let pinned = NSPredicate { _, _ in alpha.exists && alpha.isHittable && (alpha.value as? String)?.contains(", pinned") == true }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: alpha)], timeout: 10), .completed)
         alpha.tap()
         XCTAssertTrue(alpha.waitForNonExistence(timeout: 10))
         XCTAssertEqual(title.label, "Alpha")
@@ -98,6 +101,7 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertFalse(rail.exists)
         swipe(-110, 0)
         XCTAssertFalse(rail.exists)
+        if app.buttons["Cancel reply"].exists { app.buttons["Cancel reply"].tap() }
         swipe(130, 0)
         XCTAssertTrue(rail.waitForExistence(timeout: 10))
         middle.tap()

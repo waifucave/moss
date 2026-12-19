@@ -211,6 +211,33 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(m.note(for: card), .answeredElsewhere)
     }
 
+    func testReplySendsOneBoundedQuoteAndPreservesItOnFailure() async {
+        let c = fake()
+        let bot = SampleData.bots[0]
+        let m = ConversationModel(source: .bot(bot), client: c)
+        let quote = MessageQuote("First line\n\nSecond line")
+        m.reply = quote
+        m.draft = "My reply"
+        await m.send()
+        let sent = await c.sent
+        XCTAssertEqual(sent.first?.text, "> First line Second line\n\nMy reply")
+        let parts = MessageQuote.split(sent.first?.text ?? "")
+        XCTAssertEqual(parts.quote, quote.excerpt)
+        XCTAssertEqual(parts.body, "My reply")
+        XCTAssertNil(m.reply)
+        XCTAssertEqual(MessageQuote(String(repeating: "a", count: 250)).excerpt.count, 200)
+        XCTAssertNil(MessageQuote.split("> literal").quote)
+        let failed = ConversationModel(source: .bot(bot), client: fake(.sendFails))
+        failed.reply = quote
+        failed.draft = "Still here"
+        await failed.send()
+        XCTAssertEqual(failed.reply, quote)
+        XCTAssertEqual(failed.draft, "Still here")
+        let id = failed.failedSend?.id
+        await failed.retry()
+        XCTAssertEqual(failed.failedSend?.id, id)
+    }
+
     func testFailedSendKeepsTextAndRetryUsesTheSameId() async {
         let c = FakeEngineClient(scenario: .sendFails)
         var n = 0

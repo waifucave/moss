@@ -24,6 +24,8 @@ struct BotRoutines: View {
     let client: any EngineClient
     @State private var routines: [PhoneRoutine]?
     @State private var failed = false
+    @State private var sending = false
+    @State private var sendFailed = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -46,9 +48,17 @@ struct BotRoutines: View {
                                 if let why = routine.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
                             }
                             .accessibilityElement(children: .combine)
+                            Menu("Ask \(bot.name)", systemImage: "bubble.left") {
+                                Button("Ask \(bot.name) to run it now") { ask(routine, pause: false) }
+                                if routine.state == "active" {
+                                    Button("Ask \(bot.name) to pause it") { ask(routine, pause: true) }
+                                }
+                            }
+                            .disabled(sending)
+                            .accessibilityLabel("Ask \(bot.name) about \(Sealed.visible(routine.name))")
                         }
                     } header: { FormHeader(bot.name) } footer: {
-                        Text("Run, pause or edit routines on your computer.").foregroundStyle(Theme.subtle)
+                        Text("Asking sends a message in this conversation. Edit routines on your computer.").foregroundStyle(Theme.subtle)
                     }
                 }
             }
@@ -63,10 +73,26 @@ struct BotRoutines: View {
             .navigationTitle("Routines")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .alert("Couldn’t send the request", isPresented: $sendFailed) { Button("OK") {} }
             .task(id: bot.id) { await load() }
             .refreshable { await load() }
         }
         .tint(Theme.accent)
+    }
+
+    private func ask(_ routine: PhoneRoutine, pause: Bool) {
+        guard !sending, routine.bot == bot.id else { return }
+        let name = String(decoding: (try? JSONEncoder().encode(Sealed.visible(routine.name))) ?? Data(), as: UTF8.self)
+        guard !name.isEmpty else { return }
+        let text = pause ? "Please pause the routine named \(name)." : "Please run the routine named \(name) now."
+        sending = true
+        Task {
+            defer { sending = false }
+            do {
+                try await client.send(session: bot.mainSession, text: text, clientMessageId: UUID().uuidString)
+                dismiss()
+            } catch { sendFailed = true }
+        }
     }
 
     private func state(_ value: String) -> String {

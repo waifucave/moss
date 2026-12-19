@@ -111,8 +111,16 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if let reply = model.reply {
+                QuoteStrip(text: reply.excerpt) { model.reply = nil }
+                    .padding(.horizontal, 16)
+                    .accessibilityIdentifier("reply-preview")
+            }
             if !model.staged.isEmpty || !model.stagedFiles.isEmpty { stagedStrip }
             composerBody
+        }
+        .onChange(of: model.reply?.token, initial: true) { _, token in
+            if token != nil { compacted = false; focused = true }
         }
         .task {
             // Pictures only (a Debug build on the fake): none of this exists in a Release build.
@@ -124,6 +132,7 @@ struct ComposerView: View {
             if let c = preset.controls {
                 try? await Task.sleep(for: .milliseconds(900))
                 switch c {
+                case "reply": model.reply = MessageQuote("Can you ship the docs fix tonight?")
                 case "slider": sliderOpen = true
                 case "model": letGoOfKeyboard(); showModelSheet = true
                 case "permission": letGoOfKeyboard(); showPermissionSheet = true

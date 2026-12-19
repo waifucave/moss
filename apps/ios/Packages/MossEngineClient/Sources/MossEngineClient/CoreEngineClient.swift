@@ -692,8 +692,13 @@ public actor CoreEngineClient: EngineClient {
         } catch let e as LinkError {
             await pending.core.shutdown()
             if !pending.prefix.isEmpty { try? factory.wipePrefix(pending.prefix) }
-            if case .refused = e { throw PairingError.wordsDoNotMatch }
-            throw PairingError.unreachable
+            switch e {
+            case .timeout: throw PairingError.expired
+            case .refused(let reason) where reason.localizedCaseInsensitiveContains("expired"): throw PairingError.expired
+            case .refused(let reason) where reason.localizedCaseInsensitiveContains("computer ended") || reason.localizedCaseInsensitiveContains("computer cancelled"): throw PairingError.computerDeclined
+            case .refused: throw PairingError.wordsDoNotMatch
+            default: throw PairingError.unreachable
+            }
         } catch {
             await pending.core.shutdown()
             if !pending.prefix.isEmpty { try? factory.wipePrefix(pending.prefix) }

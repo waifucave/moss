@@ -137,9 +137,11 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var failNext: Failure?
     public func setFail(_ f: Failure?) { failNext = f }
 
-    public init(scenario: Scenario = .idle, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
+    private let waitForComputer: Bool
+    public init(scenario: Scenario = .idle, waitForComputer: Bool = false, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
         self.clock = clock
         self.scenario = scenario
+        self.waitForComputer = waitForComputer
         botList = SampleData.bots
         summaryList = SampleData.summaries
         sessionList = SampleData.sessions
@@ -473,7 +475,7 @@ public actor FakeEngineClient: EngineClient {
         return PairingProposal(pairingId: "pair_\(pairingDials)", computer: name, words: ["maple", "orbit", "velvet", "canyon"])
     }
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
-        if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if waitForComputer || scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
         if let f = failNext { failNext = nil; throw f }
         saveActiveToRecord()
         let isFirst = hostOrder.isEmpty

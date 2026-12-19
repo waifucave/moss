@@ -7,20 +7,20 @@ extension EnvironmentValues {
 
 /// Decide once, before the page starts moving. A horizontal scroller with room to
 /// travel in this direction, an editor, or an active text selection keeps its pan.
-private struct DrawerPan: UIGestureRecognizerRepresentable {
-    let open: Bool
+struct HorizontalPan: UIGestureRecognizerRepresentable {
+    let leftward: Bool
     let enabled: Bool
     let changed: (CGFloat) -> Void
     let ended: (CGFloat, CGFloat) -> Void
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var open = false
+        var leftward = false
         var enabled = true
         var began: TimeInterval = 0
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard enabled else { return false }
-            began = touch.timestamp
+            began = ProcessInfo.processInfo.systemUptime
             var ancestor = touch.view
             while let view = ancestor {
                 if let input = view as? UITextInput, view.isFirstResponder || input.selectedTextRange?.isEmpty == false { return false }
@@ -28,7 +28,7 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
                     let inset = scroll.adjustedContentInset
                     let left = -inset.left
                     let right = scroll.contentSize.width + inset.right - scroll.bounds.width
-                    let canScroll = open ? scroll.contentOffset.x < right - 1 : scroll.contentOffset.x > left + 1
+                    let canScroll = leftward ? scroll.contentOffset.x < right - 1 : scroll.contentOffset.x > left + 1
                     if right > left + 1, canScroll {
                         return false
                     }
@@ -42,7 +42,7 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
                   ProcessInfo.processInfo.systemUptime - began < 0.35 else { return false }
             let v = pan.velocity(in: pan.view)
-            return (open ? -v.x : v.x) > abs(v.y) * 1.4
+            return (leftward ? -v.x : v.x) > abs(v.y) * 1.4
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
@@ -61,7 +61,7 @@ private struct DrawerPan: UIGestureRecognizerRepresentable {
     }
 
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        context.coordinator.open = open
+        context.coordinator.leftward = leftward
         context.coordinator.enabled = enabled
     }
 
@@ -140,6 +140,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .background(ground)
                         .environment(\.drawerFacesPaused, !out)
                         .allowsHitTesting(open)
+                        .accessibilityElement(children: .contain)
                         .accessibilityHidden(!open)
                         .accessibilityAddTraits(open ? .isModal : [])
                         .accessibilityIdentifier("sidebar")
@@ -167,7 +168,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .offset(x: x)
                     .zIndex(1)
             }
-            .gesture(DrawerPan(open: open, enabled: open || edge, changed: { dx in
+            .gesture(HorizontalPan(leftward: open, enabled: open || edge, changed: { dx in
                 if !reduceMotion { drag = open ? min(0, dx) : max(0, dx) }
             }, ended: { dx, predicted in
                 let next = Self.settles(open: open, translation: dx, predicted: predicted, width: width)

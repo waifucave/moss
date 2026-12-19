@@ -23,6 +23,7 @@ public final class ConversationModel {
     public private(set) var errorText: String?
     /// A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice).
     public private(set) var failedSend: (text: String, id: String)?
+    var reply: MessageQuote?
     public var draft = "" {
         didSet {
             if draft != oldValue {
@@ -274,12 +275,15 @@ public final class ConversationModel {
     /// Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture).
     @discardableResult
     public func send() async -> Bool {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !gone else { return false }
+        let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, !gone else { return false }
+        let quoted = reply
+        let text = quoted?.attaching(to: body) ?? body
         let id = failedSend?.text == text ? failedSend!.id : makeID()
         do {
             try await client.send(session: sessionID, text: text, clientMessageId: id, images: staged.map(\.path), files: stagedFiles.map(\.path))
-            draft = ""
+            if reply == quoted { reply = nil }
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
             staged = []; stagedFiles = []
             errorText = nil
             failedSend = nil

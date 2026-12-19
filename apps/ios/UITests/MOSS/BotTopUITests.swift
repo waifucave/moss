@@ -30,6 +30,50 @@ final class BotTopUITests: XCTestCase {
         XCTAssertEqual(centre, app.windows.firstMatch.frame.midX, accuracy: 2, "centred at the top")
     }
 
+    func testSwipeRepliesAndMenuSelectsText() {
+        let app = launch(["-scrollTop"])
+        let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
+        XCTAssertTrue(bubble.waitForExistence(timeout: 30))
+        bubble.swipeLeft()
+        let cancel = app.buttons["Cancel reply"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 10))
+        bubble.press(forDuration: 0.8)
+        XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Copy"].exists)
+        app.buttons["Select Text"].tap()
+        XCTAssertTrue(app.navigationBars["Select Text"].waitForExistence(timeout: 10))
+    }
+
+    func testPairingWaitsForTheComputer() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "pairWords", "-stillMotion"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Waiting for Studio"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'maple'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["They match"].exists)
+    }
+
+    func testVisibleFacePacing() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "conversation", "-scenario", "midTurn", "-measureFaces"]
+        app.launch()
+        let report = app.staticTexts["face-measurements"]
+        XCTAssertTrue(report.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 5)
+        print("IW FACE conversation \(report.label)")
+        XCTAssertTrue(report.label.contains("fps="))
+        app.buttons["drawer-open"].tap()
+        XCTAssertTrue(app.buttons["rail-settings"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 5)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.45)).tap()
+        XCTAssertTrue(report.waitForExistence(timeout: 10))
+        print("IW FACE rail \(report.label)")
+        XCTAssertTrue(report.label.contains("fps="))
+    }
+
     func testFaceTapOpensRoutinesAndHoldOpensSettings() {
         let app = launch()
         let face = element(app, "bot-top-name")

@@ -42,6 +42,8 @@ final class BotTopEdgeUITests: XCTestCase {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         app.launchArguments = ["-screen", "conversation", "-stillMotion"] + args + (dark ? ["-dark"] : [])
         app.launch()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+        XCTAssertTrue(app.scrollViews["conversation-transcript"].firstMatch.waitForExistence(timeout: 30))
         return app
     }
 
@@ -51,8 +53,8 @@ final class BotTopEdgeUITests: XCTestCase {
 
     /// What the conversation shows (every element with a label: a time, a message, a card's parts), top to bottom.
     private func messages(_ app: XCUIApplication) -> [CGRect] {
-        let scroll = app.scrollViews.firstMatch.frame
-        let q = app.scrollViews.firstMatch.descendants(matching: .any).matching(NSPredicate(format: "label != ''"))
+        let scroll = app.scrollViews["conversation-transcript"].firstMatch.frame
+        let q = app.scrollViews["conversation-transcript"].firstMatch.descendants(matching: .any).matching(NSPredicate(format: "label != ''"))
         return q.allElementsBoundByIndex.map(\.frame).filter { $0.height > 4 && $0.height < scroll.height - 20 }.sorted { $0.minY < $1.minY }
     }
 
@@ -68,7 +70,7 @@ final class BotTopEdgeUITests: XCTestCase {
         XCTAssertLessThanOrEqual(gap, 16, "nothing is kept clear below the top: the first message starts right below it (gap \(gap) pt)")
         // The first bubble there (the person's "Can you ship the docs fix tonight?", coral in light) reads at full contrast in its
         // top rows: nothing of ours (a band, a fade) is drawn over it.
-        let bubble = app.scrollViews.firstMatch.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You:'"))
+        let bubble = app.scrollViews["conversation-transcript"].firstMatch.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You:'"))
             .allElementsBoundByIndex.map(\.frame).filter { $0.minY >= bar.frame.maxY - 0.5 }.min(by: { $0.minY < $1.minY })
         XCTAssertNotNil(bubble, "the first bubble is drawn below the top")
         if let b = bubble, let shot = Pixels(XCUIScreen.main.screenshot().image) {
@@ -108,8 +110,8 @@ final class BotTopEdgeUITests: XCTestCase {
             let buttons = app.buttons.allElementsBoundByIndex.map(\.frame)
             // (The lowest element above the composer can be a card's button itself, so the text is looked for in the whole
             // conversation: its lowest text above the composer that is not in a button.)
-            let scroll = app.scrollViews.firstMatch.frame
-            let text = app.scrollViews.firstMatch.descendants(matching: .staticText).allElementsBoundByIndex.map(\.frame)
+            let scroll = app.scrollViews["conversation-transcript"].firstMatch.frame
+            let text = app.scrollViews["conversation-transcript"].firstMatch.descendants(matching: .staticText).allElementsBoundByIndex.map(\.frame)
                 .filter { f in
                     f.height > 4 && f.minY >= scroll.minY && f.maxY <= c.minY + 0.5
                         && !buttons.contains { $0.contains(CGPoint(x: f.midX, y: f.midY)) }

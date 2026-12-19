@@ -136,7 +136,7 @@ public struct AppLaunch {
 /// so it can't be switched to canned data and carries no sample conversation.
 enum Fake {
     #if DEBUG
-    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario) }
+    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, waitForComputer: l.screen == .pairWords) }
     static var pinned: [String] { SampleData.pinned }
     static var now: Int64 { SampleData.now }
     static var computerName: String { SampleData.computerName }
@@ -323,6 +323,11 @@ public struct MossRoot: View {
         Group {
             if let paired {
                 botPage(paired)
+                #if DEBUG
+                .overlay(alignment: .bottom) {
+                    if !real && FaceProbe.shared.enabled { FaceProbeLabel() }
+                }
+                #endif
                 .task(id: paired.id) { bots.start() }
                 .onChange(of: bots.rows.map(\.id), initial: true) { _, ids in
                     guard !ids.isEmpty, !ids.contains(selectedID ?? "") else { return }
