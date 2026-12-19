@@ -114,8 +114,17 @@ data class ChatMessage(
     val answersQuestion: String? = null,
     /** The answered question's text when the question itself was asked before this page. */
     val answersQuestionText: String? = null,
+    val markdownOnly: Boolean = false,
 ) {
     companion object {
+        fun report(id: String, title: String, text: String, at: Long) =
+            ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true)
+
+        fun routine(id: String, name: String?, text: String, failed: Boolean, at: Long): ChatMessage {
+            val title = name.orEmpty().trim().ifBlank { "Routine" } + if (failed) " failed" else ""
+            return report(id, title, text.ifBlank { "No result was returned." }, at)
+        }
+
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
         fun agentTitle(backend: String?, end: AgentEnd?): String {
             val name = com.waifucave.moss.phone.ui.AgentLook.of(backend).name

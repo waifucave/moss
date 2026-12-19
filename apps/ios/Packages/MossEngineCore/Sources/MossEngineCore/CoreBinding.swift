@@ -139,7 +139,13 @@ enum Records {
         // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
         case .agent(let agent, let text): return AgentReport.message(id: i.id, backend: nil, text: text, at: i.at, agent: agent).map { .message($0) } ?? .other
         case .agentFinished(let agent, let backend, let end, let text): return .message(AgentReport.finished(id: i.id, backend: backend, end: agentEnd(end), text: text, at: i.at, agent: agent))
-        case .fromBot(_, let text), .fromSession(let text), .fromPlugin(let text), .routine(_, let text), .turnError(let text): return m(.note, text)
+        case .fromBot(let bot, let text):
+            return .message(.report(id: i.id, title: bot.map { "From bot \($0)" } ?? "From another bot", text: text, at: i.at))
+        case .fromSession(let session, let text):
+            return .message(.report(id: i.id, title: session.map { "From session \($0)" } ?? "From another session", text: text, at: i.at))
+        case .routine(let name, let text, let failed):
+            return .message(.routine(id: i.id, name: name, text: text, failed: failed, at: i.at))
+        case .fromPlugin(let text), .turnError(let text): return m(.note, text)
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
         case .note(_, let text, let approval):
             guard let a = approval else { return m(.note, text) }

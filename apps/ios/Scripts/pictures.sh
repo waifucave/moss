@@ -90,6 +90,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS home-unreachable -screen home -scenario unreachable
   shoot $AP moss $MOSS home-empty -screen home -scenario empty
   shoot $AP moss $MOSS conversation-resting -screen conversation
+  shoot $AP moss $MOSS routine-result -screen conversation -open wren
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
   shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn

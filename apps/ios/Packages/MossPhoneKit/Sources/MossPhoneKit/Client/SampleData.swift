@@ -45,6 +45,15 @@ public enum SampleData {
 
     public static func conversation(for bot: String) -> [ChatMessage] {
         switch bot {
+        case "wren":
+            return [.routine(id: "wren-1", name: "Morning brief", text: """
+                **Two updates** before the team meeting.
+
+                - The release checks passed.
+                - Three new issues need review.
+
+                Read the [weekly report](https://example.com/report).
+                """, failed: false, at: ago(240))]
         case "alpha":
             return [
                 ChatMessage(id: "m1", role: .user, text: "Can you ship the docs fix tonight?", at: ago(3900), device: nil),

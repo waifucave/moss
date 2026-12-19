@@ -107,10 +107,10 @@ object Typed {
             // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
             is ItemKind.Agent -> ChatMessage.agentMessage(i.id, null, k.text, i.at, k.agent)
             is ItemKind.AgentFinished -> ChatMessage.agentFinished(i.id, k.backend, agentEnd(k.end), k.text, i.at, k.agent)
-            is ItemKind.FromBot -> note(k.text)
-            is ItemKind.FromSession -> note(k.text)
+            is ItemKind.FromBot -> ChatMessage.report(i.id, k.bot?.let { "From bot $it" } ?: "From another bot", k.text, i.at)
+            is ItemKind.FromSession -> ChatMessage.report(i.id, k.session?.let { "From session $it" } ?: "From another session", k.text, i.at)
             is ItemKind.FromPlugin -> note(k.text)
-            is ItemKind.Routine -> note(listOfNotNull(k.name, k.text).joinToString(": "))
+            is ItemKind.Routine -> ChatMessage.routine(i.id, k.name, k.text, k.failed, i.at)
             // A command that waited for the person carries its outcome: the screen says it in the person's words; the label and words stay for a note it can't read.
             is ItemKind.Note -> {
                 val words = listOfNotNull(k.label?.takeIf { it.isNotBlank() }, k.text).joinToString(": ")
