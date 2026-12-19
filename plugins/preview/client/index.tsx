@@ -143,8 +143,12 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
   const boot = async () => {
     setNote({ text: t("preview.booting") });
     setBusy(true);
-    let result = await call("boot", { udid });
-    while (mounted.current && result?.pending) result = await call("boot", { udid, poll: true });
+    let result = await call("boot", { udid, owner });
+    const deadline = Date.now() + 6 * 60_000;
+    while (mounted.current && Date.now() < deadline && (result?.pending || /took longer than|timed out/i.test(result?.message ?? ""))) {
+      result = await call("boot", { udid, owner, poll: true });
+    }
+    if (result?.pending) result = { ok: false, message: "The simulator is still starting. Refresh to check it again." };
     if (!mounted.current) return;
     if (result?.ok === false) {
       setBusy(false);

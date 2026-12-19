@@ -331,7 +331,7 @@ async function firstPicture(ctx: ExampleCtx) {
   const started = Date.now();
   if (boot) await pressInLayer(ctx, "Start this device", "[data-preview=boot]");
   try {
-    const picture = await until("first decoded Simulator picture", 90_000, async () => {
+    const picture = await until("first decoded Simulator picture", 150_000, async () => {
       const state = await panelState(ctx);
       if (state?.problem) fail("preview startup: " + state.problem);
       return inLayer<string>(ctx, `(() => {

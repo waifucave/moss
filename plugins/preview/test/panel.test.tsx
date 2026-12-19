@@ -229,7 +229,7 @@ describe("the panel's states", () => {
     expect(screen.queryByText(text("preview.show"))).toBeNull();
     fireEvent.click(screen.getByText(text("preview.boot")));
     await flush();
-    expect(f.calls.find((c) => c.name === "boot")?.args).toEqual({ udid: UDID });
+    expect(f.calls.find((c) => c.name === "boot")?.args).toMatchObject({ udid: UDID });
   });
 });
 

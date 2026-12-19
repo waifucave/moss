@@ -240,6 +240,7 @@ export class PreviewHost {
   }
 
   async #shutdown(udid: string): Promise<Done> {
+    this.#boots.delete(udid);
     if (this.#session?.udid === udid) await this.#close();
     const result = await this.#simctl(["shutdown", udid]);
     if (result.ok) this.#forget(udid);
@@ -263,6 +264,7 @@ export class PreviewHost {
 
   dispose() {
     return this.#serial(async () => {
+      this.#boots.clear();
       await this.#close();
       await Promise.all([...this.#owned.keys()].map((id) => this.#shutdown(id)));
     });
@@ -270,26 +272,32 @@ export class PreviewHost {
 
   // A cold runtime can spend minutes in bootstatus. Keep it in the host, with
   // short progress requests below both the host and desktop layer deadlines.
-  readonly #boots = new Map<string, Promise<Done>>();
+  readonly #boots = new Map<string, { owner: string; job: Promise<Done> }>();
   async panelBoot(a: unknown, waitMs = 1500): Promise<Done | { pending: true }> {
     if (!isObject(a) || typeof a.udid !== "string" || !UDID_RE.test(a.udid)) return refuse("That isn't a simulator's id");
     const id = a.udid;
-    let job = this.#boots.get(id);
-    if (!job) {
-      if (a.poll) return refuse("The preview was restarted. Refresh the device list.");
-      job = this.boot(a);
-      this.#boots.set(id, job);
-      void job.finally(() => {
-        const expiry = setTimeout(() => { if (this.#boots.get(id) === job) this.#boots.delete(id); }, 30_000);
-        expiry.unref?.();
-      });
+    const owner = typeof a.owner === "string" ? a.owner : "";
+    let request = this.#boots.get(id);
+    if (!request) {
+      // The layer may have missed the completion or the host may have restarted.
+      // Observe the actual device instead of booting it twice or claiming ownership.
+      if (a.poll) {
+        const d = (await this.#devices(id)).devices.find((v) => v.udid === id);
+        return d?.state === "Booted" ? ok : d?.state === "Booting" ? { pending: true } : refuse("The simulator did not finish starting. Try starting it again.");
+      }
+      request = { owner, job: this.boot(a) };
+      this.#boots.set(id, request);
     }
+    if (request.owner !== owner) return refuse("Another panel is already starting this device.");
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const result = await Promise.race([job, new Promise<{ pending: true }>((resolve) => {
+      const result = await Promise.race([request.job, new Promise<{ pending: true }>((resolve) => {
         timer = setTimeout(() => resolve({ pending: true }), waitMs);
       })]);
-      if ("ok" in result && this.#boots.get(id) === job) this.#boots.delete(id);
+      if ("ok" in result && !result.ok && this.#boots.get(id) === request) {
+        this.#boots.delete(id);
+        this.#release(id);
+      }
       return result;
     } finally { clearTimeout(timer); }
   }
@@ -302,7 +310,7 @@ export class PreviewHost {
     this.#forget(udid);
     this.#owned.set(udid, agent ? { agent } : {});
     const result = await this.#simctl(["bootstatus", udid, "-b"], BOOT_MS);
-    if (!agent && this.#session?.udid !== udid) this.#release(udid);
+    if (!agent && !this.#boots.has(udid) && this.#session?.udid !== udid) this.#release(udid);
     return result;
   }
 
@@ -363,6 +371,7 @@ export class PreviewHost {
     }
     const input = new Input(this.#api.outside, udid);
     const session: Session = { input, ...(owner ? { owner } : {}), udid, handle, reader: handle.stdout.getReader(), writer: writable.getWriter() };
+    this.#boots.delete(udid);
     const owned = this.#owned.get(udid);
     if (owned) { clearTimeout(owned.timer); delete owned.timer; }
     this.#session = session;
@@ -402,6 +411,11 @@ export class PreviewHost {
 
   close(a?: unknown): Promise<void> {
     return this.#serial(async () => {
+      for (const [id, request] of this.#boots) {
+        if (isObject(a) && request.owner !== a.owner) continue;
+        this.#boots.delete(id);
+        this.#release(id);
+      }
       if (isObject(a) && this.#session?.owner !== a.owner) return;
       await this.#close();
     });

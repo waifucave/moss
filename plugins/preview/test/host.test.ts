@@ -108,6 +108,22 @@ describe("the simulators", () => {
     await t.host.dispose();
   });
 
+  test("a delayed layer keeps the completed boot until it opens or closes, and a lost reply checks state", async () => {
+    const t = make({ graceMs: 10 });
+    const request = { owner: "window", udid: UDID };
+    await t.host.panelBoot(request);
+    await Bun.sleep(35);
+    expect(await t.host.panelBoot({ ...request, poll: true })).toEqual({ ok: true });
+    expect(t.run.calls.map((c) => c.args[1])).toEqual(["boot", "bootstatus"]);
+    await t.host.close(request);
+    await Bun.sleep(35);
+    expect(t.run.calls.at(-1)?.args).toEqual(["simctl", "shutdown", UDID]);
+    const fresh = make();
+    expect(await fresh.host.panelBoot({ ...request, poll: true })).toEqual({ ok: true });
+    await fresh.host.dispose();
+    expect(fresh.run.calls.some((c) => ["boot", "shutdown"].includes(c.args[1]!))).toBe(false);
+  });
+
   test("boot, install and launch go through xcrun simctl, one call each", async () => {
     const t = make();
     expect(await t.host.boot({ udid: UDID })).toEqual({ ok: true });
