@@ -6,7 +6,8 @@
 // The cookies come back as that one site's Netscape jar; this side writes them to a jar in its own temp folder for the
 // one retry and removes it after (`ytdlp.ts`). No line here, and no error it gives, carries a cookie.
 import type { HostPluginApi } from "@waifucave/moss-plugin-sdk";
-import { notAvailableYet, type SignInSeam, type SiteCookies } from "@waifucave/clover-web/media";
+import { isDomainBlocked, mergeDomainLists, unfetchableUrlReason, upgradeToHttps } from "@waifucave/clover-web";
+import { notAvailableYet, type CookieFetch, type SignInSeam, type SignInWhat, type SiteCookies } from "@waifucave/clover-web/media";
 
 /** The point the sign-in child fills (`moss.json`'s `host.declares`, `private`). */
 export const SIGN_IN_POINT = "moss.web.signin";
@@ -34,18 +35,46 @@ function unreachable(url: string, err: unknown): string {
   return `${hostOf(url)} needs the person's sign-in for this video, and ${why}, so their browser's cookies weren't read.`;
 }
 
-/** The sign-in seam over the point: `cookies` and `signIn` ask the first entry that fills it. */
-export function pointSignIn(points: Pick<HostPluginApi["points"], "entries" | "call">): SignInSeam {
+/** The host's fetch for a request that carries the person's cookies (a post reader's one retry): the same guard every
+ *  address passes — https upgrade, the unfetchable list, the blocked domains (the shipped list plus the person's) —
+ *  checked before any request, then the fetch as given (the plugin's declared-host fetch, which sends the Cookie
+ *  header it is given; the engine's public fetch still drops it and is never used here). A refusal names only the
+ *  host, never a header value. */
+export function guardedCookieFetch(
+  fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
+  blocked: () => readonly string[],
+): CookieFetch {
+  return async (url, init) => {
+    let u: URL;
+    try {
+      u = upgradeToHttps(new URL(url));
+    } catch {
+      throw new Error("the address for the request with the person's cookies isn't a web address");
+    }
+    const why = unfetchableUrlReason(u);
+    if (why !== undefined) throw new Error(`the address for the request with the person's cookies can't be fetched: ${why}`);
+    if (isDomainBlocked(u.hostname, mergeDomainLists(blocked()))) {
+      throw new Error(`${u.hostname} is on the list of domains MOSS never fetches`);
+    }
+    return fetchFn(u.toString(), init);
+  };
+}
+
+/** The sign-in seam over the point: `cookies` and `signIn` ask the first entry that fills it, naming what is fetched
+ *  (`what`: video, post or page) in the first line the person is told. `cookieFetch`, when the host hands one, rides
+ *  on the seam for a post reader's retry. */
+export function pointSignIn(points: Pick<HostPluginApi["points"], "entries" | "call">, cookieFetch?: CookieFetch): SignInSeam {
   const entry = async () => (await points.entries(SIGN_IN_POINT))[0];
   const text = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.slice(0, TEXT_MAX) : undefined);
   return {
     ...notAvailableYet("MOSS"),
     refusedText: (host) => `${host} needs the person's sign-in for this video, and it couldn't be used.`,
-    async cookies(url: string): Promise<SiteCookies> {
+    ...(cookieFetch === undefined ? {} : { cookieFetch }),
+    async cookies(url: string, what?: SignInWhat): Promise<SiteCookies> {
       try {
         const e = await entry();
         if (e === undefined) return { kind: "stopped", text: unreachable(url, { code: "not_installed" }) };
-        const r = await points.call<{ jar?: unknown; browser?: unknown; text?: unknown }>(SIGN_IN_POINT, { pluginId: e.pluginId, entryId: e.entryId }, "cookies", { url }, { timeoutMs: SIGN_IN_CALL_MS });
+        const r = await points.call<{ jar?: unknown; browser?: unknown; text?: unknown }>(SIGN_IN_POINT, { pluginId: e.pluginId, entryId: e.entryId }, "cookies", what === undefined ? { url } : { url, what }, { timeoutMs: SIGN_IN_CALL_MS });
         if (typeof r?.jar === "string" && r.jar.length > 0 && r.jar.length <= SIGN_IN_JAR_MAX) {
           return { kind: "jar", jar: r.jar, ...(typeof r.browser === "string" && /^[a-z]{1,16}$/.test(r.browser) ? { browser: r.browser } : {}) };
         }
