@@ -116,6 +116,9 @@ export const OWED_RETRY_MAX_MS = 600_000;
 const UNFOLDED_NOTE_WHY = "this agent takes no notes while it works";
 /** The label of the message a sender gets when its message was not delivered. */
 export const NOT_DELIVERED_LABEL = "Not delivered";
+/** Why a message steered into a running turn is marked not delivered when the agent never answered the steer. */
+export const STEER_UNCLEAR_WHY = "The agent didn't answer whether it took this message into its turn, so MOSS didn't send it again; ask it if it saw it.";
+
 /** The start of every delivery id the engine makes (reports, "not delivered" messages): no other sender may use it. */
 export const ENGINE_DELIVERY_PREFIX = "engine:";
 /** The refusals of an owed delivery that won't pass by trying again: it is given up, logged. Any other is tried again. */
@@ -1149,6 +1152,12 @@ export class DurableSessionHost implements SessionHost {
     }
     // The user's message drops a cache-timed compaction, which is tried again later (§6.3).
     if (s.compacting?.reason === "cache") s.compacting.abort.abort("the user's message");
+    // To an agent that takes a message mid-turn (Codex's steering), it joins the running turn.
+    if (s.running && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
+      const steered = this.#steer(s, s.driver, full);
+      this.#link(undefined, id, "message");
+      return steered;
+    }
     const accepted = this.#accept(s, full);
     this.#link(undefined, id, "message");
     return accepted;
@@ -2316,6 +2325,29 @@ export class DurableSessionHost implements SessionHost {
     if (input.from === "user") rememberClientId(s.clientIds, input.clientMessageId, { seq: record.seq, disposition: "queued" });
     enqueue(s.queue, { seq: record.seq, input }, false);
     return { disposition: "queued", seq: record.seq };
+  }
+
+  /** The person's message steered into an agent's running turn (`SessionDriver.steer`): recorded as joining it (`folded`; it is
+   *  never handed to the turn's folds, which the driver doesn't read, so nothing puts it back at the turn's end). What the agent
+   *  answers decides the rest, once: taken, nothing more; refused (it took nothing), put in line for the next turn, which
+   *  the conversation shows as waiting; no answer, never sent again, and marked not delivered with why. */
+  #steer(s: Hosted, driver: SessionDriver, input: UserInput): { disposition: Disposition; seq: number } {
+    const record = this.#record(s, { type: "input", input, disposition: "folded" });
+    rememberClientId(s.clientIds, input.clientMessageId, { seq: record.seq, disposition: "folded" });
+    const item: QueueItem = { seq: record.seq, input };
+    void driver.steer!(input)
+      .catch(() => "unclear" as const)
+      .then((outcome) => {
+        if (outcome === "delivered" || s.driver !== driver || s.stopping || isEnded(s.view.status)) return;
+        if (outcome === "refused") {
+          this.#putBack(s, [item]);
+          if (!s.running) this.#pump(s);
+          return;
+        }
+        this.#dropItems(s, [item], STEER_UNCLEAR_WHY);
+      })
+      .catch((err: unknown) => this.#warn(`session ${s.meta.id}: a message steered into its turn wasn't settled: ${errorText(err)}`));
+    return { disposition: "folded", seq: record.seq };
   }
 
   /** A note, or a routine's result in a bot's main conversation: it never starts a turn. */

@@ -88,3 +88,22 @@ describe("one dividing line, faded names", () => {
     expect(css).toContain("@keyframes moss-fade-end");
   });
 });
+
+describe("a bot panel's rows with a very long model name", () => {
+  // The layout itself is measured in the renders (test-runs.ts, settings-tab-bot-panel-long-model): happy-dom draws no boxes. These are
+  // the rules that keep it: the page's one column may shrink below a long menu, a row's label never shrinks, a menu does.
+  const rule = (selector: string): string => {
+    const at = pages.indexOf(`${selector} {`);
+    expect([selector, at >= 0]).toEqual([selector, true]);
+    return pages.slice(at, pages.indexOf("}", at));
+  };
+  test("the page's one column can shrink, so a long menu never pushes Speed, Effort or Save past the panel's edge", () => {
+    expect(rule(".ma2-bot")).toContain("grid-template-columns: minmax(0, 1fr)");
+  });
+  test("\"Runs on\" never shrinks or wraps; the menu beside it shrinks, and its select with it", () => {
+    expect(rule(".ma2-row__label")).toContain("flex: none");
+    expect(rule(".ma2-row .ma2-pick")).toContain("min-width: 0");
+    expect(rule(".ma2-pick select")).toContain("min-width: 0");
+    expect(rule(".ma2-pick select")).toContain("max-width: 100%");
+  });
+});

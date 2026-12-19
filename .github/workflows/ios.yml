@@ -4,6 +4,8 @@ name: iOS apps
 # Release check. A gate: any of these failing fails the job. The accessibility audits report only (the system's own bars
 # trip them), and run apart from the gated tests. The card gate and both audits run a failed test once more
 # (-retry-tests-on-failure); a test that passed only on its second attempt is named after its step (log, summary, warning).
+# With workflow_dispatch input `quick=true`, the `ios` job stops after the release-door rows, package tests, both apps'
+# builds, the Release check, and only the UI test classes listed in `only_tests` (no card gate, no audits).
 on:
   push:
     # The integration branch (lane-int/moss) runs this twice a day from nightly-lane-int.yml (workflow_dispatch); a push to it does not start it.
@@ -13,6 +15,14 @@ on:
     paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
   workflow_dispatch:
     inputs:
+      quick:
+        description: "Lane quick check: release-door rows, package tests, both apps' builds, release-build check, and only the UI test classes in only_tests (no card gate, no audits)"
+        type: boolean
+        default: false
+      only_tests:
+        description: "With quick=true, space-separated Target/Class UI test names to run (for example 'MOSSUITests/ReplyWidthUITests MOSSCodeUITests/TabBarUITests'); empty runs no UI tests"
+        type: string
+        default: ""
       pictures:
         description: "Also draw every screen of both apps before (apps/ios at pictures_base) and after (this head), both on Xcode 27 / iOS 27, and print the PNGs in the logs"
         type: boolean
@@ -43,8 +53,9 @@ jobs:
     # Measured on 48898548075: about 59 min to the MOSS Code audits (the card gate 18, the MOSS audits 27 with the
     # reply-interface screens and UI tests), which then need about 25 more. Measured on 49312270089: 96 min at runner load
     # up to 313 with no retry; a retried huge-list test and two retried audit tests add about 30 (a job killed by its limit
-    # shows nothing, so the limit leaves room for them).
-    timeout-minutes: 150
+    # shows nothing, so the limit leaves room for them). Quick mode stops after optional targeted UI tests (under 20 min on
+    # a quiet runner, with room for a loaded one).
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.quick && 40 || 150 }}
     defaults:
       run:
         working-directory: apps/ios
@@ -155,8 +166,77 @@ jobs:
       - name: Runner load
         if: success()
         run: Scripts/runner-load.sh
+      - name: Selected UI tests (quick)
+        id: quick_ui
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.quick && inputs.only_tests != '' }}
+        env:
+          ONLY_TESTS: ${{ inputs.only_tests }}
+        run: |
+          set -euo pipefail
+          set -f
+          moss_args=()
+          code_args=()
+          for spec in $ONLY_TESTS; do
+            case "$spec" in
+              MOSSUITests/*)
+                [[ "$spec" =~ ^MOSSUITests/[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)?$ ]] || { echo "::error::invalid UI test name: $spec"; exit 1; }
+                moss_args+=("-only-testing:$spec")
+                ;;
+              MOSSCodeUITests/*)
+                [[ "$spec" =~ ^MOSSCodeUITests/[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)?$ ]] || { echo "::error::invalid UI test name: $spec"; exit 1; }
+                code_args+=("-only-testing:$spec")
+                ;;
+              *)
+                echo "::error::only_tests entries must be MOSSUITests/<Class> or MOSSCodeUITests/<Class> (got: $spec)"
+                exit 1
+                ;;
+            esac
+          done
+          if [ "${#moss_args[@]}" -eq 0 ] && [ "${#code_args[@]}" -eq 0 ]; then
+            echo "only_tests is empty: no UI tests"
+            exit 0
+          fi
+          DEST="id=$SIM"
+          RETRY="-retry-tests-on-failure -test-iterations 2"
+          run_scheme() {
+            local scheme="$1" log="$2" bundle="$3"; shift 3
+            echo "== $scheme: $*"
+            set +e
+            xcodebuild test -project MOSSPhone.xcodeproj -scheme "$scheme" -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO $RETRY "$@" -resultBundlePath "$bundle" 2>&1 | tee "$log" | grep -E "Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |WIDTH |EDGES " | cut -c1-400
+            local rc=${PIPESTATUS[0]}
+            set -e
+            if [ "$rc" -ne 0 ]; then return "$rc"; fi
+            if ! grep -qE "Executed [1-9][0-9]* test" "$log"; then
+              echo "::error::$scheme ran 0 tests for $* (check the class name)"
+              return 1
+            fi
+          }
+          rc=0
+          if [ "${#moss_args[@]}" -gt 0 ]; then
+            run_scheme MOSS "$RUNNER_TEMP/ui-quick-moss.log" "$RUNNER_TEMP/quick-moss.xcresult" "${moss_args[@]}" || rc=1
+          fi
+          if [ "${#code_args[@]}" -gt 0 ]; then
+            run_scheme MOSSCode "$RUNNER_TEMP/ui-quick-code.log" "$RUNNER_TEMP/quick-code.xcresult" "${code_args[@]}" || rc=1
+          fi
+          exit "$rc"
+      - name: Selected UI tests that passed only on their second attempt
+        if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
+        run: |
+          [ -f "$RUNNER_TEMP/ui-quick-moss.log" ] && Scripts/second-attempts.sh "$RUNNER_TEMP/ui-quick-moss.log" "quick UI (MOSS)" || true
+          [ -f "$RUNNER_TEMP/ui-quick-code.log" ] && Scripts/second-attempts.sh "$RUNNER_TEMP/ui-quick-code.log" "quick UI (MOSS Code)" || true
+      - name: Keep the selected UI tests' results (screenshot and view hierarchy at each failure)
+        if: ${{ failure() && github.event_name == 'workflow_dispatch' && inputs.quick && steps.quick_ui.outcome == 'failure' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: quick-ui-xcresult
+          path: |
+            ${{ runner.temp }}/quick-moss.xcresult
+            ${{ runner.temp }}/quick-code.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
       - name: The cards' drawn buttons (a cut card's Allow waits; the provider is drawn)
         id: cardgate
+        if: ${{ !inputs.quick }}
         env:
           TALL_CARD_REPEAT: ${{ inputs.tall_card_repeat }}
         run: |
@@ -173,7 +253,7 @@ jobs:
       # The bundle holds only the FAKE app's screens (sample data, no person's words or computer): a screenshot and the
       # view hierarchy at each failed card test. Kept for pushes and manual runs, never uploaded from a pull request's run.
       - name: Keep the cards' test results (screenshot and view hierarchy at each failure)
-        if: failure() && github.event_name != 'pull_request'
+        if: ${{ failure() && github.event_name != 'pull_request' && !inputs.quick }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cardgate-xcresult
@@ -185,11 +265,11 @@ jobs:
       # card tests or the other app's audits failed (only those failures, never a failed build), and the job still fails.
       # Also runs the reply interface's drawn presses (VisualAnswersUITests): a gate like the audits.
       - name: Runner load
-        if: ${{ !inputs.tall_card_repeat && (success() || (failure() && steps.cardgate.outcome == 'failure')) }}
+        if: ${{ !inputs.quick && !inputs.tall_card_repeat && (success() || (failure() && steps.cardgate.outcome == 'failure')) }}
         run: Scripts/runner-load.sh
       - name: Accessibility audits at the default and the largest text size (MOSS)
         id: moss_audit
-        if: ${{ !inputs.tall_card_repeat && (success() || (failure() && steps.cardgate.outcome == 'failure')) }}
+        if: ${{ !inputs.quick && !inputs.tall_card_repeat && (success() || (failure() && steps.cardgate.outcome == 'failure')) }}
         run: |
           DEST="id=$SIM"
           xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -retry-tests-on-failure -test-iterations 2 -skip-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/audits-moss.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-moss.log" | grep -E "AUDIT|VISUAL|IW |Test Case .*(Visual|failed|passed)|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
@@ -197,11 +277,11 @@ jobs:
         if: ${{ !cancelled() && steps.moss_audit.conclusion != 'skipped' }}
         run: Scripts/second-attempts.sh "$RUNNER_TEMP/ui-moss.log" "MOSS audits"
       - name: Runner load
-        if: ${{ !inputs.tall_card_repeat && (success() || (failure() && (steps.cardgate.outcome == 'failure' || steps.moss_audit.outcome == 'failure'))) }}
+        if: ${{ !inputs.quick && !inputs.tall_card_repeat && (success() || (failure() && (steps.cardgate.outcome == 'failure' || steps.moss_audit.outcome == 'failure'))) }}
         run: Scripts/runner-load.sh
       - name: Accessibility audits at the default and the largest text size (MOSS Code)
         id: code_audit
-        if: ${{ !inputs.tall_card_repeat && (success() || (failure() && (steps.cardgate.outcome == 'failure' || steps.moss_audit.outcome == 'failure'))) }}
+        if: ${{ !inputs.quick && !inputs.tall_card_repeat && (success() || (failure() && (steps.cardgate.outcome == 'failure' || steps.moss_audit.outcome == 'failure'))) }}
         run: |
           DEST="id=$SIM"
           xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -retry-tests-on-failure -test-iterations 2 -resultBundlePath "$RUNNER_TEMP/audits-code.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-code.log" | grep -E "AUDIT|VISUAL|IW |Test Case .*(Visual|failed|passed)|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
@@ -212,7 +292,7 @@ jobs:
       # at each failed contrast, known or not, so its cause can be read. Kept for pushes and manual runs, never uploaded
       # from a pull request's run.
       - name: Keep the audits' pictures of each failed contrast
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && !inputs.tall_card_repeat }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && !inputs.quick && !inputs.tall_card_repeat }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: audits-xcresult

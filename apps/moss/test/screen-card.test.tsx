@@ -7,9 +7,9 @@ import type { MossBridge, ScreenGrantsRow } from "../src/shared/view";
 GlobalRegistrator.register();
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const { act, render } = await import("@testing-library/react");
+const { act, fireEvent, render } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
-const { ScreenCard, screenStateLine, SCREEN_LINE_WAYLAND_ASK, SCREEN_LINE_WAYLAND_ALLOWED, SCREEN_LINE_WAYLAND_WATCH_ONLY } = await import("../src/window/settings/ScreenCard");
+const { ScreenCard, screenDetailLine, screenStateLine, SCREEN_LINE_WAYLAND_ASK, SCREEN_LINE_WAYLAND_ALLOWED, SCREEN_LINE_WAYLAND_WATCH_ONLY } = await import("../src/window/settings/ScreenCard");
 
 const settle = async (ms = 20): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 
@@ -41,6 +41,17 @@ describe("MOSS's Screen card", () => {
     expect(c.calls.filter((x) => x === "ask")).toEqual(["ask"]);
     expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Accessibility is off: viewing works, control doesn't");
     expect((c.r.container.querySelector("[data-screen-button]") as HTMLButtonElement).textContent).toBe("Allow…");
+    c.r.unmount();
+  });
+
+  test("what the card is for is behind the question mark beside its title, never a line under it", async () => {
+    const g = { available: true, screenRecording: false, accessibility: false };
+    const c = await card(g);
+    expect(c.r.container.querySelector(".ma2-note")).toBeNull();
+    expect(c.r.container.textContent).not.toContain("watch and control");
+    const mark = c.r.container.querySelector("h2 [data-help-mark]")!;
+    fireEvent.mouseEnter(mark);
+    expect(c.r.container.querySelector("[data-help-text]")?.textContent).toBe(screenDetailLine(g));
     c.r.unmount();
   });
 

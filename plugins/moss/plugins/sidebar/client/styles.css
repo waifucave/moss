@@ -449,6 +449,14 @@
   font-size: var(--moss-font-size-label);
 }
 
+/* A session in a window of its own: a small mark in the muted text colour (a click on the row brings that window forward). */
+.cl-sidebar__own-window {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--moss-plugin-moss-branch);
+}
+
 .cl-sidebar__empty {
   padding: 6px 10px;
   color: var(--moss-color-text-muted);

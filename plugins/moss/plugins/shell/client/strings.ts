@@ -8,6 +8,10 @@ export const S = {
   startTab: "Start page",
   tabNeedsYou: "Needs you",
   sessionMenu: (title: string) => `${title}: options`,
+  /** A session in a window of its own: the tab's and the list's menu items. */
+  openInWindow: "Open in its own window",
+  showWindow: "Show its window",
+  moveBack: "Move back to the main window",
   panelToggles: "Panels",
   resizePanel: "Resize the panel",
   resizeSidebar: "Resize the sidebar",

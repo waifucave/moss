@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { programAnswerKeyStatement, programCardAnswerSigningInput } from "@waifucave/moss-protocol";
 import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
-import { memoryVault, ProgramAnswerKey } from "../src/main/answer-key";
+import { KEY_WAITING_PRESS_WORDS, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey } from "../src/main/answer-key";
 import { MossEngine } from "../src/main/engine";
 import { mossHello } from "../src/main/connection";
 import { PresenceReporter } from "../src/main/presence";
@@ -249,6 +249,17 @@ describe("a press on a card MOSS draws", () => {
   test("refused while MOSS's key isn't registered", async () => {
     const r = await rig({ register: false });
     expect(await go(r, r.press("card_juniper_book"))).toMatchObject({ accepted: false, reason: "this computer's answer key for MOSS isn't registered yet" });
+  });
+
+  test("while MOSS's new key waits on its card, a press says where that card is answered, never to try again", async () => {
+    const r = await rig({ register: false });
+    const waiting = (card: string) => ({ ...r.deps, keyReady: async () => ({ kind: "waiting" as const, why: "its key was lost", card }) });
+    const own = await answerPress(waiting("card_juniper_book"), { token: r.press("card_juniper_book"), option: "allow_once", senderKey: SENDER, frame: FRAME, windowId: WIN, press: P1 });
+    expect(own).toMatchObject({ accepted: false, reason: OWN_KEY_CARD_WORDS });
+    const other = await answerPress(waiting("card_moss_key"), { token: r.press("card_juniper_book"), option: "allow_once", senderKey: SENDER, frame: FRAME, windowId: WIN, press: P1 });
+    expect(other).toMatchObject({ accepted: false, reason: KEY_WAITING_PRESS_WORDS });
+    expect(refusalWords(other as { reason: string })).toContain("moss device key reset moss");
+    expect(r.e.answered()).toEqual([]);
   });
 
   test("a sender on another binding answers nothing", async () => {

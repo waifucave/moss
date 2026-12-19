@@ -112,6 +112,8 @@ export interface WorldOptions {
   modeConfirmMs?: number;
   readOnlyMode?: { option: string; values: readonly string[] };
   askDuringReplay?: boolean;
+  /** How the scripted agent answers a steer (`FakeAcpConfig.steer`). */
+  steer?: "injected" | "startedNewTurn" | "failed" | "hang";
   selections?: UserSelections;
   pause?: AgentPauseGate;
   /** The bridge tokens' life, on the world's clock. */
@@ -201,7 +203,7 @@ export class World {
     const quirks = fakeLaunch(o.quirks ?? WELL_BEHAVED_QUIRKS);
     this.agent = writeFakeAgent(join(this.root, "agent"), {
       quirks, script: o.script ?? [], ...(o.history ? { history: o.history } : {}), version: "fake-agent 1.0.0",
-      ...(o.modes ? { modes: o.modes } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}),
+      ...(o.modes ? { modes: o.modes } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}),
       ...(o.acpModes ? { acpModes: o.acpModes } : {}), ...(o.silentSetMode ? { silentSetMode: true } : {}), ...(o.editsFollowMode ? { editsFollowMode: true } : {}),
     });
     const sock = socketPath(this.root);
