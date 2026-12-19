@@ -33,6 +33,7 @@ import {
   QUESTION_MULTI,
   QUESTION_PREVIEW,
   QUESTION_SINGLE,
+  REPLY_FILES,
   SEALED_CARDS,
   STATUS_RETRYING,
   STREAMING,
@@ -245,6 +246,12 @@ export const stories: Story[] = [
     id: "conversation/attachments",
     title: "A message with images and a file",
     render: () => <View items={ATTACHMENTS} />,
+  },
+  {
+    id: "conversation/reply-files",
+    title: "A reply showing its files",
+    notes: "A Markdown picture drawn inline from its preview, then one send_file call's files: a card, a gone file greyed with 'not found', and a too-large one. A click opens the real file; a secondary click offers Show in folder.",
+    render: () => <View items={REPLY_FILES} />,
   },
   {
     id: "conversation/long",

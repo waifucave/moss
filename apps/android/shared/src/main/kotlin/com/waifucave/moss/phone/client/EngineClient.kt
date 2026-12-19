@@ -51,6 +51,13 @@ interface EngineClient {
     suspend fun cancelPairing(proposal: PairingProposal)
 
     /** `bot.list` joined with `bot.summaries`. */
+    /** An independent cursor. Searching must never mark a thread read or reset its live delivery tracker. */
+    suspend fun searchPage(bot: String, cursor: Long?): Pair<List<ChatMessage>, Long?> {
+        val page = conversation(bot, cursor, 60)
+        return page.messages to if (page.hasMore) page.messages.firstOrNull()?.at else null
+    }
+    suspend fun routines(bot: String): List<PhoneRoutine>
+    suspend fun botActivity(): List<BotActivity> = emptyList()
     suspend fun bots(): List<Bot>
     suspend fun botSummaries(): List<BotSummary>
     /** `bot.conversation`: a page of the bot's one conversation, newest last. */
@@ -97,6 +104,9 @@ interface EngineClient {
      * their own chunked call.
      */
     suspend fun stageFile(session: String, name: String, data: ByteArray): StagedFile
+
+    /** A file a reply listed (`session.replyFile`): only one an entry in this conversation lists, fetched whole. */
+    suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray
     /**
      * Making a bot from the phone (`bot.create`: a name and a model, nothing else): the models on offer, and the new bot (its
      * conversation opens next). The engine allows a device 5 a day and refuses past that with [com.waifucave.moss.phone.model.EngineRefusal].

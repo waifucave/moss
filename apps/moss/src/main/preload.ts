@@ -122,6 +122,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     skipQuestion: (bot, callId) => ipcRenderer.invoke("moss:skip-question", { bot, callId }),
     stop: (bot) => ipcRenderer.invoke("moss:stop", { bot }),
     openLink: (url) => ipcRenderer.invoke("moss:open-link", { url }),
+    openReplyFile: (bot, seq, n, action) => ipcRenderer.invoke("moss:open-reply-file", { bot, seq, n, action }),
     pictureInput: (kind) => ipcRenderer.send("moss:picture-input", { kind }),
     takeOver: {
       tab: (pictureId) => ipcRenderer.invoke("moss:take-tab", { pictureId }),

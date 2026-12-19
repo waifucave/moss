@@ -2,11 +2,15 @@
 // not listed, not read, not sent as an event (nor replayed to a connection that subscribes late), and refused at the engine by the answering
 // device's id. Another device sees and answers it as before.
 import { describe, expect, test } from "bun:test";
-import type { Caller, MossRole } from "@waifucave/moss-protocol";
+import { programAnswerKeyStatement, programCardAnswerSigningInput, type Caller, type MossRole } from "@waifucave/moss-protocol";
 import { approvalCoreEvents } from "../../src/approvals/core-events";
 import { cardMethods } from "../../src/approvals/card-methods";
 import { MossApprovalBroker } from "../../src/approvals/broker";
-import type { ApprovalRequest } from "../../src/contracts/approval-broker";
+import { deviceProofVerifier, type ApprovalRequest } from "../../src/contracts/approval-broker";
+import { FakeDeviceRegistry } from "../../src/contracts/fakes/device-registry";
+import { toBase64 } from "../../src/identity/bytes";
+import { generateEd25519 } from "../../src/identity/keys";
+import { ProgramKeyTable } from "../../src/surfaces/program-keys";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { deviceOfConn, sendCoreEvent } from "../../src/ipc/core-events";
 import type { MossConn } from "../../src/ipc/moss";
@@ -31,6 +35,36 @@ async function raised(broker: MossApprovalBroker, req: ApprovalRequest) {
 }
 
 describe("a card about a device", () => {
+  test("only the local app's signed answer on its own connection approves an add card", async () => {
+    const clock = new FakeClock({ start: Date.now() });
+    const { registry, device } = await FakeDeviceRegistry.create({ clock });
+    const keys = new ProgramKeyTable();
+    const key = generateEd25519();
+    const sign = (s: string) => toBase64(key.sign(new TextEncoder().encode(s)));
+    const registration = { device: device.id, program: "moss" as const, publicKey: toBase64(key.publicKey), held: "none" as const };
+    await keys.register({ ...registration, signature: sign(programAnswerKeyStatement(registration)) });
+    const broker = new MossApprovalBroker({ clock, localDevice: device.id, verify: deviceProofVerifier(registry, keys) });
+    const logs: string[] = [];
+    const methods = cardMethods(() => broker, undefined, { log: (line) => logs.push(line) });
+    const app = Object.assign(conn("app", { kind: "user", client: "app" }), { program: "moss" as const });
+    const { card, decided } = await raised(broker, {
+      kind: "change", origin: "user", computers: [], effect: "other", change: "device-add", computersOnly: { thisOnly: true },
+      fields: { title: { type: "text", text: "Add this device?" } },
+    });
+    const at = clock.now(), option = card.options[0]!.id;
+    const signature = sign(programCardAnswerSigningInput({ program: "moss", id: card.id, hash: card.hash, option, at, children: [] }));
+    const proof = { via: "device" as const, program: "moss" as const, device: device.id, at, signature };
+    const answer = { id: card.id, hash: card.hash, option, proof };
+    const send = methods["card.answer"]!;
+    expect(await broker.answer(card.id, { hash: card.hash, optionId: option, proof }, { role: "remote", device: MINE })).toBe("bad-origin");
+    expect(await send(phone(MINE), answer)).toMatchObject({ accepted: false });
+    expect(await send(app, { ...answer, proof: { ...proof, device: MINE } })).toMatchObject({ accepted: false });
+    expect(await send(app, { ...answer, proof: { ...proof, signature: sign("another answer") } })).toMatchObject({ accepted: false });
+    expect(logs).toEqual(["bad-origin", "bad-origin", "bad-proof"].map((why) => `card ${card.id} answer refused: ${why}`));
+    expect(await send(app, answer)).toEqual({ accepted: true });
+    await expect(decided).resolves.toMatchObject({ allowed: true });
+  });
+
   test("the events go to every connection but that device's, resolved too; the replay to a late subscriber leaves it out", async () => {
     const broker = new MossApprovalBroker({ clock: new FakeClock() });
     const lost = phone(LOST), mine = phone(MINE), app = conn("app", { kind: "user", client: "app" });

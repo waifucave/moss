@@ -554,6 +554,25 @@ export function longConversation(count = 14): ConversationItem[] {
   return items;
 }
 
+/** A reply showing its files: a picture from its Markdown, then one `send_file` call's files — a card, a gone
+ *  file (greyed, not found) and a too-large one. */
+export const REPLY_FILES: ConversationItem[] = [
+  bot(at(0, 15, 0), "Here's the island as it stands:", {
+    seq: 51,
+    files: [
+      { n: 1, name: "island.png", kind: "picture", state: "ok", previewUrl: swatch("#8ccbf0", "#2b5d7d"), path: "home/Studio/island.png", seq: 51 },
+    ],
+  }),
+  {
+    kind: "files", id: "rf52", at: at(0, 15, 1), seq: 52, caption: "and the build, for whoever wants it",
+    files: [
+      { n: 1, name: "MOSS-1.2.dmg", kind: "file", state: "ok", path: "home/Studio/build/MOSS-1.2.dmg", seq: 52 },
+      { n: 2, name: "old-notes.md", kind: "file", state: "missing", path: "home/Studio/old-notes.md", seq: 52 },
+      { n: 3, name: "archive.zip", kind: "file", state: "too_large", path: "home/Studio/archive.zip", seq: 52 },
+    ],
+  },
+];
+
 /** A tiny two-tone image as a data URL, standing in for a photo. */
 function swatch(a: string, b: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="180" height="120" fill="url(#g)"/><rect x="45" y="12" width="90" height="22" rx="11" fill="#111"/></svg>`;
