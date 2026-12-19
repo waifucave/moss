@@ -170,13 +170,24 @@ for AP in light dark; do
   shoot $AP code $CODE gate-sidebar-largest -screen session -open c2 -scenario tabBar -sidebar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE gate-empty -scenario empty
   record $AP gate-recording 16 -screen session -open c1 -scenario tabBar -cycleTabs
-  # The composer's controls in MOSS Code: the model and effort and the approval level in the composer, the effort slider, the model
-  # sheet, the approval-level sheet (read only) and the confirmation before fully automatic (a mock).
+  # The composer's controls in MOSS Code: the model and effort label and the approval shield in the composer, the effort slider over
+  # the blurred screen (the keyboard up), the model and effort sheet, the approval levels and the confirmation before fully automatic
+  # (a mock). The sheet's three menus open are drawn by the UI test ComposerShapeUITests (a menu opens only on a touch).
   shoot $AP code $CODE controls-resting -screen session -open c2 -scenario composerControls
   shoot $AP code $CODE controls-resting-ask -screen session -open c3 -scenario composerControls
   shoot $AP code $CODE controls-resting-accept-edits -screen session -open c1 -scenario composerControls
   shoot $AP code $CODE controls-focused -screen session -open c2 -scenario composerControls -focus
-  shoot $AP code $CODE controls-slider -screen session -open c2 -scenario composerControls -controls slider
+  # MOSS Code's composer at rest (the bots' compact pill) and opened (its two rows).
+  shoot $AP code $CODE composer-rest -screen session -open c2 -scenario composerControls
+  shoot $AP code $CODE composer-open -screen session -open c2 -scenario composerControls -focus
+  # Opened with text (the send button shows), with a file, the plus menu over the keyboard, the widest level's amber shield, and the
+  # largest accessibility text size opened.
+  shoot $AP code $CODE composer-open-text -screen session -open c2 -scenario composerControls -draft "Run the tests again" -focus
+  shoot $AP code $CODE composer-open-file -screen session -open c2 -scenario composerControls -file -focus
+  shoot $AP code $CODE composer-plus -screen session -open c2 -scenario composerControls -focus -picker
+  shoot $AP code $CODE composer-automatic -screen session -open c2 -scenario composerControls -focus -controls automatic
+  shoot $AP code $CODE composer-open-largest -screen session -open c2 -scenario composerControls -focus -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE controls-slider -screen session -open c2 -scenario composerControls -focus -controls slider
   shoot $AP code $CODE controls-model -screen session -open c2 -scenario composerControls -controls model
   shoot $AP code $CODE controls-permission -screen session -open c2 -scenario composerControls -controls permission
   shoot $AP code $CODE controls-confirm -screen session -open c2 -scenario composerControls -controls confirm
