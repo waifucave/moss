@@ -1818,6 +1818,7 @@ app.on?.("will-quit", () => prepareStop.abort());
 const adoptedNoUnit = new TakeOnce<boolean>();
 
 function makePair(): Pair {
+  let lastBotHolder = "";
   const bundled = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
   const p = new Pair({
     endpoint: daemonEndpoint(home),
@@ -1843,6 +1844,7 @@ function makePair(): Pair {
       await bringWatch.start(ownRelease, ownBundle);
     },
     onConnected: (client, hello) => {
+      lastBotHolder = "";
       // On this release as the engine: whatever waited for it is done.
       bringWatch.done();
       // Unsaved work is told again on every connection (the engine's hold is the connection's), at once.
@@ -1998,7 +2000,16 @@ function makePair(): Pair {
     if (method === "picture.frame" && program === "code" && params !== null && typeof params === "object") { remoteViewsNow?.frame(params as never); return; }
     if (method !== CORE_EVENT_NOTIFICATION || params === null || typeof params !== "object") return;
     const type = (params as { type?: unknown }).type;
-    if (type === "lease_changed" && program === "code" && LeaseChangedEvent.safeParse(params).success) refreshSettingsPart();
+    if (type === "lease_changed" && program === "code") {
+      const change = LeaseChangedEvent.safeParse(params);
+      if (change.success) {
+        // Renewing the same lease changes its expiry, but no words in Settings.
+        const { heldBy, state } = change.data.lease;
+        const key = JSON.stringify([heldBy, state === "unreachable"]);
+        if (key !== lastBotHolder) refreshSettingsPart();
+        lastBotHolder = key;
+      }
+    }
     if (type === "settings_changed" && program === "code") {
       const change = SettingsChangedEvent.safeParse(params);
       if (change.success && change.data.ids.includes("computers.mode")) refreshSettingsPart();
