@@ -32,6 +32,11 @@ class ConversationModel(
     var messages by mutableStateOf<List<ChatMessage>>(emptyList())
         private set
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
+    // Only live insertions count. Loading history or reconnecting must not announce an old answer.
+    var answerRevision by mutableStateOf(0L)
+        private set
+    var sentRevision by mutableStateOf(0L)
+        private set
     var turnLine by mutableStateOf<String?>(null)
         private set
     /** The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it. */
@@ -234,7 +239,11 @@ class ConversationModel(
                     held != null -> if (held.at != m.at || held.device != m.device) reread()
                     // A record the computer shows as set aside, which this conversation never read: its page is read again.
                     EarlierShown.isShown(EarlierShown.seqOfMessage(m.id)) -> reread()
-                    else -> messages = ChatMessage.named(foldQuestions(messages + m))
+                    else -> {
+                        messages = ChatMessage.named(foldQuestions(messages + m))
+                        if (m.role == MessageRole.bot || m.role == MessageRole.agent) answerRevision++
+                        if (m.role == MessageRole.user) sentRevision++
+                    }
                 }
             }
             is EngineEvent.EventsMissed -> reread()
@@ -291,6 +300,7 @@ class ConversationModel(
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
         return try {
             client.send(sessionID, text, id, staged.map { it.path }, stagedFiles.map { it.path })
+            sentRevision++
             if (draft.trim() == body) draft = ""
             if (quote == sentQuote) replyTo(null)
             staged = emptyList(); stagedFiles = emptyList()
@@ -316,6 +326,7 @@ class ConversationModel(
         pressInFlight = true
         return try {
             client.send(sessionID, words, makeID(), emptyList(), emptyList())
+            sentRevision++
             if (errorText == PRESS_FAILED) errorText = null
             true
         } catch (e: CancellationException) { throw e } catch (e: Exception) {

@@ -138,6 +138,8 @@ fun ConversationScreen(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
+    var closeRequest by remember(model) { mutableIntStateOf(0) }
+    var openRequest by remember(model) { mutableIntStateOf(0) }
     var pickerOpen by remember { mutableStateOf(preset.picker) }
     var controlsOpen by remember { mutableStateOf(preset.controls) }
     androidx.activity.compose.BackHandler(enabled = controlsOpen != null || pickerOpen) {
@@ -182,7 +184,7 @@ fun ConversationScreen(
         botRow != null -> moodOf(botRow, waitingCards.isNotEmpty())
         else -> (bot?.state ?: BotState.idle).faceMood
     }
-    val busyFace = bot != null && (mood == FaceMood.thinking || mood == FaceMood.working)
+    val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
     val rows = buildList<Item> {
         visible.forEachIndexed { i, m ->
             val prev = visible.getOrNull(i - 1)
@@ -190,7 +192,7 @@ fun ConversationScreen(
             add(Item.Msg(m, prev != null && prev.role != m.role))
         }
         waitingCards.forEach { add(Item.CardItem(it)) }
-        if (busyFace || (bot == null && model.turnLine != null)) add(Item.Status)
+        if (busy) add(Item.Status)
     }
     val list = rememberLazyListState()
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
@@ -201,46 +203,91 @@ fun ConversationScreen(
         for ((id, at) in cardPlaces) if (lastPlaces[id] != null && lastPlaces[id] != at) cards.cards.firstOrNull { it.id == id }?.let(cards::rearm)
         lastPlaces = cardPlaces
     }
-    val latest = rememberUpdatedState(rows.size to model.hasEarlier)
+    val emptyRow = model.messages.isEmpty() && model.errorText == null
+    val latest = rememberUpdatedState(rows.size + (if (emptyRow) 1 else 0) + (if (model.hasEarlier) 1 else 0))
+    var following by remember(model) { mutableStateOf(!startsAtTop && scrollTo == null) }
+    var seenAnswer by remember(model) { mutableLongStateOf(model.answerRevision) }
+    var handledSend by remember(model) { mutableLongStateOf(model.sentRevision) }
+    var positioned by remember(model, scrollTo) { mutableStateOf(false) }
+    var jumping by remember(model) { mutableStateOf(false) }
+    val imeOpen = WindowInsets.isImeVisible
     /** Whether a card with live buttons is on screen: it holds the list still. */
     fun liveCardShown(): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
         (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }
             ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
     }
     suspend fun scrollToEnd() {
-        val (count, earlier) = latest.value
-        if (count > 0) list.scrollToItem(count - 1 + (if (earlier) 1 else 0))
+        val count = latest.value
+        if (count == 0) return
+        jumping = true
+        try {
+            list.scrollToItem(count - 1)
+            // A final answer can itself be taller than the viewport.
+            val layout = list.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()
+            if (last != null && last.index == count - 1) {
+                val remaining = last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset
+                if (remaining > 0) list.scrollBy(remaining.toFloat())
+            }
+            following = true
+            seenAnswer = model.answerRevision
+        } finally { jumping = false }
     }
     LaunchedEffect(scrollTo, model.messages.firstOrNull()?.id, model.hasEarlier) {
         if (scrollTo != null && botRow != null && model.hasEarlier && model.messages.none { it.id == scrollTo }) {
             model.loadEarlier()
         }
     }
-    LaunchedEffect(rows.size, scrollTo) {
-        if (scrollTo != null) {
-            val at = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
-            if (at >= 0) {
-                list.scrollToItem(at + (if (model.hasEarlier) 1 else 0))
-                if (scrollBy != 0) list.scrollBy(scrollBy * density.density)
-                return@LaunchedEffect
+    // A search target or a picture's initial position applies once, never again on an incoming answer.
+    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, busy, model.sentRevision) {
+        if (rows.isEmpty()) return@LaunchedEffect
+        if (handledSend != model.sentRevision) {
+            handledSend = model.sentRevision
+            positioned = true
+            scrollToEnd()
+            return@LaunchedEffect
+        }
+        if (!positioned && model.messages.isNotEmpty()) {
+            if (scrollTo != null) {
+                val index = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
+                if (index < 0) return@LaunchedEffect
+                list.scrollToItem(index + if (model.hasEarlier) 1 else 0)
+            } else if (!startsAtTop && !liveCardShown()) scrollToEnd()
+            if (scrollBy != 0) list.scrollBy(scrollBy * density.density)
+            positioned = true
+            following = !startsAtTop && scrollTo == null && !list.canScrollForward
+            return@LaunchedEffect
+        }
+        if (following && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
+    }
+    LaunchedEffect(list) {
+        list.interactionSource.interactions.collect { event ->
+            if (event is androidx.compose.foundation.interaction.DragInteraction.Start) following = false
+        }
+    }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving, more) ->
+            if (!jumping && positioned) {
+                if (moving && more) following = false
+                if (!more && !moving) {
+                    following = true
+                    seenAnswer = model.answerRevision
+                }
             }
         }
-        if (startsAtTop || rows.isEmpty()) return@LaunchedEffect
-        if (!liveCardShown()) scrollToEnd()
-        if (scrollBy != 0) list.scrollBy(scrollBy * density.density)
     }
-    // Staying at the end: a list that was at its end when the person last let go of it, or that was never touched, goes back
-    // to its end when what is below it grows (a taller composer, larger text, a message that wrapped differently), so the
-    // last answer is never left under the composer. A list the person scrolled up is left alone.
-    var following by remember { mutableStateOf(true) }
-    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving) following = !list.canScrollForward } }
-    LaunchedEffect(list, startsAtTop, scrollTo) {
-        if (startsAtTop || scrollTo != null) return@LaunchedEffect
-        snapshotFlow { list.canScrollForward }.collect { can ->
-            if (!can) return@collect
-            // Not from inside the layout pass that changed it (a scroll there asks for a layout in the middle of one): next frame.
+    LaunchedEffect(imeOpen) { if (imeOpen) openRequest++ }
+    LaunchedEffect(openRequest) {
+        if (openRequest > 0) {
+            following = true
+            scrollToEnd()
+        }
+    }
+    // Preserve the reader's position during layout changes. Follow only if they were already at the bottom.
+    LaunchedEffect(list) {
+        snapshotFlow { list.layoutInfo.viewportSize to list.layoutInfo.afterContentPadding }.collect {
             withFrameNanos { }
-            if (list.canScrollForward && following && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
+            if (positioned && following && list.canScrollForward && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
         }
     }
 
@@ -273,7 +320,9 @@ fun ConversationScreen(
                 // (Android's fading edge, over the bars' own heights): nothing of ours is drawn over a message, so text reads fully
                 // right up to both, and at rest the first and the last rows start right at them.
                 LazyColumn(
-                    state = list, modifier = Modifier.fillMaxSize().dismissOnDown { focusManager.clearFocus(); keyboard?.hide() }
+                    state = list, modifier = Modifier.fillMaxSize().dismissOnDown(taps = true) {
+                        closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
+                    }
                         .fadingEdges(list, top = if (bot != null) BOT_TOP_HEIGHT else 0.dp, bottom = composerH).testTag("conversation-list"),
                     contentPadding = PaddingValues(start = side, end = side, top = if (bot != null) BOT_TOP_HEIGHT + 8.dp else 8.dp, bottom = composerH),
                     // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
@@ -327,10 +376,7 @@ fun ConversationScreen(
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) },
                                 modifier = Modifier.padding(top = 6.dp))
                             Item.Status -> if (bot != null) {
-                                BotFace(bot.name, bot.face, mood, 30.dp, Modifier.testTag("answer-face").semantics {
-                                    contentDescription = model.turnLine ?: "${bot.name} is ${mood.name}"
-                                    liveRegion = LiveRegionMode.Polite
-                                })
+                                TurnBubble(model.turnLine ?: "${bot.name} is ${mood.name}")
                             } else StatusLine(model.turnLine ?: "", Modifier.padding(start = 4.dp, top = 2.dp))
                         }
                     }
@@ -364,11 +410,24 @@ fun ConversationScreen(
                         QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
                             onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
                     } else {
-                        Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, onControls = { controlsOpen = it })
+                        Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, onControls = { controlsOpen = it },
+                            closeRequest = closeRequest, onOpened = { openRequest++ })
                     }
                 }
             },
             overlay = { composerH ->
+                if (positioned && list.canScrollForward && !pickerOpen && controlsOpen == null && !model.gone) {
+                    val kind = when {
+                        busy -> JumpKind.Thinking
+                        model.answerRevision > seenAnswer -> JumpKind.Answer
+                        else -> JumpKind.Arrow
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        JumpToEnd(kind, Modifier.align(Alignment.BottomCenter).padding(bottom = composerH + 10.dp)) {
+                            scope.launch { scrollToEnd() }
+                        }
+                    }
+                }
                 if (!model.gone && model.question == null) ControlsOverlay(model, controlsOpen, onOpen = { controlsOpen = it }, composerHeight = composerH)
                 if (!model.gone && pickerOpen && model.question == null) {
                     Box(Modifier.fillMaxSize()) {
