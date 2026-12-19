@@ -366,6 +366,22 @@ jobs:
           (cd .craft-work/lightcraft && cargo check -p lightcraft-ui-egui -p lightcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -15
           (cd .craft-work/lightcraft && cargo test -p lightcraft-ui-egui --lib moss_text_ink_tests 2>&1 | tail -30) || true
           echo "==INK-TEST-DONE"
+      - name: VectorCraft names probe (the last name hit's exact file and context)
+        if: inputs.targets == 'b2-inputs-names'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor vectorcraft --into .craft-work
+          echo "--launcher-files"
+          hits=$(grep -rln "ArtCraft Launcher" .craft-work/vectorcraft/crates .craft-work/vectorcraft/apps --include='*.rs' || true)
+          echo "$hits"
+          for f in $hits; do
+            echo "==FILE $f"
+            grep -n "ArtCraft" "$f" | cut -c1-300 | head -20
+            grep -n "ArtCraft" "$f" | cut -d: -f1 | head -6 | while read n; do echo "--around $n"; nl -ba "$f" | sed -n "$((n > 6 ? n - 6 : 1)),$((n + 6))p" | cut -c1-900; done
+          done
+          echo "--remaining-strings"
+          grep -rn "ArtCraft Website\|Join Our Discord" .craft-work/vectorcraft/crates .craft-work/vectorcraft/apps --include='*.rs' | cut -c1-300 | head -30 || true
 
   prepare:
     if: ${{ !startsWith(inputs.targets, 'b2-inputs') }}

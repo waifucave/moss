@@ -304,13 +304,8 @@ edit("crates/ui-egui/src/menus/tree.rs", [
   ["Join Our Discord", "Community"],
 ], true);
 
-edit("crates/ui-egui/src/agents.rs", [
-  ["ArtCraft Launcher's switch", "the launcher's switch"],
-]);
-
-edit("crates/engine/src/cmd/agents.rs", [
-  ["ArtCraft Launcher's switch", "the launcher's switch"],
-]);
+// The last name hit ("the ArtCraft Launcher's switch" in a command description) is located by the
+// b2-inputs-names probe and goes into 0005 by hand; the files guessed here do not hold it.
 
 if (misses.length > 0) {
   console.log("[vector-diff] MISSES:");
