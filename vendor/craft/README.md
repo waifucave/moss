@@ -124,6 +124,29 @@ it links to no outside chat or site; the credit and licences stay (below).
 - `crates/ui-egui/src/grid/interact.rs`: the freeze handles (two short grey bars where the headings meet) are drawn only
   while the pointer is near one or one is dragged; at rest they read as stray marks.
 
+### VectorCraft, PdfCraft and LightCraft (batch 2)
+
+Each takes the shared craft-libs patches its `libsPatches` names (PdfCraft the default three, VectorCraft only
+`0002-theme-name`, LightCraft none: its web shell carries its own `lightcraft:theme` message), builds with the
+built-in craft-fonts faces (`"craftFonts": true`), and follows the host's light and dark at once: bars, panels and
+controls take MOSS's palette, document areas (page, canvas, photo) stay light in dark mode.
+
+VectorCraft `0001-page-palette.patch`: `moss.rs` holds the host's theme, appearance and command modifier; the
+framework root takes the sent definition (`library_theme`), the page is named Vector and its loading background
+stays light. `0002-host-and-chrome.patch`: in the hosted page the editor's own title bar and home screen are left
+out and the upstream names and links go. `0003`/`0004` are its text-ink and toolbar-fit tests (run by craft-build),
+`0005-names-out.patch` the last three name strings the shipped build carried.
+
+PdfCraft `0001-page-palette.patch` is the same shape through the host protocol's `theme` message and the shared
+embedded-chrome reader; `0002-host-and-chrome.patch` leaves out its title bar, shows no home screen in the hosted
+page and removes the upstream names and links, `0003-text-ink-tests.patch` is its ink test, and
+`0004-names-out.patch` removes the brand mark's bytes and the last community strings.
+
+LightCraft `0001-page-palette.patch` paints the host's palette over its tokens (the photo's surround keeps the
+light pins in both appearances) and carries the theme over its own `lightcraft:theme` message; the hosted library
+starts empty. `0002-host-and-chrome.patch` leaves out its own top bar in the hosted page and removes the upstream
+names and links. Its web build is upstream's `cargo xtask web` (wasm-bindgen), staged like the Trunk builds.
+
 ## What ships, and the credit
 
 The web build keeps only what the page needs: the glue module, the wasm, `index.html`, and MOSS's `moss-boot.js` and

@@ -1,0 +1,39 @@
+diff --git a/crates/engine/src/cmd/help.rs b/crates/engine/src/cmd/help.rs
+index 4afe4a6..9f05699 100644
+--- a/crates/engine/src/cmd/help.rs
++++ b/crates/engine/src/cmd/help.rs
+@@ -23,7 +23,7 @@ pub fn github_url() -> String {
+ pub fn specs() -> Vec<CommandSpec> {
+     vec![
+         cmd!(query "help.discord", "Community", ["Help"], None, "{} → {url} the community", always, |_, _| url(DISCORD_URL.into())),
+-        cmd!(query "help.website", "ArtCraft Website", ["Help"], None, "{} → {url}", always, |_, _| url(WEBSITE_URL.into())),
++        cmd!(query "help.website", "Website", ["Help"], None, "{} → {url}", always, |_, _| url(WEBSITE_URL.into())),
+         cmd!(query "help.appPage", "Web page", ["Help"], None, "{} → {url} this app's page", always, |_, _| url(app_page_url())),
+         cmd!(query "help.github", "VectorCraft on GitHub", ["Help"], None, "{} → {url} source code, issues and releases", always, |_, _| url(github_url())),
+         cmd!(query "help.links", "Links", [], None, "{} → {discord, website, appPage, github}", always, |_, _| {
+diff --git a/crates/ui-egui/src/menus/tree.rs b/crates/ui-egui/src/menus/tree.rs
+index 4b0bbd2..0623394 100644
+--- a/crates/ui-egui/src/menus/tree.rs
++++ b/crates/ui-egui/src/menus/tree.rs
+@@ -937,7 +937,7 @@ fn app_menu() -> Vec<Node> {
+     let mac = Platforms::MAC;
+     vec![
+         c("About VectorCraft", "help.about").role(ItemRole::About).platforms(mac),
+-        c("Join Our Discord", "help.discord").platforms(mac),
++        c("Community", "help.discord").platforms(mac),
+         sub("Settings", settings).role(ItemRole::Settings).platforms(mac),
+         sub("Language", language).role(ItemRole::Language).platforms(mac),
+         sub("Appearance", appearance).role(ItemRole::Appearance).platforms(mac),
+diff --git a/crates/ui-egui/src/menus/ui_commands.rs b/crates/ui-egui/src/menus/ui_commands.rs
+index b23c880..7c55e18 100644
+--- a/crates/ui-egui/src/menus/ui_commands.rs
++++ b/crates/ui-egui/src/menus/ui_commands.rs
+@@ -176,7 +176,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
+         "prefs.agents",
+         "AI Integrations",
+         "",
+-        "{controlPort?: 0–65535, readRoot?: string, writeRoot?: string, whenAppClosed?: launch|headless|error} the agent settings of Preferences › AI Integrations (agents in the open window through the ArtCraft Launcher's switch); given keys are saved where vectorcraft-cli mcp reads them, refused from an agent's or a control client's request → {settings, status: {port, launchFlags, error}, allowed, mcpFlag}; an error in the web build and in a run without preferences",
++        "{controlPort?: 0–65535, readRoot?: string, writeRoot?: string, whenAppClosed?: launch|headless|error} the agent settings of Preferences › AI Integrations (agents in the open window through the launcher's switch); given keys are saved where vectorcraft-cli mcp reads them, refused from an agent's or a control client's request → {settings, status: {port, launchFlags, error}, allowed, mcpFlag}; an error in the web build and in a run without preferences",
+     ),
+     ("edit.keyboardShortcuts", "Keyboard Shortcuts…", "Cmd+Alt+Shift+K", "{}"),
+     (
