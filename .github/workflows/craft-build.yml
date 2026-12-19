@@ -317,9 +317,11 @@ jobs:
           echo "--vector-render-entry"; grep -rn 'pub fn render' .craft-work/vectorcraft/crates/render/src --include='*.rs' | head -25 || true
           echo "--vector-docinfo-test"; nl -ba .craft-work/vectorcraft/crates/engine/src/cmd/docinfo.rs | sed -n '1155,1185p'
           echo "--vector-part-frame"; grep -n 'pub(crate) fn part_frame' -A 20 .craft-work/vectorcraft/crates/ui-egui/src/testing.rs | head -30 || true; grep -n 'fn ui_context' -A 12 .craft-work/vectorcraft/crates/ui-egui/src/testing.rs | head -18 || true
+          echo "--vector-docstate"; grep -rn 'pub struct DocState' -A 16 .craft-work/vectorcraft/crates/engine/src/doc_state.rs | head -22 || true
           echo "--vector-rendered"; grep -rn 'pub struct Rendered' -A 14 .craft-work/vectorcraft/crates/render/src --include='*.rs' | head -24 || true; grep -n 'impl Renderer' -A 12 .craft-work/vectorcraft/crates/render/src/renderer.rs | head -18 || true; grep -n 'pub fn doc' .craft-work/vectorcraft/crates/engine/src/session.rs .craft-work/vectorcraft/crates/engine/src/lib.rs 2>/dev/null | head -10 || true; grep -rn 'pub struct Rect' -A 8 .craft-work/vectorcraft/crates/geom/src/lib.rs | head -14 || true
           echo "--libs2233-tokens"; grep -rh '"surface\.[a-z_]*"' .craft-work/libs/crates/theme/src | grep -o '"surface\.[a-z_]*"' | sort -u | head -40 || true
           echo "--libs9888-tokens"; rm -rf wl9888; git init -q wl9888; (cd wl9888 && git fetch -q --depth 1 https://github.com/storytold/craft-libs 9888a585552d872ec94734daf064f96a0a25c41e && git checkout -q FETCH_HEAD && grep -rn 'unknown token' crates/theme/src | head -5 && grep -rh '"surface\.[a-z_]*"' crates/theme/src | grep -o '"surface\.[a-z_]*"' | sort -u | head -40; grep -rln 'pub fn parse' crates/theme/src | head -5; grep -rn 'unknown token' crates/theme/src | head -5)
+          git -C .craft-work/vectorcraft add -A && git -C .craft-work/vectorcraft -c user.name=MOSS -c user.email=moss@example.invalid commit -qm pinned
           bun scripts/craft/vector-diff.ts .craft-work/vectorcraft
           echo "==PATCH-BEGIN"
           git -C .craft-work/vectorcraft add -A
@@ -341,6 +343,9 @@ jobs:
           echo "--light-seed-demo"; grep -rn 'seed_demo\|fn open_library_in' .craft-work/lightcraft/crates/engine/src --include='*.rs' | head -15 || true
           echo "--light-headless-use"; grep -rn 'HeadlessView' .craft-work/lightcraft/crates/ui-egui/src/tests/*.rs .craft-work/lightcraft/crates/ui-egui/src/headless.rs | head -20 || true
           echo "--light-fontdue"; grep -rn 'fontdue\|rasterize' .craft-work/lightcraft/crates/engine/src .craft-work/lightcraft/crates/ui-egui/src --include='*.rs' | grep -vi 'test' | head -20 || true
+          echo "--light-engine-text"; nl -ba .craft-work/lightcraft/crates/engine/src/text.rs | sed -n '1,60p'; nl -ba .craft-work/lightcraft/crates/engine/src/text.rs | sed -n '230,285p'
+          echo "--light-headless-run"; nl -ba .craft-work/lightcraft/crates/ui-egui/src/headless.rs | sed -n '81,175p'
+          echo "--light-rules-reorder"; nl -ba .craft-work/lightcraft/crates/ui-egui/src/tests/rules_reorder.rs | sed -n '440,475p'
           echo "--light-bottombar"; grep -n 'pub fn\|pub(crate) fn\|^fn ' .craft-work/lightcraft/crates/ui-egui/src/panels/bottombar.rs | head -25
           echo "--light-draw-window"; grep -rn 'fn draw_window\|fn sync_theme' -A 22 .craft-work/lightcraft/crates/ui-egui/src/app.rs .craft-work/lightcraft/crates/ui-egui/src/app/*.rs 2>/dev/null | head -60 || true
           echo "--light-links"; nl -ba .craft-work/lightcraft/crates/ui-egui/src/links.rs | sed -n '1,40p'

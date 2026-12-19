@@ -106,7 +106,8 @@ edit("crates/engine/src/cmd/help.rs", [
   ["the ArtCraft community Discord", "the community"],
 ]);
 
-edit("apps/vectorcraft-web/src/web.rs", [
+const webNow = readFileSync(join(root, "apps/vectorcraft-web/src/web.rs"), "utf8");
+if (!webNow.includes("fn watch_theme")) edit("apps/vectorcraft-web/src/web.rs", [
   [`    let Some(canvas) = element(CANVAS_ID).and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else {
         log::error!("missing <canvas id=\\"{CANVAS_ID}\\">");
         return;
@@ -229,7 +230,7 @@ fn a_persons_text_draws_ink_without_system_fonts() {
     let doc = s.doc().expect("a document");
     let mut renderer = vectorcraft_render::Renderer::new();
     let region = vectorcraft_geom::Rect::new(0.0, 0.0, 200.0, 100.0);
-    let rendered = renderer.render_region(&doc, region, 4.0, true);
+    let rendered = renderer.render_region(&doc.document, region, 4.0, true);
     let ink = rendered.pixels.chunks_exact(4).filter(|p| p[0] < 250 || p[1] < 250 || p[2] < 250).count();
     assert!(ink > 20, "the text drew {ink} pixels of ink");
     let _ = id;
@@ -241,7 +242,7 @@ writeFileSync(join(root, "crates/ui-egui/src/moss_toolbar_fit_tests.rs"), `//! M
 //! (its column minimum 360, the 460 drawer, 700, and every 20 px up to 2000): nothing an editor
 //! draws hangs past the panel's edge, in the hosted page or out of it.
 
-use egui::{Pos2, Rect, pos2, vec2};
+use egui::{Pos2, Rect, vec2};
 use serde_json::json;
 
 use crate::{VectorcraftApp, testing};
@@ -275,7 +276,7 @@ fn every_control_sits_inside_the_panel_at_every_width() {
                 for (_, node) in &update.nodes {
                     let Some(b) = node.bounds() else { continue };
                     nodes_seen += 1;
-                    assert!(b.x0 >= -0.5 && b.y0 >= -0.5 && b.x1 <= w + 0.5 && b.y1 <= 900.5,
+                    assert!(b.x0 >= -0.5 && b.y0 >= -0.5 && b.x1 <= f64::from(w) + 0.5 && b.y1 <= 900.5,
                         "canvas {w}: {:?} at ({:.0},{:.0})-({:.0},{:.0}) hangs past the panel", node.role(), b.x0, b.y0, b.x1, b.y1);
                 }
             }
