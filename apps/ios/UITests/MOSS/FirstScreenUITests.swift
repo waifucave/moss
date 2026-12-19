@@ -36,8 +36,12 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertTrue(alpha.waitForExistence(timeout: 10))
         XCTAssertTrue(String(describing: alpha.value).contains("Needs you"))
         alpha.press(forDuration: 1)
-        app.buttons["Pin"].tap()
-        XCTAssertTrue(app.buttons["Pin"].waitForNonExistence(timeout: 10))
+        let pin = element(app, "rail-pin-alpha")
+        XCTAssertTrue(pin.waitForExistence(timeout: 10))
+        XCTAssertEqual(pin.label, "Pin")
+        XCTAssertTrue(pin.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        pin.tap()
+        XCTAssertTrue(pin.waitForNonExistence(timeout: 10))
         let pinned = NSPredicate { _, _ in alpha.exists && alpha.isHittable && (alpha.value as? String)?.contains(", pinned") == true }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: alpha)], timeout: 10), .completed)
         alpha.tap()
@@ -45,7 +49,8 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertEqual(title.label, "Alpha")
         app.buttons["drawer-open"].tap()
         alpha.press(forDuration: 1)
-        XCTAssertTrue(app.buttons["Unpin"].waitForExistence(timeout: 5))
+        XCTAssertTrue(pin.waitForExistence(timeout: 10))
+        XCTAssertEqual(pin.label, "Unpin")
     }
 
     func testRailOpensAnotherBotsSettingsWithoutSwitchingTheTranscript() {

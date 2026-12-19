@@ -76,7 +76,13 @@ public struct ConversationScreen: View {
                         }
                         MessageRow(message: m, botName: speaker, answered: answeredText, onOpenReplyFile: { f in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
-                        }).modifier(MessageActions(message: m, model: model)).id(m.id)
+                        })
+                            // Keep interaction and VoiceOver on the bubble itself.
+                            // The alignment gutter belongs to the transcript row.
+                            .modifier(MessageActions(message: m, model: model))
+                            .frame(maxWidth: m.role == .user ? .infinity : nil, alignment: .trailing)
+                            .padding(.leading, m.role == .user ? 64 : 0)
+                            .id(m.id)
                             .padding(.top, prev != nil && prev?.role != m.role ? 6 : 0)
                     }
                     ForEach(waitingCards) { card in
@@ -366,8 +372,6 @@ struct MessageRow: View {
                 if let mark = message.delivery { DeliveryMarkView(mark: mark) }
             }
 
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.leading, 64)
             .accessibilityElement(children: .combine)
             .accessibilityLabel((parts.quote.map { "Replying to \($0). " } ?? "") + (message.answersQuestion == nil ? "You: \(parts.body)" : "Your answer: \(parts.body)") + (message.delivery.map { ". \($0.label)" } ?? ""))
         case .bot, .agent:

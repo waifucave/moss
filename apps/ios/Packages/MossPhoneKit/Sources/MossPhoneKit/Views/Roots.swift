@@ -179,6 +179,8 @@ public struct MossRoot: View {
     @State private var checked: Bool
     /// The face rail behind the open transcript.
     @State private var railOpen: Bool
+    @State private var railPictures = RailPictures()
+    @Environment(\.colorScheme) private var botScheme
     /// The link as the person sees it when the app is put away and comes back: the time the system grants, a dial at once on
     /// return, and the last state kept with a quiet line meanwhile.
     @State private var link: LinkKeeper
@@ -239,6 +241,7 @@ public struct MossRoot: View {
         notices.stopListening()
         link.stop()
         selectedID = nil
+        railPictures = RailPictures()
         searchTarget = nil
         railOpen = false
         showSearch = false
@@ -279,7 +282,7 @@ public struct MossRoot: View {
 
     private func botPage(_ host: PairedComputer) -> some View {
         SideDrawer(open: $railOpen, width: HostRail.width) {
-            HostRail(model: bots, cards: cards, current: selectedID, metrics: metrics,
+            HostRail(pictures: railPictures, model: bots, cards: cards, current: selectedID, metrics: metrics,
                      onPick: { select($0, on: host) },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
                      onNew: { railOpen = false; showNewBot = true },
@@ -322,7 +325,10 @@ public struct MossRoot: View {
     public var body: some View {
         Group {
             if let paired {
+                let previews = RailPictures.Request(bots: Array((bots.pinned + bots.others).prefix(16)),
+                                                    dark: botScheme == .dark, active: scenePhase == .active)
                 botPage(paired)
+                .task(id: previews) { await railPictures.preload(previews) }
                 #if DEBUG
                 .overlay(alignment: .bottom) {
                     if !real && FaceProbe.shared.enabled { FaceProbeLabel() }
