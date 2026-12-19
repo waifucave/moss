@@ -187,7 +187,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (hasRows) plus() else Spacer(Modifier.width(44.dp))
-                field(Modifier.weight(1f).padding(horizontal = 4.dp))
+                field(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 7.dp))
                 trailing()
             }
         }

@@ -549,6 +549,7 @@ fun MossCodeApp(
                 val shownSession = (top as? CodeDest.Session)?.session?.id
                 var page by rememberSaveable { mutableStateOf(PhoneTab.Home) }
                 val places = rememberSaveableStateHolder()
+                val browserState = remember { CodeBrowserState() }
                 val openedSessions = remember { mutableMapOf<PhoneTab, SessionRow>() }
                 fun changeTab(next: PhoneTab) {
                     val current = stack.last() as? CodeDest.Session
@@ -634,7 +635,7 @@ fun MossCodeApp(
                                                 } else if (page == PhoneTab.Home) {
                                                     CodeHome(newSession, open, { startHomeSession() }, { stack.add(CodeDest.NewSession) },
                                                         pending = awaitingRow != null, starting = starting)
-                                                } else CodeBrowser(page, sessions, client, open) { selectOnBar(stack, it) }
+                                                } else CodeBrowser(page, browserState, sessions, client, open) { selectOnBar(stack, it) }
                                             }
                                         }
                                     }

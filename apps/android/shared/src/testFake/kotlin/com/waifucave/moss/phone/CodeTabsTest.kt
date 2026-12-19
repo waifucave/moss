@@ -61,6 +61,35 @@ class CodeTabsTest {
         compose.onNodeWithTag("session-top").assertIsDisplayed()
     }
 
+    @Test fun canvasPanAndZoomSurviveATabSwitch() {
+        open()
+        compose.onNodeWithTag("tab-Canvas").performClick()
+        val canvas = compose.onNodeWithTag("session-canvas")
+        val block = compose.onNodeWithTag("block-c7", useUnmergedTree = true)
+        val before = block.fetchSemanticsNode().boundsInRoot.right
+        canvas.performTouchInput { swipeLeft(startX = right * .8f, endX = right * .65f, durationMillis = 300) }
+        assertTrue(block.fetchSemanticsNode().boundsInRoot.right < before)
+        fun zoom() = canvas.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]
+        val initial = zoom()
+        canvas.performTouchInput {
+            val step = androidx.compose.ui.geometry.Offset(width * .025f, 0f)
+            down(0, center - step * 6f)
+            down(1, center + step * 6f)
+            repeat(6) { i ->
+                updatePointerTo(0, center - step * (7f + i))
+                updatePointerTo(1, center + step * (7f + i))
+                move()
+            }
+            up(0)
+            up(1)
+        }
+        val changed = zoom()
+        assertNotEquals(initial, changed)
+        compose.onNodeWithTag("tab-Home").performClick()
+        compose.onNodeWithTag("tab-Canvas").performClick()
+        assertEquals(changed, zoom())
+    }
+
     @Test fun canvasAndProjectsKeepTheirOwnState() {
         val c = open()
         compose.onNodeWithTag("tab-Canvas").performClick()
@@ -72,6 +101,9 @@ class CodeTabsTest {
         compose.onNodeWithTag("new-prompt").assertIsDisplayed()
         compose.onNodeWithTag("tab-Environments").performClick()
         compose.onNodeWithTag("environment-Mac mini").assertIsSelected()
+        compose.onNodeWithTag("project-session-c1").assertDoesNotExist()
+        compose.onNodeWithTag("project-session-ln3").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("session-top").assertIsDisplayed()
         assertTrue(c.started.isEmpty())
     }
 }

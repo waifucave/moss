@@ -23,7 +23,7 @@ fun canvasGraph(sessions: List<SessionRow>, bots: List<Bot>, directory: CodeDire
     fun botBlock(id: String, fallback: String? = null): String {
         val key = "bot:$id"
         val bot = botById[id]
-        blocks.getOrPut(key) { CanvasBlock(key, bot?.name ?: fallback ?: id, null, null, bot) }
+        blocks.getOrPut(key) { CanvasBlock(key, bot?.name ?: fallback ?: "Bot", null, null, bot) }
         return key
     }
     for (row in rows) {
