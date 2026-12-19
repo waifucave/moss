@@ -525,6 +525,7 @@ public struct MossCodeRoot: View {
         _showSettings = State(initialValue: launch.screen == .settings)
         _showNew = State(initialValue: launch.screen == .newSession)
         _showEditor = State(initialValue: launch.screen == .barEdit)
+        if launch.screen == .environments { _tab = State(initialValue: .environments) }
         if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
         _hostsRail = State(initialValue: HostsRailModel(client: c))
@@ -599,8 +600,20 @@ public struct MossCodeRoot: View {
                     .toolbarVisibility(.hidden, for: .tabBar)
                 } label: { Image(systemName: "square.grid.2x2").accessibilityLabel("Canvas") }
                 Tab(value: CodeTab.environments) {
-                    NavigationStack { sessionsList(paired, inSearchTab: true) }
-                        .toolbarVisibility(.hidden, for: .tabBar)
+                    NavigationStack {
+                        EnvironmentList(sessions: sessions, client: client, open: openRow, draft: newSession) { row in
+                            newSession.typedFolder = ""
+                            newSession.pickedFolder = row.root
+                            newSession.environment = row.computer
+                            path = []
+                            tab = .home
+                        }
+                        .safeAreaBar(edge: .bottom, spacing: 0) {
+                            CodeHome(model: newSession, sessions: sessions, client: client, host: paired.name, onOpen: openCreated, browsing: true)
+                        }
+                        .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
+                    }
+                    .toolbarVisibility(.hidden, for: .tabBar)
                 } label: { Image(systemName: "desktopcomputer").accessibilityLabel("Environments") }
             }
             .phoneTabs($tab, items: [(.home, "Home", "house"), (.canvas, "Canvas", "square.grid.2x2"), (.environments, "Environments", "desktopcomputer")])
