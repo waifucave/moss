@@ -1,6 +1,7 @@
 // MOSS's window (spec §6.10, the owner's picture of 2026-11-16): the bots on the left, the selected bot's one
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
+import { startConnection } from "@waifucave/moss-plugin-sdk/daybreak";
 import { autoOpenBot } from "./auto-open";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -46,6 +47,30 @@ export function App() {
   /** The bot whose own settings panel is open (its menu in the list, the top of its conversation, the side panel), if any. */
   // The person's look (MOSS Code's Settings sets the same one): main applies it to this window as it answers.
   useEffect(() => { void bridge().appearance?.().catch(() => undefined); }, []);
+  const startup = useRef<ReturnType<typeof startConnection> | undefined>(undefined);
+  const entered = useRef(false);
+  const waiting = !entered.current && view.connection.kind !== "connected" && view.connection.kind !== "behind" &&
+    view.bots.length === 0 && !view.cards.length && !(view.connection.kind === "connecting" && view.connection.reason);
+  useEffect(() => {
+    if (!waiting) entered.current = true;
+    if (!waiting || settings) {
+      startup.current?.stop(!waiting);
+      startup.current = undefined;
+      return;
+    }
+    if (!startup.current) {
+      const host = document.createElement("div");
+      document.body.append(host);
+      startup.current = startConnection(host, "MOSS", {
+        retry: () => { void bridge().retryEngine(); },
+        settings: (devices) => setSettings(devices ? { section: "devices" } : {}),
+      });
+    }
+    if (["unavailable", "stopped", "refused"].includes(view.connection.kind)) {
+      startup.current.fail(view.connection.kind === "refused" ? "The engine refused MOSS. Start MOSS again." : undefined);
+    }
+  }, [waiting, settings, view.connection.kind]);
+  useEffect(() => () => startup.current?.stop(), []);
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
   /** The test build's renders only: the bot panel's tab a scene opens it at (`botTab`), and a count of the scenes' opens, so each
    *  scene's open draws the panel afresh, on its face unless the scene names a tab (as a person's open always starts there). */
@@ -148,11 +173,11 @@ export function App() {
     setListeningBot((cur) => (on ? botId : cur === botId ? undefined : cur));
   }, [botId]);
   return (
-    <div className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
+    <div inert={waiting && !settings} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
       <BotList view={shownView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
-        {banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
+        {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}

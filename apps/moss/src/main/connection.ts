@@ -108,6 +108,10 @@ export function helloRefusal(err: unknown): ConnectionState {
 
 export class EngineConnection {
   private readonly now: () => number;
+  // Wake the existing loop, never launch a concurrent dial or bypass its checks.
+  private wakeRetry?: () => void;
+  retryNow(): void { this.wakeRetry?.(); }
+
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly log: (line: string) => void;
   private readonly handlers = new Map<string, RequestHandler>();
@@ -289,13 +293,17 @@ export class EngineConnection {
       if (await this.connectOnce()) return;
       if (this.stopped) return;
       const now = this.now();
+      if (!this.answered && now - since >= 60_000 && this.state.kind !== "unavailable") {
+        this.setState({ kind: "unavailable", reason: "The local engine hasn’t started. Start MOSS again." });
+      }
       if (this.answered) quietSince = undefined;
       else quietSince ??= now;
       if (quietSince !== undefined && now - quietSince >= TIMING.kickAfterMs && (lastKick === undefined || now - lastKick >= TIMING.kickEveryMs)) {
         lastKick = now;
         await this.kick(`nothing answers for ${now - quietSince} ms`);
       }
-      await this.sleep(gap);
+      await Promise.race([this.sleep(gap), new Promise<void>((resolve) => { this.wakeRetry = resolve; })]);
+      this.wakeRetry = undefined;
       if (now - since > 10_000) gap = Math.min(TIMING.maxBackoffMs, gap * 2);
     }
   }

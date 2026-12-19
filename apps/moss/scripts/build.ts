@@ -47,6 +47,7 @@ await build({
   entrypoints: [join(root, "src", "window", "App.tsx")], outdir: windowOut, naming: "window.[ext]", target: "browser", format: "esm", minify: true, sourcemap: "none",
   define: { "process.env.NODE_ENV": '"production"', ...testBuildDefine(testBuild) },
 }, "the window");
+cpSync(join(root, "../../packages/plugin-sdk/src/ui/daybreak/daybreak.css"), join(windowOut, "daybreak.css"));
 cpSync(join(root, "src", "window", "index.html"), join(windowOut, "index.html"));
 cpSync(join(root, "src", "window", "window.css"), join(windowOut, "window.css"));
 // The pages' own styles (lane MA2's: the side panel, Plugins and Settings), after the window's.

@@ -907,6 +907,7 @@ function wireBridge(): void {
     return engine.setBotSetting(bot, pluginId, key, a.value ?? null);
   });
   // The look: read (and applied) when the window asks; a pick is the person's own press, applied once the engine kept it.
+  handle("moss:retry-engine", () => { connection.retryNow(); });
   handle("moss:appearance", async () => {
     const r = await engine.appearance();
     if ("theme" in r) applyTheme(r.theme);

@@ -100,6 +100,7 @@ await build({ entrypoints: [join(root, "src", "main", "preload.ts")], outdir: jo
 cpSync(join(root, "resources", "icons"), join(out, "main", "icons"), { recursive: true });
 
 // ---- The core root ----
+cpSync(join(root, "../../packages/plugin-sdk/src/ui/daybreak/daybreak.css"), join(coreOut, "daybreak.css"));
 for (const f of ["index.html", "root.css"]) cpSync(join(root, "src", "core", f), join(coreOut, f));
 await build({ ...browser, entrypoints: [join(root, "src", "core", "root.ts")], outdir: coreOut }, "the core root");
 

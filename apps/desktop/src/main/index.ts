@@ -615,6 +615,8 @@ async function ready(): Promise<void> {
     },
     sessionWindow: (id, ask) => sessionWindowAsk(id, ask),
     rootCommand: (_id, name) => {
+      if (name === "retry-engine") pair.retryNow();
+      if (name === "day-settings" || name === "day-devices") runtime.command(_id, "open-settings", name === "day-devices" ? { section: "devices" } : {});
       if (name === "restart-normally") void restart(false);
       if (name === "restart-safe-mode") void restart(true);
     },
@@ -2385,7 +2387,7 @@ const pageDeps = {
   },
   keyTarget: () => (corePage === "key" ? keyTarget : undefined),
   registryReady: () => registryReady,
-  daemonDown: () => pair.stuck !== undefined,
+  daemonDown: () => pair.stuck !== undefined || pair.state.kind === "unavailable" || pair.state.kind === "unverified",
   releaseNotice,
   // "Switch now" restarts the engine under a panel that holds unsaved work: the same one question first; a press is a fresh ask.
   switchNow: () => void (async () => { updateConsent.fresh(); if (await updateConsent.mayGo()) await bringWatch.switchNow(); })(),
