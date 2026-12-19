@@ -108,6 +108,7 @@ export interface SettingsValues {
   /** MOSS's levels, from the most careful. */
   levelOptions: { id: string; label: string }[];
   devices: SettingsDevice[];
+  botsRun?: string;
   /** The bots, for the Bots page: each opens in the bot editor. */
   bots?: { id: string; name: string }[];
 }

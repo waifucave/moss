@@ -389,6 +389,13 @@ button.cl-tab--start[data-selected] {
   visibility: visible;
 }
 
+.cl-tab__environment {
+  display: flex;
+  max-width: 9ch;
+  min-width: 0;
+  color: var(--moss-color-text-muted);
+}
+
 .cl-tab__shard {
   flex: none;
 }

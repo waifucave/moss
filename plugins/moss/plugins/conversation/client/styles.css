@@ -82,10 +82,19 @@
   max-width: 800px;
   max-height: calc(100cqh - var(--cl-inset-top, 0px) - 120px);
   margin: var(--cl-inset-top, 0px) auto calc(var(--moss-space-xl) + var(--moss-space-xs));
-  padding: 0 36px;
+  /* Reserve the corner control's width on the right without changing the stack's
+     total horizontal inset. Multiple cards need the full height below the bar. */
+  padding: 0 44px 0 28px;
   border-top: var(--moss-space-s) solid var(--moss-color-surface);
   background: var(--moss-color-surface);
   box-shadow: 0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface);
+}
+
+@container (max-width: 640px) {
+  /* A single card can sit below the corner to leave more room for its buttons. */
+  .cl-conv__stack[data-count="1"] {
+    padding: 32px clamp(8px, calc((100cqw - 549px) / 2), 36px) 0;
+  }
 }
 
 /* The transcript starts under the stack with the room the stack already left. */
@@ -1559,6 +1568,11 @@
   margin: 4px 0 0 22px;
 }
 
+.cl-conv-call__children {
+  margin-inline-start: var(--moss-space-l);
+  border-inline-start: 1px solid var(--moss-color-hairline-raised);
+}
+
 .cl-conv-tools__calls {
   display: flex;
   flex-direction: column;
@@ -1731,6 +1745,8 @@ button.cl-conv-diff:hover {
 /* Approval cards: this view's layout around the core's sealed frames. */
 
 .cl-conv-approval__card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1742,6 +1758,7 @@ button.cl-conv-diff:hover {
 
 .cl-conv-approval__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   color: var(--moss-color-text);

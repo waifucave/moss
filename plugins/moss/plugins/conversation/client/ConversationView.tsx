@@ -85,6 +85,8 @@ export interface ConversationViewProps extends ConversationActions {
   bot: { id: string; name: string };
   items: readonly ConversationItem[];
   turn?: TurnState;
+  /** The session tab already names a waiting turn above its composer. */
+  waitingStatus?: boolean;
   /** The shared clock's now, for deadlines and day labels. */
   now?: SharedTime;
   /** The session this conversation is. */
@@ -549,7 +551,7 @@ export function ConversationView(props: ConversationViewProps) {
               {S.showLater}
             </button>
           )}
-          {status && (
+          {status && !(turn?.phase === "waiting" && props.waitingStatus) && (
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <span className="cl-conv-working__glyph" aria-hidden="true">
                 {props.session !== undefined && props.session !== "" ? (

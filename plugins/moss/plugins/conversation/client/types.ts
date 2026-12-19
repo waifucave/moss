@@ -132,6 +132,7 @@ export interface ToolDisplay {
 
 export interface ToolCall {
   callId: string;
+  children?: ToolCall[];
   /** The tool's name as the model sees it: `Bash`, `Read`, `mcp__moss__WebSearch`… */
   name: string;
   /** A one-line hint: a command's first line, a path, a URL, a query. */

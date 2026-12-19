@@ -22,7 +22,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
+import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -64,7 +64,7 @@ import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-ca
 import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible } from "./sealed-pages";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { Notifications } from "./notify";
-import { gateAnswer } from "./registry-gate";
+import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
@@ -653,6 +653,18 @@ async function ready(): Promise<void> {
       if (JSON.stringify(params ?? null).length > LAYER_CALL_MAX) throw new LayerError("the call is too large");
       const client = pair.client;
       if (client === undefined) throw new LayerError("MOSS Code isn't running");
+      // Only our bundled Settings part can read settings.list. Include just the holder's
+      // display information, keeping device IDs and the rest of the lease in main.
+      if (method === "settings.list") {
+        const [settings, answer] = await Promise.all([
+          client.request<Record<string, unknown>>(method, params ?? {}, 30_000),
+          client.request<{ lease: unknown }>("main.get", {}, 5_000).catch(() => undefined),
+        ]);
+        const parsed = LeaseView.safeParse(answer?.lease);
+        if (!parsed.success) return settings;
+        const { heldBy, state } = parsed.data;
+        return { ...settings, botsRun: { heldBy, paused: state === "unreachable" } };
+      }
       // An install or an update downloads (up to 30 minutes for a large one); everything else answers within 30 s.
       return client.request(method, params ?? {}, method === "plugin.install" || method === "plugin.update" ? 30 * 60_000 : 30_000);
     },
@@ -1813,6 +1825,7 @@ app.on?.("will-quit", () => prepareStop.abort());
 const adoptedNoUnit = new TakeOnce<boolean>();
 
 function makePair(): Pair {
+  let lastBotHolder = "";
   const bundled = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
   const p = new Pair({
     endpoint: daemonEndpoint(home),
@@ -1838,6 +1851,7 @@ function makePair(): Pair {
       await bringWatch.start(ownRelease, ownBundle);
     },
     onConnected: (client, hello) => {
+      lastBotHolder = "";
       // On this release as the engine: whatever waited for it is done.
       bringWatch.done();
       // Unsaved work is told again on every connection (the engine's hold is the connection's), at once.
@@ -1998,6 +2012,16 @@ function makePair(): Pair {
     if (method === "picture.frame" && program === "code" && params !== null && typeof params === "object") { remoteViewsNow?.frame(params as never); return; }
     if (method !== CORE_EVENT_NOTIFICATION || params === null || typeof params !== "object") return;
     const type = (params as { type?: unknown }).type;
+    if (type === "lease_changed" && program === "code") {
+      const change = LeaseChangedEvent.safeParse(params);
+      if (change.success) {
+        // Renewing the same lease changes its expiry, but no words in Settings.
+        const { heldBy, state } = change.data.lease;
+        const key = JSON.stringify([heldBy, state === "unreachable"]);
+        if (key !== lastBotHolder) refreshSettingsPart();
+        lastBotHolder = key;
+      }
+    }
     if (type === "settings_changed" && program === "code") {
       const change = SettingsChangedEvent.safeParse(params);
       if (change.success && change.data.ids.includes("computers.mode")) refreshSettingsPart();
@@ -2163,6 +2187,7 @@ async function mounted(client: DaemonClient, hello: { mount?: MountList }): Prom
   if (program === "code") {
     await client.request("events.subscribe", { areas: ["host", "browser"] }, 5_000).catch((e: unknown) => { log(`browser: the tab events refused (${why(e)}); the host's state only`); return client.request("events.subscribe", { areas: ["host"] }, 5_000); }).catch(() => undefined);
     await client.request("events.subscribe", { areas: ["computers"] }, 5_000).catch(() => undefined);
+    await client.request("events.subscribe", { areas: ["devices"] }, 5_000).catch(() => undefined);
     refreshSettingsPart();
     // The state now (S2): a change between the hello and the subscription is not missed. An older engine has no read.
     hostStatusHeard(await client.request("host.status", {}, 5_000).catch(() => undefined));
@@ -2288,6 +2313,7 @@ let registryReady = false;
 let emptyAnswers = 0;
 /** Plugins with UI in the registry the runtime holds. */
 let heldUi = 0;
+const registryReads = new RegistryReadOrder();
 const optional = new OptionalCalls(log);
 
 /** The registry and the user's choices, on every connection (state is the core's: a reconnect rebuilds from it). A
@@ -2312,6 +2338,8 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     const r = SURFACES_METHODS.cardPlacement.result.safeParse(raw);
     if (r.success && pair.client === client) for (const p of r.data.placements) enginePlaced(p.card, p.place, "snapshot");
   }).catch(() => undefined);
+  if (pair.client !== client) return;
+  const acceptSnapshot = registryReads.begin();
   const [ui, settingsRaw, statusRaw] = await Promise.all([
     optional.call(client, "plugin.ui"),
     optional.call(client, "ui.settings"),
@@ -2321,8 +2349,6 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   const views = ui !== null && typeof ui === "object" && Array.isArray((ui as { plugins?: unknown }).plugins) ? (ui as { plugins: unknown[] }).plugins : [];
   const settings = UiSettings.safeParse(settingsRaw);
   if (!settings.success && settingsRaw !== undefined) log("pair: the daemon's UI settings aren't valid; the defaults apply");
-  // A read that didn't parse keeps the source as it is (a bad read is not the user choosing System).
-  if (settings.success) applyThemeSource(settings.data.appearance);
   const status = statusRaw === undefined ? undefined : PairStatus.safeParse(statusRaw);
   let extras: Record<string, UiPluginExtras> = {};
   let listed = 0;
@@ -2334,6 +2360,10 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   } catch {
     // An older daemon, or the fake: the view's own fields, else the defaults.
   }
+  // The next plugin change can finish its read while this one waits for the list.
+  if (pair.client !== client || !acceptSnapshot()) return;
+  // A read that didn't parse keeps the source as it is (a bad read is not the user choosing System).
+  if (settings.success) applyThemeSource(settings.data.appearance);
   if (status?.success === true && status.data.safeMode) runtime.setSafeMode(true);
   const plugins = readUiPlugins(views, extras, log);
   const gate = gateAnswer({ ui: plugins.length, listed, safeMode: runtime.safeMode, held: heldUi, emptyBefore: emptyAnswers });

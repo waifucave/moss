@@ -1190,11 +1190,11 @@ describe("making a bot", () => {
 });
 
 describe("who runs the bots, in the list", () => {
-  test("here says nothing; another computer one quiet line; unreachable paused, with the question mark saying the bots carry on when it is back", async () => {
+  test("here and elsewhere one quiet line; unreachable paused, with the question mark saying the bots carry on when it is back", async () => {
     const { engine } = await setup();
     const base = engine.view();
     const here = render(h(BotList, { view: base, page: { page: "plugins" }, onPage: () => {} }));
-    expect(here.container.querySelector("[data-bots-run]")).toBeNull();
+    expect(here.container.querySelector("[data-bots-run]")?.textContent).toContain("Running on Studio");
     here.unmount();
     const running = render(h(BotList, { view: { ...base, botsRun: { state: "running" as const, name: "Laptop" } }, page: { page: "plugins" }, onPage: () => {} }));
     expect(running.container.querySelector("[data-bots-run='running']")?.textContent).toContain("Running on Laptop");

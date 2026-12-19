@@ -56,7 +56,7 @@ function useCut(el: { current: HTMLElement | null }, deps: readonly unknown[]): 
 
 /** A name as a tab draws it: whole, or its shared start (which fades) and the part that tells it apart (kept); a long name with a file's
  *  ending is cut in the middle the same way, its start fading and its extension (".xlsx") kept whole, never cut (`nameEnding`). */
-function Name({ title, others, className, onCut }: { title: string; others: readonly string[]; className: string; onCut?: (cut: boolean) => void }) {
+export function Name({ title, others, className, onCut }: { title: string; others: readonly string[]; className: string; onCut?: (cut: boolean) => void }) {
   const shared = splitName(title, others);
   const split = shared ?? nameEnding(title);
   const whole = useRef<HTMLSpanElement>(null);

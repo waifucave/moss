@@ -6,7 +6,7 @@
 import { useEffect, useRef } from "react";
 import type { BotFace as FacePins } from "@waifucave/moss-protocol";
 import type { Handle, Mood } from "./living-bots";
-import { mount } from "./ticker";
+import { faceMotion, mount } from "./ticker";
 
 export { MATERIALS } from "./materials";
 export {
@@ -54,8 +54,7 @@ export {
   type TickerClock,
 } from "./ticker";
 
-/** Whether faces hold still (the renders; the system's reduced-motion setting is the kit's own default otherwise). */
-export const faceMotion = { calm: undefined as boolean | undefined };
+export { faceMotion };
 
 function dark(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;

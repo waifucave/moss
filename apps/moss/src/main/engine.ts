@@ -44,10 +44,11 @@ export interface LeaseNow {
   state?: string;
 }
 
-/** Who runs the bots, for the list's quiet line: nothing while this computer runs them; the other computer when it
+/** Who runs the bots, for the list's quiet line: name this environment while it runs them; the other computer when it
  *  runs them and can be reached; paused when it can't. A holder this computer doesn't know still counts, unnamed. */
-export function botsRunOf(lease: LeaseNow | undefined): BotsRunRow | undefined {
-  if (lease === undefined || lease.heldBy?.kind === "self") return undefined;
+export function botsRunOf(lease: LeaseNow | undefined, here = "this environment"): BotsRunRow | undefined {
+  if (lease === undefined) return undefined;
+  if (lease.heldBy?.kind === "self") return { state: "running", name: here };
   const name = lease.heldBy?.kind === "computer" ? lease.heldBy.computer : undefined;
   if (lease.state === "unreachable") return { state: "paused", ...(name !== undefined ? { name } : {}) };
   if (lease.heldBy?.kind === "computer") return { state: "running", name: name! };
@@ -453,6 +454,7 @@ export class MossEngine {
     return JSON.stringify([d.name, d.kind, !!d.isThis, !!d.online, d.online ? undefined : d.lastSeenAt]);
   }
   /** The lease as the engine last said it (`main.get`, then `lease_changed`): who runs the bots, as this computer knows them. */
+  private localEnvironment: string | undefined;
   private leaseNow: LeaseNow | undefined;
   private authReadTimer: ReturnType<typeof setTimeout> | undefined;
   /** The engine's notices for the person (`notices.list`, then `notice_changed`), by id. */
@@ -517,7 +519,7 @@ export class MossEngine {
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
-    const botsRun = botsRunOf(this.leaseNow);
+    const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
     return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
@@ -877,7 +879,11 @@ export class MossEngine {
   /** Who runs the bots at connect (`main.get`); a `lease_changed` before the subscription would be missed, so an
    *  event heard on this connection is newer than this answer. None from an older engine. */
   private async loadLease(): Promise<void> {
-    const r = await this.ask<{ lease?: unknown }>("main.get");
+    const [r, list] = await Promise.all([
+      this.ask<{ lease?: unknown }>("main.get"),
+      this.ask<{ computers?: { link?: string; name: string }[] }>("computer.list"),
+    ]);
+    this.localEnvironment = list?.computers?.find((c) => c.link === "self")?.name;
     const lease = leaseOf(r?.lease);
     if (lease !== undefined && this.leaseEvent !== true) this.leaseNow = lease;
   }
@@ -1035,6 +1041,11 @@ export class MossEngine {
         if (typeof e.id === "string") this.deviceRows.delete(e.id);
         this.devicesRev++;
         break;
+      case "computer_changed": {
+        const c = e.computer as { link?: string; name?: string } | undefined;
+        if (c?.link === "self" && c.name) this.localEnvironment = c.name;
+        break;
+      }
       case "lease_changed": {
         // Who runs the bots moved (a takeover, a hand-over, the service out of reach): the list's quiet line follows.
         const lease = leaseOf(e.lease);

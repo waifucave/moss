@@ -395,16 +395,15 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   .bubble-row { max-width: 88%; }
 }
 
-/* ---- The status line: one line, what the bot is doing now. Not a control: no hover, cursor or focus. ---- */
-.status-line { position: relative; align-self: flex-start; margin: 8px 4px 2px; font-size: 14px; user-select: none; pointer-events: none; cursor: default; }
-.status-line__text {
-  color: transparent;
-  background: linear-gradient(100deg, var(--muted) 0%, var(--muted) 40%, var(--text) 50%, var(--muted) 60%, var(--muted) 100%) 100% 0 / 250% 100% no-repeat;
-  -webkit-background-clip: text; background-clip: text;
-  animation: status-shimmer 1.8s linear infinite;
-}
-@keyframes status-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
-@media (prefers-reduced-motion: reduce) { .status-line__text { animation: none; background: none; color: var(--muted); -webkit-background-clip: border-box; background-clip: border-box; } }
+[data-turn-dots] { display: block; width: 31px; height: 18px; color: var(--bot-text); }
+.conversation__return { display: flex; justify-content: center; flex: none; padding: 4px 0; }
+.jump-end { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; min-width: 34px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--text); box-shadow: var(--shadow); cursor: pointer; font: inherit; font-size: 13px; font-weight: 550; }
+.jump-end[data-jump="end"] { padding: 0; }
+.jump-end[data-jump="busy"] { background: var(--bot-bg); color: var(--bot-text); }
+.jump-end:hover { border-color: var(--ring); }
+.jump-end svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.status-line { position: relative; align-self: flex-start; margin: 8px 4px 2px; user-select: none; pointer-events: none; cursor: default; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 [data-pair-checking] { overflow-wrap: break-word; }
 
