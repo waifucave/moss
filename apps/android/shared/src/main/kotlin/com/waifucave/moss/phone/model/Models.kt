@@ -4,8 +4,14 @@ package com.waifucave.moss.phone.model
 // `approvals.ts`). Names and cases follow the protocol and the iPhone's `Models.swift`; times are epoch milliseconds, as on
 // the wire.
 
-/** A bot's face pins (`BotFace`): a trait left out comes from the bot's name, in the kit. */
-data class BotFaceSpec(val shape: String? = null, val color: String? = null, val eyes: String? = null, val temper: String? = null)
+/** A bot's face pins (`BotFace`): a trait left out comes from the bot's name (or its stored `seed`), in the kit. */
+data class BotFaceSpec(
+    val shape: String? = null,
+    val color: String? = null,
+    val eyes: String? = null,
+    val temper: String? = null,
+    val seed: Long? = null,
+)
 
 enum class BotState { idle, thinking, asleep, paused }
 

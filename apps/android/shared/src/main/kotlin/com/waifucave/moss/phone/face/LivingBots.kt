@@ -46,15 +46,17 @@ object LivingBots {
     private fun ease(t: Double) = t * t * (3 - 2 * t)
 
     /** FNV-1a over UTF-16 code units, as `hashText`. */
-    fun hashText(text: String): Long {
-        var h = 2166136261L.toInt()
+    fun hashText(text: String, from: Long = 2166136261L): Long {
+        var h = from.toInt()
         for (c in text) { h = h xor c.code; h *= 16777619 }
         return h.toLong() and 0xFFFFFFFFL
     }
 
+    private fun seedOk(n: Long?): Boolean = n != null && n >= 0L && n <= 4294967295L
+
     /** The kit's `seeded`: the same 32-bit generator. */
-    class Rng(key: String) {
-        private var s: Int = run { val h = hashText(key); (if (h == 0L) 1L else h).toInt() }
+    class Rng(key: String, from: Long = 2166136261L) {
+        private var s: Int = run { val h = hashText(key, from); (if (h == 0L) 1L else h).toInt() }
         operator fun invoke(): Double {
             s += 0x6d2b79f5
             var t = (s xor (s ushr 15)) * (1 or s)
@@ -126,7 +128,7 @@ object LivingBots {
     class Face(val y: Double, val reach: Double, val lo: Double, val hi: Double)
 
     class Bot internal constructor(
-        val seed: String, val shape: String, val colorName: String, val color: String,
+        val seed: String, val hash: Long, val shape: String, val colorName: String, val color: String,
         val outline: List<DoubleArray>, val top: Double, val foot: Double, val ax: Double, val ay: Double,
         private val rows: DoubleArray, val face: Face, val eye: Eye, val yawMax: Double, val temper: String,
         val breathSeconds: Double, val blink: DoubleArray, val glance: DoubleArray, val home: DoubleArray,
@@ -144,19 +146,28 @@ object LivingBots {
 
     /**
      * Make the bot for a name. The same name always gives the same bot; capitals and outer spaces do not count. Each of
-     * shape, color (a PALETTE name or '#RRGGBB'), eyes and temper is drawn from the name unless set.
+     * shape, color (a PALETTE name or '#RRGGBB'), eyes and temper is drawn from the name (or [seed]) unless set.
      */
-    fun makeBot(name: String?, shape: String? = null, color: String? = null, eyes: String? = null, temper: String? = null): Bot {
+    fun makeBot(
+        name: String?,
+        shape: String? = null,
+        color: String? = null,
+        eyes: String? = null,
+        temper: String? = null,
+        seed: Long? = null,
+    ): Bot {
         val key = (name ?: "").trim().lowercase().ifEmpty { "bot" }
-        val picked = Rng("flat/$key/body").pick(SHAPES)
+        val hash = if (seedOk(seed)) seed!! else hashText("flat/$key")
+        fun from(part: String) = Rng(part, hash)
+        val picked = from("/body").pick(SHAPES)
         val shapeName = if (shape != null && BODIES.containsKey(shape)) shape else picked
-        var tone = Rng("flat/$key/colour").pick(PALETTE)
+        var tone = from("/colour").pick(PALETTE)
         if ((AVOID[shapeName] ?: emptyList()).contains(tone.first)) tone = PALETTE[(PALETTE.indexOf(tone) + 1) % PALETTE.size]
         val asked = color?.trim() ?: ""
         val named = PALETTE.firstOrNull { it.first == asked.lowercase() }
         if (named != null) tone = named
         else if (HEX.matches(asked)) tone = "custom" to asked.uppercase()
-        val spec = BODIES.getValue(shapeName)(Rng("flat/$key/$shapeName"))
+        val spec = BODIES.getValue(shapeName)(from("/$shapeName"))
 
         // fit: every body gets about the same area, and none grows past the frame
         val unit = wrap(spec.circles)
@@ -185,10 +196,10 @@ object LivingBots {
             rows[i] = if (lo <= hi) (hi - lo) / 2 else 0.0
         }
         // A provisional bot to measure with; the real one is made below with the same rows.
-        val probe = Bot(key, shapeName, tone.first, tone.second, outline, top, foot, ax, ay, rows, Face(0.0, 0.0, 0.0, 0.0),
+        val probe = Bot(key, hash, shapeName, tone.first, tone.second, outline, top, foot, ax, ay, rows, Face(0.0, 0.0, 0.0, 0.0),
             Eye("", 0.0, 0.0, 0.0, 0.0, 0.0), 0.0, "", 0.0, DoubleArray(2), DoubleArray(2), DoubleArray(2), 0.0, 0.0, DoubleArray(2))
 
-        val e = Rng("flat/$key/eyes"); val drawnEyes = e.pick(EYE_ODDS); val faceY = 500 + (spec.face - my) * s
+        val e = from("/eyes"); val drawnEyes = e.pick(EYE_ODDS); val faceY = 500 + (spec.face - my) * s
         val kind = if (eyes != null && eyes in EYES) eyes else drawnEyes
         val want = e.range(0.255, 0.3) * (if (kind == "dot") 0.78 else 1.0)
         val tall = if (kind == "tall") e.range(1.22, 1.34) else if (kind == "dot") 1.0 else e.range(1.0, 1.1)
@@ -205,7 +216,7 @@ object LivingBots {
         fun roomy(y: Double) = probe.fitAt(y, size * tall * 0.64) >= 0.64 * g * size
         while (lo - 6 > top && roomy(lo - 6)) lo -= 6
         while (hi + 6 < foot && roomy(hi + 6)) hi += 6
-        val t = Rng("flat/$key/temper"); val drawnTemper = t.pick(TEMPER_ODDS)
+        val t = from("/temper"); val drawnTemper = t.pick(TEMPER_ODDS)
         val temperName = if (temper != null && temper in TEMPERS) temper else drawnTemper
         val breath = if (temperName == "slow") t.range(5.5, 6.5) else if (temperName == "restless") t.range(2.4, 3.0) else t.range(3.6, 4.6)
         val blink = if (temperName == "restless") doubleArrayOf(1.5, 3.2) else if (temperName == "slow") doubleArrayOf(3.2, 6.4) else doubleArrayOf(2.2, 5.0)
@@ -219,7 +230,7 @@ object LivingBots {
         val play = when (temperName) {
             "bright" -> doubleArrayOf(5.0, 9.0); "restless" -> doubleArrayOf(6.0, 11.0); "slow" -> doubleArrayOf(13.0, 22.0); else -> doubleArrayOf(8.0, 15.0)
         }
-        return Bot(key, shapeName, tone.first, tone.second, outline, top, foot, ax, ay, rows, Face(faceY, spec.reach * s, lo, hi),
+        return Bot(key, hash, shapeName, tone.first, tone.second, outline, top, foot, ax, ay, rows, Face(faceY, spec.reach * s, lo, hi),
             Eye(kind, size, tall, apart, rest, g), 1.2 - apart, temperName, breath, blink, glance, doubleArrayOf(hx, hy), tilt, spring, play)
     }
 
@@ -238,7 +249,8 @@ object LivingBots {
     }
 
     fun wake(B: Bot, mood: String = "idle"): Life {
-        val r = Rng("flat/${B.seed}/life"); val t0 = r.range(0.0, 20.0)
+        val r = if (seedOk(B.hash)) Rng("/life", B.hash) else Rng("flat/${B.seed}/life")
+        val t0 = r.range(0.0, 20.0)
         return Life(if (mood in MOODS) mood else "idle", r, t0, B)
     }
 
