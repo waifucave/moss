@@ -103,23 +103,20 @@ final class TabBarUITests: XCTestCase {
         off.press(forDuration: 1.2)
         XCTAssertTrue(text(app, containing: "The bar holds 4 sessions").waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Add to bar"].exists)
-        // Close the menu (a tap away from it), until the list takes touches again.
         let on = row(app, "Read the failing CI log")
         XCTAssertTrue(on.waitForExistence(timeout: 10))
-        for _ in 0..<3 where !on.isHittable {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.04)).tap()
-            sleep(1)
-        }
+        // A tap on the dimmed ground under the menu closes it (the status bar's strip doesn't).
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
+        XCTAssertTrue(text(app, containing: "The bar holds 4 sessions").waitForNonExistence(timeout: 10), "the menu closed")
         // A session on the bar: its menu holds the bar's actions; removing takes it off.
-        XCTAssertTrue(on.isHittable, "the menu closed")
-        on.press(forDuration: 1.2)
+        on.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Change icon"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Edit bar…"].exists)
         app.buttons["Remove from bar"].tap()
         XCTAssertFalse(tab(app, "Read the failing CI log").waitForExistence(timeout: 3))
         XCTAssertEqual(tabs(app).count, 4)
         // Room again: the other one is added.
-        off.press(forDuration: 1.2)
+        off.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
         let add = app.buttons["Add to bar"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
