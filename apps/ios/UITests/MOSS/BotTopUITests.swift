@@ -37,8 +37,11 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(top.waitForExistence(timeout: 20), "the bot's top is drawn")
         let back = top.buttons["Back"]
         XCTAssertTrue(back.waitForExistence(timeout: 5), "a Back button in the top")
+        print("BOTTOP back frame \(back.frame), hittable \(back.isHittable)")
         back.tap()
-        XCTAssertTrue(top.waitForNonExistence(timeout: 10), "the conversation is gone")
+        let gone = top.waitForNonExistence(timeout: 10)
+        if !gone { print("BOTTOP back: still there; the tree:\n\(app.debugDescription.prefix(6000))") }
+        XCTAssertTrue(gone, "the conversation is gone")
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Alpha")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "the list of bots shows Alpha")
         print("BOTTOP back: the list shows Alpha, the top is gone")

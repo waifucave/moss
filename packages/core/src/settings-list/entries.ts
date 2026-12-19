@@ -148,15 +148,20 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
   const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"]) =>
     out.push({ entry, ...(set ? { set } : {}) });
 
-  const [ui, pluginUi, plugins, relay, screen, sandbox, models] = await Promise.all([
+  const yieldTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+  const [ui, pluginUi, relay, screen, sandbox] = await Promise.all([
     quiet(() => s.call("ui.settings", {}) as Promise<UiSettings>),
     quiet(() => s.call("plugin.ui", {}) as Promise<{ plugins: { pluginId: string; themes: { id: string }[]; locales: { lang: string }[] }[] }>),
-    quiet(() => s.call("plugin.list", {}) as Promise<{ plugins: { id: string; name: unknown; enabled: boolean }[] }>),
     quiet(() => s.call("device.relay.get", {}) as Promise<RelayView>),
     quiet(() => s.call("screen.permissions", {}) as Promise<{ available: boolean; screenRecording: boolean; accessibility: boolean; os?: string; session?: string }>),
     self.os === "windows" ? quiet(() => s.call("sandbox.state", {}) as Promise<{ supported: boolean; kind: string; say: unknown }>) : Promise.resolve(undefined),
-    quiet(() => s.call("models.list", {}) as Promise<{ default?: string }>),
   ]);
+  // Slice the heavier plugin/model catalog reads onto their own loop turns so a refresh never piles them into one tick.
+  await yieldTurn();
+  const plugins = await quiet(() => s.call("plugin.list", {}) as Promise<{ plugins: { id: string; name: unknown; enabled: boolean }[] }>);
+  await yieldTurn();
+  const models = await quiet(() => s.call("models.list", {}) as Promise<{ default?: string }>);
+  await yieldTurn();
   const pluginName = (id: string): string => (id === "moss/base-theme" ? "Plain" : plainText(plugins?.plugins.find((p) => p.id === id)?.name) || id);
 
   // ---- Account

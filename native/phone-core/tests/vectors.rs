@@ -118,7 +118,9 @@ fn the_phone_core_builds_the_engines_bytes() {
     assert_eq!(bots.len(), 1);
     assert_eq!((bots[0].name.as_str(), bots[0].state.clone()), ("Alpha", Some(engine::BotState::Thinking)));
     let rec = engine::bot(&t["bot.records"]["bots"][0]).unwrap();
-    assert_eq!(rec.face.unwrap().shape.as_deref(), Some("drop"));
+    let rec_face = rec.face.unwrap();
+    assert_eq!(rec_face.shape.as_deref(), Some("drop"));
+    assert_eq!(rec_face.seed, Some(123_456_789));
     let made = engine::bot(&t["bot.create"]["bot"]).unwrap();
     assert_eq!((made.id.as_str(), made.main_session.as_str(), made.state.clone()), ("beta", "s_beta", None));
     let sum = engine::summary(&t["bot.summaries"]["summaries"][0]).unwrap();

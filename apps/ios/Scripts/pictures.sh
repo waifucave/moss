@@ -50,20 +50,27 @@ shoot() { # appearance, prefix, bundle, name, args...
     prev="$cur"; sleep 2
   done
   [ "$cur" = "$prev" ] || echo "@@UNSETTLED $pre-$name-$ap"
+  echo "@@SHOT $pre-$name-$ap $(date -u +%H:%M:%S)"
 }
 
 record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: a screen recording (no -stillMotion: the motion is what it shows)
   local ap="$1" pre="$2" bundle="$3" name="$4" secs="$5"; shift 5
   if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
   xcrun simctl terminate "$SIM" "$bundle" 2>/dev/null || true
+  echo "@@RECORDING $pre-$name-$ap $(date -u +%H:%M:%S)"
   if ! xcrun simctl launch "$SIM" "$bundle" "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
   sleep 8
   local f="$OUT/$pre-$name-$ap.mp4"
   xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$f" >/dev/null 2>&1 &
-  local pid=$!
+  local pid=$! i
   sleep "$secs"
-  kill -INT "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-  [ -s "$f" ] || echo "@@FAIL record $pre-$name-$ap"
+  # The recorder finishes its file on an interrupt; if it has not exited 15 s later it is stopped hard (a wait with no end held
+  # a whole run to its time limit once).
+  kill -INT "$pid" 2>/dev/null
+  for i in $(seq 1 15); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+  if kill -0 "$pid" 2>/dev/null; then echo "@@STUCK record $pre-$name-$ap"; pkill -KILL -f "recordVideo.*$pre-$name-$ap" 2>/dev/null; kill -KILL "$pid" 2>/dev/null; fi
+  wait "$pid" 2>/dev/null
+  [ -s "$f" ] && echo "@@RECORDED $pre-$name-$ap" || echo "@@FAIL record $pre-$name-$ap"
 }
 
 for AP in light dark; do
@@ -182,13 +189,24 @@ for AP in light dark; do
   shoot $AP code $CODE first-search -screen session -open c5 -scenario tabBar -searchOpen
   record $AP code $CODE first-panel-recording 12 -screen session -open c1 -scenario threeHosts -cycleDrawer
   record $AP code $CODE gate-recording 16 -screen session -open c1 -scenario tabBar -cycleTabs
-  # The composer's controls in MOSS Code: the model and effort and the approval level in the composer, the effort slider, the model
-  # sheet, the approval-level sheet (read only) and the confirmation before fully automatic (a mock).
+  # The composer's controls in MOSS Code: the model and effort label and the approval shield in the composer, the effort slider over
+  # the blurred screen (the keyboard up), the model and effort sheet, the approval levels and the confirmation before fully automatic
+  # (a mock). The sheet's three menus open are drawn by the UI test ComposerShapeUITests (a menu opens only on a touch).
   shoot $AP code $CODE controls-resting -screen session -open c2 -scenario composerControls
   shoot $AP code $CODE controls-resting-ask -screen session -open c3 -scenario composerControls
   shoot $AP code $CODE controls-resting-accept-edits -screen session -open c1 -scenario composerControls
   shoot $AP code $CODE controls-focused -screen session -open c2 -scenario composerControls -focus
-  shoot $AP code $CODE controls-slider -screen session -open c2 -scenario composerControls -controls slider
+  # MOSS Code's composer at rest (the bots' compact pill) and opened (its two rows).
+  shoot $AP code $CODE composer-rest -screen session -open c2 -scenario composerControls
+  shoot $AP code $CODE composer-open -screen session -open c2 -scenario composerControls -focus
+  # Opened with text (the send button shows), with a file, the plus menu over the keyboard, the widest level's amber shield, and the
+  # largest accessibility text size opened.
+  shoot $AP code $CODE composer-open-text -screen session -open c2 -scenario composerControls -draft "Run the tests again" -focus
+  shoot $AP code $CODE composer-open-file -screen session -open c2 -scenario composerControls -file -focus
+  shoot $AP code $CODE composer-plus -screen session -open c2 -scenario composerControls -focus -picker
+  shoot $AP code $CODE composer-automatic -screen session -open c2 -scenario composerControls -focus -controls automatic
+  shoot $AP code $CODE composer-open-largest -screen session -open c2 -scenario composerControls -focus -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE controls-slider -screen session -open c2 -scenario composerControls -focus -controls slider
   shoot $AP code $CODE controls-model -screen session -open c2 -scenario composerControls -controls model
   shoot $AP code $CODE controls-permission -screen session -open c2 -scenario composerControls -controls permission
   shoot $AP code $CODE controls-confirm -screen session -open c2 -scenario composerControls -controls confirm

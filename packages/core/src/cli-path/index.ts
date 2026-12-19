@@ -17,7 +17,8 @@
 //
 // The engine's own start only keeps an existing link pointing at the engine (an update that moved it): it never writes a
 // startup file or the registry.
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { access, chmod, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { posix } from "node:path";
 import { realHomeRefusal } from "../fence/real-home-guard";
 import { binDir, engineTarget, linkPath, linkWorks, placeLink, readLink, removeLink, type LinkOs } from "./link";
@@ -109,22 +110,42 @@ export function lineFiles(kind: ShellKind, d: Pick<CliPathDeps, "os" | "home" | 
   return [u(".profile")];
 }
 
+/** Async version of `lineFiles` for the handler's async `get`/`set`, avoiding synchronous fs checks in the person's home. */
+async function lineFilesAsync(kind: ShellKind, d: Pick<CliPathDeps, "os" | "home" | "env">): Promise<LineFile[]> {
+  const u = (f: string): LineFile => ({ path: posix.join(d.home, f), kind: "posix" });
+  const loginFile = async (fallback: string): Promise<LineFile> => {
+    for (const f of [".bash_profile", ".bash_login", ".profile"]) {
+      try { await access(posix.join(d.home, f)); return u(f); } catch { /* not present */ }
+    }
+    return u(fallback);
+  };
+  if (kind === "zsh") {
+    const z = d.env.ZDOTDIR !== undefined && d.env.ZDOTDIR !== "" ? d.env.ZDOTDIR : d.home;
+    return [{ path: posix.join(z, ".zshrc"), kind: "posix" }];
+  }
+  if (kind === "bash") return d.os === "macos" ? [await loginFile(".bash_profile")] : [u(".bashrc"), await loginFile(".profile")];
+  if (kind === "fish") return [fishFile(d as CliPathDeps)];
+  return [u(".profile")];
+}
+
 /** Every file a line of MOSS's may be in, for taking it out whatever the shell is now. */
 function everyLineFile(d: CliPathDeps): LineFile[] {
   const out = new Map<string, LineFile>();
   for (const f of [".zshrc", ".bashrc", ".bash_profile", ".bash_login", ".profile"]) out.set(posix.join(d.home, f), { path: posix.join(d.home, f), kind: "posix" });
-  for (const f of lineFiles("zsh", d)) out.set(f.path, f);
+  const z = d.env.ZDOTDIR !== undefined && d.env.ZDOTDIR !== "" ? d.env.ZDOTDIR : d.home;
+  const zshrc = posix.join(z, ".zshrc");
+  out.set(zshrc, { path: zshrc, kind: "posix" });
   const fish = fishFile(d);
   out.set(fish.path, fish);
   return [...out.values()];
 }
 
 /** The files to hold the line: the person's shell's. Undefined: a shell MOSS has no line for. */
-function wantedFiles(d: CliPathDeps): { files: LineFile[]; shell: string } | { files: undefined; shell: string } {
+async function wantedFiles(d: CliPathDeps): Promise<{ files: LineFile[]; shell: string } | { files: undefined; shell: string }> {
   const shell = personShell(d) ?? (d.os === "macos" ? "/bin/zsh" : "/bin/bash");
   const kind = shellKind(shell);
   if (kind === undefined) return { files: undefined, shell: posix.basename(shell) };
-  return { files: lineFiles(kind, d), shell };
+  return { files: await lineFilesAsync(kind, d), shell };
 }
 
 const commandOf = (f: LineFile, d: CliPathDeps): string => commandFor(f.kind === "fish" ? "fish" : "sh", binDir(d.mossHome, d.os), d.home);
@@ -133,31 +154,31 @@ const commandOf = (f: LineFile, d: CliPathDeps): string => commandFor(f.kind ===
  *  anything else), which MOSS then leaves as it is. */
 type Startup = { kind: "missing" } | { kind: "file"; data: Buffer } | { kind: "unreadable" };
 
-function readStartup(path: string): Startup {
+async function readStartup(path: string): Promise<Startup> {
   const code = (e: unknown): unknown => (e as NodeJS.ErrnoException | undefined)?.code;
-  try { lstatSync(path); } catch (e) { return code(e) === "ENOENT" ? { kind: "missing" } : { kind: "unreadable" }; }
-  try { return { kind: "file", data: readFileSync(path) }; } catch { return { kind: "unreadable" }; }
+  try { await lstat(path); } catch (e) { return code(e) === "ENOENT" ? { kind: "missing" } : { kind: "unreadable" }; }
+  try { return { kind: "file", data: await readFile(path) }; } catch { return { kind: "unreadable" }; }
 }
 
 /** Writes a startup file in one rename, through a symbolic link to the file it names, keeping its mode. */
-function writeStartupFile(path: string, data: Buffer, home: string): void {
+async function writeStartupFile(path: string, data: Buffer, home: string): Promise<void> {
   let real = path;
-  try { if (lstatSync(path).isSymbolicLink()) real = realpathSync(path); } catch { /* a new file */ }
+  try { if ((await lstat(path)).isSymbolicLink()) real = await realpath(path); } catch { /* a new file */ }
   const refused = realHomeRefusal(real, home);
   if (refused !== undefined) throw new Error(refused);
   let mode: number | undefined;
-  try { mode = statSync(real).mode & 0o7777; } catch { mode = undefined; }
-  mkdirSync(posix.dirname(real), { recursive: true });
+  try { mode = (await stat(real)).mode & 0o7777; } catch { mode = undefined; }
+  await mkdir(posix.dirname(real), { recursive: true });
   const staged = `${real}.moss-${process.pid}`;
-  writeFileSync(staged, data, { mode: mode ?? 0o644 });
-  if (mode !== undefined) chmodSync(staged, mode);
-  renameSync(staged, real);
+  await writeFile(staged, data, { mode: mode ?? 0o644 });
+  if (mode !== undefined) await chmod(staged, mode);
+  await rename(staged, real);
 }
 
-function removeStartupFile(path: string, home: string): void {
+async function removeStartupFile(path: string, home: string): Promise<void> {
   const refused = realHomeRefusal(path, home);
   if (refused !== undefined) throw new Error(refused);
-  rmSync(path, { force: true });
+  await rm(path, { force: true });
 }
 
 export interface CliPathHandler {
@@ -187,9 +208,9 @@ export function cliPathHandler(d: CliPathDeps): CliPathHandler {
       const on = linked && pathHas(stored?.value ?? "", binDir(d.mossHome, d.os));
       return { available: d.userPath !== undefined, on, say: on ? SAY.on : SAY.off };
     }
-    const want = wantedFiles(d);
+    const want = await wantedFiles(d);
     if (want.files === undefined) return { available: false, on: false, say: SAY.shell(want.shell, binDir(d.mossHome, d.os)) };
-    const read = want.files.map((f) => ({ f, now: readStartup(f.path) }));
+    const read = await Promise.all(want.files.map(async (f) => ({ f, now: await readStartup(f.path) })));
     const unreadable = read.find((r) => r.now.kind === "unreadable");
     const on = linked && read.every((r) => r.now.kind === "file" && hasLine(r.now.data, commandOf(r.f, d)));
     return { available: true, on, say: unreadable !== undefined ? SAY.unreadable(unreadable.f.path) : on ? SAY.on : SAY.off };
@@ -199,10 +220,10 @@ export function cliPathHandler(d: CliPathDeps): CliPathHandler {
   const turnOn = async (): Promise<string | undefined> => {
     const t = target();
     if (!d.servesDefaultHome || t === undefined) return undefined;
-    const want = d.os === "windows" ? [] : wantedFiles(d).files;
+    const want = d.os === "windows" ? [] : (await wantedFiles(d)).files;
     if (want === undefined) return undefined;
     // A file that can't be read is never replaced: nothing is written until every file is known.
-    const read = want.map((f) => ({ f, now: readStartup(f.path) }));
+    const read = await Promise.all(want.map(async (f) => ({ f, now: await readStartup(f.path) })));
     const unreadable = read.find((r) => r.now.kind === "unreadable");
     if (unreadable !== undefined) return SAY.unreadable(unreadable.f.path);
     if (!placeLink(d.mossHome, t, d.os)) return undefined;
@@ -213,7 +234,7 @@ export function cliPathHandler(d: CliPathDeps): CliPathHandler {
     }
     for (const { f, now } of read) {
       const next = addLine(now.kind === "file" ? now.data : Buffer.alloc(0), commandOf(f, d), now.kind === "missing");
-      if (next !== undefined) writeStartupFile(f.path, next, d.home);
+      if (next !== undefined) await writeStartupFile(f.path, next, d.home);
     }
     return undefined;
   };
@@ -227,13 +248,13 @@ export function cliPathHandler(d: CliPathDeps): CliPathHandler {
       }
     } else {
       for (const f of everyLineFile(d)) {
-        const now = readStartup(f.path);
+        const now = await readStartup(f.path);
         if (now.kind === "missing") continue;
         if (now.kind === "unreadable") { say ??= SAY.unreadable(f.path); continue; }
         const r = removeLine(now.data, commandOf(f, d));
         if (!r.removed) continue;
-        if (r.emptyMade) removeStartupFile(f.path, d.home);
-        else writeStartupFile(f.path, r.file, d.home);
+        if (r.emptyMade) await removeStartupFile(f.path, d.home);
+        else await writeStartupFile(f.path, r.file, d.home);
       }
     }
     removeLink(d.mossHome, d.os);

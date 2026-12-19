@@ -33,7 +33,7 @@ import javax.crypto.spec.GCMParameterSpec
  * - The key is made only by `save`; [wipe] deletes every item and the key itself.
  * - No secret is in an error's text: errors name the item's kind of failure only.
  */
-class KeystoreStore(context: Context, private val alias: String) : SecretStorage {
+class KeystoreStore(context: Context, private val alias: String) : HostSecretStore {
     private val app = context.applicationContext
     private val dir = File(app.noBackupFilesDir, "moss-phone-core-$alias")
     private val lock = Any()
@@ -43,6 +43,18 @@ class KeystoreStore(context: Context, private val alias: String) : SecretStorage
 
     /** An item's file: its name hex-encoded, so no name is a path. */
     private fun fileOf(name: String) = File(dir, name.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) })
+
+    private fun decodeFileName(hex: String): String? {
+        if (hex.isEmpty() || hex.length % 2 != 0) return null
+        val out = ByteArray(hex.length / 2)
+        for (i in out.indices) {
+            val hi = Character.digit(hex[i * 2], 16)
+            val lo = Character.digit(hex[i * 2 + 1], 16)
+            if (hi < 0 || lo < 0) return null
+            out[i] = ((hi shl 4) or lo).toByte()
+        }
+        return String(out, Charsets.UTF_8)
+    }
 
     private fun checkUnlocked() {
         val um = app.getSystemService(UserManager::class.java)
@@ -137,16 +149,34 @@ class KeystoreStore(context: Context, private val alias: String) : SecretStorage
         Unit
     }
 
+    /** All stored item names (skipping any in-flight `.new` temp files). */
+    override fun itemNames(): List<String> = synchronized(lock) {
+        checkUnlocked()
+        dir.listFiles().orEmpty()
+            .filter { !it.name.endsWith(".new") }
+            .mapNotNull { decodeFileName(it.name) }
+    }
+
+    /** Deletes every item belonging to [prefix] without touching other hosts or the Keystore key. */
+    override fun deletePrefix(prefix: String): Unit = synchronized(lock) {
+        checkUnlocked()
+        for (f in dir.listFiles().orEmpty()) {
+            val base = f.name.removeSuffix(".new")
+            val decoded = decodeFileName(base) ?: continue
+            if (HostIndex.ownsItem(prefix, decoded)) f.delete()
+        }
+    }
+
     /** How many items the store holds (the unpair proof: none). */
     /** Every file the store holds, a half-written `.new` one too: "nothing left" means no file at all. */
     /** Locked (before the first unlock after a boot) the folder can't be read: that is `NotAvailable`, never "empty". */
-    fun itemCount(): Int = synchronized(lock) { checkUnlocked(); dir.listFiles()?.size ?: 0 }
+    override fun itemCount(): Int = synchronized(lock) { checkUnlocked(); dir.listFiles()?.size ?: 0 }
 
     /** Whether the Keystore still holds the store's key. */
-    fun hasKey(): Boolean = try { keyStore().containsAlias(alias) } catch (e: Exception) { false }
+    override fun hasKey(): Boolean = try { keyStore().containsAlias(alias) } catch (e: Exception) { false }
 
     /** Deletes every item and the Keystore key: after it, nothing of this phone's pairing or identity is left. */
-    fun wipe(): Unit = synchronized(lock) {
+    override fun wipe(): Unit = synchronized(lock) {
         dir.listFiles()?.forEach { it.delete() }
         dir.delete()
         try { keyStore().deleteEntry(alias) } catch (e: Exception) { /* none to delete */ }

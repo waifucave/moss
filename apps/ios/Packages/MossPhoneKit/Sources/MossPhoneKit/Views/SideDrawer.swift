@@ -10,13 +10,15 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     @Binding var open: Bool
     /// The panel's width (nil: most of the screen, for a list; MOSS's host rail passes its own thin width).
     let fixedWidth: CGFloat?
+    /// Whether a swipe from the very left edge opens it: off while a page is pushed, where that swipe is the system's Back.
+    let edge: Bool
     let sidebar: Sidebar
     let content: Content
     @GestureState private var drag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(open: Binding<Bool>, width: CGFloat? = nil, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content) {
-        _open = open; fixedWidth = width; self.sidebar = sidebar(); self.content = content()
+    public init(open: Binding<Bool>, width: CGFloat? = nil, edge: Bool = true, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content) {
+        _open = open; fixedWidth = width; self.edge = edge; self.sidebar = sidebar(); self.content = content()
     }
 
     /// How far the page is moved aside, from 0 (closed) to `width` (open), following a drag in progress.
@@ -66,7 +68,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     }
                     .offset(x: x)
                     .zIndex(1)
-                if !open {
+                if !open && edge {
                     // The edge strip: a swipe that starts here pulls the page aside.
                     Color.clear.frame(width: 20).contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 8)

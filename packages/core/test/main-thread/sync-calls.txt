@@ -176,7 +176,7 @@ agents/code-agent/service.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agents/code-agent/service.ts | statSync | 1 | NOT YET JUDGED (LS)
 agents/index.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agents/manager.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-agents/manager.ts | realpathSync | 7 | NOT YET JUDGED (LS)
+agents/manager.ts | realpathSync | 4 | kept sync: #rootPath (local computer home only, in sync openForPeer/reattach), execSandboxOf (local home/userHome), and exported botRootRefusalOnDisk; start() and permission checks use async realpath
 agents/manager.ts | rmSync | 2 | NOT YET JUDGED (LS)
 agents/memory.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agents/model-list.ts | chmodSync | 1 | NOT YET JUDGED (LS)
@@ -433,25 +433,17 @@ bundled-plugins-dir.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 bundled-plugins-dir.ts | readSync | 1 | NOT YET JUDGED (LS)
 bundled-plugins-dir.ts | readdirSync | 2 | NOT YET JUDGED (LS)
 bundled-plugins-dir.ts | realpathSync | 2 | NOT YET JUDGED (LS)
-cli-path/index.ts | chmodSync | 1 | NOT YET JUDGED (LS)
-cli-path/index.ts | existsSync | 1 | NOT YET JUDGED (LS)
-cli-path/index.ts | lstatSync | 2 | NOT YET JUDGED (LS)
-cli-path/index.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-cli-path/index.ts | readFileSync | 2 | NOT YET JUDGED (LS)
-cli-path/index.ts | realpathSync | 1 | NOT YET JUDGED (LS)
-cli-path/index.ts | renameSync | 1 | NOT YET JUDGED (LS)
-cli-path/index.ts | rmSync | 1 | NOT YET JUDGED (LS)
-cli-path/index.ts | statSync | 1 | NOT YET JUDGED (LS)
-cli-path/index.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
-cli-path/link.ts | existsSync | 2 | NOT YET JUDGED (LS)
-cli-path/link.ts | lstatSync | 1 | NOT YET JUDGED (LS)
-cli-path/link.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-cli-path/link.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-cli-path/link.ts | readlinkSync | 1 | NOT YET JUDGED (LS)
-cli-path/link.ts | renameSync | 1 | NOT YET JUDGED (LS)
-cli-path/link.ts | rmSync | 2 | NOT YET JUDGED (LS)
-cli-path/link.ts | symlinkSync | 1 | NOT YET JUDGED (LS)
-cli-path/link.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
+cli-path/index.ts | existsSync | 1 | kept sync: exported synchronous lineFiles helper; cliPathHandler's async get/set checks login files asynchronously
+cli-path/index.ts | readFileSync | 1 | kept sync: passwdShell reads local /etc/passwd by uid on Linux (exported sync helper, never a live folder)
+cli-path/link.ts | existsSync | 2 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
+cli-path/link.ts | lstatSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
+cli-path/link.ts | mkdirSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
+cli-path/link.ts | readFileSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
+cli-path/link.ts | readlinkSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
+cli-path/link.ts | renameSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
+cli-path/link.ts | rmSync | 2 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
+cli-path/link.ts | symlinkSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
+cli-path/link.ts | writeFileSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
 computer-use/adapters/apps/finder.ts | accessSync | 1 | NOT YET JUDGED (LS)
 computer-use/adapters/apps/finder.ts | existsSync | 1 | NOT YET JUDGED (LS)
 computer-use/adapters/apps/finder.ts | lstatSync | 1 | NOT YET JUDGED (LS)
@@ -538,7 +530,7 @@ computers/cloud.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 computers/cloud.ts | renameSync | 1 | NOT YET JUDGED (LS)
 computers/cloud.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 computers/copy-room.ts | statfsSync | 1 | NOT YET JUDGED (LS)
-computers/environment-kind.ts | existsSync | 1 | NOT YET JUDGED (LS)
+computers/environment-kind.ts | existsSync | 1 | kept sync: default exists check for installedAppsKind, called synchronously at node start and app connect against local app records under MOSS home
 computers/fenced-executor.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 computers/fenced-executor.ts | lstatSync | 4 | NOT YET JUDGED (LS)
 computers/fenced-executor.ts | mkdtempSync | 1 | NOT YET JUDGED (LS)
@@ -743,8 +735,7 @@ engine-notices/store.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 engine-notices/store.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 engine-notices/store.ts | renameSync | 1 | NOT YET JUDGED (LS)
 engine-notices/store.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
-exec-tools/wire.ts | mkdtempSync | 1 | NOT YET JUDGED (LS)
-exec-tools/wire.ts | rmSync | 1 | NOT YET JUDGED (LS)
+exec-tools/wire.ts | mkdtempSync | 1 | kept sync: creates one per-session scratch folder under os.tmpdir() inside synchronous env/sandbox/tempDir callbacks
 fence/canonical.ts | lstatSync | 2 | NOT YET JUDGED (LS)
 fence/canonical.ts | readlinkSync | 1 | NOT YET JUDGED (LS)
 fence/canonical.ts | realpathSync | 2 | NOT YET JUDGED (LS)
@@ -1708,8 +1699,6 @@ runtime-sdk/turn-loop/glossary.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/turn-loop/glossary.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 runtime-sdk/turn-loop/home-deny.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/turn-loop/home-deny.ts | readdirSync | 1 | NOT YET JUDGED (LS)
-runtime-sdk/turn-loop/plugin-mcp.ts | readFileSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
-runtime-sdk/turn-loop/plugin-mcp.ts | realpathSync | 2 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 runtime-sdk/turn-loop/runtime-stderr.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/turn-loop/subagent-backend.ts | statSync | 1 | NOT YET JUDGED (LS)
 runtime-state/children.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
@@ -1855,10 +1844,10 @@ sessions/store.ts | rmSync | 1 | NOT YET JUDGED (LS)
 sessions/store.ts | statSync | 2 | NOT YET JUDGED (LS)
 sessions/store.ts | unlinkSync | 2 | NOT YET JUDGED (LS)
 sessions/store.ts | writeFileSync | 2 | NOT YET JUDGED (LS)
-settings-list/wiring.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-settings-list/wiring.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-settings-list/wiring.ts | renameSync | 1 | NOT YET JUDGED (LS)
-settings-list/wiring.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
+settings-list/wiring.ts | mkdirSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
+settings-list/wiring.ts | readFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
+settings-list/wiring.ts | renameSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
+settings-list/wiring.ts | writeFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-watcher.ts | statSync | 1 | NOT YET JUDGED (LS)
 settings.ts | existsSync | 4 | NOT YET JUDGED (LS)
 settings.ts | mkdirSync | 1 | NOT YET JUDGED (LS)

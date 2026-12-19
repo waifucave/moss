@@ -22,6 +22,29 @@ interface EngineClient {
     /** The computer this phone is paired with; `null` before the first pairing. */
     suspend fun pairedComputer(): PairedComputer?
 
+    /** All hosts this phone is paired with (at most one active at a time, never merged). */
+    suspend fun hosts(): List<PairedHost> {
+        val c = pairedComputer() ?: return emptyList()
+        return listOf(PairedHost(c.id, c.name, c.deviceName, c.lastSeen, isActive = true))
+    }
+
+    /** Switches the active host to [id]; disconnects the previous host and connects only to [id]. */
+    suspend fun selectHost(id: String): PairedComputer {
+        val c = pairedComputer()
+        if (c != null && c.id == id) return c
+        throw PairingException(PairingError.unreachable)
+    }
+
+    /** Forgets the paired host [id]. Returns the newly active host, or `null` when no paired hosts remain. */
+    suspend fun removeHost(id: String): PairedComputer? {
+        val c = pairedComputer()
+        if (c != null && c.id == id) {
+            unpair()
+            return null
+        }
+        return c
+    }
+
     /** Pairing. `code` is the text of the QR the computer shows; the proposal holds the four words both screens show. */
     suspend fun beginPairing(code: String): PairingProposal
     suspend fun confirmPairing(proposal: PairingProposal): PairedComputer
@@ -109,6 +132,13 @@ interface EngineClient {
     suspend fun noticesSeen(id: String? = null) {}
     /** `notices.dismiss`: one notice, or every one when `id` is `null`. */
     suspend fun noticesDismiss(id: String? = null) {}
+
+    /** `settings.list`: every environment's settings (or one environment's). Throws [SettingsNotOffered] on an older MOSS. */
+    suspend fun settingsList(computer: String? = null): List<SettingsComputerList> { throw SettingsNotOffered() }
+    /** `settings.choices`: a long choice list (`choicesFrom`) from [computer]. */
+    suspend fun settingsChoices(computer: String, list: String): List<SettingChoice> { throw SettingsNotOffered() }
+    /** `settings.set`: changes one setting on [computer] and returns the updated entry. Throws [SettingsRefused] on refusal. */
+    suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean = false): SettingsEntry { throw SettingsNotOffered() }
 
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState

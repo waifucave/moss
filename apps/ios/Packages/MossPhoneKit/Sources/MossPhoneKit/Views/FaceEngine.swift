@@ -29,8 +29,8 @@ final class FaceEngine {
         context.evaluateScript(source)
         context.evaluateScript("""
         var __bots = {}, __lives = {};
-        function __make(key, name, shape, color, eyes, temper, mood) {
-          var o = {}; if (shape) o.shape = shape; if (color) o.color = color; if (eyes) o.eyes = eyes; if (temper) o.temper = temper;
+        function __make(key, name, shape, color, eyes, temper, seed, mood) {
+          var o = {}; if (shape) o.shape = shape; if (color) o.color = color; if (eyes) o.eyes = eyes; if (temper) o.temper = temper; if (seed >= 0) o.seed = seed;
           __bots[key] = makeBot(name, o); __lives[key] = wake(__bots[key], mood);
         }
         function __mood(key, mood) { setMood(__lives[key], mood); }
@@ -55,8 +55,8 @@ final class FaceEngine {
           return p.fill;
         }
         function __drop(key) { delete __bots[key]; delete __lives[key]; }
-        function __colorName(name, shape, color, eyes, temper) {
-          var o = {}; if (shape) o.shape = shape; if (color) o.color = color; if (eyes) o.eyes = eyes; if (temper) o.temper = temper;
+        function __colorName(name, shape, color, eyes, temper, seed) {
+          var o = {}; if (shape) o.shape = shape; if (color) o.color = color; if (eyes) o.eyes = eyes; if (temper) o.temper = temper; if (seed >= 0) o.seed = seed;
           return makeBot(name, o).colorName;
         }
         """)
@@ -68,7 +68,8 @@ final class FaceEngine {
 
     func make(key: String, name: String, face: BotFaceSpec?, mood: String) {
         guard ready else { return }
-        context.objectForKeyedSubscript("__make").call(withArguments: [key, name, face?.shape ?? "", face?.color ?? "", face?.eyes ?? "", face?.temper ?? "", mood])
+        let seedArg: NSNumber = NSNumber(value: face?.seed.map { Int64($0) } ?? -1)
+        context.objectForKeyedSubscript("__make").call(withArguments: [key, name, face?.shape ?? "", face?.color ?? "", face?.eyes ?? "", face?.temper ?? "", seedArg, mood])
         if let s = context.objectForKeyedSubscript("__shape").call(withArguments: [key])?.toString(), let d = s.data(using: .utf8),
            let shape = try? JSONDecoder().decode(FaceShape.self, from: d) {
             shapes[key] = shape
@@ -114,10 +115,12 @@ final class FaceEngine {
     /// or `custom` for a face colour pinned as a hex. What a card in this bot's reply wears is decided by this, the desktop's function.
     func colorName(name: String, face: BotFaceSpec?) -> String? {
         guard ready else { return nil }
-        let pins = [face?.shape ?? "", face?.color ?? "", face?.eyes ?? "", face?.temper ?? ""]
-        let key = ([name] + pins).joined(separator: "\u{1}")
+        let seedText = face?.seed.map(String.init) ?? ""
+        let key = [name, face?.shape ?? "", face?.color ?? "", face?.eyes ?? "", face?.temper ?? "", seedText].joined(separator: "\u{1}")
         if let hit = colourNames[key] { return hit }
-        guard let named = context.objectForKeyedSubscript("__colorName").call(withArguments: [name] + pins)?.toString(), named != "undefined" else { return nil }
+        let seedArg: NSNumber = NSNumber(value: face?.seed.map { Int64($0) } ?? -1)
+        let args: [Any] = [name, face?.shape ?? "", face?.color ?? "", face?.eyes ?? "", face?.temper ?? "", seedArg]
+        guard let named = context.objectForKeyedSubscript("__colorName").call(withArguments: args)?.toString(), named != "undefined" else { return nil }
         colourNames[key] = named
         return named
     }

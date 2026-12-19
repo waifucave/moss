@@ -74,4 +74,28 @@ final class FaceFrameTests: XCTestCase {
         print(String(format: "MASCOT frame ms=%.3f json_ms=%.3f (per face, step and read, %@)", fast, json, ProcessInfo.processInfo.operatingSystemVersionString))
         XCTAssertLessThan(fast, 4, "a frame stays well inside 16.7 ms")
     }
+
+    func testStoredSeedDrawsTheSameFaceBeforeAndAfterRename() throws {
+        let engine = FaceEngine.shared
+        XCTAssertTrue(engine.ready)
+        let seed: UInt32 = 2_468_135_791
+        let spec = BotFaceSpec(seed: seed)
+        engine.make(key: "t-seed-before", name: "Juniper", face: spec, mood: "idle")
+        engine.make(key: "t-seed-after", name: "Totally Different Name", face: spec, mood: "idle")
+        defer {
+            engine.drop(key: "t-seed-before")
+            engine.drop(key: "t-seed-after")
+        }
+        let before = try XCTUnwrap(engine.pose(key: "t-seed-before", dt: 0, px: 64, dark: false))
+        let after = try XCTUnwrap(engine.pose(key: "t-seed-after", dt: 0, px: 64, dark: false))
+        XCTAssertEqual(before.fill, after.fill)
+        XCTAssertEqual(before.outline, after.outline)
+        XCTAssertEqual(before.foot, after.foot)
+        XCTAssertEqual(before.eyes, after.eyes)
+        XCTAssertEqual(
+            CardPalette.botAccent(name: "Juniper", face: spec),
+            CardPalette.botAccent(name: "Totally Different Name", face: spec),
+            "card accent also stays the same after rename when seed is set"
+        )
+    }
 }

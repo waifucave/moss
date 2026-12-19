@@ -9,7 +9,8 @@ public struct ComposerPreset: Equatable, Sendable {
     public var picker = false
     /// Stage a sample file at the start.
     public var file = false
-    /// Opens one of the controls' states at the start (pictures only): `slider`, `model`, `permission` or `confirm`.
+    /// Opens one of the controls' states at the start (pictures only): `slider`, `model` (the model and effort sheet), `permission`,
+    /// `confirm`, or `automatic` (the session set to fully automatic first, to draw its amber shield).
     public var controls: String?
     public init(draft: String? = nil, focus: Bool = false, picker: Bool = false, file: Bool = false, controls: String? = nil) {
         self.draft = draft; self.focus = focus; self.picker = picker; self.file = file; self.controls = controls
@@ -46,19 +47,26 @@ struct ComposerView: View {
     private static let waveformButtonDiameter: CGFloat = 34
     /// The resting pill's height.
     static let restingHeight: CGFloat = 48
+    /// Under the open coding card's glass: near white in light, a dark grey in dark.
+    static let openGround = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.11, alpha: 0.94) : UIColor(white: 1, alpha: 0.94) })
 
     @Bindable var model: ConversationModel
     let placeholder: String
 
-    private enum Page { case rows, effort, model, plugins }
+    private enum Page { case rows, plugins }
 
     @State private var isPickerPresented = false
     @State private var page: Page = .rows
     @State private var showPhotos = false
     @State private var showCamera = false
     @State private var showFiles = false
-    /// MOSS Code's controls: the effort slider in the composer's place, and the two sheets (and the confirmation mock, by picture only).
+    /// MOSS Code's controls: the effort slider over the screen, and the two sheets (and the confirmation mock, by picture only).
     @State private var sliderOpen = false
+    /// The open card and its model and effort label, in window points: where the slider is drawn and what its title grows from.
+    @State private var cardFrame: CGRect = .zero
+    @State private var labelFrame: CGRect = .zero
+    /// The field had the keyboard when a sheet opened: it takes it back when the sheet closes.
+    @State private var refocusAfterSheet = false
     @State private var showModelSheet = false
     @State private var showPermissionSheet = false
     @State private var showConfirmMock = false
@@ -70,21 +78,31 @@ struct ComposerView: View {
     /// keyboard-tracking safe-area bar.
     @State private var keyboardUp = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var isExpanded: Bool { focused || keyboardUp }
-    /// A coding session's composer always carries its second row (the model, the approval level): they are seen without the plus.
+    /// A coding session's composer carries a second row (the model and effort, the approval level) once it is opened.
     private var twoRow: Bool { model.kind == .codingSession }
-    private var wide: Bool { isExpanded || twoRow }
+    /// A coding session's composer, once opened, stays open while it holds something or one of its panels shows; it rests as the
+    /// bots' compact pill only when it is empty and unfocused.
+    private var keptOpen: Bool {
+        twoRow && (!model.draft.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty || isPickerPresented
+                   || sliderOpen || showModelSheet || showPermissionSheet || showConfirmMock)
+    }
+    private var wide: Bool { isExpanded || keptOpen }
     private var permission: PermissionLevel? { PermissionLevel.of(level: model.level) }
-    private var modelName: String? { ModelGroup.summary(of: offers.model, in: offers.models) }
-    private var hasControls: Bool { twoRow && (modelName != nil || !offers.efforts.isEmpty) }
+    /// The model's own name as the engine lists it (its speed is chosen in the sheet, not spelled in the label).
+    private var modelName: String? { ModelGroup.group(of: offers.model, in: ModelGroup.groups(offers.models))?.title }
     private var isStreaming: Bool { model.isRunning }
     private var offers: ComposerOffers { model.offers ?? ComposerOffers() }
     private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
-    /// The rows this conversation offers, in the old picker's order.
-    private var hasRows: Bool {
-        offers.pictures || offers.files || !offers.commands.isEmpty || !offers.efforts.isEmpty || !offers.models.isEmpty
-    }
+    /// The rows this conversation offers, in the old picker's order (a coding session's model and effort are its own label).
+    private var hasRows: Bool { offers.pictures || offers.files || !offers.commands.isEmpty }
     private var text: String { model.draft }
+    /// Something to send: text, a picture or a file (the send button shows only then).
+    private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
+    /// The field's hint: in a coding session, where its work happens.
+    private var hint: String { twoRow ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
     private var canSend: Bool { model.canSend }
 
     var body: some View {
@@ -103,9 +121,10 @@ struct ComposerView: View {
                 try? await Task.sleep(for: .milliseconds(900))
                 switch c {
                 case "slider": sliderOpen = true
-                case "model": showModelSheet = true
-                case "permission": showPermissionSheet = true
+                case "model": letGoOfKeyboard(); showModelSheet = true
+                case "permission": letGoOfKeyboard(); showPermissionSheet = true
                 case "confirm": showConfirmMock = true
+                case "automatic": await model.setPermission(.automatic, confirmed: true)
                 default: break
                 }
             }
@@ -126,22 +145,49 @@ struct ComposerView: View {
     }
 
     private var composerBody: some View {
-        Group {
-            if sliderOpen { sliderBody } else { fieldBody }
-        }
+        fieldBody
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
         .frame(minHeight: wide ? nil : Self.restingHeight)
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
+        // A coding session's open card reads as one solid card (the conversation does not show through its glass), as the
+        // question box does; at rest it is the bots' pill.
+        .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
         .modifier(ComposerChrome(horizontal: wide ? 12 : 36, bottom: wide ? 12 : 6, radius: wide ? 28 : 999))
-        .animation(.snappy(duration: 0.25), value: isExpanded)
-        .animation(.snappy(duration: 0.2), value: sliderOpen)
+        // The system's spring as it opens and closes (none with Reduce Motion in a coding session; the bots' composer as before).
+        .animation(twoRow && reduceMotion ? nil : .snappy(duration: 0.25), value: wide)
+        // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
+        .background {
+            if twoRow {
+                AboveKeyboard(isPresented: sliderOpen) {
+                    EffortOverlay(modelName: modelName ?? "Model", levels: offers.efforts, effort: offers.effort, note: model.changeNote,
+                                  composer: cardFrame, label: labelFrame,
+                                  onCommit: { level in
+                                      guard level != offers.effort else { return }
+                                      Task { await model.setEffort(level) }
+                                  },
+                                  onOpenSheet: { sliderOpen = false; letGoOfKeyboard(); showModelSheet = true },
+                                  onClose: { sliderOpen = false })
+                }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { isPickerPresented = false } }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { isPickerPresented = false; sliderOpen = false } }
         .onChange(of: isPickerPresented) { _, open in if !open { page = .rows } }
-        .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model, onDone: { showModelSheet = false }) }
+        .onChange(of: showModelSheet || showPermissionSheet) { _, open in
+            if !open, refocusAfterSheet { refocusAfterSheet = false; focused = true }
+        }
+        .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model) }
         .sheet(isPresented: $showPermissionSheet) {
             PermissionSheet(current: permission, canChange: ComposerControls.phoneMaySetPermission && permission != nil,
-                            onPick: { level, confirmed in Task { await model.setPermission(level, confirmed: confirmed) } },
+                            onPick: { level, confirmed in
+                                Task {
+                                    await model.setPermission(level, confirmed: confirmed)
+                                    // Set with nothing to say: the sheet closes. A note (it applies when the turn ends, or why it
+                                    // was not made) keeps it open, the one place that note shows.
+                                    if model.permissionNote == nil { showPermissionSheet = false }
+                                }
+                            },
                             computerName: model.computerName, note: model.permissionNote, onDone: { showPermissionSheet = false })
         }
         .sheet(isPresented: $showConfirmMock) { AutomaticConfirmation(onConfirm: { showConfirmMock = false }, onCancel: { showConfirmMock = false }) }
@@ -150,7 +196,7 @@ struct ComposerView: View {
     private var fieldBody: some View {
         VStack(alignment: .leading, spacing: wide ? 10 : 0) {
             HStack(spacing: 8) {
-                if !wide, hasRows { attachmentMenu }
+                if !wide, hasRows { attachmentMenu() }
                 composerField
                 if !wide { trailingControls }
             }
@@ -158,13 +204,25 @@ struct ComposerView: View {
             .padding(.leading, wide ? 16 : (hasRows ? 6 : 18))
             .padding(.trailing, wide ? 16 : 2)
 
-            if wide {
-                HStack(spacing: 4) {
-                    if hasRows { attachmentMenu }
-                    if hasControls {
-                        if let name = modelName { ModelEffortChip(model: name, effort: offers.effort) { openControls() } }
-                        if twoRow { PermissionButton(level: permission, computerName: model.computerName) { showPermissionSheet = true } }
+            if wide && twoRow {
+                // A coding session's second row: the plus, the model and effort as one label; then the approval level, the
+                // microphone and, once there is something to send, the send button (Stop while a turn runs).
+                HStack(spacing: 0) {
+                    if hasRows { attachmentMenu(slot: 44) }
+                    if let name = modelName {
+                        ModelEffortLabel(model: name, effort: offers.effort) { openControls() }
+                            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { labelFrame = $0 }
                     }
+                    Spacer(minLength: 4)
+                    PermissionButton(level: permission, computerName: model.computerName) { letGoOfKeyboard(); showPermissionSheet = true }
+                    codingTrailing
+                }
+                .padding(.leading, hasRows ? 4 : 10)
+                .padding(.trailing, 4)
+                .padding(.bottom, 4)
+            } else if wide {
+                HStack(spacing: 4) {
+                    if hasRows { attachmentMenu() }
                     Spacer(minLength: 8)
                     trailingControls
                 }
@@ -175,34 +233,17 @@ struct ComposerView: View {
         }
     }
 
-    /// The model and effort, with one step per effort level in the place of the composer; a model with one level or none goes
-    /// straight to its sheet.
+    /// The effort slider over the screen (one stop per level the model has); a model with one level or none goes straight to the
+    /// model and effort sheet.
     private func openControls() {
-        if offers.efforts.count > 1 { sliderOpen = true } else { showModelSheet = true }
+        if offers.efforts.count > 1 { sliderOpen = true } else { letGoOfKeyboard(); showModelSheet = true }
     }
 
-    private var sliderBody: some View {
-        VStack(spacing: 12) {
-            HStack {
-                // The title opens the sheet with each of model, intelligence and speed.
-                Button { showModelSheet = true } label: {
-                    HStack(spacing: 6) {
-                        Text(modelName ?? "Model").font(.headline).foregroundStyle(.primary)
-                        if let e = offers.effort { Text(e.capitalized).font(.headline).foregroundStyle(Theme.subtle) }
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle)
-                    }
-                    .frame(minHeight: 44).contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Model and effort")
-                .accessibilityHint("Opens the model and its settings")
-                Spacer()
-                Button("Done") { sliderOpen = false }.font(.body.weight(.semibold)).foregroundStyle(.primary).frame(minHeight: 44)
-            }
-            EffortSlider(levels: offers.efforts, selected: offers.effort) { level in Task { await model.setEffort(level) } }
-            if let note = model.changeNote { Text(note).font(.footnote).foregroundStyle(Theme.subtle) }
-        }
-        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
+    /// A sheet opens with the keyboard down, so none of its rows sit under the keys (the composer stays open while the sheet shows).
+    private func letGoOfKeyboard() {
+        refocusAfterSheet = focused || keyboardUp
+        focused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     // MARK: Controls
@@ -212,7 +253,7 @@ struct ComposerView: View {
         // line faded out at its end, and at the accessibility sizes it wraps to two lines (the pill grows with it).
         ZStack(alignment: .leading) {
             if model.draft.isEmpty {
-                Text(placeholder).font(.body).foregroundStyle(Theme.subtle)
+                Text(hint).font(.body).foregroundStyle(Theme.subtle)
                     .fadesWhenLong(wrapLines: 2)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -221,16 +262,17 @@ struct ComposerView: View {
                 .font(.body)
                 .lineLimit(1...5)
                 .focused($focused)
-                .submitLabel(.send)
-                .accessibilityLabel(placeholder)
+                // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
+                .submitLabel(twoRow ? .return : .send)
+                .accessibilityLabel(hint)
         }
         .dynamicTypeSize(...ComposerMetrics.fieldCap)
     }
 
-    private func composerIcon(_ symbol: String, font: Font) -> some View {
+    private func composerIcon(_ symbol: String, font: Font, slot: CGFloat = ComposerMetrics.iconSlot) -> some View {
         Image(systemName: symbol).font(font).imageScale(.large).foregroundStyle(.primary)
             .dynamicTypeSize(...ComposerMetrics.iconCap)
-            .frame(width: ComposerMetrics.iconSlot, height: ComposerMetrics.iconSlot).contentShape(.circle)
+            .frame(width: slot, height: slot).contentShape(.circle)
     }
 
     /// A bare 36 pt decorative glyph slot (the microphone): hidden from VoiceOver so it never presents as a dead control.
@@ -238,16 +280,17 @@ struct ComposerView: View {
         composerIcon(symbol, font: font).accessibilityHidden(true)
     }
 
-    private var attachmentMenu: some View {
+    /// The plus. `slot` is its touch target: the bots' pill keeps its 36 pt slot, a coding session's second row a full 44.
+    private func attachmentMenu(slot: CGFloat = ComposerMetrics.iconSlot) -> some View {
         Button {
             withAnimation(.snappy(duration: 0.25)) { isPickerPresented.toggle() }
         } label: {
-            composerIcon("plus", font: Font.callout.weight(.medium)).opacity(isPickerPresented ? 0 : 1)
+            composerIcon("plus", font: Font.callout.weight(.medium), slot: slot).opacity(isPickerPresented ? 0 : 1)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add to message")
         .background {
-            ComposerAttachmentPresentation(isPresented: $isPickerPresented, isExpanded: wide) { picker }
+            ComposerAttachmentPresentation(isPresented: $isPickerPresented, isExpanded: wide, crossFade: twoRow) { picker }
         }
     }
 
@@ -272,32 +315,6 @@ struct ComposerView: View {
                 if offers.pictures { action("Photos", "photo") { close(); showPhotos = true } }
                 if offers.files { action("Files", "paperclip", value: offers.fileKeptDays.map { "Kept \($0) days" }) { close(); showFiles = true } }
                 if !offers.commands.isEmpty { action("Plugins", "puzzlepiece", chevron: true) { go(.plugins) } }
-                if !offers.efforts.isEmpty { action("Effort", "gauge", value: offers.effort, selected: true, chevron: true) { go(.effort) } }
-                if !offers.models.isEmpty { action("Model", "cpu", value: ModelGroup.summary(of: offers.model, in: offers.models), chevron: true) { go(.model) } }
-            case .effort:
-                back("Effort")
-                ForEach(offers.efforts, id: \.self) { level in
-                    action(level.capitalized, "gauge", selected: level == offers.effort) { Task { await model.setEffort(level) }; close() }
-                }
-            case .model:
-                back("Model")
-                // Each model once; a model with faster modes offers them as a choice under its row, once it is the one in use.
-                ForEach(ModelGroup.groups(offers.models)) { group in
-                    let here = group.contains(offers.model)
-                    action(group.title, "cpu", selected: here) {
-                        if group.hasModes {
-                            if !here { Task { await model.setModel(group.base) } }
-                        } else {
-                            Task { await model.setModel(group.base) }; close()
-                        }
-                    }
-                    if here && group.hasModes {
-                        ForEach(group.speeds) { speed in
-                            action(speed.label, "bolt", selected: speed.choice.id == offers.model) { Task { await model.setModel(speed.choice) }; close() }
-                                .padding(.leading, 28)
-                        }
-                    }
-                }
             case .plugins:
                 back("Plugins")
                 ForEach(offers.commands) { command in
@@ -343,6 +360,20 @@ struct ComposerView: View {
 
     // MARK: Trailing controls
 
+    /// A coding session's open composer: the microphone, then Stop while a turn runs or Send once there is something to send (the
+    /// reference has no voice orb in the open composer, and ours does nothing yet: it stays only on the resting pill).
+    private var codingTrailing: some View {
+        HStack(spacing: 0) {
+            if !isStreaming {
+                Image(systemName: "mic").font(Font.callout.weight(.medium)).imageScale(.large).foregroundStyle(.primary)
+                    .dynamicTypeSize(...ComposerMetrics.iconCap)
+                    .frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
+            }
+            if isStreaming || hasContent { primarySlot }
+        }
+    }
+
     private var trailingControls: some View {
         HStack(spacing: 4) {
             if text.isEmpty && !isStreaming { mockIcon("mic", font: Font.callout.weight(.medium)) }
@@ -365,7 +396,7 @@ struct ComposerView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Stop")
-        } else if !text.isEmpty {
+        } else if !text.isEmpty || (twoRow && hasContent) {
             Button(action: send) {
                 darkCircle { Image(systemName: "arrow.up").font(Font.body.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground)) }
                     .dynamicTypeSize(...ComposerMetrics.iconCap)

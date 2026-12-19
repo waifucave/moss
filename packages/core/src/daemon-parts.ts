@@ -111,10 +111,10 @@ import { mountPeerUserMessageDoor, peerSessionMethods } from "./bots/rpc";
 import { hostForSync } from "./daemon-session-sync";
 import { SessionRecordSync } from "./sync/session-records";
 import { watchSleep } from "./lease/boot-clock";
-import { blocking } from "./loop-watch";
+import { blocking, during } from "./loop-watch";
 
 /** One turn of the event loop (its timers and I/O run), no wait: the start's long stretches end there. */
-const nextTurn = (): Promise<void> => new Promise<void>((resolve) => { setImmediate(resolve); });
+const nextTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 
 /** What the bot side needs that the daemon builds: where the bots come from and what drives their sessions. */
 export interface DaemonBotsInput {
@@ -803,6 +803,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (broker) closers.push(broker.setBotNames((id) => (s.bots.has(id) ? s.bots.effective(id).name : undefined)));
       if (b.sideUp !== undefined) closers.push(b.sideUp(s));
       closers.push(s.gate.watch(() => pauseChanged.emit()));
+      await nextTurn();
       blocking("parts: the bot side wired", () => {
         // The server's doors open once the agents are up, and close before the bot side (and the agents with it) stop.
         if (agents && a && a.doors) {
@@ -888,7 +889,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           closers.push(() => sync.close());
         }
       });
-      await s.start();
+      await during("parts: the bot side started", () => s.start());
+      await nextTurn();
       blocking("parts: the bot side's methods and usage", () => {
         Object.assign(input.handlers, laneMethodHandlers(s.methods({ localDevice: links?.key.id ?? "local", ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) })));
         // The session panels' reads: a coding session's or an agent's changes (its folder on this computer, through the
@@ -1008,6 +1010,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (takeHandlers !== undefined) input.handlers["browser.take"] = takeHandlers["browser.take"]!;
       Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
     });
+    await nextTurn();
     // Remote control of this computer's screen (`screen.displays`, `screen.watch`, `screen.stop`, and the `screen.control`
     // link stream): the person's phones and other computers watch a display and drive it over their link, as they watch a tab.
     // No helper runs until a call needs one, and a computer with none (Windows, Linux, an engine run from source) says so.
@@ -1029,6 +1032,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => screen.close());
       Object.assign(input.handlers, laneMethodHandlers(screen.handlers), screen.remoteHandlers ?? {});
     });
+    await nextTurn();
     // The broker closes first at the stop (closers run in reverse): its open cards are cancelled and no new one is
     // raised, so nothing the bot side or the agents wait on is left hanging while they stop.
     if (broker) {

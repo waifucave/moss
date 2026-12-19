@@ -253,7 +253,7 @@ public struct MossRoot: View {
     public var body: some View {
         Group {
             if let paired {
-                SideDrawer(open: $railOpen, width: HostRail.width) {
+                SideDrawer(open: $railOpen, width: HostRail.width, edge: path.isEmpty) {
                     HostRail(hosts: hostsRail.hosts, onSwitch: { host in
                         railOpen = false
                         Task { if let next = await hostsRail.switchTo(host) { switchToHost(next) } }
@@ -508,7 +508,7 @@ public struct MossCodeRoot: View {
     /// The paired app: the system's tab bar with at most four session tabs and the search tab (the sessions list, a picked
     /// session pushed in it), and the sessions list sliding in from the left over all of it.
     private func pairedBody(_ paired: PairedComputer) -> some View {
-        SideDrawer(open: $sidebarOpen) {
+        SideDrawer(open: $sidebarOpen, edge: !(tab == Self.searchTab && !searchPath.isEmpty)) {
             sessionsList(paired, inSearchTab: false)
         } content: {
             TabView(selection: $tab) {
