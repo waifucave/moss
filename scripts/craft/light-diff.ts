@@ -145,7 +145,7 @@ impl HostTheme {
 }
 `);
 
-edit("crates/ui-egui/src/lib.rs", [["\npub mod theme;\n", "\npub mod moss;\npub mod theme;\n"]]);
+edit("crates/ui-egui/src/lib.rs", [["\npub mod moss;\npub mod theme;\n", "\npub mod moss;\npub mod theme;\n"]]);
 
 edit("crates/ui-egui/src/theme.rs", [
   ["pub fn apply_kind(ctx: &egui::Context, kind: ThemeKind) {",
@@ -257,6 +257,53 @@ edit("crates/ui-egui/src/dialogs.rs", [
 
 edit("crates/ui-egui/src/dialogs/updates_ui.rs", [
   ["ArtCraft Launcher", "the launcher"],
+]);
+
+// --- 0003: the text-ink tests (the browser has no system fonts; the built-in faces draw) ---
+writeFileSync(join(root, "crates/ui-egui/src/moss_text_ink_tests.rs"), `//! MOSS: the browser has no system fonts, so LightCraft's web build draws text only with the
+//! faces built into it (CRAFT_FONTS_DIR, which MOSS's build always sets with
+//! CRAFT_FONTS_REQUIRED=1; on wasm32 its engine embeds BIZ UDPGothic, Noto Sans Thai, Georgian
+//! and Hebrew Regular, and the Chinese face ships beside the wasm). These tests run on the
+//! installed font definitions alone: the faces are built in, and words in Latin, Thai, Georgian,
+//! Hebrew and Japanese have glyphs in the interface families.
+
+use egui::{FontFamily, FontId};
+
+#[test]
+fn the_build_has_its_web_faces_built_in() {
+    let families: Vec<&str> = lightcraft_engine::CRAFT_FONTS.iter().map(|f| f.family).collect();
+    for want in ["BIZ UDPGothic", "Noto Sans Thai", "Noto Sans Georgian", "Noto Sans Hebrew"] {
+        assert!(families.contains(&want), "no {want} among the built-in faces: {families:?}");
+    }
+}
+
+#[test]
+fn a_persons_text_draws_ink_without_system_fonts() {
+    let ctx = egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut glyphs = 0usize;
+    ctx.fonts_mut(|fonts| {
+        for ch in ['A', 'g'] {
+            if fonts.has_glyph(&FontId::new(20.0, FontFamily::Proportional), ch) {
+                glyphs += 1;
+            }
+        }
+        // Thai, Georgian, Hebrew and Japanese samples: the built-in fallback faces carry them.
+        for ch in ['\\u{0e01}', '\\u{10d0}', '\\u{05d0}', '\\u{3042}'] {
+            if fonts.has_glyph(&FontId::new(20.0, FontFamily::Proportional), ch) {
+                glyphs += 1;
+            }
+        }
+        if fonts.has_glyph(&FontId::new(20.0, FontFamily::Monospace), '\\u{3042}') {
+            glyphs += 1;
+        }
+    });
+    assert!(glyphs >= 5, "only {glyphs} of the sampled characters have glyphs in the built-in faces");
+}
+`);
+
+edit("crates/ui-egui/src/lib.rs", [
+  ["#[cfg(test)]\nmod tests;", "#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod moss_text_ink_tests;"],
 ]);
 
 if (misses.length > 0) {

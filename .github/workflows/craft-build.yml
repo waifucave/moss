@@ -356,12 +356,15 @@ jobs:
           echo "--light-links"; nl -ba .craft-work/lightcraft/crates/ui-egui/src/links.rs | sed -n '1,40p'
           echo "--light-about-lines"; nl -ba .craft-work/lightcraft/crates/ui-egui/src/dialogs.rs | sed -n '2105,2145p'
           echo "--light-edit-layout"; nl -ba .craft-work/lightcraft/crates/ui-egui/src/tests/edit_layout.rs | sed -n '1,80p'
+          git -C .craft-work/lightcraft add -A && git -C .craft-work/lightcraft -c user.name=MOSS -c user.email=moss@example.invalid commit -qm pinned
           bun scripts/craft/light-diff.ts .craft-work/lightcraft
           echo "==PATCH-BEGIN"
           git -C .craft-work/lightcraft add -A
           git -C .craft-work/lightcraft diff --cached
           echo "==PATCH-END"
-          (cd .craft-work/lightcraft && cargo check -p lightcraft-ui-egui -p lightcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -40
+          (cd .craft-work/lightcraft && cargo check -p lightcraft-ui-egui -p lightcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -15
+          (cd .craft-work/lightcraft && cargo test -p lightcraft-ui-egui --lib moss_text_ink_tests 2>&1 | tail -30) || true
+          echo "==INK-TEST-DONE"
 
   prepare:
     if: ${{ !startsWith(inputs.targets, 'b2-inputs') }}
