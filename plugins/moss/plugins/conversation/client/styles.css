@@ -1090,8 +1090,7 @@
   gap: var(--moss-space-xs);
 }
 
-.cl-conv-ui__choice input,
-.cl-conv-ui__range {
+.cl-conv-ui__choice input {
   accent-color: var(--moss-color-text);
 }
 
@@ -1101,8 +1100,64 @@
   gap: var(--moss-space-s);
 }
 
+/* A slider in a reply wears the apps' neutral, never the system's native track and thumb (blue on Windows):
+ * a thin track in the raised hairline, and a surface thumb ringed in the text colour. */
 .cl-conv-ui__range {
   flex: 1;
+  appearance: none;
+  height: 24px;
+  background: none;
+  cursor: pointer;
+}
+
+.cl-conv-ui__range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-hairline-raised);
+}
+
+.cl-conv-ui__range::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: 2px solid var(--moss-color-text);
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-surface);
+}
+
+.cl-conv-ui__range::-moz-range-track {
+  height: 4px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-hairline-raised);
+}
+
+.cl-conv-ui__range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--moss-color-text);
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-surface);
+}
+
+.cl-conv-ui__range:focus-visible {
+  outline-width: 1.5px;
+  outline-style: solid;
+  outline-color: var(--moss-color-text);
+  outline-offset: 2px;
+  border-radius: var(--moss-radius-round);
+}
+
+.cl-conv-ui__range:disabled {
+  cursor: default;
+}
+
+.cl-conv-ui__range:disabled::-webkit-slider-thumb {
+  border-color: var(--moss-color-hairline-raised);
+}
+
+.cl-conv-ui__range:disabled::-moz-range-thumb {
+  border-color: var(--moss-color-hairline-raised);
 }
 
 .cl-conv-ui__slider-value {

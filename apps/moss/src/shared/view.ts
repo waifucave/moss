@@ -85,6 +85,16 @@ export interface MossView {
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
    *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
   notices?: { unseen: number; items: NoticeRow[] };
+  /** Who runs the bots now (the engine's lease, `main.get` and `lease_changed`), when it isn't this computer: another
+   *  computer runs them, or this one can't reach that computer and they are paused. Absent while this computer runs
+   *  them (or while the lease hasn't been read). `name` is that computer's name when this computer knows it. */
+  botsRun?: BotsRunRow;
+}
+
+/** One quiet line in the bots list: who runs the bots, when it isn't this computer. */
+export interface BotsRunRow {
+  state: "running" | "paused";
+  name?: string;
 }
 
 /** The relay this computer's device links use (`device.relay.get`): n0's public relays by default, none, or the person's own server. */
@@ -316,6 +326,9 @@ export interface SettingsView {
   /** The approval level of each computer (this one first). */
   computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true }[] | "waiting";
   devices: { id: string; name: string; kind: string; here?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
+  /** How agents reach other environments (`computers.mode`), as the one settings list describes it: its title, choices
+   *  and help, and the choice in force. Absent while the engine hasn't answered the list. */
+  attach?: { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } | "waiting";
 }
 
 /** One of a plugin's declared bot-scoped settings (a voice plugin's voice for this bot), drawn generically from its schema. */
@@ -459,6 +472,9 @@ export interface MossBridge {
   setNotification(key: NotificationKey, on: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A computer's approval level: the engine raises a sealed card (a sensitive change), which the router places here. */
   setLevel(computer: string, level: string): Promise<boolean>;
+  /** How agents reach other environments (`computers.mode`, through the one settings list): the person's own pick in
+   *  Settings. Absent on an older main process. */
+  setAttachMode?(mode: string): Promise<boolean>;
   /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. The window is
    *  never given the four words, and has no call that confirms: adding the device and removing one are each the engine's sealed card,
    *  which the router places here. The engine's why on a refusal. */

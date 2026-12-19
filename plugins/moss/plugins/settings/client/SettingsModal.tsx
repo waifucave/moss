@@ -26,7 +26,7 @@ const GROUP_ENDS: ReadonlySet<SettingsSection> = new Set(["devices", "notificati
 const INDEX: Record<SettingsSection, string[]> = {
   account: [S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything],
   keys: [S.keysAdd, S.keysFind, "key", "sign in"],
-  devices: [S.devices],
+  devices: [S.devices, "attach", "environments"],
   appearance: [S.theme, S.themePlugin, S.textSize, S.language],
   notifications: [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds],
   plugins: [S.plugins, S.pluginManager, S.pluginLogs],
@@ -441,6 +441,30 @@ function Relay({ props }: { props: SettingsModalProps }) {
   );
 }
 
+/** How agents reach other environments (`computers.mode`): the row both apps draw in Devices, from the one settings
+ *  list's entry as it stands (its title, choices and help), never a second copy of them. A pick goes back through
+ *  the host's `onPick` (the list's `settings.set`); where the caller may not change it, the choice in force is said. */
+export function AttachRow({ entry, onPick, path }: { entry: NonNullable<SettingsModalProps["attach"]>; onPick?: (value: string) => void; path?: string }) {
+  const current = entry.choices.find((c) => c.value === entry.value);
+  const canPick = entry.change === "yes" || entry.change === "confirm";
+  return (
+    <Row label={entry.title} {...(entry.help !== undefined ? { help: entry.help } : {})} mark={marks(undefined, "computers.mode")}>
+      {canPick && onPick !== undefined ? (
+        <Choice
+          label={entry.title}
+          value={entry.value}
+          options={entry.choices.map((c) => c.value)}
+          labels={Object.fromEntries(entry.choices.map((c) => [c.value, c.title]))}
+          onChange={onPick}
+          {...(path !== undefined ? { path } : {})}
+        />
+      ) : (
+        <span className="cl-settings__value" data-attach-mode-value={entry.value}>{current?.title ?? entry.value}</span>
+      )}
+    </Row>
+  );
+}
+
 /** How many providers "Add a provider" lists before a search narrows them. */
 export const KEYS_SHOWN = 12;
 
@@ -725,6 +749,7 @@ function Page({ props }: { props: SettingsModalProps }) {
           {(props.onPairBegin || props.onPairJoin) && <Pairing props={props} />}
           {props.onSetRelay && <Relay props={props} />}
           {props.screenCall ? <ScreenRow call={props.screenCall} /> : null}
+          {props.attach ? <AttachRow entry={props.attach} {...(props.onSetAttach ? { onPick: props.onSetAttach } : {})} path="computers.mode" /> : null}
         </>
       );
     default:

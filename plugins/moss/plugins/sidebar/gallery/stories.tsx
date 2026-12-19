@@ -54,6 +54,14 @@ export const stories: Story[] = [
     render: () => <Framed><SidebarDemo safeMode paused onResume={noop} onOpenPluginManager={noop} link={{ state: "unreachable", main: "Studio" }} /></Framed>,
   },
   {
+    id: "sidebar/running-on",
+    title: "Another computer runs the bots",
+    notes: "One quiet line at the foot of the sidebar: Running on Studio. It is there while that computer runs the bots and is reached; unreachable, it reads Paused: can't reach Studio, with the question mark saying the bots carry on when it is back.",
+    width: 264,
+    height: TALL,
+    render: () => <Framed><SidebarDemo link={{ state: "running", main: "Studio" }} /></Framed>,
+  },
+  {
     id: "sidebar/takeover",
     title: "This computer runs the bots while the main one is off",
     width: 264,
