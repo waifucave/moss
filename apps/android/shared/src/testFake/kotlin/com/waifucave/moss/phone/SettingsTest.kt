@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
@@ -213,6 +215,7 @@ class SettingsUiTest {
         }
         compose.waitForIdle()
 
+        compose.onNodeWithText("Approval level").performScrollTo().performClick()
         // Help text is hidden behind the ? icon, not drawn under the row title.
         assertTrue(compose.onAllNodesWithText("Controls when MOSS asks for your approval", substring = true).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithContentDescription("About Approval level").performScrollTo().performClick()
@@ -220,6 +223,18 @@ class SettingsUiTest {
         compose.onNodeWithText("Controls when MOSS asks for your approval", substring = true).assertIsDisplayed()
         compose.onNodeWithText("OK").performClick()
         compose.waitForIdle()
+    }
+
+    @Test fun searchingHelpOpensTheMatchingSetting() {
+        val model = SettingsModel(FakeEngineClient(), "1", PhoneApp.moss)
+        compose.setContent {
+            MossTheme(dark = true) { SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}) }
+        }
+        compose.onNodeWithTag("settings-search").performTextInput("before running commands")
+        compose.onNodeWithTag("settings-tab-levels").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("About Approval level").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("settings-search").assertIsDisplayed()
     }
 
     @Test fun olderMossScreenShowsPlainLineAndPhoneRows() {
@@ -235,6 +250,7 @@ class SettingsUiTest {
         compose.waitForIdle()
         compose.onNodeWithText(m.olderMossLine).assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText("This phone").fetchSemanticsNodes().isNotEmpty())
-        compose.onNodeWithText("About").assertIsDisplayed()
+        compose.onNodeWithText("This phone").performClick()
+        compose.onNodeWithText("About").performScrollTo().assertIsDisplayed()
     }
 }

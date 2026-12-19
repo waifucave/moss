@@ -274,6 +274,7 @@ fun MossApp(
                     BackStack(stack) { dest ->
                         when (dest) {
                             MossDest.Home -> BotsScreen(bots, cards, computerName,
+                                settings = settings, switch = { applyHostChange(it, null, keepSettings = false) },
                                 onSettings = { reopenSettings = true; stack.add(MossDest.Settings) }, onBell = { stack.add(MossDest.NeedsYou) },
                                 onNew = { showNewBot = true }, onOpen = { stack.add(MossDest.Conversation(it)) },
                                 startSearching = hostEpoch == 0 && launch.screen == AppLaunch.Screen.search,
@@ -489,6 +490,7 @@ fun MossCodeApp(
                             BackStack(stack) { dest ->
                                 when (dest) {
                                     CodeDest.Home -> SessionsScreen(sessions, cards, computerName,
+                                settings = settings, switch = { applyHostChange(it, null, keepSettings = false) },
                                         onSettings = { reopenSettings = true; stack.add(CodeDest.Settings) }, onBell = { stack.add(CodeDest.NeedsYou) },
                                         onNew = { stack.add(CodeDest.NewSession) }, onOpen = { stack.add(CodeDest.Session(it)) },
                                         notices = notices, onNotices = { stack.add(CodeDest.Notices) }, bar = bar)
