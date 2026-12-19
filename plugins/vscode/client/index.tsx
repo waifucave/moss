@@ -23,14 +23,24 @@ const centered = { position: "absolute", inset: 0, display: "grid", placeItems: 
 export function EditorPanel({ props }: { props: EditorPanelProps }) {
   const api = usePluginApi();
   const tokens = useTokens();
-  /** The panel's own width, folded or wide (`shared/look.ts`): measured once on the root below, before the open asks with it.
-   *  Once only: the fold it drives is the editor's start-up hiding of its side bar, and a live subscription would chase the panel's
-   *  own resizes (the drawer animating, the frame loading) for no later effect. */
+  /** The panel's own width, folded or wide (`shared/look.ts`): measured on the root below, before the open asks with it, and —
+   *  because a panel can mount hidden (width 0) before its tab comes to the front — once more at the first nonzero width, then
+   *  never again: the fold it drives is the editor's start-up hiding of its side bar, and chasing every later resize would churn
+   *  the editor's settings for no later effect. */
   const box = useRef<HTMLDivElement | null>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
-    const w = box.current?.clientWidth ?? 0;
-    if (w > 0) setNarrow(foldedAt(w));
+    const el = box.current;
+    if (el === null) return;
+    const at = el.clientWidth;
+    if (at > 0) { setNarrow(foldedAt(at)); return; }
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? 0;
+      if (w > 0) { setNarrow(foldedAt(w)); ro.disconnect(); }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
   const look = useRef(lookOf(tokens, narrow));
   look.current = lookOf(tokens, narrow);
