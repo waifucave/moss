@@ -55,6 +55,8 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    moss("75-files", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Files"),
+    moss("76-chat-tabs", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("68-quoted", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("69-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "swipe-message"),
     moss("70-message-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "hold-message"),
@@ -274,7 +276,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                     ChatMessage("s_alpha#1", MessageRole.bot, "Should I send the report now?", 1000),
                                     ChatMessage("s_alpha#2", MessageRole.user, "> Should I send the report now?\n\nYes, please.", 2000)))
                             }
-                            if (picture.name == "code-54-reply-files") {
+                            if (picture.name == "code-54-reply-files" || picture.name == "moss-75-files") {
                                 val bitmap = android.graphics.Bitmap.createBitmap(640, 320, android.graphics.Bitmap.Config.ARGB_8888)
                                 val canvas = android.graphics.Canvas(bitmap)
                                 canvas.drawColor(0xfff1e7d4.toInt())
@@ -287,7 +289,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                 val bytes = java.io.ByteArrayOutputStream()
                                 bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bytes)
                                 val preview = android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
-                                fake.setConversation("c1", listOf(ChatMessage("c1#14", MessageRole.agent, "Here are the weekly totals.", 1000L,
+                                val session = if (picture.code) "c1" else "s_alpha"
+                                fake.setConversation(session, listOf(ChatMessage("$session#14", if (picture.code) MessageRole.agent else MessageRole.bot, "Here are the weekly totals.", com.waifucave.moss.phone.client.SampleData.now,
                                     files = listOf(ChatReplyFile(1, "Weekly totals.jpg", true, "ok", preview = preview),
                                         ChatReplyFile(2, "Weekly report.pdf", false, "ok", 42000L)))))
                             }
@@ -318,7 +321,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "Open the side panel" -> compose.onNodeWithContentDescription(it).performClick()
+                "Open the side panel", "Files" -> compose.onNodeWithContentDescription(it).performClick()
                 else -> compose.onNodeWithText(it).performClick()
             }
             compose.waitForIdle()

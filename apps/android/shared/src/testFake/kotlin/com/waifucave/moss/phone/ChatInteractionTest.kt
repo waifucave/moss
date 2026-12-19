@@ -161,6 +161,20 @@ class ChatInteractionTest {
         compose.onNodeWithText("Continue here").assertIsDisplayed()
     }
 
+    @Test fun botTabsKeepTheChatPositionAndUseTheCurrentBot() {
+        chat()
+        val first = compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?")
+        val y = first.fetchSemanticsNode().boundsInRoot.top
+        compose.onNodeWithContentDescription("Files").performClick()
+        compose.onNodeWithTag("tab-Files").assertIsSelected()
+        compose.onNodeWithContentDescription("Routines").performClick()
+        compose.onNodeWithText("Morning brief").assertIsDisplayed()
+        compose.onNodeWithText("Last run", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Chat").performClick()
+        compose.waitForIdle()
+        assertEquals(y, first.fetchSemanticsNode().boundsInRoot.top, 1f)
+    }
+
     @Test fun tappingTheHeaderShowsOnlyThisBotsRoutines() {
         chat()
         compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performClick()

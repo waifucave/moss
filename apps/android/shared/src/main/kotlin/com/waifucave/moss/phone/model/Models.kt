@@ -14,7 +14,7 @@ data class BotFaceSpec(
 )
 
 data class PhoneRoutine(val id: String, val bot: String, val name: String, val state: String,
-    val schedules: List<String>, val nextRunAt: Long? = null, val pausedWhy: String? = null)
+    val schedules: List<String>, val nextRunAt: Long? = null, val pausedWhy: String? = null, val lastRunAt: Long? = null)
 
 enum class BotMood { idle, listening, thinking, working, asking, stuck, done, asleep }
 data class BotActivity(val id: String, val mood: BotMood, val since: Long)

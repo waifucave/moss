@@ -476,7 +476,7 @@ class FakeEngineClient(
     override suspend fun routines(bot: String): List<PhoneRoutine> {
         maybeFail()
         return listOf(
-            PhoneRoutine("morning", bot, "Morning brief", "active", listOf("Every weekday at 9:00"), SampleData.now + 86400000),
+            PhoneRoutine("morning", bot, "Morning brief", "active", listOf("Every weekday at 9:00"), SampleData.now + 23 * 3600000, lastRunAt = SampleData.now - 3600000),
             PhoneRoutine("week", bot, "Weekly review", "paused", listOf("Every Friday at 17:00")),
         )
     }

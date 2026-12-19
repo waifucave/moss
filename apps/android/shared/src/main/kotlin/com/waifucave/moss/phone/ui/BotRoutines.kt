@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,7 +18,7 @@ import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BotRoutines(bot: Bot, client: EngineClient, back: () -> Unit) {
+internal fun BotRoutines(bot: Bot, client: EngineClient, openPanel: () -> Unit) {
     var rows by remember(bot.id) { mutableStateOf<List<PhoneRoutine>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
@@ -31,7 +30,7 @@ internal fun BotRoutines(bot: Bot, client: EngineClient, back: () -> Unit) {
     }
     Scaffold(containerColor = c.grouped, topBar = {
         TopAppBar(title = { NameText("Routines", MossType.title, c.text) },
-            navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            navigationIcon = { PanelButton(openPanel) },
             actions = { IconButton(onClick = { revision++ }) { Icon(Icons.Filled.Refresh, "Refresh") } })
     }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(20.dp),
@@ -51,6 +50,10 @@ internal fun BotRoutines(bot: Bot, client: EngineClient, back: () -> Unit) {
                                 else -> routine.state.replaceFirstChar { it.uppercase() }
                             }, color = c.secondary)
                             routine.schedules.forEach { Text(it, color = c.text) }
+                            routine.lastRunAt?.let {
+                                Text("Last run " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)),
+                                    color = c.secondary, style = MossType.footnote)
+                            }
                             if (routine.state == "active") routine.nextRunAt?.let {
                                 Text("Next run " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)),
                                     color = c.secondary, style = MossType.footnote)

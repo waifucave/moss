@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -152,7 +155,6 @@ sealed class MossDest {
     data object Home : MossDest()
     data class Conversation(val bot: Bot, val target: String? = null) : MossDest()
     data object Search : MossDest()
-    data class Routines(val bot: Bot) : MossDest()
     data class Preferences(val bot: Bot) : MossDest()
     data object NeedsYou : MossDest()
     data object Settings : MossDest()
@@ -328,24 +330,37 @@ fun MossApp(
                                     ConversationModel(ConversationModel.Source.OfBot(dest.bot), client, autoSend = sample?.sendsOnOpen, hostID = hostID, draftStore = draftStore)
                                         .also { it.link = link }
                                 }
-                                BotDrawer(bots, cards, dest.bot.id, botSettings = { stack.add(MossDest.Preferences(it)) },
-                                    onSettings = { reopenSettings = true; stack.add(MossDest.Settings) },
-                                    onNew = { showNewBot = true },
-                                    pick = { if (it.id != dest.bot.id) stack[stack.lastIndex] = MossDest.Conversation(it) }) { open ->
-                                    ConversationScreen(model, cards, onBack = open, preset = launch.composer,
-                                        startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,
-                                        botRow = bots.rows.firstOrNull { it.id == dest.bot.id },
-                                        onRoutines = { stack.add(MossDest.Routines(it)) },
-                                        onBotSettings = { stack.add(MossDest.Preferences(it)) },
-                                        onBell = { stack.add(if (cards.waitingCount > 0) MossDest.NeedsYou else MossDest.Notices) },
-                                        onBrowser = { stack.add(MossDest.Browser(it)) })
+                                val currentBot = bots.rows.firstOrNull { it.id == dest.bot.id }?.bot ?: dest.bot
+                                var tab by rememberSaveable(dest.bot.id) { mutableStateOf(PhoneTab.Chat) }
+                                val holder = rememberSaveableStateHolder()
+                                LaunchedEffect(model) { model.run() }
+                                DisposableEffect(model) { onDispose { model.blocks.close() } }
+                                BackHandler(tab != PhoneTab.Chat) { tab = PhoneTab.Chat }
+                                PhoneTabs(botTabs, tab, { tab = it }) {
+                                    BotDrawer(bots, cards, dest.bot.id, botSettings = { stack.add(MossDest.Preferences(it)) },
+                                        onSettings = { reopenSettings = true; stack.add(MossDest.Settings) },
+                                        onNew = { showNewBot = true },
+                                        pick = { if (it.id != dest.bot.id) stack[stack.lastIndex] = MossDest.Conversation(it) }) { open ->
+                                        holder.SaveableStateProvider(tab.name) {
+                                            when (tab) {
+                                                PhoneTab.Routines -> BotRoutines(currentBot, client, open)
+                                                PhoneTab.Files -> BotFiles(model, open)
+                                                else -> ConversationScreen(model, cards, onBack = open, preset = launch.composer, hosted = true,
+                                                    startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,
+                                                    botRow = bots.rows.firstOrNull { it.id == dest.bot.id },
+                                                    onRoutines = { tab = PhoneTab.Routines },
+                                                    onBotSettings = { stack.add(MossDest.Preferences(it)) },
+                                                    onBell = { stack.add(if (cards.waitingCount > 0) MossDest.NeedsYou else MossDest.Notices) },
+                                                    onBrowser = { stack.add(MossDest.Browser(it)) })
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             is MossDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
                             MossDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
                                 stack.removeAt(stack.lastIndex)
                             }
-                            is MossDest.Routines -> BotRoutines(dest.bot, client) { stack.removeAt(stack.lastIndex) }
                             is MossDest.Preferences -> SettingsScreen(
                                 model = remember(dest.bot.id) { SettingsModel(client, appVersion(context), PhoneApp.moss) },
                                 appName = "MOSS", bot = bots.rows.firstOrNull { it.id == dest.bot.id }?.bot ?: dest.bot,

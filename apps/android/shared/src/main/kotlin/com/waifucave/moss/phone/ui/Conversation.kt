@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -130,6 +131,7 @@ fun ConversationScreen(
     onBrowser: (TabWatchModel) -> Unit = {},
     botRow: com.waifucave.moss.phone.vm.BotRow? = null,
     keyboardInsets: WindowInsets = WindowInsets.ime,
+    hosted: Boolean = false,
     onRoutines: (Bot) -> Unit = {}, onBotSettings: (Bot) -> Unit = {},
     onBell: (() -> Unit)? = null,
 ) {
@@ -146,8 +148,9 @@ fun ConversationScreen(
         else { controlsOpen = null; pickerOpen = false }
     }
     val density = LocalDensity.current
-    LaunchedEffect(model) { model.run() }
-    LaunchedEffect(preset.draft) { preset.draft?.let { model.draft = it } }
+    if (!hosted) LaunchedEffect(model) { model.run() }
+    var presetApplied by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(preset.draft) { if (!presetApplied) preset.draft?.let { model.draft = it }; presetApplied = true }
     LaunchedEffect(model.offers != null) {
         if (model.offers == null) return@LaunchedEffect
         preset.file?.let { f -> if (model.stagedFiles.isEmpty()) model.stageFile(f.name, f.size) { ByteArray(f.size.toInt()) } }
@@ -204,10 +207,10 @@ fun ConversationScreen(
     }
     val emptyRow = model.messages.isEmpty() && model.errorText == null
     val latest = rememberUpdatedState(rows.size + (if (emptyRow) 1 else 0) + (if (model.hasEarlier) 1 else 0))
-    var following by remember(model) { mutableStateOf(!startsAtTop && scrollTo == null) }
-    var seenAnswer by remember(model) { mutableLongStateOf(model.answerRevision) }
+    var following by rememberSaveable(model) { mutableStateOf(!startsAtTop && scrollTo == null) }
+    var seenAnswer by rememberSaveable(model) { mutableStateOf(model.answerRevision) }
     var handledSend by remember(model) { mutableLongStateOf(model.sentRevision) }
-    var positioned by remember(model, scrollTo) { mutableStateOf(false) }
+    var positioned by rememberSaveable(model, scrollTo) { mutableStateOf(false) }
     var jumping by remember(model) { mutableStateOf(false) }
     val imeOpen = WindowInsets.isImeVisible
     /** Whether a card with live buttons is on screen: it holds the list still. */
@@ -282,7 +285,7 @@ fun ConversationScreen(
         ReplyInterface(model.blocks, newestReply, model.isRunning, model.canPress, botAccent) { text -> model.sendPress(text) }
     }
     // A conversation the tab bar keeps is not closed by leaving the screen: the bar closes it when it lets the conversation go.
-    DisposableEffect(model) { onDispose { if (!model.ownerDriven) model.blocks.close() } }
+    DisposableEffect(model) { onDispose { if (!hosted && !model.ownerDriven) model.blocks.close() } }
     // MOSS Code answers run the reading width with no bubble (as the desktop draws it); MOSS's bots keep their bubbles.
     val replyStyle = ReplyStyle.of(model.kind)
     val side = if (replyStyle.hasBubble) 22.dp else 16.dp
@@ -340,22 +343,7 @@ fun ConversationScreen(
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                             } else MessageActions(item.m, model::replyTo) {
                                 MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp), accent = botAccent, onOpenReplyFile = { f ->
-                                    scope.launch {
-                                        val dir = java.io.File(appCtx.cacheDir, "reply-files")
-                                        val fetched = model.fetchReplyFile(f, item.m, dir)
-                                        if (fetched == null) {
-                                            android.widget.Toast.makeText(appCtx, "Couldn’t fetch this file.", android.widget.Toast.LENGTH_SHORT).show()
-                                            return@launch
-                                        }
-                                        try { appCtx.startActivity(replyViewer(appCtx, fetched, f.picture)) }
-                                        catch (_: android.content.ActivityNotFoundException) {
-                                            android.widget.Toast.makeText(appCtx, "No app can open this file.", android.widget.Toast.LENGTH_SHORT).show()
-                                        } catch (_: IllegalArgumentException) {
-                                            android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
-                                        } catch (_: SecurityException) {
-                                            android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
+                                    scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
@@ -721,7 +709,7 @@ private fun FileCard(file: ChatFile) {
 /** The files a reply showed, under its words: a picture from its preview inline, any other file as a chip with
  *  its name (and size, or that it is too large to fetch). A tap fetches the full file through `onOpen`. */
 @Composable
-private fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
+internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
     val c = MossTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         message.replyCaption?.let { Text(it, style = MossType.footnote, color = c.secondary) }
@@ -838,4 +826,15 @@ internal fun replyViewer(context: android.content.Context, file: java.io.File, p
         else -> if (picture) "image/*" else "application/octet-stream"
     }
     return Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+}
+
+internal suspend fun openAttachment(context: android.content.Context, model: ConversationModel, message: ChatMessage, file: ChatReplyFile) {
+    val dir = java.io.File(context.cacheDir, "reply-files")
+    val fetched = model.fetchReplyFile(file, message, dir)
+    fun failure(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+    if (fetched == null) { failure("Couldn’t fetch this file."); return }
+    try { context.startActivity(replyViewer(context, fetched, file.picture)) }
+    catch (_: android.content.ActivityNotFoundException) { failure("No app can open this file.") }
+    catch (_: IllegalArgumentException) { failure("Couldn’t open this file.") }
+    catch (_: SecurityException) { failure("Couldn’t open this file.") }
 }
