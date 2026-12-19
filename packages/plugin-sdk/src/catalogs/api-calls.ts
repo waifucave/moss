@@ -4,7 +4,7 @@
 // `PluginApi`: a call added there and missing here, or the reverse, fails the typecheck.
 import type {
   ApprovalsApi, BotsApi, DesktopNotifications, BrowserApi, CommandsApi, ComputersApi, ConversationApi, DevicesApi, FilesApi, HostApi, KeysApi,
-  LogsApi, MemoryApi, NetApi, NotifyApi, OutsideApi, PluginApi, PluginsApi, PointsApi, RoutinesApi, SecretsApi, SettingsApi, SyncedStore,
+  LogsApi, MemoryApi, ModelApi, NetApi, NotifyApi, OutsideApi, PluginApi, PluginsApi, PointsApi, RoutinesApi, SecretsApi, SettingsApi, SyncedStore,
   ShellApi, TerminalApi, UiSendApi, UsageApi,
   TurnsApi, StreamsApi, SessionsApi, ActivityApi, PicturesApi, DownloadsApi, ToolsApi,
 } from "../api/plugin-api";
@@ -26,7 +26,7 @@ export type ApiCallPath =
   | `desktop.${FnKeys<DesktopNotifications>}`
   | `turns.${FnKeys<TurnsApi>}` | `streams.${FnKeys<StreamsApi>}`
   | `sessions.${FnKeys<SessionsApi>}` | `activity.${FnKeys<ActivityApi>}` | `pictures.${FnKeys<PicturesApi>}`
-  | `downloads.${FnKeys<DownloadsApi>}` | `tools.${FnKeys<ToolsApi>}`;
+  | `downloads.${FnKeys<DownloadsApi>}` | `tools.${FnKeys<ToolsApi>}` | `model.${FnKeys<ModelApi>}`;
 
 /** How many notifications a plugin may send in a minute, and in an hour (`notify.send`, its host half and its layer
  *  together). */
@@ -203,6 +203,11 @@ export const API_CALLS = {
   /** Whose tool call a host half is serving (the session, its kind and bot, as the core recorded it): no capability, a host
    *  half's alone, refused outside a tool call. */
   "tools.currentCaller": { where: "host" },
+  /** One model call for the session whose tool call the host half is serving, under that session's provider credentials
+   *  inside the core (the plugin never sees a key): no capability, a host half's alone, refused outside a tool call and
+   *  when the session's provider has no small model to run it. Absent a named model tag it runs on the session's
+   *  provider's light model (the titles job's choice for that session's model). */
+  "model.complete": { where: "host" },
 } as const satisfies Record<ApiCallPath, ApiCallInfo>;
 
 /** Whether a plugin with these capabilities has a call, where it runs (§5.4: without the capability, the call doesn't

@@ -9,7 +9,7 @@ import { declaredFor } from "./plugin-staging";
 import { declaredExecutables } from "./plugin-signing";
 import { BUNDLED_SOURCES, releaseNotes, sourceOfBundledPrograms } from "./publish";
 import { composeTree, denoProblems, fetchModeRefusal, folderBytes, fakeArgs, fakeRow, median, packagedDeno, packagedYtDlp, parseFakeLine, pinnedVersions, serveFake, sha256File, stagedYtDlpProblems, startCost, startedProblems, versionProblems, ytDlpPins, type Run } from "./helper-programs-check";
-import { helperPaths } from "../../plugins/moss/plugins/web/src/extract/programs";
+import { helperPaths } from "../../plugins/moss/plugins/web/src/programs";
 
 // MOSS's tree top only: the child plugins' own build files (opensky's runtime) are not the helpers'.
 const top = (t: Parameters<typeof declaredFor>[1]) => declaredFor(resolve(import.meta.dir, "..", "..", "plugins", "moss"), t).filter((u) => u.base === "");
@@ -295,11 +295,11 @@ describe("the release page's Source of bundled programs", () => {
     expect(text).toContain("https://github.com/yt-dlp/yt-dlp/tree/2026.12.06");
     expect(text).toContain("GPLv3+");
     expect(text).toContain("separate program that MOSS starts by command line");
-    expect(text).toContain("https://github.com/waifucave/moss/blob/v1.2.3/plugins/moss/plugins/web/src/extract/THIRD-PARTY.md");
+    expect(text).toContain("https://github.com/waifucave/moss/blob/v1.2.3/plugins/moss/plugins/web/THIRD-PARTY.md");
     expect(text).toContain("https://github.com/denoland/deno/tree/v2.9.9");
     expect(text).toContain("https://github.com/waifucave/moss-ffmpeg/releases/tag/v9.1-moss.1");
     // The credits file it points to is there.
-    expect(existsSync(resolve(import.meta.dir, "..", "..", "plugins", "moss", "plugins", "web", "src", "extract", "THIRD-PARTY.md"))).toBe(true);
+    expect(existsSync(resolve(import.meta.dir, "..", "..", "plugins", "moss", "plugins", "web", "THIRD-PARTY.md"))).toBe(true);
   });
 
   test("the draft's notes and the promoted release's both carry it; only the draft of a beta says (beta)", () => {

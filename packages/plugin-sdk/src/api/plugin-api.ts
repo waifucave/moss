@@ -665,6 +665,33 @@ export interface ActivityApi {
   watch(kind: DataKind, listener: (activity: ActivityView) => void): Unsubscribe;
 }
 
+/** One model call, made by the core under the serving session's provider credentials (the plugin never sees a key):
+ *  what a host half hands `model.complete`, and what it answers. */
+export interface ModelCompleteRequest {
+  /** The conversation to complete, in order. */
+  messages: { role: "user" | "assistant" | "system"; content: string }[];
+  /** An instruction set before the messages (the engine's `instructions`); a place for the task, never for secrets. */
+  system?: string;
+  /** A provider-qualified model tag (`<provider>/<model>`) to run on. Absent: a small fast model of the session's own
+   *  provider — the light model the engine's own light jobs use for that session's model (its titles job's choice), so
+   *  a plugin that only needs an answer over text it already holds spends the session's light model, never its main one. */
+  model?: string;
+}
+
+/** What `model.complete` answers: the model's text, and the qualified tag that actually ran. */
+export interface ModelCompleteResult {
+  text: string;
+  readonly model: string;
+}
+
+/** `model.complete` (a host half's, no capability): one completion by the session whose tool call this host half is
+ *  serving (as `tools.currentCaller` binds it), under that session's provider credentials inside the core. Refused
+ *  outside a tool call, and when the session's provider has no small model to run or the call itself fails: the
+ *  refusal is a plain error the caller may answer around, never a key, a provider answer or a session's words. */
+export interface ModelApi {
+  complete(request: ModelCompleteRequest, opts?: CallOptions): Promise<ModelCompleteResult>;
+}
+
 /** `tools.currentCaller` (a host half's, no capability): whose tool call it is serving right now, as the core recorded it. */
 export interface ToolsApi {
   /** The session the `tools/call` this host half is serving is for: its id, its kind and its bot. Refused outside a tool
@@ -1257,4 +1284,7 @@ export interface PluginApi {
   readonly pictures?: PicturesApi;
   /** In host halves, no capability: `currentCaller`, whose tool call the host half is serving. */
   readonly tools?: ToolsApi;
+  /** In host halves, no capability: `complete`, one model call under the serving session's provider credentials,
+   *  on that session's provider's small fast model unless the request names a model tag. */
+  readonly model?: ModelApi;
 }

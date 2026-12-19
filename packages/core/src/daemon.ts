@@ -171,6 +171,7 @@ import { CoreNotices } from "./notify/core-updates";
 import { notifyLayerMethods, notifyMuteMethods, NotifyService, type DesktopPort } from "./notify/service";
 import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, pluginRegistryMethods, removeForSync, type ComponentInstallDoor } from "./plugin-host/registry-methods";
 import { pluginsInstallApi } from "./plugin-host/api/install";
+import { modelApi } from "./plugin-host/api/model";
 import type { MethodContext, MethodHandler } from "./rpc/handler";
 import { pluginSettingsMethods } from "./plugin-host/api/settings";
 import { commandListMethods } from "./commands/views";
@@ -4900,7 +4901,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // other (a test's) runs programs and judges folders against an empty stand-in, never the developer's.
       ...(opts.parts?.userHome !== undefined ? { userHome: opts.parts.userHome } : isDefaultMossHome(home, profile) ? { userHome: homedir() } : {}),
       // A component's `plugins.install`: the user's install door, once the registry's methods hand it out (below).
-      handlers: [notify.apiHandlers(), pluginsInstallApi(() => componentInstall)],
+      handlers: [notify.apiHandlers(), pluginsInstallApi(() => componentInstall),
+        // A plugin's `model.complete`: one call under the serving session's provider credentials, on that
+        // session's provider's light model (the titles job's choice for its model) unless the plugin names a tag.
+        modelApi({
+          router: () => internalRouter, settings: () => settings,
+          sessionModel: (sessionId) => {
+            try {
+              return store.hasSession(sessionId) ? store.meta(sessionId).model : undefined;
+            } catch {
+              return undefined;
+            }
+          },
+        })],
       openCard: brokerCardOpener(pluginsBroker), main: pluginMain,
       // A plugin's own question (`confirm`, `confirmCard`): a sealed card through the same broker. Without it every
       // host half's confirm answered "not served on this computer" (the acceptance's add-ons row, 2026-11-13).
