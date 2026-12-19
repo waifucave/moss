@@ -111,7 +111,10 @@ export function serveMcpList(o: { transport: LinkTransport; mayCall: (device: st
 }
 
 /** Parses one computer's answer: the servers its hello names, each within bounds; anything else left out. */
-export function parseMcpList(raw: unknown, named: readonly string[], known: KnownMcpPlugin, log?: (line: string) => void): McpListing[] {
+/** `foreign`: the servers of plugins this computer's registry does NOT know, instead of the ones it does: another of the person's
+ *  computers' own plugins, which this computer never loads, registers or runs, and which an attached session reaches only
+ *  through the tool search's text and `run_tool` (`tree/run-tool.ts`), run there. The same bounds apply to both. */
+export function parseMcpList(raw: unknown, named: readonly string[], known: KnownMcpPlugin, log?: (line: string) => void, o?: { foreign?: boolean }): McpListing[] {
   if (!plainObject(raw) || !Array.isArray(raw.servers)) {
     log?.("its answer isn't a listing");
     return [];
@@ -148,7 +151,10 @@ export function parseMcpList(raw: unknown, named: readonly string[], known: Know
     }
     seen.set(server, plugin);
     const here = known(plugin, name);
-    if (here?.server !== server) {
+    if (o?.foreign === true) {
+      // Only what this computer doesn't know: a plugin it knows is the ordinary listing's (or left out there for a reason).
+      if (here !== undefined) continue;
+    } else if (here?.server !== server) {
       log?.(`${server} was left out: ${here === undefined ? `this computer doesn't know ${plugin}'s server ${name}` : `${plugin}'s server ${name} is ${here.server} here`}`);
       continue;
     }
@@ -242,6 +248,8 @@ export interface RemoteMcpListingsOptions {
 export class RemoteMcpListings {
   readonly #o: RemoteMcpListingsOptions;
   readonly #listings = new Map<string, McpListing[]>();
+  /** Each device's servers of plugins this computer doesn't know (`parseMcpList`'s `foreign`): for `run_tool` only. */
+  readonly #foreign = new Map<string, McpListing[]>();
   readonly #fetching = new Map<string, { again: boolean }>();
   readonly #off: Unsubscribe[] = [];
   /** Devices revoked while this ran (until paired again): a fetch in flight for one keeps nothing. */
@@ -262,6 +270,7 @@ export class RemoteMcpListings {
       this.#revoked.add(change.id);
       this.#revokes.set(change.id, (this.#revokes.get(change.id) ?? 0) + 1);
       this.#listings.delete(change.id);
+      this.#foreign.delete(change.id);
     }));
   }
 
@@ -289,6 +298,14 @@ export class RemoteMcpListings {
     return out;
   }
 
+  /** The servers of plugins this computer doesn't know, by the device that lists them (that its hello still names): a paired,
+   *  not revoked computer that runs the engine (the fetch keeps nothing else, and a revoke drops them). */
+  foreign(): { device: string; listing: McpListing }[] {
+    const out: { device: string; listing: McpListing }[] = [];
+    for (const [device, list] of this.#foreign) for (const l of list) if (this.#o.named(device).includes(l.server)) out.push({ device, listing: l });
+    return out;
+  }
+
   /** Settles once no fetch is running (tests). */
   async idle(): Promise<void> {
     while (this.#fetching.size > 0) await new Promise((r) => setTimeout(r, 10));
@@ -298,12 +315,14 @@ export class RemoteMcpListings {
     this.#closed = true;
     for (const off of this.#off.splice(0)) off();
     this.#listings.clear();
+    this.#foreign.clear();
   }
 
   #heard(device: string): void {
     if (this.#closed || this.#revoked.has(device)) return;
     if (this.#o.named(device).length === 0) {
       this.#listings.delete(device);
+      this.#foreign.delete(device);
       return;
     }
     const running = this.#fetching.get(device);
@@ -331,6 +350,7 @@ export class RemoteMcpListings {
       const d = this.#o.devices.get(device);
       if (d === undefined || d.revokedAt !== undefined || !d.runsCore) return;
       this.#listings.set(device, parseMcpList(raw, this.#o.named(device), this.#o.known, log));
+      this.#foreign.set(device, parseMcpList(raw, this.#o.named(device), this.#o.known, undefined, { foreign: true }));
     } catch (e) {
       // The last listing stays (as the hello's list does while a computer is off); the next hello fetches again.
       log(`couldn't be fetched: ${e instanceof Error ? e.message : String(e)}`);

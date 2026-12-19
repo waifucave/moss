@@ -140,8 +140,8 @@ export interface TreeServiceOptions {
   bulk?: BulkSlots;
   /** Another computer's MCP call on this computer's host (`tool.run` with an `mcp__` tool; `McpRouter.serveHere`). */
   mcp?: (call: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal }) => Promise<{ output: unknown; isError: boolean }>;
-  /** The person's choice for an MCP tool on THIS computer (Settings, Tools): Always block refuses another computer's call of it
-   *  here as it refuses this computer's own (`run_tool`, a tool that follows an attached session). In memory. */
+  /** The person's choice for an MCP tool on THIS computer (Settings, Tools), for another computer's call of it (`run_tool`, a tool
+   *  that follows an attached session) as for this computer's own: Always block refuses it, Always allow runs it with no card. */
   mcpSetting?: (tool: string) => { setting: "allow" } | { setting: "deny"; message: string } | undefined;
   /** This computer's reviewer for a peer's command at `ask-risky` (R1). */
   reviewer?: PeerReviewer;
@@ -461,10 +461,11 @@ export class TreeService {
   async #runMcp(p: z.infer<(typeof TREE_PEER_PARAMS)["tool.run"]>, call: HolderCall, from: string): Promise<{ output: unknown; isError: boolean }> {
     const mcp = this.#o.mcp;
     if (!mcp) throw new ContractError("not_installed", `${this.#o.holder.name} runs no MCP tools for others`);
-    // The person's Always block for this tool here, before any card: the environment that owns the tool decides.
+    // The person's choice for this tool here (Settings, Tools), as this computer's own sessions meet it: Always block refuses it
+    // with no card, Always allow runs it with none; Ask (nothing stored) is judged at the level as before.
     const set = this.#o.mcpSetting?.(p.tool);
     if (set?.setting === "deny") throw new ContractError("refused", set.message);
-    await this.#judge(p, call);
+    if (set?.setting !== "allow") await this.#judge(p, call);
     const key = runKey(from, p.session, p.callId);
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
     const abort = new AbortController();

@@ -11,6 +11,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import type { Caller } from "@waifucave/moss-protocol";
+import type { WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
 import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service";
 import { botPaths } from "../../../src/bots/paths";
 import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
@@ -129,7 +130,7 @@ function session(driver: BotSessionDriver) {
   };
   /** A plugin tool's call as the runtime makes it: the session's own server for it. */
   const plugin = async (server: BotMcpServer, name: string, input: Record<string, unknown>) => {
-    const r = (await h.pluginServer(server).instance.callTool(name, input)) as { content: { type: string; text?: string }[]; isError?: boolean };
+    const r = (await (h.pluginServer(server).instance as WinterMcpServerInstance).callTool(name, input)) as { content: { type: string; text?: string }[]; isError?: boolean };
     return { text: r.content.map((x) => x.text ?? "").join("\n"), isError: r.isError === true };
   };
   return { h, tool, plugin };
