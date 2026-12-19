@@ -330,7 +330,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     [M.deviceList.name]: handler(M.deviceList, () => {
       const main = deps.main === undefined ? null : mainForList(deps.main);
       const self = registry.self().id;
-      return { devices: registry.list().map((d) => deviceView(d, self, linkOf(deps.transport, d.id), d.id === main, deps.programKeys?.registrations(self))) };
+      return { devices: registry.list().filter((d) => !d.phoneParent).map((d) => listedDevice(registry, deps.transport, d, self, d.id === main, deps.programKeys?.registrations(self))) };
     }),
 
     [M.deviceRename.name]: handler(M.deviceRename, async (p, ctx): Promise<ChangeResult> => {
@@ -359,6 +359,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       const d = registry.get(p.id);
       if (!d || d.revokedAt !== undefined) throw new MethodError(ERR.NOT_FOUND, `no device ${p.id}`);
       if (p.id === registry.self().id) throw new MethodError(ERR.INVALID_REQUEST, "this device can't revoke itself");
+      const family = registry.phoneFamily(p.id);
       const run = () => revokeDevice({ registry, ...deps.revoke }, p.id, "revoked by the user");
       // From a terminal with none of the person's apps or phones connected: at once, logged and kept to show; with one
       // connected, the card below, as for every other caller (a process the OS started for an approved command can't
@@ -370,11 +371,11 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       }
       const opened = await deps.openCard(changeCard("device-revoke", "Revoke this device?", undefined, [
         { label: "The device", value: d.name, name: true }, { label: "What it is", value: d.kind },
-        // A phone with both apps paired is two devices: the card says which app this one is, from the registry's record (never the device's own text).
-        ...(d.kind === "phone" && (d.app === "moss" || d.app === "code") ? [{ label: "The app", value: PHONE_APP_NAMES[d.app] }] : []),
+        ...(family.length === 2 ? [{ label: "The apps", value: "MOSS and MOSS Code" }] :
+          d.kind === "phone" && (d.app === "moss" || d.app === "code") ? [{ label: "The app", value: PHONE_APP_NAMES[d.app] }] : []),
       ], p.id,
         // Answered at a computer, or by the phone whose own request this is (a link's authenticated device, never what it says), never by another phone.
-        { ...(ctx.caller.kind === "user" && ctx.caller.client !== "app" && ctx.caller.client !== "cli" && ctx.caller.device !== undefined ? { askedBy: ctx.caller.device } : {}) }));
+        { ...(ctx.caller.kind === "user" && ctx.caller.client !== "app" && ctx.caller.client !== "cli" && ctx.caller.device !== undefined && !family.includes(ctx.caller.device) ? { askedBy: ctx.caller.device } : {}) }));
       if (!opened.card) {
         if (!(await opened.allowed)) throw new MethodError(ERR.INVALID_REQUEST, "refused");
         await run();
@@ -671,6 +672,16 @@ export function mainForList(main: Pick<MainComputerHandle, "lease" | "coordinato
   return main.lease.hasScope() ? main.lease.state().main : main.coordinator.choice.expected();
 }
 
+function listedDevice(registry: FileDeviceRegistry, transport: Pick<LinkTransport, "links">, device: DeviceRecord, self: string, main = false, keys?: readonly { program: Program; publicKey: string }[]): DeviceView {
+  const d = device.phoneParent ? registry.get(device.phoneParent) ?? device : device;
+  const view = deviceView(d, self, linkOf(transport, d.id), main, keys);
+  if (d.kind !== "phone" || !d.app) return view;
+  const sibling = registry.phoneFamily(d.id)[1];
+  if (!sibling) return { ...view, apps: [d.app] };
+  const last = Math.max(d.lastSeenAt ?? 0, registry.get(sibling)?.lastSeenAt ?? 0);
+  return { ...view, apps: ["moss", "code"], online: view.online || linkOf(transport, sibling)?.up === true, ...(last ? { lastSeenAt: last } : {}) };
+}
+
 export function deviceView(d: DeviceRecord, self: string, link: LinkView | undefined, isMain = false, ownKeys?: readonly { program: Program; publicKey: string }[]): DeviceView {
   // A phone that names no answer key answers with its own device key; how its OS holds that isn't recorded yet.
   // A phone answers with its own answer key only, never its link key (item 91).
@@ -705,12 +716,12 @@ export function devicesEvents(
   const offs: Unsubscribe[] = [];
   offs.push(deps.registry.watch((c) => {
     if (c.type === "revoked") emit({ type: "device_removed", ts: ts(), id: c.id, revoked: true });
-    else emit({ type: "device_changed", ts: ts(), device: deviceView(c.device, self, linkOf(deps.transport, c.device.id)) });
+    else emit({ type: "device_changed", ts: ts(), device: listedDevice(deps.registry, deps.transport, c.device, self) });
   }));
   offs.push(deps.transport.watch((link) => {
     emit({ type: "link_changed", ts: ts(), link });
     const d = deps.registry.get(link.peer);
-    if (d && d.revokedAt === undefined) emit({ type: "device_changed", ts: ts(), device: deviceView(d, self, link) });
+    if (d && d.revokedAt === undefined) emit({ type: "device_changed", ts: ts(), device: listedDevice(deps.registry, deps.transport, d, self) });
   }));
   offs.push(deps.pairing.watch((c) => {
     if (c.type !== "changed") return;

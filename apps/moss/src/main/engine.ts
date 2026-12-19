@@ -418,8 +418,8 @@ export class MossEngine {
   private readonly deviceRows = new Map<string, string>();
   private connectedOnce = false;
 
-  private deviceKey(d: { name?: unknown; kind?: unknown; isThis?: unknown; online?: unknown; lastSeenAt?: unknown }): string {
-    return JSON.stringify([d.name, d.kind, !!d.isThis, !!d.online, d.online ? undefined : d.lastSeenAt]);
+  private deviceKey(d: { name?: unknown; kind?: unknown; apps?: unknown; isThis?: unknown; online?: unknown; lastSeenAt?: unknown }): string {
+    return JSON.stringify([d.name, d.kind, d.apps, !!d.isThis, !!d.online, d.online ? undefined : d.lastSeenAt]);
   }
   /** The lease as the engine last said it (`main.get`, then `lease_changed`): who runs the bots, as this computer knows them. */
   private leaseNow: LeaseNow | undefined;
@@ -1322,7 +1322,7 @@ export class MossEngine {
   async settings(): Promise<SettingsView> {
     const [account, devices, computers, plugins] = await Promise.all([
       this.read<{ signedIn: boolean; user?: { name?: string; email?: string } }>("account", "account.status"),
-      this.read<{ devices: { id: string; name: string; kind: string; isThis?: boolean; online?: boolean; lastSeenAt?: number }[] }>("devices", "device.list"),
+      this.read<{ devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; isThis?: boolean; online?: boolean; lastSeenAt?: number }[] }>("devices", "device.list"),
       this.read<{ computers: { name: string; level: string; self?: boolean }[] }>("devices", "computer.list"),
       this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list"),
     ]);
@@ -1342,7 +1342,7 @@ export class MossEngine {
       account: account === undefined ? "waiting" : { signedIn: account.signedIn, ...(account.user?.name !== undefined ? { name: account.user.name } : {}), ...(account.user?.email !== undefined ? { email: account.user.email } : {}) },
       signIns,
       computers: computers === undefined ? "waiting" : computers.computers.map((c) => ({ name: c.name, level: String(c.level), ...(c.self === true ? { self: true as const } : {}) })),
-      devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.isThis === true ? { here: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}) })),
+      devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis === true ? { here: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}) })),
       attach: attachEntry ?? "waiting",
     };
   }

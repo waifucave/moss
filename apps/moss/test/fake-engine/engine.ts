@@ -674,7 +674,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         event("devices", { type: "account_changed", account });
         return { ok: true };
       case "device.list":
-        return { devices: [{ id: FAKE_DEVICE, name: "Studio", kind: "desktop", isThis: true }, { id: "devphone000000000001", name: "Phone", kind: "phone", lastSeenAt: 1_780_000_000_000 }, ...(pairedName !== undefined ? [{ id: "devphone000000000002", name: pairedName, kind: "phone", lastSeenAt: 1_780_000_100_000 }] : [])] };
+        return { devices: [{ id: FAKE_DEVICE, name: "Studio", kind: "desktop", isThis: true }, { id: "devphone000000000001", name: "Phone", kind: "phone", apps: ["moss", "code"], lastSeenAt: 1_780_000_000_000 }, ...(pairedName !== undefined ? [{ id: "devphone000000000002", name: pairedName, kind: "phone", lastSeenAt: 1_780_000_100_000 }] : [])] };
       case "computer.list":
         return { computers: [{ name: "Studio", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
       // Pairing and removing a device, as the engine answers them for the app's own press: a code, the words, and a sealed card

@@ -1,6 +1,7 @@
 // Pairing without an account (spec §8.1): a code or QR, the 4-word check on both devices, then the user's sealed card
 // (or their own terminal). It runs over its own ALPN (`clover/pair/1`), the one door that takes a key the registry
-// doesn't know; the link's ALPN refuses unpaired keys.
+// doesn't know for interactive pairing. A separate bounded phone-app introduction accepts only a grant
+// signed by an already paired phone, then issues an in-memory offer pinned to its other app's keys.
 //
 // The QR carries the pairing's id and 32-byte secret, the host's link key and where to reach it. The short code a
 // user can type carries 40 bits naming a rendezvous slot and 80 bits of secret; the host's key and addresses wait in
@@ -52,7 +53,8 @@ import {
   admitStatement, groupKeyRef, groupStatement, type HandshakeClient, joinStatement, openPairBox, pairKeyRef, pairSecretRef, STATEMENT_FRESH_MS,
   pairStatement, sealPairBox,
 } from "./handshake";
-import { ALPN_PAIR, CLOSE_NORMAL, CLOSE_PROTOCOL, type DialTarget, type WireConn, type WireEndpoint, type WireStream, WIRE_PRIORITY } from "./wire";
+import { phoneIntroduction, type PhoneIntroduction } from "./phone-app";
+import { ALPN_PHONE_APP, ALPN_PAIR, CLOSE_NORMAL, CLOSE_PROTOCOL, type DialTarget, type WireConn, type WireEndpoint, type WireStream, WIRE_PRIORITY } from "./wire";
 
 type PairingView = z.infer<typeof PairingViewSchema>;
 
@@ -148,6 +150,7 @@ interface Pending {
   role: "host" | "joiner";
   appJoin?: boolean;
   appHost?: boolean;
+  companion?: PhoneIntroduction;
   secret: Bytes;
   expiresAt: number;
   status: PairingStatus;
@@ -212,7 +215,10 @@ export class PairingService {
 
   constructor(opts: PairingServiceOptions) {
     this.#o = opts;
-    this.#off = opts.wire.onIncoming(ALPN_PAIR, (conn) => void this.#accept(conn));
+    const accept = (conn: WireConn) => void this.#accept(conn).catch(() => conn.close(CLOSE_PROTOCOL, "pairing failed"));
+    const pair = opts.wire.onIncoming(ALPN_PAIR, accept);
+    const phone = opts.wire.onIncoming(ALPN_PHONE_APP, accept);
+    this.#off = () => { pair(); phone(); };
   }
 
   watch(fn: (c: PairingChange) => void): Unsubscribe {
@@ -220,12 +226,12 @@ export class PairingService {
   }
 
   list(): PairingState[] {
-    return [...this.#pending.values()].map((p) => this.#state(p));
+    return [...this.#pending.values()].filter((p) => !p.companion).map((p) => this.#state(p));
   }
 
   get(pairingId: string): PairingState | undefined {
     const p = this.#pending.get(pairingId);
-    return p ? this.#state(p) : undefined;
+    return p && !p.companion ? this.#state(p) : undefined;
   }
 
   /** Shows a code and QR for another device to join (`device.pair.begin`). `ttlMs`: how long this one waits (a cloud
@@ -340,7 +346,7 @@ export class PairingService {
   async confirm(pairingId: string, words: readonly string[], approval: PairApproval): Promise<void> {
     const p = this.#pending.get(pairingId);
     if (!p) throw new ContractError("not_found", `no pairing ${pairingId}`);
-    if (p.status !== "words" || !p.words || !p.peer) throw new ContractError("conflict", "the pairing isn't showing its words");
+    if (p.companion || p.status !== "words" || !p.words || !p.peer) throw new ContractError("conflict", "the pairing isn't showing its words");
     if (p.appJoin) throw new ContractError("conflict", "Approve the pairing on the computer showing the code.");
     if (words.length !== 4 || words.some((w, i) => w.toLowerCase() !== p.words![i])) {
       this.#fail(p, "the words don't match");
@@ -415,7 +421,10 @@ export class PairingService {
 
   async #accept(conn: WireConn): Promise<void> {
     // The door is shut while this device shows no pairing, and takes only a few attempts at once.
-    const open = [...this.#pending.values()].some((p) => p.role === "host" && p.status === "waiting" && p.expiresAt > this.#o.clock.now());
+    const open = conn.alpn === ALPN_PHONE_APP
+      ? this.#o.registry.list().some((d) => d.kind === "phone" && d.app && !d.phoneParent)
+      : [...this.#pending.values()].some((p) => p.role === "host" && p.status === "waiting" &&
+          (!p.companion || p.companion.link === toBase64(conn.peerKey)) && p.expiresAt > this.#o.clock.now());
     if (!open || this.#doorAttempts >= (this.#o.door?.maxAttempts ?? MAX_DOOR_ATTEMPTS)) {
       conn.close(CLOSE_NORMAL, open ? "busy" : "no pairing is open");
       return;
@@ -441,7 +450,7 @@ export class PairingService {
       clearTimeout(deadline);
       return;
     }
-    const reader = new FrameReader(64 * 1024);
+    const reader = new FrameReader(conn.alpn === ALPN_PHONE_APP ? 2048 : 64 * 1024);
     // Frames after the hello wait here until `#bind` takes the stream over.
     const early: Uint8Array[] = [];
     let got = false;
@@ -467,6 +476,25 @@ export class PairingService {
     });
     clearTimeout(deadline);
     offData?.();
+    if (conn.alpn === ALPN_PHONE_APP) {
+      const intro = await phoneIntroduction(this.#o.registry, conn.peerKey, first);
+      if (!intro || [...this.#pending.values()].some((p) => p.companion?.parent === intro.parent)) {
+        conn.close(CLOSE_PROTOCOL, "phone app not authorized");
+        return;
+      }
+      // Hand the offer only to this authenticated endpoint. It never enters a view, event or rendezvous.
+      const id = toBase64Url(randomBytes(16));
+      const secret = randomBytes(32);
+      const expiresAt = this.#o.clock.now() + 60_000;
+      const pending = this.#newPending(id, "host", secret, expiresAt, { pairingId: id, expiresAt });
+      pending.companion = intro;
+      const target = this.#o.selfTarget();
+      const offer = QR_PREFIX + toBase64Url(encode([id, secret, this.#o.self.publicKey, target.relay ?? null, [...(target.direct ?? [])], [...(target.lan ?? [])], expiresAt]));
+      await stream.write(frame(encode(offer)));
+      stream.finish();
+      setTimeout(() => conn.close(CLOSE_NORMAL, "sent"), 5000);
+      return;
+    }
     const refuse = (reason: string, code?: PairRefusal) => {
       void stream.write(frame(encode(["refused", { reason, ...(code ? { code } : {}) }]))).catch(() => undefined);
       stream.finish();
@@ -510,6 +538,13 @@ export class PairingService {
     if (this.#o.registry.get(joiner.record.id)) return refuse("already paired");
     if (joinerPart === undefined) return refuse("not a pairing");
     if (!proven) return badProof();
+    if (p.companion) {
+      const d = joiner.record, intro = p.companion;
+      const firstApp = this.#o.registry.get(intro.parent);
+      if (p.conn || !firstApp || firstApp.revokedAt !== undefined || d.kind !== "phone" || d.runsCore || d.os !== firstApp.os ||
+          d.app !== intro.app || d.publicKey !== intro.link || d.answerKey?.publicKey !== intro.answer ||
+          d.answerKey?.held !== firstApp.answerKey?.held || joiner.account !== null || joiner.group !== null) return refuse("not authorized");
+    }
     if (p.appHost && joiner.record.kind === "desktop" && h.hostCard !== true) {
       this.#fail(p, UPDATE_PAIRING);
       return refuse(UPDATE_PAIRING);
@@ -608,6 +643,20 @@ export class PairingService {
         }
       }
       p.peerConfirm = { pairSig: own(c.pairSig), ...(c.admit instanceof Uint8Array ? { admit: own(c.admit) } : {}) };
+      if (p.companion && p.status === "words" && this.#pending.get(p.id) === p) {
+        const parent = this.#o.registry.get(p.companion.parent);
+        if (!parent || parent.revokedAt !== undefined || !this.#o.registry.pairWith(parent.id)) {
+          this.abort(p.id, "the phone was removed");
+          return;
+        }
+        p.proof = { via: "code", phoneParent: parent.id };
+        try {
+          await this.#confirm(p);
+        } catch {
+          this.abort(p.id, "the phone app could not be added");
+        }
+        return;
+      }
       // Entering the code was the local act. Wait for the host's verified confirm before sending ours,
       // so cancelling on the joining screen still leaves the host with no admission or pair signature.
       if (p.appJoin && p.role === "joiner" && p.status === "words" && this.#pending.get(p.id) === p) {
@@ -1024,7 +1073,7 @@ export class PairingService {
     this.#stopExpiry(p);
     if (this.#pending.get(p.id) !== p) return;
     this.#pending.delete(p.id);
-    this.#listeners.emit({ type: "removed", pairingId: p.id });
+    if (!p.companion) this.#listeners.emit({ type: "removed", pairingId: p.id });
   }
 
   #state(p: Pending): PairingState {
@@ -1037,6 +1086,10 @@ export class PairingService {
   }
 
   #emit(p: Pending): void {
+    if (p.companion) {
+      if (p.status === "failed") this.#remove(p);
+      return;
+    }
     this.#listeners.emit({ type: "changed", pairing: this.#state(p) });
   }
 

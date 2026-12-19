@@ -75,6 +75,17 @@
                     "code"
                   ]
                 },
+                "apps": {
+                  "maxItems": 2,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "moss",
+                      "code"
+                    ]
+                  }
+                },
                 "online": {
                   "type": "boolean"
                 },
@@ -3073,6 +3084,17 @@
                   "moss",
                   "code"
                 ]
+              },
+              "apps": {
+                "maxItems": 2,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "moss",
+                    "code"
+                  ]
+                }
               },
               "online": {
                 "type": "boolean"

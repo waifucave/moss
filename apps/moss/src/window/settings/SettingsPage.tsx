@@ -303,7 +303,7 @@ function Devices(props: { s: SettingsView | undefined; pairing: PairingRow | und
             {s.devices.map((d) => (
               <li key={d.id} data-device={d.id}>
                 <span>{d.name}{d.here === true ? " (this computer)" : ""}</span>
-                <span className="muted" data-device-seen>{KIND_WORDS[d.kind] ?? d.kind} · {seenWords(d)}</span>
+                <span className="muted" data-device-seen>{[KIND_WORDS[d.kind] ?? d.kind, ...(d.apps ?? []).map((app) => app === "moss" ? "MOSS" : "MOSS Code"), seenWords(d)].join(" · ")}</span>
                 {d.here === true ? null : <button type="button" className="text-button" aria-label={`Remove ${d.name}`} onClick={() => void bridge().removeDevice(d.id).then(() => setDeviceNote("Look for the card to confirm removing it."))}>Remove</button>}
               </li>
             ))}

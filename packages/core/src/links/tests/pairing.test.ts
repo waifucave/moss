@@ -478,7 +478,58 @@ describe("pairing", () => {
     await expect(phone.registry.setOwnAnswerKey(pub, "secure-enclave", es256(answerKeyStatement(phone.key.id, pub, "secure-enclave")), undefined, "p256")).rejects.toThrow();
   });
 
-  describe("a phone's app (spec §8: two phone apps, each paired on its own)", () => {
+  describe("the two phone apps", () => {
+    test("only the signed companion on its own connection joins, and revocation cuts both credentials", async () => {
+      const { phoneGrant, phoneBinding, phoneIntroduction } = await import("../phone-app");
+      const { ALPN_PHONE_APP } = await import("../wire");
+      const { answerKeyStatement } = await import("../../devices/registry");
+      const { toBase64 } = await import("../../identity/bytes");
+      const net = new MemoryNetwork();
+      const host = await device(net, "Studio");
+      const other = await device(net, "Laptop");
+      const first = await device(net, "Phone", { kind: "phone", os: "ios", app: "code" });
+      const second = await device(net, "Phone", { kind: "phone", os: "ios", app: "moss" });
+      const answer = generateEd25519(), sibling = generateEd25519(), enrollment = generateEd25519();
+      for (const [d, k] of [[first, answer], [second, sibling]] as const) {
+        const pub = toBase64(k.publicKey);
+        await d.registry.setOwnAnswerKey(pub, "keychain", k.sign(answerKeyStatement(d.key.id, pub, "keychain")));
+      }
+      await pairBoth(host, first);
+      await pairBoth(other, first);
+      const grant = phoneGrant(host.key.id, first.key.id, "moss", enrollment.publicKey);
+      const binding = phoneBinding(grant, second.key.publicKey, sibling.publicKey);
+      const request = [first.key.id, "moss", enrollment.publicKey, first.key.sign(grant), answer.sign(grant), sibling.publicKey, enrollment.sign(binding)];
+      expect(await phoneIntroduction(other.registry, second.key.publicKey, request)).toBeUndefined();
+      expect(await phoneIntroduction(host.registry, generateEd25519().publicKey, request)).toBeUndefined();
+      const wrongSigner = [...request];
+      wrongSigner[4] = sibling.sign(grant);
+      expect(await phoneIntroduction(host.registry, second.key.publicKey, wrongSigner)).toBeUndefined();
+      const conn = await second.wire.dial({ key: host.key.publicKey }, { alpn: ALPN_PHONE_APP });
+      const stream = conn.openStream(3);
+      const reader = new FrameReader();
+      const offered = new Promise<string>((resolve, reject) => {
+        stream.onData((chunk) => {
+          for (const body of reader.push(chunk)) resolve(decode(body) as string);
+        });
+        void conn.closed.then(() => reject(new Error("the introduction ended")));
+      });
+      await stream.write(frame(encode(request)));
+      const view = await second.pairing.join(await offered);
+      const done = paired(second, view.pairingId);
+      await second.pairing.confirm(view.pairingId, view.words!, { terminal: true });
+      await done;
+      expect(host.registry.phoneFamily(second.key.id)).toEqual([first.key.id, second.key.id]);
+      expect(host.registry.pairWith(second.key.id)).toBeDefined();
+      expect(await phoneIntroduction(host.registry, second.key.publicKey, request)).toBeUndefined();
+      await revokeDevice({ registry: host.registry, store: host.store }, second.key.id);
+      for (const app of [first, second]) {
+        expect(host.registry.get(app.key.id)?.revokedAt).toBeDefined();
+        expect(host.registry.pairWith(app.key.id)).toBeUndefined();
+      }
+      expect(await phoneIntroduction(host.registry, second.key.publicKey, request)).toBeUndefined();
+      expect(other.registry.get(first.key.id)?.revokedAt).toBeUndefined();
+    });
+
     test("a phone that pairs as MOSS Code is recorded with that app, and device.list shows it; the same phone's other records name none", async () => {
       const net = new MemoryNetwork();
       const host = await device(net, "Studio");

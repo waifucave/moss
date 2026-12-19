@@ -22,6 +22,7 @@ pub mod bytes;
 pub mod cards;
 pub mod cbor;
 pub mod clock;
+mod companion;
 pub mod computers;
 pub mod engine;
 pub mod error;

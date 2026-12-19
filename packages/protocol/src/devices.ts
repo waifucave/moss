@@ -124,6 +124,8 @@ export const DeviceView = z.object({
   hasDisplay: z.boolean().optional(),
   /** For a phone: the app it paired as (`PhoneApp`); absent for any other device and for a phone that recorded none. */
   app: PhoneApp.optional(),
+  /** Apps authenticated for this phone, grouped only after a signed introduction. */
+  apps: z.array(PhoneApp).max(2).optional(),
   online: z.boolean(),
   link: LinkView.optional(),
   /** A computer's answer keys, each program's as four words in the pairing card's short form (lane XC, xc-6): this

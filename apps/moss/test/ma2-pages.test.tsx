@@ -354,7 +354,7 @@ describe("Settings", () => {
     await until(() => callsOf(e, "settings.list").length === 1);
     for (let rttMs = 1; rttMs <= 5; rttMs++) {
       engine.notification("core.event", { type: "device_changed", device: {
-        id: "devphone000000000001", name: "Phone", kind: "phone", lastSeenAt: 1_780_000_000_000, link: { rttMs },
+        id: "devphone000000000001", name: "Phone", kind: "phone", apps: ["moss", "code"], lastSeenAt: 1_780_000_000_000, link: { rttMs },
       } });
       await act(async () => { r.rerender(draw()); });
     }
@@ -566,7 +566,7 @@ describe("Settings", () => {
     // This computer has no Remove button; the phone does. A row says what the device is and when it was seen.
     expect(r.container.querySelector("[data-device=devphone000000000001] button")?.textContent).toBe("Remove");
     expect(r.container.querySelector("[data-device]:not([data-device=devphone000000000001]) button")).toBeNull();
-    expect(r.container.querySelector("[data-device=devphone000000000001] [data-device-seen]")?.textContent).toMatch(/^Phone · last seen /);
+    expect(r.container.querySelector("[data-device=devphone000000000001] [data-device-seen]")?.textContent).toMatch(/^Phone · MOSS · MOSS Code · last seen /);
     expect(r.container.querySelector("[data-device]:not([data-device=devphone000000000001]) [data-device-seen]")?.textContent).toBe("Computer · online now");
     expect(callsOf(e, "device.pair.begin").length).toBe(0);
     // "Pair a device" says what it does behind its question mark, never in a line under its title.

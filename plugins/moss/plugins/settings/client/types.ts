@@ -61,6 +61,7 @@ export interface SettingsDevice {
   id: string;
   name: string;
   kind: "computer" | "phone" | "web";
+  apps?: ("moss" | "code")[];
   /** This device. */
   here?: boolean;
   main?: boolean;
