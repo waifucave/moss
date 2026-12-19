@@ -1522,7 +1522,7 @@ if (!app.requestSingleInstanceLock()) {
     await hardenSession(windowSession);
     startClock.at("session hardened");
     wireBridge();
-    if (!headless && process.platform === "darwin") {
+    if (!headless && typeof __MOSS_TEST_BUILD__ !== "string") {
       menuPanel = new MenuPanel(() => engine.view(), { webPreferences: {
         preload: join(here, "preload.cjs"), session: windowSession, sandbox: true, contextIsolation: true,
         nodeIntegration: false, nodeIntegrationInSubFrames: true, webSecurity: true, webviewTag: false,

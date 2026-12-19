@@ -13,7 +13,7 @@ export function needsAttention(bots: BotRow[], pending: boolean) {
 export function botPixels(row: BotRow | undefined, lit: boolean, dark: boolean) {
   const bot = makeBot(row?.name ?? "MOSS", row?.face as Parameters<typeof makeBot>[1]);
   const pixels = Buffer.alloc(48 * 36 * 4);
-  const ink = lit && dark ? 255 : 0;
+  const ink = (lit || process.platform !== "darwin") && dark ? 255 : 0;
   const rgb = parseInt(bot.color.slice(1), 16);
   const unit = 1000 / 36;
   const { r, tall, apart, rest } = bot.eye;

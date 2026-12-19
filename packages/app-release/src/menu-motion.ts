@@ -1,12 +1,35 @@
 type Box = { x: number; y: number; width: number; height: number };
 
+/** Electron exposes tray bounds on Windows and macOS. On Linux use the click location. */
+export function trayAnchor(tray: { getBounds(): Box }, screen: { getCursorScreenPoint(): { x: number; y: number } }) {
+  if (process.platform !== "linux") {
+    const item = tray.getBounds();
+    if (item.width > 0 && item.height > 0) return item;
+  }
+  const point = screen.getCursorScreenPoint();
+  return { x: point.x - 10, y: point.y - 10, width: 20, height: 20 };
+}
+
+export function panelMaterial(platform: string, version: string) {
+  const clear = "#00000000";
+  if (platform === "darwin") return {
+    type: "panel", transparent: true, backgroundColor: clear, vibrancy: "hud", visualEffectState: "active",
+  } as const;
+  if (platform === "win32" && Number(version.split(".")[2]) >= 22621) {
+    return { backgroundMaterial: "acrylic", backgroundColor: clear } as const;
+  }
+  return { transparent: true, backgroundColor: clear } as const;
+}
+
 export function panelTarget(item: Box, area: Box, requested: number): Box {
   const width = Math.min(340, area.width);
-  const y = Math.max(area.y, item.y + item.height) + 5;
-  const height = Math.min(Math.ceil(requested), 620, area.y + area.height - y - 8);
+  const height = Math.min(Math.ceil(requested), 620, Math.max(1, area.height - 13));
   const centre = item.x + item.width / 2;
   const x = Math.max(area.x, Math.min(centre - width / 2, area.x + area.width - width));
-  return { x: Math.round(x), y, width, height: Math.max(1, height) };
+  const bottom = area.y + area.height;
+  const above = item.y + item.height / 2 > area.y + area.height / 2;
+  const y = above ? Math.min(bottom, item.y) - height - 5 : Math.max(area.y, item.y + item.height) + 5;
+  return { x: Math.round(x), y: Math.min(bottom - height, Math.max(area.y, y)), width, height };
 }
 
 export function panelFrame(item: Box, target: Box, progress: number, reduced: boolean) {

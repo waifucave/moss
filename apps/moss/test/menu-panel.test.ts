@@ -72,3 +72,12 @@ test("the shortcut can reverse an opening and the closed panel draws no more fra
   expect(motion.progress).toBe(1);
   expect(ticks.size).toBe(0);
 });
+
+test("the panel grows up from a bottom tray and stays on its display", async () => {
+  const { panelMaterial } = await import("../../../packages/app-release/src/menu-motion");
+  expect(panelTarget({ ...item, x: -40, y: 625 }, { ...area, x: -900 }, 300)).toEqual({ x: -340, y: 319, width: 340, height: 300 });
+  expect(panelMaterial("win32", "10.0.22621")).toHaveProperty("backgroundMaterial", "acrylic");
+  expect(panelMaterial("win32", "10.0.19045")).not.toHaveProperty("backgroundMaterial");
+  expect(panelMaterial("linux", "6.1")).not.toHaveProperty("vibrancy");
+  expect(panelMaterial("darwin", "25")).toHaveProperty("vibrancy", "hud");
+});

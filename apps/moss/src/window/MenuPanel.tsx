@@ -4,7 +4,7 @@ import type { MenuPreferences, MossView } from "../shared/view";
 import { Conversation } from "./conversation/Conversation";
 import { bridge } from "./bridge";
 
-const keys = (shortcut: string) => ["⌘", "⌥", "⇧", shortcut.slice(-1)];
+const keys = (shortcut: string) => shortcut.startsWith("Control") ? ["Ctrl", "Alt", "Shift", shortcut.slice(-1)] : ["⌘", "⌥", "⇧", shortcut.slice(-1)];
 
 export function MenuSettings({ initial: prefs, onChange }: { initial: MenuPreferences; onChange: (prefs: MenuPreferences) => void }) {
   const change = (enabled: boolean, shortcut: string) => {
@@ -16,7 +16,7 @@ export function MenuSettings({ initial: prefs, onChange }: { initial: MenuPrefer
     </label>
     <label className="menu-setting">Shortcut
       <select disabled={!prefs.enabled} value={prefs.shortcut} onChange={e => change(prefs.enabled, e.target.value)}>
-        {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", letter => <option key={letter} value={"Command+Option+Shift+" + letter}>{keys(letter).join(" ")}</option>)}
+        {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", letter => <option key={letter} value={prefs.shortcut.slice(0, -1) + letter}>{keys(letter).join(" ")}</option>)}
       </select>
     </label>
     {prefs.unavailable && <p role="status">Shortcut unavailable. Choose another letter.</p>}

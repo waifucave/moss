@@ -33,6 +33,16 @@ function listen<T extends unknown[]>(channel: string, fn: (...args: T) => void):
   return () => { ipcRenderer.removeListener(channel, handler); };
 }
 
+if (where === "moss-app:" && location.host === "app" && window.top === window && location.hash === "#menu") {
+  document.addEventListener("DOMContentLoaded", () => {
+    if (process.argv.includes("--moss-solid-panel")) document.documentElement.classList.add("solid-panel");
+    if (process.platform === "linux") document.documentElement.style.opacity = "0";
+  }, { once: true });
+  if (process.platform === "linux") ipcRenderer.on("moss:panel-alpha", (_, alpha: number) => {
+    document.documentElement.style.opacity = String(alpha);
+  });
+}
+
 if (where === "moss-app:" && location.host === "app" && window.top === window) {
   // What is behind the window's page (window-plan.ts): the system's material or nothing. The page goes see-through (its
   // list and bars take the glass) only while `data-translucent` is on the root, so it is set before the first paint and

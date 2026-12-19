@@ -1,6 +1,7 @@
+import { release } from "node:os";
 import { basename, join } from "node:path";
 import { BrowserWindow, dialog, screen, type Rectangle } from "electron";
-import { PanelMotion, panelFrame, panelTarget } from "../../../../packages/app-release/src/menu-motion";
+import { PanelMotion, panelFrame, panelTarget, panelMaterial } from "../../../../packages/app-release/src/menu-motion";
 import { activeCode, type CodeView } from "../code-menu";
 import { UI_PARTITION } from "./identity";
 import { webPreferences } from "./window";
@@ -28,18 +29,20 @@ export class CodePanel {
     const area = screen.getDisplayMatching(item).workArea;
     const motion = new PanelMotion();
     let height = 180, reduced = false, picking = false, starting = false;
+    const material = panelMaterial(process.platform, release());
     const win = this.window = new BrowserWindow({
-      width: 340, height, show: false, frame: false, type: "panel", skipTaskbar: true,
-      transparent: true, backgroundColor: "#00000000", vibrancy: "hud", visualEffectState: "active",
+      width: 340, height, show: false, frame: false, skipTaskbar: true,
+      ...material,
       fullscreenable: false, maximizable: false, minimizable: false, roundedCorners: true,
-      webPreferences: webPreferences({ preload: join(this.here, "preload.cjs"), partition: UI_PARTITION, headless: false, offscreen: false }),
+      webPreferences: { additionalArguments: "vibrancy" in material || "backgroundMaterial" in material ? [] : ["--moss-solid-panel"], ...webPreferences({ preload: join(this.here, "preload.cjs"), partition: UI_PARTITION, headless: false, offscreen: false }) },
     });
-    win.setOpacity(0);
+    if (process.platform !== "linux") win.setOpacity(0);
     const id = win.id;
     const paint = () => {
       const frame = panelFrame(item, panelTarget(item, area, height), motion.progress, reduced);
       win.setBounds(frame.bounds);
-      win.setOpacity(frame.alpha);
+      if (process.platform === "linux") win.webContents.send("moss:panel-alpha", frame.alpha);
+      else win.setOpacity(frame.alpha);
     };
     const close = this.closePanel = () => {
       if (motion.closing || win.isDestroyed()) return;

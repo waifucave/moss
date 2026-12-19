@@ -1,11 +1,12 @@
+import { release } from "node:os";
 import { app, BrowserWindow, globalShortcut, nativeImage, nativeTheme, screen, Tray, type BrowserWindowConstructorOptions } from "electron";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MenuPreferences, MossView } from "../shared/view";
 import { botPixels, currentBot, needsAttention } from "./bot-item";
-import { panelFrame, panelTarget, PanelMotion } from "../../../../packages/app-release/src/menu-motion";
+import { panelFrame, panelTarget, PanelMotion, panelMaterial, trayAnchor } from "../../../../packages/app-release/src/menu-motion";
 
-const shortcutPattern = /^Command\+Option\+Shift\+[A-Z]$/;
+const shortcutPattern = process.platform !== "darwin" ? /^Control\+Alt\+Shift\+[A-Z]$/ : /^Command\+Option\+Shift\+[A-Z]$/;
 
 export class MenuPanel {
   window?: BrowserWindow;
@@ -14,7 +15,7 @@ export class MenuPanel {
   private registered?: string;
   private iconKey = "";
   private file = join(app.getPath("userData"), "bot-menu.json");
-  private prefs: MenuPreferences = { enabled: true, shortcut: "Command+Option+Shift+M", tip: true };
+  private prefs: MenuPreferences = { enabled: true, shortcut: process.platform === "darwin" ? "Command+Option+Shift+M" : "Control+Alt+Shift+M", tip: true };
   private reduced = false;
   private motion = new PanelMotion();
   private height = 0;
@@ -76,9 +77,9 @@ export class MenuPanel {
     const key = JSON.stringify([bot?.name, bot?.face, lit, dark]);
     if (key === this.iconKey) return;
     const image = nativeImage.createFromBitmap(botPixels(bot, lit, dark), { width: 48, height: 36, scaleFactor: 2 });
-    image.setTemplateImage(!lit);
+    if (process.platform === "darwin") image.setTemplateImage(!lit);
     if (!this.tray) {
-      this.tray = new Tray(image);
+      try { this.tray = new Tray(image); } catch { return; }
       this.tray.on("click", () => {
         if (Date.now() - this.lastBlur > 180) this.toggle();
       });
@@ -105,22 +106,18 @@ export class MenuPanel {
       else this.close();
       return;
     }
-    const anchor = this.tray!.getBounds();
-    // A hidden status item may temporarily have no screen coordinates.
-    const valid = anchor.width > 0 && anchor.height > 0;
-    this.area = (valid ? screen.getDisplayMatching(anchor) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).workArea;
-    this.anchor = valid ? anchor : {
-      x: this.area.x + Math.round(this.area.width / 2) - 12,
-      y: this.area.y - 24, width: 24, height: 24,
-    };
+    this.anchor = trayAnchor(this.tray!, screen);
+    this.area = screen.getDisplayMatching(this.anchor).workArea;
     this.height = this.motion.progress = 0;
     this.motion.closing = false;
+    const material = panelMaterial(process.platform, release());
     const w = this.window = new BrowserWindow({
-      ...this.options, width: 340, height: 185, show: false, frame: false, type: "panel",
-      transparent: true, backgroundColor: "#00000000", vibrancy: "hud", visualEffectState: "active",
+      ...this.options, webPreferences: { ...this.options.webPreferences, additionalArguments: "vibrancy" in material || "backgroundMaterial" in material ? [] : ["--moss-solid-panel"] },
+      width: 340, height: 185, show: false, frame: false,
+      ...material,
       roundedCorners: true, skipTaskbar: true, fullscreenable: false, maximizable: false, minimizable: false,
     });
-    w.setOpacity(0);
+    if (process.platform !== "linux") w.setOpacity(0);
     this.wire(w);
     w.on("blur", () => {
       if (this.picking || this.motion.closing) return;
@@ -162,7 +159,8 @@ export class MenuPanel {
     const { bounds, alpha } = panelFrame(item, target, this.motion.progress, reduced);
     const w = this.window!;
     w.setBounds(bounds);
-    w.setOpacity(alpha);
+    if (process.platform === "linux") w.webContents.send("moss:panel-alpha", alpha);
+    else w.setOpacity(alpha);
   }
 
   private animate(close: boolean) {

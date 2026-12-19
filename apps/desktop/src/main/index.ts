@@ -2111,7 +2111,7 @@ function hostDeps(): HostRuntimeDeps {
 }
 
 function withCodePanel<A extends { open?(): void }>(item: AppTray<A>) {
-  if (process.platform !== "darwin" || runtime.safeMode) return item;
+  if (runtime.safeMode) return item;
   return item.withPanel(new CodePanel(here, () => pair?.client, sends, session => {
     if (program === "host") { hostTrayActions().openCode(); return; }
     const own = session ? sessionWindows.windowOf(session) : undefined;
