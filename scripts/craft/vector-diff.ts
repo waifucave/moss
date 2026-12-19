@@ -196,6 +196,99 @@ edit("crates/ui-egui/src/updates_ui.rs", [
   ['tl!("VectorCraft Nightly\'s updates come from ArtCraft Launcher.")', 'tl!("Updates come from the launcher.")'],
 ]);
 
+// --- 0003: the text-ink tests (the browser has no system fonts; the built-in faces draw) ---
+writeFileSync(join(root, "crates/engine/src/moss_text_ink_tests.rs"), `//! MOSS: the browser has no system fonts, so VectorCraft's web build draws text only with the
+//! craft-fonts faces built into it (CRAFT_FONTS_DIR, which MOSS's build always sets with
+//! CRAFT_FONTS_REQUIRED=1; on wasm32 its text crate embeds BIZ UDPGothic Regular and fetches the
+//! rest beside the wasm). These tests run without the system's fonts: the face is built in, it
+//! loads into the document font database, and text typed with it draws on the page.
+
+use serde_json::json;
+
+use crate::Session;
+
+#[test]
+fn the_build_has_its_web_face_built_in() {
+    assert!(
+        vectorcraft_text::CRAFT_FONTS.iter().any(|f| f.family == "BIZ UDPGothic" && f.style == "Regular"),
+        "no BIZ UDPGothic Regular among the built-in faces"
+    );
+}
+
+#[test]
+fn a_persons_text_draws_ink_without_system_fonts() {
+    let face = vectorcraft_text::CRAFT_FONTS
+        .iter()
+        .find(|f| f.family == "BIZ UDPGothic" && f.style == "Regular")
+        .expect("the built-in face");
+    assert!(vectorcraft_text::FontDb::global().add_font(face.bytes) > 0, "the built-in face loads into the font database");
+    let mut s = Session::new();
+    let made = s.execute("text.create", &json!({"x": 10, "y": 40, "text": "Hello"})).expect("text.create");
+    let id = made["id"].clone();
+    let doc = s.doc().expect("a document");
+    let pix = vectorcraft_render::render_node(&doc, id.as_str().and_then(|v| v.parse().ok()).expect("the text id"), 4.0).expect("a render of the text");
+    let ink = pix.pixels().filter(|p| p[3] > 0).count();
+    assert!(ink > 20, "the text drew {ink} pixels of ink");
+}
+`);
+
+// --- 0004: the tool bar fits its panel at every width ---
+writeFileSync(join(root, "crates/ui-egui/src/moss_toolbar_fit_tests.rs"), `//! MOSS: the window's controls sit inside the panel at every width MOSS gives an editor
+//! (its column minimum 360, the 460 drawer, 700, and every 20 px up to 2000): nothing an editor
+//! draws hangs past the panel's edge, in the hosted page or out of it.
+
+use egui::{Pos2, Rect, pos2, vec2};
+use serde_json::json;
+
+use crate::{VectorcraftApp, testing};
+
+fn app_with_doc() -> VectorcraftApp {
+    let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), crate::Services::default());
+    app.run("file.new", json!({})).unwrap();
+    app
+}
+
+/// The panel widths MOSS gives an editor.
+fn widths() -> Vec<f32> {
+    let mut w = vec![360.0, 460.0, 700.0];
+    w.extend((360..=2000).step_by(20).map(|x| x as f32));
+    w
+}
+
+#[test]
+fn every_control_sits_inside_the_panel_at_every_width() {
+    for w in widths() {
+        let mut app = app_with_doc();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w, 900.0))), ..Default::default() };
+        let mut nodes_seen = 0usize;
+        for _ in 0..3 {
+            let out = testing::part_frame(&mut app, &ctx, raw.clone(), |app, ui| {
+                app.ui(ui);
+            });
+            if let Some(update) = &out.platform_output.accesskit_update {
+                for (_, node) in &update.nodes {
+                    let Some(b) = node.bounds() else { continue };
+                    nodes_seen += 1;
+                    assert!(b.x0 >= -0.5 && b.y0 >= -0.5 && b.x1 <= w + 0.5 && b.y1 <= 900.5,
+                        "canvas {w}: {:?} at ({:.0},{:.0})-({:.0},{:.0}) hangs past the panel", node.role(), b.x0, b.y0, b.x1, b.y1);
+                }
+            }
+        }
+        assert!(nodes_seen > 0, "canvas {w}: no controls were drawn");
+    }
+}
+`);
+
+edit("crates/engine/src/lib.rs", [
+  ["#[cfg(test)]\nmod tests;", "#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod moss_text_ink_tests;"],
+]);
+
+edit("crates/ui-egui/src/lib.rs", [
+  ["#[cfg(test)]\nmod tests;", "#[cfg(test)]\nmod tests;\n#[cfg(test)]\nmod moss_toolbar_fit_tests;"],
+]);
+
 if (misses.length > 0) {
   console.log("[vector-diff] MISSES:");
   for (const m of misses) console.log(`[vector-diff] ${m}`);

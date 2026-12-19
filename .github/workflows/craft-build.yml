@@ -312,6 +312,11 @@ jobs:
           echo "--vector-export-cmd"; grep -rn 'file\.export\|"export\.' .craft-work/vectorcraft/crates/engine/src/cmd/*.rs | head -15 || true
           echo "--vector-home-test"; nl -ba .craft-work/vectorcraft/crates/ui-egui/src/tests/home.rs | sed -n '1,80p'
           echo "--vector-craft-fonts"; grep -rn 'CRAFT_FONTS\|pub static\|pub const' .craft-work/vectorcraft/crates/text/src/craft_fonts.rs | head -20 || true
+          echo "--vector-engine-libmods"; nl -ba .craft-work/vectorcraft/crates/engine/src/lib.rs | sed -n '540,600p'
+          echo "--vector-ui-libmods"; nl -ba .craft-work/vectorcraft/crates/ui-egui/src/lib.rs | sed -n '100,140p'
+          echo "--vector-render-entry"; grep -rn 'pub fn render' .craft-work/vectorcraft/crates/render/src --include='*.rs' | head -25 || true
+          echo "--vector-docinfo-test"; nl -ba .craft-work/vectorcraft/crates/engine/src/cmd/docinfo.rs | sed -n '1155,1185p'
+          echo "--vector-part-frame"; grep -n 'pub(crate) fn part_frame' -A 20 .craft-work/vectorcraft/crates/ui-egui/src/testing.rs | head -30 || true; grep -n 'fn ui_context' -A 12 .craft-work/vectorcraft/crates/ui-egui/src/testing.rs | head -18 || true
           echo "--libs2233-tokens"; grep -rh '"surface\.[a-z_]*"' .craft-work/libs/crates/theme/src | grep -o '"surface\.[a-z_]*"' | sort -u | head -40 || true
           echo "--libs9888-tokens"; rm -rf wl9888; git init -q wl9888; (cd wl9888 && git fetch -q --depth 1 https://github.com/storytold/craft-libs 9888a585552d872ec94734daf064f96a0a25c41e && git checkout -q FETCH_HEAD && grep -rn 'unknown token' crates/theme/src | head -5 && grep -rh '"surface\.[a-z_]*"' crates/theme/src | grep -o '"surface\.[a-z_]*"' | sort -u | head -40; grep -rln 'pub fn parse' crates/theme/src | head -5; grep -rn 'unknown token' crates/theme/src | head -5)
           bun scripts/craft/vector-diff.ts .craft-work/vectorcraft
@@ -319,7 +324,9 @@ jobs:
           git -C .craft-work/vectorcraft add -A
           git -C .craft-work/vectorcraft diff --cached
           echo "==PATCH-END"
-          (cd .craft-work/vectorcraft && cargo check -p vectorcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -40
+          (cd .craft-work/vectorcraft && cargo check -p vectorcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -15
+          (cd .craft-work/vectorcraft && cargo test -p vectorcraft-engine --lib moss_text_ink_tests 2>&1 | tail -25) || true
+          (cd .craft-work/vectorcraft && cargo test -p vectorcraft-ui-egui --lib moss_toolbar_fit_tests 2>&1 | tail -25) || true
       - name: Derive the LightCraft patch on CI and check it
         if: inputs.targets == 'b2-inputs-light'
         run: |
