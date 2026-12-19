@@ -54,7 +54,7 @@ fun PairingLinkEffect(links: PairingLinkInbox, paired: Boolean?, pairing: Pairin
         AlertDialog(
             onDismissRequest = { alreadyPaired = false },
             title = { Text("Already paired") },
-            text = { Text("$appName is already paired with a computer. To pair with another one, unpair in Settings first, then scan its code.") },
+            text = { Text("$appName is already paired. To add another host, open Settings and choose Add a host.") },
             confirmButton = { TextButton(onClick = { alreadyPaired = false }) { Text("OK") } },
         )
     }

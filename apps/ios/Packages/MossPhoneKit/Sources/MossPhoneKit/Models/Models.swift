@@ -3,14 +3,15 @@ import Foundation
 // Shapes the phone shows, as the engine's own payloads carry them (`packages/protocol/src/bots.ts`, `sessions.ts`,
 // `approvals.ts`). Names and cases follow the protocol; times are epoch milliseconds, as on the wire.
 
-/// A bot's face pins (`BotFace`): a trait left out comes from the bot's name, in the kit.
+/// A bot's face pins (`BotFace`): a trait left out comes from the bot's name (or its stored `seed`), in the kit.
 public struct BotFaceSpec: Codable, Hashable, Sendable {
     public var shape: String?
     public var color: String?
     public var eyes: String?
     public var temper: String?
-    public init(shape: String? = nil, color: String? = nil, eyes: String? = nil, temper: String? = nil) {
-        self.shape = shape; self.color = color; self.eyes = eyes; self.temper = temper
+    public var seed: UInt32?
+    public init(shape: String? = nil, color: String? = nil, eyes: String? = nil, temper: String? = nil, seed: UInt32? = nil) {
+        self.shape = shape; self.color = color; self.eyes = eyes; self.temper = temper; self.seed = seed
     }
 }
 

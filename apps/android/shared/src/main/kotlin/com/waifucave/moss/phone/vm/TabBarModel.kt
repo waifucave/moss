@@ -15,8 +15,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.launch
 
-// MOSS Code's tab bar: icons for the sessions the person moves between. Until he first edits it, it shows the running sessions
-// (newest first, four); from his first edit on it is his own list, kept on this phone per computer.
+// MOSS Code's tab bar: icons for at most four sessions the person moves between. Until he first edits it, it shows the four
+// sessions with the latest activity; from his first edit on it is his own list, kept on this phone per computer, of which the
+// first four are drawn (a longer list kept from before stays as it is; the rest are in the sessions list).
 
 /** Where the person's own bar is kept: session ids in order, per paired computer; `null` until he first edits it. */
 interface BarStore {
@@ -32,12 +33,35 @@ class MemoryBarStore(val lists: MutableMap<String, List<String>> = mutableMapOf(
     override fun clearAll() { lists.clear() }
 }
 
-/** The phone's own settings: one ordered string per computer (ids joined by newlines; a set would lose the order). */
-class PrefsBarStore(context: Context) : BarStore {
-    private val prefs = context.applicationContext.getSharedPreferences("moss.code.bar", Context.MODE_PRIVATE)
-    override fun ids(computer: String): List<String>? = prefs.getString(computer, null)?.let { s -> if (s.isEmpty()) emptyList() else s.split('\n') }
-    override fun save(ids: List<String>, computer: String) { prefs.edit().putString(computer, ids.joinToString("\n")).apply() }
-    override fun clearAll() { prefs.edit().clear().apply() }
+/** The phone's own settings: one ordered string per computer (ids joined by newlines; a set would lose the order), scoped per host. */
+class PrefsBarStore(context: Context, private val hostID: String = "default") : BarStore {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private fun key(computer: String) = if (hostID == "default") computer else "host.$hostID.$computer"
+    override fun ids(computer: String): List<String>? = prefs.getString(key(computer), null)?.let { s -> if (s.isEmpty()) emptyList() else s.split('\n') }
+    override fun save(ids: List<String>, computer: String) { prefs.edit().putString(key(computer), ids.joinToString("\n")).apply() }
+    override fun clearAll() { clear(prefs, hostID) }
+
+    companion object {
+        private const val PREFS_NAME = "moss.code.bar"
+
+        fun clear(context: Context, hostID: String) {
+            clear(context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), hostID)
+        }
+
+        private fun clear(prefs: android.content.SharedPreferences, hostID: String) {
+            val edit = prefs.edit()
+            val prefix = "host.$hostID."
+            for (k in prefs.all.keys) {
+                val match = if (hostID == "default") !k.startsWith("host.") else k.startsWith(prefix)
+                if (match) edit.remove(k)
+            }
+            edit.apply()
+        }
+
+        fun clearEveryHost(context: Context) {
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+        }
+    }
 }
 
 /** One item of the bar: a session, the icon it shows and whether it needs the person. */
@@ -57,13 +81,16 @@ class TabBarModel(
     private val store: BarStore,
     computer: String,
     private val scope: CoroutineScope,
+    private val hostID: String = "default",
+    private val draftStore: HostDraftStore? = null,
 ) {
     companion object {
-        /** The bar holds at most as many as the phone follows live (the follow set keeps room for the sessions off the bar). */
-        const val MAX_ITEMS = 16
+        /** The bar holds four sessions, as the iPhone's system tab bar does: it does not scroll. */
+        const val MAX_ITEMS = 4
         /** Four slots share the width; more scroll. */
         const val VISIBLE_SLOTS = 4
         const val ICON_FAILED = "The icon wasn't changed."
+        const val FULL_LINE = "The bar holds 4 sessions. Remove one to add another."
 
         /** The width of one item: a quarter of the bar, and past four a 4.5th, so the fifth peeks and the bar scrolls. */
         fun slotWidth(count: Int, width: Float): Float = if (count > VISIBLE_SLOTS) width / (VISIBLE_SLOTS + 0.5f) else width / VISIBLE_SLOTS
@@ -126,8 +153,7 @@ class TabBarModel(
                 val byID = eligible.associateBy { it.id }
                 return storedIDs.mapNotNull { byID[it] }.take(MAX_ITEMS)
             }
-            return eligible.filter { it.motion == SessionMotion.running }
-                .sortedWith(compareByDescending<SessionRow> { it.startedAt }.thenByDescending { it.id }).take(VISIBLE_SLOTS)
+            return eligible.sortedWith(compareByDescending<SessionRow> { it.updatedAt }.thenByDescending { it.id }).take(MAX_ITEMS)
         }
 
     fun shownIcon(row: SessionRow): String {
@@ -247,7 +273,13 @@ class TabBarModel(
     var link: LinkKeeper? = null
 
     private fun makeModel(row: SessionRow, autoSend: String? = null): ConversationModel {
-        val m = ConversationModel(ConversationModel.Source.OfSession(sessions.sessions.firstOrNull { it.id == row.id } ?: row), client, autoSend = autoSend)
+        val m = ConversationModel(
+            ConversationModel.Source.OfSession(sessions.sessions.firstOrNull { it.id == row.id } ?: row),
+            client,
+            autoSend = autoSend,
+            hostID = hostID,
+            draftStore = draftStore,
+        )
         m.ownerDriven = true
         m.link = link
         // Each kept conversation hears the events in order, on its own, so a slow call of one (a tab read) holds up no other.
@@ -315,6 +347,13 @@ class TabBarModel(
             val row = event.session
             // The person's icon stays until the session says it (or says anything once the computer accepted it).
             iconOverride[row.id]?.let { o -> if ((row.icon ?: "") == o || row.id in iconConfirmed) { iconOverride.remove(row.id); iconConfirmed.remove(row.id) } }
+        } else if (event is EngineEvent.SessionRemoved) {
+            iconOverride.remove(event.id)
+            iconConfirmed.remove(event.id)
+            if (edited && event.id in storedIDs) {
+                storedIDs = storedIDs.filter { it != event.id }
+                persist()
+            }
         }
         for (k in kept.values) k.events.trySend(event)
         reconcile()

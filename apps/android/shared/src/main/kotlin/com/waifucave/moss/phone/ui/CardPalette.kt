@@ -82,5 +82,5 @@ object CardPalette {
      * shows), as one of the ten names. A face colour pinned as a hex is none of the ten, so its cards stay neutral (null).
      */
     fun botAccent(name: String?, face: BotFaceSpec?): String? =
-        name(LivingBots.makeBot(name, face?.shape, face?.color, face?.eyes, face?.temper).colorName)
+        name(LivingBots.makeBot(name, face?.shape, face?.color, face?.eyes, face?.temper, face?.seed).colorName)
 }

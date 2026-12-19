@@ -1,0 +1,117 @@
+import SwiftUI
+
+/// MOSS Code's sessions, in the list that slides in from the left: grouped by project folder, the top row (Settings, the bell,
+/// plus) fixed at its top, and Apple's search at its bottom (a button that grows into the field). A pick opens the session.
+struct SessionsSidebar: View {
+    @Bindable var model: SessionsListModel
+    let cards: CardsModel
+    let computer: String?
+    let notices: NoticesModel?
+    let bar: TabBarModel?
+    /// The session on screen (marked in the list).
+    let current: String?
+    let onPick: (SessionRow) -> Void
+    let onSettings: () -> Void
+    let onBell: () -> Void
+    let onNew: () -> Void
+    let onNotices: () -> Void
+    /// The bar's actions on a row (the system tab bar has no menu of its own on a tab).
+    var onChangeIcon: ((SessionRow) -> Void)? = nil
+    var onEditBar: (() -> Void)? = nil
+    /// The list as the search tab's own page: the tab's stack holds it and the tab bar holds the search field.
+    var inSearchTab = false
+    @Environment(\.nowMs) private var nowOverride
+    @State private var query = ""
+
+    private var now: Int64 { nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000) }
+    private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
+    private var waiting: Set<String> { Set(cards.cards.filter { cards.note(for: $0) == nil }.compactMap(\.session)) }
+    private var groups: [SessionGroup] { SessionsSidebar.filter(model.groups, query) }
+
+    /// The groups whose sessions match the search (by title, project or branch), each keeping only its matches.
+    static func filter(_ groups: [SessionGroup], _ query: String) -> [SessionGroup] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return groups }
+        return groups.compactMap { g in
+            let hit = g.sessions.filter { ($0.title ?? "").lowercased().contains(q) || g.project.lowercased().contains(q) || ($0.branch ?? "").lowercased().contains(q) }
+            return hit.isEmpty ? nil : SessionGroup(project: g.project, sessions: hit)
+        }
+    }
+
+    var body: some View {
+        if inSearchTab {
+            list.searchable(text: $query, prompt: "Search sessions")
+        } else {
+            NavigationStack {
+                list
+                    // Search sits at the bottom: Apple's search button, which grows into the field when tapped.
+                    .searchable(text: $query, prompt: "Search sessions")
+                    .searchToolbarBehavior(.minimize)
+                    .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
+            }
+        }
+    }
+
+    private var list: some View {
+        let waiting = waiting
+        return List {
+                if let notices, !notices.notices.isEmpty, query.isEmpty { NoticesRow(model: notices, onOpen: onNotices).listRow() }
+                if model.loadFailed || model.connection != .connected {
+                    UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
+                }
+                ForEach(groups) { group in
+                    Section {
+                        ForEach(group.sessions) { s in
+                            Button { onPick(s) } label: {
+                                SessionListRow(session: s, now: now, waiting: waiting.contains(s.id))
+                                    .padding(.horizontal, 10)
+                                    .background(s.id == current ? Theme.barPill : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(s.id == current ? .isSelected : [])
+                            .accessibilityIdentifier("list-row")
+                            .listRowInsets(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                            .contextMenu {
+                                if let bar {
+                                    if let onChangeIcon { Button { onChangeIcon(s) } label: { Label("Change icon", systemImage: "square.grid.2x2") } }
+                                    if bar.isOnBar(s.id) {
+                                        if bar.canMove(s.id, by: -1) { Button { bar.move(s.id, by: -1) } label: { Label("Move left", systemImage: "arrow.left") } }
+                                        if bar.canMove(s.id, by: 1) { Button { bar.move(s.id, by: 1) } label: { Label("Move right", systemImage: "arrow.right") } }
+                                        Button(role: .destructive) { bar.remove(s.id) } label: { Label("Remove from bar", systemImage: "minus.circle") }
+                                    } else if bar.isFull {
+                                        Text(TabBarModel.fullLine)
+                                    } else {
+                                        Button { bar.add(s.id) } label: { Label("Add to bar", systemImage: "plus.circle") }
+                                    }
+                                    if let onEditBar { Divider(); Button(action: onEditBar) { Label("Edit bar…", systemImage: "slider.horizontal.3") } }
+                                }
+                            }
+                        }
+                    } header: {
+                        Text(group.project).font(.footnote).foregroundStyle(Theme.subtle).textCase(nil)
+                            .padding(.leading, 14).accessibilityAddTraits(.isHeader)
+                    }
+                    .listSectionSeparator(.hidden)
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color(uiColor: .systemBackground))
+            .overlay {
+                if !model.loaded { ProgressView("Loading").controlSize(.large) }
+                else if model.groups.isEmpty, !model.loadFailed {
+                    ContentUnavailableView {
+                        Label("No sessions", systemImage: "terminal")
+                    } description: { Text("Start one here, or on your computer.") }
+                } else if !query.isEmpty, groups.isEmpty { ContentUnavailableView.search(text: query) }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .listTop {
+                TopBar(waiting: cards.waitingCount, plusLabel: "New session", onSettings: onSettings, onBell: onBell, onSearch: nil, onPlus: onNew)
+            }
+            .task { model.start() }
+    }
+}

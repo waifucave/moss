@@ -30,7 +30,7 @@ const eventOf = (type: string, sample: unknown): unknown => {
 };
 const TYPED = {
   "bot.list": resultOf("bot.list", { bots: [{ id: "alpha", name: { en: "Alpha" }, model: "fireworks/kimi-k3", effort: "medium", userLayer: ["model"], state: "thinking", computer: "Studio", mainSession: "s_alpha" }] }),
-  "bot.records": resultOf("bot.records", { bots: [{ id: "alpha", name: "Alpha", face: { shape: "drop", color: "coral", eyes: "calm", temper: "bright" }, madeBy: { kind: "user" }, createdAt: 1781270000000, mainSession: "s_alpha", instructionsBytes: 10 }] }),
+  "bot.records": resultOf("bot.records", { bots: [{ id: "alpha", name: "Alpha", face: { shape: "drop", color: "coral", eyes: "calm", temper: "bright", seed: 123456789 }, madeBy: { kind: "user" }, createdAt: 1781270000000, mainSession: "s_alpha", instructionsBytes: 10 }] }),
   "bot.create": resultOf("bot.create", { bot: { id: "beta", name: "Beta", model: "fireworks/kimi-k3", madeBy: { kind: "user" }, createdAt: 1781270000000, mainSession: "s_beta", instructionsBytes: 0 } }),
   "bot.summaries": resultOf("bot.summaries", { summaries: [{ id: "alpha", last: { text: "Hi", from: "user", at: 1781270000000 }, unread: false }] }),
   "session.list": resultOf("session.list", { sessions: [{ id: "s_code_1", kind: "coding", computer: "Studio", title: "Fix login", status: "idle", startedAt: 1, updatedAt: 2, backend: "claude-code", model: "m1", effort: "high", root: "home/Studio/app", branch: "main", changes: 3, needsYou: { cards: 1, questions: 0 }, waiting: { tasks: 0, children: 1 }, archived: false }] }),

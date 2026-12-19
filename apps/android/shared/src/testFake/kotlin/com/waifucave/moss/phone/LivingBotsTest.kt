@@ -66,6 +66,30 @@ class LivingBotsTest {
         assertEquals("$what eyes", want.getInt("eyes"), got.eyes.size)
         nums(want.getJSONArray("eye0")).forEachIndexed { k, v -> near("$what eye0[$k]", v, got.eyes[0][k]) }
     }
+
+    @Test fun storedSeedDrawsTheSameFaceBeforeAndAfterRename() {
+        val original = LivingBots.makeBot("Juniper")
+        val renamed = LivingBots.makeBot("Totally Different Name", seed = original.hash)
+        assertEquals(original.shape, renamed.shape)
+        assertEquals(original.colorName, renamed.colorName)
+        assertEquals(original.color, renamed.color)
+        assertEquals(original.eye.kind, renamed.eye.kind)
+        assertEquals(original.temper, renamed.temper)
+        assertEquals(original.outline.size, renamed.outline.size)
+        for (i in original.outline.indices) {
+            near("outline[$i][0]", original.outline[i][0], renamed.outline[i][0], 1e-9)
+            near("outline[$i][1]", original.outline[i][1], renamed.outline[i][1], 1e-9)
+        }
+        val p1 = LivingBots.poseOf(original, LivingBots.wake(original, "idle"), 48.0, dark = false)
+        val p2 = LivingBots.poseOf(renamed, LivingBots.wake(renamed, "idle"), 48.0, dark = false)
+        assertEquals(p1.fill, p2.fill)
+        near("x", p1.x, p2.x, 1e-9)
+        near("y", p1.y, p2.y, 1e-9)
+        assertEquals(
+            com.waifucave.moss.phone.ui.CardPalette.botAccent("Juniper", com.waifucave.moss.phone.model.BotFaceSpec(seed = original.hash)),
+            com.waifucave.moss.phone.ui.CardPalette.botAccent("Totally Different Name", com.waifucave.moss.phone.model.BotFaceSpec(seed = original.hash)),
+        )
+    }
 }
 
 /*
