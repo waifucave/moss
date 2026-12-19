@@ -64,7 +64,7 @@ import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-ca
 import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible } from "./sealed-pages";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { Notifications } from "./notify";
-import { gateAnswer } from "./registry-gate";
+import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
@@ -2297,6 +2297,7 @@ let registryReady = false;
 let emptyAnswers = 0;
 /** Plugins with UI in the registry the runtime holds. */
 let heldUi = 0;
+const registryReads = new RegistryReadOrder();
 const optional = new OptionalCalls(log);
 
 /** The registry and the user's choices, on every connection (state is the core's: a reconnect rebuilds from it). A
@@ -2321,6 +2322,8 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     const r = SURFACES_METHODS.cardPlacement.result.safeParse(raw);
     if (r.success && pair.client === client) for (const p of r.data.placements) enginePlaced(p.card, p.place, "snapshot");
   }).catch(() => undefined);
+  if (pair.client !== client) return;
+  const acceptSnapshot = registryReads.begin();
   const [ui, settingsRaw, statusRaw] = await Promise.all([
     optional.call(client, "plugin.ui"),
     optional.call(client, "ui.settings"),
@@ -2330,8 +2333,6 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   const views = ui !== null && typeof ui === "object" && Array.isArray((ui as { plugins?: unknown }).plugins) ? (ui as { plugins: unknown[] }).plugins : [];
   const settings = UiSettings.safeParse(settingsRaw);
   if (!settings.success && settingsRaw !== undefined) log("pair: the daemon's UI settings aren't valid; the defaults apply");
-  // A read that didn't parse keeps the source as it is (a bad read is not the user choosing System).
-  if (settings.success) applyThemeSource(settings.data.appearance);
   const status = statusRaw === undefined ? undefined : PairStatus.safeParse(statusRaw);
   let extras: Record<string, UiPluginExtras> = {};
   let listed = 0;
@@ -2343,6 +2344,10 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   } catch {
     // An older daemon, or the fake: the view's own fields, else the defaults.
   }
+  // The next plugin change can finish its read while this one waits for the list.
+  if (pair.client !== client || !acceptSnapshot()) return;
+  // A read that didn't parse keeps the source as it is (a bad read is not the user choosing System).
+  if (settings.success) applyThemeSource(settings.data.appearance);
   if (status?.success === true && status.data.safeMode) runtime.setSafeMode(true);
   const plugins = readUiPlugins(views, extras, log);
   const gate = gateAnswer({ ui: plugins.length, listed, safeMode: runtime.safeMode, held: heldUi, emptyBefore: emptyAnswers });

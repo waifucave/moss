@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { EMPTY_ANSWERS_NO_LIST, EMPTY_ANSWERS_WITH_LIST, gateAnswer } from "../src/main/registry-gate";
+import { EMPTY_ANSWERS_NO_LIST, EMPTY_ANSWERS_WITH_LIST, gateAnswer, RegistryReadOrder } from "../src/main/registry-gate";
 
 /** The app's side of `loadRegistry`: the registry it holds, changed only when the gate says so. */
 function app() {
@@ -14,6 +14,30 @@ function app() {
     },
   };
 }
+
+describe("overlapping registry reads", () => {
+  test("a delayed snapshot cannot remove a new composer action, but a subsequent uninstall can", () => {
+    const reads = new RegistryReadOrder();
+    const a = app();
+    const before = reads.begin();
+    const installed = reads.begin();
+    if (installed()) a.answer(37);
+    if (before()) a.answer(36);
+    expect(a.s.applied).toEqual([37]);
+    const removed = reads.begin();
+    if (removed()) a.answer(36);
+    expect(a.s.applied).toEqual([37, 36]);
+  });
+
+  test("a newer request that has not answered does not suppress a working snapshot", () => {
+    const reads = new RegistryReadOrder();
+    const first = reads.begin();
+    const next = reads.begin();
+    expect(first()).toBe(true);
+    expect(next()).toBe(true);
+    expect(first()).toBe(false);
+  });
+});
 
 describe("an empty UI list while a shell shows", () => {
   test("non-empty, one empty answer, non-empty: the registry (and its mounted frames) is never replaced", () => {
