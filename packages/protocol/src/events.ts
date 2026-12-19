@@ -188,11 +188,9 @@ export type ReplyFile = z.infer<typeof ReplyFile>;
  *  file is left as text, `send_file` is the way to attach a file), when it names local ones that passed the checks
  *  (absent otherwise, never an empty array); optional, so a build that doesn't know it reads the message as before. */
 export const AssistantMessageEvent = ThreadBase.extend({ type: z.literal("assistant_message"), text: z.string(), files: z.array(ReplyFile).min(1).max(REPLY_FILES_MAX).optional() });
-/** Files a `send_file` call showed the person, at the call's place in the conversation, mid-turn too. `caption` is
- *  the call's one short line, when it gave one. Only files that passed the checks become entries: a refused or
- *  missing path is answered to the model in the tool's own result text and carried nowhere. Optional nowhere: this
- *  event exists only when at least one file went. */
-export const ReplyFilesEvent = ThreadBase.extend({ type: z.literal("reply_files"), files: z.array(ReplyFile).min(1).max(REPLY_FILE_SEND_TOOL_MAX), caption: utf16(500).optional() });
+/** Files a `send_file` call showed the person are a MOSS session event (`reply_files` in sessions.ts, with the
+ *  other MOSS kinds): only files that passed the checks become entries, and the event exists only when at least
+ *  one file went. A reply's own Markdown pictures ride `assistant_message.files` above. */
 /** TRANSIENT streaming chunk: broadcast-only, never persisted to the session log and never
  *  replayed on attach. Carries seq = the store's lastSeq at broadcast time (NOT its own seq) —
  *  monotonic-safe for naive lastSeq tracking, but clients MUST exempt assistant_delta from
@@ -1311,7 +1309,6 @@ export const SessionEvent = z.discriminatedUnion("type", [
   UserMessageEvent,
   TurnStartedEvent,
   AssistantMessageEvent,
-  ReplyFilesEvent,
   AssistantDeltaEvent,
   ProviderRetryEvent,
   ToolCallEvent,

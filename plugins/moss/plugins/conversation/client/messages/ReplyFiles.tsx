@@ -92,7 +92,7 @@ export function ReplyFiles({ files, ctx, caption }: { files: readonly ReplyFileV
               key={f.n}
               type="button"
               className="cl-conv-reply__chip"
-              data-gone={isGone || undefined}
+              data-gone={isGone ? "" : undefined}
               title={f.path ?? f.name}
               aria-label={S.openAttachment(f.name)}
               disabled={isGone}

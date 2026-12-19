@@ -36,7 +36,9 @@ import { computerWakePhoneLine } from "./wake-phone-line";
  *  `loadOlder()` would re-request the same page rather than progress further back. Implausible at
  *  this file's 200-event default page size (some cacheable content is the overwhelming case) and
  *  harmless even so -- a stalled re-fetch of the same page, never a crash or data loss. */
-export const HISTORY_EVENT_TYPES: ReadonlySet<SessionEvent["type"]> = new Set<SessionEvent["type"]>([
+// `reply_files` is a MOSS session event (sessions.ts), not an inherited SessionEvent variant, so the set is
+// built as strings and read as the inherited union: the phone paths below match it by its type string.
+export const HISTORY_EVENT_TYPES: ReadonlySet<SessionEvent["type"]> = new Set<string>([
   "workspace_sources_changed", "workspace_policy_changed", "workspace_operation_changed", "workspace_metadata_changed", "workspace_instructions_changed",
   "user_message",
   "assistant_message",
@@ -76,7 +78,7 @@ export const HISTORY_EVENT_TYPES: ReadonlySet<SessionEvent["type"]> = new Set<Se
   // at most `REPLY_PREVIEW_B64_MAX_LENGTH`) is kept whole by `capEvent`'s preview handling below or left out,
   // never cut in half. An old phone skips the type opaquely, as it does `hook_notice` above.
   "reply_files",
-]);
+]) as unknown as ReadonlySet<SessionEvent["type"]>;
 
 /** Truncates `value` to `cap` UTF-8 bytes (backed off to a char boundary) plus a deterministic
  *  marker recording the original total byte length. Returns `value` unchanged (the same reference)
@@ -190,7 +192,7 @@ function withPreviewsKept(capped: SessionEvent, previews: readonly { index: numb
 
 export function capEvent(event: SessionEvent, outputCap: number = DEFAULT_OUTPUT_CAP): SessionEvent {
   const files = (event as { files?: unknown }).files;
-  if ((event.type === "assistant_message" || event.type === "reply_files") && Array.isArray(files)) {
+  if ((event.type === "assistant_message" || (event.type as string) === "reply_files") && Array.isArray(files)) {
     const previews: { index: number; value: string }[] = [];
     let strippedFiles: unknown[] | undefined;
     files.forEach((f, i) => {
@@ -276,7 +278,7 @@ export function phoneViewOf(event: SessionEvent, log?: () => readonly SessionEve
   // keeps its `n`, `name`, `kind`, `state`, `size`, `reason` and `preview`; `written` and `treePath` go. The
   // preview rides along (kept whole by `capEvent` below, or left out past its ceiling): it is the picture the
   // phone draws without fetching the file.
-  if ((event.type === "assistant_message" || event.type === "reply_files") && event.files !== undefined) {
+  if ((event.type === "assistant_message" || (event.type as string) === "reply_files") && event.files !== undefined) {
     return {
       ...event,
       files: event.files.map((f) => ({

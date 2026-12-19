@@ -7140,6 +7140,10 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "type": {
+            "type": "string",
+            "const": "reply_files"
+          },
           "seq": {
             "type": "integer",
             "minimum": 0,
@@ -7147,9 +7151,16 @@
           },
           "sessionId": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
           },
           "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "epoch": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
@@ -7161,10 +7172,6 @@
           "threadId": {
             "type": "string",
             "minLength": 1
-          },
-          "type": {
-            "type": "string",
-            "const": "reply_files"
           },
           "files": {
             "minItems": 1,
@@ -7240,11 +7247,11 @@
           }
         },
         "required": [
+          "type",
           "seq",
           "sessionId",
           "ts",
           "threadId",
-          "type",
           "files"
         ]
       }

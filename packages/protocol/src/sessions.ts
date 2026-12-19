@@ -16,7 +16,7 @@ import { canonicalJson } from "./approvals";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TYPES } from "./methods";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
-import { ReplyFilesEvent } from "./events";
+import { ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
 // -------------------------------------------------------------------------------------------------
 // Bots
@@ -917,6 +917,16 @@ export const TurnStartedStamp = z.object({ messages: z.array(MessageSeq).min(1).
  *  named it, and MOSS's own refusal, the words the model was given. Recorded in the bot's conversation for the person. */
 export const AgentStartRefusedEvent = sessionEvent("agent_start_refused", { backend: utf16(128), reason: utf16(4_000) });
 
+/** The files one `send_file` call showed the person, at the call's place in the conversation, mid-turn too.
+ *  `caption` is the call's one short line, when it gave one; `threadId` is the thread the call ran on. Only
+ *  files that passed the session's checks become entries: a refused or missing path is answered to the model
+ *  in the tool's own result text and carried nowhere. This event exists only when at least one file went. */
+export const ReplyFilesEvent = sessionEvent("reply_files", {
+  threadId: z.string().min(1),
+  files: z.array(ReplyFile).min(1).max(REPLY_FILE_SEND_TOOL_MAX),
+  caption: utf16(500).optional(),
+});
+
 /** Another bot's `SendMessage`, folded into this conversation (§6.4). */
 export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000), ...delivered });
 /** Another session's `SendMessage` to this one, where neither is a bot's (§9.5: a session the person drives messaging
@@ -998,7 +1008,7 @@ export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState 
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
   BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
-  MessageDeliveryEvent, AgentStartRefusedEvent,
+  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
