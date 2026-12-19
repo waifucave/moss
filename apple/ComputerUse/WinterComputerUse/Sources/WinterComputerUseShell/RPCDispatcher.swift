@@ -21,6 +21,9 @@ public struct RequestContext: Sendable {
 public final class RPCDispatcher: @unchecked Sendable {
     public typealias Handler = (JSONValue?, RequestContext) async throws -> AnyEncodable
 
+    // Only the daemon can request a refresh, after the person opened Privacy.
+    // The delegate checks for active work again after the reply has gone out.
+    public var refreshWhenIdle: (@MainActor @Sendable () -> Void)?
     private let core: CoreService
     private let coordinator: HelperCoordinator
     private let viewHub: ViewHub
@@ -92,7 +95,15 @@ public final class RPCDispatcher: @unchecked Sendable {
 
     public func handle(method: String, params: JSONValue?, context: RequestContext = .daemon) async throws -> AnyEncodable {
         guard let route = routes[method] else { throw RPCError.unsupported("unknown method \(method)") }
-        return try await route(params, context)
+        do {
+            return try await route(params, context)
+        } catch let error as CUError {
+            if context.client == .daemon, error.code == "permission_missing",
+               error.data?["permission"] == .string("screenRecording") {
+                await refreshWhenIdle?()
+            }
+            throw error
+        }
     }
 
     /// `params` (absent = `{}`) decoded as `P`.
@@ -110,7 +121,14 @@ public final class RPCDispatcher: @unchecked Sendable {
     private func buildRoutes() {
         // The engine owns the grants too: `status` reads them (never prompting) with the helper's version, and
         // `permissions.request` raises the system prompt or opens the Privacy pane.
-        engine("status") { try await $0.status($1 as StatusParams) }
+        routes["status"] = { [weak self, core] params, context in
+            let status = try await core.status(RPCDispatcher.decode(StatusParams.self, params))
+            if context.client == .daemon, !status.permissions.screenRecording,
+               case .object(let fields) = params, fields["refreshIfDenied"] == .bool(true) {
+                await self?.refreshWhenIdle?()
+            }
+            return AnyEncodable(status)
+        }
         engine("permissions.request") { try await $0.permissionsRequest($1 as PermissionsRequestParams) }
         engine("apps.list") { try await $0.appsList($1 as AppsListParams) }
         engine("apps.openDocument") { try await $0.openDocuments($1 as OpenDocumentsParams) }

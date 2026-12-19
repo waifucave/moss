@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Description
@@ -78,14 +77,14 @@ import java.io.ByteArrayOutputStream
 
 /** The rules the composer follows, kept out of the drawing so tests can hold them (the iPhone's `ComposerView`). */
 object ComposerRules {
-    enum class Primary { stop, send, voice }
-    /** Stop while a turn runs, Send while there is text, otherwise the voice orb. */
+    enum class Primary { stop, send, microphone }
+    /** Stop while a turn runs, Send while there is text, otherwise the microphone. */
     fun primary(running: Boolean, draft: String): Primary = when {
         running -> Primary.stop
         draft.isNotEmpty() -> Primary.send
-        else -> Primary.voice
+        else -> Primary.microphone
     }
-    /** The microphone glyph shows only beside the voice orb. */
+    /** The microphone occupies the empty input’s trailing slot. */
     fun showsMic(running: Boolean, draft: String) = draft.isEmpty() && !running
     /** The picker's rows, in the iPhone's order; a row only when this conversation offers it. */
     fun rows(offers: ComposerOffers, camera: Boolean): List<String> = buildList {
@@ -101,13 +100,9 @@ object ComposerRules {
 private fun hasCamera(context: android.content.Context): Boolean =
     context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
 
-/**
- * The composer of both apps: a round pill at rest (plus, field, microphone glyph, and Send, Stop or the voice orb) that grows
- * into a rounded rectangle with a second row while its field has focus. The send contract: the field clears only when the
- * send was accepted. The microphone and the orb are visual only and hidden from TalkBack until there is voice.
- */
+/** One input slot keeps focus while the coding controls move below it. */
 @Composable
-fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, onControls: (String) -> Unit = {}) {
+fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, closeRequest: Int = 0, onControls: (String) -> Unit = {}) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -118,17 +113,22 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     var presetOpen by remember(preset.focus) { mutableStateOf(preset.focus) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val expanded = focused || presetOpen || (twoRow && pickerOpen)
+    val tall = twoRow && expanded
+    LaunchedEffect(closeRequest) {
+        if (closeRequest != 0) {
+            presetOpen = false
+            focusManager.clearFocus()
+            keyboard?.hide()
+        }
+    }
     LaunchedEffect(model.quote) {
         if (model.quote != null) { focus.requestFocus(); keyboard?.show() }
     }
     val offers = model.offers ?: ComposerOffers()
-    val modelName = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))?.base?.shortName
-        ?: ModelGroup.summary(offers.model, offers.models)
-        ?: if (offers.models.isNotEmpty() || offers.efforts.isNotEmpty() || offers.modes.isNotEmpty()) "Model and effort" else null
-    val hasRows = if (twoRow) offers.pictures || offers.files || offers.commands.isNotEmpty() || offers.modes.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
+    val hasRows = twoRow || ComposerRules.rows(offers, true).isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft)
 
-    LaunchedEffect(expanded) { if (expanded && (focused || presetOpen)) runCatching { focus.requestFocus() } }
+    LaunchedEffect(presetOpen) { if (presetOpen) { withFrameNanos { }; focus.requestFocus() } }
 
     val plus: @Composable () -> Unit = {
         Box(
@@ -137,24 +137,22 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.Add, null, tint = c.text, modifier = Modifier.size(24.dp).alpha(if (pickerOpen) 0f else 1f)) }
     }
-    val field = remember(model, c) { movableContentOf { m: Modifier ->
+    val field: @Composable (Modifier) -> Unit = { m ->
         Box(m, contentAlignment = Alignment.CenterStart) {
-            if (model.draft.isEmpty()) FadingText(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 2, modifier = Modifier.testTag("composer-hint"))
+            if (model.draft.isEmpty()) FadingText(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 2, modifier = Modifier.fillMaxWidth().testTag("composer-hint"),
+                textAlign = if (expanded) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.Center)
             BasicTextField(
                 model.draft, { model.draft = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { focused = it.isFocused }
+                modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onFocusChanged {
+                    focused = it.isFocused
+                }
                     .semantics { contentDescription = model.placeholder },
             )
         }
-    } }
+    }
     val trailing: @Composable () -> Unit = {
         Row(Modifier.testTag("composer-trailing"), verticalAlignment = Alignment.CenterVertically) {
-            if (ComposerRules.showsMic(model.isRunning, model.draft)) {
-                Box(Modifier.size(40.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Mic, null, tint = c.text, modifier = Modifier.size(24.dp))
-                }
-            }
             when (primary) {
                 ComposerRules.Primary.stop -> InverseCircle(36.dp, "Stop", onClick = { scope.launch { model.stop() } }) {
                     if (model.isInterrupting) CircularProgressIndicator(Modifier.size(18.dp), color = c.onInverse, strokeWidth = 2.dp)
@@ -163,9 +161,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, onClick = {
                     scope.launch { if (model.send()) focusManager.clearFocus() }
                 }) { Icon(Icons.Filled.ArrowUpward, null, tint = c.onInverse, modifier = Modifier.size(20.dp)) }
-                ComposerRules.Primary.voice -> InverseCircle(34.dp, null) {
-                    Icon(Icons.Filled.GraphicEq, null, tint = c.onInverse, modifier = Modifier.size(20.dp))
-                }
+                ComposerRules.Primary.microphone -> Icon(Icons.Outlined.Mic, null, tint = c.text,
+                    modifier = Modifier.size(44.dp).padding(10.dp).clearAndSetSemantics {})
             }
         }
     }
@@ -178,45 +175,46 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     }) {
         model.quote?.let { QuoteStrip(it) { model.replyTo(null) } }
         if (model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()) StagedStrip(model)
-        val shape = RoundedCornerShape(if (expanded) 28.dp else 24.dp)
-        Column(
-            Modifier.padding(start = if (expanded) 12.dp else 28.dp, end = if (expanded) 12.dp else 28.dp, bottom = if (expanded) 12.dp else 8.dp)
-                .fillMaxWidth()
-                .shadow(6.dp, shape, ambientColor = c.text.copy(alpha = 0.25f), spotColor = c.text.copy(alpha = 0.25f))
-                .background(c.softButton, shape)
-                .border(0.5.dp, c.stroke, shape)
-                .animateContentSize()
-                .testTag("composer-row"),
-        ) {
-            if (expanded) {
-                field(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp))
-                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (hasRows) plus()
-                    if (twoRow) {
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            if (modelName != null) ModelEffortChip(modelName, offers.effort, onClick = { onControls(Controls.MODEL) }, modifier = Modifier.weight(1f, fill = false))
-                            LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { onControls(Controls.LEVEL) })
-                        }
-                    } else Spacer(Modifier.weight(1f))
-                    trailing()
-                }
-            } else {
-                Row(
-                    // At least 48 dp, and as tall as the field needs (a hint that wraps at a large text size).
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (hasRows) 2.dp else 16.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (hasRows) plus()
-                    field(Modifier.weight(1f).padding(horizontal = 4.dp))
-                    trailing()
-                }
-            }
+        ComposerFrame(tall, field, { if (hasRows) plus() else Spacer(Modifier.width(44.dp)) }, trailing) {
+            val group = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))
+            ModelEffortChip(group?.base?.shortName ?: group?.title ?: "Model and effort", offers.effort,
+                onClick = { onControls(Controls.MODEL) }, modifier = Modifier.weight(1f))
+            LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { onControls(Controls.LEVEL) })
         }
     }
 }
 
 @Composable
-private fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+internal fun ComposerFrame(tall: Boolean, field: @Composable (Modifier) -> Unit, plus: @Composable () -> Unit,
+                           trailing: @Composable () -> Unit, controls: @Composable RowScope.() -> Unit) {
+    val c = MossTheme.colors
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        Modifier.padding(horizontal = 22.dp).padding(bottom = if (LocalTabSpace.current > 0.dp) 10.dp else 12.dp)
+            .fillMaxWidth()
+            .shadow(6.dp, shape, ambientColor = c.text.copy(alpha = 0.25f), spotColor = c.text.copy(alpha = 0.25f))
+            .background(c.softButton, shape)
+            .border(0.5.dp, c.stroke, shape)
+            .animateContentSize()
+            .testTag("composer-row"),
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = if (tall) 12.dp else 2.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (!tall) { plus() }
+            field(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 7.dp))
+            if (!tall) trailing()
+        }
+        if (tall) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(bottom = 4.dp).testTag("session-controls"),
+            verticalAlignment = Alignment.CenterVertically) {
+            plus()
+            controls()
+            trailing()
+        }
+    }
+}
+
+@Composable
+internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val c = MossTheme.colors
     val base = Modifier.size(44.dp)
     val m = if (onClick != null && label != null) base.clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label }

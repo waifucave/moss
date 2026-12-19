@@ -1,5 +1,4 @@
-/* The device preview: a bar with the device and its buttons, a stage, and the device's frame (a dark bezel) around the live screen.
-   Plain and neutral: every colour is a token. */
+/* Device preview */
 .pv {
   box-sizing: border-box;
   display: flex;
@@ -61,23 +60,12 @@
   background: var(--moss-color-raised, #F7F7F7);
 }
 
-/* The device's frame: a bezel around the screen, round at its outer corners only. */
-.pv__bezel {
-  box-sizing: border-box;
-  flex: none;
-  display: flex;
-  padding: 14px;
-  max-width: 100%;
-  max-height: 100%;
-  border-radius: 44px;
-  background: var(--moss-color-text-secondary, #3A3A3A);
-}
+.pv__select { flex: 1; min-width: 0; }
 
 .pv__screen {
   display: block;
-  max-width: 100%;
-  max-height: 100%;
-  border-radius: 30px;
+  flex: none;
+  outline: 1px solid var(--moss-color-hairline, #E8E8E8);
   background: var(--moss-color-surface, #FFFFFF);
   touch-action: none;
   cursor: pointer;

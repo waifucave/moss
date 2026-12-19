@@ -36,6 +36,9 @@ import { projectRecords } from "../sessions/wire";
 import { mountSyncStreams } from "./streams";
 
 const PREFIX = "transcript:";
+// AgentManager and CodeAgentService open agent_ ids as coding or agent views locally.
+// They use the agent protocol (agents/remote.ts), outside the host's c_ and a_ transcript namespaces.
+const AGENT_STREAM_ID = /^agent_[A-Za-z0-9_-]{6,64}$/;
 /** Entries per push or pull. */
 const BATCH = 500;
 
@@ -121,7 +124,7 @@ export class SessionRecordSync {
     this.#o = o;
     const t = o.transport;
     this.#offs.push(o.host.tap(({ record, view }) => {
-      if (view.computer !== o.computer()) return;
+      if (view.computer !== o.computer() || AGENT_STREAM_ID.test(view.id)) return;
       const box = this.#outbox.get(record.sessionId) ?? { view, records: [] };
       box.view = view;
       box.records.push(record);
@@ -137,6 +140,7 @@ export class SessionRecordSync {
         this.#mustBeComputer(from);
         const heads: Record<string, { seq: number; epoch: number }> = {};
         for (const v of o.host.list()) {
+          if (AGENT_STREAM_ID.test(v.id)) continue;
           const stream = `${PREFIX}${v.id}`;
           if (names && !names.has(stream)) continue;
           const n = o.host.head(v.id);
@@ -152,7 +156,7 @@ export class SessionRecordSync {
         const id = sessionOf(p?.stream);
         if (!id || typeof p?.after !== "number" || typeof p.limit !== "number") throw new ContractError("invalid", "sync.pull: bad params");
         const view = o.host.get(id);
-        if (!view) return { entries: [], more: false };
+        if (!view || AGENT_STREAM_ID.test(id)) return { entries: [], more: false };
         const limit = Math.min(Math.max(1, Math.floor(p.limit)), BATCH);
         const records = o.host.history(id, { afterSeq: p.after, limit: limit + 1 });
         const page = records.slice(0, limit);
@@ -162,6 +166,7 @@ export class SessionRecordSync {
         this.#mustBeComputer(from);
         const p = raw as { stream?: unknown; base?: unknown; entries?: unknown; head?: unknown; late?: unknown } | undefined;
         const id = sessionOf(p?.stream);
+        if (id && AGENT_STREAM_ID.test(id)) return { ok: false, reason: "refused" };
         if (p?.late === true && id && Array.isArray(p.entries)) return this.#takeLate(id, p.entries as Entry[], from, typeof (p as { earlierId?: unknown }).earlierId === "string" ? (p as { earlierId: string }).earlierId : undefined);
         if (!id || typeof p?.base !== "number" || !Array.isArray(p.entries)) throw new ContractError("invalid", "sync.push: bad params");
         return this.#take(id, p.base, p.entries as Entry[], from, typeof p.head === "number" ? p.head : undefined);
@@ -244,12 +249,18 @@ export class SessionRecordSync {
   }
 
   async #catchUpOnce(peer: string): Promise<number> {
+    this.#mustBeComputer(peer);
     const link = await this.#o.transport.connect(peer);
     const { heads } = await link.request<{ heads: Record<string, { seq: number; epoch: number }> }>("sync.heads", { prefixes: [PREFIX] });
+    this.#mustBeComputer(peer);
+    let skipped = 0;
     let taken = 0;
     for (const [stream, head] of Object.entries(heads)) {
       const id = sessionOf(stream);
       if (!id || this.#o.deleted?.(id, undefined, Number.POSITIVE_INFINITY)) continue;
+      // Older peers advertised these alongside ordinary sessions. Skip the entire stream before
+      // any overlap comparison, fork recovery or ingest, even when it has more than one page.
+      if (AGENT_STREAM_ID.test(id)) { skipped++; continue; }
       // This computer holds more than the writer: the record at the writer's head tells whether it's the same log
       // (the epoch first, then the record itself); what follows it here is this computer's own, a fork.
       const have = this.#o.host.head(id);
@@ -272,6 +283,7 @@ export class SessionRecordSync {
         const after = Math.max(-1, have - 2);
         const page = await link.request<{ entries: Entry[]; more: boolean }>("sync.pull", { stream, after, limit: BATCH });
         if (page.entries.length === 0) break;
+        this.#mustBeComputer(peer);
         const r = this.#take(id, after, page.entries, peer);
         if (!r.ok) {
           if (r.reason === "fork") await this.#forkDone(id);
@@ -281,6 +293,7 @@ export class SessionRecordSync {
         if (!page.more) break;
       }
     }
+    if (skipped) this.#log(`skipped ${skipped} agent transcript(s) during catch-up from ${peer}`);
     return taken;
   }
 
@@ -462,6 +475,7 @@ export class SessionRecordSync {
         const after = Math.max(-1, have - 2);
         const page = await link.request<{ entries: Entry[]; more: boolean }>("sync.pull", { stream, after, limit: BATCH });
         if (page.entries.length === 0) break;
+        this.#mustBeComputer(peer);
         const r = this.#take(id, after, page.entries, peer);
         if (!r.ok || !page.more) break;
       }
@@ -486,7 +500,7 @@ export class SessionRecordSync {
    *  once it took them. What it can't take now (its own turn running: lane D refuses then, to be asked again; or no
    *  link) is tried again on the next link and on a timer, backing off to a minute. */
   async #sendLate(id: string): Promise<void> {
-    if (this.#sendingLate.has(id) || this.#closed) return;
+    if (AGENT_STREAM_ID.test(id) || this.#sendingLate.has(id) || this.#closed) return;
     this.#sendingLate.add(id);
     let again = false;
     try {

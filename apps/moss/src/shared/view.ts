@@ -85,13 +85,11 @@ export interface MossView {
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
    *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
   notices?: { unseen: number; items: NoticeRow[] };
-  /** Who runs the bots now (the engine's lease, `main.get` and `lease_changed`), when it isn't this computer: another
-   *  computer runs them, or this one can't reach that computer and they are paused. Absent while this computer runs
-   *  them (or while the lease hasn't been read). `name` is that computer's name when this computer knows it. */
+  /** Who runs the bots now (the engine's lease, `main.get` and `lease_changed`), when known. Absent before the first read. `name` is that computer's name when this computer knows it. */
   botsRun?: BotsRunRow;
 }
 
-/** One quiet line in the bots list: who runs the bots, when it isn't this computer. */
+/** One quiet line in the bots list: who runs the bots. */
 export interface BotsRunRow {
   state: "running" | "paused";
   name?: string;
@@ -333,7 +331,7 @@ export interface SettingsView {
   /** The keys and sign-ins of the plugins that have any (models, voices): their state, never a key. */
   signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
   /** The approval level of each computer (this one first). */
-  computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true }[] | "waiting";
+  computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true; screenUnavailable?: "Offline" | "No display" }[] | "waiting";
   devices: { id: string; name: string; kind: string; here?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
   /** How agents reach other environments (`computers.mode`), as the one settings list describes it: its title, choices
    *  and help, and the choice in force. Absent while the engine hasn't answered the list. */
@@ -401,7 +399,7 @@ export interface ModelRow {
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string }
 
 /** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
-export type ShowWhat = { bot: string } | { page: "settings" };
+export type ShowWhat = { bot: string } | { page: "settings"; section?: "menu-bar" };
 
 /** The notifier's switches, by its own field names. */
 export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sounds"] as const;
@@ -412,6 +410,9 @@ export type NotificationSwitches = Record<NotificationKey, boolean>;
 export type Theme = "light" | "dark" | "system";
 
 export interface MossBridge {
+  menuDraft?(bot: string): Promise<string>;
+  menuPreferences?(change?: { enabled: boolean; shortcut: string }): Promise<MenuPreferences | undefined>;
+  menuAction?(action: MenuAction): void;
   view(): Promise<MossView>;
   onView(fn: (view: MossView) => void): () => void;
   /** What the window shows now: a bot's conversation, or a page with none (presence's `showing`). */
@@ -438,7 +439,7 @@ export interface MossBridge {
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
   releaseAttachments(ids: readonly string[]): void;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
-  createBot(name: string, model?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
+  createBot(name: string, model?: string, material?: BotFace["material"]): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
   routines(bot: string): Promise<RoutineRow[] | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */
@@ -474,6 +475,10 @@ export interface MossBridge {
   appearance(): Promise<{ theme: Theme } | { waiting: true }>;
   /** A person's pick of the look; main takes it only right after their own press, and applies it once the engine kept it. */
   setAppearance(theme: Theme): Promise<boolean>;
+  /** The app-icon choice main keeps (`app-icon.json`): automatic, or one face of the six. */
+  appIcon(): Promise<string>;
+  /** A person's pick of the app icon; main takes it only right after their own press and wears it at once. */
+  setAppIcon(choice: string): Promise<boolean>;
   /** The notifier's own switches (the `moss/notifications` plugin's settings, as MOSS Code's Settings and its Plugins page edit
    *  them): none when the engine has no such plugin. */
   notifications(): Promise<NotificationSwitches | { waiting: true }>;
@@ -607,3 +612,6 @@ export const MOOD_WORDS: Readonly<Record<ActivityState, string>> = {
   done: "Done",
   asleep: "Asleep",
 };
+
+export interface MenuPreferences { enabled: boolean; shortcut: string; tip: boolean; selected?: string; unavailable?: boolean }
+export type MenuAction = { bot: string; draft: string } | { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true };

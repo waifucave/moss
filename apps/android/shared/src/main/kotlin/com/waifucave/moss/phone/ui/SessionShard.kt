@@ -272,25 +272,29 @@ private class Shard(id: String, cut: String) {
     }
 }
 
+/** Shared default from the desktop shard library. The session controls motion only. */
+internal fun personalShardSeed() = "session-5"
+
 @Composable
-internal fun SessionShard(row: SessionRow, size: Dp, working: Boolean = false) {
+internal fun PersonalShard(row: SessionRow?, size: Dp, working: Boolean = false) {
     val still = LocalStill.current || LocalInspectionMode.current || animationsOff()
     val cut = when { !still || size.value >= 56 -> "full"; size.value >= 32 -> "mid"; size.value >= 20 -> "small"; else -> "tiny" }
-    val shard = remember(row.id,cut) { Shard(row.id,cut) }
+    val seed = personalShardSeed()
+    val shard = remember(seed, cut) { Shard(seed, cut) }
     val ink = MossTheme.colors.text
-    val asleep = row.motion == SessionMotion.ended
-    val active = !asleep && (row.needsYou?.total ?: 0) == 0 && row.motion == SessionMotion.running
-    var wasBusy by remember(row.id) { mutableStateOf(false) }
-    var done by remember(row.id) { mutableStateOf(false) }
-    LaunchedEffect(active,working,asleep,still) {
+    val asleep = row?.motion == SessionMotion.ended
+    val active = !asleep && (row?.needsYou?.total ?: 0) == 0 && row?.motion == SessionMotion.running
+    var wasBusy by remember(row?.id) { mutableStateOf(false) }
+    var done by remember(row?.id) { mutableStateOf(false) }
+    LaunchedEffect(row?.id,active,working,asleep,still) {
         done = wasBusy && !active && !working && !asleep && !still
         wasBusy = active || working
         if (done) { delay(3400); done = false }
     }
-    var time by remember(row.id,active,working,asleep,still,done) { mutableDoubleStateOf(0.0) }
+    var time by remember(row?.id,active,working,asleep,still,done) { mutableDoubleStateOf(0.0) }
     var visible by remember { mutableStateOf(false) }
     val front = inFront()
-    if (visible && !still && front) LaunchedEffect(row.id,active,working,asleep,done) {
+    if (visible && !still && front) LaunchedEffect(row?.id,active,working,asleep,done) {
         val start = android.os.SystemClock.uptimeMillis()
         while (true) {
             delay(if (active || working || done) 65L else 350L)

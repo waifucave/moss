@@ -18,7 +18,7 @@ import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 import type { BotSetting, MossBridge } from "../src/shared/view";
 
 GlobalRegistrator.register();
-const noop = new Proxy({}, { get: () => () => undefined });
+const noop = new Proxy({}, { get: (_, key) => key === "createRadialGradient" ? () => ({ addColorStop() {} }) : () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
@@ -77,7 +77,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
   const real: MossBridge = {
     view: async () => engine.view(), onView: (fn) => engine.onView(fn), showing: () => {}, pendingShow: async () => undefined, onShow: () => () => {},
     conversation: (b, before) => engine.conversation(b, before), onMessage: none,
-    send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m) => engine.createBot(n, m), markRead: () => {},
+    send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material) => engine.createBot(n, m, material), markRead: () => {},
     routines: (b) => engine.routines(b), routineInstructions: (b, id) => engine.routineInstructions(b, id), runRoutine: (id) => engine.runRoutine(id),
     editRoutine: (b, id, p) => engine.editRoutine(b, id, p), memory: (b) => engine.memory(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
@@ -87,7 +87,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     settings: () => engine.settings(), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l), setAttachMode: (m) => engine.setAttachMode(m),
-    appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t),
+    appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
     notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
     pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),
@@ -378,18 +378,23 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("Appearance: the look is a choice of light, dark or the system's, read from the engine and kept there on a press; no theme plugin or text size row", async () => {
+  test("Appearance: the look is a choice of light, dark or the system's, read from the engine and kept there on a press, and the app icon is automatic or one face, kept by main on a press; no theme plugin or text size row", async () => {
     const { e } = await setup();
     const r = render(h(SettingsPage, { bots: [], section: "appearance" }));
     await until(() => r.container.querySelector('[role=radiogroup][aria-label="Light or dark"]') !== null);
     const theme = r.container.querySelector('[role=radiogroup][aria-label="Light or dark"]')!;
     await until(() => callsOf(e, "ui.settings").length >= 1);
     expect(theme.querySelector("[aria-checked=true]")?.textContent).toBe("System");
-    expect(r.container.querySelectorAll("[role=radiogroup]")).toHaveLength(1);
+    // Two choices on this page: the look, and the app icon (automatic, or one face kept by main).
+    expect(r.container.querySelectorAll("[role=radiogroup]")).toHaveLength(2);
+    const icon = r.container.querySelector('[role=radiogroup][aria-label="App icon"]')!;
+    expect(icon.querySelector("[aria-checked=true]")?.textContent).toBe("Changes on its own");
     await act(async () => { fireEvent.click([...theme.querySelectorAll("button")].find((b) => b.textContent === "Dark")!); });
     await until(() => callsOf(e, "ui.set").length === 1);
     expect(callsOf(e, "ui.set")[0]).toEqual({ patch: { appearance: "dark" } });
     expect(theme.querySelector("[aria-checked=true]")?.textContent).toBe("Dark");
+    await act(async () => { fireEvent.click([...icon.querySelectorAll("button")].find((b) => b.textContent === "Wink")!); });
+    await until(() => icon.querySelector("[aria-checked=true]")?.textContent === "Wink");
     r.unmount();
   });
 
@@ -698,6 +703,16 @@ describe("Settings", () => {
     const again = render(h(SetupGuide, { setup: undefined, botName: "Alpha", initialStep: "relay", onClose: () => {}, onDone: () => {} }));
     await until(() => (again.container.querySelector("[data-setup-relay=off] input") as HTMLInputElement | null)?.checked === true);
     again.unmount();
+  });
+
+  test("the Face tab changes material on the same bot", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
+    await until(() => r.container.querySelector("[data-material=glow]") !== null);
+    await click(r.container.querySelector("[data-material=glow]"));
+    await until(() => callsOf(e, "bot.edit").length === 1);
+    expect(callsOf(e, "bot.edit")[0]).toMatchObject({ id: "juniper", patch: { face: { material: "glow" } } });
+    r.unmount();
   });
 
   test("one bot's page: its name, model, instructions size and face pins, each change a bot.edit", async () => {
@@ -1146,6 +1161,22 @@ describe("a bot's memory", () => {
 });
 
 describe("making a bot", () => {
+  test("the new bot previews both materials and saves Glow", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {} }));
+    await click(r.container.querySelector('[aria-label="New bot"]'));
+    await until(() => r.container.querySelector("[data-new-bot-model]") !== null);
+    await act(async () => { fireEvent.change(r.container.querySelector(".new-bot input")!, { target: { value: "Wren" } }); });
+    expect(r.container.querySelectorAll('.bot-materials canvas[data-face="Wren"]').length).toBe(2);
+    expect(r.container.querySelector("[data-material=flat]")!.getAttribute("aria-pressed")).toBe("true");
+    await click(r.container.querySelector("[data-material=glow]"));
+    expect(r.container.querySelector(".new-bot > canvas")!.getAttribute("data-material-fill")).toBe("glow");
+    await click(r.container.querySelector("[data-make-bot]"));
+    await until(() => callsOf(e, "bot.create").length === 1);
+    expect(callsOf(e, "bot.create")[0]).toMatchObject({ name: "Wren", face: { material: "glow" } });
+    r.unmount();
+  });
+
   test("the + flow offers only the models the person has set up, and the bot is made with the one chosen", async () => {
     const { e, engine } = await setup();
     const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {} }));
@@ -1164,11 +1195,11 @@ describe("making a bot", () => {
 });
 
 describe("who runs the bots, in the list", () => {
-  test("here says nothing; another environment one quiet line; unreachable paused, with the question mark saying the bots carry on when it is back", async () => {
+  test("here and elsewhere one quiet line; unreachable paused, with the question mark saying the bots carry on when it is back", async () => {
     const { engine } = await setup();
     const base = engine.view();
     const here = render(h(BotList, { view: base, page: { page: "plugins" }, onPage: () => {} }));
-    expect(here.container.querySelector("[data-bots-run]")).toBeNull();
+    expect(here.container.querySelector("[data-bots-run]")?.textContent).toContain("Running on Studio");
     here.unmount();
     const running = render(h(BotList, { view: { ...base, botsRun: { state: "running" as const, name: "Laptop" } }, page: { page: "plugins" }, onPage: () => {} }));
     expect(running.container.querySelector("[data-bots-run='running']")?.textContent).toContain("Running on Laptop");

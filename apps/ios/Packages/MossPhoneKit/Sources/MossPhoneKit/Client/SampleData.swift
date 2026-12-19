@@ -600,6 +600,11 @@ public enum SampleData {
                         apps: ["moss"], kind: "text", value: .text("Alpha"),
                         belongs: .bot("alpha"), change: .yes, asOf: studioAt),
                     SettingsEntry(
+                        id: "bot:alpha.material", section: "bot:alpha", title: "Alpha: material",
+                        apps: ["moss"], kind: "choice",
+                        choices: [SettingChoice(value: .text("flat"), title: "Flat"), SettingChoice(value: .text("glow"), title: "Glow")],
+                        value: .text("flat"), belongs: .bot("alpha"), change: .yes, asOf: studioAt),
+                    SettingsEntry(
                         id: "bot:alpha.visualAnswers", section: "bot:alpha", title: "Alpha: visual answers",
                         help: "Buttons, charts and forms in its replies.",
                         apps: ["moss"], kind: "toggle", value: .bool(true),

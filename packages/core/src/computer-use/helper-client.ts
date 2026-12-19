@@ -150,6 +150,9 @@ export class HelperClient {
   private mismatchedHelperRunning = false;
   /** The last handshake found a helper older than `HELPER_MIN_VERSION` (its version), until one succeeds. */
   private lastOutdated: string | undefined;
+  private readonly requestedGrants = new Set<keyof HelperPermissions>();
+  private grantTimer: ReturnType<typeof setTimeout> | undefined;
+  private grantCheck = 0;
   private permissionsCache: HelperPermissions | undefined;
   private closedByUs = false;
   private connectionGeneration = 0;
@@ -361,6 +364,7 @@ export class HelperClient {
   private onClose(conn: HelperConnection): void {
     if (this.conn !== conn && this.conn !== undefined) return;
     const wasOurs = this.conn === conn;
+    if (wasOurs) this.permissionsCache = undefined;
     this.conn = undefined;
     for (const [id, p] of this.pending) {
       this.pending.delete(id);
@@ -424,6 +428,36 @@ export class HelperClient {
     try { return this.launcher.installed(this.appPath); } catch { return false; }
   }
 
+  /** Only following a person's request. A stale helper retires itself if idle, then
+   * the next check uses the normal verified launch. Never replay a tool or a prompt. */
+  followGrant(kind: keyof HelperPermissions, intervalMs = 3_000, attempts = 40): void {
+    clearTimeout(this.grantTimer);
+    this.requestedGrants.add(kind);
+    const check = ++this.grantCheck;
+    const tick = async (): Promise<void> => {
+      if (check !== this.grantCheck) return;
+      try {
+        const refresh = this.requestedGrants.has("screenRecording") && attempts > 1;
+        let status = await this.request<StatusResult>("status", refresh ? { refreshIfDenied: true } : {}, { timeoutMs: 5_000 });
+        if (refresh && !status.permissions.screenRecording) {
+          // The shell retires after sending its answer, only if still idle.
+          await new Promise(resolve => setTimeout(resolve, Math.min(600, intervalMs)));
+          if (check !== this.grantCheck) return;
+          if (!this.connected) status = await this.request<StatusResult>("status", {}, { timeoutMs: 5_000 });
+        }
+        if (check !== this.grantCheck) return;
+        this.permissionsCache = status.permissions;
+        for (const grant of this.requestedGrants) if (status.permissions[grant]) this.requestedGrants.delete(grant);
+        if (!this.requestedGrants.size) return;
+      } catch { /* The system may itself have closed the app. Retry within this press's budget. */ }
+      if (check !== this.grantCheck) return;
+      if (--attempts <= 0) { this.requestedGrants.clear(); return; }
+      this.grantTimer = setTimeout(tick, intervalMs);
+      this.grantTimer.unref?.();
+    };
+    void tick();
+  }
+
   /** What Settings → Computer Use shows. Never launches the helper; asks a connected one for its status. */
   async status(): Promise<HelperStatus> {
     let installed = false;
@@ -451,6 +485,9 @@ export class HelperClient {
   }
 
   close(): void {
+    this.grantCheck++;
+    this.requestedGrants.clear();
+    clearTimeout(this.grantTimer);
     const conn = this.conn;
     if (conn !== undefined) this.drop(conn);
   }

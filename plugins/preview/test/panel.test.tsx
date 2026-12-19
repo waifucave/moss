@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fitScreen } from "../client/screen";
 import { PreviewPanel, screenDecoders } from "../client";
 import { AVCC_TAG } from "../shared/avcc";
 import { ENDED_EVENT, FRAMES_STREAM, type OpenAnswer, type StatusAnswer } from "../shared/protocol";
@@ -120,17 +121,15 @@ describe("the panel's states", () => {
     mount(f);
     await flush();
     expect(f.accepted()).toEqual([FRAMES_STREAM]);
-    fireEvent.click(screen.getByText(text("preview.show")));
     await flush();
     expect(f.calls.find((c) => c.name === "open")?.args).toMatchObject({ udid: UDID });
-    expect(document.querySelector('[data-preview="bezel"] canvas')).not.toBeNull();
+    expect(document.querySelector('.pv__stage canvas')).not.toBeNull();
   });
 
   test("when the stream can't be started it says what the host half said, as text, and draws no screen", async () => {
     const f = fakes(READY_STATUS, { kind: "cannot-stream", message: "download:baguette/Baguette isn't ready" });
     mount(f);
     await flush();
-    fireEvent.click(screen.getByText(text("preview.show")));
     await flush();
     expect(status()?.textContent).toContain("download:baguette/Baguette isn't ready");
     expect(document.querySelector("canvas")).toBeNull();
@@ -151,7 +150,6 @@ async function streaming() {
   const f = fakes(READY_STATUS, STREAMING);
   mount(f);
   await flush();
-  fireEvent.click(screen.getByText(text("preview.show")));
   await flush();
   return f;
 }
@@ -245,6 +243,41 @@ describe("touch and typing", () => {
     const tap = f.calls.find((c) => c.name === "tap")!;
     // (211 - 10) / 402 of 1206 = 603; (457 - 20) / 874 of 2622 = 1311.
     expect(tap.args).toEqual({ udid: UDID, x: 603, y: 1311, frameWidth: 1206, frameHeight: 2622 });
+  });
+
+  test("native point size caps both axes, and a narrow or short panel keeps the centre", async () => {
+    const f = await ready();
+    const canvas = document.querySelector("canvas")!;
+    expect(canvas.style.width).toBe("402px");
+    expect(canvas.style.height).toBe("874px");
+    expect(document.querySelector(".pv__bezel")).toBeNull();
+    for (const [w, h, scale] of [[1000, 1000, 1], [201, 990, 0.5], [900, 437, 0.5]] as const) {
+      const fit = fitScreen(402, 874, w, h);
+      expect(fit).toEqual({ width: 402 * scale, height: 874 * scale, scale });
+      canvas.getBoundingClientRect = () => new DOMRect(10, 20, fit.width, fit.height);
+      const event = { clientX: 10 + fit.width / 2, clientY: 20 + fit.height / 2 };
+      fireEvent.mouseDown(canvas, event);
+      fireEvent.mouseUp(canvas, event);
+      await flush();
+      expect(f.calls.at(-1)?.args).toMatchObject({ x: 603, y: 1311 });
+    }
+  });
+
+  test("live input sends down, move and up through the scaled screen", async () => {
+    const f = fakes(READY_STATUS, { ...STREAMING, liveInput: true });
+    mount(f);
+    await flush();
+    await act(async () => {
+      await f.push(chunk(AVCC_TAG.config, bytes(1, 100, 0, 30)));
+      await f.push(chunk(AVCC_TAG.key, bytes(5)));
+    });
+    const canvas = document.querySelector("canvas")!;
+    const event = { pointerId: 1, button: 0, clientX: 211, clientY: 457 };
+    fireEvent.pointerDown(canvas, event);
+    fireEvent.pointerMove(canvas, { ...event, clientY: 357 });
+    fireEvent.pointerUp(canvas, { ...event, clientY: 257 });
+    await flush();
+    expect(f.calls.filter((c) => c.name === "touch").map((c) => [c.args.phase, c.args.x, c.args.y])).toEqual([["down", 603, 1311], ["move", 603, 1011], ["up", 603, 711]]);
   });
 
   test("a drag is a swipe from where it began to where it ended", async () => {
@@ -361,13 +394,13 @@ describe("touch and typing", () => {
     ] }, STREAMING);
     mount(f);
     await flush();
-    fireEvent.click(screen.getByText(text("preview.show")));
     await flush();
     const before = f.calls.filter((c) => c.name === "close").length;
     fireEvent.change(document.querySelector("select")!, { target: { value: "11111111-2222-3333-4444-555555555555" } });
     await flush();
     expect(f.calls.filter((c) => c.name === "close").length).toBe(before + 1);
-    expect(document.querySelector("canvas")).toBeNull();
+    expect(f.calls.filter((c) => c.name === "open").at(-1)?.args.udid).toBe("11111111-2222-3333-4444-555555555555");
+    expect(document.querySelector("canvas")).not.toBeNull();
   });
 
   test("closing the panel tells the host half to close the screen", async () => {

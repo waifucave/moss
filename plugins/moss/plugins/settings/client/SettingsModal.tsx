@@ -625,6 +625,18 @@ function Page({ props }: { props: SettingsModalProps }) {
               <Choice wrap label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
             </Row>
           )}
+          {props.hideRows?.includes("appIcon") ? null : (
+            <Row label={S.appIcon} help={S.appIconDetail}>
+              <Choice
+                label={S.appIcon}
+                value={values.appearance.appIcon ?? "auto"}
+                options={["auto", "1", "2", "3", "4", "5", "6"] as const}
+                labels={S.appIcons}
+                onChange={(v) => onChange("appearance.appIcon", v)}
+                path="appearance.appIcon"
+              />
+            </Row>
+          )}
           {props.hideRows?.includes("textSize") ? null : (
             <Row label={S.textSize}>
               <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
@@ -718,8 +730,8 @@ function Page({ props }: { props: SettingsModalProps }) {
                   <span className="cl-settings__level" data-level={l.level}>{name(l.level)}</span>
                 )}
                 {props.onWatchScreen && !l.here ? (
-                  <button type="button" className="cl-settings__button" data-watch-screen aria-label={S.watchScreenOf(l.computer)} onClick={() => props.onWatchScreen?.(l.computer)}>
-                    {S.watchScreen}
+                  <button type="button" className="cl-settings__button" data-watch-screen disabled={!!l.screenUnavailable} aria-label={l.screenUnavailable ? `${l.computer} — ${l.screenUnavailable}` : S.watchScreenOf(l.computer)} onClick={() => props.onWatchScreen?.(l.computer)}>
+                    {l.screenUnavailable ?? S.watchScreen}
                   </button>
                 ) : null}
               </Row>
@@ -732,6 +744,7 @@ function Page({ props }: { props: SettingsModalProps }) {
         <>
           <h3 className="cl-settings__subhead">{S.devices}</h3>
           <p className="cl-settings__note">{S.devicesDetail}</p>
+          {values.botsRun && <p className="cl-settings__note" role="status">{values.botsRun}</p>}
           {values.devices.map((d) => (
             <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words))].filter(Boolean).join(" · ")}>
               {d.kind === "computer" && !d.main && props.onMakeMain && (
@@ -849,4 +862,3 @@ export function SettingsModal(props: SettingsModalProps) {
     </SettingsFrame>
   );
 }
-

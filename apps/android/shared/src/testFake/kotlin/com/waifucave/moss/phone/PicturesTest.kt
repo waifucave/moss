@@ -55,12 +55,23 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    Picture("code-58-selected-session", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "Open the side panel"),
+    code("59-working-dots", FakeLaunch.of(Screen.session, scenario = Scenario.midTurn, openID = "c1")),
+    code("55-empty-home", FakeLaunch.of(scenario = Scenario.quiet)),
+    Picture("code-56-canvas", true, FakeLaunch.of(scenario = Scenario.quiet).still(), press = "Canvas"),
+    Picture("code-57-environments", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments"),
+    moss("75-files", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Files"),
+    moss("76-chat-tabs", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("68-quoted", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("69-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "swipe-message"),
     moss("70-message-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "hold-message"),
     moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "bot-top-face"),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
-    moss("67-thinking-face", FakeLaunch.of(Screen.conversation, scenario = Scenario.midTurn)),
+    moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
+    moss("72-jump-thinking", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
+    moss("73-jump-answer", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
+    moss("74-selected-edge", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Open the side panel"),
+    moss("67-thinking-dots", FakeLaunch.of(Screen.conversation, scenario = Scenario.midTurn)),
     moss("64-eight-moods", FakeLaunch.of(scenario = Scenario.multiHost)),
     code("54-reply-files", FakeLaunch.of(Screen.session, openID = "c1")),
     code("52-script-closed", FakeLaunch.of(Screen.session, openID = "c1")),
@@ -243,6 +254,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
     @Test fun picture() {
         // The test activity has a title bar; a phone app has none.
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val sampleClient = picture.launch.client()
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 Themed(dark, picture.fontScale) {
@@ -254,6 +266,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                     BotMood.entries.forEach { mood ->
                                         Row(Modifier.padding(horizontal = 32.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                             BotFace("Renamed", BotFaceSpec(seed = 3141592653L), mood, 62.dp)
+                                            BotFace("Gold", BotFaceSpec(shape = "ball", color = "gold", material = "glow"), mood, 62.dp)
+                                            BotFace("Sky", BotFaceSpec(shape = "drop", color = "sky", material = "glow"), mood, 62.dp)
                                             Text(mood.name, Modifier.padding(start = 24.dp), color = MossTheme.colors.text)
                                         }
                                     }
@@ -263,13 +277,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         return@Themed
                     }
                     val client = remember {
-                        picture.launch.client().also { fake ->
+                        sampleClient.also { fake ->
                             if (picture.name == "moss-68-quoted") {
                                 fake.setConversation("s_alpha", listOf(
                                     ChatMessage("s_alpha#1", MessageRole.bot, "Should I send the report now?", 1000),
                                     ChatMessage("s_alpha#2", MessageRole.user, "> Should I send the report now?\n\nYes, please.", 2000)))
                             }
-                            if (picture.name == "code-54-reply-files") {
+                            if (picture.name == "code-54-reply-files" || picture.name == "moss-75-files") {
                                 val bitmap = android.graphics.Bitmap.createBitmap(640, 320, android.graphics.Bitmap.Config.ARGB_8888)
                                 val canvas = android.graphics.Canvas(bitmap)
                                 canvas.drawColor(0xfff1e7d4.toInt())
@@ -282,7 +296,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                 val bytes = java.io.ByteArrayOutputStream()
                                 bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bytes)
                                 val preview = android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
-                                fake.setConversation("c1", listOf(ChatMessage("c1#14", MessageRole.agent, "Here are the weekly totals.", 1000L,
+                                val session = if (picture.code) "c1" else "s_alpha"
+                                fake.setConversation(session, listOf(ChatMessage("$session#14", if (picture.code) MessageRole.agent else MessageRole.bot, "Here are the weekly totals.", com.waifucave.moss.phone.client.SampleData.now,
                                     files = listOf(ChatReplyFile(1, "Weekly totals.jpg", true, "ok", preview = preview),
                                         ChatReplyFile(2, "Weekly report.pdf", false, "ok", 42000L)))))
                             }
@@ -300,6 +315,12 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
         }
         compose.waitForIdle()
+        if (picture.name in setOf("moss-72-jump-thinking", "moss-73-jump-answer")) {
+            compose.runOnIdle { sampleClient.startTurn("s_alpha") }
+            compose.waitForIdle()
+            if (picture.name == "moss-73-jump-answer") compose.runOnIdle { sampleClient.finishTurn("s_alpha") }
+            compose.waitForIdle()
+        }
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let {
             when (it) {
@@ -307,7 +328,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "Open the side panel" -> compose.onNodeWithContentDescription(it).performClick()
+                "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
                 else -> compose.onNodeWithText(it).performClick()
             }
             compose.waitForIdle()

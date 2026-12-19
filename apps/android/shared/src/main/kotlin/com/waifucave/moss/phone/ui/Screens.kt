@@ -56,7 +56,7 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun Group(content: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors
-    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(c.card, RoundedCornerShape(20.dp)).padding(vertical = 4.dp), content = content)
+    Column(Modifier.padding(horizontal = 22.dp).fillMaxWidth().background(c.softButton, RoundedCornerShape(20.dp)).padding(vertical = 4.dp), content = content)
 }
 
 /**
@@ -82,13 +82,14 @@ fun PairingScreen(
         containerColor = c.background,
         topBar = {
             CenterAlignedTopAppBar(
+                modifier = Modifier.softTop(),
                 title = { Text(if (onCancel != null) "Add a host" else "Pair with your computer", style = MossType.title) },
                 navigationIcon = {
                     if (onCancel != null && !waiting) {
-                        IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, "Cancel", tint = c.text) }
+                        RoundButton(Icons.Filled.Close, "Cancel", onClick = onCancel)
                     }
                 },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.background),
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
         bottomBar = {
@@ -105,7 +106,7 @@ fun PairingScreen(
         },
     ) { pad ->
         Column(
-            Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 16.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(top = 16.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when (val step = model.step) {
@@ -208,21 +209,22 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
     val scope = rememberCoroutineScope()
     LaunchedEffect(model) { model.load() }
     Scaffold(
-        containerColor = c.grouped,
+        containerColor = c.background,
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
+                modifier = Modifier.softTop(),
                 title = { Text("New session", style = MossType.title) },
-                navigationIcon = { IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, "Cancel") } },
+                navigationIcon = { RoundButton(Icons.Filled.Close, "Cancel", onClick = onCancel) },
                 actions = {
                     TextButton(onClick = { scope.launch { model.start()?.let(onStarted) } }, enabled = model.canStart) {
-                        Text("Start", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
+                        Text(if (model.prompt.isBlank()) "Start" else "Start and send", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = c.grouped),
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(bottom = 24.dp)) {
             when {
                 model.loadFailed -> Group { UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.padding(16.dp)) }
                 model.loading -> Loading(Modifier.padding(top = 48.dp))
@@ -230,7 +232,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                     SectionTitle("Agent")
                     Group {
                         model.backends.forEachIndexed { i, b ->
-                            if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = c.stroke)
+                            if (i > 0) Spacer(Modifier.height(2.dp))
                             ChoiceRow(b.name, model.backend == b.id, { scope.launch { model.chooseBackend(b.id) } }) { AgentMark(b.id, 26.dp) }
                         }
                     }
@@ -242,7 +244,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                         Group {
                             val groups = model.modelGroups
                             groups.forEachIndexed { i, g ->
-                                if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                                if (i > 0) Spacer(Modifier.height(2.dp))
                                 ChoiceRow(g.title, g.contains(model.model), { if (!g.contains(model.model)) model.chooseModel(g.base.id) })
                             }
                         }
@@ -275,7 +277,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                             ChoiceRow(f, model.typedFolder.isEmpty() && model.pickedFolder == f, { model.pickedFolder = f; model.typedFolder = "" }) {
                                 Icon(Icons.Outlined.Folder, null, tint = c.text, modifier = Modifier.size(24.dp))
                             }
-                            HorizontalDivider(Modifier.padding(start = 56.dp), color = c.stroke)
+                            Spacer(Modifier.height(2.dp))
                         }
                         OutlinedTextField(
                             model.typedFolder, { model.typedFolder = it }, placeholder = { Text("Another folder: type or paste a path", fontFamily = FontFamily.Monospace) },

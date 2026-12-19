@@ -19,6 +19,7 @@ export type PreviewBlock =
   /** An edit: the lines going out and the lines coming in. */
   | { kind: "diff"; removed: readonly string[]; added: readonly string[]; hiddenRemoved: number; hiddenAdded: number; edits?: number }
   /** A command, or the start of what a file will hold. */
+  | { kind: "command"; command: string }
   | { kind: "lines"; label?: string; lines: readonly string[]; hidden: number; mono: boolean }
   /** The input of a tool this card doesn't know the shape of, as rows. */
   | { kind: "rows"; rows: readonly { label: string; value: string; cut: boolean }[]; hidden: number };
@@ -210,7 +211,7 @@ export function mainView(name: string, value: SealedValue): { value: SealedValue
 const HELD_COMMAND_REASON = "The bot didn't wait for this";
 
 /** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say. */
-export function summarize(card: { kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string): CardSummary | undefined {
+export function summarize(card: { session?: string; kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string, sessionName?: string): CardSummary | undefined {
   // A coding agent's card (`agent-permission`) has a bot's tool card's shape (agents/manager.ts `cardFields`) and reads the
   // same; it is the agent that asks, the session's own or a bot's.
   const agentCard = card.kind === "agent-permission";
@@ -229,6 +230,49 @@ export function summarize(card: { kind: string; fields: Readonly<Record<string, 
   const resolved = (f.paths?.type === "list" ? f.paths.items.join("\n") : textOf(f.paths) ?? "").split("\n").filter((x) => x !== "");
   const always = alwaysSentence(card, botName, home);
   const base = { who, ...(title !== undefined ? { title } : {}), ...(always !== undefined ? { always } : {}) };
+  // The holder's words are part of the signed call. Compose the local line without changing the signed fields.
+  const computer = textOf(f.computer);
+  if (computer && title?.endsWith(" asks you to approve this")) {
+    const by = card.bot ? who : sessionName || (card.session ? "This coding session" : "Another environment");
+    const path = resolved.join(" → ");
+    const source = textOf(f.source);
+    const out: CardSummary = { ...base, who: by, verb: "", shortened: false };
+    const [action, ...rest] = what.split(". ");
+    const question = rest.join(". ");
+    switch (action) {
+      case "Run a command from another environment":
+        out.verb = `run a command on ${computer}.`;
+        out.note = question.replace(/^Run this command\? /, "").replace("the folder below", () => path || "its working folder");
+        break;
+      case "Write a file from another environment": out.verb = `write a file on ${computer}`; break;
+      case "Delete from another environment": out.verb = `delete ${question.includes("everything") ? "this and everything in it" : "this"} on ${computer}`; break;
+      case "Move from another environment": out.verb = `move a file on ${computer}`; break;
+      case "Make a folder from another environment": out.verb = `make a folder on ${computer}`; break;
+      case "Make a link from another environment": out.verb = `make a link on ${computer}`; break;
+      case "Move between environments": out.verb = `move files (${computer})`; break;
+      case "Copy between environments": out.verb = `copy files (${computer})`; break;
+      case "Open a terminal from another environment":
+        out.verb = `open a terminal on ${computer}`;
+        out.note = "Whatever is typed in it runs as you.";
+        break;
+      case "Install a tool server from another environment": out.verb = `install and run ${source} on ${computer}`; break;
+      case "Use a tool from another environment": {
+        const tool = asRecord(command);
+        const file = str(tool?.file_path) ?? str(tool?.path);
+        out.verb = `${source === "Read" ? "read a file" : source === "Write" ? "write a file" : `use ${source}`} on ${computer}`;
+        if (file) out.target = file;
+        return out;
+      }
+      default:
+        out.verb = `request permission on ${computer}`;
+        out.note = what;
+    }
+    if (action !== "Run a command from another environment" && path) out.target = path;
+    if (command && (action === "Run a command from another environment" || action === "Let a command from another environment change files here")) {
+      out.preview = { kind: "command", command: command.replace(/\n/g, " ↵ ") };
+    }
+    return out;
+  }
   // The place the card names is the core's resolved path alone. What the model wrote is shown only beside it, and only
   // when it differs.
   const place = (raw: unknown): { target?: string; count?: number; asked?: string } => {

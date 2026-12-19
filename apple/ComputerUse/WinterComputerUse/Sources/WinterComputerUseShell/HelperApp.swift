@@ -79,6 +79,16 @@ import WinterCUPresentation
         let server = HelperServer(
             configuration: .init(socketPath: identity.socketPath, home: identity.home, helperVersion: version),
             authenticator: authenticator, dispatcher: dispatcher, coordinator: coordinator, inFlight: inFlight, log: log)
+        dispatcher.refreshWhenIdle = { [weak coordinator] in
+            // Leave time for the status reply. A busy helper stays up, and the next
+            // bounded post-request read can try again. Never interrupt a script or watch.
+            coordinator?.whenIdle { [weak coordinator] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    guard let coordinator, !coordinator.isBusy, inFlight.isEmpty else { return }
+                    NSApp.terminate(nil)
+                }
+            }
+        }
         coordinator.notify = { [weak server] notification in server?.broadcast(notification) }
         viewHub.sendEvent = { [weak server] connection, line in server?.sendEvent(to: connection, line) }
         viewHub.sendFrame = { [weak server] connection, key, line in server?.sendFrame(to: connection, key: key, line) }

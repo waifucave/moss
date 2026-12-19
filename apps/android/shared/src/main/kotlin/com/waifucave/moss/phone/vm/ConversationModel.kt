@@ -32,6 +32,11 @@ class ConversationModel(
     var messages by mutableStateOf<List<ChatMessage>>(emptyList())
         private set
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
+    // Only live insertions count. Loading history or reconnecting must not announce an old answer.
+    var answerRevision by mutableStateOf(0L)
+        private set
+    var sentRevision by mutableStateOf(0L)
+        private set
     var turnLine by mutableStateOf<String?>(null)
         private set
     /** The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it. */
@@ -170,6 +175,26 @@ class ConversationModel(
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
     }
 
+    private var fileHistory by mutableStateOf<List<ChatMessage>>(emptyList())
+    val fileMessages: List<ChatMessage>
+        get() = (messages.asReversed() + fileHistory).filter { it.role in setOf(MessageRole.bot, MessageRole.agent) && it.files.isNotEmpty() }
+            .distinctBy { it.id }.sortedByDescending { it.at }
+
+    /** Read attachment-bearing history separately, leaving chat pagination and read receipts untouched. */
+    suspend fun loadFiles() {
+        val bot = (source as? Source.OfBot)?.bot ?: return
+        val found = mutableListOf<ChatMessage>()
+        var cursor: Long? = null
+        do {
+            kotlinx.coroutines.yield()
+            val (items, next) = client.searchPage(bot.id, cursor)
+            found += items.asReversed().filter { it.role in setOf(MessageRole.bot, MessageRole.agent) && it.files.isNotEmpty() }
+            if (next == null || next >= (cursor ?: Long.MAX_VALUE)) break
+            cursor = next
+        } while (!gone)
+        fileHistory = found
+    }
+
     /**
      * Fetches a file a reply listed, to a cache file the share sheet shows: only a file an entry in this
      * conversation lists (by the message's own seq and the entry's `n`); the computer checks it again.
@@ -177,7 +202,7 @@ class ConversationModel(
      */
     suspend fun fetchReplyFile(file: ChatReplyFile, inMessage: ChatMessage, dir: java.io.File): java.io.File? {
         if (gone || file !in inMessage.files || file.state !in setOf("ok", "unchecked")) return null
-        if (messages.none { it.id == inMessage.id && file in it.files }) return null
+        if (messages.none { it.id == inMessage.id && file in it.files } && fileHistory.none { it.id == inMessage.id && file in it.files }) return null
         val seq = inMessage.id.substringAfterLast('#', "").toLongOrNull() ?: return null
         if (seq < 0 || inMessage.id != "$sessionID#$seq" || file.n !in 1..20) return null
         val bytes = try { client.replyFile(sessionID, seq, file.n) }
@@ -234,7 +259,11 @@ class ConversationModel(
                     held != null -> if (held.at != m.at || held.device != m.device) reread()
                     // A record the computer shows as set aside, which this conversation never read: its page is read again.
                     EarlierShown.isShown(EarlierShown.seqOfMessage(m.id)) -> reread()
-                    else -> messages = ChatMessage.named(foldQuestions(messages + m))
+                    else -> {
+                        messages = ChatMessage.named(foldQuestions(messages + m))
+                        if (m.role == MessageRole.bot || m.role == MessageRole.agent) answerRevision++
+                        if (m.role == MessageRole.user) sentRevision++
+                    }
                 }
             }
             is EngineEvent.EventsMissed -> reread()
@@ -291,6 +320,7 @@ class ConversationModel(
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
         return try {
             client.send(sessionID, text, id, staged.map { it.path }, stagedFiles.map { it.path })
+            sentRevision++
             if (draft.trim() == body) draft = ""
             if (quote == sentQuote) replyTo(null)
             staged = emptyList(); stagedFiles = emptyList()
@@ -316,6 +346,7 @@ class ConversationModel(
         pressInFlight = true
         return try {
             client.send(sessionID, words, makeID(), emptyList(), emptyList())
+            sentRevision++
             if (errorText == PRESS_FAILED) errorText = null
             true
         } catch (e: CancellationException) { throw e } catch (e: Exception) {

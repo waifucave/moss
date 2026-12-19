@@ -4,6 +4,7 @@ import UIKit
 /// Settings, as on the desktop: a first page of tabs (this phone's own at the top, then one per section of the environment's
 /// settings list, in its order), each pushing its own page; a search over every setting names the tab each is in.
 public struct SettingsScreen: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: SettingsModel
     let appName: String
     let simulatedCamera: Bool
@@ -135,6 +136,9 @@ public struct SettingsScreen: View {
             Text("Change \(pending.entry.title) to \(pending.choice.title)?")
         }
         .task { await model.run() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active && model.loadedSettings { Task { await model.reloadSettings() } }
+        }
         .tint(Theme.accent)
     }
 
@@ -265,6 +269,9 @@ public struct SettingsScreen: View {
                         ForEach(section.entries) { entry in
                             SettingEntryRow(model: model, entry: entry, onHelp: { helpEntry = entry })
                                 .id(entry.id)
+                        }
+                        if id == "appearance", appName == "MOSS" {
+                            AppIconPickerRow()
                         }
                     } footer: {
                         if model.environments.count > 1, let env = model.selectedList?.computer {
@@ -820,5 +827,42 @@ extension EnvironmentValues {
     var settingsOpensAt: String? {
         get { self[SettingsOpensAtKey.self] }
         set { self[SettingsOpensAtKey.self] = newValue }
+    }
+}
+
+/// MOSS's app-icon faces (the alternate app icons AppIcon2...AppIcon6 beside the primary): shown in MOSS's
+/// Appearance tab only. iOS shows its own alert on every change, so this never changes the icon by itself.
+private struct AppIconPickerRow: View {
+    @State private var selected: String? = UIApplication.shared.alternateIconName
+    private static let names: [String?] = [nil, "AppIcon2", "AppIcon3", "AppIcon4", "AppIcon5", "AppIcon6"]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("App icon").font(.body)
+            HStack(spacing: 10) {
+                ForEach(Array(Self.names.enumerated()), id: \.offset) { index, name in
+                    Button {
+                        selected = name
+                        try? UIApplication.shared.setAlternateIconName(name)
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image("AppIconPreview\(index + 1)")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 44, height: 44)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                            if selected == name {
+                                Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(Theme.accent)
+                            } else {
+                                Image(systemName: "circle").font(.caption).foregroundStyle(Theme.subtle)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("App icon \(index + 1)")
+                    .accessibilityAddTraits(selected == name ? [.isSelected] : [])
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 }

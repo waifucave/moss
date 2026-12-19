@@ -3602,6 +3602,13 @@ if (import.meta.main) {
     const { runTaskCommand } = await import("./task/cli");
     const call = v1CliCall("moss-task");
     process.exit(await runTaskCommand(argv.slice(1), {
+      watch: async session => {
+        const { watchTask } = await import("./task/watch");
+        const { openCliConnection } = await import("./v1-connection");
+        const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
+        if (!token) throw new Error("this terminal can't reach MOSS: its token isn't readable");
+        return watchTask(session, closed => openCliConnection(socketPath(), token, "moss-task", closed));
+      },
       call, log: (l) => console.log(l), error: (l) => console.error(l),
       readStdin: async () => await Bun.stdin.text(),
     }));
@@ -3821,13 +3828,15 @@ if (import.meta.main) {
     const target = args[0];
     const text = args.slice(1).join(" ");
     if (!target || !text) { console.error("usage: moss send <sessionId|new> <text…>"); process.exit(1); }
-    const c = await connect("cli-send");
-    let sessionId: string;
     if (target === "new") {
-      // `createSession` here passes no `mode` — the daemon defaults that to code (absent = code,
-      // the R-slice convention), so `send new` always creates a code session. No gate needed.
-      sessionId = (await c.createSession("global")).sessionId;
-    } else {
+      const { runTaskCommand } = await import("./task/cli");
+      process.exit(await runTaskCommand(["start", "--agent", "moss-code", "--folder", ".", "-"], {
+        call: v1CliCall("moss-task"), local: true, readStdin: async () => text, log: console.log, error: console.error,
+      }));
+    }
+    const c = await connect("cli-send");
+    const sessionId = target;
+    {
       // Plan-immunity Task 2: CLIENT-side mode gate (product-surface rule among same-user local
       // clients, NOT a security boundary — the daemon-side gate is reserved for the remote role;
       // see session-mode.ts's file doc). `attach`/`send` don't otherwise learn `mode`, so look the
@@ -3835,7 +3844,6 @@ if (import.meta.main) {
       const { sessions } = (await c.listSessions()) as { sessions: Array<{ sessionId: string; mode?: string }> };
       const check = checkCodeSession(sessions, target);
       if (!check.ok) { console.error(check.message); c.close(); process.exit(1); }
-      sessionId = target;
     }
     await c.attach(sessionId);
     await c.send(sessionId, text);

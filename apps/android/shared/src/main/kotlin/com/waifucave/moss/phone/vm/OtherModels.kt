@@ -35,6 +35,7 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     var typedFolder by mutableStateOf("")
     var pickedFolder by mutableStateOf<String?>(null)
 
+    var prompt by mutableStateOf("")
     private var recent = RecentStart()
 
     val folder: String get() = typedFolder.trim().ifEmpty { pickedFolder ?: "" }
@@ -325,7 +326,7 @@ class SettingsModel(
             val key = entry.id.removePrefix(prefix)
             val group = when {
                 key.startsWith("plugin:") -> key.substringBefore('.')
-                key in setOf("name", "shape", "color", "eyes", "temper", "face") -> "look"
+                key in setOf("name", "shape", "color", "eyes", "temper", "material", "face") -> "look"
                 else -> "conversation"
             }
             groups.getOrPut(group) { mutableListOf() }.add(entry)

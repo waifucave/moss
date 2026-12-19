@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.waifucave.moss.phone.client.*
 import com.waifucave.moss.phone.model.*
@@ -41,7 +43,11 @@ class QuoteModelTest {
         model.load()
         assertTrue(model.appSections.flatMap { it.entries }.none { it.belongs is SettingBelongs.Bot })
         assertEquals(listOf("look", "conversation"), model.botTabs("alpha").map { it.id })
-        assertEquals(listOf("bot:alpha.name", "bot:alpha.color"), model.botTabs("alpha").first().entries.map { it.id })
+        assertEquals(listOf("bot:alpha.name", "bot:alpha.color", "bot:alpha.material"), model.botTabs("alpha").first().entries.map { it.id })
+        val material = requireNotNull(model.entry("bot:alpha.material"))
+        assertEquals(listOf("Flat", "Glow"), model.choices(material).map { it.title })
+        model.choose(material, SettingValue.Text("glow"))
+        assertEquals(SettingValue.Text("glow"), model.entry(material.id)?.value)
         assertTrue(model.botTabs("juniper").all { it.entries.isEmpty() })
     }
 }
@@ -50,8 +56,8 @@ class QuoteModelTest {
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class ChatInteractionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private fun chat() {
-        val l = FakeLaunch.of(AppLaunch.Screen.conversation, scenario = FakeEngineClient.Scenario.quiet, scrollTop = true).still()
+    private fun chat(top: Boolean = true): FakeEngineClient {
+        val l = FakeLaunch.of(AppLaunch.Screen.conversation, scenario = FakeEngineClient.Scenario.quiet, scrollTop = top).still()
         val c = l.client()
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
@@ -59,6 +65,64 @@ class ChatInteractionTest {
             }
         }
         compose.waitForIdle()
+        return c
+    }
+
+    @Test fun incomingActivityKeepsTheReadersPlaceUntilTheyJump() {
+        val c = chat()
+        val first = compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?")
+        first.assertIsDisplayed()
+        compose.onNodeWithContentDescription("Go to the end").assertIsDisplayed()
+        compose.runOnIdle { c.startTurn("s_alpha") }
+        compose.onNodeWithContentDescription("Thinking, go to the end").assertIsDisplayed()
+        first.assertIsDisplayed()
+        compose.runOnIdle { c.finishTurn("s_alpha", "Here is the final answer.") }
+        first.assertIsDisplayed()
+        compose.onNodeWithContentDescription("Answer ready, go to the end").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Here is the final answer.", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
+    }
+
+    @Test fun aRealScrollUpStopsFollowingAndMyMessageGoesToTheEnd() {
+        val c = chat(top = false)
+        // Begin in the visible messages, below the floating header and above the composer.
+        compose.onNodeWithTag("conversation-list").performTouchInput {
+            swipeDown(startY = bottom * .30f, endY = bottom * .80f, durationMillis = 450)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("jump-to-end").assertIsDisplayed()
+        compose.runOnIdle { c.finishTurn("s_alpha", "A later reply") }
+        compose.onNodeWithText("Answer").assertIsDisplayed()
+        compose.runOnIdle { c.hear("s_alpha", ChatMessage("my-new-message", MessageRole.user, "Continue now", SampleData.now + 1000)) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Continue now").assertIsDisplayed()
+        compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
+    }
+
+    @Test fun openingTheComposerKeepsTheReadersPlaceAndATapClosesIt() {
+        chat()
+        compose.onNodeWithTag("jump-to-end").assertIsDisplayed()
+        val start = compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").fetchSemanticsNode().boundsInRoot.top
+        compose.onNode(hasSetTextAction()).performTouchInput { click(center) }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        compose.onNodeWithTag("jump-to-end").assertIsDisplayed()
+        compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").assertIsDisplayed()
+        assertEquals(start, compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").fetchSemanticsNode().boundsInRoot.top, 1f)
+        compose.onNodeWithTag("conversation-list").performTouchInput { click(center) }
+        compose.onNode(hasSetTextAction()).assertIsNotFocused()
+    }
+
+    @Test fun dotsFollowTheBotTurnAtTheEnd() {
+        val c = chat(top = false)
+        compose.runOnIdle { c.startTurn("s_alpha") }
+        compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
+        compose.onNodeWithText("Working").assertDoesNotExist()
+        compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
+        compose.runOnIdle { c.finishTurn("s_alpha", "All done now") }
+        compose.onNodeWithTag("thinking-bubble").assertDoesNotExist()
+        compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
     }
 
     @Test fun leftSwipeQuotesAndCancelClearsTheStrip() {
@@ -96,11 +160,44 @@ class ChatInteractionTest {
                 MossCodeApp(c, l.launch, false)
             }
         }
-        compose.onNodeWithTag("composer-level", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("composer-input").performTouchInput { click(center) }
+        compose.onNodeWithTag("composer-input").assertIsFocused()
+        compose.onNodeWithTag("session-controls").assertIsDisplayed()
         compose.onNodeWithTag("composer-row").performTouchInput { swipeDown() }
         compose.waitForIdle()
-        compose.onNodeWithTag("composer-level", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("composer-input").assertIsNotFocused()
+        compose.onNodeWithTag("session-controls").assertDoesNotExist()
         compose.onNodeWithText("Continue here").assertIsDisplayed()
+    }
+
+    @Test fun bottomTabsAreCentredNamedAndSelectable() {
+        chat()
+        val row = compose.onNodeWithTag("phone-tabs").getBoundsInRoot()
+        val screen = compose.onRoot().getBoundsInRoot()
+        assertEquals((screen.left + screen.right).value, (row.left + row.right).value, 1f)
+        for (tab in botTabs) {
+            val item = compose.onNodeWithTag("tab-" + tab.name)
+            item.assertContentDescriptionEquals(tab.title)
+            val bounds = item.getBoundsInRoot()
+            assertTrue(bounds.width.value in 80f..90f && bounds.height.value in 44f..48f)
+        }
+        compose.onNodeWithTag("tab-Chat").assertIsSelected()
+        compose.onNodeWithTag("tab-Routines").performClick()
+        compose.onNodeWithTag("tab-Routines").assertIsSelected()
+    }
+
+    @Test fun botTabsKeepTheChatPositionAndUseTheCurrentBot() {
+        chat()
+        val first = compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?")
+        val y = first.fetchSemanticsNode().boundsInRoot.top
+        compose.onNodeWithContentDescription("Files").performClick()
+        compose.onNodeWithTag("tab-Files").assertIsSelected()
+        compose.onNodeWithContentDescription("Routines").performClick()
+        compose.onNodeWithText("Morning brief").assertIsDisplayed()
+        compose.onNodeWithText("Last run", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Chat").performClick()
+        compose.waitForIdle()
+        assertEquals(y, first.fetchSemanticsNode().boundsInRoot.top, 1f)
     }
 
     @Test fun tappingTheHeaderShowsOnlyThisBotsRoutines() {

@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { serveMcp, type McpServerTransport } from "../src/server";
 import type { HostPluginApi, ModelApi, SettingsApi } from "@waifucave/moss-plugin-sdk";
 import { closeSharedJobs } from "@waifucave/clover-web/media";
-import { pointSignIn } from "../src/signin";
+import { guardedCookieFetch, pointSignIn } from "../src/signin";
 import { WEB_TOOLS, webTools } from "../src/tools";
 
 /** The parts of the plugin API this half uses. Each call goes to the daemon and answers later. `model` is the
@@ -88,7 +88,11 @@ export const mcp = {
       fetch: (url, init, opts) => api.net.fetch(url, init, opts),
       blockedDomains: () => blockedNow,
       maxVideoMB: () => maxVideoNow,
-      ...(api.points === undefined ? {} : { video: { signIn: pointSignIn(api.points) } }),
+      ...(api.points === undefined ? {} : {
+        video: {
+          signIn: pointSignIn(api.points, guardedCookieFetch((url, init) => api.net.fetch(url, init, { auth: false }), () => blockedNow)),
+        },
+      }),
       ...(api.model?.complete === undefined ? {} : { complete: (req) => api.model!.complete(req, { timeoutMs: 240_000 }) }),
     });
     const text = instructions();

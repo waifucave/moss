@@ -231,37 +231,7 @@ async function pair(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Pr
   return { code: 0, output: "paired" };
 }
 
-/** The held connection over the daemon's socket (or the Windows pipe), said hello as the CLI with this run's token. */
 export async function openDeviceConn(endpoint: string, token: string): Promise<DeviceConn> {
-  const { MOSS_PROTOCOL_VERSION, encodeLine, LineDecoder, METHODS } = await import("@waifucave/moss-protocol");
-  const decoder = new LineDecoder();
-  const pending = new Map<number, { ok(v: unknown): void; fail(e: Error): void }>();
-  const listeners: ((ev: Record<string, unknown>) => void)[] = [];
-  const socket = await Bun.connect({ unix: endpoint, socket: {
-    data(s, chunk) {
-      for (const line of decoder.push(chunk)) {
-        const m = JSON.parse(line) as { id?: unknown; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code: number; message: string } };
-        // A request from the daemon (its ping): answered, so the connection stays.
-        if (typeof m.method === "string" && m.id !== undefined) { s.write(encodeLine({ jsonrpc: "2.0", id: m.id, result: {} })); continue; }
-        if (typeof m.method === "string") {
-          const ev = (m.params?.["event"] ?? m.params) as Record<string, unknown> | undefined;
-          if (ev !== undefined) for (const l of listeners) l(ev);
-          continue;
-        }
-        const p = typeof m.id === "number" ? pending.get(m.id) : undefined;
-        if (!p) continue;
-        pending.delete(m.id as number);
-        if (m.error) p.fail(Object.assign(new Error(m.error.message), { code: m.error.code })); else p.ok(m.result);
-      }
-    },
-    close() { for (const p of pending.values()) p.fail(new Error("MOSS closed the connection")); pending.clear(); },
-  } });
-  let next = 1;
-  const request = <T>(method: string, params?: unknown) => new Promise<T>((ok, fail) => {
-    const id = next++;
-    pending.set(id, { ok: ok as (v: unknown) => void, fail });
-    socket.write(encodeLine({ jsonrpc: "2.0", id, method, params }));
-  });
-  await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "cli", token, clientName: "moss-device", features: [] });
-  return { request, onEvent: (fn) => { listeners.push(fn); }, close: () => socket.end() };
+  const { openCliConnection } = await import("./v1-connection");
+  return openCliConnection(endpoint, token, "moss-device");
 }

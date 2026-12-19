@@ -9,6 +9,7 @@
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { useEffect, useRef, useState } from "react";
 import { bridge, shortTime } from "../bridge";
+import { MaterialPicker } from "../faces/MaterialPicker";
 import { Face } from "../faces/Face";
 import { EYES, makeBot, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
@@ -388,7 +389,7 @@ function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFac
     ...(pinned.seed !== undefined ? { seed: pinned.seed } : {}),
   });
   // The look the bot has now (the engine stores all four traits as its own); pressing the one already chosen does nothing.
-  const now: Record<string, string> = { shape: made.shape, color: made.colorName, eyes: made.eye.kind, temper: made.temper };
+  const now: Record<string, string> = { material: pinned.material ?? "flat", shape: made.shape, color: made.colorName, eyes: made.eye.kind, temper: made.temper };
   const set = (change: Partial<BotFace>): void => {
     if (Object.entries(change).every(([k, v]) => now[k] === v)) return;
     props.onPick({ ...pinned, ...change }, "Face saved.");
@@ -411,6 +412,8 @@ function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFac
           </button>
         ))}
       </div>
+      <p className="ma2-face__label">Material</p>
+      <MaterialPicker name={props.name} face={pinned} onPick={(material) => set({ material })} />
       <p className="ma2-face__label">Eyes</p>
       <div className="ma2-swatches" role="radiogroup" aria-label="Eyes">
         {EYES.map((x) => (

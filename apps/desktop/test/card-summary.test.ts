@@ -317,3 +317,28 @@ describe("a coding agent's card (agent-permission, lane MC): read like any tool 
     expect(summarize(agentCard("alpha"), "Alpha", "/Users/me")!.who).toBe("Alpha's agent");
   });
 });
+
+describe("a paired environment's sealed tool card", () => {
+  const text = (value: string) => ({ type: "text", text: value });
+  const fields = {
+    title: text("Beta asks you to approve this"), computer: text("Beta"),
+    what: text("Run a command from another environment. Run this command? It can change files only in the folder below, not in the folders around it, and never its .git or settings that run later."),
+    command: { type: "code", code: "echo <yes>\n" + "x".repeat(300) },
+    paths: { type: "list", items: ["home/Beta/app"] },
+  };
+  test("the named session, environment, limits and a fading command, with the whole command left intact", () => {
+    const s = summarize({ kind: "tool", fields, session: "agent_1" }, undefined, HOME, "Codex")!;
+    expect(s.who).toBe("Codex");
+    expect(s.verb).toBe("run a command on Beta.");
+    expect(s.note).toContain("only in home/Beta/app");
+    expect(s.note).toContain("never its .git or settings");
+    expect(summaryFieldPage({ cardId: "card_1", token: "t", field: "preview", summary: s })).toContain("line.scrollWidth > line.clientWidth");
+    expect(previewHtml(s)).toContain("echo &lt;yes&gt; ↵ " + "x".repeat(300));
+    expect(previewHtml(s)).not.toContain("…");
+  });
+  test("a bot and a remote read name the file without showing input JSON", () => {
+    const s = summarize({ kind: "tool", bot: "alpha", fields: { ...fields, what: text("Use a tool from another environment. Use the tool named below?"), source: text("Read"), command: detail({ file_path: "home/Beta/file" }) } }, "Alpha")!;
+    expect(s).toMatchObject({ who: "Alpha", verb: "read a file on Beta", target: "home/Beta/file" });
+    expect(previewHtml(s)).toBe("");
+  });
+});

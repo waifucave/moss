@@ -8,7 +8,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { SessionShard, type ShardAttention, type ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type WheelEvent } from "react";
 import { IconStart } from "./icons";
-import { TabPill } from "./TabPill";
+import { Name, TabPill } from "./TabPill";
 import { S } from "./strings";
 
 /** A tab's status mark: what the sidebar's row says, one dot for each (nothing for a session that is idle or has ended well). */
@@ -43,6 +43,7 @@ export function dropEndedOutside(end: { x: number; y: number; screenX: number; s
 export interface OpenTab {
   id: string;
   title: string;
+  environment?: string;
   mark?: TabMark | undefined;
   mood?: ShardMood | undefined;
 }
@@ -125,7 +126,7 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
               title={t.title}
               others={titles}
               selected={on}
-              lead={<SessionShard id={t.id} mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />}
+              lead={<><SessionShard id={t.id} mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />{t.environment && <small className="cl-tab__environment" title={t.environment}><Name title={t.environment} others={[]} className="cl-tab__title" /></small>}</>}
               closeLabel={S.close(t.title)}
               onSelect={() => onSelect(t.id)}
               {...(single ? {} : { onClose: () => onClose(t.id) })}

@@ -9,9 +9,10 @@ public struct BotFaceSpec: Codable, Hashable, Sendable {
     public var color: String?
     public var eyes: String?
     public var temper: String?
+    public var material: String?
     public var seed: UInt32?
-    public init(shape: String? = nil, color: String? = nil, eyes: String? = nil, temper: String? = nil, seed: UInt32? = nil) {
-        self.shape = shape; self.color = color; self.eyes = eyes; self.temper = temper; self.seed = seed
+    public init(shape: String? = nil, color: String? = nil, eyes: String? = nil, temper: String? = nil, seed: UInt32? = nil, material: String? = nil) {
+        self.shape = shape; self.color = color; self.eyes = eyes; self.temper = temper; self.seed = seed; self.material = material
     }
 }
 

@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -199,10 +200,10 @@ class ComposerControlsUiTest {
     private fun session(controls: String? = null, id: String = "c2", scenario: Scenario = Scenario.composerControls, fontScale: Float = 1f) =
         show(FakeLaunch.of(Screen.session, scenario = scenario, openID = id, composer = FakeComposer(focus = controls == null, controls = controls)), fontScale)
 
-    @Test fun anOpenCodingComposerShowsItsModelAndItsLevel() {
+    @Test fun theOpenCodingComposerShowsModelAndLevelBeforeOpeningTheMenu() {
         session()
         waitFor("composer-model"); waitFor("composer-level")
-        val row = compose.onNodeWithTag("composer-row").getBoundsInRoot()
+        val row = compose.onNodeWithTag("session-controls").getBoundsInRoot()
         for (tag in listOf("composer-plus", "composer-model", "composer-level", "composer-trailing")) {
             val b = compose.onNodeWithTag(tag, useUnmergedTree = true).getBoundsInRoot()
             assertTrue("$tag lies inside the row: $b in $row", b.left >= row.left - 1.dp && b.right <= row.right + 1.dp && b.top >= row.top - 1.dp && b.bottom <= row.bottom + 1.dp)
@@ -213,10 +214,10 @@ class ComposerControlsUiTest {
 
     private fun assertEquals(expected: Any?, actual: Any?, message: String) = org.junit.Assert.assertEquals(message, expected, actual)
 
-    @Test fun everythingInTheTwoRowComposerLiesInsideItAtFontScale2() {
+    @Test fun theSessionControlsFitAtFontScale2() {
         session(fontScale = 2f)
         waitFor("composer-model"); waitFor("composer-level")
-        val row = compose.onNodeWithTag("composer-row").getBoundsInRoot()
+        val row = compose.onNodeWithTag("session-controls").getBoundsInRoot()
         for (tag in listOf("composer-plus", "composer-model", "composer-level", "composer-trailing")) {
             val b = compose.onNodeWithTag(tag, useUnmergedTree = true).getBoundsInRoot()
             assertTrue("$tag lies inside the row at font 2.0: $b in $row", b.left >= row.left - 1.dp && b.right <= row.right + 1.dp && b.top >= row.top - 1.dp && b.bottom <= row.bottom + 1.dp)

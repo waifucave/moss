@@ -104,6 +104,19 @@ describe("the side panel's remote screen", () => {
     expect(r.container.querySelector("[data-remote-view]")?.getAttribute("data-phase")).toBe("live");
   });
 
+  test("preview ignores input and a control refusal names the environment", async () => {
+    const f = fakePort();
+    const r = await open(f);
+    const box = r.container.querySelector("[data-remote-view]")!;
+    await act(async () => { fireEvent.pointerMove(box, { clientX: 10, clientY: 10 }); });
+    expect(inputsOf(f.written)).toEqual([]);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
+    await settle();
+    const text = "Allow Accessibility for MOSS Screen.";
+    await act(async () => { f.send(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "notice", text })))); });
+    expect(r.container.querySelector("[data-screen-notice]")?.textContent).toBe(`Studio — ${text}`);
+  });
+
   test("a session the environment refuses says why and shows no view", async () => {
     const f = fakePort({ watch: { ok: false, why: "Studio is offline" } });
     const r = await open(f);
@@ -126,6 +139,8 @@ describe("the side panel's remote screen", () => {
   test("a press, a key and a typed word go to the environment as input in the display's points", async () => {
     const f = fakePort();
     const r = await open(f);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
+    await settle();
     const view = r.container.querySelector("[data-remote-view]") as HTMLElement;
     view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 720, height: 450, right: 720, bottom: 450, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(view, { clientX: 360, clientY: 225, button: 0, detail: 1, pointerId: 1 }); });
@@ -144,6 +159,8 @@ describe("the side panel's remote screen", () => {
   test("the focus leaving lets go of a button held", async () => {
     const f = fakePort();
     const r = await open(f);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
+    await settle();
     const view = r.container.querySelector("[data-remote-view]") as HTMLElement;
     view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(view, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });
@@ -155,6 +172,8 @@ describe("the side panel's remote screen", () => {
   test("a pointer taken away (cancelled) lets go of a button held", async () => {
     const f = fakePort();
     const r = await open(f);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
+    await settle();
     const view = r.container.querySelector("[data-remote-view]") as HTMLElement;
     view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(view, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });

@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE } from "./render-marker";
+import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -179,6 +179,7 @@ const LONG_MODEL_CHECK = `(async () => {
 export interface Scene {
   name: string;
   go: Record<string, unknown>;
+  jump?: "end" | "busy" | "answer";
   /** Page script run once the scene has loaded (a press on Edit, a folder opened), then a beat for it to draw. */
   run?: string;
   /** A real press (the window's own input events, as a person's click) on this element once `run` has run, then `after` runs: a page that only a person's own press may act on. */
@@ -217,11 +218,33 @@ const SHOW_OPEN_QUESTION = `(async () => {
   if (box.top < 0 || box.bottom > window.innerHeight || box.height === 0) throw new Error('the open question card is not inside the viewport: ' + JSON.stringify({ top: box.top, bottom: box.bottom, height: window.innerHeight }));
 })()`;
 
-/** The README's conversation: the shimmer held mid-sweep, and the open question card and the status line both in view. */
+/** Compare actual frames, so a still canvas carrying the right mood label cannot pass. */
+function turnMotion(name: string, mood: "thinking" | "working" | "asking"): string {
+  return `(async () => {
+    const faces = [".conversation__head", ".messages [data-status-line]"].map((where) => {
+      const c = document.querySelector(where + (where.startsWith(".messages") && "${mood}" !== "asking"
+        ? " .bubble--bot canvas[data-turn-dots]"
+        : ' canvas[data-face="${name}"][data-mood="${mood}"]'));
+      if (!c) throw new Error("Missing ${mood} face at " + where);
+      const b = c.getBoundingClientRect();
+      if (!b.width || b.top < 0 || b.bottom > innerHeight) throw new Error("Face outside the window at " + where);
+      return c;
+    });
+    const line = faces[1].closest('[data-status-line]');
+    if (!line.querySelector(".visually-hidden[role=status]")?.textContent || line.children.length !== 2)
+      throw new Error("Expected one animated indicator and its spoken status");
+    const first = faces.map((c) => c.toDataURL());
+    const moved = [false, false];
+    for (let frame = 0; frame < 5; frame++) {
+      await new Promise((resolve) => setTimeout(resolve, 130));
+      faces.forEach((c, i) => { if (c.toDataURL() !== first[i]) moved[i] = true; });
+    }
+    if (!moved.every(Boolean)) throw new Error("A ${mood} indicator stood still: " + JSON.stringify({ moved, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState }));
+  })()`;
+}
+
+/** The README's conversation has the open question and turn bubble in view. */
 const README_CONVERSATION = `(async () => {
-  const st = document.createElement("style");
-  st.textContent = ".status-line__text { animation-play-state: paused !important; animation-delay: -0.9s !important; }";
-  document.head.append(st);
   await new Promise((r) => setTimeout(r, 1200));
   const inView = (e) => { const b = e.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.bottom <= window.innerHeight; };
   const card = document.querySelector(".messages [data-kind=question][data-state=pending]");
@@ -494,6 +517,9 @@ const HANDLE_CHECK = (which: string, y: number, from: number, by: number) => `((
 })()`;
 
 export const SCENES: readonly Scene[] = [
+  { name: "menu-bar", go: { menu: "fern" } },
+  { name: "menu-bar-history", go: { menu: "maple" } },
+  { name: "menu-bar-card", go: { menu: "juniper" } },
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
   { name: "strip", go: { bot: "kite", panel: false }, run: STRIP_CHECK },
@@ -557,10 +583,14 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-tab-bot-panel-long-model", models: "long", go: { bot: "juniper", botPanel: "juniper", botTab: "model", panel: false, strip: false }, run: LONG_MODEL_CHECK },
   { name: "settings-tab-bot-menu", go: { bot: "juniper", botPanel: false, panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 400)); const row = document.querySelector('[data-bot-row="juniper"]'); if (!row) throw new Error("no Juniper in the list"); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + 30 })); await new Promise((r2) => setTimeout(r2, 200)); if (!document.querySelector("[data-bot-menu]")) throw new Error("no menu on a secondary click"); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
-  // A running turn's one line: thinking, the browser, a file's name, a site's host.
-  { name: "status-thinking", go: { bot: "maple", panel: false, strip: false } },
-  { name: "status-file", go: { bot: "brook", panel: false, strip: false } },
-  { name: "status-web", go: { bot: "ada", panel: false, strip: false } },
+  // The bot's living face in the header and at the end of the conversation.
+  { name: "status-thinking", go: { bot: "maple", panel: false, strip: false, calm: false }, run: turnMotion("Maple", "thinking") },
+  { name: "status-asking", go: { bot: "kite", panel: false, strip: false, calm: false }, run: turnMotion("Kite", "asking") },
+  { name: "status-file", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnMotion("Brook", "working") },
+  { name: "status-web", go: { bot: "ada", panel: false, strip: false, calm: false }, run: turnMotion("Ada", "working") },
+  { name: "status-return-end", go: { bot: "maple", panel: false, strip: false, calm: false }, jump: "end" },
+  { name: "status-return-busy", go: { bot: "maple", panel: false, strip: false, calm: false }, jump: "busy" },
+  { name: "status-return-answer", go: { bot: "maple", panel: false, strip: false, calm: false }, jump: "answer" },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   { name: "routine-edit", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-routine-edit]").click()` },
   { name: "memory", go: { page: "settings", bot: "juniper", botTab: "memory", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
@@ -712,9 +742,29 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             cardSetNow = wantCards;
             await sleep(1_500);
           }
-          await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ ...scene.go, calm: true })})`).catch(() => undefined);
+          await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})`).catch(() => undefined);
           // Let the conversation load, the sealed card frames draw and the faces settle.
           await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
+          if (scene.jump) {
+            // The fake engine sends a real activity change or reply after we leave the end.
+            const top = await win.webContents.executeJavaScript(`(() => {
+              const m = document.querySelector(".messages");
+              m.scrollTop = Math.round((m.scrollHeight - m.clientHeight) / 2);
+              return m.scrollTop;
+            })()`) as number;
+            if (!top || !await until(() => win.webContents.executeJavaScript('!!document.querySelector("[data-jump]")'), 5_000))
+              { scriptFailed = true; console.error("No return control in the scrolled conversation", scene.name); }
+            writeFileSync(join(o.dir, TURN_FILE), `${scene.jump} ${theme} ${size.name}`);
+            const ready = await until(() => win.webContents.executeJavaScript(`(() => {
+              const b = document.querySelector('[data-jump="${scene.jump}"]');
+              if (!b || !b.querySelector("svg")) return false;
+              if ("${scene.jump}" === "answer") return b.textContent === "Answer";
+              return !!b.querySelector("[data-turn-dots]") === ("${scene.jump}" === "busy");
+            })()`), 5_000);
+            await sleep(350);
+            const stayed = await win.webContents.executeJavaScript(`Math.abs(document.querySelector(".messages").scrollTop - ${top}) <= 1`);
+            if (!ready || !stayed) { scriptFailed = true; console.error("Return state mismatch", scene.name, { ready, stayed, top }); }
+          }
           // A pairing the last scene left (its line, its card, its OK) is put away first, by a real press as a person's.
           if (scene.clear !== undefined && (await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(scene.clear)}) !== null`).catch(() => false))) { await pressOn(scene.clear); await sleep(600); }
           if (scene.run !== undefined) { await win.webContents.executeJavaScript(scene.run).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); }); await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 500 : 900); }
@@ -748,10 +798,33 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               await win.webContents.executeJavaScript(HANDLE_CHECK(scene.pointer, at.y, at.width, by)).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: ${String(err)}`); });
             }
           }
-          const image = await win.webContents.capturePage();
+          const image = await win.webContents.capturePage(scene.go.menu ? { x: 0, y: 0, width: 340, height: 620 } : undefined);
+          if (theme === "dark") {
+            // Check the actual capture, including after reloads and Settings reads. Sample across the
+            // window so a glyph, face or floating panel cannot stand in for the background.
+            const pixels = image.toBitmap();
+            let dark = 0;
+            let samples = 0;
+            for (let i = 0; i + 3 < pixels.length; i += 4 * 101) {
+              if (pixels[i + 3]! < 128) continue;
+              samples++;
+              if (pixels[i]! + pixels[i + 1]! + pixels[i + 2]! < 3 * 128) dark++;
+            }
+            if (!samples || dark * 2 <= samples) {
+              scriptFailed = true;
+              o.log(`render: ${scene.name} dark ${size.name}: only ${dark} of ${samples} background samples are dark`);
+            }
+          }
           const file = join(o.dir, sceneFile(scene.name, theme, size.name));
           writeFileSync(file, image.toPNG());
           written.push(file);
+          if (scene.jump) {
+            if (!await pressOn("[data-jump]") || !await win.webContents.executeJavaScript(`(() => {
+              const m = document.querySelector(".messages");
+              return !document.querySelector("[data-jump]") && m.scrollHeight - m.clientHeight - m.scrollTop <= 1;
+            })()`)) { scriptFailed = true; console.error("The return button did not reach the end in " + scene.name); }
+            if (scene.jump === "answer") writeFileSync(join(o.dir, TURN_FILE), `reset ${theme} ${size.name}`);
+          }
           o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})`);
           if (held !== undefined && scene.pointer !== undefined) {
             // The drag ends; a double click puts the default back (the check reads it), and the pointer leaves for the next scene.
@@ -819,28 +892,32 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   app.exit(ready ? 0 : 1);
 }
 
-/** Page script: wraps `CanvasRenderingContext2D.prototype.clearRect` to count real face canvas paints (`draws`) and
+/** Page script: wraps `CanvasRenderingContext2D.prototype.clearRect` to count real face and dot canvas paints (`draws`) and
  *  distinct paint ticks (`frames`, grouping canvases painted in the same animation tick within 8 ms). */
 const FACE_COUNTER_INSTALL = `(() => {
   if (window.__mossFaceMeasure) return true;
   const orig = CanvasRenderingContext2D.prototype.clearRect;
   let frames = 0, draws = 0, lastFrameAt = -1e9, startedAt = performance.now();
-  let byFace = Object.create(null);
+  let byFace = Object.create(null), thinkingDraws = Object.create(null);
   CanvasRenderingContext2D.prototype.clearRect = function(...args) {
     const c = this.canvas;
-    if (c && c.hasAttribute && c.hasAttribute("data-face")) {
+    if (c && c.hasAttribute && (c.hasAttribute("data-face") || c.hasAttribute("data-turn-dots"))) {
       const now = performance.now();
       draws++;
       if (now - lastFrameAt > 8) { frames++; lastFrameAt = now; }
       const who = c.getAttribute("data-face") || "?";
       byFace[who] = (byFace[who] || 0) + 1;
+      if (c.dataset.mood === "thinking" || c.hasAttribute("data-turn-dots")) {
+        const surface = c.hasAttribute("data-turn-dots") ? "dots" : c.className;
+        thinkingDraws[surface] = (thinkingDraws[surface] || 0) + 1;
+      }
     }
     return orig.apply(this, args);
   };
   let hiddenOverride = false;
   const origVis = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState") || Object.getOwnPropertyDescriptor(document, "visibilityState");
   window.__mossFaceMeasure = {
-    reset() { frames = 0; draws = 0; lastFrameAt = -1e9; startedAt = performance.now(); byFace = Object.create(null); },
+    reset() { frames = 0; draws = 0; lastFrameAt = -1e9; startedAt = performance.now(); byFace = Object.create(null); thinkingDraws = Object.create(null); },
     read() {
       const ms = Math.max(1, performance.now() - startedAt);
       const seconds = ms / 1000;
@@ -851,7 +928,7 @@ const FACE_COUNTER_INSTALL = `(() => {
         draws,
         drawsPerSec: Math.round((draws / seconds) * 100) / 100,
         faces: document.querySelectorAll("canvas[data-face]").length,
-        byFace,
+        byFace, thinkingDraws,
       };
     },
     setDocHidden(hidden) {
@@ -891,7 +968,7 @@ function diffCpu(a: CpuSnapshot, b: CpuSnapshot): { total: number; byType: Recor
   return { total: Math.round(total * 1000) / 1000, byType };
 }
 
-/** Offscreen measure of face drawing rates: idle bot list (20 s + CPU seconds), hidden window (3 s), and one bot working (3 s). */
+/** Measure actual face paints and process CPU during idle, thinking, hidden and working phases. */
 export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine; file: string; log: (l: string) => void; logLines: string[] }): Promise<void> {
   const { win, engine } = o;
   const ready = await until(async () => {
@@ -918,6 +995,18 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   const idle = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   const idleCpu = diffCpu(cpuBefore, cpuAfter);
 
+  // Count the list and header faces and the three-dot bubble together.
+  const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
+  writeFileSync(workMarker, "thinking");
+  const thinkingVisible = await until(async () => await win.webContents.executeJavaScript(`["[data-bot-row=juniper]", ".conversation__head"].every((place) => document.querySelector(place + ' canvas[data-face="Juniper"][data-mood="thinking"]')) && !!document.querySelector('[data-status-line] .bubble--bot canvas[data-turn-dots]')`) as boolean, 10_000);
+  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+  const thinkingBefore = snapshotCpu();
+  await sleep(20_000);
+  const thinkingCpu = diffCpu(thinkingBefore, snapshotCpu());
+  const thinking = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
+  console.log(`moss: THINKING-MEASURE ${process.platform} ${String(thinking.framesPerSec)} fps, CPU seconds ${JSON.stringify(thinkingCpu.byType)}`);
+
+  // Keep the active turn running through both hide paths.
   // Phase 2a: hidden via main-process `hide` event (`data-moss-paused` / `moss:visibilitychange`), 2 s.
   win.emit("hide");
   await sleep(400);
@@ -948,7 +1037,6 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   };
 
   // Phase 3: switch one bot (Juniper) to working via marker file, 3 s.
-  const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
   writeFileSync(workMarker, "working");
   await until(async () => (await win.webContents.executeJavaScript(`document.querySelector('[data-bot-row="juniper"] canvas[data-mood="working"]') !== null`).catch(() => false)) as boolean, 10_000);
   await sleep(400);
@@ -962,6 +1050,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
     visibleWindows: win.isVisible() ? 1 : 0,
     idle: { ...idle, cpuSeconds20s: idleCpu.total, cpuByType20s: idleCpu.byType },
     hidden,
+    thinking: { ...thinking, visible: thinkingVisible, cpuByType20s: thinkingCpu.byType },
     working,
     log: o.logLines.slice(-80),
   };

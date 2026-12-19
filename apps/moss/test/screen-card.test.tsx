@@ -16,7 +16,7 @@ const settle = async (ms = 20): Promise<void> => { await act(async () => { await
 async function card(first: ScreenGrantsRow | { waiting: true }, afterAsk?: ScreenGrantsRow) {
   const calls: string[] = [];
   (window as unknown as { moss: Partial<MossBridge> }).moss = {
-    screenGrants: async () => { calls.push("read"); return first; },
+    screenGrants: async () => { calls.push("read"); return { ...first }; },
     askScreenGrants: async () => { calls.push("ask"); return afterAsk ?? first; },
   };
   const r = render(h(ScreenCard));
@@ -25,6 +25,18 @@ async function card(first: ScreenGrantsRow | { waiting: true }, afterAsk?: Scree
 }
 
 describe("MOSS's Screen card", () => {
+  test("returning from System Settings refreshes without asking twice", async () => {
+    const grants = { available: true, screenRecording: false, accessibility: false };
+    const c = await card(grants);
+    await act(async () => { fireEvent.click(c.r.container.querySelector("[data-screen-button]")!); });
+    expect(c.r.container.textContent).toContain("reopens automatically");
+    grants.screenRecording = grants.accessibility = true;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Allowed");
+    expect(c.calls).toEqual(["read", "ask", "read"]);
+    c.r.unmount();
+  });
+
   test("the state line says what is off, in plain words", () => {
     expect(screenStateLine({ available: true, screenRecording: true, accessibility: true })).toBe("Allowed");
     expect(screenStateLine({ available: true, screenRecording: false, accessibility: false })).toBe("Screen Recording is off");

@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ChevronRight
@@ -33,6 +32,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -89,14 +89,14 @@ data class ComposerPreset(
 data class PresetFile(val name: String, val size: Long)
 
 /**
- * How an agent's or bot's answer is drawn: in a grey bubble held short of the right edge (MOSS), or across the whole reading
- * width with no bubble (MOSS Code, as the desktop draws it). The person's own message keeps its bubble in both. Interactive
+ * Bot answers leave room for the person's side. Coding answers use the full column.
+ * Both use the same bubble shape and inner padding.
  * blocks (a table, chart, form, card) sit in the same column as the words.
  */
 enum class ReplyStyle {
     Bubbles, FullWidth;
 
-    val hasBubble: Boolean get() = this == Bubbles
+    val hasBubble: Boolean get() = true
     /** What is kept free at the right of an answer. A bubble leaves room for the person's side; blocks leave a little. */
     fun trailingInset(hasBlocks: Boolean): Dp = when {
         this == FullWidth -> 0.dp
@@ -121,6 +121,7 @@ private sealed class Item {
  * A conversation: messages, the turn's one status line, the cards that wait in it, and the composer. It serves a bot's
  * conversation and a coding session alike; the header is the bot's face and name, or the session's title, agent and mark.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConversationScreen(
     model: ConversationModel, cards: CardsModel, onBack: () -> Unit, preset: ComposerPreset = ComposerPreset(), startsAtTop: Boolean = false, scrollTo: String? = null,
@@ -129,7 +130,8 @@ fun ConversationScreen(
     /** The Browser button was pressed: the watching of this conversation's tab, to show. */
     onBrowser: (TabWatchModel) -> Unit = {},
     botRow: com.waifucave.moss.phone.vm.BotRow? = null,
-    onSearch: (() -> Unit)? = null,
+    keyboardInsets: WindowInsets = WindowInsets.ime,
+    hosted: Boolean = false,
     onRoutines: (Bot) -> Unit = {}, onBotSettings: (Bot) -> Unit = {},
     onBell: (() -> Unit)? = null,
 ) {
@@ -138,6 +140,7 @@ fun ConversationScreen(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
+    var closeRequest by remember(model) { mutableIntStateOf(0) }
     var pickerOpen by remember { mutableStateOf(preset.picker) }
     var controlsOpen by remember { mutableStateOf(preset.controls) }
     androidx.activity.compose.BackHandler(enabled = controlsOpen != null || pickerOpen) {
@@ -145,8 +148,9 @@ fun ConversationScreen(
         else { controlsOpen = null; pickerOpen = false }
     }
     val density = LocalDensity.current
-    LaunchedEffect(model) { model.run() }
-    LaunchedEffect(preset.draft) { preset.draft?.let { model.draft = it } }
+    if (!hosted) LaunchedEffect(model) { model.run() }
+    var presetApplied by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(preset.draft) { if (!presetApplied) preset.draft?.let { model.draft = it }; presetApplied = true }
     LaunchedEffect(model.offers != null) {
         if (model.offers == null) return@LaunchedEffect
         preset.file?.let { f -> if (model.stagedFiles.isEmpty()) model.stageFile(f.name, f.size) { ByteArray(f.size.toInt()) } }
@@ -182,7 +186,7 @@ fun ConversationScreen(
         botRow != null -> moodOf(botRow, waitingCards.isNotEmpty())
         else -> (bot?.state ?: BotState.idle).faceMood
     }
-    val busyFace = bot != null && (mood == FaceMood.thinking || mood == FaceMood.working)
+    val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
     val rows = buildList<Item> {
         visible.forEachIndexed { i, m ->
             val prev = visible.getOrNull(i - 1)
@@ -190,7 +194,7 @@ fun ConversationScreen(
             add(Item.Msg(m, prev != null && prev.role != m.role))
         }
         waitingCards.forEach { add(Item.CardItem(it)) }
-        if (busyFace || (bot == null && model.turnLine != null)) add(Item.Status)
+        if (busy) add(Item.Status)
     }
     val list = rememberLazyListState()
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
@@ -201,49 +205,79 @@ fun ConversationScreen(
         for ((id, at) in cardPlaces) if (lastPlaces[id] != null && lastPlaces[id] != at) cards.cards.firstOrNull { it.id == id }?.let(cards::rearm)
         lastPlaces = cardPlaces
     }
-    val latest = rememberUpdatedState(rows.size to model.hasEarlier)
+    val emptyRow = model.messages.isEmpty() && model.errorText == null
+    val latest = rememberUpdatedState(rows.size + (if (emptyRow) 1 else 0) + (if (model.hasEarlier) 1 else 0))
+    var following by rememberSaveable(model) { mutableStateOf(!startsAtTop && scrollTo == null) }
+    var seenAnswer by rememberSaveable(model) { mutableStateOf(model.answerRevision) }
+    var handledSend by remember(model) { mutableLongStateOf(model.sentRevision) }
+    var positioned by rememberSaveable(model, scrollTo) { mutableStateOf(false) }
+    var jumping by remember(model) { mutableStateOf(false) }
+    val imeOpen = WindowInsets.isImeVisible
     /** Whether a card with live buttons is on screen: it holds the list still. */
     fun liveCardShown(): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
         (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }
             ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
     }
     suspend fun scrollToEnd() {
-        val (count, earlier) = latest.value
-        if (count > 0) list.scrollToItem(count - 1 + (if (earlier) 1 else 0))
+        val count = latest.value
+        if (count == 0) return
+        jumping = true
+        try {
+            list.scrollToItem(count - 1)
+            // A final answer can itself be taller than the viewport.
+            val layout = list.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()
+            if (last != null && last.index == count - 1) {
+                val remaining = last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset
+                if (remaining > 0) list.scrollBy(remaining.toFloat())
+            }
+            following = true
+            seenAnswer = model.answerRevision
+        } finally { jumping = false }
     }
     LaunchedEffect(scrollTo, model.messages.firstOrNull()?.id, model.hasEarlier) {
         if (scrollTo != null && botRow != null && model.hasEarlier && model.messages.none { it.id == scrollTo }) {
             model.loadEarlier()
         }
     }
-    LaunchedEffect(rows.size, scrollTo) {
-        if (scrollTo != null) {
-            val at = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
-            if (at >= 0) {
-                list.scrollToItem(at + (if (model.hasEarlier) 1 else 0))
-                if (scrollBy != 0) list.scrollBy(scrollBy * density.density)
-                return@LaunchedEffect
+    // A search target or a picture's initial position applies once, never again on an incoming answer.
+    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, busy, model.sentRevision) {
+        if (rows.isEmpty()) return@LaunchedEffect
+        if (handledSend != model.sentRevision) {
+            handledSend = model.sentRevision
+            positioned = true
+            scrollToEnd()
+            return@LaunchedEffect
+        }
+        if (!positioned && model.messages.isNotEmpty()) {
+            if (scrollTo != null) {
+                val index = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
+                if (index < 0) return@LaunchedEffect
+                list.scrollToItem(index + if (model.hasEarlier) 1 else 0)
+            } else if (!startsAtTop && !liveCardShown()) scrollToEnd()
+            if (scrollBy != 0) list.scrollBy(scrollBy * density.density)
+            positioned = true
+            following = !startsAtTop && scrollTo == null && !list.canScrollForward
+            return@LaunchedEffect
+        }
+        if (following && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
+    }
+    LaunchedEffect(list) {
+        list.interactionSource.interactions.collect { event ->
+            if (event is androidx.compose.foundation.interaction.DragInteraction.Start) following = false
+        }
+    }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving, more) ->
+            if (!jumping && positioned) {
+                if (moving && more) following = false
+                if (!more && !moving) {
+                    following = true
+                    seenAnswer = model.answerRevision
+                }
             }
         }
-        if (startsAtTop || rows.isEmpty()) return@LaunchedEffect
-        if (!liveCardShown()) scrollToEnd()
-        if (scrollBy != 0) list.scrollBy(scrollBy * density.density)
     }
-    // Staying at the end: a list that was at its end when the person last let go of it, or that was never touched, goes back
-    // to its end when what is below it grows (a taller composer, larger text, a message that wrapped differently), so the
-    // last answer is never left under the composer. A list the person scrolled up is left alone.
-    var following by remember { mutableStateOf(true) }
-    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving) following = !list.canScrollForward } }
-    LaunchedEffect(list, startsAtTop, scrollTo) {
-        if (startsAtTop || scrollTo != null) return@LaunchedEffect
-        snapshotFlow { list.canScrollForward }.collect { can ->
-            if (!can) return@collect
-            // Not from inside the layout pass that changed it (a scroll there asks for a layout in the middle of one): next frame.
-            withFrameNanos { }
-            if (list.canScrollForward && following && !list.isScrollInProgress && !liveCardShown()) scrollToEnd()
-        }
-    }
-
     val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
     // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
     val botAccent = remember(bot?.name, bot?.face) { bot?.let { CardPalette.botAccent(it.name, it.face) } }
@@ -251,31 +285,38 @@ fun ConversationScreen(
         ReplyInterface(model.blocks, newestReply, model.isRunning, model.canPress, botAccent) { text -> model.sendPress(text) }
     }
     // A conversation the tab bar keeps is not closed by leaving the screen: the bar closes it when it lets the conversation go.
-    DisposableEffect(model) { onDispose { if (!model.ownerDriven) model.blocks.close() } }
-    // MOSS Code answers run the reading width with no bubble (as the desktop draws it); MOSS's bots keep their bubbles.
+    DisposableEffect(model) { onDispose { if (!hosted && !model.ownerDriven) model.blocks.close() } }
+    // Code answers use the entire column, including their bubble.
     val replyStyle = ReplyStyle.of(model.kind)
-    val side = if (replyStyle.hasBubble) 22.dp else 16.dp
+    val side = 22.dp
+    val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight()
     val appCtx = LocalContext.current
     CompositionLocalProvider(LocalReplyInterface provides reply) {
-    // A bot's conversation has its own top (its face and name) drawn over the list, which passes under it; a session keeps its header row.
+    // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
-        if (bot == null) ConversationHeader(model, onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
-        // The link coming back: one quiet line under the header, wherever the person is in the conversation.
-        if (bot == null && model.reconnecting) ReconnectingBar()
         // The composer is measured first and its height handed to the list, the fade and the picker in the same pass
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(keyboardInsets)
+                .then(if (imeOpen) Modifier.imeNestedScroll() else Modifier),
+            anchor = {
+                if (positioned && following && !list.isScrollInProgress && latest.value > 0) {
+                    // Anchor the last item in the next measure, including a reply taller than the viewport.
+                    list.requestScrollToItem(latest.value - 1, 1_000_000)
+                }
+            },
             body = { composerH ->
                 Box(Modifier.fillMaxSize()) {
                 // The list passes under a bot's top and the composer, and its rows fade out only where they pass under them
                 // (Android's fading edge, over the bars' own heights): nothing of ours is drawn over a message, so text reads fully
                 // right up to both, and at rest the first and the last rows start right at them.
                 LazyColumn(
-                    state = list, modifier = Modifier.fillMaxSize().dismissOnDown { focusManager.clearFocus(); keyboard?.hide() }
-                        .fadingEdges(list, top = if (bot != null) BOT_TOP_HEIGHT else 0.dp, bottom = composerH).testTag("conversation-list"),
-                    contentPadding = PaddingValues(start = side, end = side, top = if (bot != null) BOT_TOP_HEIGHT + 8.dp else 8.dp, bottom = composerH),
+                    state = list, modifier = Modifier.fillMaxSize().dismissOnDown(taps = true, drags = !imeOpen || android.os.Build.VERSION.SDK_INT < 30) {
+                        closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
+                    }
+                        .fadingEdges(list, top = headerHeight, bottom = composerH).testTag("conversation-list"),
+                    contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 14.dp),
                     // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
                 ) {
@@ -300,23 +341,8 @@ fun ConversationScreen(
                             is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                             } else MessageActions(item.m, model::replyTo) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp), accent = botAccent, onOpenReplyFile = { f ->
-                                    scope.launch {
-                                        val dir = java.io.File(appCtx.cacheDir, "reply-files")
-                                        val fetched = model.fetchReplyFile(f, item.m, dir)
-                                        if (fetched == null) {
-                                            android.widget.Toast.makeText(appCtx, "Couldn’t fetch this file.", android.widget.Toast.LENGTH_SHORT).show()
-                                            return@launch
-                                        }
-                                        try { appCtx.startActivity(replyViewer(appCtx, fetched, f.picture)) }
-                                        catch (_: android.content.ActivityNotFoundException) {
-                                            android.widget.Toast.makeText(appCtx, "No app can open this file.", android.widget.Toast.LENGTH_SHORT).show()
-                                        } catch (_: IllegalArgumentException) {
-                                            android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
-                                        } catch (_: SecurityException) {
-                                            android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
+                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = if (item.gapAbove) 6.dp else 0.dp), accent = botAccent, onOpenReplyFile = { f ->
+                                    scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
@@ -325,13 +351,8 @@ fun ConversationScreen(
                                 changed = item.card.id in cards.changed, wait = cards.waitLeft(item.card), waitKey = cards.armedAt[item.card.id], onOpen = { f -> cards.open(item.card, f) }, onScrolled = { o, e -> cards.scrolled(item.card, o, e) }, refusal = cards.refusals[item.card.id],
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) },
-                                modifier = Modifier.padding(top = 6.dp))
-                            Item.Status -> if (bot != null) {
-                                BotFace(bot.name, bot.face, mood, 30.dp, Modifier.testTag("answer-face").semantics {
-                                    contentDescription = model.turnLine ?: "${bot.name} is ${mood.name}"
-                                    liveRegion = LiveRegionMode.Polite
-                                })
-                            } else StatusLine(model.turnLine ?: "", Modifier.padding(start = 4.dp, top = 2.dp))
+                                modifier = Modifier.testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
+                            Item.Status -> TurnBubble(model.turnLine ?: "${bot?.name ?: "Session"} is ${mood.name}")
                         }
                     }
                 }
@@ -341,7 +362,7 @@ fun ConversationScreen(
                 }
             },
             composer = {
-                Column(Modifier.fillMaxWidth().imePadding().testTag("composer-area")) {
+                Column(Modifier.fillMaxWidth().padding(bottom = LocalTabSpace.current).testTag("composer-area")) {
                     model.errorText?.let { e ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.ErrorOutline, null, tint = c.secondary, modifier = Modifier.size(16.dp))
@@ -364,11 +385,23 @@ fun ConversationScreen(
                         QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
                             onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
                     } else {
-                        Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, onControls = { controlsOpen = it })
+                        Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, onControls = { controlsOpen = it })
                     }
                 }
             },
             overlay = { composerH ->
+                if (positioned && list.canScrollForward && !pickerOpen && controlsOpen == null && !model.gone) {
+                    val kind = when {
+                        busy -> JumpKind.Thinking
+                        model.answerRevision > seenAnswer -> JumpKind.Answer
+                        else -> JumpKind.Arrow
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        JumpToEnd(kind, Modifier.align(Alignment.BottomCenter).padding(bottom = composerH + 10.dp)) {
+                            scope.launch { scrollToEnd() }
+                        }
+                    }
+                }
                 if (!model.gone && model.question == null) ControlsOverlay(model, controlsOpen, onOpen = { controlsOpen = it }, composerHeight = composerH)
                 if (!model.gone && pickerOpen && model.question == null) {
                     Box(Modifier.fillMaxSize()) {
@@ -379,9 +412,9 @@ fun ConversationScreen(
             },
         )
     }
-    if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onSearch, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
-    // Under a bot's top, over the list (which passes under the top as it does): the line stays put wherever the person is.
-    if (bot != null && model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = BOT_TOP_HEIGHT))
+    if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    else ConversationHeader(model, onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
     }
     }
 }
@@ -413,7 +446,7 @@ private val BOT_CAPSULE_OVERLAP = 14.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () -> Unit, search: (() -> Unit)?, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
+private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT)
@@ -426,7 +459,6 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
                 navigationIcon = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         RoundButton(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", onClick = onBack)
-                        if (search != null) RoundButton(Icons.Filled.Search, "Search bots", onClick = search)
                     }
                 },
                 actions = {
@@ -464,33 +496,34 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
     }
 }
 
+// Reserve the extra room for text by reducing the decorative shard at accessibility sizes.
+@Composable
+private fun sessionHeaderHeight() = if (largeText()) 110.dp else 116.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     val session = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session ?: return
-    CenterAlignedTopAppBar(
-        modifier = Modifier.testTag("session-top"),
-        windowInsets = WindowInsets(0, 0, 0, 0),
-        expandedHeight = if (largeText()) 96.dp else 64.dp,
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.background),
-        navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.Filled.KeyboardDoubleArrowLeft, "Open the side panel", tint = c.text) }
-        },
-        title = {
-            Column(Modifier.semantics(mergeDescendants = true) { heading() }, horizontalAlignment = Alignment.CenterHorizontally) {
-                NameText(session.title ?: "Session", MossType.name.copy(fontSize = MossType.line.fontSize), c.text, Modifier.testTag("session-title"))
-                NameText(listOfNotNull(AgentLook.of(session.backend).name, session.model).joinToString(" · "),
+    val height = sessionHeaderHeight()
+    Box(Modifier.fillMaxWidth().height(height).softTop().padding(horizontal = 8.dp).testTag("session-top")) {
+        CenterAlignedTopAppBar(
+            title = {}, windowInsets = WindowInsets(0, 0, 0, 0),
+            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
+            navigationIcon = { PanelButton(onBack) },
+            actions = { if (model.browserTab != null) RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser) },
+        )
+        Column(Modifier.align(Alignment.TopCenter).padding(top = 5.dp).widthIn(max = 264.dp)
+            .semantics(mergeDescendants = true) { heading() }, horizontalAlignment = Alignment.CenterHorizontally) {
+            PersonalShard(session, if (largeText()) 26.dp else 50.dp, working = model.isRunning)
+            Column(Modifier.background(c.card.copy(alpha = .94f), RoundedCornerShape(22.dp))
+                .padding(horizontal = 16.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                NameText(session.title ?: "Session", MossType.line.copy(fontWeight = MossType.name.fontWeight), c.text, Modifier.testTag("session-title"))
+                NameText(listOfNotNull(AgentLook.of(session.backend).name, session.computer, session.model).joinToString(" · "),
                     MossType.small, c.secondary, Modifier.testTag("session-subtitle"))
             }
-        },
-        actions = {
-            if (model.browserTab != null) RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser)
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                SessionShard(session, 26.dp, working = model.isRunning)
-            }
-        },
-    )
+        }
+    }
 }
 
 /** A small muted line under the person's bubble: "Queued", or "Not delivered: <why>" with the danger tone on the first words only. */
@@ -566,7 +599,7 @@ internal fun MessageRow(
                         is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
                             val first = !named
                             named = true
-                            Column(if (style.hasBubble) Modifier.background(c.botBubble, shape).padding(horizontal = 16.dp, vertical = 11.dp) else Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            Column((if (style == ReplyStyle.FullWidth) Modifier.fillMaxWidth() else Modifier).background(c.botBubble, shape).padding(horizontal = 16.dp, vertical = 11.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
                                 if (first) message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
@@ -674,7 +707,7 @@ private fun FileCard(file: ChatFile) {
 /** The files a reply showed, under its words: a picture from its preview inline, any other file as a chip with
  *  its name (and size, or that it is too large to fetch). A tap fetches the full file through `onOpen`. */
 @Composable
-private fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
+internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
     val c = MossTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         message.replyCaption?.let { Text(it, style = MossType.footnote, color = c.secondary) }
@@ -735,16 +768,21 @@ private fun readableBytes(size: Long): String = when {
 @Composable
 private fun ComposerOverlay(
     modifier: Modifier,
+    anchor: () -> Unit,
     body: @Composable (composerHeight: Dp) -> Unit,
     composer: @Composable () -> Unit,
     overlay: @Composable (composerHeight: Dp) -> Unit,
 ) {
+    val previousRoom = remember { intArrayOf(-1) }
     SubcomposeLayout(modifier) { constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val loose = Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = height)
         val bar = subcompose("composer", composer).map { it.measure(loose) }
         val barHeight = bar.maxOfOrNull { it.height } ?: 0
+        val room = height - barHeight
+        if (previousRoom[0] >= 0 && room != previousRoom[0]) anchor()
+        previousRoom[0] = room
         val barDp = barHeight.toDp()
         val full = Constraints(minWidth = width, maxWidth = width, minHeight = height, maxHeight = height)
         val under = subcompose("body") { body(barDp) }.map { it.measure(full) }
@@ -786,4 +824,15 @@ internal fun replyViewer(context: android.content.Context, file: java.io.File, p
         else -> if (picture) "image/*" else "application/octet-stream"
     }
     return Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+}
+
+internal suspend fun openAttachment(context: android.content.Context, model: ConversationModel, message: ChatMessage, file: ChatReplyFile) {
+    val dir = java.io.File(context.cacheDir, "reply-files")
+    val fetched = model.fetchReplyFile(file, message, dir)
+    fun failure(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+    if (fetched == null) { failure("Couldn’t fetch this file."); return }
+    try { context.startActivity(replyViewer(context, fetched, file.picture)) }
+    catch (_: android.content.ActivityNotFoundException) { failure("No app can open this file.") }
+    catch (_: IllegalArgumentException) { failure("Couldn’t open this file.") }
+    catch (_: SecurityException) { failure("Couldn’t open this file.") }
 }

@@ -259,6 +259,13 @@ test("transfer_files copies and moves between environments by the direct path, o
     expect(readFileSync(join(beta.home, "from-alpha"), "utf8")).toBe("Alpha\n");
     expect((await s.tool("transfer_files", { from: "home/Gamma/land", to: "home/Alpha/from-gamma" })).isError).toBe(false);
     expect(readFileSync(join(alpha.home, "from-gamma"), "utf8")).toBe("Beta\n");
+    expect(move.text).toContain("9 bytes");
+    const back = await s.tool("attach_environment", { environment_id: "Alpha", folder: "home/Alpha/proj" });
+    expect(back.text).toContain("Attached to Alpha");
+    expect((await s.tool("transfer_files", { from: "home/Beta/proj/who", to: "proj/from-beta" })).isError).toBe(false);
+    expect(readFileSync(join(alpha.home, "proj", "from-beta"), "utf8")).toBe("Beta\n");
+    expect((await s.tool("transfer_files", { from: "proj/who", to: "home/Beta/from-home" })).isError).toBe(false);
+    expect(readFileSync(join(beta.home, "from-home"), "utf8")).toBe("Alpha\n");
     // Not a transfer between computers.
     const same = await s.tool("transfer_files", { from: "home/Beta/again", to: "home/Beta/twice" });
     expect(same.isError).toBe(true);
@@ -428,7 +435,7 @@ test("attach_environment takes a starting folder: a folder of that environment, 
     expect(textOf(await s.bash("cat who"))).toContain("Beta/sub");
     expect(ran.Beta.at(-1)!.cwd).toBe(join(beta.home, "proj", "sub"));
     expect(textOf(await s.call("Read", { file_path: "who" }))).toContain("Beta/sub");
-    // A tree path of that computer works; a folder that isn't there, a file, another computer's folder, `..`, this computer's: refused, still where it was.
+    // A tree path of that computer works; a folder that isn't there, a file, another computer's folder, `..`: refused, still where it was.
     expect((await s.tool("attach_environment", { environment_id: "Beta", folder: "home/Beta/proj" })).isError).toBe(false);
     expect(textOf(await s.bash("cat who"))).toBe("Beta");
     for (const folder of ["nowhere", "home/Beta/proj/who", "home/Gamma/proj", "../x", "home/Beta/../x"]) {
@@ -436,8 +443,11 @@ test("attach_environment takes a starting folder: a folder of that environment, 
       expect([folder, bad.isError]).toEqual([folder, true]);
       expect(bad.text).toContain("Nothing changed");
     }
-    expect((await s.tool("attach_environment", { environment_id: "Alpha", folder: "proj" })).isError).toBe(true);
     expect(textOf(await s.bash("cat who"))).toBe("Beta");
+    const back = await s.tool("attach_environment", { environment_id: "Alpha", folder: "proj" });
+    expect(back.isError).toBe(false);
+    expect(back.text).toContain("Attached to Alpha");
+    expect(back.text).toContain("current folder");
     // Without a folder: its home again.
     await s.tool("attach_environment", { environment_id: "Gamma" });
     expect(ran.Beta.length).toBeGreaterThan(0);

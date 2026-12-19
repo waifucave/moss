@@ -62,7 +62,7 @@ export class FakeBotRecords implements BotRecords {
 
   async create(input: { name: Text; instructions?: string; model?: string; effort?: string; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
     if (textOf(input.name).trim() === "") throw new ContractError("invalid", "a bot needs a name");
-    if (input.face !== undefined && !BotFaceSchema.safeParse(input.face).success) throw new ContractError("invalid", "a face pins the kit's shape, colour, eyes and temper only");
+    if (input.face !== undefined && !BotFaceSchema.safeParse(input.face).success) throw new ContractError("invalid", "invalid bot face traits");
     const id = botIdFromName(textOf(input.name), this.#taken);
     const record: BotRecord = {
       record: 1, id, name: input.name, madeBy: by, createdAt: this.#clock.now(),
@@ -100,7 +100,7 @@ export class FakeBotRecords implements BotRecords {
 
   async edit(id: string, patch: BotPatch): Promise<BotRecordView> {
     const held = this.#held(id);
-    if (patch.face !== undefined && patch.face !== null && !BotFaceSchema.safeParse(patch.face).success) throw new ContractError("invalid", "a face pins the kit's shape, colour, eyes and temper only");
+    if (patch.face !== undefined && patch.face !== null && !BotFaceSchema.safeParse(patch.face).success) throw new ContractError("invalid", "invalid bot face traits");
     const next: BotRecord = { ...held.record };
     if (patch.name !== undefined) next.name = patch.name;
     for (const k of ["model", "effort", "visualAnswers", "greeting", "face"] as const) {

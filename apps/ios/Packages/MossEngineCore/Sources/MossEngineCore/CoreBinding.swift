@@ -95,7 +95,7 @@ enum Records {
             case .other: return .idle
             }
         }
-        let face = b.face.map { BotFaceSpec(shape: $0.shape, color: $0.color, eyes: $0.eyes, temper: $0.temper, seed: $0.seed) }
+        let face = b.face.map { BotFaceSpec(shape: $0.shape, color: $0.color, eyes: $0.eyes, temper: $0.temper, seed: $0.seed, material: $0.material) }
         return MossPhoneKit.Bot(id: b.id, name: b.name, model: b.model, effort: b.effort, face: face, state: state, computer: b.computer, mainSession: b.mainSession)
     }
     static func summary(_ s: MossPhoneCore.BotSummary) -> MossPhoneKit.BotSummary {

@@ -515,12 +515,19 @@ export function webTools(o: WebToolsOptions) {
     if (isPostAddress(url)) {
       let doc: WebDocument | undefined;
       try {
-        doc = await readPost({ fetch: o.fetch, signal: ctx.signal, blocked, words: MEDIA_WORDS }, url);
+        doc = await readPost({ fetch: o.fetch, signal: ctx.signal, blocked, words: MEDIA_WORDS, ...(o.video?.signIn === undefined ? {} : { signIn: o.video.signIn }) }, url);
       } catch (err) {
         if (ctx.signal.aborted) throw err;
         return failed(defusePage(oneLine(err instanceof Error ? err.message : String(err))));
       }
       if (doc !== undefined) {
+        // An X post's video: the reader's document names the post's own /video/ page (its expanded short link) but
+        // sets no `facts.video`, and no anonymous answer carries the post's pictures. The video tools read that page
+        // without an account, so point them at the post itself; the pictures stay as the reader left them (addresses
+        // only where the reader found them, which for X is nowhere without an account).
+        if (doc.facts.site === "X" && doc.facts.video === undefined && /https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/[^)\s]+\/video\/\d+/i.test(doc.markdown)) {
+          doc = { ...doc, facts: { ...doc.facts, video: display } };
+        }
         const lines: string[] = [];
         const links: ResourceLinkItem[] = [];
         if (doc.facts.video !== undefined && item.video !== false) {

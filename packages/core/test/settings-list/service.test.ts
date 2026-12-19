@@ -1,4 +1,7 @@
 // The one settings list's engine side (G1), row by row, over fake handlers.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, jest, test } from "bun:test";
 import { LINK_FEATURE_SETTINGS, type Level, type SettingsRecordEntry } from "@waifucave/moss-protocol";
 import { isContractError } from "../../src/contracts/common";
@@ -83,6 +86,17 @@ const refusal = async (p: Promise<unknown>): Promise<{ code: string; message: st
 };
 
 describe("this environment's list", () => {
+  test("a paired phone and the CLI can set just the material through settings", async () => {
+    const w = world();
+    w.sources.botsHere = async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }];
+    for (const caller of [phone, cli]) {
+      await w.list.set(caller, { computer: "Studio", id: "bot:pip.material", value: "glow" });
+    }
+    const edit = { method: "bot.edit", params: { id: "pip", patch: { face: { material: "glow" } } } };
+    expect(w.calls.filter((c) => c.method === "bot.edit")).toEqual([edit, edit]);
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.material", value: "glass" }))).code).toBe("invalid");
+  });
+
   test("ten idle minutes and unchanged device and lease events schedule no further builds", () => {
     const { registry, sources } = world();
     jest.useFakeTimers();
@@ -105,6 +119,40 @@ describe("this environment's list", () => {
       wire.stop();
     } finally {
       jest.useRealTimers();
+    }
+  });
+
+  test("desktop and phone opening before links start need no rebuild on ten idle minutes of link updates", async () => {
+    const { registry, sources, calls } = world();
+    const home = mkdtempSync(join(tmpdir(), "settings-idle-"));
+    const wire = settingsListWiring({
+      home, node: () => ({ registry }), dispatch: sources.call, plugins: () => [],
+      attach: sources.attach, setAttach: sources.setAttach, emit() {}, now: Date.now, log() {},
+    });
+    const read = () => Promise.all([wire.list.list(app), wire.list.list(phone)]);
+    const builds = () => calls.filter((c) => c.method === "ui.settings").length;
+    try {
+      await read();
+      expect(builds()).toBe(1);
+      jest.useFakeTimers();
+      try {
+        for (let i = 0; i < 120; i++) {
+          jest.advanceTimersByTime(5_000);
+          wire.heard("device_changed");
+          wire.heard("lease_changed");
+        }
+      } finally {
+        jest.useRealTimers();
+      }
+      await read();
+      expect(builds()).toBe(1);
+      await registry.setLevel("Studio", "read-only");
+      wire.heard("computer_changed");
+      await read();
+      expect(builds()).toBe(2);
+    } finally {
+      wire.stop();
+      rmSync(home, { recursive: true, force: true });
     }
   });
 

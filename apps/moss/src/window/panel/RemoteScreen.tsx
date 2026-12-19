@@ -16,6 +16,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
   const { computer } = props;
   const port = props.port ?? remoteScreenPort(window.moss ?? {});
   const [displays, setDisplays] = useState<RemoteDisplay[] | { why: string } | undefined>(undefined);
+  const [controlling, setControlling] = useState(false);
   const [starting, setStarting] = useState(false);
   const [said, setSaid] = useState<string | undefined>(undefined);
   const [shown, setShown] = useState<{ display: RemoteDisplay; view: RemoteView } | undefined>(undefined);
@@ -37,7 +38,10 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
   useEffect(() => { list(); }, [port, computer]);
 
   // The view goes away with the panel (or the computer it shows): the session ends on both computers.
-  useEffect(() => () => { closing.current = true; void viewRef.current?.close(); viewRef.current = undefined; }, []);
+  useEffect(() => {
+    closing.current = false;
+    return () => { closing.current = true; void viewRef.current?.close(); viewRef.current = undefined; };
+  }, []);
   useEffect(() => {
     setShown(undefined); setState(undefined); setCursor(undefined);
     const v = viewRef.current;
@@ -62,12 +66,17 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
     ctx.drawImage(p.image, 0, 0);
   };
 
-  const watch = async (d: RemoteDisplay): Promise<void> => {
+  const watch = async (d: RemoteDisplay, take = false): Promise<void> => {
     if (port === undefined || starting) return;
     setStarting(true);
+    if (take) {
+      await stop();
+      if (closing.current) return;
+    }
+    setControlling(take);
     setSaid(undefined);
     const hooks: RemoteViewHooks = { draw, onState: setState, onCursor: setCursor, ...props.hooks };
-    const r = await startRemoteView(port, computer, d, hooks);
+    const r = await startRemoteView(port, computer, d, hooks, !take);
     setStarting(false);
     if (!r.ok) { setSaid(r.why); return; }
     if (closing.current) { void r.view.close(); return; }
@@ -94,7 +103,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
   const onWheel = useRef<(e: WheelEvent) => void>(() => {});
   onWheel.current = (e) => {
     const v = viewRef.current?.viewer;
-    if (v === undefined) return;
+    if (!controlling || v === undefined) return;
     e.preventDefault();
     const w = wheelPixels(e);
     v.wheel(w.dx, w.dy);
@@ -108,7 +117,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
   }, [shown]);
 
   const name = computer;
-  const viewer = shown?.view.viewer;
+  const viewer = controlling ? shown?.view.viewer : undefined;
   return (
     <aside className="panel" data-col="panel" data-remote-screen={computer} aria-label={`${name}'s screen`}>
       <header className="panel__head">
@@ -122,7 +131,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
         {port !== undefined && shown === undefined ? (
           <div data-remote-displays>
             {displays === undefined ? <p className="muted">Reading {name}'s displays…</p> : null}
-            {displays !== undefined && !Array.isArray(displays) ? <p className="muted" role="status" data-remote-why>{displays.why}</p> : null}
+            {displays !== undefined && !Array.isArray(displays) ? <p className="muted" role="status" data-remote-why>{displays.why.startsWith(computer) ? displays.why : `${computer} — ${displays.why}`}</p> : null}
             {Array.isArray(displays) ? (
               <ul className="kv">
                 {displays.map((d) => (
@@ -139,12 +148,13 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
         ) : null}
         {shown !== undefined && state !== undefined ? (
           <>
+            {state.notice !== undefined ? <p className="muted" role="status" data-screen-notice>{computer} — {state.notice}</p> : null}
             {state.relayed ? <p className="muted" role="status" data-relay-notice>{RELAY_NOTICE}</p> : null}
             <div
-              ref={box} className="screen__view ma2-remote" role="group" aria-label={`${name}'s screen, you can click and type on it`} data-remote-view data-phase={state.phase}
+              ref={box} className="screen__view ma2-remote" role="group" aria-label={`${name}'s screen${controlling ? ", you can click and type on it" : ", viewing only"}`} data-remote-view data-phase={state.phase}
               style={{ aspectRatio: `${shown.display.width} / ${shown.display.height}`, position: "relative", cursor: "default", background: "#000" }}
               onPointerDown={(e) => {
-                if (state.phase === "ended") return;
+                if (!controlling || state.phase === "ended") return;
                 e.preventDefault();
                 try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* a pointer that is gone */ }
                 keys.current?.focus();
@@ -186,7 +196,8 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
               />
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 6 }} data-remote-bar>
-              <span role="status">{state.phase === "ended" ? "" : `You are controlling ${name}'s screen.`}</span>
+              <span role="status">{state.phase === "ended" ? "" : `Watching ${name}'s screen.`}</span>
+              {!controlling && state.phase !== "ended" ? <button type="button" className="text-button" data-screen-take disabled={starting} onClick={() => void watch(shown.display, true)}>Take over</button> : null}
               <button type="button" className="text-button" data-remote-stop onClick={() => void stop()}>{state.phase === "ended" ? "Back" : "Stop watching"}</button>
             </div>
           </>

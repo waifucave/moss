@@ -132,6 +132,7 @@ export class ScreenRemote {
   private readonly early = new Map<string, { stream: LinkStream; timer: ReturnType<typeof setTimeout> }>();
   private readonly waiting = new Map<string, (stream: LinkStream) => void>();
   /** `<computer>|<display>` of a watch under way (its session isn't registered yet). */
+  private readonly stopping = new Map<string, Promise<unknown>>();
   private readonly watching = new Set<string>();
   private readonly endedFns = new Set<(session: string) => void>();
   private readonly newId: () => string;
@@ -154,7 +155,7 @@ export class ScreenRemote {
   }
 
   /** Starts watching `computer`'s `display`: B's answer, its stream taken, its control stream opened. The app view then `attach`es. */
-  async watch(owner: string | number, a: { computer: string; display: number; maxKbps?: number; window?: number; viewerPlugin?: string }): Promise<{ session: string; viewer: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
+  async watch(owner: string | number, a: { computer: string; display: number; preview?: boolean; maxKbps?: number; window?: number; viewerPlugin?: string }): Promise<{ session: string; viewer: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
     if (this.closed) throw new ScreenRemoteError("closed", "this environment's screen control is closing");
     const device = this.o.deviceOf(a.computer);
     if (device === undefined) throw new ScreenRemoteError("not_found", `no environment named ${a.computer}`);
@@ -166,14 +167,19 @@ export class ScreenRemote {
     }
     this.watching.add(key);
     try {
+      // Take over may immediately follow a preview. Wait for the old stream to be
+      // retired before asking the host for the same display again.
+      const stop = this.stopping.get(key);
+      if (stop) await stop;
+      if (this.closed || this.o.deviceOf(a.computer) !== device) throw new ScreenRemoteError("closed", "The environment disconnected.");
       return await this.watchOne(owner, a, device);
     } finally {
       this.watching.delete(key);
     }
   }
 
-  private async watchOne(owner: string | number, a: { computer: string; display: number; maxKbps?: number; window?: number; viewerPlugin?: string }, device: string): Promise<{ session: string; viewer: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
-    const raw = await this.call(a.computer, "screen.watch", { display: a.display, ...(a.maxKbps !== undefined ? { maxKbps: a.maxKbps } : {}), ...(a.window !== undefined ? { window: a.window } : {}) });
+  private async watchOne(owner: string | number, a: { computer: string; display: number; preview?: boolean; maxKbps?: number; window?: number; viewerPlugin?: string }, device: string): Promise<{ session: string; viewer: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
+    const raw = await this.call(a.computer, "screen.watch", { display: a.display, ...(a.preview ? { preview: true } : {}), ...(a.maxKbps !== undefined ? { maxKbps: a.maxKbps } : {}), ...(a.window !== undefined ? { window: a.window } : {}) });
     const answer = WatchAnswer.safeParse(raw);
     if (!answer.success) throw new ScreenRemoteError("failed", `${a.computer} answered the watch in a form this one doesn't read`);
     const remote = answer.data.stream;
@@ -187,8 +193,10 @@ export class ScreenRemote {
     }
     let control: LinkStream | undefined;
     try {
-      const link = await this.o.transport.connect(device);
-      control = link.openStream(SCREEN_CONTROL_LABEL, "control", { stream: remote });
+      if (!a.preview) {
+        const link = await this.o.transport.connect(device);
+        control = link.openStream(SCREEN_CONTROL_LABEL, "control", { stream: remote });
+      }
     } catch {
       // Input and the cursor are missing; the picture still comes.
       control = undefined;
@@ -513,7 +521,12 @@ export class ScreenRemote {
     port?.end();
     s.control?.end();
     s.video.end();
-    if (tellB) void this.call(s.computer, "screen.stop", { stream: s.remote }).catch(() => undefined);
+    if (tellB) {
+      const key = `${s.computer}|${s.display}`;
+      const stop = this.call(s.computer, "screen.stop", { stream: s.remote }).catch(() => undefined);
+      this.stopping.set(key, stop);
+      void stop.then(() => { if (this.stopping.get(key) === stop) this.stopping.delete(key); });
+    }
     for (const fn of [...this.endedFns]) {
       try {
         fn(s.id);

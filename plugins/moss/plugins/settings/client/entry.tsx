@@ -29,7 +29,7 @@ export function botNameOf(id: string): string {
 
 interface ToolsRaw { plugins: { pluginId: string; name: string; server: string; tools: { name: string; title?: string; permission: ToolPermission; availability?: ToolAvailability; declared?: "preload" | "on-demand"; isNew?: boolean; cardRules: { bot: string; computers: string[] }[] }[] }[] }
 
-const DEFAULT_APPEARANCE: SettingsValues["appearance"] = { theme: "system", textSize: "default" };
+const DEFAULT_APPEARANCE: SettingsValues["appearance"] = { theme: "system", textSize: "default", appIcon: "auto" };
 const DEFAULT_NOTIFICATIONS: SettingsValues["notifications"] = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
 
 export interface SettingsEntryProps {
@@ -315,15 +315,20 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   // stands (title, choices, help, value); a pick goes back through `settings.set` and the entry is read again after it
   // or when the app signals a change or reconnect.
   const [attach, setAttach] = useState<{ computer: string; entry: { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } } | undefined>(undefined);
+  const [botsRun, setBotsRun] = useState<string>();
   const [attachRev, setAttachRev] = useState(0);
   useEffect(() => core?.on("moss.settings.invalidate", () => setAttachRev((n) => n + 1)), [core]);
   useEffect(() => {
     if (core === undefined) return;
     let live = true;
-    void (core.call as (m: string, p: unknown) => Promise<{ computers?: { computer: string; self: boolean; entries?: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] }>)("settings.list", {})
+    void (core.call as (m: string, p: unknown) => Promise<{ botsRun?: { heldBy?: { kind: string; computer?: string } | null; paused: boolean }; computers?: { computer: string; self: boolean; entries?: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] }>)("settings.list", {})
       .then((r) => {
         if (!live) return;
         const mine = (r.computers ?? []).find((c) => c.self);
+        const holder = r.botsRun?.heldBy;
+        const name = holder?.kind === "self" ? mine?.computer ?? "this environment" : holder?.computer;
+        setBotsRun(r.botsRun?.paused ? `Bots paused. Can't reach ${name ?? "the other environment"}`
+          : holder ? `Bots running on ${name ?? "another environment"}` : undefined);
         const e = mine?.entries?.find((x) => x.id === "computers.mode");
         if (mine === undefined || e === undefined || !Array.isArray(e.choices)) return;
         setAttach({ computer: mine.computer, entry: { title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: typeof e.value === "string" ? e.value : "", choices: e.choices.map((c) => ({ value: String(c.value), title: c.title })), change: e.change } });
@@ -415,6 +420,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       { id: "accept-edits", label: "Ask before risky actions, edits allowed" },
       { id: "automatic", label: "Fully automatic" },
     ],
+    ...(botsRun ? { botsRun } : {}),
     devices: devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
   };
 
@@ -489,6 +495,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       {...(item !== undefined ? { item } : {})}
       onClose={() => props.close?.()}
       values={values}
+      hideRows={["appIcon"]}
       onChange={onChange}
       onOpenLanguage={() => setPicking(true)}
       {...(accountControls !== undefined ? { account: accountControls } : {})}

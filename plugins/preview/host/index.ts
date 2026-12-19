@@ -1,3 +1,4 @@
+import { Input } from "./input";
 // The host half of the device preview (its `host.entry`). It lists the simulators and boots, installs and launches on them through `xcrun simctl`,
 // runs baguette's `tap`, `swipe` and `type` for the touches and the typing the panel sends, and pumps baguette's `stream` (AVCC) to the panel over
 // the `frames` stream, one chunk at a time, so a panel that reads slowly slows the tool. The tool is a download of this plugin: until it is ready
@@ -43,24 +44,35 @@ function why(r: Run): string {
   return text;
 }
 
-interface Session { udid: string; handle: StreamHandle; reader: ReadableStreamDefaultReader<Uint8Array>; writer: WritableStreamDefaultWriter<Uint8Array> }
+interface Session { input: Input; owner?: string; udid: string; handle: StreamHandle; reader: ReadableStreamDefaultReader<Uint8Array>; writer: WritableStreamDefaultWriter<Uint8Array> }
 
 export class PreviewHost {
   readonly #api: PreviewHostApi;
   readonly #startStream: StartStream;
   #session: Session | undefined;
+  // Only a successful boot command confers ownership. Listing or viewing never does.
+  readonly #owned = new Map<string, { agent?: string; timer?: ReturnType<typeof setTimeout> }>();
+  readonly #graceMs: number;
+  #lifecycle: Promise<unknown> = Promise.resolve();
+  #serial<T>(fn: () => Promise<T>): Promise<T> {
+    const task = this.#lifecycle.then(fn, fn);
+    this.#lifecycle = task.catch(() => {});
+    return task;
+  }
+  #bundles = new Map<string, string>();
   /** One command at a time per device, in the order they came: each is its own process, so nothing else would keep them in order. */
   readonly #queues = new Map<string, Promise<unknown>>();
   /** The simulators as last listed, for the scale of a device a touch is sent to. */
   #known: Device[] = [];
   /** The screen profile by device type bundle, for the reads that worked. */
-  readonly #profiles = new Map<string, { scale: number; width: number; height: number }>();
+  readonly #profiles = new Map<string, { scale: number; width: number; height: number; radius?: number } | undefined>();
   /** How long the exit status is waited for once the output has ended. Far above anything the pipe does (a 225 KB key frame crosses it in 44-64 ms,
    *  a steady frame gains about 3 ms at the 95th percentile, 17 ms at worst), so it only ever waits for a program that really is slow to end. */
   static readonly EXIT_WAIT_MS = 2000;
 
-  constructor(api: PreviewHostApi, deps: { startStream?: StartStream } = {}) {
+  constructor(api: PreviewHostApi, deps: { startStream?: StartStream; graceMs?: number } = {}) {
     this.#api = api;
+    this.#graceMs = deps.graceMs ?? 30_000;
     this.#startStream = deps.startStream ?? makeStartStream(api.outside);
   }
 
@@ -78,7 +90,7 @@ export class PreviewHost {
     return { kind: "needs-tool", state: d.state, size: d.size, ...(d.got !== undefined ? { got: d.got } : {}), ...(d.error !== undefined ? { error: d.error } : {}) };
   }
 
-  async #devices(): Promise<{ devices: Device[]; problem?: string }> {
+  async #devices(preferred?: string): Promise<{ devices: Device[]; problem?: string }> {
     let r: Run;
     try {
       r = await this.#api.outside.run(XCRUN, ["simctl", "list", "devices", "available", "-j"], { timeoutMs: SHORT_MS });
@@ -94,13 +106,17 @@ export class PreviewHost {
         for (const d of list) {
           if (typeof d.udid !== "string" || !UDID_RE.test(d.udid) || typeof d.name !== "string") continue;
           const type = typeof d.deviceTypeIdentifier === "string" ? types.get(d.deviceTypeIdentifier) : undefined;
-          const read = type === undefined ? undefined : await this.#profile(type.bundlePath);
+          if (type?.bundlePath) this.#bundles.set(d.udid, type.bundlePath);
+          const read = type?.bundlePath ? this.#profiles.get(type.bundlePath) : undefined;
           const byFamily = type?.family === undefined ? undefined : PIXELS_PER_POINT_BY_FAMILY[type.family];
           const scale = read?.scale ?? byFamily ?? DEFAULT_PIXELS_PER_POINT;
           out.push({ udid: d.udid, name: d.name, state: typeof d.state === "string" ? d.state : "", runtime: runtimeName(runtime), scale, scaleSource: read !== undefined ? "profile" : byFamily !== undefined ? "productFamily" : "default", ...(read !== undefined ? { points: { width: Math.round(read.width / read.scale), height: Math.round(read.height / read.scale) } } : {}) });
         }
       }
+      for (const d of out) if (d.state === "Shutdown") this.#forget(d.udid);
       this.#known = out;
+      const selected = out.find((d) => d.udid === preferred) ?? out.find((d) => d.state === "Booted");
+      if (selected) await this.#measure(selected);
       return { devices: out };
     } catch {
       return { devices: [], problem: "xcrun gave a list MOSS couldn't read" };
@@ -124,36 +140,40 @@ export class PreviewHost {
     return out;
   }
 
-  /** The device type's own screen, read from its profile.plist by plutil: `mainScreenScale`, and `mainScreenWidth` and `mainScreenHeight` (pixels).
-   *  None when it can't be read. Kept per type. */
-  async #profile(bundlePath: string | undefined): Promise<{ scale: number; width: number; height: number } | undefined> {
-    if (bundlePath === undefined) return undefined;
-    if (this.#profiles.has(bundlePath)) return this.#profiles.get(bundlePath);
-    let out: { scale: number; width: number; height: number } | undefined;
-    try {
-      const read = async (key: string): Promise<number> => {
-        const r = await this.#api.outside.run(PLUTIL, ["-extract", key, "raw", "-o", "-", `${bundlePath}/Contents/Resources/profile.plist`], { timeoutMs: SHORT_MS });
-        return r.code === 0 ? Number(r.stdout.trim()) : Number.NaN;
-      };
-      const scale = await read("mainScreenScale");
-      if (Number.isFinite(scale) && scale >= 1 && scale <= 4) {
-        const width = await read("mainScreenWidth");
-        const height = await read("mainScreenHeight");
-        if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) out = { scale, width, height };
-      }
-    } catch { /* the product family's scale stands */ }
-    // Only a good read is kept: a failed one is tried again at the next listing.
-    if (out !== undefined) this.#profiles.set(bundlePath, out);
-    return out;
+  // Recent device types keep the display in capabilities.plist, not profile.plist.
+  // Read just the selected device, once per type, including a failed lookup.
+  async #measure(d: Device) {
+    const bundle = this.#bundles.get(d.udid);
+    if (!bundle) return;
+    if (!this.#profiles.has(bundle)) {
+      this.#profiles.set(bundle, undefined);
+      try {
+        const r = await this.#api.outside.run(PLUTIL, ["-extract", "capabilities.displays.0", "json", "-o", "-", bundle + "/Contents/Resources/capabilities.plist"], { timeoutMs: SHORT_MS });
+        if (r.code === 0) {
+          const { scale, width, height, cornerRadiusUL: radius } = JSON.parse(r.stdout);
+          if ([scale, width, height].every(Number.isFinite) && scale >= 1 && scale <= 4 && width > 0 && height > 0) {
+            this.#profiles.set(bundle, { scale, width, height, ...(Number.isFinite(radius) ? { radius } : {}) });
+          }
+        }
+      } catch { /* use the product family and native frame */ }
+    }
+    const p = this.#profiles.get(bundle);
+    if (p) {
+      d.scale = p.scale;
+      d.scaleSource = "profile";
+      d.points = { width: Math.round(p.width / p.scale), height: Math.round(p.height / p.scale) };
+      if (p.radius !== undefined) d.radius = p.radius;
+    }
   }
 
   /** A device as last listed, listing again when it isn't in the list. */
   async #deviceOf(udid: string): Promise<Device | undefined> {
     let d = this.#known.find((x) => x.udid === udid);
     if (d === undefined) {
-      await this.#devices();
+      await this.#devices(udid);
       d = this.#known.find((x) => x.udid === udid);
     }
+    if (d) await this.#measure(d);
     return d;
   }
 
@@ -164,10 +184,10 @@ export class PreviewHost {
     return d?.points !== undefined ? framePoint(x, y, fw, fh, d.points.width, d.points.height) : devicePoint(x, y, fw, fh, d?.scale ?? DEFAULT_PIXELS_PER_POINT);
   }
 
-  async status(): Promise<StatusAnswer> {
+  async status(preferred?: string): Promise<StatusAnswer> {
     const tool = await this.#tool();
     if (tool.kind !== "ready") return { tool, devices: [] };
-    const { devices, problem } = await this.#devices();
+    const { devices, problem } = await this.#devices(preferred);
     return { tool, devices, ...(problem !== undefined ? { problem } : {}) };
   }
 
@@ -191,11 +211,63 @@ export class PreviewHost {
     }
   }
 
-  async boot(a: unknown): Promise<Done> {
+  #release(udid: string) {
+    const device = this.#owned.get(udid);
+    if (!device || device.agent || device.timer) return;
+    device.timer = setTimeout(() => {
+      void this.#serial(async () => {
+        if (this.#owned.get(udid) !== device || this.#session?.udid === udid) return;
+        delete device.timer;
+        await this.#shutdown(udid);
+      });
+    }, this.#graceMs);
+    device.timer.unref?.();
+  }
+
+  #forget(udid: string) {
+    clearTimeout(this.#owned.get(udid)?.timer);
+    this.#owned.delete(udid);
+  }
+
+  async #shutdown(udid: string): Promise<Done> {
+    if (this.#session?.udid === udid) await this.#close();
+    const result = await this.#simctl(["shutdown", udid]);
+    if (result.ok) this.#forget(udid);
+    return result;
+  }
+
+  shutdown(a: unknown): Promise<Done> {
+    const udid = isObject(a) && typeof a.udid === "string" ? a.udid : "";
+    return this.#serial(async () => UDID_RE.test(udid) ? this.#shutdown(udid) : refuse("That isn't a simulator's id"));
+  }
+
+  endAgent(id: string) {
+    return this.#serial(async () => {
+      for (const [udid, device] of this.#owned) {
+        if (device.agent !== id) continue;
+        delete device.agent;
+        if (this.#session?.udid !== udid) await this.#shutdown(udid);
+      }
+    });
+  }
+
+  dispose() {
+    return this.#serial(async () => {
+      await this.#close();
+      await Promise.all([...this.#owned.keys()].map((id) => this.#shutdown(id)));
+    });
+  }
+
+  async boot(a: unknown, agent?: string): Promise<Done> {
     const udid = isObject(a) && typeof a.udid === "string" && UDID_RE.test(a.udid) ? a.udid : undefined;
     if (udid === undefined) return refuse("that isn't a simulator's id");
     const booted = await this.#simctl(["boot", udid]);
-    return booted.ok ? this.#simctl(["bootstatus", udid, "-b"], BOOT_MS) : booted;
+    if (!booted.ok) return booted;
+    this.#forget(udid);
+    this.#owned.set(udid, agent ? { agent } : {});
+    const result = await this.#simctl(["bootstatus", udid, "-b"], BOOT_MS);
+    if (!agent && this.#session?.udid !== udid) this.#release(udid);
+    return result;
   }
 
   async install(a: unknown): Promise<Done> {
@@ -215,16 +287,20 @@ export class PreviewHost {
   }
 
   /** The screen: baguette's stream for the device, pumped to the panel's `frames` stream. */
-  async open(a: unknown): Promise<OpenAnswer> {
+  open(a: unknown): Promise<OpenAnswer> { return this.#serial(() => this.#open(a)); }
+
+  async #open(a: unknown): Promise<OpenAnswer> {
+    const owner = isObject(a) && typeof a.owner === "string" ? a.owner : undefined;
+    if (this.#session && this.#session.owner !== owner) return { kind: "failed", message: "Device preview is open in another panel. Close it there first." };
     const udid = isObject(a) && typeof a.udid === "string" && UDID_RE.test(a.udid) ? a.udid : undefined;
     if (udid === undefined) return { kind: "failed", message: "that isn't a simulator's id" };
     const tool = await this.#tool();
     if (tool.kind === "mac-only") return { kind: "failed", message: "Device preview works on a Mac with Xcode's iOS Simulator; it is not available on this computer." };
     if (tool.kind !== "ready") return { kind: "needs-tool", state: tool.state, size: tool.size, ...(tool.error !== undefined ? { error: tool.error } : {}) };
-    await this.close();
+    await this.#close();
     let handle: StreamHandle;
     try {
-      handle = await this.#startStream({ program: BAGUETTE, args: ["stream", "--udid", udid, "--format", "avcc", "--fps", "30", "--scale", "2"] });
+      handle = await this.#startStream({ program: BAGUETTE, args: ["stream", "--udid", udid, "--format", "avcc", "--fps", "30", "--scale", "1"] });
     } catch (err) {
       return { kind: "cannot-stream", message: err instanceof Error ? err.message : String(err) };
     }
@@ -235,10 +311,14 @@ export class PreviewHost {
       await handle.stop().catch(() => undefined);
       return { kind: "failed", message: err instanceof Error ? err.message : String(err) };
     }
-    const session: Session = { udid, handle, reader: handle.stdout.getReader(), writer: writable.getWriter() };
+    const input = new Input(this.#api.outside, udid);
+    const session: Session = { input, ...(owner ? { owner } : {}), udid, handle, reader: handle.stdout.getReader(), writer: writable.getWriter() };
+    const owned = this.#owned.get(udid);
+    if (owned) { clearTimeout(owned.timer); delete owned.timer; }
     this.#session = session;
     void this.#pump(session);
-    return { kind: "streaming", udid };
+    const liveInput = await input.start();
+    return { kind: "streaming", udid, ...(liveInput ? { liveInput } : {}) };
   }
 
   /** One chunk at a time: the next is not read until the panel's stream took the last (its write resolves). */
@@ -254,9 +334,11 @@ export class PreviewHost {
       await s.writer.abort(err).catch(() => undefined);
     } finally {
       if (this.#session === s) {
-        this.#session = undefined;
-        await this.#ended(s);
-        await s.handle.stop().catch(() => undefined);
+        await this.#serial(async () => {
+          if (this.#session !== s) return;
+          await this.#ended(s);
+          await this.#close();
+        });
       }
     }
   }
@@ -265,17 +347,25 @@ export class PreviewHost {
   async #ended(s: Session): Promise<void> {
     const none = { code: null, signal: null } as { code: number | null; signal: string | null; why?: string };
     const end = await Promise.race([s.handle.exited, new Promise<typeof none>((r) => setTimeout(() => r(none), PreviewHost.EXIT_WAIT_MS))]).catch(() => none);
-    try { this.#api.ui?.send(ENDED_EVENT, { udid: s.udid, code: end.code, signal: end.signal, ...(end.why !== undefined ? { why: end.why } : {}) }); } catch { /* the panel is gone */ }
+    try { this.#api.ui?.send(ENDED_EVENT, { ...(s.owner ? { owner: s.owner } : {}), udid: s.udid, code: end.code, signal: end.signal, ...(end.why !== undefined ? { why: end.why } : {}) }); } catch { /* the panel is gone */ }
   }
 
-  async close(_a?: unknown): Promise<void> {
+  close(a?: unknown): Promise<void> {
+    return this.#serial(async () => {
+      if (isObject(a) && this.#session?.owner !== a.owner) return;
+      await this.#close();
+    });
+  }
+
+  async #close(): Promise<void> {
     const s = this.#session;
     if (s === undefined) return;
     this.#session = undefined;
+    this.#release(s.udid);
     // A write the panel hasn't taken keeps the writable busy; ending it is left to settle by itself.
     void s.writer.abort("closed").catch(() => undefined);
     void s.reader.cancel("closed").catch(() => undefined);
-    await s.handle.stop().catch(() => undefined);
+    await Promise.all([s.input.stop(), s.handle.stop().catch(() => undefined)]);
   }
 
   /** Runs one of the tool's own commands; refused in words until the tool is there. `args` is built once the tool is known to be there. */
@@ -296,15 +386,27 @@ export class PreviewHost {
     return run;
   }
 
+  #input(udid: string) {
+    return this.#session?.udid === udid ? this.#session.input : undefined;
+  }
+
+  async touch(a: unknown): Promise<Done> {
+    if (!isObject(a) || !["down", "move", "up"].includes(String(a.phase))) return refuse("Unknown touch phase");
+    const frame = this.#frame(a.udid, a.frameWidth, a.frameHeight);
+    const x = num(a.x), y = num(a.y);
+    if (typeof frame === "string" || x === undefined || y === undefined) return refuse("A touch needs a point");
+    const point = await this.#toPoint(frame.udid, x, y, frame.w, frame.h);
+    return this.#input(frame.udid)?.send({ type: "touch1-" + a.phase, ...point }) ?? refuse("Simulator input is reconnecting.");
+  }
+
   async tap(a: unknown): Promise<Done> {
     const p = isObject(a) ? (a as Partial<PicturePoint>) : {};
     const frame = this.#frame(p.udid, p.frameWidth, p.frameHeight);
     const x = num(p.x), y = num(p.y);
     if (typeof frame === "string" || x === undefined || y === undefined) return refuse(typeof frame === "string" ? frame : "a tap needs a point");
-    return this.#tooled(frame.udid, async () => {
-      const pt = await this.#toPoint(frame.udid, x, y, frame.w, frame.h);
-      return ["tap", "--udid", frame.udid, "--x", String(pt.x), "--y", String(pt.y), "--width", String(pt.width), "--height", String(pt.height)];
-    });
+    if (!this.#input(frame.udid) && (await this.#tool()).kind !== "ready") return refuse(NEEDS_TOOL);
+    const pt = await this.#toPoint(frame.udid, x, y, frame.w, frame.h);
+    return this.#input(frame.udid)?.send({ type: "tap", ...pt }) ?? this.#tooled(frame.udid, () => ["tap", "--udid", frame.udid, "--x", String(pt.x), "--y", String(pt.y), "--width", String(pt.width), "--height", String(pt.height)]);
   }
 
   async swipe(a: unknown): Promise<Done> {
@@ -312,11 +414,9 @@ export class PreviewHost {
     const frame = this.#frame(p.udid, p.frameWidth, p.frameHeight);
     const [fx, fy, tx, ty] = [num(p.fromX), num(p.fromY), num(p.toX), num(p.toY)];
     if (typeof frame === "string" || fx === undefined || fy === undefined || tx === undefined || ty === undefined) return refuse(typeof frame === "string" ? frame : "a swipe needs two points");
-    return this.#tooled(frame.udid, async () => {
-      const from = await this.#toPoint(frame.udid, fx, fy, frame.w, frame.h);
-      const to = await this.#toPoint(frame.udid, tx, ty, frame.w, frame.h);
-      return ["swipe", "--udid", frame.udid, "--start-x", String(from.x), "--start-y", String(from.y), "--end-x", String(to.x), "--end-y", String(to.y), "--width", String(from.width), "--height", String(from.height)];
-    });
+    const from = await this.#toPoint(frame.udid, fx, fy, frame.w, frame.h);
+    const to = await this.#toPoint(frame.udid, tx, ty, frame.w, frame.h);
+    return this.#input(frame.udid)?.send({ type: "swipe", startX: from.x, startY: from.y, endX: to.x, endY: to.y, width: from.width, height: from.height }) ?? this.#tooled(frame.udid, () => ["swipe", "--udid", frame.udid, "--start-x", String(from.x), "--start-y", String(from.y), "--end-x", String(to.x), "--end-y", String(to.y), "--width", String(from.width), "--height", String(from.height)]);
   }
 
   /** One key besides text: Enter, Backspace, Tab, Escape or an arrow, as the tool's `key` takes it. */
@@ -325,7 +425,7 @@ export class PreviewHost {
     if (udid === undefined) return refuse("that isn't a simulator's id");
     const code = isObject(a) && typeof a.code === "string" && (KEY_CODES as readonly string[]).includes(a.code) ? a.code : undefined;
     if (code === undefined) return refuse("that key isn't sent");
-    return this.#tooled(udid, () => ["key", "--udid", udid, "--code", code]);
+    return this.#input(udid)?.send({ type: "key", code }) ?? this.#tooled(udid, () => ["key", "--udid", udid, "--code", code]);
   }
 
   async type(a: unknown): Promise<Done> {
@@ -336,7 +436,7 @@ export class PreviewHost {
     if (text.length > TYPE_MAX) return refuse(`the tool types at most ${TYPE_MAX} characters at a time`);
     // US-ASCII only: tab, new line and the printable characters.
     if (!/^[\t\n\x20-\x7e]+$/.test(text)) return refuse("the tool types plain US-ASCII text only");
-    return this.#tooled(udid, () => ["type", "--udid", udid, `--text=${text}`]);
+    return this.#input(udid)?.send({ type: "type", text }) ?? this.#tooled(udid, () => ["type", "--udid", udid, `--text=${text}`]);
   }
 
   #frame(udid: unknown, w: unknown, h: unknown): { udid: string; w: number; h: number } | string {
@@ -349,14 +449,21 @@ export class PreviewHost {
 
 let host: PreviewHost | undefined;
 
+// Core lifetime notifications never come from the component's ui table.
+export async function previewReleased(a: { session?: string }) {
+  if (a.session) await host?.endAgent(a.session);
+  else await host?.dispose();
+}
+
 export function start(api: PreviewHostApi): void {
-  void host?.close();
+  void host?.dispose();
   host = new PreviewHost(api);
 }
 
-export function stop(): void {
-  void host?.close();
+export async function stop(): Promise<void> {
+  const previous = host;
   host = undefined;
+  await previous?.dispose();
 }
 
 const ready = (): PreviewHost => {
@@ -366,8 +473,10 @@ const ready = (): PreviewHost => {
 
 /** What the panel calls (`host.call(name, args)`), by name. */
 export const ui = {
-  status: () => ready().status(),
+  status: (a?: unknown) => ready().status(isObject(a) && typeof a.udid === "string" ? a.udid : undefined),
+  touch: (a: unknown) => ready().touch(a),
   fetchTool: () => ready().fetchTool(),
+  shutdown: (a: unknown) => ready().shutdown(a),
   boot: (a: unknown) => ready().boot(a),
   install: (a: unknown) => ready().install(a),
   launch: (a: unknown) => ready().launch(a),

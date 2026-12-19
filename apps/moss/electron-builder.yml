@@ -83,8 +83,8 @@ mac:
       arch: arm64
   category: public.app-category.productivity
   artifactName: MOSS-${version}-mac.${ext}
-  # MOSS's icon (the owner's choice, 2026-11-20): the default bot as the whole tile, in the living-bots kit's coral with two ink
-  # eyes. build/icon.svg is its source.
+  # MOSS's icon (the owner's choice): the gold ball with white eyes on its paper tile. build/icon.svg is its source,
+  # drawn by scripts/make-app-icons.py from assets/brand/moss/app-icon.svg.
   icon: build/icon.icns
   identity: null
   notarize: false
@@ -104,6 +104,8 @@ win:
   target:
     - target: nsis
       arch: x64
+  # The app and installer icon, 16 to 256 px (scripts/make-app-icons.py).
+  icon: build/icon.ico
 linux:
   target:
     - target: dir

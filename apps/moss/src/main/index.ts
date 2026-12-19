@@ -1,3 +1,4 @@
+import { MenuPanel } from "./menu-panel";
 // MOSS's main process (spec §1.2, §3.1, §3.4, §3.5, §5.5, §6.10): the app for bots, a fixed built-in window on the shared
 // engine. It connects as the `app` role with `surface: "moss"`, mounts no plugin part and runs no plugin UI runtime: its
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
@@ -35,6 +36,7 @@ import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
+import { APP_ICON_ROTATE_MS, appIconDirs, appIconFile, nextAppIcon, parseAppIconChoice, parseAppIconSetting, serializeAppIconSetting, shownAppIcon, type AppIconChoice } from "./app-icon";
 import { fileVault, isOwnKeyCard, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
 import { PresenceReporter } from "./presence";
@@ -66,6 +68,41 @@ const home = engineHome(process.env);
 /** The dev copy (`bun run dev:copy`; unpackaged and dev only, never a packaged build): its mark in the title. */
 const devCopy = devCopyOf(process.env, { packaged: app.isPackaged, profile });
 const devIcon = devAppIcon({ profile, packaged: app.isPackaged, platform: process.platform });
+
+// The app icon family (app-icon.ts): the choice is kept in userData, applied at launch and, when automatic,
+// changed every few hours. A dev copy keeps its dev icon instead (devIcon above), so it never looks like the release app.
+function appIconSettingPath(): string {
+  return join(app.getPath("userData"), "app-icon.json");
+}
+let appIconChoice: AppIconChoice = "auto";
+let appIconLoaded = false;
+
+/** The stored choice, read once (after the userData override above has run, so tests and dev read their own). */
+function loadedAppIconChoice(): AppIconChoice {
+  if (!appIconLoaded) {
+    appIconLoaded = true;
+    try { appIconChoice = parseAppIconSetting(readFileSync(appIconSettingPath(), "utf8")); } catch { appIconChoice = "auto"; }
+  }
+  return appIconChoice;
+}
+let appIconCurrent: number | undefined;
+
+function applyAppIcon(): void {
+  if (headless || devIcon.dock !== undefined || devIcon.window !== undefined) return;
+  appIconCurrent = shownAppIcon(loadedAppIconChoice(), appIconCurrent, Math.random);
+  const file = appIconFile(appIconCurrent, nativeTheme.shouldUseDarkColors);
+  const path = appIconDirs(app.getAppPath()).map((d) => join(d, file)).find((f) => existsSync(f));
+  if (path === undefined) return;
+  if (process.platform === "darwin") app.dock?.setIcon(path);
+  else if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.setIcon(path);
+}
+
+function rotateAppIcon(): void {
+  if (loadedAppIconChoice() !== "auto") return;
+  appIconCurrent = nextAppIcon(appIconCurrent, Math.random);
+  applyAppIcon();
+}
+
 
 app.setName(identity.productName);
 if (process.platform === "win32") app.setAppUserModelId(identity.appId);
@@ -145,6 +182,12 @@ const answerKey = new ProgramAnswerKey((() => {
 })(), log);
 let device: string | undefined;
 let mainWindow: BrowserWindow | undefined;
+let menuPanel: MenuPanel | undefined;
+let menuBot: string | undefined;
+function senderWindow(event: IpcMainEvent | IpcMainInvokeEvent) {
+  const panel = menuPanel?.window;
+  return panel && !panel.isDestroyed() && panel.webContents === event.sender ? panel : mainWindow;
+}
 /** Tracks whether MOSS's window is hidden, minimised, or covered by OS lock/sleep so living faces draw 0 frames when unseen. */
 const windowPause = new WindowPauseTracker();
 function pushWindowPaused(win: BrowserWindow, paused: boolean): void {
@@ -322,11 +365,12 @@ async function offerReleaseChoice(n: ReleaseNotice | undefined): Promise<void> {
 /** A bot's conversation the engine asked this window to show, held until the window's page has asked for it. */
 let pendingShow: ShowWhat | undefined;
 /** The app menu's and Ctrl+,'s Settings: the window shows the settings page (a window already open is told; a new one reads it at load). */
-function showSettings(): void {
+function showSettings(section?: "menu-bar"): void {
+  const page: ShowWhat = { page: "settings", ...(section ? { section } : {}) };
   const open = mainWindow !== undefined && !mainWindow.isDestroyed();
-  if (!open) pendingShow = { page: "settings" };
+  if (!open) pendingShow = page;
   if (!headless) void openWindow();
-  if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", { page: "settings" }); }
+  if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", page); }
 }
 connection.handle("app.show", async (params) => {
   // `what` (spec revision 20, §9.5): a bot's conversation opens in the window (MOSS's own place for a bot); a place MOSS has none
@@ -506,6 +550,26 @@ async function openWindow(): Promise<BrowserWindow> {
     },
   });
   mainWindow = win;
+  wireWindow(win, false);
+  win.once("ready-to-show", () => {
+    startClock.at("window ready to show");
+    if (!headless) win.show();
+  });
+  // A headless run puts nothing on the screen: should anything ever show this window, it says so (the tests look for it).
+  win.on("show", () => { if (headless) log("window: shown while headless"); });
+  if (devIcon.window !== undefined) win.setIcon(join(app.getAppPath(), devIcon.window));
+  else applyAppIcon();
+  // The dev copy says which commit it runs (the title bar draws no title on macOS): its title kept, and one plain line.
+  if (devCopy?.mark !== undefined) {
+    win.on("page-title-updated", (event) => event.preventDefault());
+    const line = devCopyTitle(identity.productName, devCopy);
+    win.webContents.on("did-finish-load", () => { void win.webContents.executeJavaScript(devCopyLineScript(line)).catch(() => undefined); });
+  }
+  await win.loadURL(`${APP_SCHEME}://app/index.html`);
+  return win;
+}
+
+function wireWindow(win: BrowserWindow, panel: boolean): void {
   const id = win.id;
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
@@ -514,7 +578,7 @@ async function openWindow(): Promise<BrowserWindow> {
   });
   // The press record: what MOSS's main process saw come to its window (§5.5), never a page's word.
   win.webContents.on("before-mouse-event", (_event, mouse) => {
-    if (mouse.type !== "mouseDown") return;
+    if (mouse.type !== "mouseDown" || (panel && !menuPanel?.settled)) return;
     // A window point (press.ts windowPointOf): the screen point less the window's content origin.
     const point = windowPointOf(mouse, win.getContentBounds());
     record.mouseDown(id, point);
@@ -525,6 +589,7 @@ async function openWindow(): Promise<BrowserWindow> {
     }
   });
   win.webContents.on("before-input-event", (event, input) => {
+    if (panel && input.type === "keyDown" && input.key === "Escape") { event.preventDefault(); menuPanel?.close(); return; }
     if (runAppShortcut(input, process.platform, { quit: () => app.quit(), closeWindow: () => win.close(), settings: showSettings })) { event.preventDefault(); return; }
     if (isTalkKey(input) || (talk.holding && input.type === "keyUp" && input.code === "Space")) {
       // The talk key belongs to MOSS's main process: it reads the key here and never prevents it (Chromium would then drop
@@ -538,6 +603,7 @@ async function openWindow(): Promise<BrowserWindow> {
   for (const e of ["focus", "blur", "show", "hide", "minimize", "restore"] as const) win.on(e as "focus", () => { if (e === "blur" || e === "hide" || e === "minimize") talk.cancel(); pushPresence(); });
   windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushWindowPaused(win, paused) });
   win.on("show", () => windowPause.setShown(id, true));
+  if (panel) win.on("focus", () => { if (menuBot) engine.markRead(menuBot, Date.now()); });
   win.on("hide", () => windowPause.setShown(id, false));
   win.on("minimize", () => windowPause.setMinimized(id, true));
   win.on("restore", () => windowPause.setMinimized(id, false));
@@ -547,6 +613,14 @@ async function openWindow(): Promise<BrowserWindow> {
   });
   win.on("closed", () => {
     windowPause.unregister(id);
+    sealed.forgetWindow(id);
+    if (panel) {
+      record.forget(id);
+      talk.cancel();
+      menuBot = undefined;
+      pushPresence();
+      return;
+    }
     // The person left with a bot's tab in hand: it is given back, so the bot is told and isn't left waiting.
     void takeOver.releaseAll();
     void remoteScreens.stopAll();
@@ -555,21 +629,6 @@ async function openWindow(): Promise<BrowserWindow> {
     if (mainWindow === win) mainWindow = undefined;
     pushPresence();
   });
-  win.once("ready-to-show", () => {
-    startClock.at("window ready to show");
-    if (!headless) win.show();
-  });
-  // A headless run puts nothing on the screen: should anything ever show this window, it says so (the tests look for it).
-  win.on("show", () => { if (headless) log("window: shown while headless"); });
-  if (devIcon.window !== undefined) win.setIcon(join(app.getAppPath(), devIcon.window));
-  // The dev copy says which commit it runs (the title bar draws no title on macOS): its title kept, and one plain line.
-  if (devCopy?.mark !== undefined) {
-    win.on("page-title-updated", (event) => event.preventDefault());
-    const line = devCopyTitle(identity.productName, devCopy);
-    win.webContents.on("did-finish-load", () => { void win.webContents.executeJavaScript(devCopyLineScript(line)).catch(() => undefined); });
-  }
-  await win.loadURL(`${APP_SCHEME}://app/index.html`);
-  return win;
 }
 
 function frameKey(f: WebFrameMain | null | undefined): string | undefined {
@@ -650,7 +709,9 @@ function startFrontSeam(): void {
 }
 
 function standing(windowId: number): { window: string; visible: boolean; focused: boolean; minimized: boolean } | undefined {
-  const w = mainWindow;
+  const panel = menuPanel?.window;
+  if (panel?.id === windowId && !menuPanel?.settled) return undefined;
+  const w = panel?.id === windowId ? panel : mainWindow;
   if (w === undefined || w.isDestroyed() || w.id !== windowId) return undefined;
   if (testFrontSeam !== undefined) return { window: MAIN_WINDOW_ID, visible: true, focused: testFrontSeam, minimized: false };
   if (testFront) return { window: MAIN_WINDOW_ID, visible: true, focused: true, minimized: false };
@@ -658,6 +719,11 @@ function standing(windowId: number): { window: string; visible: boolean; focused
 }
 
 function pushPresence(): void {
+  const panel = menuPanel?.window;
+  if (panel && !panel.isDestroyed() && panel.isFocused() && panel.isVisible()) {
+    presence.update({ focused: true, visible: true, showing: menuBot && engine.hasBot(menuBot) ? { kind: "bot", id: menuBot } : null });
+    return;
+  }
   const w = mainWindow;
   if (w === undefined || w.isDestroyed()) return presence.update(undefined);
   const s = standing(w.id)!;
@@ -671,7 +737,7 @@ function pushPresence(): void {
 
 /** The sender must be MOSS's own page: its window's top frame, on its own scheme. */
 function fromPage(event: IpcMainEvent | IpcMainInvokeEvent): BrowserWindow | undefined {
-  const w = mainWindow;
+  const w = senderWindow(event);
   const f = event.senderFrame;
   if (w === undefined || w.isDestroyed() || event.sender !== w.webContents || f === null || f.detached) return undefined;
   if (f !== w.webContents.mainFrame || !f.url.startsWith(`${APP_SCHEME}://app/`)) return undefined;
@@ -695,17 +761,23 @@ function textMap(v: unknown): Record<string, string> | null {
 }
 const str = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length > 0 && v.length <= max ? v : undefined);
 
+const panelChannels = new Set([
+  "view", "menu-draft", "menu-preferences", "menu-action", "conversation", "send", "pick-attachments", "drop-attachments",
+  "release-attachments", "mark-read", "talk", "card-frame", "retry", "answer", "skip-question", "stop",
+  "open-link", "open-reply-file",
+].map(name => "moss:" + name));
+
 function handle(channel: string, fn: (w: BrowserWindow, a: Record<string, unknown>) => unknown): void {
   ipcMain.handle(channel, (event, a) => {
     const w = fromPage(event);
-    if (w === undefined) throw new Error("not MOSS's window");
+    if (!w || (w !== mainWindow && !panelChannels.has(channel))) throw new Error("not MOSS's window");
     return fn(w, (a ?? {}) as Record<string, unknown>);
   });
 }
 function on(channel: string, fn: (w: BrowserWindow, a: Record<string, unknown>) => void): void {
   ipcMain.on(channel, (event, a) => {
     const w = fromPage(event);
-    if (w !== undefined) fn(w, (a ?? {}) as Record<string, unknown>);
+    if (w && (w === mainWindow || panelChannels.has(channel))) fn(w, (a ?? {}) as Record<string, unknown>);
   });
 }
 
@@ -748,6 +820,40 @@ const talk = new Talk(async (held) => {
 }, log);
 
 function wireBridge(): void {
+  // Text survives an outside click but is never written to preferences or the log.
+  const drafts = new Map<string, string>();
+  handle("moss:menu-draft", (w, a) => w === menuPanel?.window && typeof a.bot === "string" ? drafts.get(a.bot) ?? "" : "");
+  handle("moss:menu-preferences", (w, a) => {
+    if (menuPanel && w === mainWindow && typeof a.enabled === "boolean" && typeof a.shortcut === "string" && personPressed(w)) {
+      menuPanel.configure(a.enabled, a.shortcut);
+    }
+    return menuPanel?.settings;
+  });
+  on("moss:menu-action", (w, a) => {
+    if (!menuPanel || menuPanel.window !== w) return;
+    if (typeof a.bot === "string" && engine.hasBot(a.bot) && typeof a.draft === "string") {
+      if (a.draft) drafts.set(a.bot, a.draft.slice(0, 100_000));
+      else drafts.delete(a.bot);
+    }
+    if (typeof a.height === "number") menuPanel.resize(a.height, a.reduced === true);
+    if (typeof a.select === "string" && engine.hasBot(a.select)) {
+      menuBot = a.select;
+      menuPanel.select(menuBot);
+      if (w.isFocused()) engine.markRead(menuBot, Date.now());
+      pushPresence();
+    }
+    if (a.dismiss === true) menuPanel.dismiss();
+    if (a.open && personPressed(w)) {
+      menuPanel.close();
+      if (a.open === "settings") showSettings("menu-bar");
+      else if (menuBot) {
+        const bot = menuBot;
+        if (!mainWindow) pendingShow = { bot };
+        else mainWindow.webContents.send("moss:show", { bot });
+        void openWindow();
+      } else void openWindow();
+    }
+  });
   handle("moss:view", () => engine.view());
   // The page's start: what is behind it (sync, so its first paint is the right one). Only MOSS's own page is told.
   ipcMain.on("moss:material", (event) => { event.returnValue = fromPage(event) !== undefined ? windowMaterial : "none"; });
@@ -757,6 +863,7 @@ function wireBridge(): void {
   });
   handle("moss:show-pending", () => { const w = pendingShow; pendingShow = undefined; return w; });
   on("moss:showing", (_w, a) => {
+    if (typeof a.bot === "string" && engine.hasBot(a.bot)) menuPanel?.select(a.bot);
     showing = typeof a.bot === "string" ? { bot: a.bot } : { page: typeof a.page === "string" ? a.page : "none" };
     pushPresence();
   });
@@ -776,12 +883,19 @@ function wireBridge(): void {
     const pressed = pressOf(w, "send");
     if (!pressed.ok) return { ok: false, why: writeRefusalWords(pressed) };
     const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })));
-    if (r.ok) attachments.release([...ids, ...fileIds]);
+    if (r.ok) {
+      attachments.release([...ids, ...fileIds]);
+      if (w !== mainWindow && drafts.get(bot)?.trim() === text) drafts.delete(bot);
+    }
     return r;
   });
   handle("moss:pick-attachments", async (w) => {
     if (headless) return [];
-    const r = await dialog.showOpenDialog(w, { properties: ["openFile", "multiSelections"] });
+    const panel = menuPanel?.window === w ? menuPanel : undefined;
+    if (panel) panel.picking = true;
+    const r = await dialog.showOpenDialog(w, { properties: ["openFile", "multiSelections"] }).finally(() => {
+      if (panel) panel.picking = false;
+    });
     if (r.canceled) return [];
     return r.filePaths.slice(0, STORE_FILES_MAX).flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; });
   });
@@ -798,9 +912,12 @@ function wireBridge(): void {
     const name = typeof a.name === "string" ? a.name.trim().slice(0, 80) : "";
     if (name === "") return { ok: false, why: "A bot needs a name." };
     if (!personPressed(w)) return { ok: false, why: "A bot is made only right after your own key press or click." };
-    return engine.createBot(name, str(a.model, 200));
+    const pin = ProtocolBotFace.safeParse({ material: a.material });
+    if (!pin.success) return { ok: false, why: "Unknown material." };
+    return engine.createBot(name, str(a.model, 200), pin.data.material);
   });
-  on("moss:mark-read", (_w, a) => {
+  on("moss:mark-read", (w, a) => {
+    if (w !== mainWindow && !w.isFocused()) return;
     const bot = str(a.bot, 64);
     if (bot !== undefined) engine.markRead(bot, Date.now());
   });
@@ -855,7 +972,7 @@ function wireBridge(): void {
     const display = typeof a.display === "number" && Number.isInteger(a.display) && a.display >= 0 ? a.display : undefined;
     if (computer === undefined || display === undefined) return { ok: false, why: "No display." };
     if (!personPressed(w, "watching another environment's screen")) return { ok: false, why: "Watching a screen starts only right after your own click." };
-    return remoteScreens.watch(computer, display);
+    return remoteScreens.watch(computer, display, a.preview === true);
   });
   on("moss:screen-consumed", (_w, a) => { const s = str(a.session, 128); if (s !== undefined && typeof a.bytes === "number") remoteScreens.consumed(s, a.bytes); });
   handle("moss:screen-write", (_w, a) => { const s = str(a.session, 128); return s !== undefined && a.bytes instanceof Uint8Array ? remoteScreens.write(s, a.bytes) : undefined; });
@@ -911,6 +1028,17 @@ function wireBridge(): void {
     const r = await engine.appearance();
     if ("theme" in r) applyTheme(r.theme);
     return r;
+  });
+  // The app icon: read when the page asks; a pick is the person's own press, kept in userData and worn at once.
+  handle("moss:app-icon", () => loadedAppIconChoice());
+  handle("moss:set-app-icon", (w, a) => {
+    if (!personPressed(w)) return false;
+    appIconLoaded = true;
+    appIconChoice = parseAppIconChoice(a.choice);
+    appIconCurrent = appIconChoice === "auto" ? nextAppIcon(appIconCurrent, Math.random) : Number(appIconChoice);
+    try { writeFileSync(appIconSettingPath(), serializeAppIconSetting(appIconChoice)); } catch { return false; }
+    applyAppIcon();
+    return true;
   });
   handle("moss:set-appearance", async (w, a) => {
     const theme = a.theme === "light" || a.theme === "dark" || a.theme === "system" ? a.theme : undefined;
@@ -1139,12 +1267,14 @@ function wireBridge(): void {
   });
 
   engine.onView((v) => {
+    menuPanel?.update(v);
+    menuPanel?.window?.webContents.send("moss:view", v);
     const w = mainWindow;
     if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", v);
     pushPresence();
   });
-  engine.onMessage((bot, m) => mainWindow?.webContents.send("moss:message", bot, m));
-  engine.onConversationReset((bot) => mainWindow?.webContents.send("moss:conversation-reset", bot));
+  engine.onMessage((bot, m) => { mainWindow?.webContents.send("moss:message", bot, m); menuPanel?.window?.webContents.send("moss:message", bot, m); });
+  engine.onConversationReset((bot) => { mainWindow?.webContents.send("moss:conversation-reset", bot); menuPanel?.window?.webContents.send("moss:conversation-reset", bot); });
   // Never nowhere: a bot's card no window or island draws (no host, MOSS not in front) is told with one notification;
   // its click brings MOSS forward, where the router then places the card in the bot's conversation to be pressed.
   engine.onElsewhere((card) => {
@@ -1197,7 +1327,7 @@ function wireBridge(): void {
 /** The sender is a sealed frame on its own token, bound as the mint said: its token and its binding key, or undefined. */
 function sealedSender(event: IpcMainEvent | IpcMainInvokeEvent, token: unknown): { token: string; key: string; frame: string; windowId: number } | undefined {
   const f = event.senderFrame;
-  const w = mainWindow;
+  const w = senderWindow(event);
   if (f === null || f.detached || w === undefined || w.isDestroyed() || event.sender !== w.webContents) return undefined;
   if (!f.url.startsWith(`${SEALED_SCHEME}://card/`)) return undefined;
   const t = str(token, 128);
@@ -1298,7 +1428,7 @@ function wireSealed(): void {
   ipcMain.handle("moss:sealed-answer", (event, a: { token?: unknown; option?: unknown; children?: unknown; press?: unknown }) => {
     // The binding is the answer's own (the sender's parent frame), checked in the store; here the sender and its token.
     const f = event.senderFrame;
-    const w = mainWindow;
+    const w = senderWindow(event);
     if (f === null || f.detached || w === undefined || event.sender !== w.webContents || !f.url.startsWith(`${SEALED_SCHEME}://card/`)) throw new Error("not a sealed frame");
     const t = str(a?.token, 128);
     if (t === undefined || new URL(f.url).searchParams.get("token") !== t) throw new Error("bad sealed answer");
@@ -1322,7 +1452,7 @@ function wireSealed(): void {
     }, { token: t, option: str(a?.option, 64), senderKey: key, frame: `${f.processId}:${f.routingId}`, windowId: w.id, ...(children !== undefined ? { children } : {}), ...(press !== undefined ? { press } : {}) }).then((r) => {
       // Why a press was refused, in plain words, beside the card in MOSS's own window (the sealed page shows only that it
       // was refused; its own line is lane RT's): what the engine said, or what covers the button and what to do.
-      if (!r.accepted && cardId !== undefined) mainWindow?.webContents.send("moss:card-said", cardId, refusalWords(r));
+      if (!r.accepted && cardId !== undefined && !w.isDestroyed()) w.webContents.send("moss:card-said", cardId, refusalWords(r));
       return r;
     });
   });
@@ -1363,6 +1493,7 @@ function wireSealed(): void {
     cardHeights.set(cardId, next);
     while (cardHeights.size > 64) cardHeights.delete(cardHeights.keys().next().value!);
     mainWindow?.webContents.send("moss:card-height", cardId, next);
+    menuPanel?.window?.webContents.send("moss:card-height", cardId, next);
   });
   ipcMain.handle("moss:sealed-review", async (event, a: { token?: unknown; peek?: unknown }) => {
     const s = sealedSender(event, a?.token);
@@ -1432,6 +1563,11 @@ if (!app.requestSingleInstanceLock()) {
     }
     // MOSS Dev, unpackaged, would otherwise wear Electron's icon in the Dock.
     if (process.platform === "darwin" && !headless && devIcon.dock !== undefined) app.dock?.setIcon(join(app.getAppPath(), devIcon.dock));
+    // The app icon family: worn from the first paint, changed again every few hours when automatic, and
+    // re-worn in the system's new appearance when the OS flips light/dark (the eyes follow it).
+    applyAppIcon();
+    nativeTheme.on("updated", () => applyAppIcon());
+    setInterval(rotateAppIcon, APP_ICON_ROTATE_MS).unref?.();
     { const menu = appMenuTemplate({ platform: process.platform, productName: identity.productName, openSettings: showSettings, quit: () => app.quit() }); Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu)); }
     if (headless) log("audio: muted (headless: every page muted)");
     startFrontSeam();
@@ -1441,6 +1577,13 @@ if (!app.requestSingleInstanceLock()) {
     await hardenSession(windowSession);
     startClock.at("session hardened");
     wireBridge();
+    if (!headless && typeof __MOSS_TEST_BUILD__ !== "string") {
+      menuPanel = new MenuPanel(() => engine.view(), { webPreferences: {
+        preload: join(here, "preload.cjs"), session: windowSession, sandbox: true, contextIsolation: true,
+        nodeIntegration: false, nodeIntegrationInSubFrames: true, webSecurity: true, webviewTag: false,
+        spellcheck: false, navigateOnDragDrop: false, safeDialogs: true, autoplayPolicy: "user-gesture-required",
+      } }, () => sealed.anyPending(), w => wireWindow(w, true));
+    }
     wireSealed();
     // The window loads while the engine is placed and dialled (the start's seconds were these three one after another).
     const opened = openWindow().then((w) => { startClock.at("window loaded"); return w; });

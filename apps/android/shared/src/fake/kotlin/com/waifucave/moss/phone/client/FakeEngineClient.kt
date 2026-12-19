@@ -127,6 +127,9 @@ class FakeEngineClient(
                 value = SettingValue.Text("Alpha"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             SettingsEntry("bot:alpha.color", "bot:alpha", "Alpha: color", apps = listOf("moss"), kind = "state",
                 value = SettingValue.Text("Coral"), belongs = SettingBelongs.Bot("alpha")),
+            SettingsEntry("bot:alpha.material", "bot:alpha", "Alpha: material", apps = listOf("moss"), kind = "choice",
+                choices = listOf(SettingChoice(SettingValue.Text("flat"), "Flat"), SettingChoice(SettingValue.Text("glow"), "Glow")),
+                value = SettingValue.Text("flat"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             SettingsEntry("bot:alpha.model", "bot:alpha", "Alpha: model", apps = listOf("moss"), kind = "state",
                 value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha"))))
     }.toMutableList()
@@ -476,7 +479,7 @@ class FakeEngineClient(
     override suspend fun routines(bot: String): List<PhoneRoutine> {
         maybeFail()
         return listOf(
-            PhoneRoutine("morning", bot, "Morning brief", "active", listOf("Every weekday at 9:00"), SampleData.now + 86400000),
+            PhoneRoutine("morning", bot, "Morning brief", "active", listOf("Every weekday at 9:00"), SampleData.now + 23 * 3600000, lastRunAt = SampleData.now - 3600000),
             PhoneRoutine("week", bot, "Weekly review", "paused", listOf("Every Friday at 17:00")),
         )
     }
@@ -582,6 +585,15 @@ class FakeEngineClient(
     }
 
     // Sessions
+
+    override suspend fun codeDirectory(): CodeDirectory {
+        maybeFail()
+        val environments = sessionList.map { it.computer }.distinct().map { CodeEnvironment(it, if (it == SampleData.computerName) "online" else "offline") }
+        return CodeDirectory(environments, mapOf(
+            "c1" to SessionDetail("bot", "alpha", "high", listOf(AgentRow("check", "Check the fixtures", "running"))),
+            "c2" to SessionDetail("session", "c1", "medium", emptyList())),
+            listOf("c2" to "c3", "c4" to "c5"), linksAvailable = true)
+    }
 
     override suspend fun sessions(): List<SessionRow> { maybeFail(); return sessionList.toList() }
     override suspend fun history(session: String, before: Long?, limit: Int): MessagePage {
@@ -813,6 +825,11 @@ class FakeEngineClient(
 
     /** The status line a subject shows now, as the first `events()` snapshot would tell it. */
     fun statusLine(session: String): String? = statusLines[session]
+
+    fun startTurn(session: String) {
+        statusLines[session] = "Working"
+        emit(EngineEvent.StatusLine(session, "Working"))
+    }
 
     /** Ends the running turn of a session with a reply. */
     fun finishTurn(session: String, reply: String = "Understood. I will take care of it.") {

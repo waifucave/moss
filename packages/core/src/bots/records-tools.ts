@@ -11,7 +11,7 @@
 //   in full; a text too long to show is refused, never cut.
 // Every value a model chose goes on the card as a code value with the hiding characters made visible; the card's own
 // words are MOSS's.
-import { BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, MAKE_BOT_TOOL, MakeBotInput, utf16, type CardFieldName, type SealedValue, type Text } from "@waifucave/moss-protocol";
+import { BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, MAKE_BOT_TOOL, MakeBotInput, utf16, type CardFieldName, type SealedValue, type Text } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { ApprovalBroker, ApprovalDecision } from "../contracts/approval-broker";
 import { isContractError } from "../contracts/common";
@@ -83,6 +83,7 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
               shape: { type: "string", enum: [...BOT_FACE_SHAPES] },
               color: { type: "string", description: `One of ${BOT_FACE_COLORS.join(", ")}, or #rrggbb.` },
               eyes: { type: "string", enum: [...BOT_FACE_EYES] },
+              material: { type: "string", enum: [...BOT_FACE_MATERIALS] },
               temper: { type: "string", enum: [...BOT_FACE_TEMPERS] },
             },
           },
@@ -122,7 +123,7 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
             detail: { type: "rows", rows: [
               { label: "Name", value: plainOf(p.input.name).toWellFormed().slice(0, 4000) },
               { label: "Model", value: plainOf(p.input.model ?? "your default model").toWellFormed().slice(0, 4000) },
-              ...(p.input.face === undefined ? [] : [{ label: "Face", value: plainOf([p.input.face.shape, p.input.face.color, p.input.face.eyes, p.input.face.temper].filter(Boolean).join(", ") || "from its name").slice(0, 4000) }]),
+              ...(p.input.face === undefined ? [] : [{ label: "Face", value: plainOf([p.input.face.shape, p.input.face.color, p.input.face.eyes, p.input.face.temper, p.input.face.material].filter(Boolean).join(", ") || "from its name").slice(0, 4000) }]),
             ] },
             command: code(p.input.instructions ?? ""),
           });

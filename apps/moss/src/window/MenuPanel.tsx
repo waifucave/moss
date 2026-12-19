@@ -1,0 +1,82 @@
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { FaceCanvas, makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
+import type { MenuPreferences, MossView } from "../shared/view";
+import { Conversation } from "./conversation/Conversation";
+import { bridge } from "./bridge";
+
+const keys = (shortcut: string) => shortcut.startsWith("Control") ? ["Ctrl", "Alt", "Shift", shortcut.slice(-1)] : ["⌘", "⌥", "⇧", shortcut.slice(-1)];
+
+export function MenuSettings({ initial: prefs, onChange }: { initial: MenuPreferences; onChange: (prefs: MenuPreferences) => void }) {
+  const change = (enabled: boolean, shortcut: string) => {
+    void bridge().menuPreferences?.({ enabled, shortcut }).then(next => { if (next) onChange(next); });
+  };
+  return <div className="ma2-tab">
+    <label className="menu-setting">Show bot in menu bar
+      <input type="checkbox" checked={prefs.enabled} onChange={e => change(e.target.checked, prefs.shortcut)} />
+    </label>
+    <label className="menu-setting">Shortcut
+      <select disabled={!prefs.enabled} value={prefs.shortcut} onChange={e => change(prefs.enabled, e.target.value)}>
+        {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", letter => <option key={letter} value={prefs.shortcut.slice(0, -1) + letter}>{keys(letter).join(" ")}</option>)}
+      </select>
+    </label>
+    {prefs.unavailable && <p role="status">Shortcut unavailable. Choose another letter.</p>}
+  </div>;
+}
+
+export function MenuPanel({ preview }: { preview?: string }) {
+  const [view, setView] = useState<MossView>();
+  const [prefs, setPrefs] = useState<MenuPreferences>();
+  const [selected, select] = useState<string>();
+  const [greeting, greet] = useState(true);
+  const [list, showList] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const api = bridge();
+  useEffect(() => {
+    let updated = false;
+    const off = api.onView(v => { updated = true; setView(v); });
+    void api.view().then(v => { if (!updated) setView(v); });
+    if (preview) setPrefs({ selected: preview, enabled: true, shortcut: "Command+Option+Shift+M", tip: true });
+    else void api.menuPreferences?.().then(setPrefs);
+    return off;
+  }, [api, preview]);
+  const bot = view?.bots.find(b => b.id === (selected ?? prefs?.selected)) ?? view?.bots.find(b => b.default) ?? view?.bots[0];
+  const ready = !!view && !!prefs;
+  useLayoutEffect(() => {
+    if (!ready || !box.current) return;
+    const observer = new window.ResizeObserver(([entry]) => {
+      if (entry) api.menuAction?.({ height: entry.target.clientHeight + 2, reduced });
+    });
+    observer.observe(box.current);
+    const timer = setTimeout(() => greet(false), 480);
+    return () => { observer.disconnect(); clearTimeout(timer); };
+  }, [ready, reduced, api]);
+  useEffect(() => {
+    if (ready && bot) api.menuAction?.({ select: bot.id });
+  }, [ready, bot?.id, api]);
+  if (!view || !prefs) return null;
+  const cards = view.cards.filter(c => !c.bot || c.bot === bot?.id);
+  const mood = cards.length ? "asking" : view.botsRun?.state === "paused" ? "asleep" : bot?.mood ?? "idle";
+  const tint = makeBot(bot?.name ?? "MOSS", bot?.face as Parameters<typeof makeBot>[1]).color;
+  return <div className="menu-bar-panel" ref={box} style={{ "--tint": tint } as CSSProperties}>
+    <button className="menu-full icon-button" aria-label="Open conversation in MOSS" onClick={() => api.menuAction?.({ open: "conversation" })}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg>
+    </button>
+    {bot ? <>
+      <div className="menu-face" role="img" aria-label={bot.name + ", " + mood}>
+        <FaceCanvas name={bot.name} face={bot.face} mood={!reduced && greeting ? "listening" : mood} size={44} dark />
+      </div>
+      <button className="menu-name" aria-label={"Switch bot, " + bot.name} aria-expanded={list} onClick={() => showList(!list)}><span>{bot.name}</span></button>
+      {list && <div className="menu-bots">{view.bots.map(b => <button key={b.id} aria-pressed={b.id === bot.id}
+        onClick={() => { select(b.id); showList(false); }}><span>{b.name}</span>{b.unread || view.cards.some(c => c.bot === b.id) ? " •" : ""}</button>)}</div>}
+      <div className="menu-field">
+        {prefs.tip && !prefs.unavailable && <div className="menu-tip">
+          <button aria-label="Dismiss shortcut tip" onClick={() => { setPrefs({ ...prefs, tip: false }); api.menuAction?.({ dismiss: true }); }}>×</button>
+          <div><strong>Toggle with {keys(prefs.shortcut).map(k => <kbd key={k}>{k}</kbd>)}</strong>
+          <div>Change the shortcut in <button onClick={() => api.menuAction?.({ open: "settings" })}>Settings</button></div></div>
+        </div>}
+        <Conversation key={bot.id} compact bot={bot} cards={cards} talk={view.talk} panelOpen={false} onPanel={() => {}} />
+      </div>
+    </> : <p>{view.botsLoading ? "Loading bots" : "Add a bot in MOSS"}</p>}
+  </div>;
+}

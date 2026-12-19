@@ -18,7 +18,7 @@ function facePins(v: unknown): BotFacePins | undefined {
   const o = v as Record<string, unknown>;
   const short = (x: unknown) => (typeof x === "string" && x.length <= 16 ? x : undefined);
   const out: BotFacePins = {};
-  for (const k of ["shape", "color", "eyes", "temper"] as const) {
+  for (const k of ["shape", "color", "eyes", "temper", "material"] as const) {
     const v = short(o[k]);
     if (v !== undefined) out[k] = v;
   }

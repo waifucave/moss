@@ -470,12 +470,12 @@ object LivingBots {
     class Pose(val fill: String, val outline: List<DoubleArray>, val foot: Double, val x: Double, val y: Double, val roll: Double,
                val sx: Double, val sy: Double, val eyes: List<DoubleArray>)
 
-    fun poseOf(B: Bot, S: Life, px: Double = 96.0, dark: Boolean = false, surface: String? = null): Pose {
+    fun poseOf(B: Bot, S: Life, px: Double = 96.0, dark: Boolean = false, surface: String? = null, bodyColor: String = B.color): Pose {
         val Y = S.yaw + S.spin; val slow = S.dim > 0.5
         val breath = (if (slow) 0.024 else 0.012) * sin((S.t * TAU) / (B.breathSeconds * (if (slow) 1.6 else 1.0)))
         val sq = S.squash - 0.07 * S.slump + 0.035 * S.perk
         val surf = rgbOf(if (surface != null && HEX.matches(surface)) surface else if (dark) "#20254A" else "#FFFFFF")
-        val fill = if (S.dim > 0.01) toward(rgbOf(B.color), surf, S.dim * (if (dark) 0.28 else 0.4)) else B.color
+        val fill = if (S.dim > 0.01) toward(rgbOf(bodyColor), surf, S.dim * (if (dark) 0.28 else 0.4)) else bodyColor
         val eyes = ArrayList<DoubleArray>()
         if (px >= 12) for (side in intArrayOf(-1, 1)) {
             val p = eyeNow(B, S, side, boostFor(px)) ?: continue

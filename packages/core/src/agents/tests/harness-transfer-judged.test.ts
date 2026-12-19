@@ -4,9 +4,10 @@
 // secret place is refused with its reason and nothing reaches Beta; with no judge at all, or before the approvals run, it is refused, never
 // let through unjudged. Three computers of the tree tests' cluster, the real manager, the real door.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { TurnOrigin } from "@waifucave/moss-protocol";
+import { answersFor, makePhone } from "../../../test/tree/answer-support";
+import { DEFAULT_LEVEL, type TurnOrigin, type Level } from "@waifucave/moss-protocol";
 import { botPathsJudge } from "../../approvals/bot-check";
 import type { BotSessionContext } from "../../bots/service";
 import { MossFence } from "../../fence/fence";
@@ -21,18 +22,20 @@ let cluster: Cluster | undefined;
 let world: World | undefined;
 afterEach(async () => { cluster?.close(); cluster = undefined; await world?.close(); world = undefined; });
 
-async function computers() {
+async function computers(level: Level) {
   cluster = new Cluster();
-  const studio = await cluster.add("Studio");
-  const beta = await cluster.add("Beta");
+  const phone = await makePhone();
+  const options = { answers: () => answersFor(phone), askUser: () => phone.ask };
+  const studio = await cluster.add("Studio", options);
+  const beta = await cluster.add("Beta", options);
   await cluster.join();
-  for (const c of [studio, beta]) await c.node.registry.setLevel(c.name, "automatic", { via: "terminal" });
-  await until(() => studio.node.registry.get("Beta")?.level === "automatic", 5000, "Beta's level on Studio");
+  for (const c of [studio, beta]) await c.node.registry.setLevel(c.name, level, { via: "terminal" });
+  await until(() => studio.node.registry.get("Beta")?.level === level, 5000, "Beta's level on Studio");
   for (const c of [studio, beta]) mkdirSync(join(c.home, "proj"), { recursive: true });
   writeFileSync(join(studio.home, "proj", "note.txt"), "an ordinary file\n");
   mkdirSync(join(studio.home, ".aws"), { recursive: true });
   writeFileSync(join(studio.home, ".aws", "credentials"), "[default]\naws_secret_access_key = DUMMY-NOT-A-KEY\n");
-  return { studio, beta };
+  return { studio, beta, phone };
 }
 
 function treeOf(a: TestComputer) {
@@ -48,16 +51,24 @@ function treeOf(a: TestComputer) {
   };
 }
 
-async function started(judged: boolean) {
-  const { studio, beta } = await computers();
+async function started(judged: boolean, level: Level = "automatic") {
+  const { studio, beta, phone } = await computers(level);
   const fence = new MossFence({ os: hostOs(), home: studio.home, mossHome: join(studio.home, ".moss"), temp: join(studio.home, "tmp") });
   mkdirSync(join(studio.home, ".moss"), { recursive: true });
   mkdirSync(join(studio.home, "tmp"), { recursive: true });
   // As the daemon builds it (daemon.ts `agentReach.judgeHere`), through the late wrapper the manager is given.
-  const broker = { request: async () => ({ allowed: true as const, by: "level" as const }) };
-  const late = lateAgentPlugins(() => (judged ? ({ judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, { fence, home: studio.home, mossHome: join(studio.home, ".moss"), levelOf: () => "automatic", localComputer: "Studio" })(ctx, origin, signal) } as never) : undefined));
+  let decisions = 0;
+  let cards = 0;
+  const broker = { request: async () => {
+    decisions++;
+    if (level === "automatic") return { allowed: true as const, by: "level" as const };
+    cards++;
+    return { allowed: !phone.deny, by: "card" as const };
+  } };
+  const reach = judged ? ({ judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, { fence, home: studio.home, mossHome: join(studio.home, ".moss"), levelOf: () => level, localComputer: "Studio" })(ctx, origin, signal) } as never) : undefined;
+  const late = lateAgentPlugins(() => reach);
   world = new World({
-    durableHost: true, shellMode: () => "attached",
+    level, durableHost: true, shellMode: () => "attached",
     // The agent says one word, then holds its turn open until the world is closed at the end of the row (`afterEach` stops the session, which wakes the wait): no
     // timing in it. A session whose turn has ended answers "Not run: this agent's session has ended" to the bridge, and a turn with no word is stopped as never begun.
     script: [[{ say: "ready" }, { wait: true }]],
@@ -67,7 +78,7 @@ async function started(judged: boolean) {
   const r = await world.delegate();
   const h = world.manager.bridgeHandlers();
   const call = async (tool: string, input: Record<string, unknown>) => (await h.call(r.sessionId, { callId: `c-${Math.random()}`, tool, input })) as { content: { text?: string }[]; isError: boolean };
-  return { studio, beta, call, textOf: (x: { content: { text?: string }[] }) => x.content.map((c) => c.text ?? "").join("\n") };
+  return { studio, beta, phone, decisions: () => decisions, cards: () => cards + phone.shown.length, call, textOf: (x: { content: { text?: string }[] }) => x.content.map((c) => c.text ?? "").join("\n") };
 }
 
 describe("a harness's transfer from this environment's disk is judged as its own Read of that path", () => {
@@ -102,3 +113,52 @@ describe("a harness's transfer from this environment's disk is judged as its own
     await expect(late.judgeHere(ctx, () => undefined)({ effect: "read", paths: ["/x"], command: "cp", top: true })).rejects.toThrow(/approvals aren't running/);
   });
 });
+
+for (const level of [DEFAULT_LEVEL, "automatic"] as const) {
+  test(`harness transfers in both directions while attached to either end at ${level}`, async () => {
+    const t = await started(true, level);
+    writeFileSync(join(t.beta.home, "proj", "note.txt"), "from Beta");
+    for (const attached of ["Beta", "Studio"]) {
+      const attach = await t.call("attach_environment", { environment_id: attached, ...(attached === "Studio" ? { folder: join(t.studio.home, "proj") } : {}) });
+      expect(attach.isError).toBe(false);
+      expect(t.textOf(attach)).toContain(attached === "Studio" ? "Attached to Studio" : "home/Beta (its home folder)");
+      expect(t.textOf(attach)).toContain(attached === "Studio" ? "current folder" : "again with folder");
+      for (const inbound of [true, false]) {
+        const [src, dst] = inbound ? [t.beta, t.studio] : [t.studio, t.beta];
+        const name = `copy-${attached}.txt`;
+        const input = { from: `home/${src.name}/proj/note.txt`, to: `home/${dst.name}/proj/${name}` };
+        const before = t.cards();
+        const decisions = t.decisions();
+        const r = await t.call("transfer_files", input);
+        expect([r.isError, t.textOf(r)]).toEqual([false, expect.any(String)]);
+        const data = readFileSync(join(src.home, "proj", "note.txt"));
+        expect(readFileSync(join(dst.home, "proj", name))).toEqual(data);
+        expect(t.decisions() - decisions).toBe(inbound ? 1 : 0);
+        expect(t.cards() - before).toBe(level === "automatic" ? 0 : 1);
+        expect(t.textOf(r)).toContain(`${data.length} bytes`);
+        expect(t.textOf(r)).toMatch(/seconds .*MB\/s/);
+        if (level === "automatic") continue;
+        t.phone.deny = true;
+        const no = await t.call("transfer_files", { ...input, to: input.to + ".denied" });
+        expect(no.isError).toBe(true);
+        expect(t.textOf(no)).toMatch(/transfer was refused.*(declined|didn't approve)/);
+        expect(existsSync(join(dst.home, "proj", name + ".denied"))).toBe(false);
+        expect(readFileSync(join(src.home, "proj", "note.txt"))).toEqual(data);
+        t.phone.deny = false;
+      }
+    }
+  }, 60_000);
+}
+
+test("an unknown or revoked source cannot send a file home", async () => {
+  const t = await started(true);
+  writeFileSync(join(t.beta.home, "proj", "note.txt"), "from Beta");
+  await cluster!.revoke(t.studio, t.beta);
+  expect(t.studio.node.registry.get("Beta")).toBeUndefined();
+  for (const source of ["Stranger", "Beta"]) {
+    const r = await t.call("transfer_files", { from: `home/${source}/proj/note.txt`, to: "home/Studio/proj/copy.txt" });
+    expect(r.isError).toBe(true);
+    expect(existsSync(join(t.studio.home, "proj", "copy.txt"))).toBe(false);
+  }
+  expect(t.decisions()).toBe(0);
+}, 60_000);

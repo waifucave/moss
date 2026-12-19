@@ -45,7 +45,7 @@ export const SIMCTL_TYPES = JSON.stringify({
   ],
 });
 
-/** A device type's profile as plutil reads it: `mainScreenScale`, and `mainScreenWidth` and `mainScreenHeight` in pixels (a real number prints with decimals). */
+/** A device type's display as plutil reads it: `mainScreenScale`, and `mainScreenWidth` and `mainScreenHeight` in pixels (a real number prints with decimals). */
 const PROFILES: Record<string, Record<string, string>> = {
   "/Xcode/iPhone 17.simdevicetype": { mainScreenScale: "3.000000", mainScreenWidth: "1206", mainScreenHeight: "2622" },
   "/Xcode/iPhone 17 Pro.simdevicetype": { mainScreenScale: "3.000000", mainScreenWidth: "1206", mainScreenHeight: "2622" },
@@ -57,9 +57,9 @@ const PROFILES: Record<string, Record<string, string>> = {
 export const simctlAnswer = (c: RunCall): Reply => {
   if (c.program === "xcrun" && c.args[1] === "list") return { stdout: c.args[2] === "devicetypes" ? SIMCTL_TYPES : SIMCTL_LIST };
   if (c.program === "plutil") {
-    const bundle = String(c.args[c.args.length - 1]).replace("/Contents/Resources/profile.plist", "");
-    const v = PROFILES[bundle]?.[String(c.args[1])];
-    return v === undefined ? { code: 1, stderr: "no such file" } : { stdout: `${v}\n` };
+    const bundle = String(c.args[c.args.length - 1]).replace("/Contents/Resources/capabilities.plist", "");
+    const v = PROFILES[bundle];
+    return v === undefined ? { code: 1, stderr: "no such file" } : { stdout: JSON.stringify({ scale: Number(v.mainScreenScale), width: Number(v.mainScreenWidth), height: Number(v.mainScreenHeight) }) };
   }
   return {};
 };

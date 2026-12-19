@@ -177,6 +177,7 @@ export interface MossServerDeps {
   pairStatusExtras?(): Omit<PairStatus, "safeMode">;
   /** Release the lease so another computer takes the bots (`pair.quit{handOver}`; lanes F and H). */
   handOver?(): Promise<void>;
+  codeQuitting?(): Promise<void>;
   /** Whether any computer-use session is driving this desktop right now (lane E's B3 answer gate). */
   computerUse?: { acting(): Promise<{ running: boolean; session?: string }> };
   /** The pid the daemon started a plugin-host process with. */
@@ -650,6 +651,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     "events.unsubscribe": (conn, p) => { for (const a of (p as { areas: string[] }).areas) conn.areas.delete(a); return { ok: true }; },
     "pair.status": () => pairStatus(),
     "pair.quit": async (conn, p) => {
+      if (conn.role === "app" && conn.surface === "code") await deps.codeQuitting?.();
       // lane HS (the engine's lifetime with more than one program): a MOSS Code window's Quit while a MOSS window is up
       // stops nothing: that window leaves alone (out of the pair, so its close is no crash and nothing restarts it), and
       // the engine, the host and MOSS keep working.

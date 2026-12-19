@@ -49,7 +49,7 @@ export function AgentTab({ props }: EntryProps<{ route?: string; params?: { sess
       {/* The tab's top corner (spec revision 20, §9.5): small controls plugins add (the canvas's switch back to the start page), given the session, its kind and `navigate`. In `main` only. */}
       {!inPanel && <div className="cl-agent-tab__corner"><Spot name="session.corner" props={{ session: id, kind: session.kind, sessionKind: session.kind, ...(props.navigate !== undefined ? { navigate: props.navigate } : {}) }} /></div>}
       <BotTab
-        conversation={<Spot name="conversation" props={at} />}
+        conversation={<Spot name="conversation" props={{ ...at, waitingStatus: true }} />}
         composer={
           <>
             {status}

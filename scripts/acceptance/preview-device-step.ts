@@ -80,9 +80,9 @@ export function expectedCard(m: PreviewManifest): ExpectedCard {
   const program = m.host.outside.programs.find((p) => parseDownloadProgram(p) !== undefined) ?? "";
   const parsed = parseDownloadProgram(program);
   const d = parsed === undefined ? undefined : m.downloads[parsed.name];
-  const spawn = m.host.outside.spawns.find((s) => s.program === program);
-  if (parsed === undefined || d === undefined || spawn === undefined) throw new Error("the manifest names no download program with a spawn");
-  const tool = `Careful: it downloads "${d.title ?? parsed.name}" (${downloadSizeWords(d.size)}) from ${new URL(d.url).hostname} when it first needs it, checked against the hash in its manifest, and runs ${parsed.path} from it outside MOSS's sandbox, with whatever arguments it chooses and your own access (your sign-ins, your Keychain, your files and your network). It keeps it running as its process "${spawn.name}" and talks to it through its input and output.`;
+  const spawns = m.host.outside.spawns.filter((s) => s.program === program);
+  if (parsed === undefined || d === undefined || spawns.length === 0) throw new Error("the manifest names no download program with a spawn");
+  const tool = `Careful: it downloads "${d.title ?? parsed.name}" (${downloadSizeWords(d.size)}) from ${new URL(d.url).hostname} when it first needs it, checked against the hash in its manifest, and runs ${parsed.path} from it outside MOSS's sandbox, with whatever arguments it chooses and your own access (your sign-ins, your Keychain, your files and your network).` + spawns.map((spawn) => ` It keeps it running as its process "${spawn.name}" and talks to it through its input and output.`).join("");
   return { programs, tool };
 }
 

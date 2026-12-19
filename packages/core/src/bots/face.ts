@@ -12,7 +12,7 @@ import type { BotFace, BotRecord } from "@waifucave/moss-protocol";
 import { makeBot } from "@waifucave/moss-plugin-sdk/faces-kit";
 
 const KEYS = ["shape", "color", "eyes", "temper", "seed"] as const;
-type Whole = Required<BotFace>;
+type Whole = BotFace & Required<Pick<BotFace, typeof KEYS[number]>>;
 
 function textOf(t: BotRecord["name"]): string {
   return typeof t === "string" ? t : t.en;
@@ -32,6 +32,7 @@ export function completeFace(name: BotRecord["name"], face?: BotFace | null, pri
     const v = face?.[k] ?? prior?.[k];
     if (v !== undefined) (so as Record<string, unknown>)[k] = v;
   }
+  if (so.material === undefined && prior?.material !== undefined) so.material = prior.material;
   const made = makeBot(textOf(name), so as Parameters<typeof makeBot>[1]);
   const whole: Record<string, unknown> = {
     shape: so.shape ?? made.shape,
@@ -52,7 +53,7 @@ export function faceComplete(face: BotFace | undefined): boolean {
 /** The record with its look completed from its own name (and `prior` for parts it leaves out); the same object when
  *  there was nothing to add. */
 export function withCompleteFace(record: BotRecord, prior?: BotFace | null): BotRecord {
-  if (faceComplete(record.face)) return record;
+  if (faceComplete(record.face) && (record.face?.material !== undefined || prior?.material === undefined)) return record;
   return { ...record, face: completeFace(record.name, record.face, prior) };
 }
 

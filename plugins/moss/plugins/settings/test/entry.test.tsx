@@ -45,7 +45,7 @@ const screenCalls: string[] = [];
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -53,7 +53,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   relaySetFails = false;
   const notices = fakeApi({ settings: { ...extra.seed } });
   const core = fakeCore({
-    "settings.list": () => ({ computers: [] }),
+    "settings.list": () => ({ computers: [], botsRun: extra.botsRun }),
     "plugin.settings.get": async ({ id }) => {
       if (id !== "moss/notifications") throw new Error("unknown plugin");
       const settings = Array.from(notices.stored, ([key, value]) => ({ key, value }));
@@ -133,6 +133,16 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
 }
 
 describe("settings on the runtime", () => {
+  test("the bot holder follows the lease independently of the chosen main", async () => {
+    const botsRun = { heldBy: { kind: "computer", computer: "Laptop" }, paused: false };
+    const { core } = await mount({ section: "devices" }, { botsRun });
+    expect(screen.getByText("Bots running on Laptop")).toBeTruthy();
+    botsRun.paused = true;
+    await act(async () => { core.emit("moss.settings.invalidate", {}); await settle(); });
+    expect(screen.getByText("Bots paused. Can't reach Laptop")).toBeTruthy();
+    expect(screen.queryByText("Bots running on Laptop")).toBeNull();
+  });
+
   test("the list is read once across idle redraws, then again on the app's change or reconnect signal", async () => {
     const { core, reopen } = await mount({ section: "devices" });
     const reads = () => core.calls.filter((c) => c.method === "settings.list").length;
@@ -249,6 +259,10 @@ describe("settings on the runtime", () => {
     const after = document.querySelector("[data-screen]") as HTMLElement;
     expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Accessibility is off: viewing works, control doesn't");
     expect(after.querySelector("[data-screen-button]")?.textContent).toBe("Allow…");
+    screenNow = { available: true, screenRecording: true, accessibility: true };
+    await act(async () => { window.dispatchEvent(new Event("focus")); await settle(); });
+    expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Allowed");
+    expect(screenCalls.filter(c => c === "ask")).toHaveLength(1);
     cleanup();
     screenCalls.length = 0;
     screenNow = { available: true, screenRecording: true, accessibility: true };

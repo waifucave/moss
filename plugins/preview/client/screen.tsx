@@ -1,9 +1,9 @@
 // The live screen: baguette's chunks drawn on a canvas inside the device's frame. A press and release on one point is a tap, a drag is a swipe,
 // and a printable key is typed; each goes to the host half as a point of the picture's own pixels (the host half turns them into the device's points).
 import { browserDecoders, displayPoint, type Decoders } from "@waifucave/moss-plugin-sdk/screen-viewer";
-import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type MouseEvent } from "react";
 import { AvccFramingError, AvccReader } from "../shared/avcc";
-import { KEY_CODES } from "../shared/protocol";
+import { KEY_CODES, type Device } from "../shared/protocol";
 import { FrameDecoder } from "./decode";
 
 /** The decoders the screen uses: the browser's own; tests give theirs. */
@@ -18,12 +18,20 @@ export function typable(text: string): { runs: string[]; refused: string } {
   return { runs: text.match(ascii) ?? [], refused: [...new Set(text.replace(ascii, "").split(""))].join("") };
 }
 
+export function fitScreen(width: number, height: number, availableWidth: number, availableHeight: number) {
+  const scale = Math.min(1, availableWidth / width, availableHeight / height);
+  return { width: width * scale, height: height * scale, scale };
+}
+
 export interface ScreenProps {
+  device: Device | undefined;
+  liveInput: boolean;
   stream: ReadableStream<Uint8Array>;
   udid: string;
   label: string;
   call(name: string, args: unknown): Promise<unknown>;
   /** The stream ended or failed: `reason` is what the failure said, when it said anything. */
+  onPicture(): void;
   onEnded(reason?: string): void;
   /** A line to say beside the live screen (the characters the tool can't type); empty takes it away. */
   onNotice(message: string): void;
@@ -32,7 +40,7 @@ export interface ScreenProps {
   cantType(chars: string): string;
 }
 
-export function Screen({ stream, udid, label, call, onEnded, onProblem, onNotice, cantType }: ScreenProps) {
+export function Screen({ device, liveInput, stream, udid, label, call, onPicture, onEnded, onProblem, onNotice, cantType }: ScreenProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = useRef({ width: 0, height: 0 });
   const down = useRef<{ x: number; y: number } | null>(null);
@@ -46,10 +54,31 @@ export function Screen({ stream, udid, label, call, onEnded, onProblem, onNotice
   useEffect(() => {
     const el = canvas.current;
     const ctx = el?.getContext("2d") ?? null;
+    const layout = (width: number, height: number) => {
+      if (!el || !size.current.width) return;
+      const { width: w, height: h } = size.current;
+      const native = device?.points ? Math.min(device.points.width, device.points.height) / Math.min(w, h) : 1 / (device?.scale ?? 3);
+      const fit = fitScreen(w * native, h * native, width, height);
+      el.style.width = fit.width + "px";
+      el.style.height = fit.height + "px";
+      el.style.borderRadius = (device?.radius ?? 0) * fit.scale + "px";
+    };
+    let available = { width: Infinity, height: Infinity };
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) {
+        available = entry.contentRect;
+        layout(available.width, available.height);
+      }
+    });
+    if (el?.parentElement) observer.observe(el.parentElement);
     const decoder = new FrameDecoder(
       screenDecoders.current(),
       (p) => {
-        size.current = { width: p.width, height: p.height };
+        if (!size.current.width) onPicture();
+        if (p.width !== size.current.width || p.height !== size.current.height) {
+          size.current = { width: p.width, height: p.height };
+          layout(available.width, available.height);
+        }
         if (el !== null) {
           if (el.width !== p.width) el.width = p.width;
           if (el.height !== p.height) el.height = p.height;
@@ -81,6 +110,7 @@ export function Screen({ stream, udid, label, call, onEnded, onProblem, onNotice
       if (live) ended.current(reason);
     })();
     return () => {
+      observer.disconnect();
       live = false;
       void reader.cancel().catch(() => undefined);
       decoder.close();
@@ -91,6 +121,22 @@ export function Screen({ stream, udid, label, call, onEnded, onProblem, onNotice
   const at = (e: MouseEvent<HTMLCanvasElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     return displayPoint({ left: box.left, top: box.top, width: box.width, height: box.height }, size.current, e.clientX, e.clientY);
+  };
+
+  const finger = useRef<number | null>(null);
+  const touch = (e: PointerEvent<HTMLCanvasElement>, phase: "down" | "move" | "up") => {
+    if (phase === "down") {
+      if (e.button !== 0 || finger.current !== null || !size.current.width) return;
+      finger.current = e.pointerId;
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      e.currentTarget.focus();
+    } else if (finger.current !== e.pointerId) return;
+    if (phase === "up") finger.current = null;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = Math.max(rect.left, Math.min(rect.right - 0.01, e.clientX));
+    const y = Math.max(rect.top, Math.min(rect.bottom - 0.01, e.clientY));
+    const pt = displayPoint(rect, size.current, x, y);
+    if (pt) void call("touch", { udid, phase, x: pt.x, y: pt.y, frameWidth: size.current.width, frameHeight: size.current.height });
   };
 
   const onMouseDown = (e: MouseEvent<HTMLCanvasElement>) => {
@@ -151,5 +197,10 @@ export function Screen({ stream, udid, label, call, onEnded, onProblem, onNotice
     flush();
   };
 
-  return <canvas ref={canvas} className="pv__screen" data-preview="screen" role="img" aria-label={label} tabIndex={0} width={402} height={874} onMouseDown={onMouseDown} onMouseUp={onMouseUp} onKeyDown={onKeyDown} />;
+  return <canvas ref={canvas} className="pv__screen" data-preview="screen" role="img" aria-label={label} tabIndex={0} width={0} height={0}
+    onPointerDown={liveInput ? (e) => touch(e, "down") : undefined}
+    onPointerMove={liveInput ? (e) => touch(e, "move") : undefined}
+    onPointerUp={liveInput ? (e) => touch(e, "up") : undefined}
+    onPointerCancel={(e) => touch(e, "up")} onLostPointerCapture={(e) => touch(e, "up")}
+    onMouseDown={liveInput ? undefined : onMouseDown} onMouseUp={liveInput ? undefined : onMouseUp} onKeyDown={onKeyDown} />;
 }

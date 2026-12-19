@@ -483,7 +483,7 @@ export function Island(props: IslandProps): ReactElement {
   const keyOf = (list: readonly Rect[]) => list.map((r) => `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)},${Math.round(r.height)}`).join(";");
   const regionKey = `${keyOf(regions)}|${keyOf(drawn)}`;
   const onRegions = props.onRegions;
-  useEffect(() => {
+  useLayoutEffect(() => {
     onRegions?.(regions, drawn);
   }, [regionKey, onRegions]); // eslint-disable-line react-hooks/exhaustive-deps
 

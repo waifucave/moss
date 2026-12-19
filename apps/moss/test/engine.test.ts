@@ -76,15 +76,15 @@ describe("the bots, from the engine", () => {
     e.setLease({ ...laptop, state: "unreachable" });
     await until(() => last.botsRun?.state === "paused");
     expect(last.botsRun).toEqual({ state: "paused", name: "Laptop" });
-    // The bots moved here: the line goes.
+    // The bots moved here: the line follows.
     e.setLease({ main: "devstudio0000000001", holder: "devstudio0000000001", heldBy: { kind: "self" }, epoch: 3, expiresAt: null, refresher: "devstudio0000000001", state: "held" });
-    await until(() => last.botsRun === undefined);
-    expect(last.botsRun).toBeUndefined();
+    await until(() => last.botsRun?.name === "Studio");
+    expect(last.botsRun).toEqual({ state: "running", name: "Studio" });
   });
 
-  test("who runs the bots: held here at connect says nothing", async () => {
+  test("who runs the bots: held here at connect names this environment", async () => {
     const { engine } = await setup();
-    expect(engine.view().botsRun).toBeUndefined();
+    expect(engine.view().botsRun).toEqual({ state: "running", name: "Studio" });
   });
 
   test("a piece the engine doesn't serve yet is waiting, and nothing is made up for it", async () => {
