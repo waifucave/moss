@@ -265,14 +265,15 @@ function windowsVerdict(real: string, deps: OutsideDeps, shown: string): Outside
   if (homes.some((h) => within(h, at))) return no("home-or-above");
   // Another way in (a subst drive, a junction target reached by a second name): judged by which folder it really is.
   const atTop = win32.parse(at).root;
-  const homeTops = [...new Set(homes.map((h) => win32.parse(h).root))];
+  const atTopKey = atTop.toLowerCase();
+  const homeTops = [...new Set(homes.map((h) => win32.parse(h).root.toLowerCase()))];
   const systemPlaces = [...new Set([atTop, ...homeTops].flatMap((t) => WINDOWS_SYSTEM_TOPS.map((s) => win32.join(t, s))))];
   const second = secondPathWin(at, [...homes, ...mosses, ...systemPlaces], deps);
   if (second !== undefined) return no("second-path", second);
   // This computer's system folders (on the home's own drive), and a whole-system disk's, read from that disk's top.
-  const onHomeDrive = homeTops.includes(atTop);
-  if (onHomeDrive && systemPlaces.some((s) => win32.parse(s).root === atTop && (within(at, s) || within(s, at)))) return no("system");
-  if (!homes.some((h) => within(at, h)) && !homeTops.includes(atTop)) {
+  const onHomeDrive = homeTops.includes(atTopKey);
+  if (onHomeDrive && systemPlaces.some((s) => win32.parse(s).root.toLowerCase() === atTopKey && (within(at, s) || within(s, at)))) return no("system");
+  if (!homes.some((h) => within(at, h)) && !homeTops.includes(atTopKey)) {
     const refused = onWindowsSystemDisk(at, deps, within);
     if (refused !== undefined) return no(refused);
   }
