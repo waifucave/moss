@@ -29,6 +29,7 @@ public struct PendingSettingConfirmation: Identifiable, Hashable, Sendable {
 /// The Settings screen: every environment's settings from the engine's one settings list, plus this phone's pairing and about rows.
 @MainActor @Observable
 public final class SettingsModel {
+    public private(set) var hosts: [PairedHost] = []
     public private(set) var computer: PairedComputer?
     public private(set) var connection: ConnectionState = .connected
     public private(set) var environments: [SettingsComputerList] = []
@@ -43,6 +44,9 @@ public final class SettingsModel {
     public private(set) var loadingChoices: Set<String> = []
     public private(set) var choicesErrors: [String: String] = [:]
     public var confirmingUnpair = false
+    public var confirmingRemoveHost: PairedHost?
+    public private(set) var switchingHost = false
+    public private(set) var hostError: String?
     public let app: PhoneApp
     public let version: String
     @ObservationIgnored public private(set) var reloadTask: Task<Void, Never>?
@@ -94,9 +98,73 @@ public final class SettingsModel {
     }
 
     public func load() async {
+        hosts = await client.hosts()
         computer = await client.pairedComputer
         connection = await client.connectionState()
+        if computer == nil {
+            resetHostSettings()
+            loadedSettings = true
+            return
+        }
         await reloadSettings()
+    }
+
+    private func resetHostSettings() {
+        environments = []
+        selectedEnvironment = ""
+        olderMoss = false
+        pendingConfirmation = nil
+        rowErrors = [:]
+        drafts = [:]
+        remoteChoices = [:]
+        loadingChoices = []
+        choicesErrors = [:]
+    }
+
+    public func switchHost(id: String) async -> PairedComputer? {
+        guard !switchingHost, let target = hosts.first(where: { $0.id == id }) else { return nil }
+        if target.isActive { return computer }
+        switchingHost = true
+        hostError = nil
+        defer { switchingHost = false }
+        do {
+            let next = try await client.selectHost(id: id)
+            resetHostSettings()
+            await load()
+            return next
+        } catch {
+            hostError = "Couldn't switch host."
+            return nil
+        }
+    }
+
+    public func requestRemoveHost(_ host: PairedHost) {
+        confirmingRemoveHost = host
+    }
+
+    public func cancelRemoveHost() {
+        confirmingRemoveHost = nil
+    }
+
+    public func confirmRemoveHost() async -> (removedID: String, nextActive: PairedComputer?, switched: Bool)? {
+        guard let target = confirmingRemoveHost else { return nil }
+        confirmingRemoveHost = nil
+        hostError = nil
+        let wasActive = target.isActive
+        let next = await client.removeHost(id: target.id)
+        if wasActive { resetHostSettings() }
+        await load()
+        return (target.id, next, wasActive)
+    }
+
+    public func hostAdded(_ next: PairedComputer) async {
+        hostError = nil
+        resetHostSettings()
+        await load()
+    }
+
+    public func pairingModelForAddHost() -> PairingModel {
+        PairingModel(client: client, app: app)
     }
 
     /// Loads and listens to live events while the Settings screen is open (cancelled automatically when the sheet closes).
@@ -128,6 +196,12 @@ public final class SettingsModel {
 
     public func apply(_ event: EngineEvent) {
         switch event {
+        case .hostChanged(let active):
+            computer = active
+            hostError = nil
+            resetHostSettings()
+            reloadTask?.cancel()
+            reloadTask = Task { await self.load() }
         case .settingsChanged:
             reloadTask?.cancel()
             reloadTask = Task { await self.reloadSettings() }
@@ -348,11 +422,11 @@ public final class SettingsModel {
     /// The paired environment's displays, to watch and drive one (Screen).
     public func displaysModel() -> ScreenDisplaysModel { ScreenDisplaysModel(client: client) }
 
-    /// The person confirmed. Forgets this environment; the app goes back to the pairing screen.
+    /// The person confirmed. Forgets the active host; switches to another host if one remains, or back to the pairing screen.
     public func unpair() async {
         await client.unpair()
-        computer = nil
-        environments = []
+        resetHostSettings()
+        await load()
         confirmingUnpair = false
     }
 }
