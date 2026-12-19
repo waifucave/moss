@@ -497,22 +497,37 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     // The person trusts the folder: first the panel fills the window (its own button), since the trust page's Trust button and
     // the modal its settings files open in sit past the 398 px panel's right edge; the split goes back below, after both files.
     await fillPanel(ctx, s, true);
-    // The trust page's own "Trust" button (never "Trust Parent"), pressed again while the page still says Restricted: a press
-    // that lands while the workbench is still laying out after the fill takes no effect (windows, run 50415067068: filled
-    // 398->758, pressed, the page still Restricted 60 s later), and a person presses it again. The page saying trusted is the
-    // only pass.
+    // The trust page's own "Trust" button (never "Trust Parent"), pressed at its centre while the page still says Restricted
+    // and that centre is really the button (elementFromPoint says so, after scrolling it into view as a person scrolls):
+    // a press that lands while the workbench is still laying out after the fill takes no effect (windows, run 50415067068:
+    // filled 398->758, pressed, the page still Restricted 60 s later), and centerOf found no pressable centre at all in run
+    // 50455967587 at the same width. Each attempt logs the button's rect and what is at its centre; the page saying trusted
+    // is the only pass.
     const trustedHeader = async (): Promise<string | undefined> => {
       const t = await ctx.cdp.evaluate(s, "(() => { const h = document.querySelector('.workspace-trust-editor .workspace-trust-header'); return h ? (h.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 200) : ''; })()").catch(() => "");
       return typeof t === "string" && trustPageSays(t) === "trusted" ? t : undefined;
     };
+    const trustButton = `(() => { const btns = [...document.querySelectorAll('.workspace-trust-editor .workspace-trust-buttons-row .monaco-button')];
+      const el = btns.find((b) => (b.innerText || '').split('\\n').some((l) => l.trim() === 'Trust') || b.getAttribute('aria-label') === 'Trust');
+      if (!el) return JSON.stringify({ seen: 'no Trust button', buttons: btns.map((b) => (b.innerText || '').trim().slice(0, 40)) });
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      const r = el.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return JSON.stringify({ x: Math.round(x), y: Math.round(y), left: Math.round(r.left), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), iw: window.innerWidth, ih: window.innerHeight, hit: hit ? hit.tagName + '.' + String(hit.className).slice(0, 60) : 'null', on: !!hit && (hit === el || el.contains(hit)) }); })()`;
     let header1: string | undefined;
-    for (let press = 1; press <= 6 && header1 === undefined; press++) {
-      const button = await until("the trust page's Trust button", 15_000, () => ctx.cdp.centerOf(s, ".workspace-trust-editor .workspace-trust-buttons-row .monaco-button", "=Trust"));
-      await ctx.cdp.click(s, button.x, button.y);
-      header1 = await until("the trust page saying the folder is trusted", 5_000, trustedHeader).catch(() => undefined);
-      out(`state_trust_press n=${press} at=${Math.round(button.x)},${Math.round(button.y)} trusted=${header1 !== undefined}`);
+    let seen = "";
+    for (let press = 1; press <= 10 && header1 === undefined; press++) {
+      const at = JSON.parse(String(await ctx.cdp.evaluate(s, trustButton).catch(() => "{}"))) as { x?: number; y?: number; on?: boolean; hit?: string; seen?: string };
+      seen = JSON.stringify(at).slice(0, 300);
+      out(`state_trust_press n=${press} ${seen}`);
+      if (at.on === true && at.x !== undefined && at.y !== undefined) {
+        await ctx.cdp.click(s, at.x, at.y).catch(() => undefined);
+        header1 = await until("the trust page saying the folder is trusted", 5_000, trustedHeader).catch(() => undefined);
+      } else {
+        await sleep(1_000);
+      }
     }
-    if (header1 === undefined) fail("the trust page doesn't say the folder is trusted after presses on its Trust button");
+    if (header1 === undefined) fail(`the trust page doesn't say the folder is trusted after presses on its Trust button (last look: ${seen})`);
     out(`state_trust_page_after_press=${JSON.stringify(header1)}`);
     // The person clicks back into the editor, on its active tab, before the next command: the press left the key focus on the trust
     // page's button, which keeps F1 (run 50283161501).
