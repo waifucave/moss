@@ -187,6 +187,7 @@ export const SUBAGENT_TRANSCRIPT_INCLUDE = {
 export const PROJECTED_EVENT_COVERAGE = {
   // ---- produced: the conversation spine (Task 10) ----
   assistant_message: true, // `assistant` (final) text blocks
+  // `reply_files` is a MOSS session event (sessions.ts), not an inherited variant: neither map lists it.
   assistant_delta: true, // `stream_event` → `text_delta` (TRANSIENT: broadcast, never persisted)
   provider_retry: true, // `system/api_retry` → one TRANSIENT per retry attempt (broadcast, never persisted)
   tool_call: true, // `assistant` (final) `tool_use` blocks

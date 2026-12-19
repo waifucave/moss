@@ -398,8 +398,10 @@ pub enum ItemKind {
     /// the conversation draws it as that question's answer, from the question's own record, never from these words.
     /// `disposition` is what the engine did with it when it arrived (`queued`: it waits for the next turn).
     User { text: String, device: Option<String>, answers_question: Option<String>, disposition: Option<Disposition> },
-    /// The bot's or the agent's reply (`assistant_message`).
-    Assistant { text: String },
+    /// The bot's or the agent's reply (`assistant_message`), with the pictures its Markdown images named.
+    Assistant { text: String, files: Vec<ReplyFile> },
+    /// The files one `send_file` call showed (`reply_files`), at the call's place.
+    ReplyFiles { files: Vec<ReplyFile>, caption: Option<String> },
     /// A message from another bot (`bot_message`).
     FromBot { bot: Option<String>, text: String },
     /// A message from another session (`session_message`).
@@ -439,6 +441,49 @@ pub enum ItemKind {
     /// hidden. A delta's `title` absent means unchanged, never cleared.
     Thinking { block_id: String, live: bool, title: Option<String>, text: String, hidden: bool, truncated: bool, duration_ms: Option<i64> },
     Other { kind: String },
+}
+
+/// One file a reply showed the person (`ReplyFile` as the phone receives it: its name, kind, state and size, and
+/// a picture's small preview — never a path). `picture` draws inline when a preview rode along; the full file is
+/// fetched on a tap (`session.replyFile`, by this item's `seq` and this entry's `n`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ReplyFile {
+    pub n: u32,
+    pub name: String,
+    pub picture: bool,
+    /// `ok`, `too_large` or `unchecked` as the engine recorded it.
+    pub state: String,
+    pub size: Option<u64>,
+    /// Base64 JPEG, at most the engine's preview cap; `None` draws a card.
+    pub preview: Option<String>,
+}
+
+/// A reply event's `files` entries (at most 20), each held only when it parses whole.
+fn reply_files(v: &Value) -> Vec<ReplyFile> {
+    arr(v, "files")
+        .iter()
+        .take(20)
+        .filter_map(|f| {
+            let name = text(f, "name", 255).filter(|t| !t.is_empty())?;
+            let n = u32::try_from(int(f, "n")?).ok()?;
+            if !(1..=20).contains(&n) {
+                return None;
+            }
+            let state = value(f, "state", 16).unwrap_or_else(|| "unchecked".to_string());
+            if !["ok", "too_large", "unchecked", "missing", "refused"].contains(&state.as_str()) {
+                return None;
+            }
+            let preview = raw_str(f, "preview").filter(|p| !p.is_empty() && p.len() <= 90_000 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')).map(str::to_string);
+            Some(ReplyFile {
+                n,
+                name,
+                picture: raw_str(f, "kind") == Some("picture"),
+                state,
+                size: int(f, "size").and_then(|s| u64::try_from(s).ok()),
+                preview,
+            })
+        })
+        .collect()
 }
 
 /// The protocol's bounds for a reasoning block (`THINKING_*_MAX_LENGTH`, UTF-16 units).
@@ -688,7 +733,14 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
     let msg = |k: &str| text(v, k, MESSAGE_MAX);
     let kind = match kind_name {
         "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v) },
-        "assistant_message" => ItemKind::Assistant { text: msg("text")? },
+        "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v) },
+        "reply_files" => {
+            let files = reply_files(v);
+            if files.is_empty() {
+                return other_item(v, kind_name, session, seq);
+            }
+            ItemKind::ReplyFiles { files, caption: text(v, "caption", 500).filter(|c| !c.trim().is_empty()) }
+        }
         "bot_message" => ItemKind::FromBot { bot: raw_str(v, "from").filter(|b| is_bot_id(b)).map(str::to_string), text: msg("text")? },
         "session_message" => ItemKind::FromSession { session: raw_str(v, "fromSession").filter(|id| is_session_id(id)).map(str::to_string), text: msg("text")? },
         "plugin_message" => ItemKind::FromPlugin { text: msg("text")? },
@@ -2086,7 +2138,8 @@ impl SessionItem {
         let kind = match &self.kind {
             ItemKind::User { text, device, answers_question, disposition } =>
                 text.len() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
-            ItemKind::Assistant { text } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::ReplyFiles { files, .. } => files.iter().map(|f| f.name.len() + f.preview.as_ref().map_or(0, String::len)).sum::<usize>(),
             ItemKind::FromSession { session, text } => opt(session) + text.len(),
             ItemKind::Agent { agent, text } => opt(agent) + text.len(),
             ItemKind::AgentFinished { agent, backend, end, text } =>

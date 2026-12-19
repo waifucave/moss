@@ -1016,6 +1016,13 @@ class CoreEngineClient(
         StagedFile(f.path, visibleText(f.computersName, true), data.size.toLong())
     }
 
+    override suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray = io {
+        try { c().replyFile(session, seq.toULong(), n.toUInt()) } catch (e: CoreException) {
+            Log.w(tag, "a reply file wasn't fetched: ${e.javaClass.simpleName}")
+            throw e
+        }
+    }
+
     override suspend fun newBotOptions(): NewBotOptions = io { Typed.newBot(c().models(null)) }
 
     override suspend fun createBot(name: String, model: String?): Bot = io {

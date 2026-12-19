@@ -97,6 +97,9 @@ interface EngineClient {
      * their own chunked call.
      */
     suspend fun stageFile(session: String, name: String, data: ByteArray): StagedFile
+
+    /** A file a reply listed (`session.replyFile`): only one an entry in this conversation lists, fetched whole. */
+    suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray
     /**
      * Making a bot from the phone (`bot.create`: a name and a model, nothing else): the models on offer, and the new bot (its
      * conversation opens next). The engine allows a device 5 a day and refuses past that with [com.waifucave.moss.phone.model.EngineRefusal].
