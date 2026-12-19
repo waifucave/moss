@@ -13,13 +13,16 @@ import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serveMcp, type McpServerTransport } from "../src/server";
-import type { HostPluginApi, SettingsApi } from "@waifucave/moss-plugin-sdk";
+import type { HostPluginApi, ModelApi, SettingsApi } from "@waifucave/moss-plugin-sdk";
 import { closeSharedJobs } from "@waifucave/clover-web/media";
 import { pointSignIn } from "../src/signin";
 import { WEB_TOOLS, webTools } from "../src/tools";
 
-/** The parts of the plugin API this half uses. Each call goes to the daemon and answers later. */
-type WebPluginApi = Pick<HostPluginApi, "net"> & { readonly settings?: Pick<SettingsApi, "get">; readonly points?: Pick<HostPluginApi["points"], "entries" | "call"> };
+/** The parts of the plugin API this half uses. Each call goes to the daemon and answers later. `model` is the
+ *  reader for a WebFetch `prompt`: the engine runs it under the serving session's provider credentials, so this
+ *  half never sees a key. It is feature-read (`"model" in api` would throw on a stand-in): a host half built
+ *  before the call existed simply has no reader, and WebFetch says so in its answer. */
+type WebPluginApi = Pick<HostPluginApi, "net"> & { readonly settings?: Pick<SettingsApi, "get">; readonly points?: Pick<HostPluginApi["points"], "entries" | "call">; readonly model?: Pick<ModelApi, "complete"> };
 
 /** The `blockedDomains` setting's value as domains: a string of domains split at commas or white space (a setting
  *  has no list type), or a list. */
@@ -86,6 +89,7 @@ export const mcp = {
       blockedDomains: () => blockedNow,
       maxVideoMB: () => maxVideoNow,
       ...(api.points === undefined ? {} : { video: { signIn: pointSignIn(api.points) } }),
+      ...(api.model?.complete === undefined ? {} : { complete: (req) => api.model!.complete(req, { timeoutMs: 240_000 }) }),
     });
     const text = instructions();
     const call = async (n: string, a: unknown, s: AbortSignal) => {

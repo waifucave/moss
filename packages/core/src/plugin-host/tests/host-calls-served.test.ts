@@ -26,6 +26,7 @@ import { pointsApi } from "../api/points";
 import { settingsApi } from "../api/settings";
 import { storageApi } from "../api/storage";
 import { toolsApi } from "../api/tools";
+import { modelApi } from "../api/model";
 import { activityApi } from "../../activity/api";
 import { picturesApi } from "../../pictures/api";
 import { streamsApi } from "../../streams/api";
@@ -62,6 +63,7 @@ function served(): Set<string> {
     picturesApi(f),
     downloadsApi(f),
     toolsApi(),
+    modelApi({ router: () => null, settings: () => undefined }),
   ];
   return new Set([...lists.flatMap((l) => Object.keys(l)), ...INLINE]);
 }
@@ -137,7 +139,8 @@ describe("every call the catalog lists for host code is served", () => {
     expect([...list.matchAll(/^\s+"([a-z.]+[A-Za-z]*)": /gm)].map((m) => m[1]).sort()).toEqual([...INLINE].sort());
     const daemon = read("daemon.ts");
     // The notifier's, and a component's `plugins.install` through the user's install door (api/install.ts).
-    expect(daemon).toContain("handlers: [notify.apiHandlers(), pluginsInstallApi(() => componentInstall)]");
+    expect(daemon).toContain("handlers: [notify.apiHandlers(), pluginsInstallApi(() => componentInstall),");
+    expect(daemon).toContain("modelApi({");
     // confirmApi joins only when the host is given the broker (`approvals`): the daemon passes it, or every host half's
     // confirm and confirmCard answer "not served on this computer" (the acceptance's add-ons row found it, 2026-11-13).
     const hostStart = daemon.slice(daemon.indexOf("startPluginHost({"), daemon.indexOf("})))(opened.registry);"));
