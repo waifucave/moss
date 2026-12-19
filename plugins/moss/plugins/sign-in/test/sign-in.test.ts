@@ -5,12 +5,14 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
-import { cookies, setMachineForTest, signIn, sweepJars, tempFiles, type SignInContext } from "../host/index";
-import { browserOrder, CHROMIUM, exportCookies, readFailure, ytDlpProgram, type Browser, type Outside } from "../src/browsers";
-import { parseJar, siteCookies, toJar } from "../src/cookies";
-import { refusedSite } from "../src/sites";
+import { cookies, setMachineForTest, signIn, sweepJars, tempFiles, ytDlpProgram, type SignInContext } from "../host/index";
+import type { SignInWords } from "@waifucave/clover-web/signin";
+import { browserOrder, CHROMIUM, exportCookies, readFailure, type Browser, type Outside } from "@waifucave/clover-web/signin";
+import { parseJar, siteCookies, toJar } from "@waifucave/clover-web/signin";
+import { refusedSite } from "@waifucave/clover-web/signin";
 
 /** A dummy cookie value for the site asked about, and one for another site in the same jar. */
+const WORDS: SignInWords = { app: "MOSS", tool: "WebFetch" };
 const DUMMY = "PROBE_COOKIE_dummy123";
 const OTHER = "OTHER_SITE_dummy456";
 const YT = "https://www.youtube.com/watch?v=abc123";
@@ -89,14 +91,14 @@ describe("which browsers are read: at most one that may ask for the Keychain", (
   test("it stops at the first Chrome-family browser that is there, whatever came of reading it", async () => {
     machine("darwin");
     const { outside, events } = fakeOutside({ said: { brave: "ERROR: Failed to decrypt with the Keychain: user canceled" }, jars: { edge: JAR } });
-    const got = await exportCookies(YT, { platform: "darwin", outside, files: tempFiles(root), nowSec: 1_000_000, order: browserOrder("safari") });
+    const got = await exportCookies(YT, { platform: "darwin", outside, files: tempFiles(root), nowSec: 1_000_000, order: browserOrder("safari"), ytDlp: ytDlpProgram("darwin"), words: WORDS });
     expect(events).toEqual(["read:firefox", "read:chrome", "read:brave"]);
     expect(got).toEqual({ kind: "failed", text: "Brave's cookies couldn't be read: the system's question to let MOSS read them was declined." });
   });
 
   test("Firefox with nothing for the site goes on to the first Chrome-family browser that is there, and no further", async () => {
     const { outside, events } = fakeOutside({ jars: { firefox: "# Netscape HTTP Cookie File\n.other.example\tTRUE\t/\tFALSE\t0\ta\tb\n", chrome: JAR, brave: JAR } });
-    const got = await exportCookies(YT, { platform: "linux", outside, files: tempFiles(root), nowSec: 1_000_000, order: browserOrder(undefined) });
+    const got = await exportCookies(YT, { platform: "linux", outside, files: tempFiles(root), nowSec: 1_000_000, order: browserOrder(undefined), ytDlp: ytDlpProgram("linux"), words: WORDS });
     expect(events).toEqual(["read:firefox", "read:chrome"]);
     expect(got.kind).toBe("jar");
   });
@@ -137,6 +139,18 @@ describe("cookies(): a plain line first, the jar gone after, never another site'
     expect(JSON.stringify(r)).not.toContain(OTHER);
     expect(readdirSync(root)).toEqual([]);
     expect(notes.join("\n")).not.toContain(DUMMY);
+  });
+
+  test("a post is announced as a post before anything is read", async () => {
+    machine("darwin");
+    const redditJar = `# Netscape HTTP Cookie File\n.reddit.com\tTRUE\t/\tFALSE\t0\tsession\t${DUMMY}\n.other.example\tTRUE\t/\tFALSE\t0\ts\t${OTHER}\n`;
+    const { outside, events } = fakeOutside({ def: "com.google.chrome", jars: { chrome: redditJar } });
+    const { ctx, notes } = ctxOf(outside, events);
+    const r = await cookies({ url: "https://www.reddit.com/r/example/comments/abc123/a_title/", what: "post" }, ctx);
+    expect(events).toEqual(["note", "plutil", "read:chrome"]);
+    expect(notes[0]).toContain("reddit.com needs your sign-in for this post.");
+    expect("jar" in r && r.jar.includes(DUMMY)).toBe(true);
+    expect(JSON.stringify(r)).not.toContain(OTHER);
   });
 
   test("with no conversation to say it in, nothing is read", async () => {
