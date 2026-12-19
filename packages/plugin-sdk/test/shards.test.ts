@@ -12,7 +12,7 @@ test("the personal shard defaults to the starter tile and only accepts the kitâ€
   }
   expect(readShard("Garden")).toEqual({ seed: "Garden" });
   expect(readShard('{"seed":"Garden","pieces":2,"seam":"url(body)","shape":"square","cut":"tiny"}')).toEqual({ seed: "Garden" });
-  const chosen = { seed: "Garden", shape: "disc", pieces: 5, seam: "#E76F81" };
+  const chosen = { seed: "Garden", shape: "disc", pieces: 5, seam: "#E76F81" } as const;
   expect(readShard(JSON.stringify(chosen))).toEqual(chosen);
 });
 

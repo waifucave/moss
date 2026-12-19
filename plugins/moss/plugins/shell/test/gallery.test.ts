@@ -366,9 +366,11 @@ describe("Settings offers only the trust-changing controls the engine seals", ()
     expect(within(frame).queryByRole("radiogroup", { name: "Studio's level" })).toBeNull();
     const wide = root!.querySelector('[data-story="screen/settings-1440"]') as HTMLElement;
     fireEvent.click(within(wide).getByRole("tab", { name: "Devices" }));
-    await until(() => within(wide).queryByText(/Laptop/) !== null, 2000);
-    expect(within(wide).queryByRole("button", { name: "Remove Laptop" })).not.toBeNull();
+    // The session rows behind Settings also name their environment. Wait for the device in the dialog itself.
+    const devices = within(wide.querySelector<HTMLElement>(".cl-window__dialog .cl-settings")!);
+    await until(() => devices.queryByText(/Laptop/) !== null, 2000);
+    expect(devices.queryByRole("button", { name: "Remove Laptop" })).not.toBeNull();
     // Lane XC 5c: Make main is offered; it asks the engine (`main.set`), which raises that computer's sealed card.
-    expect(within(wide).queryByRole("button", { name: "Make Laptop the main computer" }) !== null).toBe(true);
+    expect(devices.queryByRole("button", { name: "Make Laptop the main computer" }) !== null).toBe(true);
   });
 });
