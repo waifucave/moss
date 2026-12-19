@@ -146,13 +146,13 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const computers = s === undefined || s.computers === "waiting" ? [] : s.computers;
   const values: SettingsValues = {
     ...EMPTY_VALUES,
-    levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level })),
+    levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level, ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
     devices: [],
     appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system" },
     ...(notices !== undefined ? { notifications: notices } : {}),
   };
   const extraSections: ExtraSection[] = [
-    { id: "devices", title: "Devices", index: ["Pair a device", "Relay", "Screen viewing"], render: () => <Devices s={s} pairing={props.pairing} onChanged={load} /> },
+    { id: "devices", title: "Devices", index: ["Pair a device", "Relay", "Screen viewing"], render: () => <Devices s={s} pairing={props.pairing} onChanged={load} watch={props.onWatchScreen} /> },
     { id: "archived", title: "Archived bots", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
     ...(notices === undefined ? [{ id: "notifications", title: "Notifications", render: () => <Pending /> }] : []),
   ];
@@ -285,7 +285,7 @@ const KIND_WORDS: Record<string, string> = { desktop: "Computer", laptop: "Compu
 
 /** MOSS's Devices tab: its own content as it was (the devices, Pair a device, Relay, Screen viewing) until the pairing lane's
  *  changes are in; then it becomes the shared Devices page. */
-function Devices(props: { s: SettingsView | undefined; pairing: PairingRow | undefined; onChanged: () => void }) {
+function Devices(props: { watch: SettingsPageProps["onWatchScreen"]; s: SettingsView | undefined; pairing: PairingRow | undefined; onChanged: () => void }) {
   const s = props.s;
   const [deviceNote, setDeviceNote] = useState<string | undefined>(undefined);
   return (
@@ -316,6 +316,11 @@ function Devices(props: { s: SettingsView | undefined; pairing: PairingRow | und
         <RelayChoice />
       </Card>
       <ScreenCard />
+      {props.watch && s && s.computers !== "waiting" ? s.computers.filter(c => !c.self).map(c => (
+        <button key={c.name} type="button" className="text-button" disabled={!!c.screenUnavailable} onClick={() => props.watch?.(c.name)}>
+          {c.screenUnavailable ? `${c.name} — ${c.screenUnavailable}` : `Watch ${c.name}’s screen`}
+        </button>
+      )) : null}
     </div>
   );
 }

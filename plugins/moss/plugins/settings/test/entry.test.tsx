@@ -249,6 +249,10 @@ describe("settings on the runtime", () => {
     const after = document.querySelector("[data-screen]") as HTMLElement;
     expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Accessibility is off: viewing works, control doesn't");
     expect(after.querySelector("[data-screen-button]")?.textContent).toBe("Allow…");
+    screenNow = { available: true, screenRecording: true, accessibility: true };
+    await act(async () => { window.dispatchEvent(new Event("focus")); await settle(); });
+    expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Allowed");
+    expect(screenCalls.filter(c => c === "ask")).toHaveLength(1);
     cleanup();
     screenCalls.length = 0;
     screenNow = { available: true, screenRecording: true, accessibility: true };

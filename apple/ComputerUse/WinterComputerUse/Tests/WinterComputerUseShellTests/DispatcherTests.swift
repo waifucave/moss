@@ -165,6 +165,33 @@ final class DispatcherTests: XCTestCase {
         }
     }
 
+    @MainActor func testGrantRefreshWaitsForScriptsAndArmedWatches() {
+        let rig = Rig()
+        rig.coordinator.setScriptActive(sessionId: "s", active: true)
+        rig.coordinator.setArmedWatches(1)
+        var refreshed = 0
+        rig.coordinator.whenIdle { refreshed += 1 }
+        rig.coordinator.setScriptActive(sessionId: "s", active: false)
+        XCTAssertEqual(refreshed, 0)
+        rig.coordinator.setArmedWatches(0)
+        XCTAssertEqual(refreshed, 1)
+    }
+
+    @MainActor func testOnlyDaemonRefreshesDeniedRecordingAfterRequest() async throws {
+        let rig = Rig()
+        let refreshed = expectation(description: "one idle check")
+        refreshed.assertForOverFulfill = true
+        rig.dispatcher.refreshWhenIdle = { refreshed.fulfill() }
+        let params = json(#"{"refreshIfDenied":true}"#)
+        rig.core.results["status"] = json(#"{"helperVersion":"1.7.0","permissions":{"accessibility":true,"screenRecording":false}}"#)
+        _ = try await rig.dispatcher.handle(method: "status", params: nil)
+        _ = try await rig.dispatcher.handle(method: "status", params: params, context: RequestContext(connectionID: 1, client: .app))
+        _ = try await rig.dispatcher.handle(method: "status", params: params)
+        rig.core.results["status"] = json(#"{"helperVersion":"1.7.0","permissions":{"accessibility":false,"screenRecording":true}}"#)
+        _ = try await rig.dispatcher.handle(method: "status", params: params)
+        await fulfillment(of: [refreshed], timeout: 1)
+    }
+
     func testStatusWithNoParamsReachesTheEngine() async throws {
         let rig = await Rig()
         rig.core.results["status"] = json(#"{"helperVersion":"0.124.0","permissions":{"accessibility":true,"screenRecording":false}}"#)

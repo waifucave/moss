@@ -190,6 +190,7 @@ export const SCREEN_LINK_METHODS = {
     name: "screen.watch", owner: "L", roles: ["remote", "peer"], noSessions: true,
     params: z.object({
       display: ScreenDisplayId,
+      preview: z.literal(true).optional(),
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
     }),
@@ -252,6 +253,7 @@ export const SCREEN_REMOTE_METHODS = {
     params: z.object({
       computer: RemoteComputer,
       display: ScreenDisplayId,
+      preview: z.literal(true).optional(),
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
       /** A plugin component of this window that will show the session: only that plugin may open it, and only with the answer's `viewer`. */

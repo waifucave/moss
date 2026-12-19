@@ -74,6 +74,14 @@ public enum HelperNotification: Equatable, Sendable {
     private let watchRings: CUWatchRingPresenting
     public let viewHub: ViewHub
     private var idleTimer: IdleQuitTimer?
+    private var pendingRefresh: (@MainActor () -> Void)?
+
+    /// A failed screen read may be inside a script. Let the existing idle accounting
+    /// release its targets, watches and mirrors before retiring this process.
+    public func whenIdle(_ action: @escaping @MainActor () -> Void) {
+        pendingRefresh = action
+        refreshIdle()
+    }
     /// Where the presentation's word on a target's cursor being drawn goes (the engine's `cursorDrawn`). Main actor.
     public var cursorDrawn: ((_ sessionId: String, _ pid: pid_t, _ windowID: CGWindowID, _ drawn: Bool) -> Void)?
     /// Where notifications go (the server's broadcast). Called on the main actor.
@@ -226,6 +234,10 @@ public enum HelperNotification: Equatable, Sendable {
 
     private func refreshIdle() {
         idleTimer?.update(busy: isBusy)
+        if !isBusy, let action = pendingRefresh {
+            pendingRefresh = nil
+            action()
+        }
     }
 
     // MARK: CUCoreEvents

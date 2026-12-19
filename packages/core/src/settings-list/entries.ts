@@ -216,10 +216,11 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   }
   if (screen !== undefined) {
     const state = !screen.available ? "Not available on this environment yet"
+      : screen.os === "linux" && screen.session === "wayland" ? (screen.screenRecording ? (screen.accessibility ? "Allowed" : "Viewing only") : "Allow screen viewing on this computer")
       : screen.os !== undefined ? "Nothing to allow"
       : !screen.screenRecording ? "Screen Recording is off"
       : !screen.accessibility ? "Accessibility is off: viewing works, control doesn't" : "Allowed";
-    put({ id: "screen.permissions", section: "devices", title: "Screen viewing", help: "Lets your phone and your other environments watch and control this environment's screen.", apps: BOTH, kind: "state", value: state, belongs: "computer", rule: "here", hereLine: hereLine(self.name) });
+    put({ id: "screen.permissions", section: "devices", title: "Screen viewing", help: screen.os === undefined ? `On ${self.name}, allow Screen Recording for viewing and Accessibility for control in System Settings → Privacy & Security for MOSS Screen.` : "Lets your phone and your other environments watch and control this environment's screen.", apps: BOTH, kind: "state", value: state, belongs: "computer", rule: "here", hereLine: hereLine(self.name) });
   }
   // How an agent's tools reach another environment (the person's one mode, in the environments section).
   const attach = state.attach === "by-folder" ? "by-folder" : "attached";
