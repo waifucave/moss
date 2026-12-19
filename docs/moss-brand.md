@@ -13,7 +13,7 @@ The mark is recut for small sizes (the gaps widen, and below 32 px it drops to t
 
 ## The app icons
 
-MOSS Code's icon is the faceted gold gem on its dark tile (`assets/brand/moss-code/app-icon/app-icon.svg`; paper and rounded copies beside it). MOSS's icon is the gold ball with two upright eyes and one diagonal cut on its paper tile (`assets/brand/moss/app-icon.svg`): white eyes in the light appearance, ink eyes on the dark tile (`app-icon-dark.svg`); `app-icon-small.svg` is the light drawing with larger eyes, for 32 px and below. The tray and menu-bar templates are the Shards mark, not the app icon, and are unchanged.
+An app-icon master may use gradients: the owner's shaded icons (2026-12-19) won over the plain-shapes rule, which keeps holding for the marks (tray templates, tinted layers, the in-app mark). MOSS Code's icon is the faceted gold gem on its dark tile (`assets/brand/moss-code/app-icon/app-icon.svg`; paper and rounded copies beside it). MOSS's icon is the gold ball with two upright eyes and one diagonal cut on its paper tile (`assets/brand/moss/app-icon.svg`): white eyes in the light appearance, ink eyes on the dark tile (`app-icon-dark.svg`); `app-icon-small.svg` is the light drawing with larger eyes, for 32 px and below. The tray and menu-bar templates are the Shards mark, not the app icon, and are unchanged.
 
 ## Where each file goes
 

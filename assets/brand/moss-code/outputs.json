@@ -21,9 +21,9 @@
     "assets/brand/moss-code/mark/small/shards-mark-64-on-light.svg": "91d4304ceb8eb05c84773deca12335601baf706b1a379691ea108e5bb0e107d9",
     "assets/brand/moss-code/mark/small/shards-mark-64-black.svg": "62d2cb291ae9dfb1ba9be521500b610d0adeffed1fa4e034b54ba8725ac770d4",
     "assets/brand/moss-code/mark/small/shards-mark-64-white.svg": "ac193739bf6f75dbd2af19fbcb63dd934a745ff9139c601905ef3b00a847d7fb",
-    "assets/brand/moss-code/app-icon/app-icon.svg": "b244df576d17e46e9038046dc0ab06a3255cbe4ac9e11d8bd3da76ae6fc56aba",
-    "assets/brand/moss-code/app-icon/app-icon-rounded.svg": "6ee940195ec60808b26202aa1838e5d5a5215eed8ad3b1724eef81c4d206f5ae",
-    "assets/brand/moss-code/app-icon/app-icon-paper.svg": "43730d7d2295df85e0f7ec51bcee4940a73bf5eafe476e0fbd6673343fdd58b9"
+    "assets/brand/moss-code/app-icon/app-icon.svg": "7681ef7a873f31e830547cee97ad8f06c3b6e8455bbc65d4403500aa3e2762ca",
+    "assets/brand/moss-code/app-icon/app-icon-rounded.svg": "c15b18b0d7be40d1d4c43adec7e062221de0fc9dd5dca447e8d321af76d180c4",
+    "assets/brand/moss-code/app-icon/app-icon-paper.svg": "b3c708ac921d3d08b46b5aab7c505aff2ff46820281a09a2aaf174ef02065552"
   },
   "outputs": {
     "apps/desktop/resources/icons/trayTemplate.png": {
@@ -70,63 +70,63 @@
   "supplied": {
     "apps/desktop/build/icon.icns": {
       "from": "app-icon/macos/app.icns",
-      "sha256": "fd505772b8b5ea9632696ccf25c3cdb3b21be29fd08195b262e35ef15723fc77"
+      "sha256": "78e29b3ebd38dcc87449484910c831414a87ee3ace44165a9ae1d0caf1d34fa2"
     },
     "apps/desktop/build/icon.ico": {
       "from": "app-icon/windows/app.ico",
-      "sha256": "c202220149e83bb693eba11fcf669f6d207f174d0ff6ee97534531f77c22557b"
+      "sha256": "444d752cb4b362ad48609b5c8ccca008380ac6b69aea1e5f74789dfe141cb28c"
     },
     "apps/desktop/build/icons/16x16.png": {
       "from": "app-icon/rounded/app-icon-16.png",
-      "sha256": "c72c37ccef4dd45c5113940b5ee27c9f7c0b736234990f2d5ccaac7395ac5e1c"
+      "sha256": "db347460db9a195dc672e2c9af2dd484b3f48a7b0f1f67a585452fdd76d42f95"
     },
     "apps/desktop/build/icons/24x24.png": {
       "from": "app-icon/rounded/app-icon-24.png",
-      "sha256": "2ffc65b3d20c2bdd30b836909ff344fd5e13976cf6924c3423f0cd39d937e5d1"
+      "sha256": "ad6fb84f6c5520e03196f00e462fdeb3e801704b25b2043ae7e170f3d951433e"
     },
     "apps/desktop/build/icons/32x32.png": {
       "from": "app-icon/rounded/app-icon-32.png",
-      "sha256": "f9b7d1a9e627cdc3bbdfb98b9d20f7f0ceb9f050be693c76c80ae09dc995e183"
+      "sha256": "4fd91fdcc99ccfda558584e79a4007428524ee583f2d88e84d89f7fb966f227d"
     },
     "apps/desktop/build/icons/48x48.png": {
       "from": "app-icon/rounded/app-icon-48.png",
-      "sha256": "d34fab40abbe8668a0c5136eca43c66681b58278ef51447f058044324ba04b23"
+      "sha256": "ef9d79184ca73289d65109b4ad913f0a430392087eaa4ebe32b20df9076f517e"
     },
     "apps/desktop/build/icons/64x64.png": {
       "from": "app-icon/rounded/app-icon-64.png",
-      "sha256": "28e9467e263705160353674ece7ec73295b8bebd129e656266ae1b836bf64572"
+      "sha256": "f6047519d2e0ffb2888e369e8ccb09e507f9f52a97ce445d8587504d89c1294d"
     },
     "apps/desktop/build/icons/128x128.png": {
       "from": "app-icon/rounded/app-icon-128.png",
-      "sha256": "da93570679c6571358bd2c6fd0be35d9e0a3d6b2f6979f131b3f6537132a0066"
+      "sha256": "6a425849ec30b3d6dae0dbf55e95afa5c5da7f7e75a91eacbebd42dedf45dab4"
     },
     "apps/desktop/build/icons/256x256.png": {
       "from": "app-icon/rounded/app-icon-256.png",
-      "sha256": "f3c35cd511a8812b0a4a1a0a9b96c65611e8f8773394ffb21dcde902d0fbfdf7"
+      "sha256": "5c91ab5f6b5f9b31d47584248a2c590c6da4da507ff1fff429d5545734ff7c39"
     },
     "apps/desktop/build/icons/512x512.png": {
       "from": "app-icon/rounded/app-icon-512.png",
-      "sha256": "dafda7131357dac7bf4efe59fdf4153f3099544c132432bf8e9a44f6a3ef7613"
+      "sha256": "b7afefaa48bb5bdabbbda9708c573d0bddd1ef3f870cf7ff84edffef608f41ed"
     },
     "services/web/src/icons/favicon.svg": {
       "from": "web/favicon.svg",
-      "sha256": "6ee940195ec60808b26202aa1838e5d5a5215eed8ad3b1724eef81c4d206f5ae"
+      "sha256": "c15b18b0d7be40d1d4c43adec7e062221de0fc9dd5dca447e8d321af76d180c4"
     },
     "services/web/src/icons/icon-192.png": {
       "from": "web/icon-192.png",
-      "sha256": "d9a69fa4ad88d29a2ec0d241480023329b0566f021294f0f9caa9ffeee02c29d"
+      "sha256": "1c2180981a3674cabaf851bba329e445f3bd743a0ffd056aeb672f1b0a350b7e"
     },
     "services/web/src/icons/icon-512.png": {
       "from": "web/icon-512.png",
-      "sha256": "dafda7131357dac7bf4efe59fdf4153f3099544c132432bf8e9a44f6a3ef7613"
+      "sha256": "b7afefaa48bb5bdabbbda9708c573d0bddd1ef3f870cf7ff84edffef608f41ed"
     },
     "services/web/src/icons/icon-maskable-512.png": {
       "from": "web/maskable-512.png",
-      "sha256": "b12ca9f0202aaf15c3bb1a062a1e896b0d3361105406b4d1fdad9200f39e13ef"
+      "sha256": "0542c9946417c6436c4129ee6d15e9654047610adf0467132a4f69335f33a9ae"
     },
     "services/web/src/icons/apple-touch-icon.png": {
       "from": "web/apple-touch-icon.png",
-      "sha256": "c28f52845520eead2e944a95d9ff9fca5cf94a105f6c99b280853e9cdf70796f"
+      "sha256": "e5568451b6480263a3af59bbbb2d716e4543f4fec6a303bd568bdb7a5f02ea5e"
     }
   }
 }
