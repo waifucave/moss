@@ -348,6 +348,7 @@ def write_android(tmp: pathlib.Path):
 </vector>
 '''
     code_bg = '''<?xml version="1.0" encoding="utf-8"?>
+<!-- The gem's dark tile (assets/brand/moss-code/app-icon/app-icon.svg), as drawn on iPhone dark. -->
 <resources>
     <color name="ic_launcher_background">#221D1C</color>
 </resources>
