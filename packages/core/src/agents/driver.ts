@@ -46,6 +46,7 @@ function lateResultsOf(s: AgentSession): LateResults | undefined {
 export const WARM_IDLE_MS = 10 * 60_000;
 
 export interface AgentDriverOptions {
+  stopChildren?(): void;
   /** Runs `fn` once after `ms` (the manager's clock) and gives the way to cancel it. Absent: an agent started early
    *  is never stopped for waiting. */
   after?(ms: number, fn: () => void): () => void;
@@ -368,6 +369,7 @@ export class AgentDriver implements SessionDriver {
     let heard = false;
     const off = session.onEvent((e) => { if (e.type !== "progress") heard = true; flusher.push(e); });
     const onAbort = () => {
+      this.#opts.stopChildren?.();
       if (!this.#stopping) void session.cancel();
     };
     ctl.signal.addEventListener("abort", onAbort, { once: true });
@@ -425,6 +427,7 @@ export class AgentDriver implements SessionDriver {
   }
 
   async interrupt(): Promise<void> {
+    this.#opts.stopChildren?.();
     await this.#session?.cancel();
   }
 
@@ -462,6 +465,7 @@ export class AgentDriver implements SessionDriver {
   }
 
   async stop(): Promise<void> {
+    this.#opts.stopChildren?.();
     this.#cancelIdle();
     this.#stopping = true;
     await this.#shutdown();

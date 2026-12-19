@@ -483,7 +483,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "level" | "sessionRouting">> & { shellSession: string; served?: boolean }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "level" | "sessionRouting" | "background">> & { shellSession: string; served?: boolean }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -571,11 +571,17 @@ export class MossCodeBackend implements AgentBackend {
     const ownCalls = [...pauseHook, ...(routing?.hooks.route ?? []), ...fenceHook, ...personReadHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, spec.root), ...escapeHook];
     // Windows: the core's background commands answer the runtime's task tools (only the first list: it runs once).
     const windowsTask = deps.windowsTask;
-    const taskCalls: HookCallbackMatcher[] = windowsTask === undefined ? [] : [{
+    const taskCalls: HookCallbackMatcher[] = windowsTask === undefined && !spec.background ? [] : [{
       matcher: "TaskStop|TaskOutput",
       hooks: [async (input) => {
         const call = input as { tool_name?: unknown; tool_input?: unknown };
         if (typeof call.tool_name !== "string") return {};
+        const args = call.tool_input as { task_id?: unknown; id?: unknown } | undefined;
+        const task = args?.task_id ?? args?.id;
+        if (call.tool_name === "TaskStop" && typeof task === "string" && spec.background?.children.stop(task)) {
+          return { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content: `Stopped ${task}.` } } };
+        }
+        if (!windowsTask) return {};
         let answer: { text: string; isError: boolean } | null = null;
         try { answer = await windowsTask(spec.shellSession, call.tool_name, call.tool_input); } catch { answer = null; }
         return answer === null ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content: answer.text, ...(answer.isError ? { isError: true } : {}) } } };
@@ -686,6 +692,17 @@ export class MossCodeBackend implements AgentBackend {
       // the runtime's own `sessionTempDir` of this session's id (the ACP layer's `sessionId`, or the `resume` id) and START folder, so the host names exactly that folder.
       // Where the core serves the shell itself (`windowsShell`: the runtime's own Bash is not offered) the session's sandbox stays as drawn: that shell has its own fence.
       const own = shellTools !== undefined ? undefined : ownSocketSandbox(o, spec.root, deps.socketRoots?.({ shellSession: spec.shellSession, ...(spec.bot !== undefined ? { bot: spec.bot } : {}) }) ?? []);
+      if (spec.background && bridge) {
+        spec.background.bind({
+          model, query: run, signal: abort.signal,
+          check: (name, input, opts) => canUseTool(`mcp__${bridge.name}__${name}`, input, opts),
+          options: async (current) => {
+            const child = deps.baseOptions({ model: current, cwd: spec.root, effort });
+            await fillProvider(deps.fillProvider ? { provider: (m, o) => deps.fillProvider!(m, o) } : {}, child);
+            return { ...child, hooks, sandbox: options.sandbox, permissions: options.permissions };
+          },
+        });
+      }
       const q = run({ prompt: args.prompt, options: { ...o, ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);

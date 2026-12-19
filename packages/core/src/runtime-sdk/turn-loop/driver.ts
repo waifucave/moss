@@ -2136,9 +2136,9 @@ export class BotSessionDriver implements SessionDriver {
     const apps = new ToolApps();
     if (this.#d.mcp !== undefined) {
       const runner = this.#d.mcp.runner;
-      const route = (server: BotMcpServer, run: McpRunner, from: typeof origin) => routedMcpServer({
+      const route = (server: BotMcpServer, run: McpRunner, from: typeof origin, background = false) => routedMcpServer({
         server, runner: run, session: ctx.sessionId, as: ctx.caller,
-        ...(run === runner ? {} : { displays, apps: this.#appsFor(ctx, from, server, apps) }),
+        ...(background ? {} : { displays, apps: this.#appsFor(ctx, from, server, apps) }),
         place: (tool) => this.#placeFor(server, tool),
         here: (command, signal) => this.#hereFor(ctx, from, command, signal),
         ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
@@ -2156,7 +2156,12 @@ export class BotSessionDriver implements SessionDriver {
             return this.#children.start(request, {
               offered: merged, current: () => mergedServers(this.#mcpServers(), undefined, this.#reservedNames()),
               namedModel: input.model, query: this.#d.query ?? sdkQuery,
-              server: (s) => route(s, runner, () => from),
+              server: (s, beforeRun) => route(s, {
+                run: (server, tool, args, c) => {
+                  beforeRun(server, tool);
+                  return runner.run(server, tool, args, c);
+                },
+              }, () => from, true),
               options: async (chosen, signal) => {
                 if (chosen && chosen !== bot.model) {
                   const row = rowForTag(chosen);
@@ -2165,6 +2170,7 @@ export class BotSessionDriver implements SessionDriver {
                   if (!consent?.ok) throw new ContractError("refused", "That model is unavailable to this session.");
                 }
                 if (await this.#gate(signal) || signal.aborted) throw new ContractError("cancelled", "The session stopped.");
+                await this.#hostSandboxReady();
                 const child = embeddedSessionOptions(this.#d, { model: chosen ?? bot.model, effort: bot.effort, cwd });
                 const hooks = this.#toolHooks(life);
                 // A child's prompt is not a notification from the parent's runtime.
@@ -2177,13 +2183,7 @@ export class BotSessionDriver implements SessionDriver {
                 if (this.#d.provider) await fillProvider({ provider: (m, o) => this.#d.provider!(m, o, ctx) }, child);
                 return child;
               },
-              save: async (task, markdown) => {
-                ownedFolderChain(this.#d.home, cwd);
-                const path = join(cwd, `${task}.md`);
-                const file = await open(path, EXCLUSIVE_NEW_FILE, 0o600);
-                try { await file.writeFile(markdown); } finally { await file.close(); }
-                return path;
-              },
+              save: (task, markdown) => saveBackgroundReport(this.#d.home, cwd, task, markdown),
               wake: (w) => ctx.wake!(w),
             });
           });
@@ -3195,6 +3195,15 @@ function modelOf(key: string): string {
 
 /** `open`'s flags for a copy: a new file only (never one that's there), never through a link. */
 const EXCLUSIVE_NEW_FILE = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0);
+
+/** Both session drivers use their own scratch path and an engine-issued task id. */
+export async function saveBackgroundReport(home: string, scratch: string, task: string, markdown: string): Promise<string> {
+  ownedFolderChain(home, scratch);
+  const path = join(scratch, `${task}.md`);
+  const file = await open(path, EXCLUSIVE_NEW_FILE, 0o600);
+  try { await file.writeFile(markdown); } finally { await file.close(); }
+  return path;
+}
 
 /** Makes `dir` under `root`, one level at a time (mode 0700, never recursively), and checks every part from `root`
  *  down by lstat: a real folder (never a link), owned by this process's user where the OS says. Throws on anything

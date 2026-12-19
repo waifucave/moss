@@ -43,7 +43,8 @@ import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
-import { botSandbox } from "../runtime-sdk/turn-loop/driver";
+import { botSandbox, saveBackgroundReport } from "../runtime-sdk/turn-loop/driver";
+import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
 import { extname, isAbsolute, join, relative } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -259,6 +260,7 @@ interface AdapterAsk {
 }
 
 interface Entry {
+  background?: AgentBackground;
   id: string;
   /** Admitted with a sandbox MOSS counts on, at a tested version (`#admit`): its commands are held by that sandbox
    *  (no unsandboxed command, its writes to the agent's root), so at ask for risky actions one runs without asking (R5). */
@@ -1094,8 +1096,18 @@ export class AgentManager {
       ...(daemon.chosen === undefined ? {} : { chosen: daemon.chosen }),
       ...(peer === undefined ? {} : { peer }),
     } as Entry;
+    if (backend.id === MOSS_CODE_ID && !peer) {
+      entry.background = new AgentBackground({
+        live: async () => { if (await this.#holdForBridge(id) !== entry) throw new ContractError("closed", "This agent session ended."); },
+        model: () => entry.model,
+        offered: (name) => entry.bridgeTools.includes(name),
+        save: (task, markdown) => saveBackgroundReport(this.#o.home, sessionScratchDir(this.#o.home, entry), task, markdown),
+        wake: (w) => this.#o.host.deliver(id, { from: "task", ...w }),
+      });
+    }
     let started = false;
     entry.driver = new AgentDriver({
+      stopChildren: () => entry.background?.children.stopAll(),
       threadId: id,
       after: (ms, fn) => {
         const h = this.#o.clock.setTimeout(fn, ms);
@@ -1582,6 +1594,8 @@ export class AgentManager {
     const attachedText = this.#attachedInstructionOf(e, e.bridgeTools);
     const door = instructionDoorOf(e.backend.id, e.backend.quirks);
     const spec: AcpStartSpec = {
+      // Only a bridge carrying plugin tools can start a background child.
+      ...(e.background && view.tools.some((t) => !BRIDGE_OWN_TOOLS.some((own) => own.name === t.name)) ? { background: e.background } : {}),
       sessionId: e.id,
       ...(e.bot === undefined ? {} : { bot: e.bot }),
       root: e.rootPath,
@@ -2125,6 +2139,7 @@ export class AgentManager {
           return { content: r.content, isError: r.isError };
         }
         const r = await source.call(id, c, {
+          ...(e.background ? { background: e.background } : {}),
           computer: e.computer, origin: e.driver.currentOrigin() ?? "agent",
           ...(e.bot === undefined ? {} : { bot: e.bot }), ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }), ...(signal ? { signal } : {}),
           session: this.#facts(e),

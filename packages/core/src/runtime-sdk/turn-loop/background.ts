@@ -6,12 +6,12 @@ import { ContractError } from "../../contracts/common";
 import type { BotMcpServer } from "./servers";
 import type { TaskWake } from "./driver";
 
-interface Parent {
+export interface BackgroundParent {
   offered: readonly BotMcpServer[];
   current(): readonly BotMcpServer[];
   namedModel?: unknown;
   options(model: string | undefined, signal: AbortSignal): Promise<Options>;
-  server(server: BotMcpServer): NonNullable<Options["mcpServers"]>[string];
+  server(server: BotMcpServer, beforeRun: (server: string, tool: string) => void): NonNullable<Options["mcpServers"]>[string];
   query: typeof query;
   save(task: string, markdown: string): Promise<string>;
   wake(w: TaskWake): Promise<unknown>;
@@ -41,7 +41,7 @@ export class BackgroundChildren {
     for (const task of this.#running.values()) task.abort("The parent session stopped.");
   }
 
-  start(raw: unknown, parent: Parent): { taskId: string } {
+  start(raw: unknown, parent: BackgroundParent): { taskId: string } {
     const r = raw as BackgroundRequest;
     if (!r || typeof r.prompt !== "string" || !r.prompt.trim() || r.prompt.length > 32_000 || !Array.isArray(r.tools) || !r.tools.length || r.tools.length > 64) {
       throw new ContractError("invalid", "Give a prompt and a list of MCP tool names.");
@@ -68,9 +68,18 @@ export class BackgroundChildren {
       const base = await parent.options(r.model, signal);
       signal.throwIfAborted();
       const mcpServers: NonNullable<Options["mcpServers"]> = {};
+      // Check again at dispatch after cards and hooks. Count actual calls here as
+      // well, independently of any ids the provider supplies or reuses.
+      let dispatched = 0;
+      const beforeRun = (server: string, tool: string) => {
+        const name = full(server, tool);
+        if (++dispatched > calls) controller.abort("The tool call limit was reached.");
+        if (!names.has(name) || !available(parent.current(), name)) controller.abort("A requested tool is unavailable to this session.");
+        signal.throwIfAborted();
+      };
       for (const server of parent.offered) {
         const tools = server.tools.filter((t) => names.has(full(server.server, t.name))).map((t) => ({ ...t, load: "preload" as const }));
-        if (tools.length) mcpServers[server.server] = parent.server({ ...server, tools });
+        if (tools.length) mcpServers[server.server] = parent.server({ ...server, tools }, beforeRun);
       }
       const seen = new Set<string>();
       const runtime = new AbortController();
