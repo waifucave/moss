@@ -112,6 +112,7 @@ public struct ConversationScreen: View {
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
                 .cardContent()
+                .modifier(BotTranscriptFade())
                 // A pushed navigation stack can expose off-screen descendants through its own accessibility container.
                 .accessibilityHidden(drawerCoversPage)
             }

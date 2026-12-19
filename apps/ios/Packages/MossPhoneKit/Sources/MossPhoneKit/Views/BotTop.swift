@@ -15,6 +15,7 @@ struct BotControls {
 
 extension EnvironmentValues {
     @Entry var botControls: BotControls? = nil
+    @Entry var botHeaderBottom: CGFloat? = nil
 }
 
 /// The system bar owns the controls. The face and its name stay together on the scroll edge.
@@ -60,6 +61,26 @@ struct BotTopBar: View {
     }
 }
 
+/// Mask the moving stack, not the scroll viewport. The viewport starts at the
+/// inset and would clip away the part of the gradient behind the header.
+struct BotTranscriptFade: ViewModifier {
+    @Environment(\.botHeaderBottom) private var bottom
+
+    func body(content: Content) -> some View {
+        if let bottom {
+            content.mask {
+                GeometryReader { geo in
+                    let height = max(1, geo.size.height)
+                    let edge = bottom - geo.frame(in: .global).minY
+                    LinearGradient(colors: [.clear, .black.opacity(0.18), .black],
+                                   startPoint: UnitPoint(x: 0.5, y: (edge - 44) / height),
+                                   endPoint: UnitPoint(x: 0.5, y: edge / height))
+                }
+            }
+        } else { content }
+    }
+}
+
 /// A coding session keeps its own toolbar.
 struct BotTopChrome: ViewModifier {
     let bot: Bot?
@@ -74,21 +95,7 @@ struct BotTopChrome: ViewModifier {
     func body(content: Content) -> some View {
         if let bot {
             content
-                // Fade the moving transcript only. The buttons, face and name
-                // have no backdrop, and the first pixel below them is opaque.
-                .mask {
-                    GeometryReader { geo in
-                        let edge = min(geo.size.height, max(0, headerBottom - geo.frame(in: .global).minY))
-                        let fade = min(edge, 44)
-                        VStack(spacing: 0) {
-                            Color.clear.frame(height: edge - fade)
-                            LinearGradient(colors: [.clear, .black.opacity(0.15), .black],
-                                           startPoint: .top, endPoint: .bottom)
-                                .frame(height: fade)
-                            Color.black
-                        }
-                    }
-                }
+                .environment(\.botHeaderBottom, headerBottom)
                 .toolbar {
                     if let controls {
                         ToolbarItem(placement: .topBarLeading) {
