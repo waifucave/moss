@@ -408,6 +408,8 @@ jobs:
           grep -rn "Dialogs' buttons" .craft-work/lightcraft/crates --include='*.rs' | head -5 | cut -c1-500
           echo "--about-discord"
           grep -rn 'aboutDiscord\|about\.discord\|Discord.*[Ll]ightCraft\|[Ll]ightCraft website' .craft-work/lightcraft/crates .craft-work/lightcraft/apps --include='*.rs' | grep -v 'test\|//' | head -15 | cut -c1-400
+          echo "--button-component"
+          grep -rn 'one button component\|filled with the accent\|About'\''s Discord' .craft-work/lightcraft/crates .craft-work/lightcraft/apps 2>/dev/null | grep -v '\.git/\|locales/' | head -10 | cut -c1-600
       - name: Derive LightCraft's names patch and print it (no cargo)
         if: inputs.targets == 'b2-inputs-light-names'
         run: |
