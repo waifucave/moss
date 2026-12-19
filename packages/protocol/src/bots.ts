@@ -49,6 +49,7 @@ export const PHONE_BOT_CREATES_PER_DAY = 5;
 export const BOT_FACE_SHAPES = ["ball", "drop", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"] as const;
 export const BOT_FACE_COLORS = ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"] as const;
 export const BOT_FACE_EYES = ["round", "tall", "dot", "calm"] as const;
+export const BOT_FACE_MATERIALS = ["flat", "glow"] as const;
 export const BOT_FACE_TEMPERS = ["steady", "restless", "slow", "bright"] as const;
 /** The largest face seed: the kit's seeds are unsigned 32-bit numbers. */
 export const BOT_FACE_SEED_MAX = 4_294_967_295;
@@ -57,6 +58,7 @@ const botFaceShape = {
   /** One of the kit's ten colour names, or any `#rrggbb`. */
   color: z.union([z.enum(BOT_FACE_COLORS), z.string().regex(/^#[0-9a-f]{6}$/i)]).optional(),
   eyes: z.enum(BOT_FACE_EYES).optional(),
+  material: z.enum(BOT_FACE_MATERIALS).optional(),
   temper: z.enum(BOT_FACE_TEMPERS).optional(),
   /** The number the kit draws the rest of the face from (its proportions, its eyes' size and spacing, its breathing),
    *  as the bot's name gave it when the bot was made, so a rename never changes the drawing. Absent: the name's own. */

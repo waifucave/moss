@@ -108,8 +108,8 @@ const T0 = 1_781_270_000_000;
  *  kit's tile in coral with round eyes), and two with other traits. The gallery's build hands these to MOSS's own faces kit. */
 const BOTS = [
   { id: "moss", name: "MOSS", face: { shape: "tile", color: "coral", eyes: "round" } },
-  { id: "pip", name: "Pip", face: { shape: "drop", color: "sky", eyes: "tall", temper: "restless" } },
-  { id: "juno", name: "Juno", face: { shape: "gem", color: "mint", eyes: "dot", temper: "slow" } },
+  { id: "pip", name: "Pip", face: { shape: "drop", color: "sky", material: "glow", eyes: "tall", temper: "restless" } },
+  { id: "juno", name: "Juno", face: { shape: "gem", color: "gold", material: "glow", eyes: "dot", temper: "slow" } },
 ];
 
 /** Three bots, each with a session it started. */

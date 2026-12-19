@@ -21,7 +21,7 @@ export interface CardMeta {
 export interface StripBotInfo {
   id: string;
   name: string;
-  face?: { shape?: string; color?: string; eyes?: string; temper?: string };
+  face?: { shape?: string; color?: string; eyes?: string; material?: string; temper?: string };
 }
 
 /** A pending card as the island draws it: a subset of the island's `IslandCard`, kept in sync by the layer build. */

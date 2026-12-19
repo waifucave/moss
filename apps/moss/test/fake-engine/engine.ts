@@ -11,7 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import {
-  ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD, encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
+  ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD, BotFaceInput, encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
   type ActivityState, type Card, type CardPlacement, type RoutineView, type Surface,
 } from "@waifucave/moss-protocol";
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
@@ -394,7 +394,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "bot.create": {
         piece("bots", method);
-        const v = await bots.create({ name: String(params.name), ...(typeof params.model === "string" ? { model: params.model } : {}) }, { kind: "user" });
+        const v = await bots.create({ name: String(params.name), ...(params.face !== undefined ? { face: BotFaceInput.parse(params.face) } : {}), ...(typeof params.model === "string" ? { model: params.model } : {}) }, { kind: "user" });
         talk.set(v.id, []);
         summaries.set(v.id, { id: v.id, unread: false });
         feed.set({ subject: { kind: "bots", id: v.id }, state: "idle", name: String(params.name), since: Date.now() });

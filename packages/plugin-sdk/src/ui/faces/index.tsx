@@ -88,12 +88,13 @@ export function FaceCanvas(props: FaceCanvasProps) {
   const handle = useRef<Handle | null>(null);
   const f = props.face;
   const traits = {
+    ...(f?.material !== undefined ? { material: f.material } : {}),
     ...(f?.shape !== undefined ? { shape: f.shape as never } : {}), ...(f?.color !== undefined ? { color: f.color } : {}),
     ...(f?.eyes !== undefined ? { eyes: f.eyes as never } : {}), ...(f?.temper !== undefined ? { temper: f.temper as never } : {}),
     // The seed the bot's look was made from (kept in its record), so a renamed bot is drawn as it was; none: its name's.
     ...(f?.seed !== undefined ? { seed: f.seed } : {}),
   };
-  const key = `${props.name}|${f?.shape ?? ""}|${f?.color ?? ""}|${f?.eyes ?? ""}|${f?.temper ?? ""}|${f?.seed ?? ""}`;
+  const key = `${props.name}|${f?.shape ?? ""}|${f?.color ?? ""}|${f?.eyes ?? ""}|${f?.temper ?? ""}|${f?.seed ?? ""}|${f?.material ?? "flat"}`;
   useEffect(() => {
     const c = canvas.current;
     if (c === null) return;
@@ -120,5 +121,5 @@ export function FaceCanvas(props: FaceCanvasProps) {
     if (faceMotion.calm !== undefined) handle.current?.set({ calm: faceMotion.calm });
   });
   // The name is said beside the face, so the canvas is decoration for a screen reader.
-  return <canvas ref={canvas} data-face={props.name} {...(f?.shape !== undefined ? { "data-pin-shape": f.shape } : {})} {...(f?.color !== undefined ? { "data-pin-color": f.color } : {})} {...(f?.eyes !== undefined ? { "data-pin-eyes": f.eyes } : {})} {...(f?.seed !== undefined ? { "data-face-seed": String(f.seed) } : {})} data-mood={props.mood} aria-hidden="true" className={`face face--${props.surface ?? "list"}`} style={{ width: props.size, height: props.size }} />;
+  return <canvas ref={canvas} data-face={props.name} data-material-fill={f?.material ?? "flat"} {...(f?.shape !== undefined ? { "data-pin-shape": f.shape } : {})} {...(f?.color !== undefined ? { "data-pin-color": f.color } : {})} {...(f?.eyes !== undefined ? { "data-pin-eyes": f.eyes } : {})} {...(f?.seed !== undefined ? { "data-face-seed": String(f.seed) } : {})} data-mood={props.mood} aria-hidden="true" className={`face face--${props.surface ?? "list"}`} style={{ width: props.size, height: props.size }} />;
 }

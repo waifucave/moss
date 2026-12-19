@@ -9,7 +9,7 @@ export interface PillFacePins {
   shape?: string;
   color?: string;
   eyes?: string;
-  temper?: string;
+  material?: string; temper?: string;
 }
 
 export type PillBotMood = "idle" | "listening" | "thinking" | "working" | "asking" | "stuck" | "done" | "asleep";
