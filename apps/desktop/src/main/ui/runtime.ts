@@ -130,6 +130,8 @@ export interface WindowInfo {
    *  draws a place in. It never gets a live sealed frame: each card element it would place is a plain placeholder of
    *  the same size, and no card's mint, timing or visibility hears of it. */
   render?: true;
+  /** A session window (session-windows.ts): the session it is given to, handed to its `app.root` part as the `session` prop. */
+  session?: string;
 }
 
 export interface RuntimeOptions {
@@ -493,8 +495,8 @@ export class UiRuntime {
   // ----------------------------------------------------------------------------------------------
 
   /** A window's core root: `app.root` for the main window, one `app.surface` entry for a surface window. */
-  openWindow(windowId: number, input: { material: Material; surface?: { id: string; ref: string; spot?: "app.surface" | "app.background" }; render?: boolean }): string {
-    this.windows.set(windowId, { material: input.material, frame: defaultFrameMetrics(this.opts.platform ?? "darwin"), narrow: false, ...(input.render === true ? { render: true as const } : {}) });
+  openWindow(windowId: number, input: { material: Material; surface?: { id: string; ref: string; spot?: "app.surface" | "app.background" }; render?: boolean; session?: string }): string {
+    this.windows.set(windowId, { material: input.material, frame: defaultFrameMetrics(this.opts.platform ?? "darwin"), narrow: false, ...(input.render === true ? { render: true as const } : {}), ...(input.session !== undefined && input.surface === undefined ? { session: input.session } : {}) });
     const id = this.mountId();
     const m: Mount = {
       id,
@@ -515,6 +517,18 @@ export class UiRuntime {
     this.retheme(m);
     this.mounts.set(id, m);
     return id;
+  }
+
+  /** The props the core gives the part it mounts in a window's `app.root`: the session of a session window; none otherwise. */
+  private rootProps(parent: Mount, spot: string): Record<string, unknown> {
+    if (parent.kind !== "root" || spot !== "app.root") return {};
+    const session = this.windows.get(parent.windowId)?.session;
+    return session === undefined ? {} : { session };
+  }
+
+  /** The session a session window is given to (`openWindow`'s `session`); none for any other window. */
+  sessionOfWindow(windowId: number): string | undefined {
+    return this.windows.get(windowId)?.session;
   }
 
   closeWindow(windowId: number): void {
@@ -985,7 +999,8 @@ export class UiRuntime {
       styles,
       tokens: {},
       tokensKey: "",
-      props: {},
+      // A session window's shell is told the session its window is given to, from its first frame (`app.root`'s `session`).
+      props: this.rootProps(parent, spot),
       children: new Map(),
       ...(session !== undefined ? { session } : {}),
     };

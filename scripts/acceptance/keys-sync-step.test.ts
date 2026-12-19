@@ -10,6 +10,7 @@ import {
 } from "./keys-sync-step";
 import { dummySignInMaterial, KEYS_API_DUMMY, KEYS_SIGN_IN_ACCESS_DUMMY, KEYS_SIGN_IN_EXPIRES_AT, KEYS_SIGN_IN_REFRESH_DUMMY } from "./keys-sync-plant";
 import { MOUNT_STEPS, PACKAGED_COMPUTERS_STEPS } from "./mount-step";
+import { ENV_SHELL_STEPS } from "./env-shell-step";
 import { units } from "./shards";
 import { FULL_STEPS, stepNumber } from "./steps";
 
@@ -18,9 +19,10 @@ test("the key rows run after every other row of the unit, in order, and the revo
   const rows = units().find((u) => u.id === "computers")!.rows;
   expect(rows.slice(-KEYS_SYNC_STEPS.length)).toEqual([...KEYS_SYNC_STEPS]);
   expect(rows.at(-1)).toBe(KEYS_REVOKE_STEP);
-  // Right after the restart row, which stays where it was: no row of the unit before the new ones changes its number.
-  expect(rows[rows.indexOf(COMPUTERS_BOTH_RESTART_STEP) + 1]).toBe(KEYS_ARRIVE_STEP);
-  expect(rows.slice(0, rows.length - KEYS_SYNC_STEPS.length)).toEqual([...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS]);
+  // Right after the restart row, which stays where it was, and the shell-choice rows (env-shell-step.ts), which run
+  // before these because the revoke unpairs Beta: no row of the unit before the new ones changes its number.
+  expect(rows[rows.indexOf(COMPUTERS_BOTH_RESTART_STEP) + 1]).toBe(ENV_SHELL_STEPS[0]);
+  expect(rows.slice(0, rows.length - KEYS_SYNC_STEPS.length)).toEqual([...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS]);
 });
 
 test("every key row is in the full table, once, after the unit's last old row and before the Office rows; none is in the packaged form", () => {

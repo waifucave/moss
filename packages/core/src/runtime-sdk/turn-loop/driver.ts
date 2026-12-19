@@ -968,9 +968,13 @@ export class BotSessionDriver implements SessionDriver {
     // older build that holds a NAME is resolved by that name once.
     let attached: string | undefined;
     let attachedDevice: string | undefined;
+    // A phone the session was attached to (its device recorded): it starts there again, with the Browser only.
+    let phone: { device: string; name: string } | undefined;
     if (deps.tree !== undefined && shell === "attached") {
       const recorded = ctx.attachedComputer ?? (ctx.parentSession === undefined ? undefined : deps.tree.attachments?.get(ctx.parentSession));
-      if (recorded !== undefined) {
+      const onPhone = recorded === undefined ? undefined : deps.tree.phones?.().find((p) => p.device === recorded);
+      if (onPhone !== undefined) phone = { device: onPhone.device, name: onPhone.name };
+      else if (recorded !== undefined) {
         const byDevice = deps.tree.nameOfDevice?.(recorded) ?? deps.tree.directory.byDevice?.(recorded)?.name;
         if (byDevice !== undefined) { attached = byDevice; attachedDevice = recorded; }
         else {
@@ -991,7 +995,10 @@ export class BotSessionDriver implements SessionDriver {
       home: deps.home, os: this.#hostOs(), sessionId: ctx.sessionId, scratch: ctx.paths.scratch, memory: ctx.paths.memory, agents: ctx.paths.agents,
       pluginFolders: () => deps.registry?.list().map((r) => r.folder) ?? [],
     };
-    this.#router = deps.tree === undefined ? undefined : new TreeRouter({ ...deps.tree, here: (p: string) => deps.tree!.here?.(p) === true || insideEnginePlace(p, places) }, ctx.caller, { ...(shell === undefined ? {} : { shell }), ...(attached === undefined ? {} : { attached }), ...(attachedDevice === undefined ? {} : { attachedDevice }) });
+    this.#router = deps.tree === undefined ? undefined : new TreeRouter({ ...deps.tree, here: (p: string) => deps.tree!.here?.(p) === true || insideEnginePlace(p, places) }, ctx.caller, { ...(shell === undefined ? {} : { shell }), ...(attached === undefined ? {} : { attached }), ...(attachedDevice === undefined ? {} : { attachedDevice }), ...(phone === undefined ? {} : { phone }) });
+    // The book says where the session is from its start (the Browser opens its tabs there), not only after its first attach.
+    const startsOn = phone?.device ?? attachedDevice ?? attached;
+    if (startsOn !== undefined) deps.tree?.attachments?.set(ctx.sessionId, startsOn);
     this.#door = deps.tree === undefined || this.#router === undefined ? undefined : new TreeDoor({
       sessionId: ctx.sessionId, sessionKind: ctx.caller.sessionKind, ...(ctx.caller.bot === undefined ? {} : { bot: ctx.caller.bot }), computer: ctx.computer,
       ...(ctx.level === undefined ? {} : { level: ctx.level }),

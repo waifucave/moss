@@ -255,4 +255,46 @@ describeWithEmbeddedRuntime("one assistant message, an attached session: each ca
       await driver.stop();
     }
   }, 120_000);
+
+  test("[attach Beta, Read a, Read b, attach Delta, Read c, Read w]: the reads of each side run on the environment attached when they were made, never across the attach", async () => {
+    if (process.platform === "win32") return;
+    const { alpha, log } = await world();
+    const driver = driverOn(alpha, log, spawn);
+    try {
+      const results = await oneMessage(driver, [attach("Beta"), read("a"), read("b"), attach("Delta"), read("c"), read("w")]);
+      expect(results.map((r) => r.name)).toEqual(["attach_environment", "Read", "Read", "attach_environment", "Read", "Read"]);
+      expect(results.map((r) => r.isError)).toEqual([false, false, false, false, false, false]);
+      expect([results[1]!.content, results[2]!.content, results[4]!.content, results[5]!.content].map((c) => c.match(/[a-z]@[A-Za-z]+/)?.[0])).toEqual(["a@Beta", "b@Beta", "c@Delta", "w@Delta"]);
+      // Each side's reads may run together; none of Beta's after the attach to Delta, none of Delta's before it.
+      const cut = log.indexOf("b_luna attach Delta");
+      expect(log[0]).toBe("b_luna attach Beta");
+      expect(cut).toBe(5);
+      expect(log.slice(1, cut).sort()).toEqual(["b_luna Read end Beta proj/a", "b_luna Read end Beta proj/b", "b_luna Read start Beta proj/a", "b_luna Read start Beta proj/b"]);
+      expect(log.slice(cut + 1).sort()).toEqual(["b_luna Read end Delta proj/c", "b_luna Read end Delta proj/w", "b_luna Read start Delta proj/c", "b_luna Read start Delta proj/w"]);
+    } finally {
+      await driver.stop();
+    }
+  }, 120_000);
+
+  test("reads made together through the door, each with its own environment_id or none: each lands on its own environment, the one without on the attached one", async () => {
+    if (process.platform === "win32") return;
+    const { alpha, log } = await world();
+    const driver = driverOn(alpha, log, spawn);
+    const sig = new AbortController().signal;
+    const via = (file: string, computer?: string) => driver.dispatchRoutedCall({ name: "Read", input: { file_path: `proj/${file}` }, callId: `door-${file}`, ...(computer === undefined ? {} : { environment_id: computer }) }, sig);
+    try {
+      const attached = await driver.treeHooksForTest().computerTools().find((t) => t.name === "attach_environment")!.run({ environment_id: "Beta" }, { signal: sig });
+      expect(attached.isError).toBe(false);
+      const [onDelta, onAttached, onBeta, onDeltaToo] = await Promise.all([via("c", "Delta"), via("a"), via("b", "Beta"), via("w", "Delta")]);
+      expect([onDelta, onAttached, onBeta, onDeltaToo].map((o) => (o as { text?: string }).text?.match(/[a-z]@[A-Za-z]+/)?.[0])).toEqual(["c@Delta", "a@Beta", "b@Beta", "w@Delta"]);
+      expect(log.filter((l) => l.includes(" Read ")).map((l) => l.replace(/^\S+ /, "")).sort()).toEqual([
+        "Read end Beta proj/a", "Read end Beta proj/b", "Read end Delta proj/c", "Read end Delta proj/w",
+        "Read start Beta proj/a", "Read start Beta proj/b", "Read start Delta proj/c", "Read start Delta proj/w",
+      ]);
+      // The per-call ids moved nothing: the session is still attached to Beta.
+      expect(((await via("x")) as { text?: string }).text).toContain("x@Beta");
+    } finally {
+      await driver.stop();
+    }
+  }, 120_000);
 });

@@ -114,7 +114,10 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
     let attached: string | undefined;
     let attachedDevice: string | undefined;
     let lost = false;
-    if (s.attachedComputer !== undefined && tree.nameOfDevice !== undefined) {
+    // A phone the session was attached to (its device recorded): it starts there again, with the Browser only.
+    const onPhone = s.attachedComputer === undefined ? undefined : tree.phones?.().find((p) => p.device === s.attachedComputer);
+    const phone = onPhone === undefined ? undefined : { device: onPhone.device, name: onPhone.name };
+    if (phone === undefined && s.attachedComputer !== undefined && tree.nameOfDevice !== undefined) {
       attached = tree.nameOfDevice(s.attachedComputer);
       if (attached !== undefined) attachedDevice = s.attachedComputer;
       else {
@@ -127,7 +130,10 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
       }
     }
     const caller = { kind: "session" as const, sessionId: s.sessionId, sessionKind: s.kind, ...(s.bot === undefined ? {} : { bot: s.bot }) };
-    const router = new TreeRouter(tree, caller, { shell: "attached", ...(attached === undefined ? {} : { attached }), ...(attachedDevice === undefined ? {} : { attachedDevice }) });
+    const router = new TreeRouter(tree, caller, { shell: "attached", ...(attached === undefined ? {} : { attached }), ...(attachedDevice === undefined ? {} : { attachedDevice }), ...(phone === undefined ? {} : { phone }) });
+    // The book says where the session is from its start (the Browser opens its tabs there), not only after its first attach.
+    const startsOn = phone?.device ?? attachedDevice ?? attached;
+    if (startsOn !== undefined) tree.attachments?.set(s.sessionId, startsOn);
     const door = new TreeDoor({
       sessionId: s.sessionId, sessionKind: s.kind, ...(s.bot === undefined ? {} : { bot: s.bot }), computer: s.computer, ...(s.level === undefined ? {} : { level: s.level }),
       gate: async (signal) => ((await s.hold(signal)) ? undefined : PAUSED),

@@ -36,8 +36,9 @@ export interface MossExecToolsDeps {
   tasksRoot?: string;
   /** The platform `exec_command`'s first wait is floored for (Windows': 10 s), and whose shells a command here runs in. Default: this one. */
   platform?: NodeJS.Platform;
-  /** Windows: whether Git for Windows' bash is installed here (the fence's own lookup, `windowsShells`). Without it a command runs in
-   *  Windows PowerShell, and the answer says so. Default: `findGitBash` on Windows; elsewhere unused. */
+  /** Windows: whether Git for Windows' bash is installed here (the fence's own lookup, `windowsShells`), asked only for a command that
+   *  names `shell: "bash"`: without it that command is answered in one line (`GIT_BASH_MISSING`). Default: `findGitBash` on Windows;
+   *  elsewhere unused. */
   gitBash?: () => boolean | Promise<boolean>;
   log?(line: string): void;
 }
@@ -47,13 +48,14 @@ export const DEFAULT_OUTPUT_TOKENS = 10_000;
 const CHARS_PER_TOKEN = 4;
 
 /** `tty`, `login` and `shell` are Codex's. A command runs with no terminal and not as a login shell, and the answer says so. Its shell, here:
- *  `/bin/sh` on macOS and Linux; on Windows Git Bash by default and Windows PowerShell when `shell` asks for it (or when Git Bash isn't
- *  installed, which the answer says). On another computer the command runs in that computer's own shell (`SHELL_NOTE` when one is named). */
+ *  `/bin/sh` on macOS and Linux; on Windows Windows PowerShell by default (MOSS installs no Git Bash, and it is what agents know there), and
+ *  Git Bash when `shell: "bash"` asks for it by name and Git for Windows is installed (else one line, `GIT_BASH_MISSING`: no switch to
+ *  another shell for a shell asked by name). On another computer a named shell goes with the command; with none, a Windows environment
+ *  runs it in PowerShell too (`TreeTools`, which knows that computer's system) and a Mac or Linux one in its own shell. */
 export const TTY_NOTE = "(tty isn't available here: the command ran without a terminal; run it with its non-interactive flag (-y, --no-input, CI=1) or pipe the input with write_stdin)";
 export const LOGIN_NOTE = "(login isn't available here: the command ran in a plain shell, not a login shell)";
-export const SHELL_NOTE = "(shell isn't selectable here: the command ran in this environment's own shell)";
-/** A Windows command here asked for (or defaulting to) bash where Git Bash isn't installed. */
-export const POWERSHELL_FALLBACK_NOTE = "(Git Bash isn't installed in this environment: the command ran in Windows PowerShell)";
+/** `shell: "bash"` for a command on Windows where Git for Windows' bash isn't installed, in one line; nothing runs. */
+export const GIT_BASH_MISSING = "exec_command: shell \"bash\" needs Git for Windows' bash, which isn't installed in this environment; leave shell out to run the command in Windows PowerShell.";
 /** `shell: "powershell"` for a command on macOS or Linux, in one line. */
 export const POWERSHELL_REFUSED = "exec_command: shell \"powershell\" runs only on Windows; leave shell out (or name \"bash\") to run the command in this environment's shell.";
 
@@ -150,10 +152,10 @@ class ExecTools implements MossExecTools {
     if (a === undefined) {
       let shell: "bash" | "powershell" | undefined;
       if (this.#platform === "win32") {
-        // Git Bash by default; PowerShell when asked, or when Git Bash isn't installed (and the answer says which ran).
-        if (asked === "powershell") shell = "powershell";
+        // Windows PowerShell by default; Git Bash only when asked for by name, and then only where it is installed.
+        if (asked !== "bash") shell = "powershell";
         else if (await this.#gitBash()) shell = "bash";
-        else { shell = "powershell"; notes.push(POWERSHELL_FALLBACK_NOTE); }
+        else return err(GIT_BASH_MISSING);
       } else if (asked === "powershell") return err(POWERSHELL_REFUSED);
       const cwd = workdir === undefined ? session.folder : isAbsolute(workdir) ? workdir : resolve(session.folder, workdir);
       if (workdir !== undefined) {
@@ -167,10 +169,9 @@ class ExecTools implements MossExecTools {
         return err(`The command could not run: ${e instanceof Error ? e.message : String(e)}`);
       }
     } else {
-      // The shell isn't passed to another computer: its own shell runs the command.
-      if (asked !== undefined) notes.push(SHELL_NOTE);
+      // A named shell goes with the command; that computer's holder runs it there or refuses it in one line (PowerShell off Windows).
       try {
-        ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "attached", computer: a.computer }, (ctx) => this.#startAttached(session, a, cmd, workdir, ctx)));
+        ({ command, pruned } = this.#table.start(session.id, cmd, { kind: "attached", computer: a.computer }, (ctx) => this.#startAttached(session, a, cmd, workdir, asked, ctx)));
       } catch (e) {
         return err(`The command could not run: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -220,10 +221,10 @@ class ExecTools implements MossExecTools {
   }
 
   /** A command on another computer: through the door, kept open, its output coming back as it arrives. */
-  async #startAttached(session: ExecSession, a: NonNullable<ExecSession["attached"]>, cmd: string, workdir: string | undefined, ctx: StartContext): Promise<CommandHandle> {
+  async #startAttached(session: ExecSession, a: NonNullable<ExecSession["attached"]>, cmd: string, workdir: string | undefined, shell: "bash" | "powershell" | undefined, ctx: StartContext): Promise<CommandHandle> {
     const callId = `exec-${session.id}-${this.#engine}-${++this.#n}`;
     let streamed = 0;
-    const run = await a.start({ name: "Bash", input: { command: cmd, ...(workdir === undefined ? {} : { workdir }) }, callId }, {
+    const run = await a.start({ name: "Bash", input: { command: cmd, ...(workdir === undefined ? {} : { workdir }), ...(shell === undefined ? {} : { shell }) }, callId }, {
       onOutput: (chunk, stream) => { streamed += chunk.length; ctx.onOutput(chunk, stream); },
       signal: ctx.signal,
     });

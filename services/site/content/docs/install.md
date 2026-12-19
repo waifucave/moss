@@ -34,7 +34,7 @@ You need Windows 11 on an x64 PC.
 
 At first the installer isn't code-signed, so Windows may warn that it doesn't know the publisher.
 
-**Install Git for Windows too**, from its makers' site, git-scm.com, for bots' commands. A bot's **Bash** on Windows is Git for Windows' bash, and MOSS doesn't install it. Without it, every Bash command a bot runs is refused with *Git for Windows' bash isn't installed*; its **PowerShell** still works, and so does everything else. A plugin's hooks then run in the Windows command prompt instead, and MOSS tells you that hooks written for a shell may not run. If you install it later, quit MOSS and open it again so its engine finds it. [The command sandbox](/docs/sandbox/) has more.
+**Git for Windows is optional.** On Windows, coding agents' commands, and an agent's commands on a Windows computer it is attached to, run in Windows PowerShell; one that names bash runs in Git for Windows' bash. A bot's **Bash** on Windows is Git for Windows' bash too, and MOSS doesn't install it: install it from its makers' site, git-scm.com, for that. Without it, a command that asks for bash is refused with *Git for Windows' bash isn't installed*; a bot's **PowerShell** still works, and so does everything else. A plugin's hooks then run in the Windows command prompt instead, and MOSS tells you that hooks written for a shell may not run. If you install it later, quit MOSS and open it again so its engine finds it. [The command sandbox](/docs/sandbox/) has more.
 
 ## Linux
 

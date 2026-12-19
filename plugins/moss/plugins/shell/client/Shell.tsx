@@ -21,10 +21,10 @@ import { usePageHost } from "./page-host";
 import { SiteIcon } from "./SiteIcon";
 import { useTabTitles } from "./tab-titles";
 import type { EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
-import { Spot, useApprovals, useCore, useKept, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
-import type { ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import type { SessionWindowAsk, ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { useLiveList } from "./data";
 import { PanelEmpty, PanelHost } from "./PanelHost";
 import { belongsIn, PanelToggles, VIEWS_BY_KIND, VIEW_ICONS } from "./PanelToggles";
@@ -84,6 +84,14 @@ export interface ShellProps {
   /** Counts the Escape presses made inside a browser page of the panel (the page's keys never reach this document). */
   panelEscape?: number;
   tabKey?: { n: number; chord: "new" | "close" | "next" | "prev"; where?: "panel" };
+  /** A session window (`app.root`'s `session`): the one session this window is given to. Its route stays on it (Settings may open
+   *  over it); its bar holds that session's tab alone; going anywhere else is the main window's. None: the main window. */
+  session?: string;
+  /** The sessions in windows of their own now (one place at a time): the main window has no tab for them, and going to one brings
+   *  its window forward. */
+  elsewhere?: readonly string[];
+  /** Asks the app about a session in a window of its own (open, a drop, focus, move back, the main window, the title). */
+  onWindow?: (ask: SessionWindowAsk) => void;
 }
 
 /** The routes a window kept from before bots left MOSS Code's window: a bot's tab and its editor. */
@@ -151,18 +159,24 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // document: installing, turning on or updating a plugin with its own layer loads it again, and the window shows the
   // same place from its first frame (`useKept`, the window's own session storage). A kept route that names a bot (from
   // before bots left this window) is dropped.
-  const [keptRoute, setRoute] = useKept<ShellRoute | null>("shell.route", () => props.start?.route ?? null);
-  const route = keptRouteOf(keptRoute);
+  const [keptRoute, setRoute] = useKept<ShellRoute | null>("shell.route", () => props.start?.route ?? (props.session !== undefined ? { route: "agent", params: { session: props.session } } : null));
+  // A session window shows its one session, or Settings over it; nothing else.
+  const pinned = props.session;
+  const pinnedRoute: ShellRoute | undefined = pinned !== undefined ? { route: "agent", params: { session: pinned } } : undefined;
+  const route = pinnedRoute !== undefined ? (keptRouteOf(keptRoute)?.route === "settings" ? keptRouteOf(keptRoute) : pinnedRoute) : keptRouteOf(keptRoute);
+  const elsewhere = useMemo(() => new Set(pinned === undefined ? (props.elsewhere ?? []) : []), [pinned, (props.elsewhere ?? []).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   // Settings opens over the tab the user was on, which stays under it.
   const [keptUnder, setUnder] = useKept<ShellRoute | null>("shell.under", () => props.start?.under ?? null);
-  const under = keptRouteOf(keptUnder);
+  const under = pinnedRoute ?? keptRouteOf(keptUnder);
   const startTab = props.start?.route?.route === "settings" ? props.start.under : props.start?.route;
   // Each session tab's side column (beside the conversation; `session` in its list) and its panel's tabs (`panel-tabs.ts`).
   const [panels, setPanels] = useKept<Record<string, string[]>>("shell.panels", () => (startTab && props.start?.panels?.includes("session") ? { [tabKey(startTab)]: ["session"] } : {}));
   const [tabStates, setTabStates] = useKept<Record<string, PanelTabs>>("shell.panelTabs", () => (startTab && props.start?.options ? { [tabKey(startTab)]: { ...T.fromKinds(props.start.panels ?? []), front: null, shown: true } } : startTab && props.start?.panels ? { [tabKey(startTab)]: T.setFull(T.fromKinds(props.start.panels), props.start.full === true) } : {}));
   // The open session tabs in the top bar's strip, in the order they were opened: a session the window shows has one (added below), and closing
   // a tab only drops it from here. Kept with the route, so a reload of this document shows the same strip.
-  const [tabs, setTabs] = useKept<string[]>("shell.tabs", () => props.start?.tabs ?? []);
+  const [keptTabs, setTabs] = useKept<string[]>("shell.tabs", () => props.start?.tabs ?? []);
+  // A session in a window of its own has no tab here (one place at a time); a session window's bar holds its own session alone.
+  const tabs = useMemo(() => (pinned !== undefined ? [pinned] : elsewhere.size === 0 ? keptTabs : keptTabs.filter((id) => !elsewhere.has(id))), [pinned, keptTabs, elsewhere]);
   const [agents] = useKept<Record<string, string | undefined>>("shell.agents", () => (startTab && props.start?.agent ? { [tabKey(startTab)]: props.start.agent } : {}));
 
   // The side panel's and the sidebar's widths: ONE each for the whole app, the plugin's own device settings, so they outlive a restart
@@ -223,9 +237,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const viewIds = [...(column ? ["session"] : []), ...(model.shown ? [...new Set(model.tabs.map((t) => (SHARED_VIEW_KINDS.includes(t.kind) ? t.kind : t.id)))] : [])];
   // Opening a session opens its tab (or selects the one it has): every way in (the sidebar, a canvas block, New session, a card's open, a plugin's go) is a route change.
   const shownId = shown?.route === "agent" ? shown.params.session : undefined;
-  const tabIds = shownId !== undefined && !tabs.includes(shownId) ? [...tabs, shownId] : tabs;
+  const tabIds = shownId !== undefined && !tabs.includes(shownId) && !elsewhere.has(shownId) ? [...tabs, shownId] : tabs;
   useEffect(() => {
-    if (tabIds !== tabs) setTabs(tabIds);
+    if (pinned === undefined && tabIds !== tabs) setTabs(tabIds);
   }, [tabIds !== tabs, shownId]);
   const [note, setNote] = useState<Omit<ShellTrail, "kind">>({ n: 0 });
   const agent = agents[key];
@@ -233,6 +247,18 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   const navigate = (next: ShellRoute) => {
     if (keptRouteOf(next) === undefined) return;
+    const toSession = next.route === "agent" ? next.params.session : undefined;
+    // A session window goes nowhere but its own session and Settings over it: anything else is the main window's to show.
+    if (pinned !== undefined && next.route !== "settings" && toSession !== pinned) {
+      props.onWindow?.(next.route === "agent" && toSession !== undefined ? { op: "main", session: toSession } : { op: "main" });
+      return;
+    }
+    // A session in a window of its own: that window comes forward (one place at a time), whichever way in (the list, a card's
+    // open, a plugin's go).
+    if (toSession !== undefined && elsewhere.has(toSession)) {
+      props.onWindow?.({ op: "focus", session: toSession });
+      return;
+    }
     // Another tab drops this tab's panels (their frames are released with them): a panel holding unsaved work asks first.
     // Settings opens over the tab, which stays, so it and closing it change no tab. Even a view id the next tab has open
     // too is asked about: whether React keeps its frame there isn't known here.
@@ -253,7 +279,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // The sidebar's close button on a session's tab. Only the tab shown has panels to drop: it goes to the start page, asking
   // first when one of its panels holds unsaved work (then the answer comes later, so this says "not now"). Another tab has
   // nothing of this window's to drop.
-  const dropTab = (id: string) => setTabs((t) => (t.includes(id) ? t.filter((x) => x !== id) : t));
+  const dropTab = (id: string) => { if (pinned === undefined) setTabs((t) => (t.includes(id) ? t.filter((x) => x !== id) : t)); };
   const closeTab = (id: string): boolean => {
     if (shown?.route !== "agent" || shown.params.session !== id) {
       dropTab(id);
@@ -343,10 +369,41 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (heldId === undefined) finish();
     else guard.request(titleOfView(heldId), elOfView(heldId), finish);
   };
+  // The session shown here went to a window of its own: this window shows its neighbour's tab (the right one, else the left), or the
+  // start page. Its tab is already gone from the strip; its panels go with the route.
+  const movedAway = shownId !== undefined && elsewhere.has(shownId);
+  useEffect(() => {
+    if (!movedAway || shownId === undefined) return;
+    const at = keptTabs.indexOf(shownId);
+    const rest = keptTabs.filter((t) => t !== shownId && !elsewhere.has(t));
+    const next = rest[at] ?? rest[at - 1] ?? rest[rest.length - 1];
+    const to: ShellRoute = next !== undefined ? { route: "agent", params: { session: next } } : { route: "start", params: {} };
+    if (dialog !== undefined) setUnder(to); else setRoute(to);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [movedAway, shownId]);
+  // A session window's title is its session's name (the window's own title bar, the task switcher).
+  const windowTitle = pinned !== undefined ? (session?.title?.trim() ? session.title : "") : undefined;
+  useEffect(() => {
+    if (windowTitle !== undefined) props.onWindow?.({ op: "title", title: windowTitle });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [windowTitle]);
+  // A tab's menu: open it in a window of its own (the main window), or move it back (a session window's own tab).
+  const menu = useMenu();
+  const tabMenu = (id: string, at: { x: number; y: number }) => {
+    if (props.onWindow === undefined) return;
+    const items = pinned !== undefined ? [{ id: "back", label: S.moveBack }] : [{ id: "window", label: S.openInWindow }];
+    void Promise.resolve(menu(items, at)).then((picked) => {
+      if (picked === "back" && pinned !== undefined) props.onWindow?.({ op: "back", session: pinned });
+      if (picked === "window") props.onWindow?.({ op: "open", session: id });
+    }, () => undefined);
+  };
   const stripPage = shown !== undefined && shown.route !== "agent" && shown.route !== "start" ? title : undefined;
   const strip = (
     <SessionTabs
       tabs={openTabs}
+      single={pinned !== undefined}
+      {...(props.onWindow !== undefined ? { onDropOut: (id: string, outside: boolean) => props.onWindow?.({ op: "drop", session: id, ...(outside ? { outside: true } : {}) }), onMenu: tabMenu } : {})}
+      {...(props.onWindow !== undefined && pinned === undefined ? { onOpenWindow: (id: string) => props.onWindow?.({ op: "open", session: id }) } : {})}
       selected={shownId}
       startSelected={shown?.route === "start"}
       page={stripPage}
@@ -358,7 +415,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // Ctrl+Tab and Ctrl+Shift+Tab move between the tabs (the start page first), wrapping round, while this document has the key focus.
   const cycle = useRef<(by: number) => void>(() => undefined);
   cycle.current = (by) => {
-    if (dialog !== undefined) return;
+    if (dialog !== undefined || pinned !== undefined) return;
     const order = ["", ...openTabs.map((t) => t.id)];
     const at = shown?.route === "start" ? 0 : shownId !== undefined ? order.indexOf(shownId) : -1;
     const to = order[at < 0 ? (by > 0 ? 0 : order.length - 1) : (at + by + order.length) % order.length]!;
@@ -590,7 +647,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const tokens = useTokens();
   const shape = shapeOf(undefined);
   // The sidebar is the app's own and the same on every tab: one fold the user's toggle sets, kept for the window's life.
-  const [collapsedBy, setCollapsedBy] = useKept<Record<string, boolean>>("shell.sidebar", () => (props.start?.sidebarHidden === true ? ({ "*": true } as Record<string, boolean>) : ({} as Record<string, boolean>)));
+  // A session window starts with the sidebar hidden: it shows one session (the list is the main window's; shown, a row there goes to it).
+  const [collapsedBy, setCollapsedBy] = useKept<Record<string, boolean>>("shell.sidebar", () => (props.start?.sidebarHidden === true || props.session !== undefined ? ({ "*": true } as Record<string, boolean>) : ({} as Record<string, boolean>)));
   const sidebarCollapsed = collapsedBy["*"] ?? false;
   // The sidebar's drawn width (Window measures it): a tab starts at its right edge.
   const [sidebarWidth, setSidebarWidth] = useState<number | undefined>();
@@ -630,7 +688,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const reportKey = JSON.stringify([stateOut, appsOut, account, note.n, model.tabs.length, model.shown, openTabs.length]);
   const report = props.report;
   useEffect(() => {
-    report?.({ state: stateOut, apps: appsOut, ...(account ? { account } : {}), tabs: { panel: kind && model.shown ? model.tabs.length : 0, sessions: openTabs.length }, trail: { n: note.n, ...(kind ? { kind } : {}), ...(note.why ? { why: note.why } : {}), ...(note.press ? { press: note.press } : {}) } });
+    report?.({ state: stateOut, apps: appsOut, ...(account ? { account } : {}), tabs: { panel: kind && model.shown ? model.tabs.length : 0, sessions: pinned !== undefined ? 0 : openTabs.length }, trail: { n: note.n, ...(kind ? { kind } : {}), ...(note.why ? { why: note.why } : {}), ...(note.press ? { press: note.press } : {}) } });
   }, [report, reportKey]);
 
   // An act a plugin asked for: once per request. Main checked it (the capability, the user's press); this only does it.
@@ -705,7 +763,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       provides={props.provides}
       onSidebarWidth={setSidebarWidth}
       safeArea={safeArea}
-      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, onNotice: setSidebarCount, onClose: closeTab }} />}
+      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, onNotice: setSidebarCount, onClose: closeTab, windows: [...new Set([...(props.elsewhere ?? []), ...(pinned !== undefined ? [pinned] : [])])], ...(props.onWindow !== undefined ? { onOpenWindow: (id: string) => props.onWindow?.(pinned === id ? { op: "focus", session: id } : { op: "open", session: id }) } : {}) }} />}
       sidebarHidden={sidebarCollapsed}
       onShowSidebar={() => setCollapsed(false)}
       sidebarNotice={sidebarNotice}

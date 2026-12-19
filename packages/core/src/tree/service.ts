@@ -119,6 +119,9 @@ export const BashInput = z.object({
   /** No default timeout: it runs until it ends, is cancelled, or the link to its caller drops (an older holder runs it
    *  under its default timeout). */
   background: z.boolean().optional(),
+  /** The call's own shell choice: PowerShell on a Windows environment (the holder refuses it elsewhere; an older
+   *  holder ignores it and runs its default). */
+  shell: z.enum(["bash", "powershell"]).optional(),
 }).passthrough();
 
 
@@ -423,8 +426,9 @@ export class TreeService {
     // Where it runs: a folder of this computer's tree, fenced as the peer.
     const cwd = await this.#o.holder.realFolder(input.data.cwd, call);
     // The bot check's own read-only rule (a local bot's `ls` asks nothing at ask for risky actions): on the command
-    // alone, never on anything else the caller sent.
-    const readOnly = fencedReadOnlyCommand("Bash", { command: input.data.command });
+    // alone and the shell it runs in (PowerShell's own rule for `shell: "powershell"`, else Bash's), never on anything
+    // else the caller sent.
+    const readOnly = fencedReadOnlyCommand(input.data.shell === "powershell" ? "PowerShell" : "Bash", { command: input.data.command });
     const pass = await this.#judge(p, call, readOnly);
     const write = await this.#folder(p, call, pass, cwd, readOnly, tools);
     const key = runKey(from, p.session, p.callId);

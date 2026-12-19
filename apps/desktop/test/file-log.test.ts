@@ -106,6 +106,15 @@ const KEPT: string[] = [
   "window: the test seam reads the main window: shown yes, minimized no, focused yes, offscreen no, painting n/a, frame rate n/a, throttled yes, bounds -1440,-120 800x600, display 2560x1440 at -2560,0 scale 1.5",
   "window: the test seam reads the main window: none",
   "window: moved by its title area, from (10, 20) to (-4, 8)",
+  "window: a session window was not opened (12 are open)",
+  "window: session window session.3 opened",
+  "window: session window session.1 opened (kept from the last run)",
+  "window: a session window moved back to the main window",
+  "window: a tab's drop opens its session in a window of its own",
+  "window: a tab's drop moves its session back to the main window",
+  "window: a tab's drop changes nothing",
+  "window: the kept session windows wait (the session list could not be read)",
+  "window: 2 kept session window(s) not opened again (their sessions are gone)",
   "window: shown invisible while headless (the sealed smoke's input routing: opacity 0, ignores the mouse)",
   "window: visible-on-xvfb: :99 is served by Xvfb; the host's surfaces are real visible windows",
   "window: visible-on-xvfb asked for but not taken (CI is not true); the host's surfaces stay offscreen",
@@ -228,6 +237,7 @@ const REDUCED: [string, string][] = [
   [`window: shown while headless (code: ${BOT}'s inbox)`, "window: shown while headless"],
   [`window: shown invisible while headless (the sealed smoke's fallback card ${CARD}: opacity 0, ignores the mouse)`, "window: shown invisible while headless (the sealed smoke's fallback card)"],
   [`window: a drag was refused (${SECRET})`, "window: a drag was refused"],
+  [`window: a kept session window did not open: ${SECRET}`, "window: a kept session window did not open"],
   [`audio: played unmuted in a headless run or a test build (${URL_})`, "audio: played unmuted in a headless run or a test build"],
   [`pair: ready (${SECRET})`, "pair: ready"],
   [`pair: a dial failed: ${SECRET}`, "pair: a connection step failed (text not kept)"],
@@ -455,7 +465,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 192, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 199, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 17, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
