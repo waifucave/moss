@@ -44,7 +44,7 @@ let heightTo: ((cardId: string, height: number) => void)[] = [];
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
   return {
-    view: async () => v, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
+    retryEngine: async () => {}, view: async () => v, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
     send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {},
     routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     editRoutine: async () => ({ ok: false, why: "no" }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
@@ -756,9 +756,12 @@ describe("the setup guide (2026-11-20)", () => {
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
     expect(r.container.querySelector("[data-setup-step=model]")).not.toBeNull();
     const select = r.container.querySelector("[data-setup-model-picker]") as HTMLSelectElement;
-    // Only the added providers' models, the first added provider's recommended one pre-filled.
-    expect([...select.querySelectorAll("option")].map((o) => o.value)).toEqual(["anthropic/b", "openai/a"]);
-    expect(select.value).toBe("anthropic/b");
+    // Both added providers are offered, and neither is chosen until the person picks.
+    expect([...select.querySelectorAll("option")].map((o) => o.value)).toEqual(["", "anthropic/b", "openai/a"]);
+    expect(select.value).toBe("");
+    expect(select.options[0]?.disabled).toBe(true);
+    expect(r.container.querySelector<HTMLButtonElement>("[data-setup=next]")?.disabled).toBe(true);
+    expect(picked).toEqual([]);
     await act(async () => { select.value = "openai/a"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
     expect(picked).toEqual(["openai/a"]);

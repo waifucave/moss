@@ -293,6 +293,7 @@ function Pairing({ props }: { props: SettingsModalProps }) {
   // The QR is a link the phone's own Camera can open, in the app the person picks (the code itself doesn't say which).
   const [phoneApp, setPhoneApp] = useState<PairApp>("moss");
   const p = props.pairing;
+  const joining = props.item === "setup-join";
   // The code's own clock: it stops working at its expiry whether or not the engine has said so.
   const [now, setNow] = useState(() => Date.now());
   const ticking = p !== undefined && p.ended === undefined && p.checking !== true && p.expiresAt !== undefined && p.expiresAt > 0;
@@ -305,12 +306,13 @@ function Pairing({ props }: { props: SettingsModalProps }) {
   const lapsed = ticking && p!.expiresAt! <= now;
   return (
     <section className="cl-settings__pairing" aria-label={S.pairTitle}>
-      <h3 className="cl-settings__subhead">{S.pairTitle}</h3>
+      <h3 className="cl-settings__subhead">{joining ? "Join your computers" : S.pairTitle}</h3>
+      {joining && <p className="cl-settings__note">Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each computer. Compare all four words on the cards. Cancel if any word differs.</p>}
       {!p ? (
         <>
           <p className="cl-settings__note">{S.pairDetail}</p>
           <div className="cl-settings__control cl-settings__pair-row">
-            {props.onPairBegin && (
+            {!joining && props.onPairBegin && (
               <button type="button" className="cl-settings__button" onClick={props.onPairBegin}>
                 {S.pairBegin}
               </button>
@@ -323,7 +325,7 @@ function Pairing({ props }: { props: SettingsModalProps }) {
                   if (code.trim()) { props.onPairJoin?.(code.trim()); setCode(""); }
                 }}
               >
-                <input className="cl-settings__input" aria-label={S.pairJoinLabel} placeholder={S.pairJoinLabel} value={code} onChange={(e) => setCode(e.target.value)} />
+                <input type="password" autoComplete="off" maxLength={4096} className="cl-settings__input" aria-label={S.pairJoinLabel} placeholder={S.pairJoinLabel} value={code} onChange={(e) => setCode(e.target.value)} />
                 <button type="submit" className="cl-settings__button" disabled={code.trim() === ""}>
                   {S.pairJoin}
                 </button>
@@ -741,6 +743,13 @@ function Page({ props }: { props: SettingsModalProps }) {
         </>
       );
     case "devices":
+      if (props.item === "setup-join" && props.onPairJoin) return <>
+        <Pairing props={props} />
+        {props.onOpenSetup && (!props.pairing || props.pairing.ended !== undefined) &&
+          <button type="button" className="cl-settings__button" onClick={props.onOpenSetup}>
+            {props.pairing?.ended === S.pairDone ? "Review this computer’s setup" : "Set up separately"}
+          </button>}
+      </>;
       return (
         <>
           <h3 className="cl-settings__subhead">{S.devices}</h3>

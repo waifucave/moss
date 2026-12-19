@@ -8,6 +8,7 @@
 // A headless run (`--moss-headless`, the smoke run, the tests) never shows a window, a Dock icon or a tray icon and
 // never takes the focus: on macOS the app is an accessory from its first line, and everything it writes stays in its
 // temporary home.
+import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, mkdirSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { homedir, hostname, release as osRelease, userInfo } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -166,6 +167,7 @@ const invisible: "shown" | "hidden" | undefined = headless && args.capture === u
   ? (process.env.MOSS_TEST_INVISIBLE === "1" ? "shown" : process.env.MOSS_TEST_INVISIBLE === "hidden" ? "hidden" : undefined)
   : undefined;
 const home = hostWhere?.home ?? daemonHome(process.env);
+const guideProgress = setupProgress(home, "code");
 /** CI only (xvfb-visible.ts): the acceptance host's surfaces as real, fully visible windows on a virtual display, when every guard holds. */
 // The guard is the compile-time expression itself, so a release build (both marks `false`) folds it and carries none of xvfb-visible.ts.
 const visibleXvfb = headless && program === "host" && (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string")
@@ -617,6 +619,9 @@ async function ready(): Promise<void> {
     },
     sessionWindow: (id, ask) => sessionWindowAsk(id, ask),
     rootCommand: (_id, name) => {
+      if (name === "join-computer") runtime.command(_id, "open-settings", { section: "devices", item: "setup-join" });
+      if (name === "retry-engine") pair.retryNow();
+      if (name === "day-settings" || name === "day-devices") runtime.command(_id, "open-settings", name === "day-devices" ? { section: "devices" } : {});
       if (name === "restart-normally") void restart(false);
       if (name === "restart-safe-mode") void restart(true);
     },
@@ -2432,8 +2437,17 @@ const pageDeps = {
     else await shell.openExternal(url);
   },
   // The guide finished: the window lands on the coding side, a new code session when there's none (the shell's own act).
+  siblingSetup: () => guideProgress.shared,
+  checkpoint: (step?: unknown) => {
+    if (guideProgress.current !== "finished") guideProgress.save(step);
+    return guideProgress.current;
+  },
   welcomeDone: () => {
-    if (mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootPartMessage(mainWindow.id, { type: "shell-act", act: { kind: "go", target: { side: "code" } } });
+    guideProgress.save("finished");
+    if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
+      runtime.rootPartMessage(mainWindow.id, { type: "shell-act", act: { kind: "go", target: { side: "code" } } });
+      runtime.rootPartMessage(mainWindow.id, { type: "command", name: "first-project" });
+    }
   },
   page: () => corePage,
   closePage: () => {
@@ -2442,7 +2456,9 @@ const pageDeps = {
   },
   keyTarget: () => (corePage === "key" ? keyTarget : undefined),
   registryReady: () => registryReady,
-  daemonDown: () => pair.stuck !== undefined,
+  environment: () => hostname().split(".")[0],
+  unverified: () => pair.state.kind === "unverified",
+  daemonDown: () => pair.stuck !== undefined || pair.state.kind === "unavailable" || pair.state.kind === "unverified",
   releaseNotice,
   // "Switch now" restarts the engine under a panel that holds unsaved work: the same one question first; a press is a fresh ask.
   switchNow: () => void (async () => { updateConsent.fresh(); if (await updateConsent.mayGo()) await bringWatch.switchNow(); })(),
@@ -2482,14 +2498,15 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
     }
     state = { ready: false, dismissed: false };
   }
-  if (!guideOpens(state)) return;
+  const incomplete = ["model", "level", "sandbox", "done"].includes(guideProgress.current ?? "");
+  if (!guideOpens(state) && !(state.ready && !state.dismissed && (guideProgress.shared || incomplete))) return;
   // The engine's offer to copy an old install's home comes first: the guide waits until it is answered.
   const copyOffered = [...homeCopyCards].some((id) => cardArrived.has(id));
   if (copyOffered) {
     if (welcomeRetry === undefined) welcomeRetry = setTimeout(() => { welcomeRetry = undefined; if (pair.client !== undefined) void maybeWelcome(pair.client); }, 5_000);
     return;
   }
-  log("welcome: this home isn't set up for a first reply; the setup guide opens");
+  if (!state.ready) log("welcome: this home isn't set up for a first reply; the setup guide opens");
   await openPage("welcome");
 }
 

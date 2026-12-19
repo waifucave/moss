@@ -338,7 +338,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
   const pairingFailed = (err: unknown): void => {
     pairingRef.current = undefined;
-    setPairing({ ended: S.pairFailed(err instanceof Error ? err.message : "") });
+    setPairing({ ended: S.pairFailed(item !== "setup-join" && err instanceof Error ? err.message : "") });
   };
   // The core's choice, read again, is what the control shows from then on.
   useEffect(() => setThemePick(undefined), [loaded]);

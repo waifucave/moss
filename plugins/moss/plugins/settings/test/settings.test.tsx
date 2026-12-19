@@ -233,7 +233,9 @@ describe("the settings window", () => {
     expect(onMakeMain).toHaveBeenCalledWith("d2");
     fireEvent.click(screen.getByRole("button", { name: "Show a code" }));
     expect(onPairBegin).toHaveBeenCalledTimes(1);
-    fireEvent.change(screen.getByRole("textbox", { name: "Code from another device" }), { target: { value: "KQ7-M2P" } });
+    const codeField = screen.getByLabelText("Code from another device");
+    expect(codeField.getAttribute("type")).toBe("password");
+    fireEvent.change(codeField, { target: { value: "KQ7-M2P" } });
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
     expect(onPairJoin).toHaveBeenCalledWith("KQ7-M2P");
     rerender(<SettingsModal {...props} onMakeMain={onMakeMain} onPairBegin={onPairBegin} pairing={{ code: "KQ7-M2P" }} />);

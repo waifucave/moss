@@ -41,7 +41,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   const make = async (): Promise<void> => {
     const n = name.trim();
     if (n === "" || noModel || models === undefined) return;
-    const r = await bridge().createBot(n, model === "" ? undefined : model, material);
+    const r = await bridge().createBot(n, model === "" ? undefined : model, material === "flat" ? undefined : { material });
     if (r.ok) {
       setNaming(false);
       setName("");

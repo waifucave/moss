@@ -2,6 +2,7 @@
 // `app.root` (a surface window: its one `app.surface` entry) as a frame from that plugin's own layer, and owns what
 // the core draws around it: the safe-mode banner (§5.8), the note when nothing fills the window, and the placeholder
 // with a reload when the shell's layer stops (S9: detected by the main process's census).
+import { startConnection } from "@waifucave/moss-plugin-sdk/daybreak";
 import { showKey, showPlugins, showWelcome, stepAside } from "./pages";
 import { mountNotices } from "./notices";
 import { EMPTY_STRINGS, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -41,7 +42,27 @@ function applyTokens(tokens: Readonly<Record<string, string | number>>): void {
   for (const [name, value] of Object.entries(tokens)) document.documentElement.style.setProperty(cssName(name), String(value));
 }
 
+let dawn: ReturnType<typeof startConnection> | undefined;
+let localName: string | undefined;
+let afterConnection: string | undefined;
+function connecting() {
+  if (!dawn && !stage.querySelector("iframe")) {
+    const host = document.createElement("div");
+    stage.before(host);
+    dawn = startConnection(host, "MOSS Code", {
+      environment: () => localName,
+      retry() { root.command("retry-engine"); },
+      settings(devices) {
+        afterConnection = devices ? "day-devices" : "day-settings";
+        const detail = host.querySelector("p");
+        if (detail) detail.textContent = devices ? "Environments need the local engine. Devices will open when it connects." : "Settings will open when the local engine connects.";
+      },
+    });
+  }
+}
 function note(lines: string[], action?: { label: string; run: () => void }): void {
+  dawn?.stop();
+  dawn = undefined;
   stage.replaceChildren();
   const box = document.createElement("div");
   box.className = "moss-core-note";
@@ -171,7 +192,13 @@ function reloadIn(item: { mount: string; url: string; ref: string; layer: string
 
 function mount(item: { mount: string; url: string; ref: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
   if (shown?.mount === item.mount && shown.url === item.url && stage.querySelector("iframe") !== null) return;
-  stage.replaceChildren(frameFor(item));
+  const frame = frameFor(item);
+  if (afterConnection) frame.addEventListener("load", () => {
+    if (afterConnection && frame.isConnected) { root.command(afterConnection); afterConnection = undefined; }
+  }, { once: true });
+  stage.replaceChildren(frame);
+  dawn?.stop(true);
+  dawn = undefined;
   shown = { mount: item.mount, url: item.url };
 }
 
@@ -202,7 +229,10 @@ async function render(): Promise<void> {
       if ((state as { ready?: unknown } | undefined)?.ready !== true) {
         // "Starting MOSS…" is never the end: after a long time with no daemon the root says so, and what to do (the
         // app keeps trying, and draws the shell as soon as a daemon answers).
-        note([(state as { down?: unknown } | undefined)?.down === true ? t("root.down") : t("root.starting")]);
+        connecting();
+        const engine = state as { down?: boolean; unverified?: boolean; environment?: string } | undefined;
+        localName = engine?.environment;
+        if (engine?.down) dawn?.fail(engine.unverified ? "MOSS Code can’t verify the local engine." : undefined);
         syncDrag();
         return;
       }
@@ -325,7 +355,7 @@ async function drawPage(which: "welcome" | "plugins" | "key" | null): Promise<vo
     return;
   }
   const close = () => void showPage(null);
-  if (which === "welcome") await showWelcome(pageHost, t, root.call, close);
+  if (which === "welcome") await showWelcome(pageHost, t, root.call, close, undefined, true, () => root.command("join-computer"));
   else if (which === "key") await showKey(pageHost, t, root.call, close);
   else await showPlugins(pageHost, t, root.call, close);
   syncDrag();
@@ -337,6 +367,7 @@ async function start(): Promise<void> {
   document.documentElement.lang = strings.lang;
   applyTokens(info.tokens);
   document.documentElement.dataset.material = info.context.material;
+  if (!info.context.safeMode && info.context.surface === undefined) connecting();
   drawBanner();
   bridge.onMessage(onMessage);
   // A page the main process wants shown before this document was ready (the welcome guide on a first start).

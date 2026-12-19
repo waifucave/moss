@@ -2,7 +2,7 @@
 // brings, MOSS's own `moss-code` among them), and a folder in their own computer's home, and starts it; the window then
 // shows its live tab. The folder is chosen in the app's own dialog (`ui.pick`, use `agent.start`): the page holds only a
 // token and the folder's name, never a path; `agent.start` is the person's press (`sessions.start`, one call per press).
-import { AgentMark, useCore, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
+import { AgentMark, SessionShard, useCore, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { plain } from "./local";
 import { S } from "./strings";
@@ -62,7 +62,7 @@ export function startChoice(agent: string, options: StartOptions | undefined, re
 }
 
 /** `layout`: "page" fills the window's main column under the title bar and scrolls; "panel" lays out in whatever container it is put in (a panel or a dialog about 420 to 560 px wide), assuming nothing about the window. */
-export function NewSession({ onStarted, layout = "page" }: { onStarted: (session: string) => void; layout?: "page" | "panel" }) {
+export function NewSession({ onStarted, firstProject, layout = "page" }: { firstProject?: boolean; onStarted: (session: string) => void; layout?: "page" | "panel" }) {
   const core = useCore();
   const [agents, setAgents] = useState<NewSessionAgent[] | undefined>();
   const [agent, setAgent] = useState<string | undefined>();
@@ -89,7 +89,7 @@ export function NewSession({ onStarted, layout = "page" }: { onStarted: (session
       const list = agentsHere(((b as { backends?: never[] } | undefined)?.backends ?? []), here);
       setAgents(list);
       setLast(last as RecentChoices | undefined);
-      const lastAgent = (last as { backend?: string } | undefined)?.backend;
+      const lastAgent = firstProject ? "moss-code" : (last as { backend?: string } | undefined)?.backend;
       setAgent((was) => was ?? list.find((a) => a.installed && a.id === lastAgent)?.id ?? list.find((a) => a.installed)?.id);
       if (((last as { folders?: number } | undefined)?.folders ?? 0) > 0) {
         const got = (await core?.call("ui.pick", { kind: "folder", use: "agent.start", recent: true, dialog: false }).catch(() => undefined)) as { recent?: { token?: string; name?: string }[] } | undefined;
@@ -143,8 +143,9 @@ export function NewSession({ onStarted, layout = "page" }: { onStarted: (session
   return (
     <section className="cl-new-session" data-layout={layout} aria-label={S.newSession}>
       <div className="cl-new-session__page">
-        <h1 className="cl-new-session__title">{S.newSession}</h1>
-        <p className="cl-new-session__detail">{S.newSessionDetail}</p>
+        {firstProject && <div className="cl-first-sun"><SessionShard id="session-5" size={76} /></div>}
+        <h1 className="cl-new-session__title">{firstProject ? "Where shall we work?" : S.newSession}</h1>
+        <p className="cl-new-session__detail">{firstProject ? "Choose a folder you trust. Other agents may need their own sign-in." : S.newSessionDetail}</p>
         <AgentList agents={agents} value={agent} onChange={setAgent} />
         {agent !== undefined && <ModelRow agent={agents?.find((a) => a.id === agent)?.name ?? agent} options={options[agent]} value={choice} onChange={(v) => setMade({ agent, ...v })} />}
         <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />

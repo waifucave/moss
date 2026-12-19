@@ -2,6 +2,7 @@
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
 import { MenuPanel } from "./MenuPanel";
+import { startConnection } from "@waifucave/moss-plugin-sdk/daybreak";
 import { autoOpenBot } from "./auto-open";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -47,6 +48,35 @@ export function App() {
   /** The bot whose own settings panel is open (its menu in the list, the top of its conversation, the side panel), if any. */
   // The person's look (MOSS Code's Settings sets the same one): main applies it to this window as it answers.
   useEffect(() => { void bridge().appearance?.().catch(() => undefined); }, []);
+  const startup = useRef<ReturnType<typeof startConnection> | undefined>(undefined);
+  const entered = useRef(false);
+  const localName = useRef<string | undefined>(undefined);
+  localName.current = view.localEnvironment;
+  const waiting = !entered.current && view.connection.kind !== "connected" && view.connection.kind !== "behind" &&
+    view.bots.length === 0 && !view.cards.length && !(view.connection.kind === "connecting" && view.connection.reason);
+  useEffect(() => {
+    if (!waiting) entered.current = true;
+    if (!waiting || settings) {
+      startup.current?.stop(!waiting);
+      startup.current = undefined;
+      return;
+    }
+    if (!startup.current) {
+      const host = document.createElement("div");
+      document.body.append(host);
+      startup.current = startConnection(host, "MOSS", {
+        environment: () => localName.current,
+        retry: () => { void bridge().retryEngine(); },
+        settings: (devices) => setSettings(devices ? { section: "devices" } : {}),
+      });
+    }
+    if (["unavailable", "stopped", "refused"].includes(view.connection.kind)) {
+      const why = view.connection.reason;
+      startup.current.fail(view.connection.kind === "refused" ? "The engine refused MOSS. Start MOSS again."
+        : why === "MOSS can't verify the engine." || why === "The engine has no token for MOSS yet." ? why : undefined);
+    }
+  }, [waiting, settings, view.connection.kind]);
+  useEffect(() => () => startup.current?.stop(), []);
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
   /** The test build's renders only: the bot panel's tab a scene opens it at (`botTab`), and a count of the scenes' opens, so each
    *  scene's open draws the panel afresh, on its face unless the scene names a tab (as a person's open always starts there). */
@@ -69,10 +99,18 @@ export function App() {
   /** The setup guide: `auto` until the engine's setup says whether it opens by itself; `open` once shown (it stays
    *  until the person finishes or skips it, even as the setup gets ready under it); `closed` after. Settings opens it. */
   const [guide, setGuide] = useState<"auto" | "open" | "closed">("auto");
+  const resume = useRef<SetupStep | undefined>(undefined);
   const [guideStep, setGuideStep] = useState<SetupStep | undefined>(undefined);
   useEffect(() => {
-    if (guide === "auto" && view.setup !== undefined && !view.setup.ready && !view.setup.dismissed) setGuide("open");
-  }, [guide, view.setup?.ready, view.setup?.dismissed]);
+    if (guide !== "auto" || !view.setup || view.setup.dismissed) return;
+    const saved = view.checkpoint;
+    const incomplete = saved === "model" || saved === "level" || saved === "sandbox" || saved === "face" || saved === "done";
+    if (!view.setup.ready || view.sharedSetup || incomplete) {
+      setGuideStep(view.setup.ready && incomplete ? saved : view.sharedSetup && view.setup.ready ? "inherit"
+        : view.firstRun && !view.setup.signedOut && !view.setup.providers.length ? "welcome" : "providers");
+      setGuide("open");
+    }
+  }, [guide, view.setup?.ready, view.setup?.dismissed, view.sharedSetup, view.checkpoint]);
   /** The test build's renders may draw a page without the strip, so the page itself shows whole. */
   const [menuScene, setMenuScene] = useState<string>();
   const [stripShown, setStripShown] = useState(true);
@@ -162,11 +200,11 @@ export function App() {
     return <div style={{ background: "#393735", width: 340, height: 620 }}><MenuPanel key={menuScene} preview={menuScene} /></div>;
   }
   return (
-    <div className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
+    <div inert={waiting && !settings} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
       <BotList view={shownView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
-        {banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
+        {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
@@ -179,11 +217,18 @@ export function App() {
         // covers the whole window, steps aside (kept as it is, its step too) and is back once no card waits.
         <div className="setup-holder" hidden={guideAside} data-setup-aside={guideAside ? "yes" : "no"}>
         <SetupGuide
-          setup={view.setup} botName={defaultBot?.name ?? "your bot"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
+          onStep={(step) => {
+            resume.current = step;
+            if (view.firstRun) void bridge().guideStep?.(step);
+          }}
+          pairing={view.pairing} firstRun={view.firstRun} setup={view.setup} botName={defaultBot?.name ?? "your bot"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
           onClose={() => setGuide("closed")}
-          onDone={() => {
+          onDone={(created) => {
+            resume.current = undefined;
+            void bridge().guideStep?.("finished");
             setGuide("closed");
-            if (defaultBot !== undefined) setPage({ bot: defaultBot.id });
+            if (created) setPage({ bot: created });
+            else if (defaultBot !== undefined) setPage({ bot: defaultBot.id });
             // Ready to type: the composer takes the focus once her conversation is drawn.
             setTimeout(() => document.querySelector<HTMLTextAreaElement>("[data-composer] textarea")?.focus(), 50);
           }}
@@ -199,7 +244,12 @@ export function App() {
           bots={view.bots} botsRun={view.botsRun} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} aside={dialogAside}
           {...(settings.section !== undefined ? { section: settings.section } : {})} {...(settings.item !== undefined ? { item: settings.item } : {})}
           onClose={() => setSettings(undefined)}
-          onSetupGuide={() => { setSettings(undefined); setGuideStep("providers"); setGuide("open"); }}
+          onSetupGuide={() => {
+            setSettings(undefined);
+            const saved = resume.current ?? view.checkpoint;
+            setGuideStep(view.setup?.ready && (saved === "level" || saved === "done" || saved === "face" || saved === "sandbox" || saved === "model") ? saved : "providers");
+            setGuide("open");
+          }}
           onWatchScreen={(c) => { setSettings(undefined); setWatching(c); }}
         />
       ) : null}

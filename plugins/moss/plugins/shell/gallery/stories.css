@@ -39,3 +39,8 @@
 .g-frame .cl-window > .cl-panel {
   height: 100%;
 }
+
+.day-example { height: 100%; box-sizing: border-box; }
+.day-example .setup__card { display: flex; flex-direction: column; gap: 10px; }
+.day-example :is(h1,p) { margin: 0; }
+.day-example button.day-primary { align-items: center; justify-content: center; }
