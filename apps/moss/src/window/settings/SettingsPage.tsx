@@ -66,6 +66,7 @@ export interface SettingsPageProps {
   onWatchScreen?: (computer: string) => void;
   pairing?: PairingRow | undefined;
   devicesRev?: number;
+  botsRun?: import("../../shared/view").BotsRunRow | undefined;
   /** How long a sign-in nobody finishes is waited for (the engine's 10 minutes; a test's shorter one). */
   accountWaitMs?: number;
 }
@@ -152,7 +153,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     ...(notices !== undefined ? { notifications: notices } : {}),
   };
   const extraSections: ExtraSection[] = [
-    { id: "devices", title: "Devices", index: ["Pair a device", "Relay", "Screen viewing"], render: () => <Devices s={s} pairing={props.pairing} onChanged={load} /> },
+    { id: "devices", title: "Devices", index: ["Pair a device", "Relay", "Screen viewing"], render: () => <Devices s={s} botsRun={props.botsRun} pairing={props.pairing} onChanged={load} /> },
     { id: "archived", title: "Archived bots", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
     ...(notices === undefined ? [{ id: "notifications", title: "Notifications", render: () => <Pending /> }] : []),
   ];
@@ -285,11 +286,14 @@ const KIND_WORDS: Record<string, string> = { desktop: "Computer", laptop: "Compu
 
 /** MOSS's Devices tab: its own content as it was (the devices, Pair a device, Relay, Screen viewing) until the pairing lane's
  *  changes are in; then it becomes the shared Devices page. */
-function Devices(props: { s: SettingsView | undefined; pairing: PairingRow | undefined; onChanged: () => void }) {
+function Devices(props: { botsRun: SettingsPageProps["botsRun"]; s: SettingsView | undefined; pairing: PairingRow | undefined; onChanged: () => void }) {
   const s = props.s;
   const [deviceNote, setDeviceNote] = useState<string | undefined>(undefined);
   return (
     <div className="ma2-tab" data-settings-tab="devices">
+      {props.botsRun && <p className="muted small" role="status">{props.botsRun.state === "paused"
+        ? `Bots paused. Can't reach ${props.botsRun.name ?? "the other environment"}`
+        : `Bots running on ${props.botsRun.name ?? "another environment"}`}</p>}
       {s?.attach !== undefined && s.attach !== "waiting" ? (
         <AttachRow
           entry={s.attach}

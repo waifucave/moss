@@ -22,7 +22,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
+import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -652,6 +652,18 @@ async function ready(): Promise<void> {
       if (JSON.stringify(params ?? null).length > LAYER_CALL_MAX) throw new LayerError("the call is too large");
       const client = pair.client;
       if (client === undefined) throw new LayerError("MOSS Code isn't running");
+      // Only our bundled Settings part can read settings.list. Include just the holder's
+      // display information, keeping device IDs and the rest of the lease in main.
+      if (method === "settings.list") {
+        const [settings, answer] = await Promise.all([
+          client.request<Record<string, unknown>>(method, params ?? {}, 30_000),
+          client.request<{ lease: unknown }>("main.get", {}, 5_000).catch(() => undefined),
+        ]);
+        const parsed = LeaseView.safeParse(answer?.lease);
+        if (!parsed.success) return settings;
+        const { heldBy, state } = parsed.data;
+        return { ...settings, botsRun: { heldBy, paused: state === "unreachable" } };
+      }
       // An install or an update downloads (up to 30 minutes for a large one); everything else answers within 30 s.
       return client.request(method, params ?? {}, method === "plugin.install" || method === "plugin.update" ? 30 * 60_000 : 30_000);
     },
@@ -1986,6 +1998,7 @@ function makePair(): Pair {
     if (method === "picture.frame" && program === "code" && params !== null && typeof params === "object") { remoteViewsNow?.frame(params as never); return; }
     if (method !== CORE_EVENT_NOTIFICATION || params === null || typeof params !== "object") return;
     const type = (params as { type?: unknown }).type;
+    if (type === "lease_changed" && program === "code" && LeaseChangedEvent.safeParse(params).success) refreshSettingsPart();
     if (type === "settings_changed" && program === "code") {
       const change = SettingsChangedEvent.safeParse(params);
       if (change.success && change.data.ids.includes("computers.mode")) refreshSettingsPart();
@@ -2147,6 +2160,7 @@ async function mounted(client: DaemonClient, hello: { mount?: MountList }): Prom
   if (program === "code") {
     await client.request("events.subscribe", { areas: ["host", "browser"] }, 5_000).catch((e: unknown) => { log(`browser: the tab events refused (${why(e)}); the host's state only`); return client.request("events.subscribe", { areas: ["host"] }, 5_000); }).catch(() => undefined);
     await client.request("events.subscribe", { areas: ["computers"] }, 5_000).catch(() => undefined);
+    await client.request("events.subscribe", { areas: ["devices"] }, 5_000).catch(() => undefined);
     refreshSettingsPart();
     // The state now (S2): a change between the hello and the subscription is not missed. An older engine has no read.
     hostStatusHeard(await client.request("host.status", {}, 5_000).catch(() => undefined));

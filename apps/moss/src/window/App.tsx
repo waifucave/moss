@@ -182,7 +182,7 @@ export function App() {
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (
         <SettingsPage
-          bots={view.bots} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} aside={dialogAside}
+          bots={view.bots} botsRun={view.botsRun} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} aside={dialogAside}
           {...(settings.section !== undefined ? { section: settings.section } : {})} {...(settings.item !== undefined ? { item: settings.item } : {})}
           onClose={() => setSettings(undefined)}
           onSetupGuide={() => { setSettings(undefined); setGuideStep("providers"); setGuide("open"); }}
