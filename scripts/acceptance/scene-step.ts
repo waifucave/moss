@@ -223,10 +223,10 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
     }
     return undefined;
   };
-  const pressIn = async (what: string, selector: string): Promise<void> => {
+  const pressIn = async (what: string, selector: string, text?: string): Promise<void> => {
     const at = await s.until(what, 30_000, async () => {
       for (const d of await cdp.documents()) {
-        const p = await cdp.centerOf(d.session, selector).catch(() => undefined);
+        const p = await cdp.centerOf(d.session, selector, text).catch(() => undefined);
         if (p !== undefined) return { session: d.session, p };
       }
       return undefined;
@@ -272,7 +272,34 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
       const shown = await inLayer<boolean>(cdp, id, ".moss-scene", `!!document.querySelector('.moss-scene__view canvas') && !document.querySelector('.moss-scene__overlay[role=status]') && [...document.querySelectorAll('.moss-scene__tree [role=treeitem]')].some(e => /Figure/.test(e.textContent))`);
       return shown?.value ? true : undefined;
     });
-    return `${detail}; 3D closed and reopened with Figure`;
+    // Go through Files as a person does. The earlier model came from a tool, which does not
+    // exercise Files' extension table or the scene plugin's model/* entry.
+    await openOwnPanel(cdp, "Files", 30_000);
+    await pressIn("the exported GLB in Files", "[role=treeitem]", "figure.glb");
+    const preview = await s.until("the exported GLB loaded in the model preview", 60_000, async () =>
+      inLayer<boolean>(cdp, id, '.moss-scene--preview[data-state="ready"] canvas', "true"));
+    // The canvas is cleared on composition. Read it in the frame OrbitControls requested,
+    // after the draw and before composition. This also works without Page.captureScreenshot on Linux.
+    const wheelFrame = async (delta: number, name: string) => {
+      const url = await cdp.evaluate(preview.session, `(async () => {
+        const c = document.querySelector('.moss-scene--preview canvas');
+        c.dispatchEvent(new WheelEvent('wheel', { deltaY: ${delta}, bubbles: true, cancelable: true }));
+        return new Promise(resolve => requestAnimationFrame(() => resolve(c.toDataURL('image/png'))));
+      })()`);
+      if (typeof url !== "string" || !url.startsWith("data:image/png;base64,")) return s.fail("no PNG from the model preview");
+      const png = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+      s.keep(name, png);
+      const frame = stats(png, { x: 0, y: 0, w: png.readUInt32BE(16), h: png.readUInt32BE(20) }, 1);
+      if (frame.variance < MIN_VARIANCE) s.fail(`blank model preview in ${name} (variance ${frame.variance})`);
+      return frame;
+    };
+    await sleep(500);
+    const near = await wheelFrame(-100, "model-near.png");
+    const far = await wheelFrame(500, "model-far.png");
+    const motion = changed(near, far);
+    if (motion.share < MIN_POSE_SHARE) s.fail(`the preview camera wheel changed only ${pct(motion.share)} of the canvas`);
+    if (!NO_CAPTURE) await s.picture("scene-file-preview");
+    return `${detail}; 3D closed and reopened with Figure; Files drew figure.glb, zoom changed ${pct(motion.share)} of its preview`;
   };
   if (NO_CAPTURE) {
     const boxedL = `${id}'s 3D panel opened from the session's ${where === "menu" ? "options page" : "tab row"}, a box added from its Add list showed in its list; graphics: ${graphics}`;
