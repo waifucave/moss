@@ -141,7 +141,7 @@ describe("the view", () => {
     expect(container.querySelector(".cl-conv-call")).toBeNull();
     fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
     expect(container.querySelector(".cl-conv-call .cl-conv-call")?.getAttribute("data-status")).toBe("succeeded");
-    expect(container.querySelector(".cl-conv-call .cl-conv-call")?.textContent).toContain("file contents");
+    expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")?.textContent).toBe("Line 1");
   });
 
   test("Show earlier calls the host", () => {
