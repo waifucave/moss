@@ -217,11 +217,31 @@ const SHOW_OPEN_QUESTION = `(async () => {
   if (box.top < 0 || box.bottom > window.innerHeight || box.height === 0) throw new Error('the open question card is not inside the viewport: ' + JSON.stringify({ top: box.top, bottom: box.bottom, height: window.innerHeight }));
 })()`;
 
-/** The README's conversation: the shimmer held mid-sweep, and the open question card and the status line both in view. */
+/** Compare actual frames, so a still canvas carrying the right mood label cannot pass. */
+function turnFaces(name: string, mood: "thinking" | "working"): string {
+  return `(async () => {
+    const faces = [".conversation__head", ".messages [data-status-line]"].map((where) => {
+      const c = document.querySelector(where + ' canvas[data-face="${name}"][data-mood="${mood}"]');
+      if (!c) throw new Error("Missing ${mood} face at " + where);
+      const b = c.getBoundingClientRect();
+      if (!b.width || b.top < 0 || b.bottom > innerHeight) throw new Error("Face outside the window at " + where);
+      return c;
+    });
+    const line = faces[1].parentElement;
+    if (!line.querySelector(".visually-hidden[role=status]")?.textContent || line.children.length !== 2)
+      throw new Error("Expected one face and its spoken status");
+    const first = faces.map((c) => c.toDataURL());
+    const moved = [false, false];
+    for (let frame = 0; frame < 5; frame++) {
+      await new Promise((resolve) => setTimeout(resolve, 130));
+      faces.forEach((c, i) => { if (c.toDataURL() !== first[i]) moved[i] = true; });
+    }
+    if (!moved.every(Boolean)) throw new Error("A ${mood} face stood still");
+  })()`;
+}
+
+/** The README's conversation has the open question and turn face in view. */
 const README_CONVERSATION = `(async () => {
-  const st = document.createElement("style");
-  st.textContent = ".status-line__text { animation-play-state: paused !important; animation-delay: -0.9s !important; }";
-  document.head.append(st);
   await new Promise((r) => setTimeout(r, 1200));
   const inView = (e) => { const b = e.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.bottom <= window.innerHeight; };
   const card = document.querySelector(".messages [data-kind=question][data-state=pending]");
@@ -557,10 +577,10 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-tab-bot-panel-long-model", models: "long", go: { bot: "juniper", botPanel: "juniper", botTab: "model", panel: false, strip: false }, run: LONG_MODEL_CHECK },
   { name: "settings-tab-bot-menu", go: { bot: "juniper", botPanel: false, panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 400)); const row = document.querySelector('[data-bot-row="juniper"]'); if (!row) throw new Error("no Juniper in the list"); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + 30 })); await new Promise((r2) => setTimeout(r2, 200)); if (!document.querySelector("[data-bot-menu]")) throw new Error("no menu on a secondary click"); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
-  // A running turn's one line: thinking, the browser, a file's name, a site's host.
-  { name: "status-thinking", go: { bot: "maple", panel: false, strip: false } },
-  { name: "status-file", go: { bot: "brook", panel: false, strip: false } },
-  { name: "status-web", go: { bot: "ada", panel: false, strip: false } },
+  // The bot's living face in the header and at the end of the conversation.
+  { name: "status-thinking", go: { bot: "maple", panel: false, strip: false, calm: false }, run: turnFaces("Maple", "thinking") },
+  { name: "status-file", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnFaces("Brook", "working") },
+  { name: "status-web", go: { bot: "ada", panel: false, strip: false, calm: false }, run: turnFaces("Ada", "working") },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   { name: "routine-edit", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-routine-edit]").click()` },
   { name: "memory", go: { page: "settings", bot: "juniper", botTab: "memory", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
@@ -712,7 +732,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             cardSetNow = wantCards;
             await sleep(1_500);
           }
-          await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ ...scene.go, calm: true })})`).catch(() => undefined);
+          await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})`).catch(() => undefined);
           // Let the conversation load, the sealed card frames draw and the faces settle.
           await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
           // A pairing the last scene left (its line, its card, its OK) is put away first, by a real press as a person's.
