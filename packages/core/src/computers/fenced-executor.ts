@@ -212,8 +212,13 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
 
   async function runOnce(tool: string, input: unknown, ctx: ToolRunContext, wants: string | undefined): Promise<{ output: unknown; isError: boolean }> {
       if (tool !== "Bash") return { output: { error: `${tool} doesn't run through this computer's executor; only Bash does` }, isError: true };
-      const i = (typeof input === "object" && input !== null ? input : {}) as { command?: unknown; timeoutMs?: unknown };
+      const i = (typeof input === "object" && input !== null ? input : {}) as { command?: unknown; timeoutMs?: unknown; shell?: unknown };
       if (typeof i.command !== "string" || i.command.length === 0) return { output: { error: "Bash: no command" }, isError: true };
+      // The call's own shell choice (`shell: "powershell"`): only Windows has PowerShell; on a Mac or Linux
+      // environment it is refused here, in one plain line, before anything runs. No choice: as before (bash).
+      const shell = i.shell === undefined ? undefined : i.shell === "bash" || i.shell === "powershell" ? i.shell : null;
+      if (shell === null) return { output: { error: `refused: a shell of ${JSON.stringify(String(i.shell))} isn't one this computer runs; name "bash" or "powershell"` }, isError: true };
+      if (shell === "powershell" && o.os !== "windows") return { output: { error: `refused: PowerShell runs only on a Windows environment; this one is ${o.os === "macos" ? "macOS" : o.os}` }, isError: true };
       const background = (i as { background?: unknown }).background === true && ctx.background === true;
       const asked = typeof i.timeoutMs === "number" && Number.isInteger(i.timeoutMs) && i.timeoutMs > 0 ? i.timeoutMs : BASH_DEFAULT_TIMEOUT_MS;
       // A background run is under no default timeout (it ends, is cancelled, or the link to its caller drops).
@@ -247,7 +252,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
         } else tmp = tempFor(ctx.as);
         const env = { ...base, ...(tmp === undefined ? {} : { TMPDIR: tmp }) };
         r = await spawner.run({
-          command: i.command, cwd: ctx.cwd, env, timeoutMs, signal: ctx.signal, who: { caller: ctx.as },
+          command: i.command, cwd: ctx.cwd, env, timeoutMs, signal: ctx.signal, who: { caller: ctx.as }, ...(shell === undefined ? {} : { shell }),
           ...(ctx.stdin === undefined ? {} : { stdinPort: ctx.stdin }),
           ...(live ? { onOutput: (text: string, stream: "stdout" | "stderr") => { streamed = { ...streamed, [stream]: true }; ctx.output(text, stream); } } : {}),
         });

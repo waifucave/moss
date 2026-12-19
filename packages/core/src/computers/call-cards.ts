@@ -166,12 +166,16 @@ function fieldsFor(computer: string, method: string, params: unknown): { kind: C
     }
     case "tool.run": {
       const tool = named(str(p.tool), "(no tool)");
-      const input = (typeof p.input === "object" && p.input !== null ? p.input : {}) as { command?: unknown; cwd?: unknown };
+      const input = (typeof p.input === "object" && p.input !== null ? p.input : {}) as { command?: unknown; cwd?: unknown; shell?: unknown };
       if (p.tool === "Bash" && typeof input.command === "string") {
+        const code = codeOr(input.command, "Command");
+        // A PowerShell choice is named on the card, as a detail row; a plain Bash command's card is as it was.
+        const shellRow = input.shell === "powershell" ? { label: "Shell", value: "PowerShell" } : undefined;
+        const shown = shellRow === undefined ? code : code.detail?.type === "rows" ? { detail: { type: "rows" as const, rows: [shellRow, ...code.detail.rows] } } : { ...code, detail: { type: "rows" as const, rows: [shellRow] } };
         return { kind: "tool", fields: {
           // A yes lets the command write the folder it runs in (lane XC step 3b, fence/peer-floor.ts), the card says so.
           title: text("Run a command from another computer"), what: text("Run this command? It can change files only in the folder below, not in the folders around it, and never its .git or settings that run later."), computer: on,
-          ...codeOr(input.command, "Command"), ...(typeof input.cwd === "string" ? { paths: pathsField([input.cwd]) } : {}),
+          ...shown, ...(typeof input.cwd === "string" ? { paths: pathsField([input.cwd]) } : {}),
         } };
       }
       return { kind: "tool", fields: {
