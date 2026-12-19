@@ -11,6 +11,8 @@ public struct ConversationScreen: View {
     @Environment(\.conversationScrollTo) private var scrollTarget
     @Environment(\.conversationScrollBy) private var scrollBy
     @Environment(\.botControls) private var botControls
+    @Environment(\.sessionControls) private var sessionControls
+    @State private var headerEdge = TranscriptHeaderEdge()
     /// The composer's camera, photo or file picker is over the conversation: its cards are not being looked at.
     @State private var composerCovering = false
     /// The Browser screen over the conversation: the tab the bot or session has open on the computer, watched live.
@@ -132,10 +134,18 @@ public struct ConversationScreen: View {
                 .environment(\.replyInterface, replyInterface)
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
-                .background { TranscriptPan().allowsHitTesting(false) }
+                .background { TranscriptPan(edge: headerEdge).allowsHitTesting(false) }
                 .cardContent()
             }
             .accessibilityIdentifier("conversation-transcript")
+            .safeAreaBar(edge: .top, spacing: 0) {
+                ChatHeader(bar: BotTopBar(bot: topBot, session: sessionControls,
+                    waiting: model.question != nil || waitingCards.contains { cards.note(for: $0) == nil },
+                    working: model.turnLine != nil, edge: headerEdge, mood: botMood,
+                    onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
+                    siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
+            }
+            .scrollEdgeEffectStyle(.soft, for: .top)
             }
           }
             .modifier(ScrollByHook(by: scrollBy))
@@ -269,26 +279,16 @@ public struct ConversationScreen: View {
             }
             .animation(movement, value: atEnd)
         }
-        // The link coming back: one quiet line in a fixed place under the top (the bot's top or the bar), wherever the person is
-        // in the conversation; the conversation is inset below it, so it never covers a message.
-        .safeAreaBar(edge: .top, spacing: 0) { if model.reconnecting { ReconnectingBar() } }
-        .modifier(BotTopChrome(bot: topBot, mood: botMood, onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil, siteIcon: model.browserTab?.icon))
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            // Only while the bot or session has a tab open that the computer lets this phone watch (a bot's has it in its own top).
-            if model.browserTab != nil, topBot == nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { watching = model.watchModel() } label: { SiteMark(icon: model.browserTab?.icon) }
-                        .accessibilityLabel("Browser")
-                        .accessibilityIdentifier("browser-button")
-                }
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .sheet(item: $shareFile) { f in ShareSheet(url: f.url) }
         #if DEBUG
         .overlay(alignment: .topTrailing) { if KeyboardTrace.shared.enabled { KeyboardReport() } }
+        .overlay {
+            if ProcessInfo.processInfo.arguments.contains("-measurePageEdges") {
+                WindowEdgeProbe().frame(width: 2, height: 2).allowsHitTesting(false)
+            }
+        }
         #endif
         .task { if topBot == nil { model.start() } }
         .onPreferenceChange(ComposerCoveringKey.self) { composerCovering = $0 }

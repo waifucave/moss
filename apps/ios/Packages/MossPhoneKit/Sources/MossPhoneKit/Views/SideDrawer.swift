@@ -121,8 +121,8 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             let frame = safe.frame(in: .global)
             let insets = safe.safeAreaInsets
             layers(insets: insets)
-                .environment(\.pageBounds, CGRect(x: frame.minX, y: frame.minY + insets.top,
-                                                 width: frame.width, height: max(0, frame.height - insets.top - insets.bottom)))
+                // This reader already occupies the safe rectangle in window coordinates.
+                .environment(\.pageBounds, frame)
                 .ignoresSafeArea(.container)
         }
     }

@@ -647,13 +647,6 @@ public struct MossCodeRoot: View {
                         .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
                 }
             }
-            .toolbar {
-                if !path.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("New session", systemImage: "square.and.pencil") { path = [] }
-                    }
-                }
-            }
         }
     }
 
@@ -679,9 +672,9 @@ public struct MossCodeRoot: View {
     /// A session's conversation, kept by the bar's model (a bar session's stays alive with its scroll place and draft).
     @ViewBuilder private func conversation(_ s: SessionRow) -> some View {
         let model = s.id == path.last?.id ? bar.conversation(for: s, autoSend: launch.sendsOnOpen) : (bar.keptConversation(s.id) ?? bar.conversation(for: s))
-        SessionConversationView(model: model, cards: cards, session: s)
+        ConversationScreen(model: model, cards: cards)
             .id("\(paired?.id ?? "")::\(s.id)")
-            .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
+            .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }))
     }
 
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.
@@ -799,29 +792,6 @@ public struct MossCodeRoot: View {
             #endif
         }
     }
-}
-
-struct SessionConversationView: View {
-    /// Kept by the tab bar (read once, heard live while it is on the bar or on screen).
-    let model: ConversationModel
-    let cards: CardsModel
-    let session: SessionRow
-    var body: some View {
-        ConversationScreen(model: model, cards: cards)
-            .safeAreaBar(edge: .top, spacing: 0) {
-                VStack(spacing: -12) {
-                    SessionShard(row: session, waiting: model.question != nil || cards.cards.contains {
-                        $0.session == session.id && cards.note(for: $0) == nil
-                    }, working: model.turnLine != nil, size: BotTopBar.faceSize)
-                    SessionTitle(title: session.title ?? "Session", subtitle: subtitle)
-                        .padding(.horizontal, 16).padding(.vertical, 6)
-                        .glassEffect(.regular, in: .capsule)
-                }
-                .padding(.horizontal, 22).padding(.bottom, 6)
-                .frame(maxWidth: .infinity)
-            }
-    }
-    private var subtitle: String { [AgentLook.of(session.backend).name, session.model].compactMap { $0 }.joined(separator: " · ") }
 }
 
 /// A coding session's name over the agent and model it runs, in the bar: each on one line, faded at its end when too long.

@@ -132,15 +132,15 @@ struct PhoneBar<Accessory: View>: View {
     @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
+        let safe = bounds
         VStack(spacing: 0) {
             accessory()
             if let tabs { tabs.padding(.bottom, extra) }
         }
         .frame(maxWidth: .infinity)
-        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { edge in
-            guard !bounds.isEmpty else { return }
-            extra = max(0, min(48, edge - bounds.maxY))
-        }
+        .onGeometryChange(for: CGFloat.self, of: { geo in
+            safe.isEmpty ? 0 : max(0, geo.frame(in: .global).maxY - safe.maxY)
+        }) { extra = $0 }
     }
 }
 

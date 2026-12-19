@@ -66,4 +66,21 @@ struct KeyboardReport: View {
             .onDisappear { trace.finish() }
     }
 }
+
+/// Independent of SwiftUI’s pageBounds: this is the physical window's safe rectangle.
+struct WindowEdgeProbe: UIViewRepresentable {
+    func makeUIView(context: Context) -> Marker { Marker() }
+    func updateUIView(_ uiView: Marker, context: Context) { uiView.setNeedsLayout() }
+
+    final class Marker: UIView {
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let window else { return }
+            let safe = window.safeAreaLayoutGuide.layoutFrame
+            isAccessibilityElement = true
+            accessibilityIdentifier = "window-safe-edges"
+            accessibilityLabel = "\(safe.minY),\(safe.maxY)"
+        }
+    }
+}
 #endif

@@ -4,11 +4,17 @@ import UIKit
 /// A short transcript can still dismiss the keyboard interactively, but its rubber band must
 /// not drag the last bubble through the field. Leave actual scrolling and long histories alone.
 struct TranscriptPan: UIViewRepresentable {
-    func makeUIView(context: Context) -> Marker { Marker() }
+    let edge: TranscriptHeaderEdge
+    func makeUIView(context: Context) -> Marker {
+        let marker = Marker()
+        marker.edge = edge
+        return marker
+    }
     func updateUIView(_ uiView: Marker, context: Context) {}
     static func dismantleUIView(_ uiView: Marker, coordinator: ()) { uiView.detach() }
 
     final class Marker: UIView {
+        weak var edge: TranscriptHeaderEdge?
         private weak var transcript: UIScrollView?
         private var lock: CGFloat?
         private var boundsObservation: NSKeyValueObservation?
@@ -27,6 +33,8 @@ struct TranscriptPan: UIViewRepresentable {
                     scroll.keyboardLayoutGuide.keyboardDismissPadding = ComposerView.restingHeight + ComposerMetrics.lift
                     scroll.bottomEdgeEffect.style = .soft
                     scroll.topEdgeEffect.style = .soft
+                    scroll.topEdgeEffect.isHidden = false
+                    edge?.interaction.scrollView = scroll
                     boundsObservation = scroll.observe(\.bounds, options: [.initial, .new]) { [weak self] _, _ in
                         MainActor.assumeIsolated { self?.updateViewport() }
                     }
@@ -46,6 +54,7 @@ struct TranscriptPan: UIViewRepresentable {
         func detach() {
             boundsObservation = nil
             transcript?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
+            if edge?.interaction.scrollView === transcript { edge?.interaction.scrollView = nil }
             transcript = nil
             lock = nil
         }
