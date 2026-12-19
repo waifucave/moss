@@ -101,21 +101,34 @@ export function spawnChild(argv: readonly string[], o: { cwd: string; env: Recor
   };
 }
 
+/** Whether a process group still has a member (its id is its old leader's pid, kept while any member lives). */
+const groupAlive = (pid: number): boolean => {
+  try { process.kill(-pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
+};
+
 /** SIGTERM to the process the engine started (a server's whole group or tree), and SIGKILL after the grace if it hasn't ended.
  *  Once it has ended, SIGKILL to what is left of its group (a child that didn't go with it). Only what the engine started is
- *  signalled, never anything by name. Settles when that is done, within the grace: the engine's stop waits for it, so the SIGKILL
- *  is never lost to an engine that exits first. */
-export function endChild(child: ServerChild, graceMs: number = SERVER_STOP_GRACE_MS): Promise<void> {
+ *  signalled, never anything by name. Settles once the process — and what is left of its group — is actually gone (within
+ *  the grace again after the SIGKILL, bounded): sending SIGKILL is not being gone, and the engine's stop waits for it, so
+ *  nothing it started is found still alive after the engine reports closed. */
+export async function endChild(child: ServerChild, graceMs: number = SERVER_STOP_GRACE_MS): Promise<void> {
   let ended = false;
   const exit = child.exited.then(() => { ended = true; }, () => { ended = true; });
   try { child.kill("SIGTERM"); } catch { /* it already ended */ }
   let t: ReturnType<typeof setTimeout> | undefined;
   const grace = new Promise<void>((r) => { t = setTimeout(r, graceMs); });
-  return Promise.race([exit, grace]).then(() => {
-    if (t !== undefined) clearTimeout(t);
-    if (!ended) try { child.kill("SIGKILL"); } catch { /* it already ended */ }
-    else try { child.killGroup?.("SIGKILL"); } catch { /* nothing of it is left */ }
-  });
+  await Promise.race([exit, grace]);
+  if (t !== undefined) clearTimeout(t);
+  if (!ended) try { child.kill("SIGKILL"); } catch { /* it already ended */ }
+  else try { child.killGroup?.("SIGKILL"); } catch { /* nothing of it is left */ }
+  let t2: ReturnType<typeof setTimeout> | undefined;
+  const again = new Promise<void>((r) => { t2 = setTimeout(r, graceMs); });
+  await Promise.race([exit, again]);
+  if (t2 !== undefined) clearTimeout(t2);
+  if (child.killGroup !== undefined && child.pid > 0) {
+    const until = Date.now() + graceMs;
+    while (groupAlive(child.pid) && Date.now() < until) await Bun.sleep(20);
+  }
 }
 
 /** The last lines a program wrote, kept for the log. */
