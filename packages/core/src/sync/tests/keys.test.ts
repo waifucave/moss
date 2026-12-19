@@ -290,7 +290,7 @@ describe("the person's keys across his environments", () => {
     expect(studio.notices).toHaveLength(1);
     const n = studio.notices[0]!;
     expect(n.kind).toBe("key-sync-conflict");
-    expect(n.text).toMatch(/^Your .+ and .+ were changed on two of your computers at about the same time; the ones from the computer shown are kept\.$/);
+    expect(n.text).toMatch(/^Your .+ and .+ were changed on two of your environments at about the same time; the ones from the environment shown are kept\.$/);
     expect(n.text).toContain(keyItemDisplayName(OPENAI));
     expect(n.text.includes(tree(laptop)) || n.text.includes(tree(studio))).toBe(false);
     expect(n.where).toEqual({ computer: tree(laptop) });

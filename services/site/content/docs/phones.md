@@ -33,7 +33,7 @@ A paired phone is a remote control for your environment. From it you can:
 - see activity, routines and usage;
 - lower an environment's approval level, so it asks more (a phone can't raise one: do that on the environment), choose which environment is the main one, and rename or remove your devices (choosing the main environment and removing a device each raise a card);
 - watch a bot's browser;
-- lend a bot its own browser: while MOSS is open on an iPhone, a bot can attach to the phone (`attach_environment`) and open its browser tabs there. See [One folder tree](/docs/environments/).
+- lend a bot its own browser: while MOSS is open on an iPhone, a bot can attach to the phone (`attach_environment`) and open its browser tabs there. See [One folder tree](/docs/computers/).
 
 It can't delete or edit a bot, pair a new device, install plugins or change MOSS's other settings.
 

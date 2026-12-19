@@ -49,8 +49,8 @@ describe("key origin on the setup guide's sign-in rows", () => {
 
   test("added on an environment, renews on another one", async () => {
     const { host } = await draw([{ index: 0, method: "oauth-pkce", state: "signed-in", from: { computer: "Studio", at: Date.now() - 5 * 60_000 }, renewsOn: { computer: "Studio", self: false } }]);
-    expect(host.querySelector("[data-moss-key-from]")?.textContent).toStartWith('welcome.added-on {"environment":"Studio","when":');
-    expect(host.querySelector("[data-moss-key-renews]")?.textContent).toBe('welcome.renews-on {"environment":"Studio"}');
+    expect(host.querySelector("[data-moss-key-from]")?.textContent).toStartWith('welcome.added-on {"computer":"Studio","when":');
+    expect(host.querySelector("[data-moss-key-renews]")?.textContent).toBe('welcome.renews-on {"computer":"Studio"}');
     expect(host.querySelector("[data-moss-sign-in-here]")).toBeNull();
     host.remove();
   });
@@ -58,7 +58,7 @@ describe("key origin on the setup guide's sign-in rows", () => {
   test("the renewing environment is off: Renew here instead, or sign in here; the button asks for that sign-in by its record id", async () => {
     const off = { computer: "Studio", self: false, waiting: "off", id: "named:codex-oauth:default" };
     const { host, calls } = await draw([{ index: 0, method: "oauth-pkce", state: "signed-in", renewsOn: off }]);
-    expect(host.querySelector("[data-moss-key-renews]")?.textContent).toBe('welcome.renews-off-here {"environment":"Studio"}welcome.renew-herewelcome.renew-orwelcome.sign-in-here-inlinewelcome.renew-end');
+    expect(host.querySelector("[data-moss-key-renews]")?.textContent).toBe('welcome.renews-off-here {"computer":"Studio"}welcome.renew-herewelcome.renew-orwelcome.sign-in-here-inlinewelcome.renew-end');
     (host.querySelector("[data-moss-renew-here]") as HTMLButtonElement).click();
     await new Promise((r) => setTimeout(r, 20));
     expect(calls.filter((c) => c.name === "welcome.renewHere").map((c) => c.params)).toEqual([{ signIn: "named:codex-oauth:default" }]);
@@ -83,7 +83,7 @@ describe("key origin on the setup guide's sign-in rows", () => {
 
   test("an engine that doesn't name the sign-in: the off line, and Sign in here makes the row's own sign-in call", async () => {
     const { host, calls } = await draw([{ index: 0, method: "oauth-pkce", state: "signed-in", renewsOn: { computer: "Studio", self: false, waiting: "off" } }]);
-    expect(host.querySelector("[data-moss-key-renews]")?.textContent).toBe('welcome.renews-off {"environment":"Studio"}welcome.sign-in-here');
+    expect(host.querySelector("[data-moss-key-renews]")?.textContent).toBe('welcome.renews-off {"computer":"Studio"}welcome.sign-in-here');
     (host.querySelector("[data-moss-sign-in-here]") as HTMLButtonElement).click();
     await new Promise((r) => setTimeout(r, 20));
     expect(calls.filter((c) => c.name === "welcome.signIn").map((c) => c.params)).toEqual([{ id: "moss/model-x", index: 0 }]);
@@ -108,7 +108,7 @@ describe("a key's origin moves while the guide is open", () => {
     auth = [{ index: 0, method: "api-key", state: "signed-in", from: { computer: "Studio", at: Date.now() - 60_000 } }];
     host.dispatchEvent(new Event("moss-keys-changed"));
     await new Promise((r) => setTimeout(r, 30));
-    expect(host.querySelector("[data-moss-key-from]")?.textContent).toStartWith('welcome.added-on {"environment":"Studio"');
+    expect(host.querySelector("[data-moss-key-from]")?.textContent).toStartWith('welcome.added-on {"computer":"Studio"');
     host.remove();
   });
 });

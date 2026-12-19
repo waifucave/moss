@@ -1,21 +1,17 @@
-// The ONE seam to the helper programs the video tools run (yt-dlp, its JavaScript runtime, ffmpeg). The release stages
-// them ONCE for MOSS's whole tree (yt-dlp too: a build carries all four, a source checkout none), at the tree's top (`plugins/moss/bin/<helper>/`, each helper in a folder of its own),
-// where this plugin runs them inside its fence and MOSS's sign-in child runs yt-dlp outside its sandbox (`staged:` in
-// its manifest; the engine checks every file of the helper's folder against the staged digests at each start). The host
-// builds the paths itself, there is no run-time path field; `programs()` answers them only when every one exists,
-// otherwise `undefined`, and WebFetch says plainly that the video tools aren't installed in this build yet. A test can
-// hand it paths instead.
+// MOSS's side of the helper programs the web plugin's video tools run (yt-dlp, its JavaScript runtime, ffmpeg). The
+// media half itself — and the `Programs` type it takes — is the web package's (`@waifucave/clover-web/media`); this
+// package never carries, downloads or looks for a program. MOSS stages them ONCE for its whole tree (yt-dlp too: a
+// build carries all four, a source checkout none), at the tree's top (`plugins/moss/bin/<helper>/`, each helper in a
+// folder of its own), where this plugin runs them inside its fence and MOSS's sign-in child runs yt-dlp outside its
+// sandbox (`staged:` in its manifest; the engine checks every file of the helper's folder against the staged digests
+// at each start). The host builds the paths itself, there is no run-time path field; `programs()` answers them only
+// when every one exists, otherwise `undefined`, and WebFetch says plainly that the video tools aren't installed in
+// this build yet. A test can hand it paths instead.
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import type { Programs } from "@waifucave/clover-web/media";
 
-export interface Programs {
-  /** The yt-dlp executable. */
-  ytDlp: string;
-  /** The JavaScript runtime yt-dlp needs for YouTube's player code (`--js-runtimes deno:<path>`). Only deno. */
-  jsRuntime: { kind: 'deno'; path: string };
-  /** The folder holding `ffmpeg` and `ffprobe` (`--ffmpeg-location`). */
-  ffmpegDir: string;
-}
+export type { Programs };
 
 /** Where the staging puts each helper under the tree's top folder (`root`), each in a folder of its own, for one platform:
  *  - yt-dlp on macOS: `bin/yt-dlp/yt-dlp_macos` (the single-file build, as the release saves it);
@@ -44,9 +40,9 @@ export function stagedPrograms(root: string, platform: NodeJS.Platform = process
   return files.every((f) => exists(f)) ? p : undefined;
 }
 
-/** The top folder of the web plugin's tree (`plugins/moss`: `src/extract` is two levels down in the plugin, which is
- *  two levels down in the tree, `plugins/web`). */
-const TREE_ROOT = resolve(import.meta.dir, '..', '..', '..', '..');
+/** The top folder of the web plugin's tree (`plugins/moss`: `src` is one level down in the plugin, which is two
+ *  levels down in the tree, `plugins/web`). */
+const TREE_ROOT = resolve(import.meta.dir, '..', '..', '..');
 
 let testPrograms: Programs | undefined;
 

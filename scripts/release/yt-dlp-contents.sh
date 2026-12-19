@@ -1,5 +1,5 @@
 #!/bin/bash
-# What a staged yt-dlp single file (a PyInstaller archive) carries, for the licence review (plugins/moss/plugins/web/src/extract/THIRD-PARTY.md):
+# What a staged yt-dlp single file (a PyInstaller archive) carries, for the licence review (plugins/moss/plugins/web/THIRD-PARTY.md):
 #   bash scripts/release/yt-dlp-contents.sh <the staged yt-dlp file> <the staged THIRD_PARTY_LICENSES.txt>
 # Prints the interpreter and library versions yt-dlp itself reports (`yt-dlp -v`), the archive's bundled shared libraries and Python
 # runtime files (PyInstaller's own archive viewer, installed from PyPI into a throwaway virtual environment: a CI runner only), the .dist-info folders of the Python packages

@@ -810,7 +810,7 @@ export function pluginRegistryMethods(o: {
       }
       const known = o.computerNames?.();
       const unknown = known === undefined ? [] : computers.filter((c) => !known.includes(c));
-      if (unknown.length > 0) throw new ContractError("invalid", `not one of your computers: ${unknown.slice(0, 8).join(", ")}`);
+      if (unknown.length > 0) throw new ContractError("invalid", `not one of your environments: ${unknown.slice(0, 8).join(", ")}`);
       o.pluginList!.setComputers(id, target, computers);
       return { applied: true as const };
     }),
@@ -822,7 +822,7 @@ export function pluginRegistryMethods(o: {
       const top = topPluginIdOf(id);
       if (top !== id) throw new ContractError("invalid", `${id} is part of ${top}; a whole plugin is left off an environment`);
       const device = o.deviceOfComputer?.(computer);
-      if (device === undefined) throw new ContractError("invalid", `not one of your computers: ${computer}`);
+      if (device === undefined) throw new ContractError("invalid", `not one of your environments: ${computer}`);
       o.pluginList!.setOptedOut(top, device, out);
       return { applied: true as const };
     }),

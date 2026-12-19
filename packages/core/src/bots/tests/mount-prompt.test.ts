@@ -9,7 +9,7 @@ describe("the other environments' files in the bot's prompt", () => {
     // Lane FS's measured costs: whole-project work goes to the computer (route.test.ts pins the forms this promises).
     expect(line).toContain("For git, builds and anything that walks a whole project in another environment's folder, start the command with `cd home/<Environment>/…`: it runs in that environment, where the files are local. The folder under `home/` is for this environment's own tools reading or editing those files.");
     expect(otherComputersLine({ computer: "Studio", scratch: "/s/bots/luna/scratch" })).not.toContain("walks a whole project");
-    expect(line).toContain("/s/bots/luna/scratch/home/<Computer>/");
+    expect(line).toContain("/s/bots/luna/scratch/home/<Environment>/");
     expect(line).toContain("doesn't `cd` into another environment reaches every environment's files there");
     expect(line).toContain("`cd home/…` into another environment runs in that environment");
     expect(line).toContain("only in the folder that command was let write");

@@ -5,6 +5,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { HostProcess } from "@waifucave/moss-protocol";
 import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
 import { SystemClock } from "../../clock/system-clock";
@@ -83,14 +84,21 @@ test("WebSearch and WebFetch over a real plugin-host link reach the fake search 
   expect(search.content.map((c) => c.text).join("\n")).toContain(FAKE_SEARCH_HIT);
   expect(exa.calls).toContain("web_search_exa");
 
-  const page = (await ask(4, "tools/call", { name: "WebFetch", arguments: { url: "https://mcp.exa.ai/acceptance-page", prompt: "what does it say" } })).result as { content: { text: string }[]; isError?: boolean };
+  const page = (await ask(4, "tools/call", { name: "WebFetch", arguments: { url: "https://mcp.exa.ai/acceptance-page", prompt: "what does it say" } })).result as { content: ({ type: "text"; text: string } | { type: "resource_link"; uri: string; name: string })[]; isError?: boolean };
   expect(page.isError ?? false).toBe(false);
-  expect(page.content.map((c) => c.text).join("\n")).toContain(FAKE_PAGE_TEXT);
+  const pageText = page.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+  expect(pageText).toContain("saved as a document file");
+  // No reader is wired on this harness's router (no `model.complete` handler): the prompt says so in one line.
+  expect(pageText).toContain("The reader model was not available for this document");
+  const pageDoc = page.content.find((c) => c.type === "resource_link") as { uri: string };
+  expect(readFileSync(fileURLToPath(pageDoc.uri), "utf8")).toContain(FAKE_PAGE_TEXT);
 
   // network:public: a public website outside the plugin's list, keyless, through the web safeguards.
-  const article = (await ask(5, "tools/call", { name: "WebFetch", arguments: { url: `https://${FAKE_PUBLIC_SITE}/article`, prompt: "x" } })).result as { content: { text: string }[]; isError?: boolean };
+  const article = (await ask(5, "tools/call", { name: "WebFetch", arguments: { url: `https://${FAKE_PUBLIC_SITE}/article`, prompt: "x" } })).result as { content: ({ type: "text"; text: string } | { type: "resource_link"; uri: string; name: string })[]; isError?: boolean };
   expect(article.isError ?? false).toBe(false);
-  expect(article.content.map((c) => c.text).join("\n")).toContain(FAKE_ARTICLE_TEXT);
+  expect(article.content.map((c) => (c.type === "text" ? c.text : "")).join("\n")).toContain("saved as a document file");
+  const articleDoc = article.content.find((c) => c.type === "resource_link") as { uri: string };
+  expect(readFileSync(fileURLToPath(articleDoc.uri), "utf8")).toContain(FAKE_ARTICLE_TEXT);
   // A name that resolves to a private address: refused, saying so, nothing reached.
   const inside = (await ask(6, "tools/call", { name: "WebFetch", arguments: { url: `https://${FAKE_PRIVATE_SITE}/x`, prompt: "x" } })).result as { content: { text: string }[]; isError?: boolean };
   expect(inside.isError).toBe(true);

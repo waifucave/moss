@@ -55,7 +55,7 @@ class Lines implements AsyncIterable<Uint8Array> {
 test("the doors refuse until the agents are up: a code-agent client is told to try again, a bridge hello is refused", async () => {
   const handlers = {};
   const doors = lateAgentDoors(handlers);
-  await expect(doors.codeAgent.open({ connId: 1, clientName: "x", toClient: () => {}, end: () => {} }, { cwd: "/" })).rejects.toThrow(/isn't running on this computer yet/);
+  await expect(doors.codeAgent.open({ connId: 1, clientName: "x", toClient: () => {}, end: () => {} }, { cwd: "/" })).rejects.toThrow(/isn't running on this environment yet/);
   expect(() => doors.codeAgent.input(1, "{}")).toThrow(/isn't running/);
   expect(await doors.bridge.gate.accept("token", "s_1", 1)).toEqual({ ok: false, reason: "no agents are running on this environment" });
   expect(Object.keys(handlers)).toEqual([]);

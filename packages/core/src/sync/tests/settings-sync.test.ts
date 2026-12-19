@@ -249,7 +249,7 @@ describe("a setting changed on both environments while apart", () => {
     console.log(`row: Studio's notice: ${a.notices.map((n) => n.text).join(" | ")}`);
     expect(a.notices).toHaveLength(1);
     expect(a.notices[0]!.kind).toBe("settings-sync-conflict");
-    expect(a.notices[0]!.text).toMatch(/^Your .*, .* and 1 more were changed on two of your computers at about the same time; the ones from the computer shown are kept\.$/);
+    expect(a.notices[0]!.text).toMatch(/^Your .*, .* and 1 more were changed on two of your environments at about the same time; the ones from the environment shown are kept\.$/);
     expect(a.notices[0]!.where).toEqual({ computer: tree(b) });
   });
 

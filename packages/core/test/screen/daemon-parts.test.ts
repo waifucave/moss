@@ -50,7 +50,7 @@ describe("startDaemonParts and the screen", () => {
     for (const name of ["screen.displays", "screen.watch", "screen.stop"]) expect([name, typeof handlers[name]]).toEqual([name, "function"]);
     const phone = "p".repeat(32);
     expect(await handlers["screen.displays"]!(as(phone), {})).toMatchObject({ displays: [], reason: "screen control isn't on Linux yet" });
-    await expect(handlers["screen.watch"]!(as(phone), { display: 1 })).rejects.toThrow(/not on this computer yet/);
+    await expect(handlers["screen.watch"]!(as(phone), { display: 1 })).rejects.toThrow(/not on this environment yet/);
   });
 
   test("an engine whose helper isn't beside it has none, and starts no process", async () => {

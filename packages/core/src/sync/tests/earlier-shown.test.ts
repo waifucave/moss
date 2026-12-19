@@ -179,7 +179,7 @@ describe("what an environment set aside stays in the person's view until it is c
     expect(before).toEqual(["one", "two"]);
     await w.meet();
     await waitFor("the laptop's copy of the studio's turn", () => conversation(w.host("Laptop")).includes("three"));
-    await waitFor("a refusal said with why", () => w.logs.some((l) => l.startsWith("Laptop") && /didn't take what this computer set aside \(refused\); trying again: .+; kept and shown here meanwhile/.test(l)));
+    await waitFor("a refusal said with why", () => w.logs.some((l) => l.startsWith("Laptop") && /didn't take what this environment set aside \(refused\); trying again: .+; kept and shown here meanwhile/.test(l)));
     // The cut log holds only the studio's; the person's conversation holds both, theirs after a note, each once.
     expect(conversation(w.host("Laptop"))).toEqual(["one", "three", "note:Earlier on Laptop", "two"]);
     expect(conversation(w.host("Laptop"), 1)).toEqual(conversation(w.host("Laptop"), 500));
@@ -294,7 +294,7 @@ describe("what an environment set aside stays in the person's view until it is c
     await flush();
     expect(conversation(w.host("Laptop"))).toEqual(["one", "two"]);
     await w.meet();
-    await waitFor("a busy refusal", () => w.logs.some((l) => l.startsWith("Laptop") && /didn't take what this computer set aside \(busy\); trying again: a turn/.test(l)));
+    await waitFor("a busy refusal", () => w.logs.some((l) => l.startsWith("Laptop") && /didn't take what this environment set aside \(busy\); trying again: a turn/.test(l)));
     // During: the laptop's log is the studio's now, and its own records are still in the conversation, late, after a note.
     const during = ["one", "three", "four", "note:Earlier on Laptop", "two"];
     await waitFor("the laptop's copy of the studio's turn", () => conversation(w.host("Laptop")).includes("four"));

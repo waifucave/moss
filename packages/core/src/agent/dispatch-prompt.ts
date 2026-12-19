@@ -64,7 +64,7 @@ export function dispatchSystemPrompt(opts: { exaKeyPresent?: boolean; computerOf
       : "Some tools are loaded on demand: Browser and CronList (and any MCP server's tools) are not in your tool list until you load them with ToolSearch — `select:Browser` loads Browser by name.",
     ...(computerTool === "ComputerV2"
       ? [
-        "EnvironmentV2 runs a short JavaScript script against this Mac's apps (bind an app, act, wait, read the state) in one call; the user approves each app once. Use it to look at or work in an app yourself; anything that changes files still goes to SpawnSession.",
+        "ComputerV2 runs a short JavaScript script against this Mac's apps (bind an app, act, wait, read the state) in one call; the user approves each app once. Use it to look at or work in an app yourself; anything that changes files still goes to SpawnSession.",
         "Click by the ref that state() or find() gives you — on a browser tab, inspect([x, y]) turns a point in a screenshot into one; a bare point click is the last resort. After a click meant to open or navigate something, check that it did (the page's address — Safari's extras.currentURL(), a tab's url() —, the window title, or state()) before telling the user it happened, or that it didn't.",
       ]
       : []),

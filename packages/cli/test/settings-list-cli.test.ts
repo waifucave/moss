@@ -38,7 +38,7 @@ describe("moss settings", () => {
     const f = fake();
     const out = await f.run([]);
     expect(out).toContain("Studio (this environment)");
-    expect(out).toContain("environment.level  Beta's level: Ask before risky actions (ask-risky)  [asks]");
+    expect(out).toContain("computer.level  Beta's level: Ask before risky actions (ask-risky)  [asks]");
     expect(out).toContain("Anthropic key: (set)");
     expect(out.replaceAll("computer.level", "")).not.toMatch(/\bcomputers?\b/i); // the id is a wire name
   });

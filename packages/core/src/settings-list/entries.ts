@@ -47,7 +47,7 @@ export interface SettingsSources {
   /** The plugins that are on and declare settings, by id. */
   pluginsWithSettings(): string[];
   /** The api-key sign-ins with a key stored: the plugin, the entry's index and the plugin's name. */
-  storedKeys(): Promise<{ pluginId: string; index: number; name: string }[]>;
+  storedKeys(failed?: () => void): Promise<{ pluginId: string; index: number; name: string }[]>;
   /** The bots this environment runs. */
   botsHere(): Promise<BotRecordView[]>;
 }
@@ -143,43 +143,55 @@ function shownValue(v: PluginSettingView): SettingValue | undefined {
   return undefined;
 }
 
+/** These values can change outside the settings event stream (including OS grants and relay configuration).
+ * Compare the same snapshot we build from. A failed probe never qualifies for reuse. */
+export async function readSettingsState(s: SettingsSources, failed: () => void) {
+  const self = s.self();
+  const quiet = async <T>(p: () => Promise<T>): Promise<T | undefined> => {
+    try { return await p(); } catch { failed(); return undefined; }
+  };
+  const [relay, screen, sandbox] = await Promise.all([
+    quiet(() => s.call("device.relay.get", {}) as Promise<RelayView>),
+    quiet(() => s.call("screen.permissions", {}) as Promise<{ available: boolean; screenRecording: boolean; accessibility: boolean; os?: string; session?: string }>),
+    self.os === "windows" ? quiet(() => s.call("sandbox.state", {}) as Promise<{ supported: boolean; kind: string; say: unknown }>) : Promise.resolve(undefined),
+  ]);
+  const { defaultModel, toolRows } = s;
+  const model = defaultModel ? await quiet(async () => blocking("settings list: default model", defaultModel)) : undefined;
+  const tools = toolRows ? await quiet(async () => blocking("settings list: tool permissions", toolRows)) : undefined;
+  return { self, main: s.mainName(), attach: s.attach(), relay, screen, sandbox, model, tools };
+}
+
 /** Builds this environment's list now. A part whose handler fails is left out (its section reads as empty), never the
  *  whole list. */
-export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]> {
-  const self = s.self();
+export async function buildOwnSettings(s: SettingsSources, state: Awaited<ReturnType<typeof readSettingsState>>, failed: () => void): Promise<OwnSetting[]> {
+  const { self, main, relay, screen, sandbox } = state;
   const out: OwnSetting[] = [];
   const quiet = async <T>(p: () => Promise<T>): Promise<T | undefined> => {
-    try { return await p(); } catch { return undefined; }
+    try { return await p(); } catch { failed(); return undefined; }
   };
   const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"]) =>
     out.push({ entry, ...(set ? { set } : {}) });
 
   const yieldTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
   point("settings list: reading environment settings");
-  const [ui, relay, screen, sandbox] = await Promise.all([
-    quiet(() => s.call("ui.settings", {}) as Promise<UiSettings>),
-    quiet(() => s.call("device.relay.get", {}) as Promise<RelayView>),
-    quiet(() => s.call("screen.permissions", {}) as Promise<{ available: boolean; screenRecording: boolean; accessibility: boolean; os?: string; session?: string }>),
-    self.os === "windows" ? quiet(() => s.call("sandbox.state", {}) as Promise<{ supported: boolean; kind: string; say: unknown }>) : Promise.resolve(undefined),
-  ]);
+  const ui = await quiet(() => s.call("ui.settings", {}) as Promise<UiSettings>);
   await yieldTurn();
   const pluginUi = await quiet(async () => s.appearance
     ? { plugins: blocking("settings list: themes and languages", s.appearance) }
     : s.call("plugin.ui", {}) as Promise<{ plugins: AppearancePlugin[] }>);
   const model = await quiet(async () => s.defaultModel
-    ? blocking("settings list: default model", s.defaultModel)
+    ? state.model
     : (await s.call("models.list", {}) as { default?: string }).default);
   const pluginName = (id: string): string => (id === "moss/base-theme" ? "Plain" : plainText(pluginUi?.plugins.find((p) => p.pluginId === id)?.name) || id);
 
   // ---- Account
-  const main = s.mainName();
   put({ id: "devices.main", section: "account", title: "Main environment", help: "The environment that runs your bots when it's on. Choose another in Devices: it asks on a card first.", apps: BOTH, kind: "state", value: main ?? null, belongs: "person", rule: "no" });
   if (sandbox?.supported === true) {
     put({ id: "sandbox.bash", section: "account", title: "Bash for bots", help: "Bots run their commands inside a protected area of this PC.", apps: BOTH, kind: "state", value: cut(plainText(sandbox.say) || sandbox.kind, 8192), belongs: "computer", rule: "here", hereLine: hereLine(self.name) });
   }
 
   // ---- Keys
-  for (const k of (await quiet(() => s.storedKeys())) ?? []) {
+  for (const k of (await quiet(() => s.storedKeys(failed))) ?? []) {
     put({ id: `key:${k.pluginId}#${k.index}`, section: "keys", title: cut(k.name, 200), help: "Replace the key, or remove it. A key is never shown again.", apps: BOTH, kind: "secret", set: true, belongs: "person", rule: "open" }, async (value) => {
       if (value === null) await s.call("plugin.auth.signOut", { id: k.pluginId, index: k.index });
       else await s.call("plugin.auth.signIn", { id: k.pluginId, index: k.index, key: value });
@@ -212,7 +224,7 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
     put({ id: "screen.permissions", section: "devices", title: "Screen viewing", help: "Lets your phone and your other environments watch and control this environment's screen.", apps: BOTH, kind: "state", value: state, belongs: "computer", rule: "here", hereLine: hereLine(self.name) });
   }
   // How an agent's tools reach another environment (the person's one mode, in the environments section).
-  const attach = s.attach() === "by-folder" ? "by-folder" : "attached";
+  const attach = state.attach === "by-folder" ? "by-folder" : "attached";
   put({
     id: "computers.mode", section: "devices", title: "How agents reach your other environments", help: "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.", apps: BOTH, kind: "choice",
     choices: [{ value: "attached", title: "Attached" }, { value: "by-folder", title: "By folder (Beta 1)" }], value: attach, belongs: "person", rule: "open",
@@ -273,7 +285,7 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
   // ---- Tools: one entry per plugin, for all of its tools (each tool's own value stays on the Tools page).
   await yieldTurn();
   const tools = await quiet(async () => s.toolRows
-    ? { plugins: blocking("settings list: tool permissions", s.toolRows) }
+    ? { plugins: state.tools ?? [] }
     : during("settings list: tool permissions", () => s.call("tool.permissions", {})) as Promise<{ plugins: ReturnType<NonNullable<SettingsSources["toolRows"]>> }>);
   for (const p of (tools?.plugins ?? []).slice(0, 64)) {
     const values = new Set(p.tools.map((t) => t.permission));

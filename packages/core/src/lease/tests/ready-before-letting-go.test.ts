@@ -274,7 +274,9 @@ describe("what an environment remembers once it holds the bots (two real coordin
     const w = await movedToB();
     // The bots leave B (moved back, then the computer they went to stopped): nobody runs them, and B is the chosen main.
     await w.b.lease.release();
-    await waitFor(() => w.b.lease.canAct(), 8_000);
+    // B re-acquires on its coordinator's next read/takeover cycles: the same 15 s the hand-over waits above
+    // allow, not 8 s (once starved past 8 s on a loaded runner while every cycle was still to come).
+    await waitFor(() => w.b.lease.canAct(), 15_000);
   }, 40_000);
 
   test("a take that came while B already held them doesn't skip the next wait for a holder that is still asking", async () => {

@@ -325,7 +325,7 @@ export const COWORK_TOOL_DENYLIST = freezeAll<CoworkDeniedTool>([
  */
 export const COWORK_UNBUILT_CAPABILITY_SERVERS = freezeAll<CoworkUnbuiltServer>([
   { key: "sessions", kind: "never", cite: [MESSAGING], why: "SpawnSession and ListSessions only reach host sessions." },
-  { key: "computer", kind: "opt-in", cite: [HOST_CAPABILITY], why: "The older environment tool: the same host capability as computer_v2, off by default." },
+  { key: "computer", kind: "opt-in", cite: [HOST_CAPABILITY], why: "The older computer tool: the same host capability as computer_v2, off by default." },
   { key: "computer_v2", kind: "opt-in", cite: [HOST_CAPABILITY], why: "A separate host capability, unavailable by default." },
   { key: "browser", kind: "opt-in", cite: [HOST_CAPABILITY], why: "A separate host capability, unavailable by default." },
   { key: "office", kind: "opt-in", cite: [HOST_CAPABILITY], why: "A separate host capability, unavailable by default." },
@@ -362,7 +362,7 @@ export const COWORK_DYNAMIC_TOOL_FAMILIES = freezeAll<CoworkDynamicToolFamily>([
 
 export const COWORK_DECISIONS: readonly Readonly<CoworkDecision>[] = Object.freeze([
   {
-    id: "D1", status: "settled", by: "spec", title: "Mac-side tools in v1 (Browser, Office, ComputerV2, Environment)",
+    id: "D1", status: "settled", by: "spec", title: "Mac-side tools in v1 (Browser, Office, ComputerV2, Computer)",
     resolution: "None is offered. The contracts make browser, Office, computer use and Xcode \"separate host capabilities with current grants and validated location/artifact references; unavailable by default without that capability\", and the spec calls them \"separate explicit opt-ins\".",
     why: "No grant or path validation exists, so there is nothing to offer. As a result no allowlisted tool executes on the Mac: the host rows are brokers that carry out a message, a schedule or a question on the guest's behalf, and none of them runs a command or opens a path the guest gives it. Which capability comes first, and with what grant, is a later question, not a v1 one.",
     cite: [TRUST, GUEST_FIRST],

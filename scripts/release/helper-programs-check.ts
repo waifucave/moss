@@ -7,7 +7,7 @@
 // carry it, byte for byte the pinned file (its SHA-256), with the licence texts that travel with it, and every row that needs
 // a program runs on the built tree itself (the signing rows on a COPY of its bin/, as they sign it again).
 //
-//   - every helper is there where `programs()` looks for it (plugins/moss/plugins/web/src/extract/programs.ts), and each
+//   - every helper is there where `programs()` looks for it (plugins/moss/plugins/web/src/programs.ts), and each
 //     starts: `yt-dlp --version` prints the pinned release, `deno --version` the pinned one, `ffmpeg -version` and
 //     `ffprobe -version` run;
 //   - the size each helper's folder adds to the tree;
@@ -38,7 +38,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { helperPaths, type Programs } from "../../plugins/moss/plugins/web/src/extract/programs";
+import { helperPaths, type Programs } from "../../plugins/moss/plugins/web/src/programs";
 import { walkTree } from "./bundled-plugins";
 import { machOFiles, nativeIdentifier } from "./build";
 import { codesignArgs, parseCodesignDisplay, parseEntitlementKeys } from "./lib";

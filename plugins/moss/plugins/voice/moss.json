@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "MOSS Voice",
-  "description": "Your bots' voices: it speaks their replies aloud in each bot's voice, one at a time on this computer, through the voice provider the bot uses (Fish Audio, or another you add), and hears what you say with push-to-talk. Turned off, bots are text-only.",
+  "description": "Your bots' voices: it speaks their replies aloud in each bot's voice, one at a time on this environment, through the voice provider the bot uses (Fish Audio, or another you add), and hears what you say with push-to-talk. Turned off, bots are text-only.",
   "engines": {
     "moss": "^1.0.0"
   },

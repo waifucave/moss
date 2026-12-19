@@ -20,7 +20,7 @@ export const STATUS_WORDS = {
   edit: "Editing {}",
   editBare: "Editing a file",
   browser: "Using the browser",
-  computer: "Using the environment",
+  computer: "Using the computer",
   bot: "Making a bot",
   routine: "Making a routine",
   memory: "Saving to memory",

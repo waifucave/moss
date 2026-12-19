@@ -53,6 +53,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   relaySetFails = false;
   const notices = fakeApi({ settings: { ...extra.seed } });
   const core = fakeCore({
+    "settings.list": () => ({ computers: [] }),
     "plugin.settings.get": async ({ id }) => {
       if (id !== "moss/notifications") throw new Error("unknown plugin");
       const settings = Array.from(notices.stored, ([key, value]) => ({ key, value }));
@@ -132,6 +133,16 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
 }
 
 describe("settings on the runtime", () => {
+  test("the list is read once across idle redraws, then again on the app's change or reconnect signal", async () => {
+    const { core, reopen } = await mount({ section: "devices" });
+    const reads = () => core.calls.filter((c) => c.method === "settings.list").length;
+    await reopen({ section: "devices" });
+    await act(async () => { core.emit("device_changed", {}); await settle(); });
+    expect(reads()).toBe(1);
+    await act(async () => { core.emit("moss.settings.invalidate", {}); await settle(); });
+    expect(reads()).toBe(2);
+  });
+
   test("the Windows sandbox's row: the engine's sentence and its button; a press asks the engine once; nothing where it has no answer or it isn't Windows", async () => {
     sandboxNow = { supported: true, kind: "missing", say: "Bots can't run commands on this environment yet.", button: "Set up", working: false, last: { result: "declined", say: "You said no, so bots can't run commands on this computer." } };
     const { core } = await mount({ section: "account" });
@@ -519,7 +530,7 @@ describe("settings on the runtime", () => {
   test("Devices: each row says what the device is and when it was last seen; the relay is read, chosen and saved at once; a relay plugin is listed and not offered", async () => {
     const { core } = await mount({ section: "devices" });
     const row = (name: string) => screen.getByText(name).closest("[data-item]") as HTMLElement;
-    expect(row("Studio").textContent).toContain("Computer");
+    expect(row("Studio").textContent).toContain("Environment");
     expect(row("Studio").textContent).toContain("Online now");
     expect(row("iPhone").textContent).toContain("Phone");
     // A computer's answer keys as four words, read-only (lane XC, xc-6): what a "new key" card on another computer shows.

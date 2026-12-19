@@ -542,7 +542,7 @@ describe("removing MOSS, as the page says", () => {
   test("Erase everything, and what it leaves, in the engine's and the app's own words", () => {
     const src = (...p: string[]) => readFileSync(join(REPO_ROOT, ...p), "utf8");
     const outcome = src("apps", "moss", "src", "main", "erase-outcome.ts");
-    for (const said of ["MOSS is starting fresh on this computer.", "MOSS couldn't erase everything."]) {
+    for (const said of ["MOSS is starting fresh on this environment.", "MOSS couldn't erase everything."]) {
       expect(outcome).toContain(`"${said}"`);
       expect(page).toContain(`**${said}**`);
     }

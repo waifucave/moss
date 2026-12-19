@@ -66,8 +66,9 @@ export const BOT_PUSH_ENTRIES = 8;
 export const KEPT_DIR = "kept-instructions";
 export const KEPT_MAX = 5;
 
-/** A definition as it arrives: the record's fields (no unknown ones) and the instructions. */
-export const SyncedBot = BotRecord.omit({ record: true, id: true, createdAt: true }).extend({ instructions: z.string().max(INSTRUCTIONS_MAX_CHARS) }).strict();
+/** A definition as it arrives: the record's fields and the instructions, loose — a field a newer build adds is
+ *  kept and passed on, never a reason to skip the bot. */
+export const SyncedBot = BotRecord.omit({ record: true, id: true, createdAt: true }).extend({ instructions: z.string().max(INSTRUCTIONS_MAX_CHARS) }).loose();
 
 /** The value's canonical text: keys sorted at every level, nothing undefined. */
 export function canonicalBot(value: unknown): string {

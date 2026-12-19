@@ -347,6 +347,24 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("idle Settings asks once across redraws and link samples, then reads a changed mode", async () => {
+    const { e, engine, used } = await setup();
+    const draw = () => h(SettingsPage, { bots: [], section: "devices", devicesRev: engine.view().devicesRev ?? 0 });
+    const r = render(draw());
+    await until(() => callsOf(e, "settings.list").length === 1);
+    for (let rttMs = 1; rttMs <= 5; rttMs++) {
+      engine.notification("core.event", { type: "device_changed", device: {
+        id: "devphone000000000001", name: "Phone", kind: "phone", lastSeenAt: 1_780_000_000_000, link: { rttMs },
+      } });
+      await act(async () => { r.rerender(draw()); });
+    }
+    expect(used.filter((call) => call === "settings")).toHaveLength(1);
+    engine.notification("core.event", { type: "settings_changed", ids: ["computers.mode"] });
+    await act(async () => { r.rerender(draw()); });
+    await until(() => callsOf(e, "settings.list").length === 2);
+    r.unmount();
+  });
+
   test("Devices holds how agents reach other environments, from the one settings list, and a pick is kept there", async () => {
     const { e } = await setup();
     const r = render(h(SettingsPage, { bots: [], section: "devices" }));

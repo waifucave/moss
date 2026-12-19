@@ -5,12 +5,12 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { classifyYtDlpError, rangePastEnd } from "../src/extract/resolve/ytdlp";
-import { businessFailure, classifyBusinessError, parseShareLink } from "../src/extract/resolve/wechat";
-import { applyRenewal } from "../src/extract/seam";
-import { STALE_PARTIAL_AGE_MS, discardPartial, partialPathFor, promotePartial, sweepStalePartials } from "../src/extract/util/partials";
-import { run } from "../src/extract/util/run";
-import { fetchToFile } from "../src/extract/util/download";
+import { classifyYtDlpError, rangePastEnd } from "@waifucave/clover-web/media";
+import { businessFailure, classifyBusinessError, parseShareLink } from "@waifucave/clover-web/media";
+import { applyRenewal } from "@waifucave/clover-web/media";
+import { STALE_PARTIAL_AGE_MS, discardPartial, partialPathFor, promotePartial, sweepStalePartials } from "@waifucave/clover-web/media";
+import { run } from "@waifucave/clover-web/media";
+import { fetchToFile } from "@waifucave/clover-web/media";
 
 const mk = (p: string) => mkdtempSync(join(tmpdir(), p));
 

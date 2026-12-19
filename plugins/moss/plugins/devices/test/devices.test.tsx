@@ -66,7 +66,7 @@ describe("the Devices tab's model", () => {
   test("each row: what it is, how it is linked or when it was seen, its round trip under the pointer", () => {
     const rows = deviceRows(DEVICES, NOW);
     expect(rows[0]).toEqual({ id: "studio", title: "Studio", side: "Environment · this device · main", state: "online", status: "Running", detail: null, quiet: false });
-    expect(rows.find((r) => r.id === "laptop")).toMatchObject({ side: "Computer", status: "Same network", detail: "3 ms round trip" });
+    expect(rows.find((r) => r.id === "laptop")).toMatchObject({ side: "Environment", status: "Same network", detail: "3 ms round trip" });
     expect(rows.find((r) => r.id === "box")).toMatchObject({ side: "Server", status: "Through waifucave relay (slow)", detail: "48 ms round trip" });
     expect(rows.find((r) => r.id === "chrome")).toMatchObject({ side: "Browser", status: "Direct", detail: null });
     expect(rows.find((r) => r.id === "phone")).toMatchObject({ state: "offline", status: "Seen 3 h ago", detail: "Last linked through waifucave relay", quiet: true });

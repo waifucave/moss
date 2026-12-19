@@ -147,7 +147,7 @@ describe("a fork between two environments, end to end", () => {
     if (busy) {
       // The laptop's copy follows the studio's own records; its set-aside run is refused busy, and asked again.
       await waitFor("the laptop's copy", () => texts(laptop).includes("four"));
-      await waitFor("a busy refusal", () => w.logs.some((l) => l.startsWith("Laptop") && /didn't take what this computer set aside \(busy\); trying again/.test(l)));
+      await waitFor("a busy refusal", () => w.logs.some((l) => l.startsWith("Laptop") && /didn't take what this environment set aside \(busy\); trying again/.test(l)));
       expect(texts(studio)).not.toContain("two");
       expect(laptop.earlier("b_alpha")[0]?.delivered).toBeUndefined();
       w.drivers.get("Studio")!.end({ text: "reply four" });

@@ -130,7 +130,7 @@ const clampWait = (v: unknown, dflt: number): number => (typeof v === "number" &
 
 function errorSentence(err: unknown): string {
   const m = err instanceof Error ? err.message : String(err);
-  if (/MOSS isn't running on this computer/.test(m)) return ENGINE_DOWN;
+  if (/MOSS isn't running on this environment/.test(m)) return ENGINE_DOWN;
   const first = m.trim().split("\n")[0] ?? "";
   return (first || "something went wrong").slice(0, 400);
 }

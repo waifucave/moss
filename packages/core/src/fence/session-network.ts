@@ -372,7 +372,7 @@ export class SessionNetworks {
       const key = why.replace(/\d+/g, "#").slice(0, 160);
       if (!this.#told.has(key) && this.#told.size < MAX_TOLD) {
         this.#told.add(key);
-        try { this.#o.tell?.(session, `Local ports are unavailable on this computer: a server or helper that a bot or a coding session starts in one command can't be reached by its next command here (${why}). Every command still runs, in its own isolated network, as before.`); } catch { /* telling never fails the open */ }
+        try { this.#o.tell?.(session, `Local ports are unavailable on this environment: a server or helper that a bot or a coding session starts in one command can't be reached by its next command here (${why}). Every command still runs, in its own isolated network, as before.`); } catch { /* telling never fails the open */ }
       }
       return undefined;
     };

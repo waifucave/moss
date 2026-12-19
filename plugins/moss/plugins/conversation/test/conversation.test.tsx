@@ -690,7 +690,7 @@ describe("questions", () => {
     renderView({ items: [QUESTION_MULTI], onAnswerQuestion });
     expect(screen.getByText("Computers")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Studio"));
-    fireEvent.click(screen.getByLabelText(/Cloud computer/));
+    fireEvent.click(screen.getByLabelText(/Cloud environment/));
     const [first, second] = screen.getAllByRole("textbox") as HTMLInputElement[];
     fireEvent.change(first!, { target: { value: "the old NAS" } });
     fireEvent.click(screen.getByLabelText("2:00"));
