@@ -94,6 +94,29 @@ describe("this environment's list", () => {
     expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.material", value: "glass" }))).code).toBe("invalid");
   });
 
+  test("a phone changes only listed face traits and the app reads the saved choices", async () => {
+    const w = world();
+    const face = { shape: "cup", color: "coral", eyes: "round", temper: "steady", material: "flat", seed: 777 } as const;
+    const saved = { ...face };
+    w.sources.botsHere = async () => [{ id: "pip", name: "Pip", face: { ...saved }, mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }];
+    const call = w.sources.call;
+    w.sources.call = async (method, params) => {
+      if (method === "bot.edit") Object.assign(saved, (params as { patch: { face: object } }).patch.face);
+      return call(method, params);
+    };
+    for (const [key, value] of Object.entries({ shape: "drop", color: "mint", eyes: "calm", temper: "bright", material: "glow" })) {
+      const id = "bot:pip." + key;
+      await w.list.set(phone, { computer: "Studio", id, value });
+      const [desktop] = await w.list.list(app, "Studio");
+      expect(desktop!.entries.find((e) => e.id === id)?.value).toBe(value);
+      expect((await refusal(w.list.set(phone, { computer: "Studio", id, value: "unknown" }))).code).toBe("invalid");
+    }
+    expect(saved.seed).toBe(777);
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.seed", value: 42 }))).code).toBe("not_found");
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.name", value: "a".repeat(81) }))).code).toBe("invalid");
+    expect(w.calls.filter((c) => c.method === "bot.edit")).toHaveLength(5);
+  });
+
   test("ten idle minutes and unchanged device and lease events schedule no further builds", () => {
     const { registry, sources } = world();
     jest.useFakeTimers();
