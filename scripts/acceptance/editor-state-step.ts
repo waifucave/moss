@@ -537,9 +537,7 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     // A setting and a keybinding, in the editor's own files.
     await writeOwnFile(ctx, s, "Preferences: Open User Settings (JSON)", `{ "${STATE_SETTING.key}": ${STATE_SETTING.value}, "editor.minimap.enabled": true }`, join(userDir(ctx), "settings.json"), STATE_SETTING.key);
     await writeOwnFile(ctx, s, "Preferences: Open Keyboard Shortcuts (JSON)", `[{ "key": "${STATE_KEY.key}", "command": "${STATE_KEY.command}" }]`, join(userDir(ctx), "keybindings.json"), STATE_KEY.command);
-    // Both files written and closed: the split back, as the person leaves the panel.
-    await fillPanel(ctx, s, false);
-    // The editors closed but the file, left open; then the side bar widened.
+    // The editors closed but the file, left open; then the side bar widened (still filled: below).
     await palette(ctx, s, "View: Close All Editors");
     out(`state_file_reopened_by=${await openFile(ctx, s)}`);
     await until(`${EDITOR_FILE}'s tab`, 20_000, async () => ((await facts(ctx, s)).tabs.some((t) => t.includes(EDITOR_FILE)) ? true : undefined));
@@ -555,6 +553,10 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     if (f1.sidebar - w0 < WIDEN_BY / 2) fail(`the side bar didn't widen (${w0} px, then ${f1.sidebar} px)`);
     if (f1.restrictedBadge) fail("the folder still shows Restricted Mode after the Trust button");
     if (f1.breadcrumbs) fail("the breadcrumbs are still shown after the setting");
+    // The split back, as the person leaves the panel: the widening above was done filled because at the panel's own width the
+    // workbench's grid squeezes the side bar back to its minimum (the editor pane keeps its minimum width; windows, run
+    // 50458636650: filled 398->758 for the trust, split back, then the drag left it at 170 px).
+    await fillPanel(ctx, s, false);
     // Text typed in the open file and NOT saved (the backup row's; its failure is that row's alone).
     st.backup = await typeUnsaved(ctx, s).catch((e: Error) => `not typed: ${e.message.slice(0, 200)}`);
     out(`state_unsaved=${st.backup}`);
