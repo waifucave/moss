@@ -289,7 +289,7 @@ fun ConversationScreen(
     // Code answers use the entire column, including their bubble.
     val replyStyle = ReplyStyle.of(model.kind)
     val side = 22.dp
-    val headerHeight = if (bot != null) BOT_TOP_HEIGHT else if (largeText()) 148.dp else 116.dp
+    val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight()
     val appCtx = LocalContext.current
     CompositionLocalProvider(LocalReplyInterface provides reply) {
     // Both headers float over the transcript.
@@ -496,12 +496,16 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
     }
 }
 
+// Reserve the extra room for text by reducing the decorative shard at accessibility sizes.
+@Composable
+private fun sessionHeaderHeight() = if (largeText()) 110.dp else 116.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     val session = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session ?: return
-    val height = if (largeText()) 148.dp else 116.dp
+    val height = sessionHeaderHeight()
     Box(Modifier.fillMaxWidth().height(height).softTop().padding(horizontal = 8.dp).testTag("session-top")) {
         CenterAlignedTopAppBar(
             title = {}, windowInsets = WindowInsets(0, 0, 0, 0),
@@ -511,10 +515,10 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onB
         )
         Column(Modifier.align(Alignment.TopCenter).padding(top = 5.dp).widthIn(max = 264.dp)
             .semantics(mergeDescendants = true) { heading() }, horizontalAlignment = Alignment.CenterHorizontally) {
-            PersonalShard(session, 50.dp, working = model.isRunning)
+            PersonalShard(session, if (largeText()) 26.dp else 50.dp, working = model.isRunning)
             Column(Modifier.background(c.card.copy(alpha = .94f), RoundedCornerShape(22.dp))
                 .padding(horizontal = 16.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                NameText(session.title ?: "Session", MossType.name.copy(fontSize = MossType.line.fontSize), c.text, Modifier.testTag("session-title"))
+                NameText(session.title ?: "Session", MossType.line.copy(fontWeight = MossType.name.fontWeight), c.text, Modifier.testTag("session-title"))
                 NameText(listOfNotNull(AgentLook.of(session.backend).name, session.computer, session.model).joinToString(" · "),
                     MossType.small, c.secondary, Modifier.testTag("session-subtitle"))
             }
