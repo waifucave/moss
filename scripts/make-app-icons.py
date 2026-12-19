@@ -99,10 +99,8 @@ def write_ico(pngs: dict[int, bytes], path: pathlib.Path):
 def write_icns(images: dict[int, Image.Image], path: pathlib.Path, tmp: pathlib.Path):
     iconset = tmp / "icon.iconset"
     iconset.mkdir(exist_ok=True)
-    names = {16: "icon_16x16.png", 32: "icon_16x16@2x.png", 64: "icon_32x32@2x.png", 128: "icon_128x128.png", 256: "icon_128x128@2x.png", 512: "icon_512x512.png", 1024: "icon_512x512@2x.png"}
-    # 32x32 plain reuses the 32 render; iconutil wants the full standard set.
-    names[32] = "icon_32x32.png"
-    for px, name in names.items():
+    names = [(32, "icon_16x16@2x.png"), (32, "icon_32x32.png"), (64, "icon_32x32@2x.png"), (128, "icon_128x128.png"), (256, "icon_128x128@2x.png"), (256, "icon_256x256.png"), (512, "icon_256x256@2x.png"), (512, "icon_512x512.png"), (1024, "icon_512x512@2x.png")]
+    for px, name in names:
         images[px].save(iconset / name)
     subprocess.run(["iconutil", "-c", "icns", "-o", str(path), str(iconset)], check=True)
 
@@ -121,7 +119,7 @@ def ico_pngs(svg_for_size, tmp, sizes=(16, 24, 32, 48, 64, 128, 256), mask=None)
 
 def icns_images(svg_for_size, tmp, mask=None):
     out, cache = {}, {}
-    for n in (16, 32, 64, 128, 256, 512, 1024):
+    for n in (32, 64, 128, 256, 512, 1024):
         src = svg_for_size(n)
         if src not in cache:
             cache[src] = render(src, 1024, tmp, f"icns{len(cache)}", mask)

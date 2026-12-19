@@ -28,7 +28,7 @@ describe("the sources", () => {
   });
 
   test("plain shapes only, in the kit's colours: no script, style, link, image or foreign content", () => {
-    const colours = ["#E5A72E", "#F6F4EE", "#1B1D2B", "#111111", "#FFFFFF", "#161A33", "#221D1C", "#100F0E", "#FFF9EF", "#FFCF55", "#F6A217", "#DF8210", "#BD5600", "#FFC334", "#E5740E", "#FFF1A0", "#FFF7CC", "#FFF5C3", "#CE5700"];
+    const colours = ["#E5A72E", "#F6F4EE", "#1B1D2B", "#111111", "#FFFFFF", "#161A33", "#221D1C", "#FFF9EF", "#F2A81C", "#FBE19B", "#F7C55A", "#E57213"];
     for (const s of SOURCES) {
       const svg = readFileSync(sourcePath(s), "utf8");
       expect([s, /<script|<style|<image|<foreignObject|href=|url\(|\son[a-z]+=/i.test(svg)]).toEqual([s, false]);
