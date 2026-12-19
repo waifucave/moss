@@ -749,6 +749,22 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             }
           }
           const image = await win.webContents.capturePage();
+          if (theme === "dark") {
+            // Check the actual capture, including after reloads and Settings reads. Sample across the
+            // window so a glyph, face or floating panel cannot stand in for the background.
+            const pixels = image.toBitmap();
+            let dark = 0;
+            let samples = 0;
+            for (let i = 0; i + 3 < pixels.length; i += 4 * 101) {
+              if (pixels[i + 3]! < 128) continue;
+              samples++;
+              if (pixels[i]! + pixels[i + 1]! + pixels[i + 2]! < 3 * 128) dark++;
+            }
+            if (!samples || dark * 2 <= samples) {
+              scriptFailed = true;
+              o.log(`render: ${scene.name} dark ${size.name}: only ${dark} of ${samples} background samples are dark`);
+            }
+          }
           const file = join(o.dir, sceneFile(scene.name, theme, size.name));
           writeFileSync(file, image.toPNG());
           written.push(file);
