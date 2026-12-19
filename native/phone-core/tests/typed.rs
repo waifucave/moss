@@ -204,6 +204,15 @@ fn what_a_hostile_computer_sends_is_read_safely() {
     assert_eq!(end(Some("plugin:"), None), QuestionEnd::Closed, "a plugin with no id is not a plugin's answer");
     assert_eq!(engine::question_end(Some("user"), true, None), QuestionEnd::Skipped);
 
+    let offers = engine::composer_offers(&json!({
+        "kind": "coding", "models": [{"id":"a", "shortName":"A", "usual":true}],
+        "modes": [{"option":"mode", "id":"plan", "name":{"en":"Plan"}, "selected":true}]
+    })).unwrap();
+    assert_eq!(offers.models[0].short_name.as_deref(), Some("A"));
+    assert_eq!(offers.models[0].usual, Some(true));
+    assert_eq!(offers.modes[0].name, "Plan");
+    assert!(offers.modes[0].selected);
+
     // Composer offers: limits only when whole.
     let c = engine::composer_offers(&json!({ "kind": "coding", "pictures": true, "files": { "maxBytes": 10 }, "pictureChunks": { "maxBytes": 6, "chunkBytes": 2 },
         "commands": [{ "name": "deploy", "description": { "en": "Ship it" } }], "models": [], "efforts": [] })).unwrap();

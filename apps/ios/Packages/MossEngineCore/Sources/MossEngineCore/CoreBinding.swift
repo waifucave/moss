@@ -277,11 +277,12 @@ enum Records {
         }
     }
     static func variant(_ v: MossPhoneCore.VariantOf?) -> ModelVariant? { v.map { ModelVariant(model: $0.model, label: $0.label) } }
-    static func choice(_ m: MossPhoneCore.ModelOption) -> ModelChoice { ModelChoice(id: m.id, name: m.name, efforts: m.efforts, variantOf: variant(m.variantOf)) }
+    static func choice(_ m: MossPhoneCore.ModelOption) -> ModelChoice { ModelChoice(id: m.id, name: m.name, efforts: m.efforts, variantOf: variant(m.variantOf), shortName: m.shortName, usual: m.usual) }
     static func offers(_ o: MossPhoneCore.ComposerOffers) -> MossPhoneKit.ComposerOffers {
         MossPhoneKit.ComposerOffers(pictures: o.pictures, commands: o.commands.map { MossPhoneKit.PluginCommand(id: $0.name, title: $0.description) },
                                     efforts: o.efforts, effort: o.effort, models: o.models.map(choice), model: o.model,
-                                    files: o.files != nil, fileLimit: o.files?.maxBytes, maxFiles: o.files.map { Int($0.perMessage) })
+                                    files: o.files != nil, fileLimit: o.files?.maxBytes, maxFiles: o.files.map { Int($0.perMessage) },
+                                    modes: o.modes.map { MossPhoneKit.ComposerMode(option: $0.option, id: $0.id, name: $0.name, selected: $0.selected) })
     }
     /// A card as the screens draw it, typed by the core (every string already through its visible-text rule), or nil
     /// when the core couldn't read all of it: the screen then draws "answer this one on your computer".
@@ -403,6 +404,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { Records.page(try await c.history(session: session, before: beforeSeq, limit: limit)) }
     }
     func stop(session: String) async throws { try await mapped { try await c.stop(session: session) } }
+    func setMode(session: String, option: String, mode: String) async throws { try await mapped { try await c.setMode(session: session, option: option, mode: mode) } }
     func setModel(session: String, model: String, effort: String?) async throws { try await mapped { try await c.setModel(session: session, model: model, effort: effort) } }
     func setSessionIcon(session: String, icon: String?) async throws { try await mapped { try await c.setSessionIcon(session: session, icon: icon) } }
     func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool {

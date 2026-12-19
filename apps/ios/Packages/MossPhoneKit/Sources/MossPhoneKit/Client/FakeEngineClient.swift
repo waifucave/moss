@@ -599,12 +599,26 @@ public actor FakeEngineClient: EngineClient {
             let row = sessionList.first { $0.id == session }
             let backend = row?.backend ?? "claude-code"
             let options = SampleData.options(for: backend)
-            let choices = options.models.map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts, variantOf: $0.variantOf) }
+            let grouped = scenario == .composerControls && session == "c2"
+            let choices = options.models.map { item in
+                let usual = item.id == "astra-6-3"
+                return ModelChoice(id: item.id, name: grouped && usual ? "Series " + item.name : item.name,
+                                   efforts: item.efforts, variantOf: item.variantOf,
+                                   shortName: grouped && usual ? item.name : nil, usual: grouped ? usual : nil)
+            }
+            let modes = grouped ? ["Work", "Plan"].map {
+                ComposerMode(option: "mode", id: $0, name: $0, selected: $0 == (selectedModes[session] ?? "Work"))
+            } : []
             let current = models[session] ?? row?.model ?? choices.first?.id
             let levels = choices.first { $0.id == current }?.efforts ?? choices.first?.efforts ?? []
             return ComposerOffers(pictures: true, commands: [PluginCommand(id: "tests.run", title: "Run the tests"), PluginCommand(id: "review.diff", title: "Review the diff")],
-                                  efforts: levels, effort: efforts[session] ?? levels.first, models: choices, model: current, files: true, fileLimit: Self.fileLimit, maxFiles: StagingLimits.maxFilesPerMessage, fileKeptDays: 14)
+                                  efforts: levels, effort: efforts[session] ?? levels.first, models: choices, model: current, files: true, fileLimit: Self.fileLimit, maxFiles: StagingLimits.maxFilesPerMessage, fileKeptDays: 14, modes: modes)
         }
+    }
+    private var selectedModes: [String: String] = [:]
+    public func setMode(session: String, option: String, mode: String) async throws {
+        try await maybeFail()
+        selectedModes[session] = mode
     }
     public func setModel(session: String, model: String?, effort: String?) async throws {
         try await maybeFail()
