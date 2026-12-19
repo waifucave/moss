@@ -122,6 +122,7 @@ pub struct BotFace {
     pub color: Option<String>,
     pub eyes: Option<String>,
     pub temper: Option<String>,
+    pub material: Option<String>,
     pub seed: Option<u32>,
 }
 
@@ -132,6 +133,7 @@ fn face(v: Option<&Value>) -> Option<BotFace> {
         color: value(v, "color", 64),
         eyes: value(v, "eyes", 32),
         temper: value(v, "temper", 32),
+        material: value(v, "material", 32),
         seed: int(v, "seed").and_then(|n| u32::try_from(n).ok()),
     })
 }
@@ -2113,7 +2115,7 @@ fn opt(s: &Option<String>) -> usize {
 
 impl Bot {
     pub fn size(&self) -> usize {
-        let face = self.face.as_ref().map_or(0, |f| opt(&f.shape) + opt(&f.color) + opt(&f.eyes) + opt(&f.temper));
+        let face = self.face.as_ref().map_or(0, |f| opt(&f.shape) + opt(&f.color) + opt(&f.eyes) + opt(&f.temper) + opt(&f.material));
         self.id.len() + self.name.len() + opt(&self.model) + opt(&self.effort) + face + self.state.as_ref().map_or(FIELD, BotState::size) + opt(&self.computer) + self.main_session.len()
     }
 }

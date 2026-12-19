@@ -43,7 +43,7 @@ fn record(face: Option<Value>) -> Value {
 }
 
 fn coral_cup() -> BotFace {
-    BotFace { shape: Some("cup".into()), color: Some("coral".into()), eyes: None, temper: None, seed: None }
+    BotFace { shape: Some("cup".into()), color: Some("coral".into()), eyes: None, temper: None, material: None, seed: None }
 }
 
 fn block<T>(f: impl std::future::Future<Output = T>) -> T {
@@ -52,6 +52,15 @@ fn block<T>(f: impl std::future::Future<Output = T>) -> T {
 
 fn failed() -> Result<Value, String> {
     Err("bot.records failed".into())
+}
+
+#[test]
+fn material_survives_a_mood_change() {
+    let faces = Mutex::new(Faces::default());
+    let c = Canned::new(vec![("bot.list", vec![Ok(json!({ "bots": [view("idle")] }))]), ("bot.records", vec![Ok(json!({ "bots": [record(Some(json!({ "material": "glow" })))] }))])]);
+    block(engine::bots_kept(&c, &faces)).unwrap();
+    let shown = faces.lock().unwrap().view(engine::bot(&view("thinking")).unwrap());
+    assert_eq!(shown.face.as_ref().and_then(|f| f.material.as_deref()), Some("glow"));
 }
 
 #[test]
@@ -76,7 +85,7 @@ fn a_changed_face_shows() {
     block(engine::bots_kept(&c, &faces)).unwrap();
     // The person changes the face on the computer: `bot_record_changed` carries the record.
     let now = faces.lock().unwrap().record(&record(Some(json!({ "shape": "drop", "color": "mint" })))).expect("a changed face is passed on");
-    assert_eq!(now.face, Some(BotFace { shape: Some("drop".into()), color: Some("mint".into()), eyes: None, temper: None, seed: None }));
+    assert_eq!(now.face, Some(BotFace { shape: Some("drop".into()), color: Some("mint".into()), eyes: None, temper: None, material: None, seed: None }));
     assert_eq!(now.state, Some(BotState::Thinking), "the bot's state is kept");
     // The same record again changes nothing.
     assert!(faces.lock().unwrap().record(&record(Some(json!({ "shape": "drop", "color": "mint" })))).is_none());
