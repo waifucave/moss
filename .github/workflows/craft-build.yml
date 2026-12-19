@@ -397,13 +397,13 @@ jobs:
           set +e
           bun scripts/craft/prepare.ts fetch --editor lightcraft --into .craft-work
           echo "--files-with-old-keys"
-          grep -rln 'ArtCraft Website\|Join the ArtCraft Discord\|ArtCraft — more creative apps\|ArtCraft … more creative apps\|Join the ArtCraft community on Discord' .craft-work/lightcraft/crates .craft-work/lightcraft/apps --include='*.rs' | head -40
+          grep -rln 'ArtCraft Website' .craft-work/lightcraft/crates .craft-work/lightcraft/apps 2>/dev/null | grep -v '\.git/' | head -40
           echo "--counts"
-          grep -rc 'ArtCraft Website\|Join the ArtCraft Discord\|more creative apps\|community on Discord' .craft-work/lightcraft/crates/ui-egui/src/i18n --include='*.rs' 2>/dev/null | grep -v ':0$' | head -30
+          grep -rc 'ArtCraft Website' .craft-work/lightcraft/crates .craft-work/lightcraft/apps 2>/dev/null | grep -v ':0$' | head -30
           echo "--samples"
-          grep -rn 'ArtCraft Website\|Join the ArtCraft Discord\|more creative apps' .craft-work/lightcraft/crates/ui-egui/src/i18n --include='*.rs' | head -12 | cut -c1-220
-          echo "--en-file"
-          ls .craft-work/lightcraft/crates/ui-egui/src/i18n | head -40
+          grep -rn 'ArtCraft Website' .craft-work/lightcraft/crates .craft-work/lightcraft/apps 2>/dev/null | grep -v '\.git/' | head -8 | cut -c1-400
+          echo "--locale-files"
+          git -C .craft-work/lightcraft ls-files | grep -i 'i18n\|locale\|lang' | head -50
       - name: VectorCraft names probe (the last name hit's exact file and context)
         if: inputs.targets == 'b2-inputs-names'
         run: |
