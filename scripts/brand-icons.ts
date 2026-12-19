@@ -99,9 +99,8 @@ export const SUPPLIED: Supplied[] = [
 ];
 
 export const JOBS: Job[] = [
-  // MOSS Code Dev (`bun run dev:app`, unpackaged): the kit's paper tile, so it is not mistaken for the release app.
-  { kind: "png", out: join(RUNTIME, "dev-dock.png"), from: "app-icon/app-icon-paper.svg", size: 512, draw: onMacGrid },
-  { kind: "png", out: join(RUNTIME, "dev-window.png"), from: "app-icon/app-icon-paper.svg", size: 256, draw: asDrawn },
+  // The app icons themselves (the release set, the Dev copies, the web favicon set) are drawn by
+  // scripts/make-app-icons.py from the same masters; this script records their hashes as supplied files.
   // The menu-bar template (macOS draws it in the bar's own colour): 18 pt and 16 pt, @1x and @2x.
   { kind: "png", out: join(RUNTIME, "trayTemplate.png"), from: cutFor(18, "black"), size: 18, draw: template },
   { kind: "png", out: join(RUNTIME, "trayTemplate@2x.png"), from: cutFor(36, "black"), size: 36, draw: template },
@@ -112,8 +111,7 @@ export const JOBS: Job[] = [
   { kind: "png", out: join(RUNTIME, "tray-on-dark@2x.png"), from: cutFor(32, "white"), size: 32, draw: asDrawn },
   { kind: "png", out: join(RUNTIME, "tray-on-light.png"), from: cutFor(16, "black"), size: 16, draw: asDrawn },
   { kind: "png", out: join(RUNTIME, "tray-on-light@2x.png"), from: cutFor(32, "black"), size: 32, draw: asDrawn },
-  // The web companion: its 32 px favicon is the tile at that size; its header's mark by the page's scheme.
-  { kind: "png", out: join(WEB, "favicon-32.png"), from: "app-icon/app-icon-rounded.svg", size: 32, draw: asDrawn },
+  // The web companion's header mark by the page's scheme (its favicon set is make-app-icons.py's).
   { kind: "copy", out: join(WEB, "mark-light.svg"), from: "mark/shards-mark-on-light.svg" },
   { kind: "copy", out: join(WEB, "mark-dark.svg"), from: "mark/shards-mark-on-dark.svg" },
 ];
@@ -189,8 +187,8 @@ function writePreview(out: string): void {
   const supplied = (end: string) => readFileSync(SUPPLIED.find((f) => rel(f.out).endsWith(end))!.out);
   add("Linux 256", supplied("icons/256x256.png"), 256, "#FFFFFF");
   add("Linux 256 on dark", supplied("icons/256x256.png"), 256, "#1E1E1E");
-  add("MOSS Code Dev (Dock)", produce(by("dev-dock.png")), 256, "#ECECEC");
-  add("MOSS Code Dev (Dock) on dark", produce(by("dev-dock.png")), 256, "#1E1E1E");
+  add("MOSS Code Dev (Dock)", readFileSync(join(RUNTIME, "dev-dock.png")), 256, "#ECECEC");
+  add("MOSS Code Dev (Dock) on dark", readFileSync(join(RUNTIME, "dev-dock.png")), 256, "#1E1E1E");
   add("Menu bar template @2x", produce(by("trayTemplate@2x.png")), 72, "#F6F6F6");
   add("Tray on dark @2x", produce(by("tray-on-dark@2x.png")), 64, "#202020");
   add("Tray on light @2x", produce(by("tray-on-light@2x.png")), 64, "#F3F3F3");

@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Night, as the iPhone icon (apps/ios/Scripts/make-icons.swift). -->
-    <color name="ic_launcher_background">#161A33</color>
+    <color name="ic_launcher_background">#221D1C</color>
 </resources>
