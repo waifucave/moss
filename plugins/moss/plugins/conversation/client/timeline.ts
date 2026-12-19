@@ -34,7 +34,7 @@ export function buildTimeline(items: readonly ConversationItem[], now: SharedTim
     }
     if (item.kind === "tool") {
       const last = units[units.length - 1];
-      if (last?.type === "tools") last.calls.push(item.call);
+      if (last?.type === "tools" && !item.call.children && !last.calls[0]?.children) last.calls.push(item.call);
       else units.push({ type: "tools", key: `tools:${item.id}`, at: item.at, calls: [item.call] });
       continue;
     }

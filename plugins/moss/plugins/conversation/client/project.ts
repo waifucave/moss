@@ -89,6 +89,8 @@ export function readDisplay(v: unknown): ToolCall["display"] | undefined {
 export function project(events: readonly CoreEvent[], options: ProjectOptions = {}): Projection {
   const name = (kind: "bot" | "agent" | "plugin" | "device" | "session", id: string) => options.name?.(kind, id) ?? id;
   const items: ConversationItem[] = [];
+  // Keep nested calls in the working list until results, stops and approvals have updated them.
+  const nested = new Set<ToolCall>();
   const byId = new Map<string, ConversationItem>();
   const add = <T extends ConversationItem>(item: T): T => {
     items.push(item);
@@ -187,6 +189,13 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if (computer) call.computer = computer;
         const title = oneLine(e.displayTitle, 60);
         if (title) call.displayTitle = title;
+        const parentId = str(e.parentCallId);
+        const parent = parentId && parentId !== callId ? byId.get(`c${parentId}`) : undefined;
+        // A transcript page can start inside a script. Keep those actions visible on their own.
+        if (parent?.kind === "tool") {
+          (parent.call.children ??= []).push(call);
+          nested.add(call);
+        }
         add<ToolItem>({ id: `c${callId}`, kind: "tool", at, call });
         turn = { running: true, phase: "working" };
         break;
@@ -388,5 +397,6 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   }
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
   if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
-  return { items, turn, ...(title ? { title } : {}) };
+  const visible = nested.size ? items.filter((item) => item.kind !== "tool" || !nested.has(item.call)) : items;
+  return { items: visible, turn, ...(title ? { title } : {}) };
 }

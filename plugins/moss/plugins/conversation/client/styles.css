@@ -1501,6 +1501,11 @@
   margin: 4px 0 0 22px;
 }
 
+.cl-conv-call__children {
+  margin-inline-start: var(--moss-space-l);
+  border-inline-start: 1px solid var(--moss-color-hairline-raised);
+}
+
 .cl-conv-tools__calls {
   display: flex;
   flex-direction: column;

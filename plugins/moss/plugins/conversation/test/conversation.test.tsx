@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { ConversationView, workingText, type ConversationViewProps } from "../client/ConversationView";
 import { thinkingLabel } from "../client/messages/ThinkingRow";
 import { MAX_OUTPUT_LINES, outputPreview } from "../client/messages/ToolRun";
+import { project } from "../client/project";
 import { buildTimeline } from "../client/timeline";
 import type { ConversationItem } from "../client/types";
 import {
@@ -128,6 +129,19 @@ describe("the view", () => {
 
     renderView({ items: [user(at(0, 1, 0), "x")], turn: { running: true, phase: "working" } });
     expect(screen.getByRole("status").textContent).toContain("Alpha is working");
+  });
+
+  test("a script expands to its actions, including their results, and missing parents leave a visible row", () => {
+    const child = { type: "tool_call", callId: "read", name: "Read", parentCallId: "script", ts: NOW };
+    const result = { type: "tool_result", callId: "read", output: "file contents", ts: NOW };
+    expect(project([child, result]).items).toHaveLength(1);
+    const { items } = project([{ type: "tool_call", name: "Script", callId: "script", ts: NOW }, child, result]);
+    expect(items).toHaveLength(1);
+    const { container } = renderView({ items });
+    expect(container.querySelector(".cl-conv-call")).toBeNull();
+    fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
+    expect(container.querySelector(".cl-conv-call .cl-conv-call")?.getAttribute("data-status")).toBe("succeeded");
+    expect(container.querySelector(".cl-conv-call .cl-conv-call")?.textContent).toContain("file contents");
   });
 
   test("Show earlier calls the host", () => {
