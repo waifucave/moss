@@ -4,7 +4,9 @@
 // computer judges what a call does on its own disk. It never waits on a disk, a link or a process on the engine's main
 // thread: what it reads is in memory and every wait is a promise.
 import { posix } from "node:path";
-import type { Level, SessionKind } from "@waifucave/moss-protocol";
+import type { Level, ReplyFile, SessionKind } from "@waifucave/moss-protocol";
+import { isPictureName, writtenPlace, type ReplyFilesDeps } from "../sessions/reply-files";
+import { sendFileTool } from "../sessions/send-file-tool";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
 import type { BotSessionContext } from "../bots/service";
@@ -117,6 +119,12 @@ export interface DoorHost {
   hereHint?(path: string): Promise<string | undefined>;
   /** The session attached to another computer (its device id): the host records it. */
   attachedChanged?(device: string): void;
+  /** The session's start folder on this computer (its root), for a relative `send_file` path; its home folder when left out. */
+  folder?: string;
+  /** This session's reply-file checks (`sessions/reply-files.ts`), for `send_file`; without it the tool is not offered. */
+  replyFiles?(): ReplyFilesDeps | undefined;
+  /** Records the files one `send_file` call showed, at the call's place in this session's conversation. */
+  recordReplyFiles?(entries: readonly ReplyFile[], caption?: string): boolean;
   /** Every environment it has been attached to (`TreeRouter.visitedRecord`): the host keeps it with the attach record. */
   visitedChanged?(visited: readonly string[]): void;
 }
@@ -437,12 +445,70 @@ export class TreeDoor {
     return { ...i, from: named(i.from), to: named(i.to) };
   }
 
-  /** An attached session's own tools (`list_environments`, `attach_environment`, `transfer_files`): none in a by-folder one. */
+  /** `send_file` for this session (`sessions/send-file-tool.ts`), or undefined where the host gave it no checks
+   *  or no way to record: offered in attached and by-folder sessions alike, unlike the environment tools below. */
+  sendFileTool(): CoreToolDef | undefined {
+    const checks = this.#h.replyFiles?.();
+    if (checks === undefined || this.#h.recordReplyFiles === undefined || this.#router === undefined) return undefined;
+    const host = this.#h;
+    return sendFileTool({
+      checks,
+      record: (entries, caption) => host.recordReplyFiles!(entries, caption),
+      resolve: async (given) => this.#resolveSendFile(given),
+    });
+  }
+
+  /** One `send_file` path as this session's file tools would read it: routed exactly as a Read is (`route`), then
+   *  either a real path here or the folder-tree place on the computer that holds it. */
+  async #resolveSendFile(given: string): Promise<{ place: { path: string } | { tree: string }; picture: boolean } | { refused: string }> {
+    const router = this.#router;
+    if (router === undefined) return { refused: "That isn't a place MOSS can name." };
+    let r: TreeRoute;
+    try {
+      r = router.route("Read", { file_path: given });
+    } catch {
+      return { refused: "That isn't a place MOSS can name." };
+    }
+    if (r.kind === "refused") return { refused: r.reason };
+    const picture = isPictureName(given.replace(/\\/g, "/").split("/").pop() ?? given);
+    if (r.kind === "here") {
+      const p = (r.input as { file_path?: unknown } | undefined)?.file_path;
+      return { place: { path: typeof p === "string" ? p : given }, picture };
+    }
+    if (r.kind === "other") {
+      const input = r.input as { file_path?: unknown } | undefined;
+      let tree = typeof input?.file_path === "string" ? input.file_path : undefined;
+      if (tree === undefined) {
+        if (/^(home|disk|bots)\//.test(given)) tree = given;
+        else if (!given.startsWith("/") && !given.startsWith("~") && !/^[A-Za-z]:[\\/]/.test(given)) {
+          tree = posix.normalize(posix.join(r.cwd ?? `home/${r.computer}`, given));
+        } else {
+          return { refused: `${given} is on ${r.computer}, and MOSS couldn't name its folder there.` };
+        }
+      }
+      return { place: { tree }, picture };
+    }
+    // local: the attached computer is this one. An absolute path is its own; a relative one starts in the
+    // session's folder here.
+    if (given.startsWith("/") || given.startsWith("~/") || /^file:/i.test(given) || /^[A-Za-z]:[\\/]/.test(given)) {
+      const home = this.#tree.directory.get(this.#tree.directory.self())?.home;
+      if (home === undefined && given.startsWith("~/")) return { refused: "That isn't a place MOSS can name." };
+      const at = writtenPlace(given, home ?? "");
+      return at === undefined ? { refused: "That isn't a place MOSS can name." } : { place: at, picture };
+    }
+    const folder = this.#h.folder ?? this.#tree.directory.get(this.#tree.directory.self())?.home;
+    if (folder === undefined) return { refused: "That isn't a place MOSS can name." };
+    return { place: { path: posix.normalize(posix.join(folder.replace(/\\/g, "/"), given)) }, picture };
+  }
+
+  /** An attached session's own tools (`list_environments`, `attach_environment`, `transfer_files`): none in a by-folder one.
+   *  `send_file` rides along in both: showing a file is not an environment act. */
   computerTools(o: { builtIns?: true; otherToolsOn?: (computer: string) => number } = {}): readonly CoreToolDef[] {
     const router = this.#router;
     const tree = this.#tree;
-    if (router === undefined || tree === undefined || router.shell !== "attached") return [];
-    return computerTools({
+    const sendFile = this.sendFileTool();
+    if (router === undefined || tree === undefined || router.shell !== "attached") return sendFile === undefined ? [] : [sendFile];
+    return [...computerTools({
       router, directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()],
       ...(tree.phones === undefined ? {} : { phones: () => tree.phones!() }),
       transfer: (input, signal) => this.#transferFiles(input, signal),
@@ -457,7 +523,7 @@ export class TreeDoor {
       checkFolder: (folder) => this.#checkAttachFolder(folder),
       ...(o.builtIns === true ? { builtIns: true as const } : {}),
       ...(o.otherToolsOn === undefined ? {} : { otherToolsOn: o.otherToolsOn }),
-    });
+    }), ...(sendFile === undefined ? [] : [sendFile])];
   }
 
   /** `view_image`: a picture as the session's computer holds it: on the attached computer, its bytes come through the door as a Read of

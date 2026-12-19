@@ -37,6 +37,9 @@ export interface ConversationEntryProps {
   /** Opens an agent's live tab: a bot's tab opens it in the panel (the owner's item 90). */
   onOpenAgent?: (agentId: string) => void;
   onOpenFile?: (path: string) => void;
+  /** A file a reply listed, by its entry: the host's own door when given; otherwise the part calls the engine's
+   *  (`session.replyFileOpen`), which checks the entry again and opens or reveals it on this computer. */
+  onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void>;
   /** The shared clock's now, for deadlines and day labels; the device's clock when absent. */
   now?: SharedTime;
   /** An old session from the archive: read from `archive.history`, page by page from its start, read only. */
@@ -311,6 +314,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
         onOpenAgent={props.onOpenAgent}
         onOpenFile={props.onOpenFile}
+        {...(props.onReplyFile !== undefined || archived || core === undefined
+          ? (props.onReplyFile !== undefined ? { onReplyFile: props.onReplyFile } : {})
+          : { onReplyFile: (seq: number, n: number, action: "open" | "reveal" | "stat") => core.call("session.replyFileOpen", { id: props.session, seq, n, action }) as Promise<{ exists?: boolean; size?: number }> })}
         onCopy={(text) => void navigator.clipboard?.writeText(text)}
         {...(messageActions.length > 0 && core !== undefined ? { messageActions, onMessageAction: runAction } : {})}
         // Try again on a failed turn: the app's own door checks the session's log and sends the user's own words again.

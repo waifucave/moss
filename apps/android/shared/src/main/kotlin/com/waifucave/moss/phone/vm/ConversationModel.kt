@@ -164,6 +164,24 @@ class ConversationModel(
     }
 
     /**
+     * Fetches a file a reply listed, to a cache file the share sheet shows: only a file an entry in this
+     * conversation lists (by the message's own seq and the entry's `n`); the computer checks it again.
+     * `null` when it could not be fetched (gone, too large, or the engine refused it).
+     */
+    suspend fun fetchReplyFile(file: ChatReplyFile, inMessage: ChatMessage, dir: java.io.File): java.io.File? {
+        val seq = inMessage.id.substringAfterLast('#', "").toLongOrNull() ?: return null
+        val bytes = try { client.replyFile(sessionID, seq, file.n) } catch (e: CancellationException) { throw e } catch (e: Exception) { return null }
+        val safe = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "file" }
+        val out = java.io.File(dir, safe)
+        return try {
+            out.writeBytes(bytes)
+            out
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
      * An owner (the tab bar) reads this conversation once and hands it the events: the screen showing it neither reads it again
      * nor stops it, and leaving the screen does not close its reply blocks. Set before the first [prepare].
      */

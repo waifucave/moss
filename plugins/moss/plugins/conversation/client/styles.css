@@ -514,6 +514,64 @@
 
 /* The bot's message, and Markdown wherever it shows. */
 
+/* The files a reply showed: pictures inline, other files as chips (the user's bubble chips' look). */
+
+.cl-conv-reply__files {
+  margin-top: 8px;
+}
+
+.cl-conv-reply__caption {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+  margin-bottom: 6px;
+}
+
+.cl-conv-reply__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.cl-conv-reply__picture {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.cl-conv-reply__img {
+  display: block;
+  max-width: 320px;
+  max-height: 240px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-large);
+}
+
+.cl-conv-reply__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  cursor: pointer;
+}
+
+.cl-conv-reply__chip[data-gone] {
+  color: var(--moss-color-text-muted);
+  cursor: default;
+}
+
+.cl-conv-reply__gone {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
+
 .cl-conv-bot__interrupted {
   margin-top: 6px;
   color: var(--moss-color-text-muted);

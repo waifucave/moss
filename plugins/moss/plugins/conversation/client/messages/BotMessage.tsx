@@ -6,6 +6,7 @@ import { openUIFence } from "../openui/Block";
 import { useVisualPress } from "../openui/press";
 import { CopyButton } from "../parts";
 import { actionsFor, MessageActions, useMessageNote } from "./actions";
+import { ReplyFiles } from "./ReplyFiles";
 import { S } from "../strings";
 import type { BotItem } from "../types";
 
@@ -33,6 +34,7 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
           ? <StreamingMarkdown text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />
           : <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />}
       </div>
+      {!streaming && item.files !== undefined && <ReplyFiles files={item.files} ctx={ctx} />}
       {item.interrupted && <div className="cl-conv-bot__interrupted">{S.interrupted}</div>}
       {final && !streaming && (
         <div className="cl-conv-bot__actions">

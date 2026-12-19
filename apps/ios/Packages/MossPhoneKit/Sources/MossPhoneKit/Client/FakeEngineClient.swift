@@ -646,6 +646,14 @@ public actor FakeEngineClient: EngineClient {
         stagedFiles.append(path)
         return StagedFile(path: path, name: name, size: Int64(data.count))
     }
+    /// Bytes a test stages for `replyFile`, keyed `"session#seq#n"`.
+    public var replyFileBytes: [String: Data] = [:]
+    public private(set) var replyFileRequests: [(session: String, seq: Int64, n: Int)] = []
+    public func replyFile(session: String, seq: Int64, n: Int) async throws -> Data {
+        try await maybeFail()
+        replyFileRequests.append((session, seq, n))
+        return replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8)
+    }
     public private(set) var botsCreated: [(name: String, model: String?)] = []
     public func newBotOptions() async throws -> NewBotOptions {
         try await maybeFail()

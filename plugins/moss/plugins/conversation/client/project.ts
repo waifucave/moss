@@ -12,7 +12,7 @@
 import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
 import { S } from "./strings";
 import type {
-  AgentReportItem, ApprovalItem, ApprovalState, ConversationItem, Delivery, NoteItem, Question, QuestionItem, ReasoningKind, RoutineResultItem,
+  AgentReportItem, ApprovalItem, ApprovalState, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
   ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
 } from "./types";
 
@@ -65,6 +65,36 @@ function seqsOf(v: unknown): number[] {
 }
 
 const OUTCOME: Record<string, ApprovalState> = { approved: "approved", denied: "denied", expired: "expired", withdrawn: "withdrawn", cancelled: "cancelled" };
+
+const REPLY_FILE_STATES = new Set(["ok", "missing", "refused", "too_large", "unchecked"]);
+
+/** A reply's file entries (`ReplyFile` in the protocol — read as plain records, like every other field here):
+ *  only an entry that parses whole is carried; its preview rides as a data URL. */
+export function readReplyFiles(v: unknown, seq?: number): ReplyFileView[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: ReplyFileView[] = [];
+  for (const f of v) {
+    if (f === null || typeof f !== "object") continue;
+    const r = f as Record<string, unknown>;
+    const n = num(r.n);
+    const name = str(r.name);
+    const kind = r.kind === "picture" || r.kind === "file" ? r.kind : undefined;
+    const state = typeof r.state === "string" && REPLY_FILE_STATES.has(r.state) ? (r.state as ReplyFileView["state"]) : undefined;
+    if (n === undefined || !name || kind === undefined || state === undefined) continue;
+    const preview = str(r.preview);
+    const treePath = str(r.treePath);
+    const written = str(r.written);
+    out.push({
+      n, name, kind, state,
+      ...(num(r.size) !== undefined ? { size: num(r.size) } : {}),
+      ...(str(r.reason) ? { reason: str(r.reason) } : {}),
+      ...(preview ? { previewUrl: `data:image/jpeg;base64,${preview}` } : {}),
+      ...((treePath ?? written) ? { path: treePath ?? written } : {}),
+      ...(seq !== undefined ? { seq } : {}),
+    });
+  }
+  return out.length === 0 ? undefined : out;
+}
 
 /** Projects a session's events, oldest first, into the view's items and the turn's state. */
 /** A plugin's one-line text: a string without line breaks or control characters, cut to `max`; otherwise nothing. */
@@ -153,13 +183,23 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       }
       case "assistant_message": {
         const text = str(e.text) ?? "";
+        const files = readReplyFiles(e.files, seq);
         const open = streaming ? byId.get(streaming) : undefined;
         if (open && open.kind === "bot") {
           open.text = text;
           delete open.streaming;
           if (seq !== undefined) open.seq = seq;
-        } else if (text) add({ id: `m${key}`, kind: "bot", at, text, ...(seq !== undefined ? { seq } : {}) });
+          if (files !== undefined) open.files = files;
+        } else if (text || files !== undefined) add({ id: `m${key}`, kind: "bot", at, text, ...(seq !== undefined ? { seq } : {}), ...(files !== undefined ? { files } : {}) });
         streaming = undefined;
+        break;
+      }
+      case "reply_files": {
+        const files = readReplyFiles(e.files, seq);
+        if (files !== undefined) {
+          const caption = str(e.caption);
+          add<FilesItem>({ id: `f${key}`, kind: "files", at, files, ...(caption ? { caption } : {}), ...(seq !== undefined ? { seq } : {}) });
+        }
         break;
       }
       case "thinking_delta":
