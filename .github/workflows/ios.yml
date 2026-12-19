@@ -198,11 +198,15 @@ jobs:
           fi
           DEST="id=$SIM"
           RETRY="-retry-tests-on-failure -test-iterations 2"
+          # Each test gets xcodebuild's own execution-time allowance (300 s, 600 s at most), so a test that hangs fails by name at its
+          # allowance instead of taking the job down unnamed. The filter prints as lines arrive (awk flushes every printed line; a
+          # piped grep block-buffers and a run can print nothing for tens of minutes, 50507936025/50507938627).
+          TIMEOUTS="-test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 600"
           run_scheme() {
             local scheme="$1" log="$2" bundle="$3"; shift 3
             echo "== $scheme: $*"
             set +e
-            xcodebuild test -project MOSSPhone.xcodeproj -scheme "$scheme" -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO $RETRY "$@" -resultBundlePath "$bundle" 2>&1 | tee "$log" | grep -E "Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |WIDTH |EDGES " | cut -c1-400
+            xcodebuild test -project MOSSPhone.xcodeproj -scheme "$scheme" -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO $RETRY $TIMEOUTS "$@" -resultBundlePath "$bundle" 2>&1 | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |WIDTH |EDGES / { print substr($0, 1, 400); fflush() }'
             local rc=${PIPESTATUS[0]}
             set -e
             if [ "$rc" -ne 0 ]; then return "$rc"; fi
