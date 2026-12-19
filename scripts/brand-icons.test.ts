@@ -45,7 +45,7 @@ describe("the sources", () => {
     for (const s of SOURCES.filter((x) => x.startsWith("app-icon/"))) {
       const svg = readFileSync(sourcePath(s), "utf8");
       expect([s, /<script|<style|<image|<foreignObject|<text|href=|url\((?!#)|\son[a-z]+=/i.test(svg)]).toEqual([s, false]);
-      expect(svg.match(/<(?!\/)([a-z]+)/g)!.map((t) => t.slice(1)).filter((t) => !["svg", "title", "rect", "path", "g", "defs", "radialGradient", "stop"].includes(t))).toEqual([]);
+      expect(svg.match(/<(?!\/)([a-zA-Z]+)/g)!.map((t) => t.slice(1)).filter((t) => !["svg", "title", "rect", "path", "g", "defs", "radialGradient", "stop"].includes(t))).toEqual([]);
       expect(svg).toContain('width="1024" height="1024" viewBox="0 0 1024 1024"');
       // The tile: a full-canvas rect in one of the gem's tile colours, seams included.
       expect(svg.match(/<rect[^>]*fill="(#[0-9A-Fa-f]{6})"/g)!.length).toBeGreaterThan(0);
