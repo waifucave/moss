@@ -328,8 +328,10 @@ jobs:
           git -C .craft-work/vectorcraft diff --cached
           echo "==PATCH-END"
           (cd .craft-work/vectorcraft && cargo check -p vectorcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -15
-          (cd .craft-work/vectorcraft && cargo test -p vectorcraft-engine --lib moss_text_ink_tests 2>&1 | tail -25) || true
           (cd .craft-work/vectorcraft && cargo test -p vectorcraft-ui-egui --lib moss_toolbar_fit_tests 2>&1 | tail -25) || true
+          echo "==FIT-TEST-DONE"
+          (cd .craft-work/vectorcraft && cargo test -p vectorcraft-engine --lib moss_text_ink_tests 2>&1 | tail -25) || true
+          echo "==INK-TEST-DONE"
       - name: Derive the LightCraft patch on CI and check it
         if: inputs.targets == 'b2-inputs-light'
         run: |
