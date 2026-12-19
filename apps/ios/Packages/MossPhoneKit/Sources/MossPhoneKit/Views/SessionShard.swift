@@ -1,7 +1,7 @@
 import JavaScriptCore
 import SwiftUI
 
-/// Run the same seeded cuts as the desktop once per identity. Only paths and numbers
+/// One personal shard throughout MOSS Code. Only paths and numbers
 /// cross into Swift. Canvas draws every frame, including the system tab label images.
 @MainActor
 final class ShardLibrary {
@@ -45,7 +45,10 @@ final class ShardLibrary {
             "\nfunction cutForPhone(id) { return JSON.stringify(makeBot(id)); }")
     }
 
-    func cut(_ id: String, stillSize: CGFloat?) -> Cut? {
+    static func personSeed() -> String { "session-5" }
+
+    func cut(stillSize: CGFloat?) -> Cut? {
+        let id = Self.personSeed()
         let key = "\(stillSize ?? 0):\(id)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         guard let json = context.objectForKeyedSubscript("cutForPhone")?.call(withArguments: [id])?.toString(),
@@ -64,23 +67,19 @@ struct ShardFrame: View {
     let time: Double?
 
     var body: some View {
-        let cut = ShardLibrary.shared.cut(row.id, stillSize: time == nil ? size : nil)
-        let asleep = row.motion == .ended
+        let cut = ShardLibrary.shared.cut(stillSize: time == nil ? size : nil)
         let asking = waiting || row.badge == .needsYou
         Canvas { context, bounds in
             guard let cut else { return }
             let r = cut.recipe
             let t = time ?? 0
-            let thinking = !asking && row.motion == .running
-            let busy = working && !asking
             func pulse(_ period: Double, _ offset: Double = 0) -> Double {
                 (1 - cos((t + offset) * 2 * .pi / period)) / 2
             }
             let scale = bounds.width / 880
             context.translateBy(x: bounds.width / 2, y: bounds.height / 2)
             context.scaleBy(x: scale, y: scale)
-            if asleep { context.rotate(by: .degrees(-13)) }
-            else if time != nil && !thinking && !busy {
+            if time != nil {
                 if r.whole == "rock" {
                     context.translateBy(x: 0, y: 300)
                     context.rotate(by: .degrees(8 * pulse(2.6) - 4))
@@ -90,26 +89,15 @@ struct ShardFrame: View {
                 }
             }
             context.translateBy(x: -500, y: -500)
-            context.fill(cut.back, with: .color(cut.seam.opacity(asleep && time != nil ? 0.4 : 1)))
+            context.fill(cut.back, with: .color(cut.seam))
             for (index, path) in cut.pieces.enumerated() {
                 var piece = context
                 if time != nil {
                     let j = Double(index)
                     let sign: Double = index.isMultiple(of: 2) ? 1 : -1
-                    let reach, turn: Double
-                    if asleep {
-                        reach = 4 * pulse(7.5); turn = 0
-                    } else if busy {
-                        let phase = (t + 2 - j * 0.5).truncatingRemainder(dividingBy: 2)
-                        reach = phase < 0.52 ? 11 * (1 - cos(phase * 2 * .pi / 0.52)) : 0
-                        turn = 0
-                    } else if thinking {
-                        let p = pulse(2.8, j * 0.6)
-                        reach = 40 + 16 * p; turn = sign * (5 - 10 * p)
-                    } else {
-                        let p = pulse(r.breathSeconds, j * r.staggerSeconds)
-                        reach = r.reach * p; turn = sign * r.turnDegrees * p
-                    }
+                    let p = pulse(r.breathSeconds, j * r.staggerSeconds)
+                    let reach = r.reach * p
+                    let turn = sign * r.turnDegrees * p
                     let direction = r.pieces[index].out
                     let rect = path.boundingRect
                     piece.translateBy(x: rect.midX + direction[0] * reach, y: rect.midY + direction[1] * reach)
@@ -120,10 +108,9 @@ struct ShardFrame: View {
             }
         }
         .frame(width: size, height: size)
-        .opacity(asleep && time == nil ? 0.65 : 1)
         .overlay(alignment: .bottomTrailing) {
-            if asking || row.status == .failed {
-                Circle().fill(asking ? Theme.waiting : Color(uiColor: .systemRed))
+            if asking || row.status == .failed || working || row.motion == .running {
+                Circle().fill(asking ? Theme.waiting : row.status == .failed ? Color(uiColor: .systemRed) : Color.primary)
                     .frame(width: 7, height: 7)
                     .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
             }

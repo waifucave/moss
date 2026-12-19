@@ -23,10 +23,10 @@ struct SessionListRow: View {
         }
         .padding(.vertical, 15)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(session.title ?? "Untitled"). \(AgentLook.of(session.backend).name)\(session.model.map { ", " + $0 } ?? ""). \(waiting || session.badge == .needsYou ? "Needs you" : (session.badge == .none ? "" : session.badge.rawValue))")
+        .accessibilityLabel("\(session.title ?? "Untitled"). \(AgentLook.of(session.backend).name), \(session.computer)\(session.model.map { ", " + $0 } ?? ""). \(waiting || session.badge == .needsYou ? "Needs you" : (session.badge == .none ? "" : session.badge.rawValue))")
     }
     private var detail: String {
-        [session.model, session.branch].compactMap { $0 }.joined(separator: " · ")
+        [AgentLook.of(session.backend).name, session.computer, session.model, session.branch].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 

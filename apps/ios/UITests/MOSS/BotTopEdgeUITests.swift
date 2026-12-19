@@ -58,6 +58,21 @@ final class BotTopEdgeUITests: XCTestCase {
         return q.allElementsBoundByIndex.map(\.frame).filter { $0.height > 4 && $0.height < scroll.height - 20 }.sorted { $0.minY < $1.minY }
     }
 
+    func testTransparentHeaderHasNoHardLowerEdge() throws {
+        let app = launch(["-scrollTop"], dark: true)
+        let header = element(app, "bot-top")
+        XCTAssertTrue(header.waitForExistence(timeout: 20))
+        let edge = header.frame.maxY
+        let shot = try XCTUnwrap(Pixels(XCUIScreen.main.screenshot().image))
+        let scale = Double(shot.w) / app.windows.firstMatch.frame.width
+        // At the outer margin, clear of the capsule and bubbles, both sides
+        // of the header edge should be the same canvas.
+        let x = Int(8 * scale)
+        let above = shot.luma(x, Int((edge - 3) * scale))
+        let below = shot.luma(x, Int((edge + 3) * scale))
+        XCTAssertEqual(above, below, accuracy: 0.035)
+    }
+
     func testAtRestTheFirstMessageStartsRightBelowTheTop() {
         let app = launch(["-scrollTop"], dark: false)
         let bar = element(app, "bot-top")

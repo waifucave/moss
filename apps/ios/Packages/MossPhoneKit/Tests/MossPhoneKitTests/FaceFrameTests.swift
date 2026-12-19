@@ -24,14 +24,14 @@ final class FaceFrameTests: XCTestCase {
         XCTAssertEqual(BotState.idle.mood(waiting: true, working: true, activity: "thinking"), .asking)
     }
 
-    func testSessionCutIsCachedAndIndependentOfDisplaySize() throws {
+    func testEverySizeUsesTheSamePersonalShard() throws {
         let library = ShardLibrary.shared
-        let live = try XCTUnwrap(library.cut("c1", stillSize: nil))
-        XCTAssertTrue(live === library.cut("c1", stillSize: nil))
-        let still = try XCTUnwrap(library.cut("c1", stillSize: 24))
+        let live = try XCTUnwrap(library.cut(stillSize: nil))
+        XCTAssertTrue(live === library.cut(stillSize: nil))
+        let still = try XCTUnwrap(library.cut(stillSize: 24))
         XCTAssertEqual(live.recipe.back, still.recipe.back)
         XCTAssertEqual(live.recipe.seam, still.recipe.seam)
-        XCTAssertNotEqual(live.recipe.back, library.cut("c2", stillSize: nil)?.recipe.back)
+        XCTAssertEqual(ShardLibrary.personSeed(), "session-5")
         XCTAssertFalse(live.pieces.isEmpty)
         XCTAssertFalse(still.pieces.isEmpty)
     }
