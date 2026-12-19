@@ -164,7 +164,7 @@ interface Pending {
   peer?: Side;
   /** A line for the host's person while the pairing waits: a device was turned away (never any of its own text). */
   note?: string;
-  /** A host's expiry: fires at `expiresAt`, and ends the pairing as expired whatever step it has reached. */
+  /** The code expires on its host and on a joining app waiting for that host. */
   timer?: TimerHandle;
   transcript?: Bytes;
   words?: string[];
@@ -352,7 +352,7 @@ export class PairingService {
       this.#emit(p);
       const allowed = await approval.allowed;
       if (!allowed) {
-        await this.#send(p, ["cancel"]).catch(() => undefined);
+        await this.#send(p, ["cancel", "not-approved"]).catch(() => undefined);
         this.#fail(p, "the card was denied");
         p.conn?.close(CLOSE_NORMAL, "denied");
         throw new ContractError("refused", "the card was denied");
@@ -555,6 +555,7 @@ export class PairingService {
     p.words = sasWords(p.secret, transcript);
     p.status = "words";
     p.view = { ...p.view, words: p.words };
+    if (p.appJoin) this.#armExpiry(p);
     this.#emit(p);
     void this.#pump(p);
   }
@@ -581,7 +582,7 @@ export class PairingService {
         return;
       }
       if (m[0] === "cancel") {
-        this.#fail(p, "the other device cancelled");
+        this.#fail(p, m[1] === "not-approved" ? "the other device did not approve the pairing" : "the other device cancelled");
         p.conn?.close(CLOSE_NORMAL, "cancelled");
         return;
       }
@@ -610,6 +611,7 @@ export class PairingService {
       // Entering the code was the local act. Wait for the host's verified confirm before sending ours,
       // so cancelling on the joining screen still leaves the host with no admission or pair signature.
       if (p.appJoin && p.role === "joiner" && p.status === "words" && this.#pending.get(p.id) === p) {
+        this.#stopExpiry(p);
         p.proof = { via: "code", joined: true };
         try {
           await this.#confirm(p);
@@ -937,7 +939,7 @@ export class PairingService {
     return p;
   }
 
-  /** A host's pairing ends at the expiry its code shows the person: failed as "expired" (the step the pages draw as such), its connection
+  /** A pairing ends at the expiry its code shows the person: failed as "expired" (the step the pages draw as such), its connection
    *  closed; the pairing's watchers then withdraw its card. One timer per pairing, re-armed while a long wait (a cloud computer's) is
    *  longer than a timer can count, and cleared when the pairing ends or goes. */
   #armExpiry(p: Pending): void {
@@ -946,7 +948,7 @@ export class PairingService {
     p.timer = this.#o.clock.setTimeout(() => {
       p.timer = undefined;
       if (capped) return this.#armExpiry(p);
-      this.abort(p.id, "expired");
+      if (this.#pending.get(p.id) === p) this.abort(p.id, "expired");
     }, Math.min(Math.max(0, left), MAX_TIMER_MS));
   }
 

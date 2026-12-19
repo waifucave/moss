@@ -611,7 +611,7 @@ describe("pairing's edges", () => {
     await waitFor(() => a.broker.cards().length === 1);
     expect(await answer(a, a.broker.cards()[0]!.id, "deny")).toBe("accepted");
     await waitFor(() => b.pairing.get(view.pairingId)?.status === "failed");
-    expect(b.events.at(-1)).toMatchObject({ step: "failed", reason: expect.any(String) });
+    expect(b.events.at(-1)).toMatchObject({ step: "failed", reason: "the other device did not approve the pairing" });
     expect(b.broker.cards()).toHaveLength(0);
     expect(a.registry.get(b.key.id)).toBeUndefined();
     expect(b.registry.get(a.key.id)).toBeUndefined();
@@ -736,6 +736,8 @@ describe("pairing's edges", () => {
       const card = a.broker.cards()[0]!;
       fake.advance(60_000);
       expect(a.pairing.get(view.pairingId)).toMatchObject({ status: "failed", error: "expired" });
+      expect(b.pairing.get(view.pairingId)).toMatchObject({ status: "failed", error: "expired" });
+      expect(b.events.at(-1)).toMatchObject({ type: "pairing_changed", step: "expired" });
       await waitFor(() => a.broker.cards().length === 0);
       expect(await Promise.resolve().then(() => answer(a, card.id, "approve")).catch(() => "gone")).not.toBe("accepted");
       await new Promise((r) => setTimeout(r, 50));

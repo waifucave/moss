@@ -79,7 +79,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "device.revoke": () => ({ applied: false, card: "card-2" }),
     "main.set": () => ({ applied: false, card: "card-3" }),
     "device.pair.begin": () => ({ pairingId: "p1", code: "KQ7-M2P", qr: "clover-pair:1:abcdefghij", expiresAt: Date.now() + 9 * 60_000 }),
-    // The engine and the door give a page no words; a result that carried them anyway is not drawn.
+    // The joining Settings page gets the comparison in its own result, never from an event.
     "device.pair.join": () => ({ pairingId: "p2", peerName: "Studio", words: ["amber", "river", "lantern", "moss"], expiresAt: 0 }),
     "device.pair.confirm": () => ({ applied: false, card: "card-4" }),
     "device.pair.cancel": () => ({ ok: true }),

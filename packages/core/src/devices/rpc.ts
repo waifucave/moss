@@ -253,7 +253,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
         withdraw.get(pid)?.abort();
         return;
       }
-      if (c.pairing.status === "words" && cardDriven.has(pid)) void askToAdd(pid).catch(() => undefined);
+      if (c.pairing.role === "host" && c.pairing.status === "words" && cardDriven.has(pid)) void askToAdd(pid).catch(() => undefined);
     });
   };
   /** Watch the code shown here until a joiner has proved its side. */
