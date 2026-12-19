@@ -17,6 +17,9 @@ A bot sees `home/<Computer>/` for each of your computers that runs MOSS: `home/S
 - **A computer that is off** answers *computer offline* at once, so nothing waits on it. A bot attached to a computer that goes off stays attached to it: its calls say the computer is off, and none of them runs on another computer.
 - **Attached is kept.** The computer a bot is attached to survives a restart of MOSS and a move of the bot to another computer. If that computer is no longer paired, the bot starts on the computer it runs on and is told so.
 - **The browser follows the attachment.** The Browser tool takes no computer: a new tab opens on the computer the bot is attached to. A tab stays where it was opened, so after the bot attaches elsewhere its calls on that tab still go there, and the answer says where the tab is.
+- **Computer use follows the attachment too.** A bot attached to Studio that uses computer use acts on Studio's screen, through Studio's own helper, under Studio's approval level, cards and rules; the tool is the same one it had before it attached. Where the attached environment can't do it (it has no helper, it isn't a Mac, it is a phone, or it is off), the bot gets one line saying so and nothing runs.
+- **A plugin answers from where it is installed.** A plugin installed on the computer the bot runs on keeps answering from that computer, whichever one the bot is attached to, and a copy of it on the attached computer is never offered as well. A bot's tools are loaded once and stay the same when it attaches elsewhere.
+- **A tool only another computer has.** If Studio has a plugin this computer doesn't, its tools are not added to the bot's tools. Once the bot has attached to Studio, the tool search finds them, with their description and input, and the bot runs one with `run_tool`, naming the tool, the environment and the tool's own arguments. MOSS checks the arguments against the tool's input first and names a wrong field; a tool installed here is called directly instead. Attaching to Studio tells the bot in one line how many tools Studio has that this computer doesn't. `run_tool` is offered only when you have another computer that runs MOSS.
 - **A phone is an environment too.** A paired iPhone with MOSS open and connected is listed by `list_environments` as kind `phone`, online; with MOSS closed it is offline and can't be attached. A bot attached to a phone has its browser only: new tabs open on the phone, and its commands, file tools and `transfer_files` each answer one line saying so, until it attaches back to a computer.
 
 ### By folder (Beta 1)
@@ -53,7 +56,7 @@ A link through those relays is slow. It carries only about 90 KB a second, so a 
 
 ## Whose rules apply
 
-Every action is judged by the [approval level](/docs/approvals/) of the computer it touches, and the computer that holds the files applies its own fence to every request, whoever asks. A move between two computers is judged by both, and one card covers it.
+Every action is judged by the [approval level](/docs/approvals/) of the computer it touches, and the computer that holds the files applies its own fence to every request, whoever asks. A move between two computers is judged by both, and one card covers it. A tool that runs on another computer (computer use while attached there, or a tool run with `run_tool`) is judged there too: that computer's level and cards apply, a tool set to **Always block** on that computer is refused there, and one set to **Always allow** there runs with no card.
 
 ## The main computer
 

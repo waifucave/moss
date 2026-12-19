@@ -99,6 +99,8 @@ export interface ComputerNodeOptions {
     /** The local servers here (a plugin's `perComputer` servers, lane A's listing), each with its plugin: the ones
      *  ticked here run here, and the hello names them. */
     localServers?: () => readonly { server: string; plugin: string; bundled?: boolean }[];
+    /** The person's choice for a tool here (Settings, Tools), for another computer's call of it (`TreeService`'s `mcpSetting`). */
+    setting?: (tool: string) => { setting: "allow" } | { setting: "deny"; message: string } | undefined;
     /** The host's listing of its local servers, tools as they are (lane A's `PluginMcp.listing`): the ones ticked
      *  here are what another computer's bots see of them (`mcp.list`, `mcp-listing.ts`). */
     listing?: () => readonly McpListing[];
@@ -165,7 +167,7 @@ export interface ComputerNode {
   /** The local servers other computers run and this one doesn't, as a session of `kind` lists them (lane A's
    *  `PluginMcp` `remoteServers`): each from a computer that runs it, on the computers that do. A server this
    *  computer's host places is never here. */
-  mcpRemoteServers(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string): BotMcpServer[];
+  mcpRemoteServers(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string, o?: { raw?: boolean }): BotMcpServer[];
   /** Mirror: installs a local server on other computers, with the user's answer for each. */
   mirror(server: string, config: unknown, computers: readonly string[], session?: string): ReturnType<typeof mirror>;
   /** Settles once the tree folder is made (at once without `treeRoot`). */
@@ -324,17 +326,38 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     return { ...l, here };
   };
   const remotePlacement = (server: string): McpServerPlacement => ({ name: server, kind: "local", computers: mcpComputers(server) });
-  const mcpRemoteServers = (kind: "bot" | "side-thread" | "agent" | "coding", bot?: string): BotMcpServer[] => {
+  const mcpRemoteServers = (kind: "bot" | "side-thread" | "agent" | "coding", bot?: string, ro?: { raw?: boolean }): BotMcpServer[] => {
     if (!remoteMcp) return [];
     const out: BotMcpServer[] = [];
     for (const server of remoteMcp.servers()) {
       const l = remoteListing(server);
       if (l === undefined || !kindServed(servedKinds(l.scope, l.here), kind, bot)) continue;
       const computers = mcpComputers(server);
-      if (computers.length > 0) out.push(botServer(l, computers));
+      if (computers.length > 0) out.push(botServer(l, computers, ro?.raw === true));
+    }
+    // Raw (an attached session's tool search and `run_tool`, never a session's tools): also the servers of plugins installed only
+    // on another of the person's computers, which this computer's registry doesn't know. Nothing of them is loaded, registered
+    // or run here; a call runs on the computer that lists it, under its own rules.
+    if (ro?.raw === true) {
+      const byServer = new Map<string, McpListing[]>();
+      for (const { listing } of remoteMcp.foreign()) byServer.set(listing.server, [...(byServer.get(listing.server) ?? []), listing]);
+      for (const [server, ls] of byServer) {
+        const l = ls[0]!;
+        // Two computers giving one key to different plugins, a key this computer gives a server of its own, or one listed already: none.
+        if (ls.some((x) => x.plugin !== l.plugin) || out.some((s) => s.server === server) || localServers().some((s) => s.server === server)) continue;
+        if (o.mcp!.placement(server) !== undefined) continue;
+        if (!kindServed(servedKinds(l.scope, undefined), kind, bot)) continue;
+        const computers = mcpComputers(server);
+        if (computers.length > 0) out.push(botServer(l, computers, true));
+      }
     }
     return out;
   };
+  /** A server only another computer runs, of a plugin this computer doesn't know: placed on the computers that run it, for
+   *  `run_tool`'s call there (the router's `at`). */
+  const foreignListed = (server: string): boolean =>
+    remoteMcp !== undefined && o.mcp!.placement(server) === undefined && !localServers().some((s) => s.server === server)
+    && remoteMcp.foreign().some((f) => f.listing.server === server);
   /** Mirror's install here: the server ticked on this computer, when its plugin has synced here. */
   const tickInstall: McpInstaller = async (server) => {
     if (!localServers().some((s) => s.server === server)) throw new ContractError("not_installed", `${server} isn't on ${registry.self().name} yet (its plugin hasn't synced here)`);
@@ -372,6 +395,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.answers ? { answers: o.answers } : {}), ...(o.executor ? { tools: o.executor } : {}),
     ...(o.reviewer ? { reviewer: o.reviewer } : {}),
     ...(o.mcp ? { mcp: (call: Parameters<McpRouter["serveHere"]>[0]) => mcpRouter!.serveHere(call) } : {}),
+    ...(o.mcp?.setting ? { mcpSetting: o.mcp.setting } : {}),
     ...(o.treeAnswerDelay !== undefined ? { answerDelay: o.treeAnswerDelay } : typeof __MOSS_TEST_BUILD__ === "string" ? { answerDelay: () => slowFileDelay() } : {}),
   });
   const offHolds = serveHolds({ transport: o.transport, registry, mayCall, ...(fence ? { fence } : {}) });
@@ -444,7 +468,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       // that run it.
       placement: (server, tool) => {
         const p = o.mcp!.placement(server, tool);
-        if (p === undefined) return remoteListing(server, tool) === undefined ? undefined : remotePlacement(server);
+        if (p === undefined) return remoteListing(server, tool) === undefined && !foreignListed(server) ? undefined : remotePlacement(server);
         return p.kind === "local" && o.mcp!.localServers !== undefined ? { ...p, computers: mcpComputers(server) } : p;
       },
       fields: (server, session, tool) => {

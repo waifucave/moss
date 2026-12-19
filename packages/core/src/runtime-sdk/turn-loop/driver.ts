@@ -73,6 +73,7 @@ import { embeddedSessionOptions, fillProvider } from "./embedded-session";
 import { mergedHooks } from "./hook-merge";
 import { NAMESPACE_RE } from "@waifucave/moss-plugin-sdk";
 import { GLOSSARY_TOOL_NAME, glossaryTool, type GlossaryDeps } from "./glossary";
+import { isRunTool, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, runToolDef, withInnerArguments, type OtherTool } from "../../tree/run-tool";
 import { partsServe } from "./only-backends";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf, windowsFileToolInput } from "../../approvals/bot-check";
 import { BOT_KEY_PATHS, RUNTIME_STATE_STORES, RUNTIME_STATE_SUFFIXES, fenceSearchOutput, fileToolFenceRefusal, type FileFence } from "./file-fence";
@@ -80,7 +81,7 @@ import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { personReadDenied, personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
 import { noNetworkHint } from "./network-hint";
-import { TreeRouter, bashFailed, elsewhereHint, shellModeOf, treeBashFailed, type ShellMode, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
+import { TreeRouter, bashFailed, elsewhereHint, followPlace, shellModeOf, treeBashFailed, type ShellMode, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import { AttachmentBook } from "../../tree/computer-tools";
 import { insideEnginePlace } from "../../tree/engine-places";
 import { TreeDoor, treeResultText, type DoorTreeDeps, type RoutedCall, type RoutedOutcome, type TreeHandOffTools } from "../../tree/door";
@@ -334,7 +335,9 @@ export interface BotDriverDeps {
    *  (`ComputerNode.mcp`), which runs each call where its server is. */
   /** `settled`: waits (briefly) for the first listing of a server just installed or enabled, so the turn that starts
    *  right after sees its tools (`PluginMcp.settled`). */
-  mcp?: { servers(ctx: BotSessionContext): readonly BotMcpServer[]; runner: McpRunner;
+  mcp?: { servers(ctx: BotSessionContext, o?: { oneHome?: boolean }): readonly BotMcpServer[]; runner: McpRunner;
+    /** The tools only other computers have (`PluginMcp.remoteOnly`), for an attached session's `Glossary` and `run_tool`. */
+    remoteOnly?(ctx: BotSessionContext): readonly BotMcpServer[];
     /** The session's approval level now (a routine's, else its computer's): told to a plugin's server in each call's
      *  `_meta` (`moss/level`). Left out: calls carry none. */
     level?(ctx: BotSessionContext): Level | undefined; settled?(signal?: AbortSignal): Promise<void>;
@@ -995,7 +998,7 @@ export class BotSessionDriver implements SessionDriver {
       home: deps.home, os: this.#hostOs(), sessionId: ctx.sessionId, scratch: ctx.paths.scratch, memory: ctx.paths.memory, agents: ctx.paths.agents,
       pluginFolders: () => deps.registry?.list().map((r) => r.folder) ?? [],
     };
-    this.#router = deps.tree === undefined ? undefined : new TreeRouter({ ...deps.tree, here: (p: string) => deps.tree!.here?.(p) === true || insideEnginePlace(p, places) }, ctx.caller, { ...(shell === undefined ? {} : { shell }), ...(attached === undefined ? {} : { attached }), ...(attachedDevice === undefined ? {} : { attachedDevice }), ...(phone === undefined ? {} : { phone }) });
+    this.#router = deps.tree === undefined ? undefined : new TreeRouter({ ...deps.tree, here: (p: string) => deps.tree!.here?.(p) === true || insideEnginePlace(p, places) }, ctx.caller, { ...(shell === undefined ? {} : { shell }), ...(attached === undefined ? {} : { attached }), ...(attachedDevice === undefined ? {} : { attachedDevice }), ...(phone === undefined ? {} : { phone }), ...(ctx.attachedVisited === undefined ? {} : { visited: ctx.attachedVisited }) });
     // The book says where the session is from its start (the Browser opens its tabs there), not only after its first attach.
     const startsOn = phone?.device ?? attachedDevice ?? attached;
     if (startsOn !== undefined) deps.tree?.attachments?.set(ctx.sessionId, startsOn);
@@ -1013,6 +1016,7 @@ export class BotSessionDriver implements SessionDriver {
       elsewhereHint: (input, ranOn) => this.#elsewhereHint(input, ranOn),
       hereHint: (path) => this.#hereHint(path),
       ...(ctx.attachedChanged === undefined ? {} : { attachedChanged: (device) => ctx.attachedChanged!(device) }),
+      ...(ctx.visitedChanged === undefined ? {} : { visitedChanged: (visited) => ctx.visitedChanged!(visited) }),
     }, this.#router, deps.tree);
     this.#log = deps.log ?? (() => {});
     this.#statePath = join(deps.home, "sessions-runtime", `${ctx.sessionId.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
@@ -1105,7 +1109,8 @@ export class BotSessionDriver implements SessionDriver {
   #mcpServers(): readonly BotMcpServer[] {
     try {
       const reserved = runtimeReservedServerNames();
-      return (this.#d.mcp?.servers(this.#ctx) ?? []).filter((s) => {
+      // An attached session's list is one home's (`oneHome`): loaded once, the same whatever it attaches to.
+      return (this.#d.mcp?.servers(this.#ctx, this.#router?.shell === "attached" ? { oneHome: true } : undefined) ?? []).filter((s) => {
         if (!reserved.has(s.server)) return true;
         const said = `${s.plugin}\u0000${s.server}`;
         if (!this.#runtimeReservedSaid.has(said)) {
@@ -1165,6 +1170,18 @@ export class BotSessionDriver implements SessionDriver {
     return this.#ctx.mayAct() ? undefined : "Stopped: this environment no longer runs the bot.";
   }
 
+  /** Where an attached session's plugin call runs (`routedMcpServer`'s `place`): a home plugin at home; a built-in that acts
+   *  on its machine's screen (`followsAttach`) on the environment the session is attached to, by that environment's engine,
+   *  or one plain line when it can't serve it (a phone, offline, not installed there) and nothing runs. Read from memory. */
+  #placeFor(server: BotMcpServer, tool: string): { at: string } | { line: string } | undefined {
+    const router = this.#router;
+    if (router === undefined || router.shell !== "attached" || server.computers === undefined) return undefined;
+    const self = this.#d.tree?.directory.self() ?? this.#ctx.computer;
+    const t = server.tools.find((x) => x.name === tool);
+    if (t?.followsAttach !== true) return server.computers.includes(self) ? { at: self } : undefined;
+    return followPlace({ self, phone: router.attachedPhone?.name, attached: router.attachedTo, computers: server.computers, directory: this.#d.tree?.directory });
+  }
+
   /** The approval check, then the pause and the lease again (review B1): the switch may have come on, or the lease
    *  gone, while the card was open, and an allow given then must not run the call. */
   #gatedCanUseTool(inner: CanUseTool): CanUseTool {
@@ -1194,7 +1211,12 @@ export class BotSessionDriver implements SessionDriver {
         return { behavior: "deny", message: "This call names another environment's path and wasn't run there; try it again." };
       }
       point("bot driver: permission check asked");
-      const r = await inner(name, input, opts);
+      // `run_tool`: judged as the INNER tool with its own arguments (its card, the Tools tab's rule, the read-only class), and
+      // what the check allows is put back into the call.
+      const wrapped = isRunTool(name) ? innerOfRunTool(input) : undefined;
+      const judged = wrapped === undefined ? await inner(name, input, opts) : await inner(wrapped.tool, wrapped.arguments, opts);
+      const r = wrapped === undefined || judged === null || judged.behavior !== "allow" ? judged
+        : { ...judged, updatedInput: withInnerArguments(input, (judged.updatedInput ?? wrapped.arguments) as Record<string, unknown>) };
       point("bot driver: permission check answered");
       // A call refused at or under the scratch folder's held `home/`: the refusal says why, once per session.
       if (r !== null && r.behavior === "deny" && this.#homeHeldOnce(name, input)) return { ...r, message: `${r.message}\n${HOME_HELD_LINE}` };
@@ -1463,9 +1485,56 @@ export class BotSessionDriver implements SessionDriver {
     return this.#door === undefined ? this.#ctx.computer : this.#door.computerFor(call);
   }
 
-  /** An attached session's own tools (`list_environments`, `attach_environment`, `transfer_files`): none in a by-folder one. */
+  /** An attached session's own tools (`list_environments`, `attach_environment`, `transfer_files`), and `run_tool` when another
+   *  environment runs the engine (`tree/run-tool.ts`): none in a by-folder one. */
   #computerTools(): readonly CoreToolDef[] {
-    return this.#door === undefined ? [] : this.#door.computerTools();
+    if (this.#door === undefined) return [];
+    const run = this.#runTool();
+    // An attach answer says, in one line, how many tools that environment has that this one lacks.
+    const own = this.#door.computerTools({ otherToolsOn: (computer) => this.#otherTools().filter((t) => t.computers.includes(computer)).length });
+    return run === undefined ? own : [...own, run];
+  }
+
+  /** The tools only other environments have, for this attached session (`PluginMcp.remoteOnly`), read now. */
+  #otherTools(): readonly OtherTool[] {
+    if (this.#router?.shell !== "attached" || this.#d.mcp?.remoteOnly === undefined) return [];
+    try { return otherToolsOf(this.#d.mcp.remoteOnly(this.#ctx)); } catch { return []; }
+  }
+
+  /** What `Glossary` finds of them: those on the environments this session has attached to, with their schemas. */
+  #otherToolItems(): ReturnType<typeof otherToolItems> {
+    const router = this.#router;
+    const tree = this.#d.tree;
+    if (router === undefined || tree === undefined || router.shell !== "attached") return [];
+    return otherToolItems(this.#otherTools(), router.visited, tree.directory.self());
+  }
+
+  /** `run_tool`: offered to an attached session when another environment runs the engine; its schema is constant. */
+  #runTool(): CoreToolDef | undefined {
+    const router = this.#router;
+    const tree = this.#d.tree;
+    const mcp = this.#d.mcp;
+    const door = this.#door;
+    if (router === undefined || tree === undefined || mcp === undefined || door === undefined || router.shell !== "attached" || mcp.remoteOnly === undefined) return undefined;
+    let names: readonly string[] = [];
+    try { names = tree.names?.() ?? []; } catch { names = []; }
+    if (!hasOtherEngine(names, tree.directory.self())) return undefined;
+    const ctx = this.#ctx;
+    return runToolDef({
+      self: () => tree.directory.self(),
+      home: () => new Set(mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((s) => s.tools.map((t) => `mcp__${s.server}__${t.name}`))),
+      others: () => this.#otherTools(),
+      environment: (named) => namedEnvironment({ nameOf: (id) => door.environmentNameOf(id), ...(tree.phones === undefined ? {} : { phones: () => tree.phones!() }), directory: tree.directory }, named),
+      run: async (c) => {
+        const epoch = this.#d.epoch?.();
+        const sessionLevel = mcp.level?.(ctx);
+        const { result } = await mcp.runner.run(c.server, c.tool, c.input, {
+          session: ctx.sessionId, as: ctx.caller, callId: c.callId ?? `run-tool-${crypto.randomUUID()}`, at: c.at, inlineImages: true,
+          ...(epoch === undefined ? {} : { epoch }), ...(c.signal === undefined ? {} : { signal: c.signal }), ...(sessionLevel === undefined ? {} : { sessionLevel }),
+        });
+        return result;
+      },
+    });
   }
 
   /** A READ that missed on the attached computer: where this computer holds the path, if it does and the session may read it. The
@@ -1504,6 +1573,13 @@ export class BotSessionDriver implements SessionDriver {
     computerTools: () => readonly CoreToolDef[];
     /** The one plain line the prompt gives when the computer recorded as attached is no longer paired. */
     attachedNote: () => string | undefined;
+    /** The session's tools as a runtime opened now would get them, serialized (the core tools with the computer tools, then
+     *  the plugin servers' tools, each with its name, description and input schema): the same before and after an attach. */
+    toolList: () => string;
+    /** What `Glossary` finds and loads, as the model calls it. */
+    glossary: (input: { query?: string | string[]; load?: string | string[] }) => Promise<{ text: string; isError: boolean }>;
+    /** A plugin server as a runtime opened now would get it (`routedMcpServer`, with the session's say on where each call runs). */
+    pluginServer: (server: BotMcpServer) => ReturnType<typeof routedMcpServer>;
   } {
     if (typeof __MOSS_TEST_BUILD__ !== "undefined" && __MOSS_TEST_BUILD__ === false) throw new Error("treeHooksForTest isn't in a release build");
     const hook = this.#treeHandOff().hooks[0]!;
@@ -1512,6 +1588,23 @@ export class BotSessionDriver implements SessionDriver {
       postToolFailure: (raw, id, signal) => this.#postToolFailure(raw, id, signal),
       computerTools: () => this.#computerTools(),
       attachedNote: () => this.#attachedNoteLine(),
+      toolList: () => JSON.stringify([
+        ...[...(this.#d.coreTools?.(this.#ctx, () => this.#origin) ?? []), ...this.#computerTools()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
+        ...mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((sv) => sv.tools.map((t) => ({ name: `mcp__${sv.server}__${t.name}`, description: t.description, inputSchema: t.inputSchema }))),
+      ]),
+      pluginServer: (server) => routedMcpServer({
+        server, runner: this.#d.mcp!.runner, session: this.#ctx.sessionId, as: this.#ctx.caller,
+        place: (tool) => this.#placeFor(server, tool),
+      }),
+      glossary: async (input) => {
+        const g = glossaryTool({
+          tools: () => mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((sv) => sv.tools.map((t) => ({ name: `mcp__${sv.server}__${t.name}`, ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema }))),
+          servers: () => mergedServers(this.#mcpServers(), undefined, this.#reservedNames()),
+          others: () => this.#otherToolItems(),
+        });
+        const r = await g.run(input);
+        return { text: r.text, isError: r.isError === true };
+      },
       preTool: (raw, id, signal) => this.#preTool(raw, id, signal),
       handOff: (raw, id, signal) => Promise.resolve(hook(raw as never, id, { signal } as never)),
       canUse: (inner) => this.#gatedCanUseTool(inner),
@@ -1678,7 +1771,13 @@ export class BotSessionDriver implements SessionDriver {
     this.#dropsBefore(name, callId);
     const stop = await this.#gate(signal);
     if (stop !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: stop } };
-    let r = await this.#hooks.toolBefore(this.#hookSession, { name, callId }, input.tool_input, signal);
+    // `run_tool`: the plugins' hooks meet the INNER tool and its arguments; a rewrite of them goes back into the call.
+    const wrapped = isRunTool(name) ? innerOfRunTool(input.tool_input) : undefined;
+    let r = wrapped === undefined
+      ? await this.#hooks.toolBefore(this.#hookSession, { name, callId }, input.tool_input, signal)
+      : await this.#hooks.toolBefore(this.#hookSession, { name: wrapped.tool, callId }, wrapped.arguments, signal);
+    if (wrapped !== undefined && r.input !== wrapped.arguments && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input)) r = { ...r, input: withInnerArguments(input.tool_input, r.input as Record<string, unknown>) };
+    else if (wrapped !== undefined) r = { ...r, input: input.tool_input };
     if (r.deny !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: r.deny } };
     // Every earlier Bash call of the session routed and, when it went to another computer, handed off; or this call
     // dropped meanwhile (its hook's signal), which stops waiting at once.
@@ -1817,8 +1916,12 @@ export class BotSessionDriver implements SessionDriver {
     // 0.0.106: a write root left out of the command's sandbox (the command still ran): one log line, the paths and the reasons.
     if (!remote && name === "Bash") this.#logWriteRootNotes(input.tool_response);
     point("bot driver: plugins' tool.after");
-    const result = await this.#hooks.toolAfter(this.#hookSession, { name, callId: input.tool_use_id ?? toolUseId ?? "" }, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }, noted ?? fenced ?? response, signal);
-    try { this.#d.observe?.toolResult?.(this.#ctx, name, response, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }); } catch { /* an observer never fails the call */ }
+    // `run_tool`: the plugins' `tool.after` and the observer see the INNER tool and its arguments.
+    const wrapped = isRunTool(name) ? innerOfRunTool(input.tool_input) : undefined;
+    const seenName = wrapped?.tool ?? name;
+    const seenInput = wrapped !== undefined ? wrapped.arguments : copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original };
+    const result = await this.#hooks.toolAfter(this.#hookSession, { name: seenName, callId: input.tool_use_id ?? toolUseId ?? "" }, seenInput, noted ?? fenced ?? response, signal);
+    try { this.#d.observe?.toolResult?.(this.#ctx, seenName, response, seenInput); } catch { /* an observer never fails the call */ }
     // A core tool asked for the turn to end here (`#continueWith`): the runtime stops after this round, and `turn`
     // goes on in a new runtime turn.
     const stop = this.#continueWith !== undefined ? { continue: false, stopReason: "MOSS continues this turn under a changed sandbox." } : {};
@@ -2018,6 +2121,8 @@ export class BotSessionDriver implements SessionDriver {
       // What each plugin offers (its servers' tools and instructions), and its builder's own stopped plugins.
       servers: () => mergedServers(this.#mcpServers(), undefined, this.#reservedNames()),
       bot: bot.id,
+      // The tools only another environment has, on the ones this session attached to: found with their schemas, run with run_tool.
+      others: () => this.#otherToolItems(),
     });
     mcpServers.moss_core = coreToolsServer(() => [...others(), glossary]);
     // What the conversation shows of a plugin tool beside its real name (`runtime-sdk/tool-display.ts`): its title, by
@@ -2032,6 +2137,7 @@ export class BotSessionDriver implements SessionDriver {
         for (const t of server.tools) if (t.title !== undefined) titles.set(`mcp__${server.server}__${t.name}`, t.title);
         mcpServers[server.server] = routedMcpServer({
           server, runner: this.#d.mcp.runner, session: ctx.sessionId, as: ctx.caller, displays,
+          place: (tool) => this.#placeFor(server, tool),
           here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
           apps: this.#appsFor(ctx, origin, server, apps),
           ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
