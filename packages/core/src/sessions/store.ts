@@ -16,6 +16,7 @@ import { BashEditPairer, bashCommandOf } from "./bash-edits";
 import { removeSessionDiffs } from "../diffs/store";
 import { canonicalModelTag, isModelTag, UNSTATED_TAG } from "../runtime-sdk/model-tag";
 import { migrateBareModelId } from "../settings";
+import { blocking } from "../loop-watch";
 
 // Keep in sync with SessionCreateParams scope regex (packages/protocol/src/methods.ts).
 const SCOPE_RE = /^[a-z0-9]([a-z0-9-]{0,39}[a-z0-9])?$/;
@@ -260,6 +261,20 @@ export class SessionStore {
   }) {
     mkdirSync(join(homeDir, "sessions"), { recursive: true });
     this.db = new Database(join(homeDir, "sessions", "index.db"));
+    // Name every sessions SQLite read as a loop-watch step (moving the synchronous SessionStore off the loop is a wider change).
+    const wrappedStmts = new WeakSet<object>();
+    const rawQuery = this.db.query.bind(this.db);
+    this.db.query = ((sql: string) => {
+      const stmt = rawQuery(sql);
+      if (stmt !== null && typeof stmt === "object" && !wrappedStmts.has(stmt)) {
+        wrappedStmts.add(stmt);
+        const rawGet = stmt.get.bind(stmt);
+        const rawAll = stmt.all.bind(stmt);
+        stmt.get = ((...args: unknown[]) => blocking("sessions db: read", () => (rawGet as (...a: unknown[]) => unknown)(...args))) as typeof stmt.get;
+        stmt.all = ((...args: unknown[]) => blocking("sessions db: read", () => (rawAll as (...a: unknown[]) => unknown)(...args))) as typeof stmt.all;
+      }
+      return stmt;
+    }) as typeof this.db.query;
     // A write that meets another connection's lock (`moss doctor` reading the index, Migration C's read at a start)
     // waits for it up to 5 s instead of failing at once (not stored in the file).
     this.db.exec("PRAGMA busy_timeout = 5000");

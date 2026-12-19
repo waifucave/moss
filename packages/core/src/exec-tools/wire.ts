@@ -4,7 +4,7 @@
 // which spawn is used:
 //   * macOS and Linux: the agent runtime's own sandboxed run (`runtimeLocalStarter`);
 //   * Windows: MOSS's fenced spawner (`fencedLocalStarter`), the one a MOSS Code session's Bash uses there.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { access, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -73,7 +73,7 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools {
       await tools.close(session);
       const dir = temps.get(session);
       temps.delete(session);
-      if (dir !== undefined) try { rmSync(dir, { recursive: true, force: true }); } catch { /* left for the OS's temp sweep */ }
+      if (dir !== undefined) await rm(dir, { recursive: true, force: true }).catch(() => { /* left for the OS's temp sweep */ });
     },
   };
 }

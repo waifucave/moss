@@ -43,45 +43,44 @@ class TabBarTest {
 
     // The bar: four running, then his own
 
-    @Test fun untilTheFirstEditTheBarFollowsTheRunningSessionsNewestFirstUpToFour() = runTest {
-        val r = rig(rows = (1..6).map { row("r$it", running = true, started = it * 100L) } + row("idle1") + row("arch", running = true, started = 9_000, archived = true) +
-            row("bot", running = true, started = 9_000, bot = "luna") + row("kid", running = true, started = 9_000, parent = "r1"))
+    @Test fun untilTheFirstEditTheBarShowsTheFourWithTheLatestActivity() = runTest {
+        val r = rig(rows = (1..6).map { row("r$it", started = it * 100L) } + row("arch", started = 9_000, archived = true) +
+            row("bot", started = 9_000, bot = "luna") + row("kid", started = 9_000, parent = "r1"))
         assertEquals(listOf("r6", "r5", "r4", "r3"), ids(r.bar))
         assertFalse(r.bar.edited)
-        // A session that starts running joins at the front; one that stops leaves.
-        r.fake.changeSession(row("idle1", running = true, started = 5_000))
+        // A session with newer activity joins at the front; the oldest leaves.
+        r.fake.changeSession(row("r1", started = 5_000))
         settle()
-        assertEquals(listOf("idle1", "r6", "r5", "r4"), ids(r.bar))
-        r.fake.changeSession(row("idle1"))
-        settle()
-        assertEquals(listOf("r6", "r5", "r4", "r3"), ids(r.bar))
+        assertEquals(listOf("r1", "r6", "r5", "r4"), ids(r.bar))
     }
 
-    @Test fun fromTheFirstEditOnItIsHisOwnListKeptPerComputerUpToSixteen() = runTest {
+    @Test fun theBarNeverHoldsMoreThanFourSessions() = runTest {
         val store = MemoryBarStore()
-        val rows = (1..20).map { row("s$it", running = it <= 4, started = it * 100L) }
+        val rows = (1..20).map { row("s$it", started = it * 100L) }
         val r = rig(rows = rows, store = store)
-        assertEquals(listOf("s4", "s3", "s2", "s1"), ids(r.bar))
+        assertEquals(listOf("s20", "s19", "s18", "s17"), ids(r.bar))
+        assertTrue(r.bar.isFull)
+        // A fifth is refused.
+        r.bar.add("s10")
+        assertEquals(listOf("s20", "s19", "s18", "s17"), ids(r.bar))
+        assertFalse(r.bar.isOnBar("s10"))
+        assertEquals("The bar holds 4 sessions. Remove one to add another.", TabBarModel.FULL_LINE)
+        // Room again: added at the end, his own list from then on, kept per computer.
+        r.bar.remove("s19")
         r.bar.add("s10")
         assertTrue(r.bar.edited)
-        assertEquals(listOf("s4", "s3", "s2", "s1", "s10"), ids(r.bar))
-        assertEquals(listOf("s4", "s3", "s2", "s1", "s10"), store.lists[SampleData.computerName])
-        // A running session no longer joins by itself.
-        r.fake.changeSession(rows[10].copy(status = SessionStatus.prompting, startedAt = 99_000))
-        settle()
-        assertEquals(listOf("s4", "s3", "s2", "s1", "s10"), ids(r.bar))
-        // Another computer's bar is its own, and the first one is read back from the store.
+        assertEquals(listOf("s20", "s18", "s17", "s10"), ids(r.bar))
+        assertEquals(listOf("s20", "s18", "s17", "s10"), store.lists[SampleData.computerName])
         r.bar.computer = "Laptop"
         assertFalse(r.bar.edited)
         r.bar.computer = SampleData.computerName
-        assertEquals(listOf("s4", "s3", "s2", "s1", "s10"), ids(r.bar))
-        // Sixteen is the most.
-        for (i in 5..20) r.bar.add("s$i")
-        assertEquals(16, r.bar.items.size)
-        assertTrue(r.bar.isFull)
-        r.bar.add("s20")
-        assertEquals(16, r.bar.items.size)
-        assertFalse(r.bar.isOnBar("s20"))
+        assertEquals(listOf("s20", "s18", "s17", "s10"), ids(r.bar))
+        // A longer list kept from before shows its first four and is not rewritten.
+        val long = MemoryBarStore(mutableMapOf(SampleData.computerName to listOf("s1", "s2", "s3", "s4", "s5", "s6")))
+        val k = rig(rows = rows, store = long)
+        assertEquals(listOf("s1", "s2", "s3", "s4"), ids(k.bar))
+        assertEquals(listOf("s1", "s2", "s3", "s4", "s5", "s6"), long.lists[SampleData.computerName])
+        assertEquals(4, TabBarModel.MAX_ITEMS)
     }
 
     @Test fun addRemoveAndMoveChangeTheBarAndEachFirstEditMakesItHisOwn() = runTest {
@@ -175,9 +174,9 @@ class TabBarTest {
 
     @Test fun thePickerFindsASessionAmong300AcrossThreeComputersAndSectionsByComputerRunningFirst() = runTest {
         val computers = listOf("Studio", "Laptop", "Mac mini")
-        // Five run (p7 to p11): the bar shows the newest four, so p7 (on Laptop) is the one running session the picker offers.
+        // Five run (p7 to p11): his bar holds four of them, so p7 (on Laptop) is the one running session the picker offers.
         val rows = (1..300).map { i -> row("p$i", computer = computers[i % 3], running = i in 7..11, started = i * 10L, title = if (i == 123) "Fix the pairing flake" else "Session $i") }
-        val r = rig(rows = rows)
+        val r = rig(rows = rows, store = MemoryBarStore(mutableMapOf(SampleData.computerName to listOf("p11", "p10", "p9", "p8"))))
         assertEquals(listOf("p11", "p10", "p9", "p8"), ids(r.bar))
         val all = r.bar.pickerSections("")
         assertEquals(setOf("Studio", "Laptop", "Mac mini"), all.map { it.computer }.toSet())
@@ -188,10 +187,11 @@ class TabBarTest {
         assertEquals(listOf("p123"), hit.flatMap { it.rows }.map { it.id })
         assertEquals("Studio", hit.single().computer)
         assertTrue(r.bar.pickerSections("no such words").isEmpty())
-        // What is added is not offered again.
+        // What is added is not offered again (with room on the bar: one taken off first).
+        r.bar.remove("p8")
         r.bar.add("p1")
         assertTrue(r.bar.pickerSections("").flatMap { it.rows }.none { it.id == "p1" })
-        assertEquals(295, r.bar.pickerSections("").sumOf { it.rows.size })
+        assertEquals(296, r.bar.pickerSections("").sumOf { it.rows.size })
     }
 
     // Conversations kept followed

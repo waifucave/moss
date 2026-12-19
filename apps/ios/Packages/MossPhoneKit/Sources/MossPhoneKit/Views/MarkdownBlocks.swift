@@ -144,6 +144,8 @@ enum Markdown {
         if case .code = b.style { return b }
         for run in Array(b.text.runs) {
             if let url = run.link, !isOpenable(url) { b.text[run.range].link = nil }
+            // A link is the text colour, underlined (as on the desktop).
+            if b.text[run.range].link != nil { b.text[run.range].underlineStyle = .single }
             if run.imageURL != nil { b.text[run.range].imageURL = nil }
         }
         // Where each link ends (a character count from the start) and the host it goes to, when its words aren't it.

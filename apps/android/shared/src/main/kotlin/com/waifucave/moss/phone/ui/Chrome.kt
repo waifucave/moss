@@ -113,7 +113,7 @@ fun SearchField(text: String, onText: (String) -> Unit, prompt: String, onCancel
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
-/** The dot at a face's lower right: blue for unread. */
+/** The dot at a face's lower right: ink, for unread. */
 @Composable
 fun UnreadDot(size: Dp, modifier: Modifier = Modifier) {
     val c = MossTheme.colors

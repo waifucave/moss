@@ -41,6 +41,7 @@ enum VisualInline {
                 }
             }
             out[g.range].link = (links && safe != nil) ? safe : nil
+            out[g.range].underlineStyle = out[g.range].link != nil ? .single : nil
         }
         for n in hosts.reversed() {
             var note = AttributedString(" (\(n.host))")
