@@ -257,8 +257,8 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   // value as it was and must not put it back on the screen (the stored value is the press's already; window row 13).
   const pressedSince = useRef(new Set<string>());
   // Pairing and removing a device (spec §8.1): the user's own press in this page's frame (`devices.manage`). Adding a device is the
-  // engine's sealed card, raised by the engine itself once the other device is in: it draws the four words, this page never has them
-  // (the door cuts them from every result, the engine from every event) and has no call that confirms. What the page is told is the
+  // engine's sealed card, raised by the engine itself once the other device is in: only the join result carries the comparison words
+  // (the engine cuts them from every app event) and has no call that confirms. What the page is told is the
   // step and the other device's name (`pairing_changed`); removing a device is a card too (`device.revoke` answers `applied: false`
   // and its id, and the window closes Settings while the card waits).
   const [pairing, setPairing] = useState<SettingsPairing | undefined>(undefined);
@@ -523,7 +523,10 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
             },
             onPairJoin: (code: string) => {
               void pairCall("device.pair.join", { code }).then(
-                (r: { pairingId: string }) => { pairingRef.current = { id: r.pairingId }; setPairing({ checking: true }); },
+                (r: { pairingId: string; peerName?: string; words?: string[] }) => {
+                  pairingRef.current = { id: r.pairingId };
+                  setPairing({ checking: true, joining: true, ...(r.peerName ? { peerName: r.peerName } : {}), ...(r.words ? { words: r.words } : {}) });
+                },
                 pairingFailed,
               );
             },

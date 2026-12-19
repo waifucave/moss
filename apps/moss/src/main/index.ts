@@ -940,7 +940,7 @@ function wireBridge(): void {
   });
 
   // Pairing a device and removing one (spec §8.1): each the person's own press; the engine raises the sealed card for adding
-  // (itself, once the other device is in: it draws the four words, this window never has them) and for removing, and the router places
+  // (itself, once the other device is in: the joining window shows the words for comparison) and for removing, and the router places
   // it in this window. Nothing here applies either, and there is no call that confirms.
   const pairingPress = (w: BrowserWindow): { ok: false; why: string } | undefined =>
     personPressed(w) ? undefined : { ok: false, why: "Pairing starts only right after your own key press or click." };

@@ -433,6 +433,11 @@
               "maxLength": 32
             }
           },
+          "peerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
           "expiresAt": {
             "type": "integer",
             "minimum": 0,
@@ -447,7 +452,7 @@
       }
     },
     "device.pair.join": {
-      "doc": "Joins another device's pairing by its code or QR payload; both then show the same four words: on the engine's sealed add card, which it raises itself for an app caller (the result carries no words), or in the user's own terminal (the words come back, and `device.pair.confirm` is the check).",
+      "doc": "Joins by code or QR. The joining app shows the returned name and words while the host approves its card. A terminal still confirms the words.",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
@@ -496,6 +501,11 @@
               "maxLength": 32
             }
           },
+          "peerName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
           "expiresAt": {
             "type": "integer",
             "minimum": 0,
@@ -510,7 +520,7 @@
       }
     },
     "device.pair.confirm": {
-      "doc": "Confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). A page of a plugin never holds the words and the app's door does not offer it this call.",
+      "doc": "Confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [

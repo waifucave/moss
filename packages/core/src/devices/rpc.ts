@@ -186,8 +186,8 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     fields: { title: { type: "text", text: title }, ...(what === undefined ? {} : { what: { type: "text", text: what } }), detail: { type: "rows", rows } },
   });
 
-  // The add card (§5.5): the engine raises it, with its own four words and the other device's name, on every pairing an app began or
-  // joined (a page's included) the moment the words step is reached; the person compares the words on the card and presses it. A
+  // The add card (§5.5): the engine raises it, with its own four words and the other device's name, on every pairing an app began
+  // (a page's included) the moment the words step is reached; the person compares the words on the card and presses it. A
   // pairing the user's own terminal began is confirmed there instead (`device.pair.confirm` with the words typed). The card is
   // raised once per pairing, and what a card says is the engine's, never a caller's.
   const cardDriven = new Set<string>();
@@ -226,8 +226,8 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     asked.set(pairingId, once);
     // A failed ask is not kept. The pairing is over, or it never reached its words, or its card could not be built: then it is
     // ended here, at once and with a reason, never left at the words step with no card to press.
-    once.catch((e: unknown) => {
-      deps.log?.(`[devices] a pairing ended at its words step: its add card couldn't be shown (${e instanceof Error ? e.message : String(e)})`);
+    once.catch(() => {
+      deps.log?.("[devices] a pairing ended at its words step: its add card couldn't be shown");
       asked.delete(pairingId);
       pairing.abort(pairingId, "the card to add the device couldn't be shown");
       withdraw.delete(pairingId);
@@ -256,8 +256,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       if (c.pairing.status === "words" && cardDriven.has(pid)) void askToAdd(pid).catch(() => undefined);
     });
   };
-  /** Takes a pairing the engine raises the add card for. A joiner's words step is reached inside `join` itself, before its
-   *  caller has the id, so the step is looked at once here too. */
+  /** Watch the code shown here until a joiner has proved its side. */
   const drive = (id: string): void => {
     watchPairings();
     cardDriven.add(id);
@@ -387,25 +386,29 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
     [M.devicePairBegin.name]: handler(M.devicePairBegin, async (_p, ctx) => {
       requireUser(ctx, "pair a device");
-      const view = await pairing.begin();
+      const view = await pairing.begin({ appHost: !inTerminal(ctx) });
       if (!inTerminal(ctx)) drive(view.pairingId);
       return view;
     }),
 
     [M.devicePairJoin.name]: handler(M.devicePairJoin, async (p, ctx) => {
       requireUser(ctx, "pair a device");
-      const view = await pairing.join(p.code);
-      if (inTerminal(ctx)) return view;
-      // An app (a page of its own included) is never given the four words: the engine draws them on the add card it raises itself.
-      drive(view.pairingId);
-      const { words: _words, ...rest } = view;
-      return rest;
+      if (inTerminal(ctx)) return pairing.join(p.code);
+      if (ctx.caller.kind !== "user" || ctx.caller.client !== "app" || ctx.caller.device !== undefined) {
+        throw new MethodError(MOSS_ERR.NOT_THE_USER, "Join from this computer's own app.");
+      }
+      const view = await pairing.join(p.code, { appJoin: true });
+      // The words event already happened inside join. Only the joining app gets its comparison here.
+      const state = pairing.get(view.pairingId);
+      if (!state?.peer || state.status === "failed") throw new MethodError(ERR.INVALID_REQUEST, state?.error ?? "The pairing ended.");
+      return { ...view, peerName: state.peer.name };
     }),
 
     [M.devicePairConfirm.name]: handler(M.devicePairConfirm, async (p, ctx): Promise<ChangeResult> => {
       requireUser(ctx, "pair a device");
       const state = pairing.get(p.pairingId);
       if (!state) throw new MethodError(ERR.NOT_FOUND, `no pairing ${p.pairingId}`);
+      if (state.appJoin) throw new MethodError(ERR.INVALID_REQUEST, "Approve the pairing on the computer showing the code.");
       // From a terminal with none of the person's apps or phones connected (a server's case): the typed words alone, logged
       // and kept to show. With one connected, the same as an app's: the words checked here, then the engine's own card.
       if (inTerminal(ctx) && deps.personAt?.() !== true) {

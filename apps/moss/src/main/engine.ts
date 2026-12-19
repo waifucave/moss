@@ -1383,7 +1383,7 @@ export class MossEngine {
   }
 
   // Pairing (spec §8.1). The engine owns the pairing; this keeps the steps it sends for the page. Adding the device is the engine's
-  // sealed card, raised by the engine itself once the other device is in (it draws the four words; nothing here is given them, and
+  // sealed card, raised by the engine itself once the other device is in (the join result carries the comparison words, and
   // there is no call that confirms), and so is removing one: the router places each in this window.
   async pairBegin(): Promise<{ ok: true } | { ok: false; why: string }> {
     const r = await this.act<{ pairingId: string; code?: string; qr?: string; expiresAt?: number }>("device.pair.begin", {}, "Pairing", 15_000);
@@ -1394,9 +1394,9 @@ export class MossEngine {
   }
 
   async pairJoin(code: string): Promise<{ ok: true } | { ok: false; why: string }> {
-    const r = await this.act<{ pairingId: string }>("device.pair.join", { code: code.trim() }, "Pairing", 45_000);
+    const r = await this.act<{ pairingId: string; peerName?: string; words?: string[] }>("device.pair.join", { code: code.trim() }, "Pairing", 45_000);
     if (!r.ok) return r;
-    this.pairingNow = { id: r.value.pairingId, row: { checking: true } };
+    this.pairingNow = { id: r.value.pairingId, row: { checking: true, joining: true, ...(r.value.peerName ? { peerName: r.value.peerName } : {}), ...(r.value.words ? { words: r.value.words } : {}) } };
     this.changed();
     return { ok: true };
   }

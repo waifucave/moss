@@ -340,8 +340,7 @@ function QrPicture(props: { text: string }) {
 }
 
 /** Pairing another device without an account (spec §8.1): show a code here (and a picture of it for a phone), or enter the code
- *  the other device shows. The four words are never in this window: once the other device is in, the engine raises a sealed card
- *  that draws them, the router places it here, and the person compares them with the other screen and presses it. */
+ *  the other device shows. The joiner shows the comparison words while the host approves its sealed card. */
 export function PairDevice(props: { pairing: PairingRow | undefined }) {
   const p = props.pairing;
   const [code, setCode] = useState("");
@@ -366,7 +365,7 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
         <>
           <div className="ma2-pair__row">
             <button type="button" className="text-button" data-pair-begin onClick={() => run(bridge().pairBegin())}>Show a code</button>
-            <form className="ma2-pair__row" onSubmit={(e) => { e.preventDefault(); if (code.trim() !== "") run(bridge().pairJoin(code.trim())); }}>
+            <form className="ma2-pair__row" onSubmit={(e) => { e.preventDefault(); if (code.trim() !== "") { run(bridge().pairJoin(code.trim())); setCode(""); } }}>
               <input className="field" aria-label="Code from another device" placeholder="Code from another device" value={code} onChange={(e) => setCode(e.target.value)} data-pair-code />
               <button type="submit" className="text-button" data-pair-join disabled={code.trim() === ""}>Join</button>
             </form>
@@ -374,7 +373,9 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
         </>
       ) : (
         <div role="status">
-          {p.ended !== undefined ? <p>{p.ended}</p> : p.checking === true ? (
+          {p.ended !== undefined ? <p>{p.ended}</p> : p.joining ? (
+            <p className="muted small" data-pair-checking>Waiting for approval on <bdi>{p.peerName ?? "the other device"}</bdi>.<br /><strong>{p.words?.join(" ")}</strong></p>
+          ) : p.checking === true ? (
             <p className="muted small" data-pair-checking>Compare the four words on the card with {p.peerName ?? "the other device"}.</p>
           ) : lapsed ? (
             <p className="muted small" data-pair-lapsed>The code stopped working. Show a new one to try again.</p>

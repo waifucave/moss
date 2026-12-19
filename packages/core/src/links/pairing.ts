@@ -17,7 +17,7 @@
 //   to or taken from a hello that was signed without it, fails the proof. A value that isn't one of the two, or any app on a
 //   device that is not a phone, refuses the pairing. It is taken here and nowhere else, and never changes after.
 //   joiner → host  ["reveal", {nonce}], the nonce `commit` committed to; both show the words only after it
-//   both, when their user confirms the words (and their card is approved): ["confirm", {pairSig, admit?}]
+//   host after approval, then the joining app automatically (terminals still confirm): ["confirm", {pairSig, admit?}]
 // Each device adds the other once both confirms have crossed. The words and the pair secret cover both nonces
 // (identity/sas.ts).
 //
@@ -59,6 +59,7 @@ type PairingView = z.infer<typeof PairingViewSchema>;
 export const PAIRING_TTL_MS = 10 * 60_000;
 // Keeps its old spelling on purpose: clients that keep the old name speak this value on the wire.
 const QR_PREFIX = "clover-pair:1:";
+const UPDATE_PAIRING = "Update MOSS on both computers and pair again.";
 const STEP_TIMEOUT_MS = 30_000;
 /** The longest a single timer is set for (a timer counts in 32 bits); a longer wait re-arms. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -98,6 +99,7 @@ export type PairingStatus = "waiting" | "words" | "confirmed" | "paired" | "fail
 export interface PairingState {
   view: PairingView;
   role: "host" | "joiner";
+  appJoin?: boolean;
   status: PairingStatus;
   peer?: DeviceRecord;
   error?: string;
@@ -144,6 +146,8 @@ interface Side {
 interface Pending {
   id: string;
   role: "host" | "joiner";
+  appJoin?: boolean;
+  appHost?: boolean;
   secret: Bytes;
   expiresAt: number;
   status: PairingStatus;
@@ -227,7 +231,7 @@ export class PairingService {
   /** Shows a code and QR for another device to join (`device.pair.begin`). `ttlMs`: how long this one waits (a cloud
    *  computer's takes as long as the VM needs to boot, `computers/cloud-join.ts`); the service's own by default.
    *  `qrOnly`: no short code and no rendezvous slot, only the QR's text (nobody types it). */
-  async begin(opts: { ttlMs?: number; qrOnly?: boolean } = {}): Promise<PairingView> {
+  async begin(opts: { ttlMs?: number; qrOnly?: boolean; appHost?: boolean } = {}): Promise<PairingView> {
     const id = toBase64Url(randomBytes(16));
     const expiresAt = this.#o.clock.now() + (opts.ttlMs ?? this.#o.ttlMs ?? PAIRING_TTL_MS);
     const target = this.#o.selfTarget();
@@ -249,18 +253,20 @@ export class PairingService {
     const qr = QR_PREFIX + toBase64Url(encode([id, secret, this.#o.self.publicKey, target.relay ?? null, [...(target.direct ?? [])], [...(target.lan ?? [])], expiresAt]));
     const view: PairingView = { pairingId: id, qr, expiresAt, ...(code ? { code } : {}) };
     const p = this.#newPending(id, "host", secret, expiresAt, view, slot);
+    p.appHost = opts.appHost === true;
     this.#emit(p);
     return { ...view };
   }
 
   /** Joins another device's pairing by its code or QR (`device.pair.join`): dials it, and both show the same words. */
-  async join(input: string): Promise<PairingView> {
+  async join(input: string, opts: { appJoin?: boolean } = {}): Promise<PairingView> {
     const offer = await this.#parse(input.trim());
     if (offer.expiresAt <= this.#o.clock.now()) throw new ContractError("refused", "the pairing has expired");
     if (offer.hostKey.length !== 32) throw new ContractError("invalid", "not a pairing code");
     if (toBase64(offer.hostKey) === this.#o.self.publicKeyBase64) throw new ContractError("invalid", "this is this device's own pairing");
     const view: PairingView = { pairingId: offer.id, expiresAt: offer.expiresAt };
     const p = this.#newPending(offer.id, "joiner", offer.secret, offer.expiresAt, view);
+    p.appJoin = opts.appJoin === true;
     const conn = await this.#o.wire.dial({ key: offer.hostKey, ...(offer.relay ? { relay: offer.relay } : {}), direct: offer.direct, lan: offer.lan }, { alpn: ALPN_PAIR, timeoutMs: STEP_TIMEOUT_MS }).catch((err: unknown) => {
       this.#fail(p, "the other device can't be reached");
       throw new ContractError("offline", "the other device can't be reached", { cause: String(err) });
@@ -278,14 +284,16 @@ export class PairingService {
       throw isContractError(err, "timeout") ? err : new ContractError("refused", p.error!);
     };
     await this.#send(p, ["hello", {
-      v: 1, pairingId: p.id, device: own.record, pairKey: own.pairKey, groupKey: own.groupKey, group: own.group, account: own.account,
+      v: 1, hostCard: true, pairingId: p.id, device: own.record, pairKey: own.pairKey, groupKey: own.groupKey, group: own.group, account: own.account,
       ...this.#answerKeyProof(), commit, proof: pairProof(p.secret, PAIR_PROOF_JOINER, joinerPart),
     }]).catch(turnedAway);
     const reply = await this.#next(p).catch(turnedAway);
     if (reply[0] === "refused") {
       const said = reply[1] as { reason?: string; code?: unknown } | undefined;
-      // A code from the closed set is said in this device's own words; free text from an older host is shown as it always was.
-      this.#fail(p, isRefusal(said?.code) ? JOINER_REFUSED[said.code] : String(said?.reason ?? "refused"));
+      // A peer can put anything in free text, including the code. Only show known reasons.
+      const known = [UPDATE_PAIRING, "no such pairing", "the pairing is taken", "the pairing has expired", "already paired", "this device was revoked: pair it with a new key"];
+      const reason = known.find((line) => line === said?.reason) ?? "the other device refused the pairing";
+      this.#fail(p, isRefusal(said?.code) ? JOINER_REFUSED[said.code] : reason);
       throw new ContractError("refused", p.error ?? "the other device refused");
     }
     if (reply[0] !== "welcome") return this.#protocol(p);
@@ -312,6 +320,12 @@ export class PairingService {
       conn.close(CLOSE_PROTOCOL, "bad proof");
       throw new ContractError("refused", p.error!);
     }
+    // A compatibility hint only. It never authorizes a confirm or changes the signed transcript.
+    if (p.appJoin && host.record.kind === "desktop" && w.hostCard !== true) {
+      this.#fail(p, UPDATE_PAIRING);
+      conn.close(CLOSE_NORMAL, UPDATE_PAIRING);
+      throw new ContractError("refused", UPDATE_PAIRING);
+    }
     p.peer = host;
     p.t = w.t;
     p.group = w.group;
@@ -327,6 +341,7 @@ export class PairingService {
     const p = this.#pending.get(pairingId);
     if (!p) throw new ContractError("not_found", `no pairing ${pairingId}`);
     if (p.status !== "words" || !p.words || !p.peer) throw new ContractError("conflict", "the pairing isn't showing its words");
+    if (p.appJoin) throw new ContractError("conflict", "Approve the pairing on the computer showing the code.");
     if (words.length !== 4 || words.some((w, i) => w.toLowerCase() !== p.words![i])) {
       this.#fail(p, "the words don't match");
       p.conn?.close(CLOSE_PROTOCOL, "words differ");
@@ -351,6 +366,10 @@ export class PairingService {
       p.proof = { via: "terminal" };
     }
     if ((p.status as PairingStatus) === "failed" || (p.status as PairingStatus) === "cancelled") throw new ContractError("refused", p.error ?? "the pairing ended");
+    return this.#confirm(p);
+  }
+
+  async #confirm(p: Pending): Promise<void> {
     p.status = "confirmed";
     const needsPair = this.#needsPair(p);
     const mineIsHost = p.role === "host";
@@ -359,7 +378,7 @@ export class PairingService {
     let admit: Bytes | undefined;
     if (this.#groupExchange(p) && !this.#isNewcomer(p)) {
       if (p.fresh && mineIsHost) await this.#foundGroup(p);
-      admit = p.groupKey.sign(admitStatement(p.group!, toBase64Url(p.peer.groupKey), p.t!));
+      admit = p.groupKey.sign(admitStatement(p.group!, toBase64Url(p.peer!.groupKey), p.t!));
     }
     p.ownConfirm = { pairSig: own(pairSig), ...(admit ? { admit } : {}) };
     await this.#send(p, ["confirm", { pairSig, ...(admit ? { admit } : {}) }]);
@@ -491,6 +510,10 @@ export class PairingService {
     if (this.#o.registry.get(joiner.record.id)) return refuse("already paired");
     if (joinerPart === undefined) return refuse("not a pairing");
     if (!proven) return badProof();
+    if (p.appHost && joiner.record.kind === "desktop" && h.hostCard !== true) {
+      this.#fail(p, UPDATE_PAIRING);
+      return refuse(UPDATE_PAIRING);
+    }
     p.conn = conn;
     this.#bind(p, stream, reader, early);
     p.peer = joiner;
@@ -503,7 +526,7 @@ export class PairingService {
     const transcript = fullTranscript(joinerPart, sideForTranscript(mine, false), { t: p.t, group: p.group, nonce: p.nonce });
     p.peerCommit = own(h.commit as Uint8Array); // 32 bytes: `joinerPart` exists only then
     await this.#send(p, ["welcome", {
-      v: 1, device: mine.record, ...this.#answerKeyProof(), pairKey: mine.pairKey, groupKey: mine.groupKey, group: p.group, fresh: p.fresh, t: p.t, account: mine.account,
+      v: 1, ...(joiner.record.kind === "desktop" ? { hostCard: true } : {}), device: mine.record, ...this.#answerKeyProof(), pairKey: mine.pairKey, groupKey: mine.groupKey, group: p.group, fresh: p.fresh, t: p.t, account: mine.account,
       nonce: p.nonce, proof: pairProof(p.secret, PAIR_PROOF_HOST, transcript),
     }]);
     if (p.slot) void this.#o.rendezvous?.remove(p.slot).catch(() => undefined);
@@ -584,6 +607,18 @@ export class PairingService {
         }
       }
       p.peerConfirm = { pairSig: own(c.pairSig), ...(c.admit instanceof Uint8Array ? { admit: own(c.admit) } : {}) };
+      // Entering the code was the local act. Wait for the host's verified confirm before sending ours,
+      // so cancelling on the joining screen still leaves the host with no admission or pair signature.
+      if (p.appJoin && p.role === "joiner" && p.status === "words" && this.#pending.get(p.id) === p) {
+        p.proof = { via: "code", joined: true };
+        try {
+          await this.#confirm(p);
+        } catch {
+          this.#fail(p, "the pairing could not be completed");
+          p.conn?.close(CLOSE_NORMAL, "pairing failed");
+        }
+        return;
+      }
       // This loop runs on its own (nobody awaits it): a pairing that could not be written down ends failed here, never as an
       // unhandled rejection. The confirm that awaits the same `p.done` is told why.
       if (p.ownConfirm) await this.#finish(p).catch(() => this.#fail(p, p.error ?? "the pairing could not be written down"));
@@ -992,7 +1027,7 @@ export class PairingService {
 
   #state(p: Pending): PairingState {
     return {
-      view: { ...p.view }, role: p.role, status: p.status,
+      view: { ...p.view }, role: p.role, status: p.status, ...(p.appJoin ? { appJoin: true } : {}),
       ...(p.peer && p.status !== "waiting" ? { peer: { ...p.peer.record, addedAt: 0, addedBy: p.proof?.via ?? "code" } } : {}),
       ...(p.error ? { error: p.error } : {}),
       ...(p.note && p.status === "waiting" ? { note: p.note } : {}),

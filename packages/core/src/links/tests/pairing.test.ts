@@ -56,7 +56,7 @@ function gatedHandshake(c: HandshakeClient, gate: Gate): HandshakeClient {
   });
 }
 
-async function device(net: MemoryNetwork, name: string, opts: { hs?: FakeHandshake; rendezvous?: MemoryRendezvous; account?: string; kind?: "phone"; os?: "ios" | "android"; app?: "moss" | "code"; rewriteHello?: (device: Record<string, unknown>) => void; clockOffsetMs?: number; slowSet?: (ref: SecretRef) => Promise<void> | undefined; gate?: Gate; log?: (line: string) => void; onMerged?: (old: { id: string }, via: string) => void } = {}) {
+async function device(net: MemoryNetwork, name: string, opts: { hs?: FakeHandshake; rendezvous?: MemoryRendezvous; account?: string; kind?: "phone"; os?: "ios" | "android"; app?: "moss" | "code"; rewriteHello?: (device: Record<string, unknown>, hello: Record<string, unknown>) => void; clockOffsetMs?: number; slowSet?: (ref: SecretRef) => Promise<void> | undefined; gate?: Gate; log?: (line: string) => void; onMerged?: (old: { id: string }, via: string) => void } = {}) {
   const store = opts.slowSet ? new SlowSecretStore(opts.slowSet) : new MemorySecretStore();
   const key = await DeviceKey.loadOrCreate(store);
   const registry = await FileDeviceRegistry.open({ home: mkdtempSync(join(tmpdir(), "moss-h-pair-")), key, clock, self: { name, os: opts.os ?? "macos", ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.app ? { app: opts.app } : {}) } });
@@ -75,7 +75,7 @@ type Dev = Awaited<ReturnType<typeof device>>;
 
 /** A wire that changes the hello this device sends after it has signed it, as someone on the path (or a client lying
  *  about itself) would: `change` gets the record the hello carries. */
-function rewritingHello(inner: WireEndpoint, change: (device: Record<string, unknown>) => void): WireEndpoint {
+function rewritingHello(inner: WireEndpoint, change: (device: Record<string, unknown>, hello: Record<string, unknown>) => void): WireEndpoint {
   return new Proxy(inner, {
     get(target, prop) {
       if (prop !== "dial") {
@@ -104,7 +104,7 @@ function rewritingHello(inner: WireEndpoint, change: (device: Record<string, unk
                     first = false;
                     const body = new FrameReader().push(chunk)[0]!;
                     const message = decode(body) as unknown[];
-                    change((message[1] as { device: Record<string, unknown> }).device);
+                    change((message[1] as { device: Record<string, unknown> }).device, message[1] as Record<string, unknown>);
                     return st.write(frame(encode(message)));
                   };
                 },
@@ -414,6 +414,17 @@ describe("pairing", () => {
     expect(b.registry.list()).toHaveLength(1);
   });
 
+  test("an earlier desktop joining an app host gets an update message before either adds", async () => {
+    const net = new MemoryNetwork();
+    const host = await device(net, "Studio");
+    const older = await device(net, "Laptop", { rewriteHello: (_, hello) => { delete hello.hostCard; } });
+    const view = await host.pairing.begin({ appHost: true });
+    await expect(older.pairing.join(view.qr!)).rejects.toThrow("Update MOSS on both computers");
+    expect(host.pairing.get(view.pairingId)?.error).toContain("Update MOSS on both computers");
+    expect(host.registry.get(older.key.id)).toBeUndefined();
+    expect(older.registry.get(host.key.id)).toBeUndefined();
+  });
+
   test("a code with the wrong secret is refused, and the pairing is spent", async () => {
     const net = new MemoryNetwork();
     const rendezvous = new MemoryRendezvous();
@@ -429,7 +440,7 @@ describe("pairing", () => {
     // A QR with a wrong secret reaches the host, which ends the pairing on the first bad proof.
     const qr = view.qr!;
     const forged = await forgeQrSecret(qr);
-    expect(isContractError(await c.pairing.join(forged).catch((e: unknown) => e), "refused")).toBe(true);
+    expect(isContractError(await c.pairing.join(forged, { appJoin: true }).catch((e: unknown) => e), "refused")).toBe(true);
     await waitFor(() => a.pairing.get(view.pairingId)?.status === "failed");
     expect(isContractError(await b.pairing.join(qr).catch((e: unknown) => e), "refused")).toBe(true);
   });

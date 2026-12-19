@@ -199,6 +199,7 @@ export const PairingView = z.object({
   /** What the QR encodes. */
   qr: utf16(4096).optional(),
   words: z.array(utf16(32)).length(4).optional(),
+  peerName: utf16(63, 1).optional(),
   expiresAt: Timestamp,
 });
 
@@ -270,13 +271,13 @@ export const DEVICES_METHODS = {
   devicePairJoin: defineMethod({
     name: "device.pair.join", owner: "H", roles: ["app", "cli"], userOnly: true,
     params: z.object({ code: utf16(4096, 1) }), result: PairingView,
-    doc: "Joins another device's pairing by its code or QR payload; both then show the same four words: on the engine's sealed add card, which it raises itself for an app caller (the result carries no words), or in the user's own terminal (the words come back, and `device.pair.confirm` is the check).",
+    doc: "Joins by code or QR. The joining app shows the returned name and words while the host approves its card. A terminal still confirms the words.",
   }),
   devicePairConfirm: defineMethod({
     name: "device.pair.confirm", owner: "H", roles: ["app", "cli"], userOnly: true, change: "sensitive",
     params: z.object({ pairingId: utf16(128, 1), words: z.array(utf16(32)).length(4) }),
     result: ChangeResult,
-    doc: "Confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). A page of a plugin never holds the words and the app's door does not offer it this call.",
+    doc: "Confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
   }),
   devicePairCancel: defineMethod({
     name: "device.pair.cancel", owner: "H", roles: ["app", "cli"], userOnly: true,

@@ -622,14 +622,16 @@ describe("Settings", () => {
     await redraw();
     expect(engine.view().pairing).toBeUndefined();
     expect(callsOf(e, "device.pair.cancel").length).toBe(0);
-    // Joining with the other device's code: the card has the words; a refused pairing says why.
+    // Joining with the other device's code: the waiting line has the words; a refused pairing says why.
     await act(async () => { fireEvent.change(r.container.querySelector("[data-pair-code]")!, { target: { value: " KQ7-M2P " } }); });
     await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-join]")!); });
     await until(() => engine.view().pairing?.checking === true);
     expect(callsOf(e, "device.pair.join").length).toBe(1);
     expect(callsOf(e, "device.pair.join")[0]).toEqual({ code: "KQ7-M2P" });
     await redraw();
-    expect(r.container.querySelector("[data-pair-checking]")).not.toBeNull();
+    expect(r.container.querySelector("[data-pair-checking]")?.textContent).toContain("Waiting for approval on Studio.");
+    expect(r.container.textContent).toContain("amber river lantern moss");
+    expect(callsOf(e, "device.pair.confirm").length).toBe(0);
     e.devicesEvent({ type: "pairing_changed", pairingId: "pair_join", step: "failed", reason: "the words didn't match" });
     await until(() => engine.view().pairing?.ended !== undefined);
     await redraw();

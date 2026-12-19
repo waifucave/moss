@@ -287,8 +287,7 @@ function QrPicture({ text, label }: { text: string; label: string }) {
 const clock = (ms: number): string => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
 /** Pairing a device without an account (§8.1): show a code here (and a picture of it for a phone), or enter the other device's. The
- *  four words are never on this page: once another device is in, the engine raises a sealed card that draws them, and the person
- *  compares them with the other screen and presses it there. */
+ *  joining screen shows the words to compare with the host's sealed card. */
 function Pairing({ props }: { props: SettingsModalProps }) {
   const [code, setCode] = useState("");
   // The QR is a link the phone's own Camera can open, in the app the person picks (the code itself doesn't say which).
@@ -321,7 +320,7 @@ function Pairing({ props }: { props: SettingsModalProps }) {
                 className="cl-settings__control"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (code.trim()) props.onPairJoin?.(code.trim());
+                  if (code.trim()) { props.onPairJoin?.(code.trim()); setCode(""); }
                 }}
               >
                 <input className="cl-settings__input" aria-label={S.pairJoinLabel} placeholder={S.pairJoinLabel} value={code} onChange={(e) => setCode(e.target.value)} />
@@ -336,6 +335,8 @@ function Pairing({ props }: { props: SettingsModalProps }) {
         <div className="cl-settings__pair" role="status">
           {p.ended !== undefined ? (
             <p className="cl-settings__note">{p.ended}</p>
+          ) : p.joining ? (
+            <p className="cl-settings__note" data-pairing-step="joining">{S.pairWaitingHost(p.peerName)}<br /><strong>{p.words?.join(" ")}</strong></p>
           ) : p.checking ? (
             <p className="cl-settings__note" data-pairing-step="card">{S.pairWaitingCard(p.peerName)}</p>
           ) : lapsed ? (

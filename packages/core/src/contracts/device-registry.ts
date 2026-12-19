@@ -65,6 +65,8 @@ export type PairingProof =
   | { via: "account"; account: string }
   /** No account: a code or QR, confirmed by the 4-word check, then the user's sealed card. */
   | { via: "code"; card: string }
+  /** The joining app entered the code and received the host’s signed confirmation. */
+  | { via: "code"; joined: true }
   /** The user added it in their own terminal (§5.1: no card). */
   | { via: "terminal" }
   /** A cloud computer MOSS made from its own image after the person's create card (§9.2): no words were compared and no

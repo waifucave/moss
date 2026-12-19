@@ -699,15 +699,11 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         relay = { mode: params.mode as "n0" | "off" | "custom", ...(params.mode === "custom" ? { url: String(params.url) } : {}) };
         return relay;
       case "device.pair.begin":
-        if (o.pairCard === true) pairSteps("pair_host", "Pixel");
+        if (o.pairCard === true) pairSteps("pair_host", pairCount === 1 ? "Anastasia's travelling phone with the cracked blue case, the old one" : "Pixel");
         return { pairingId: "pair_host", qr: "clover-pair:1:AAAA", code: "KQ7-M2P", expiresAt: now + 600_000 };
       case "device.pair.join":
-        // The engine gives an app no words (its sealed card draws them): the fake sends none either.
-        if (o.pairCard === true) {
-          const code = String(params.code ?? "");
-          pairSteps("pair_join", code.startsWith("LONG") ? "Anastasia's travelling phone with the cracked blue case, the old one" : "Pixel", code === "PAIRED");
-        }
-        return { pairingId: "pair_join", expiresAt: now + 600_000 };
+        if (o.pairCard === true && params.code === "PAIRED") pairSteps("pair_join", "Pixel", true);
+        return { pairingId: "pair_join", peerName: "Studio", words: ["amber", "river", "lantern", "moss"], expiresAt: now + 600_000 };
       case "device.pair.confirm":
         return { applied: false, card: "card_pair" };
       case "device.pair.cancel":

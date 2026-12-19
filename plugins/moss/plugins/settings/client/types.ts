@@ -234,7 +234,7 @@ export interface SettingsModalProps {
 }
 
 /** A pairing under way: the code (and the picture a phone scans) to enter on the other device and when it stops working, then the
- *  engine's own card, which draws the four words. This page never has the words: it is told the step and the other device's name. */
+ *  engine's own card, which draws the four words. The joiner displays the words while waiting. */
 export interface SettingsPairing {
   /** The short code to type on the other device, when the engine has one. */
   code?: string;
@@ -244,6 +244,9 @@ export interface SettingsPairing {
   expiresAt?: number;
   /** Another device is in: the add card is up (or on its way), and the words are on it. */
   checking?: boolean;
+  /** Only on the joining device, for comparison with the host's card. */
+  joining?: boolean;
+  words?: string[];
   /** The name the other device gave itself, once it is known. */
   peerName?: string;
   /** While the code waits: a device tried to join and was turned away, in the engine's words (never the other device's own text). */
