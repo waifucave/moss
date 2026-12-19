@@ -476,7 +476,6 @@ public struct MossCodeRoot: View {
     @State private var bar: TabBarModel
     @State private var iconRow: SessionRow? = nil
     @State private var showEditor: Bool
-    @State private var keyboardUp = false
     @State private var link: LinkKeeper
     @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
@@ -586,7 +585,7 @@ public struct MossCodeRoot: View {
 
     private func pairedBody(_ paired: PairedComputer) -> some View {
         SideDrawer(open: $sidebarOpen) {
-            sessionsList(paired, inSearchTab: false)
+            sessionsList(paired)
         } content: {
             TabView(selection: $tab) {
                 Tab(value: CodeTab.home) {
@@ -662,18 +661,17 @@ public struct MossCodeRoot: View {
         tab = .home
     }
 
-    private func sessionsList(_ paired: PairedComputer, inSearchTab: Bool) -> some View {
-        SessionsSidebar(model: sessions, cards: cards, computer: paired.name, notices: notices, bar: bar, current: path.last?.id,
+    private func sessionsList(_ paired: PairedComputer) -> some View {
+        SessionsSidebar(model: sessions, cards: cards, computer: paired.name, notices: notices, current: path.last?.id,
                         onPick: openRow,
                         onSettings: { sidebarOpen = false; showSettings = true }, onBell: { showCards = true },
                         onNew: { sidebarOpen = false; path = []; tab = .home }, onNotices: { showNotices = true },
-                        onChangeIcon: { iconRow = $0 }, onEditBar: { showEditor = true }, inSearchTab: inSearchTab,
+                        onChangeIcon: { iconRow = $0 },
                         hosts: hostsRail.hosts,
                         onSwitchHost: { host in
                             sidebarOpen = false
                             Task { if let next = await hostsRail.switchTo(host) { switchToHost(next) } }
-                        },
-                        onDrawer: { sidebarOpen = true })
+                        })
     }
 
     /// A session's conversation, kept by the bar's model (a bar session's stays alive with its scroll place and draft).
@@ -688,8 +686,6 @@ public struct MossCodeRoot: View {
     private func living<V: View>(_ v: V, _ paired: PairedComputer) -> some View {
         v
             .onChange(of: path) { _, p in bar.show(p.last?.id) }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
             .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
             .task(id: paired.id) { bar.computer = paired.name; await bar.start() }
     }

@@ -14,7 +14,7 @@ public struct NewSessionScreen: View {
 
     public var body: some View {
         NavigationStack {
-            Form {
+            PhoneList {
                 if model.loadFailed {
                     Section { UnreachableNotice(onRetry: { Task { await model.load() } }) }
                 } else if model.loading {
@@ -56,7 +56,7 @@ public struct NewSessionScreen: View {
                                 model.pickedFolder = f; model.typedFolder = ""
                             } label: {
                                 HStack {
-                                    Label(f, systemImage: "folder").foregroundStyle(.primary).lineLimit(2)
+                                    Label(f, systemImage: "folder").foregroundStyle(.primary).fadesWhenLong(wrapLines: 2)
                                     Spacer()
                                     if model.typedFolder.isEmpty, model.pickedFolder == f { Image(systemName: "checkmark").foregroundStyle(.primary) }
                                 }

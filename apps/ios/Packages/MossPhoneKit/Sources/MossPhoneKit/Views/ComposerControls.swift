@@ -353,7 +353,7 @@ struct ModelEffortSheet: View {
             Text(ComposerControls.modelSheetTitle).font(.headline)
                 .padding(.top, 24).padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
-            Form {
+            PhoneList {
                 Section {
                     if !groups.isEmpty {
                         let usual = groups.filter { $0.base.usual == true }

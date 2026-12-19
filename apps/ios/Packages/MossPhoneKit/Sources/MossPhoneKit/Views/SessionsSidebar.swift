@@ -7,7 +7,6 @@ struct SessionsSidebar: View {
     let cards: CardsModel
     let computer: String?
     let notices: NoticesModel?
-    let bar: TabBarModel?
     /// The session on screen (marked in the list).
     let current: String?
     let onPick: (SessionRow) -> Void
@@ -17,18 +16,15 @@ struct SessionsSidebar: View {
     let onNotices: () -> Void
     /// The bar's actions on a row (the system tab bar has no menu of its own on a tab).
     var onChangeIcon: ((SessionRow) -> Void)? = nil
-    var onEditBar: (() -> Void)? = nil
-    /// The list as the search tab's own page: the tab's stack holds it and the tab bar holds the search field.
-    var inSearchTab = false
     /// The hosts and the profile at the panel's bottom edge (not in the search tab).
     var hosts: [PairedHost] = []
     var onSwitchHost: ((PairedHost) -> Void)? = nil
-    /// The search tab's page opens the panel from its navigation bar.
-    var onDrawer: (() -> Void)? = nil
     @Environment(\.nowMs) private var nowOverride
     @Environment(\.searchOpensAtLaunch) private var searchOpens
     @State private var query = ""
     @State private var searching = false
+    @Namespace private var selection
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     private var now: Int64 { nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000) }
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
@@ -46,46 +42,19 @@ struct SessionsSidebar: View {
     }
 
     var body: some View {
-        if inSearchTab {
-            // The list is the side panel, never a page of its own: here (the search tab's page) it shows only what a search
-            // finds; with nothing typed the page offers a new session and the panel.
-            Group {
-                if query.isEmpty && !searching { startPage } else { list }
-            }
-            .searchable(text: $query, isPresented: $searching, prompt: "Search sessions")
+        NavigationStack {
+            list
+                .searchable(text: $query, isPresented: $searching, prompt: "Search sessions")
                 .task { if searchOpens { try? await Task.sleep(for: .seconds(1.5)); searching = true } }
-        } else {
-            NavigationStack {
-                list
-                    .searchable(text: $query, isPresented: $searching, prompt: "Search sessions")
-                    .task { if searchOpens { try? await Task.sleep(for: .seconds(1.5)); searching = true } }
-                    .toolbar {
-                        ToolbarItem(placement: .bottomBar) {
-                            Button(action: onSettings) { ProfileMark(size: 44) }
-                                .buttonStyle(.plain)
-                                .railButton("Settings", id: "rail-settings")
-                        }
-                        DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                .toolbar {
+                    ToolbarItem(placement: .bottomBar) {
+                        Button(action: onSettings) { ProfileMark(size: 44) }
+                            .buttonStyle(.plain)
+                            .railButton("Settings", id: "rail-settings")
                     }
-            }
+                    DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                }
         }
-    }
-
-    /// The page when no session is open: start one, or open the sessions panel.
-    private var startPage: some View {
-        ContentUnavailableView {
-            Label("No session open", systemImage: "terminal")
-        } description: {
-            Text("Start one, or pick one from your sessions.")
-        } actions: {
-            Button("New session", action: onNew).buttonStyle(.borderedProminent).tint(Color.primary)
-                .accessibilityIdentifier("start-new")
-            if let onDrawer { Button("Sessions", action: onDrawer).tint(Color.primary).accessibilityIdentifier("start-sessions") }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .systemBackground))
-        .firstScreenBar(waiting: cards.waitingCount, plusLabel: "New session", drawerLabel: "Sessions", onDrawer: onDrawer, onBell: onBell, onPlus: onNew)
-        .task { model.start() }
     }
 
     private var list: some View {
@@ -100,29 +69,25 @@ struct SessionsSidebar: View {
                         ForEach(group.sessions) { s in
                             Button { onPick(s) } label: {
                                 SessionListRow(session: s, now: now, waiting: waiting.contains(s.id))
-                                    .padding(.horizontal, 10)
-                                    .background(s.id == current ? Theme.barPill : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .padding(.horizontal, 22)
+                                    .overlay(alignment: .leading) {
+                                        if s.id == current {
+                                            UnevenRoundedRectangle(bottomTrailingRadius: 3, topTrailingRadius: 3)
+                                                .fill(Color.primary).frame(width: 4, height: 30)
+                                                .matchedGeometryEffect(id: "session", in: selection)
+                                        }
+                                    }
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(s.id == current ? .isSelected : [])
                             .accessibilityIdentifier("list-row")
-                            .listRowInsets(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10))
+                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                             .contextMenu {
-                                if let bar {
-                                    if let onChangeIcon { Button { onChangeIcon(s) } label: { Label("Change icon", systemImage: "square.grid.2x2") } }
-                                    if bar.isOnBar(s.id) {
-                                        if bar.canMove(s.id, by: -1) { Button { bar.move(s.id, by: -1) } label: { Label("Move left", systemImage: "arrow.left") } }
-                                        if bar.canMove(s.id, by: 1) { Button { bar.move(s.id, by: 1) } label: { Label("Move right", systemImage: "arrow.right") } }
-                                        Button(role: .destructive) { bar.remove(s.id) } label: { Label("Remove from bar", systemImage: "minus.circle") }
-                                    } else if bar.isFull {
-                                        Text(TabBarModel.fullLine)
-                                    } else {
-                                        Button { bar.add(s.id) } label: { Label("Add to bar", systemImage: "plus.circle") }
-                                    }
-                                    if let onEditBar { Divider(); Button(action: onEditBar) { Label("Edit bar…", systemImage: "slider.horizontal.3") } }
+                                if let onChangeIcon {
+                                    Button { onChangeIcon(s) } label: { Label("Change icon", systemImage: "square.grid.2x2") }
                                 }
                             }
                         }
@@ -135,7 +100,10 @@ struct SessionsSidebar: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(inSearchTab ? Color(uiColor: .systemBackground) : Theme.panel)
+            .background(Theme.panel)
+            .scrollEdgeEffectStyle(.soft, for: .vertical)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .animation(reduce || Motion.stillForTests ? nil : .snappy(duration: 0.24), value: current)
             .overlay {
                 if !model.loaded { ProgressView("Loading").controlSize(.large) }
                 else if model.groups.isEmpty, !model.loadFailed {
@@ -146,12 +114,12 @@ struct SessionsSidebar: View {
             }
             .launchScroll()
             // The system's navigation bar: the bell while something waits, plus (and in the search tab, the panel's button).
-            .firstScreenBar(waiting: cards.waitingCount, plusLabel: "New session", drawerLabel: "Sessions", onDrawer: inSearchTab ? onDrawer : nil, onBell: onBell, onPlus: onNew)
+            .firstScreenBar(waiting: cards.waitingCount, plusLabel: "New session", drawerLabel: "Sessions", onBell: onBell, onPlus: onNew)
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                if !inSearchTab, let onSwitchHost {
+                if let onSwitchHost {
                     HostStrip(hosts: hosts, onSwitch: onSwitchHost)
                 }
             }
-            .task { model.start() }
+
     }
 }

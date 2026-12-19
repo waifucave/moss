@@ -31,7 +31,7 @@ struct BotRoutines: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            PhoneList {
                 if let routines, !routines.isEmpty {
                     Section {
                         ForEach(routines) { routine in

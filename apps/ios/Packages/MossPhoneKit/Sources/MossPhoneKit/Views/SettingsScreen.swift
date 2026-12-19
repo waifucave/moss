@@ -144,7 +144,7 @@ public struct SettingsScreen: View {
     }
 
     private func botPage(_ bot: Bot) -> some View {
-        List {
+        PhoneList {
             if model.environments.count > 1 { environmentSection }
             ForEach(model.botTabs(bot.id)) { tab in
                 tabLink(.tab(tab.id, focus: nil), symbol: tab.id == "look" ? "face.smiling" : tab.id == "conversation" ? "bubble.left" : "puzzlepiece.extension",
@@ -163,7 +163,7 @@ public struct SettingsScreen: View {
 
     /// The first page: this phone's tab, then the engine's tabs in its list's order; the search covers every setting.
     private var firstPage: some View {
-        List {
+        PhoneList {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
                     tabLink(.phone, symbol: "iphone", title: SettingsModel.phoneTabTitle, line: model.phoneLine, id: "settings-tab-phone")
@@ -245,7 +245,7 @@ public struct SettingsScreen: View {
 
     /// This phone's tab: the hosts, this phone's pairing, Screen, Unpair and About.
     private var phonePage: some View {
-        Form {
+        PhoneList {
             hostsSection
 
             Section {
@@ -289,7 +289,7 @@ public struct SettingsScreen: View {
         let sections = bot.map { model.botTabs($0.id) } ?? model.appSections
         let section = sections.first { $0.id == id }
         return ScrollViewReader { proxy in
-            Form {
+            PhoneList {
                 if let bot, id == "look" {
                     Section {
                         HStack {
@@ -678,7 +678,7 @@ private struct SettingsChoicePickerScreen: View {
     }
 
     var body: some View {
-        List {
+        PhoneList {
             if model.isLoadingChoices(for: currentEntry) && filtered.isEmpty {
                 ProgressView()
                     .frame(maxWidth: .infinity)

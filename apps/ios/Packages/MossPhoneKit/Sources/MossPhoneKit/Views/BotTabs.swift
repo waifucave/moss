@@ -57,7 +57,7 @@ private struct BotFiles: View {
 
     var body: some View {
         let replies = model.messages.reversed().filter { ($0.role == .bot || $0.role == .agent) && !$0.files.isEmpty }
-        List {
+        PhoneList {
             ForEach(replies) { message in
                 ReplyFilesRow(message: message) { file in
                     guard !fetching else { return }

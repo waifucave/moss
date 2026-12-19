@@ -70,7 +70,7 @@ struct BarEditorSheet: View {
         let items = model.items
         let sections = model.pickerSections(query: query)
         NavigationStack {
-            List {
+            PhoneList {
                 Section {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
