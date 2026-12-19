@@ -26,6 +26,7 @@ public struct BotFaceView: View {
     let size: CGFloat
     @State private var key = UUID().uuidString
     @State private var frame: FaceAnimator.Frame?
+    private var prepared: FaceAnimator.Frame?
     let tracksScroll: Bool
     @State private var onScreen = false
     @Environment(\.colorScheme) private var scheme
@@ -52,6 +53,12 @@ public struct BotFaceView: View {
         self.name = name; self.face = face; self.mood = mood; self.size = size
     }
 
+    func firstFrame(_ picture: FaceAnimator.Frame?) -> Self {
+        var copy = self
+        copy.prepared = picture
+        return copy
+    }
+
     private struct Playback: Equatable {
         let look: String
         let mood: Mood
@@ -67,7 +74,7 @@ public struct BotFaceView: View {
                                 playing: !Self.paused(reduceMotion: reduceMotion, onScreen: onScreen && !drawerPaused, active: scenePhase == .active),
                                 active: scenePhase == .active)
         Canvas { context, bounds in
-            guard let frame else { return }
+            guard let frame = frame ?? prepared else { return }
             let scale = min(bounds.width, bounds.height) / 1000
             context.scaleBy(x: scale, y: scale)
             context.concatenate(frame.transform)

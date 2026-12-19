@@ -142,9 +142,9 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             let out = reduceMotion ? open : x > 0
             ZStack(alignment: .leading) {
                 ground
-                // Keep the thin face rail laid out behind the opaque page. Closed
-                // faces stay painted at rest, with no timeline or accessible controls.
-                if fixedWidth != nil || out || open {
+                // The rail has its first pictures ready, but its controls and
+                // scroll view belong in the hierarchy only while it is showing.
+                if out || open {
                     sidebar
                         .frame(width: width)
                         .frame(maxHeight: .infinity)
@@ -158,7 +158,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .accessibilityIdentifier("sidebar")
                         .opacity(reduceMotion && !open ? 0 : 1)
                         .zIndex(reduceMotion ? 2 : 0)
-                        .transition(.opacity)
+                        .transition(reduceMotion ? .opacity : .asymmetric(insertion: .identity, removal: .opacity))
                 }
                 content
                     .allowsHitTesting(!open)

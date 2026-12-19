@@ -92,7 +92,42 @@ extension View {
     }
 }
 
+/// Only the pictures, never a hidden scroll view. Keep the first screenful
+/// ready on the host that owns them and release old looks on a change.
+@MainActor
+final class RailPictures {
+    private var frames: [String: FaceAnimator.Frame] = [:]
+    struct Request: Equatable {
+        let bots: [Bot]
+        let dark: Bool
+        let active: Bool
+    }
+
+    func preload(_ request: Request) async {
+        guard request.active else { return }
+        var result: [String: FaceAnimator.Frame] = [:]
+        for bot in request.bots {
+            guard !Task.isCancelled else { return }
+            let look = BotFaceView.look(name: bot.name, face: bot.face)
+            let cacheKey = look + (request.dark ? "/dark" : "/light")
+            if let frame = frames[cacheKey] { result[cacheKey] = frame; continue }
+            let key = UUID().uuidString
+            let frame = await FaceAnimator.shared.frame(key: key, look: look, name: bot.name, face: bot.face,
+                mood: (bot.state ?? .idle).faceMood.rawValue, size: 40, dark: request.dark, dt: 0)
+            await FaceAnimator.shared.drop(key)
+            result[cacheKey] = frame
+        }
+        if !Task.isCancelled { frames = result }
+    }
+
+    func picture(_ bot: Bot, dark: Bool) -> FaceAnimator.Frame? {
+        frames[BotFaceView.look(name: bot.name, face: bot.face) + (dark ? "/dark" : "/light")]
+    }
+}
+
 struct HostRail: View {
+    let pictures: RailPictures
+    @Environment(\.colorScheme) private var scheme
     let model: BotsListModel
     let cards: CardsModel
     let current: String?
@@ -114,6 +149,7 @@ struct HostRail: View {
         let selected = current == row.id
         return Button { onPick(row.bot) } label: {
             BotFaceView(name: row.bot.name, face: row.bot.face, mood: mood, size: 40)
+                .firstFrame(pictures.picture(row.bot, dark: scheme == .dark))
                 .frame(width: 56, height: 56)
                 .overlay(alignment: .topTrailing) {
                     if waiting { Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.panel, lineWidth: 2)) }
@@ -139,6 +175,7 @@ struct HostRail: View {
         .contextMenu {
             Button("Bot settings", systemImage: "gearshape") { onBotSettings(row.bot) }
             Button(model.isPinned(row.id) ? "Unpin" : "Pin", systemImage: model.isPinned(row.id) ? "pin.slash" : "pin") { model.togglePin(row.id) }
+                .accessibilityIdentifier("rail-pin-" + row.id)
         }
     }
 
