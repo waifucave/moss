@@ -260,6 +260,20 @@ describe("own: a lane's own checks", () => {
     expect(jobIds(own(["packages/core/src/links/tests/pairing.test.ts"]))).toContain("windows-fence");
   });
 
+  test("own: forcing core starts all Linux shards without requesting a platform build", () => {
+    const p = own(["packages/core/src/bots/records.ts", "packages/core/src/contracts/fakes/bot-records.ts", "packages/protocol/src/bots.ts"], {}, { force: ["core"] });
+    expect(p.jobs.find((j) => j.id === "core-linux")?.checks).toBe(3);
+    expect(jobIds(p)).toEqual(expect.arrayContaining(["names", "lockfiles", "protocol-codegen", "typecheck", "workspaces-pr", "cli-linux", "scripts"]));
+    for (const id of [...BUILDS, "link", "macos", "cli-windows"]) expect(p.skipped).toContain(id);
+    const count = (f: string, force: string[] = []) => own([f], {}, { force }).jobs.find((j) => j.id === "windows-fence")?.checks;
+    expect(count("packages/core/src/plugin-host/api/outside-process.ts")).toBe(2);
+    expect(count("packages/core/src/bots/records.ts", ["windows"])).toBe(9);
+    expect(count("scripts/ci/windows-fence/standard-user.ps1")).toBe(9);
+    expect(jobIds(own(["packages/protocol/src/devices.ts"]))).toContain("link");
+    expect(jobIds(own(["packages/core/src/bots/records.ts"], {}, { force: ["link"] }))).toContain("link");
+    expect(jobIds(own(["scripts/acceptance/computers-step.ts"]))).toContain("computers-windows");
+  });
+
   test("own: --areas packages starts the packages job", () => {
     const f = "packages/core/src/sessions/store.ts";
     expect(jobIds(own([f]))).not.toContain("packages");
