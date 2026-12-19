@@ -281,6 +281,8 @@ fn the_build_has_its_web_faces_built_in() {
 fn a_persons_text_draws_ink_without_system_fonts() {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
+    // This egui has no fonts until the first frame has run.
+    let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
     let mut glyphs = 0usize;
     ctx.fonts_mut(|fonts| {
         for ch in ['A', 'g'] {
@@ -331,7 +333,8 @@ fn every_control_sits_inside_the_panel_at_every_width() {
         crate::theme::install_fonts(&ctx);
         crate::theme::apply(&ctx);
         ctx.enable_accesskit();
-        let mut nodes_seen = 0usize;
+        // Three frames, as the editor's own layout tests draw: the last frame's layout is the settled one.
+        let mut settled = None;
         for frame in 0..3 {
             let raw = HeadlessView::raw_input(vec2(w, 900.0), 1.0, frame as f64 / 60.0, vec![]);
             let mut out = ctx.run_ui(raw, |ui| {
@@ -340,19 +343,21 @@ fn every_control_sits_inside_the_panel_at_every_width() {
                 });
             });
             out.textures_delta.clear();
-            if let Some(update) = out.platform_output.accesskit_update.take() {
-                for (_, node) in &update.nodes {
-                    if node.role() != Role::Button {
-                        continue;
-                    }
-                    let Some(b) = node.bounds() else { continue };
-                    if b.x1 <= b.x0 || b.y1 <= b.y0 {
-                        continue;
-                    }
-                    nodes_seen += 1;
-                    assert!(b.x0 >= -0.5 && b.y0 >= -0.5 && b.x1 <= f64::from(w) + 0.5 && b.y1 <= 900.5,
-                        "canvas {w}: {:?} {:?} at ({:.0},{:.0})-({:.0},{:.0}) hangs past the panel", node.role(), node.label(), b.x0, b.y0, b.x1, b.y1);
+            settled = out.platform_output.accesskit_update.take();
+        }
+        let mut nodes_seen = 0usize;
+        if let Some(update) = settled {
+            for (_, node) in &update.nodes {
+                if node.role() != Role::Button {
+                    continue;
                 }
+                let Some(b) = node.bounds() else { continue };
+                if b.x1 <= b.x0 || b.y1 <= b.y0 {
+                    continue;
+                }
+                nodes_seen += 1;
+                assert!(b.x0 >= -0.5 && b.y0 >= -0.5 && b.x1 <= f64::from(w) + 0.5 && b.y1 <= 900.5,
+                    "canvas {w}: {:?} {:?} at ({:.0},{:.0})-({:.0},{:.0}) hangs past the panel", node.role(), node.label(), b.x0, b.y0, b.x1, b.y1);
             }
         }
         assert!(nodes_seen > 0, "canvas {w}: no controls were drawn");
