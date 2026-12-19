@@ -150,6 +150,7 @@ export interface PageDeps {
   /** Opens a page in the user's own browser (a provider's sign-in or terms). */
   openExternal(url: string): Promise<void>;
   /** The guide is finished: the window lands on a new code session (the coding side). */
+  checkpoint?(step?: unknown): string | undefined;
   welcomeDone(): void;
   /** The page the root should show now, and closing it. */
   page(): CorePage | null;
@@ -170,7 +171,7 @@ export interface PageDeps {
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -212,6 +213,7 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     deps.closePage();
     return { ok: true };
   }
+  if (name === "welcome.step") return deps.checkpoint?.(p.step);
   if (name === "welcome.done") {
     deps.closePage();
     deps.welcomeDone();
@@ -229,6 +231,15 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     // The engine's: it doesn't open by itself again in either app (Settings opens it again).
     await client.request("setup.dismiss", { dismissed: true });
     deps.closePage();
+    return { ok: true };
+  }
+  if (name === "welcome.level") {
+    const { computers } = await client.request<{ computers: { name: string; link?: string; level: string }[] }>("computer.list", {});
+    const here = computers.find(c => c.link === "self");
+    if (!here) throw new Error("This computer is unavailable.");
+    if (p.level === undefined) return { level: here.level };
+    if (p.level !== "ask-risky" && p.level !== "ask" && p.level !== "read-only") throw new Error("Review this level in Settings.");
+    if (here.level !== p.level) await client.request("computer.setLevel", { name: here.name, level: p.level });
     return { ok: true };
   }
   if (name === "welcome.setup") {

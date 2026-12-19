@@ -60,6 +60,8 @@ export interface NoticeRow {
 }
 
 export interface MossView {
+  firstRun?: boolean;
+  checkpoint?: string;
   connection: { kind: ConnectionKind; reason?: string };
   pieces: Partial<Record<Piece, PieceState>>;
   /** The bots list has not been read yet on this connection (the engine is slow to answer, or not ready): the window says
@@ -438,7 +440,7 @@ export interface MossBridge {
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
   releaseAttachments(ids: readonly string[]): void;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
-  createBot(name: string, model?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
+  createBot(name: string, model?: string, face?: BotFace): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
   routines(bot: string): Promise<RoutineRow[] | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */
@@ -471,7 +473,8 @@ export interface MossBridge {
   setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean>;
   /** The look the person chose (`ui.settings`' appearance, the one MOSS Code's Settings sets too): light, dark or the system's.
    *  Main applies it to the window as it answers. */
-  retryEngine(): Promise<void>;
+  guideStep?(step: string): Promise<void>;
+  retryEngine?(): Promise<void>;
   appearance(): Promise<{ theme: Theme } | { waiting: true }>;
   /** A person's pick of the look; main takes it only right after their own press, and applies it once the engine kept it. */
   setAppearance(theme: Theme): Promise<boolean>;

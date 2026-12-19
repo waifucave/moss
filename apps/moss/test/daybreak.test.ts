@@ -33,3 +33,11 @@ test("an unreachable engine offers retry, environments and settings", () => {
   expect(asked).toEqual(["devices", "settings", "retry"]);
   pending.stop();
 });
+
+test("the three paths reflect installed provider methods", async () => {
+  const { supportsPath } = await import("@waifucave/moss-plugin-sdk/daybreak");
+  const rows = [{ auth: [{ method: "oauth-pkce" }] }, { auth: [{ method: "api-key" }] }, { auth: [], local: { running: true, models: 1 } }];
+  for (const [i, path] of (["sign", "key", "local"] as const).entries()) {
+    expect(rows.filter(row => supportsPath(row, path))).toEqual([rows[i]!]);
+  }
+});

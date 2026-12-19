@@ -176,3 +176,27 @@ export function startConnection(host: HTMLElement, product: Product, actions: Ac
     },
   };
 }
+
+export const levels = [
+  ["ask-risky", "Ask before risky actions", "Routine reads can run freely"],
+  ["ask", "Ask every time", "Check with you before each action"],
+  ["read-only", "Read only", "No changes allowed"],
+] as const;
+
+export const paths = [
+  ["sign", "Sign in", "Use an existing provider sign-in"],
+  ["key", "Use an API key", "Your provider may charge for use"],
+  ["local", "On this computer", "Check for local models"],
+] as const;
+export type Path = typeof paths[number][0];
+export function supportsPath(row: { local?: unknown; auth: readonly { method: string }[] }, path?: Path) {
+  return !path || (path === "local" ? !!row.local :
+    row.auth.some(a => path === "key" ? a.method === "api-key" : a.method !== "api-key"));
+}
+
+export function reactionFor(step: string): Reaction {
+  if (step === "level" || step === "sandbox") return "approval";
+  if (step === "done" || step === "shard" || step === "face") return "done";
+  if (step === "welcome" || step === "inherit") return "welcome";
+  return "choice";
+}

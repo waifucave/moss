@@ -8,6 +8,7 @@
 // A headless run (`--moss-headless`, the smoke run, the tests) never shows a window, a Dock icon or a tray icon and
 // never takes the focus: on macOS the app is an accessory from its first line, and everything it writes stays in its
 // temporary home.
+import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, mkdirSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { homedir, hostname, release as osRelease, userInfo } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -165,6 +166,7 @@ const invisible: "shown" | "hidden" | undefined = headless && args.capture === u
   ? (process.env.MOSS_TEST_INVISIBLE === "1" ? "shown" : process.env.MOSS_TEST_INVISIBLE === "hidden" ? "hidden" : undefined)
   : undefined;
 const home = hostWhere?.home ?? daemonHome(process.env);
+const guideProgress = setupProgress(home, "code");
 /** CI only (xvfb-visible.ts): the acceptance host's surfaces as real, fully visible windows on a virtual display, when every guard holds. */
 // The guard is the compile-time expression itself, so a release build (both marks `false`) folds it and carries none of xvfb-visible.ts.
 const visibleXvfb = headless && program === "host" && (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string")
@@ -2377,8 +2379,16 @@ const pageDeps = {
     else await shell.openExternal(url);
   },
   // The guide finished: the window lands on the coding side, a new code session when there's none (the shell's own act).
+  checkpoint: (step) => {
+    if (guideProgress.current !== "finished") guideProgress.save(step);
+    return guideProgress.current;
+  },
   welcomeDone: () => {
-    if (mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootPartMessage(mainWindow.id, { type: "shell-act", act: { kind: "go", target: { side: "code" } } });
+    guideProgress.save("finished");
+    if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
+      runtime.rootPartMessage(mainWindow.id, { type: "shell-act", act: { kind: "go", target: { side: "code" } } });
+      runtime.rootPartMessage(mainWindow.id, { type: "command", name: "first-project" });
+    }
   },
   page: () => corePage,
   closePage: () => {

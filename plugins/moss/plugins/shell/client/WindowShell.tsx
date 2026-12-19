@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { useLayerMessage, useMountContext, useSessionWindows, useShellReport, useWindowDrag } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
+import { NewSession } from "./NewSession";
 import { Shell, type ShellProps, type ShellStart } from "./Shell";
 
 export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
@@ -16,6 +17,7 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   const [provides, setProvides] = useState({ sidebar: false, drag: false });
   const [act, setAct] = useState<ShellProps["act"]>(undefined);
   const [tabKey, setTabKey] = useState<ShellProps["tabKey"]>(undefined);
+  const [project, setProject] = useState(false);
   const [escape, setEscape] = useState(0);
   const [at, setAt] = useState<{ n: number; start?: ShellStart }>({ n: 0 });
   const go = (start: ShellStart) => setAt((s) => ({ n: s.n + 1, start }));
@@ -23,6 +25,7 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
     if (m.type === "shell-act") setAct((a) => ({ n: (a?.n ?? 0) + 1, act: m.act }));
     if (m.type === "shell-provides") setProvides((p) => (p.sidebar === m.sidebar && p.drag === m.drag ? p : { sidebar: m.sidebar, drag: m.drag }));
     if (m.type !== "command") return;
+    if (m.name === "first-project") { setProject(true); return; }
     const args = m.args ?? {};
     // The app's tab chords (new, close, next, previous), asked of the shell, which acts on the row the focus is in.
     if (m.name === "tab-key" && (args.chord === "new" || args.chord === "close" || args.chord === "next" || args.chord === "prev")) {
@@ -47,5 +50,15 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   // `session` prop the app gives `app.root` in that window.
   const windows = useSessionWindows();
   const shell: ShellProps = { ...props, elsewhere: windows.elsewhere, onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), report, provides, translucent: ctx.material !== "none", ...(at.start !== undefined ? { start: at.start } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
-  return <Shell key={at.n} props={shell} tokens={tokens} entry={entry} />;
+  return <>
+    <Shell key={at.n} props={shell} tokens={tokens} entry={entry} />
+    {project && <dialog className="cl-first-project" ref={el => { if (el && !el.open) el.showModal(); }}
+      onCancel={() => setProject(false)} aria-label="First session">
+      <button className="cl-new-session__button" onClick={() => setProject(false)}>Skip</button>
+      <NewSession layout="panel" firstProject onStarted={session => {
+        setProject(false);
+        go({ route: { route: "agent", params: { session } } });
+      }} />
+    </dialog>}
+  </>;
 }

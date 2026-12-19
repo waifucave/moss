@@ -55,6 +55,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
   listen<[boolean]>("moss:window-paused", markPaused);
   const bridge: MossBridge = {
+    guideStep: (step) => ipcRenderer.invoke("moss:guide-step", { step }),
     view: () => ipcRenderer.invoke("moss:view"),
     onView: (fn) => listen<[MossView]>("moss:view", fn),
     showing: (page) => ipcRenderer.send("moss:showing", page),
@@ -67,7 +68,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     pickAttachments: () => ipcRenderer.invoke("moss:pick-attachments"),
     releaseAttachments: (ids) => ipcRenderer.send("moss:release-attachments", { ids }),
     dropAttachments: (dropped) => ipcRenderer.invoke("moss:drop-attachments", { paths: dropped.map((f) => { try { return webUtils.getPathForFile(f); } catch { return ""; } }).filter((p) => p !== "") }),
-    createBot: (name, model) => ipcRenderer.invoke("moss:create-bot", { name, ...(model !== undefined ? { model } : {}) }),
+    createBot: (name, model, face) => ipcRenderer.invoke("moss:create-bot", { name, ...(face ? { face } : {}), ...(model !== undefined ? { model } : {}) }),
     markRead: (bot) => ipcRenderer.send("moss:mark-read", { bot }),
     routines: (bot) => ipcRenderer.invoke("moss:routines", { bot }),
     routineInstructions: (bot, id) => ipcRenderer.invoke("moss:routine-instructions", { bot, id }),

@@ -351,7 +351,7 @@ async function drawPage(which: "welcome" | "plugins" | "key" | null): Promise<vo
     return;
   }
   const close = () => void showPage(null);
-  if (which === "welcome") await showWelcome(pageHost, t, root.call, close);
+  if (which === "welcome") await showWelcome(pageHost, t, root.call, close, undefined, true);
   else if (which === "key") await showKey(pageHost, t, root.call, close);
   else await showPlugins(pageHost, t, root.call, close);
   syncDrag();

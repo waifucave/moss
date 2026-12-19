@@ -62,7 +62,7 @@ export function App() {
       const host = document.createElement("div");
       document.body.append(host);
       startup.current = startConnection(host, "MOSS", {
-        retry: () => { void bridge().retryEngine(); },
+        retry: () => { void bridge().retryEngine?.(); },
         settings: (devices) => setSettings(devices ? { section: "devices" } : {}),
       });
     }
@@ -93,9 +93,13 @@ export function App() {
   /** The setup guide: `auto` until the engine's setup says whether it opens by itself; `open` once shown (it stays
    *  until the person finishes or skips it, even as the setup gets ready under it); `closed` after. Settings opens it. */
   const [guide, setGuide] = useState<"auto" | "open" | "closed">("auto");
+  const resume = useRef<SetupStep | undefined>(undefined);
   const [guideStep, setGuideStep] = useState<SetupStep | undefined>(undefined);
   useEffect(() => {
-    if (guide === "auto" && view.setup !== undefined && !view.setup.ready && !view.setup.dismissed) setGuide("open");
+    if (guide === "auto" && view.setup !== undefined && !view.setup.ready && !view.setup.dismissed) {
+      setGuideStep(view.firstRun && !view.setup.signedOut && !view.setup.providers.length ? "welcome" : "providers");
+      setGuide("open");
+    }
   }, [guide, view.setup?.ready, view.setup?.dismissed]);
   /** The test build's renders may draw a page without the strip, so the page itself shows whole. */
   const [stripShown, setStripShown] = useState(true);
@@ -190,11 +194,18 @@ export function App() {
         // covers the whole window, steps aside (kept as it is, its step too) and is back once no card waits.
         <div className="setup-holder" hidden={guideAside} data-setup-aside={guideAside ? "yes" : "no"}>
         <SetupGuide
-          setup={view.setup} botName={defaultBot?.name ?? "your bot"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
+          onStep={(step) => {
+            resume.current = step;
+            if (view.firstRun) void bridge().guideStep?.(step);
+          }}
+          firstRun={view.firstRun} setup={view.setup} botName={defaultBot?.name ?? "your bot"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
           onClose={() => setGuide("closed")}
-          onDone={() => {
+          onDone={(created) => {
+            resume.current = undefined;
+            void bridge().guideStep?.("finished");
             setGuide("closed");
-            if (defaultBot !== undefined) setPage({ bot: defaultBot.id });
+            if (created) setPage({ bot: created });
+            else if (defaultBot !== undefined) setPage({ bot: defaultBot.id });
             // Ready to type: the composer takes the focus once her conversation is drawn.
             setTimeout(() => document.querySelector<HTMLTextAreaElement>("[data-composer] textarea")?.focus(), 50);
           }}
@@ -210,7 +221,12 @@ export function App() {
           bots={view.bots} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} aside={dialogAside}
           {...(settings.section !== undefined ? { section: settings.section } : {})} {...(settings.item !== undefined ? { item: settings.item } : {})}
           onClose={() => setSettings(undefined)}
-          onSetupGuide={() => { setSettings(undefined); setGuideStep("providers"); setGuide("open"); }}
+          onSetupGuide={() => {
+            setSettings(undefined);
+            const saved = resume.current ?? view.checkpoint;
+            setGuideStep(view.setup?.ready && (saved === "level" || saved === "done" || saved === "face" || saved === "sandbox" || saved === "model") ? saved : "providers");
+            setGuide("open");
+          }}
           onWatchScreen={(c) => { setSettings(undefined); setWatching(c); }}
         />
       ) : null}

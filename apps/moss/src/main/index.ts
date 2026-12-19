@@ -5,6 +5,7 @@
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
+import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,6 +64,7 @@ const headless = args.headless;
 // The dev overrides (the engine binary, the token, the user-data folder) count only in an unpackaged or dev run.
 const devOverrides = !app.isPackaged || profile === "dev";
 const home = engineHome(process.env);
+const guideProgress = setupProgress(home, "moss");
 /** The dev copy (`bun run dev:copy`; unpackaged and dev only, never a packaged build): its mark in the title. */
 const devCopy = devCopyOf(process.env, { packaged: app.isPackaged, profile });
 const devIcon = devAppIcon({ profile, packaged: app.isPackaged, platform: process.platform });
@@ -748,7 +750,8 @@ const talk = new Talk(async (held) => {
 }, log);
 
 function wireBridge(): void {
-  handle("moss:view", () => engine.view());
+  handle("moss:view", () => ({ ...engine.view(), firstRun: guideProgress.current !== "finished", checkpoint: guideProgress.current }));
+  handle("moss:guide-step", (_w, a) => { guideProgress.save(a.step); });
   // The page's start: what is behind it (sync, so its first paint is the right one). Only MOSS's own page is told.
   ipcMain.on("moss:material", (event) => { event.returnValue = fromPage(event) !== undefined ? windowMaterial : "none"; });
   ipcMain.on(WINDOW_PAUSED_SYNC_CHANNEL, (event) => {
@@ -798,7 +801,9 @@ function wireBridge(): void {
     const name = typeof a.name === "string" ? a.name.trim().slice(0, 80) : "";
     if (name === "") return { ok: false, why: "A bot needs a name." };
     if (!personPressed(w)) return { ok: false, why: "A bot is made only right after your own key press or click." };
-    return engine.createBot(name, str(a.model, 200));
+    const face = ProtocolBotFace.safeParse(a.face);
+    if (a.face !== undefined && !face.success) return { ok: false, why: "Choose a face again." };
+    return engine.createBot(name, str(a.model, 200), face.data);
   });
   on("moss:mark-read", (_w, a) => {
     const bot = str(a.bot, 64);
@@ -1141,7 +1146,7 @@ function wireBridge(): void {
 
   engine.onView((v) => {
     const w = mainWindow;
-    if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", v);
+    if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", { ...v, firstRun: guideProgress.current !== "finished", checkpoint: guideProgress.current });
     pushPresence();
   });
   engine.onMessage((bot, m) => mainWindow?.webContents.send("moss:message", bot, m));

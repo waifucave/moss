@@ -1202,11 +1202,11 @@ export class MossEngine {
     }
   }
 
-  async createBot(name: string, model?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }> {
+  async createBot(name: string, model?: string, face?: BotEdit["face"]): Promise<{ ok: true; id: string } | { ok: false; why: string }> {
     const client = this.client;
     if (client === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
     try {
-      const r = await client.request<{ bot: BotRecordView }>("bot.create", { name, ...(model !== undefined ? { model } : {}) }, 15_000);
+      const r = await client.request<{ bot: BotRecordView }>("bot.create", { name, ...(face ? { face } : {}), ...(model !== undefined ? { model } : {}) }, 15_000);
       this.records.set(r.bot.id, r.bot);
       this.sessionBot.set(r.bot.mainSession, r.bot.id);
       this.changed();
@@ -1354,7 +1354,7 @@ export class MossEngine {
     const [account, devices, computers, plugins] = await Promise.all([
       this.read<{ signedIn: boolean; user?: { name?: string; email?: string } }>("account", "account.status"),
       this.read<{ devices: { id: string; name: string; kind: string; isThis?: boolean; online?: boolean; lastSeenAt?: number }[] }>("devices", "device.list"),
-      this.read<{ computers: { name: string; level: string; self?: boolean }[] }>("devices", "computer.list"),
+      this.read<{ computers: { name: string; level: string; self?: boolean; link?: string }[] }>("devices", "computer.list"),
       this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list"),
     ]);
     if (devices) for (const d of devices.devices) this.deviceRows.set(d.id, this.deviceKey(d));
@@ -1372,7 +1372,7 @@ export class MossEngine {
     return {
       account: account === undefined ? "waiting" : { signedIn: account.signedIn, ...(account.user?.name !== undefined ? { name: account.user.name } : {}), ...(account.user?.email !== undefined ? { email: account.user.email } : {}) },
       signIns,
-      computers: computers === undefined ? "waiting" : computers.computers.map((c) => ({ name: c.name, level: String(c.level), ...(c.self === true ? { self: true as const } : {}) })),
+      computers: computers === undefined ? "waiting" : computers.computers.map((c) => ({ name: c.name, level: String(c.level), ...(c.self === true || c.link === "self" ? { self: true as const } : {}) })),
       devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.isThis === true ? { here: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}) })),
       attach: attachEntry ?? "waiting",
     };
