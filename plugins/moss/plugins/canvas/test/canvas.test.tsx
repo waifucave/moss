@@ -326,6 +326,10 @@ describe("a block, pressed", () => {
     mount({ scene: [{ at: 0, event: { type: "session_changed", ts: T0, session: { id: "s_o", kind: "coding", computer: "Studio", status: "prompting", startedAt: T0, updatedAt: T0, title: "Port the parser", backend: "opencode", startedBy: { kind: "user" } } } }], playedTo: 0 });
     await waitFor(() => expect(block("s_o")).not.toBeNull());
     expect(block("s_o")!.style.getPropertyValue("--brand")).toBe("");
+    // Each session block draws its own shard (from its id), with the backend's mark beside the backend/model line.
+    const shard = block("s_o")!.querySelector('[data-shard="s_o"]')!;
+    expect(shard).not.toBeNull();
+    expect(shard.getAttribute("data-mood")).toBe("thinking");
     // The SDK's mark (no icon in this data: its letter), its only wrapper the name's tooltip.
     const mark = block("s_o")!.querySelector("[data-agent-mark]")!;
     expect(mark.getAttribute("data-agent-mark")).toBe("letter");

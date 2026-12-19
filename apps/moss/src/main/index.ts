@@ -17,7 +17,7 @@ import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch"
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyLineScript, devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
-import { needsYouShown } from "./needs-you";
+import { bringWindowForward, needsYouShown, OwnChangeNotifier } from "./needs-you";
 import { NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
 import { takeEraseResult } from "./erase-outcome";
@@ -34,7 +34,7 @@ import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
-import { fileVault, memoryVault, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
+import { fileVault, isOwnKeyCard, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
 import { PresenceReporter } from "./presence";
 import { answerPress, cardHeight, PressRecord, refusalWords, windowPointOf, writeRefusalWords, type WriteTake } from "./press";
@@ -48,7 +48,7 @@ import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
 import { CLEAR_BACKING, materialOf, materialOptions, type Material } from "./window-plan";
-import { runSmoke, runRender } from "./test-runs";
+import { runSmoke, runRender, renderTheme } from "./test-runs";
 
 declare const __MOSS_TEST_BUILD__: string | false;
 
@@ -461,6 +461,8 @@ async function hardenSession(ses: Session): Promise<void> {
       ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
       ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
+      // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
+      ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),
     });
     return new Response(html, { headers: { ...COMMON_HEADERS, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SEALED_CSP } });
   });
@@ -472,7 +474,7 @@ let windowMaterial: Material = "none";
 
 async function openWindow(): Promise<BrowserWindow> {
   if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
-    if (!headless) { mainWindow.show(); mainWindow.focus(); }
+    if (!headless) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); }
     return mainWindow;
   }
   windowSession ??= session.fromPartition(WINDOW_PARTITION);
@@ -581,7 +583,7 @@ function startGlassSeam(): void {
 /** The person's look on this window: the window's colour scheme (its `prefers-color-scheme`, which window.css follows) and
  *  the backing drawn behind it match. The test build's seam, when it is on, decides instead. */
 function applyTheme(theme: "light" | "dark" | "system"): void {
-  if (appearanceSeamOn()) return;
+  if (appearanceSeamOn() || (typeof __MOSS_TEST_BUILD__ === "string" && renderTheme.held !== undefined)) return;
   nativeTheme.themeSource = theme;
   const w = mainWindow;
   if (w !== undefined && !w.isDestroyed() && windowMaterial !== "vibrancy") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");
@@ -715,11 +717,13 @@ const talk = new Talk(async (held) => {
   const client = connection.client;
   // The active voice plugin's own held command (voice.ts `talkCommandOf`), read from the plugins' declarations.
   const command = engine.talkCommand();
-  if (client === undefined || !("command" in command)) return false;
+  if (client === undefined || !("command" in command)) { engine.setSpeaking(false); return false; }
+  engine.setSpeaking(held === "down");
   try {
     await client.request("command.run", { name: command.command, held }, 10_000);
     return true;
   } catch {
+    engine.setSpeaking(false);
     return false;
   }
 }, log);
@@ -904,6 +908,12 @@ function wireBridge(): void {
     const level = str(a.level, 32);
     if (computer === undefined || level === undefined || !personPressed(w)) return false;
     return engine.setLevel(computer, level);
+  });
+  // How agents reach other environments: the person's own pick in Settings, through the one settings list.
+  handle("moss:set-attach-mode", (w, a) => {
+    const mode = a.mode === "attached" || a.mode === "by-folder" ? a.mode : undefined;
+    if (mode === undefined || !personPressed(w)) return false;
+    return engine.setAttachMode(mode);
   });
 
   // Pairing a device and removing one (spec §8.1): each the person's own press; the engine raises the sealed card for adding
@@ -1115,30 +1125,34 @@ function wireBridge(): void {
     log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" shown`);
     try {
       const n = new Notification({ title: `${who} needs you`, body: "Open MOSS to answer.", silent: true });
-      n.on("click", () => { void openWindow().then((w) => { if (!w.isDestroyed()) { w.show(); w.focus(); } }); });
+      n.on("click", () => { bringWindowForward(() => mainWindow, openWindow); });
       n.show();
     } catch { /* the desktop has no notifications */ }
   };
-  // A change the person made themselves, placed in this window while it is behind: the window comes forward, the card in its strip.
+  // A change the person made themselves (a device added from another computer, say): never raises, restores, shows,
+  // focuses or opens the window by itself; when the window is not in front, one silent notification is shown instead,
+  // whose click brings the window forward (the card keeps waiting in the window's strip).
+  const ownChange = new OwnChangeNotifier({
+    headless,
+    notificationsSupported: () => Notification.isSupported(),
+    needsYouOn: () => needsYouShown(() => engine.notifications()),
+    isFront: () => {
+      const w = mainWindow;
+      if (w === undefined || w.isDestroyed()) return false;
+      const s = standing(w.id);
+      return s !== undefined && s.visible && !s.minimized && s.focused;
+    },
+    bringForward: () => { bringWindowForward(() => mainWindow, openWindow); },
+    showNotification: (payload, onClick) => {
+      const n = new Notification(payload);
+      n.on("click", onClick);
+      n.show();
+    },
+    log,
+    appName: "MOSS",
+  });
   engine.onOwnChange((id, notice) => {
-    const w = mainWindow;
-    if (headless) return;
-    if (w === undefined || w.isDestroyed()) { log(`card: ${id} (a change the person made) opens the window`); void openWindow(); return; }
-    if (w.isFocused()) return;
-    log(`card: ${id} (a change the person made) brought the window forward`);
-    try { if (w.isMinimized()) w.restore(); w.show(); } catch { /* the system may not let it come forward: the card waits in the strip */ }
-    // Another app has the focus and the system kept it: one notification says who wants to join (never the words); its click brings the window.
-    if (notice !== undefined && Notification.isSupported()) {
-      setTimeout(() => {
-        if (w.isDestroyed() || w.isFocused()) return;
-        try {
-          const n = new Notification({ title: notice.title, body: notice.body, silent: true });
-          n.on("click", () => { if (!w.isDestroyed()) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } });
-          n.show();
-          log(`card: ${id} the window did not come forward: a notification says a device wants to join`);
-        } catch { /* the desktop has no notifications */ }
-      }, 1_500).unref?.();
-    }
+    void ownChange.notify({ id, ...(notice !== undefined ? { notice } : {}) });
   });
   engine.onPictureFrame((f) => mainWindow?.webContents.send("moss:picture-frame", f));
 }

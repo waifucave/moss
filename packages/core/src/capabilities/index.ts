@@ -66,6 +66,14 @@ export interface CapabilityDeps {
    */
   computerV2?: ComputerV2CapabilityDeps;
   legacyComputer?(): boolean;
+  /**
+   * Is the helper the computer tools drive present on this computer? Read live when a session's servers are
+   * built. `false` leaves both computer servers out, so the model is never offered a tool that cannot work (a
+   * MOSS that ships no helper offers none). Absent reads as present (a bare harness, a test with a fake helper).
+   * A helper installed while the engine runs is picked up at the next session, no restart: the check is one stat
+   * (`HelperClient.present`). Its managed `computer-use` skill copy is seeded or retired at engine start only.
+   */
+  computerV2Present?(): boolean;
 }
 
 /**
@@ -112,8 +120,11 @@ export function buildCapabilitiesFor(
   // Offered only where its worker can start: the automation worker and the legacy tool's helper both need the macOS sandbox
   // (`computer-use/worker-host.ts`), so Windows and Linux are offered neither (`deps.computerUseAvailable` is the tests' seam).
   if (deps.computerUseEnabled() && (deps.computerUseAvailable ?? sandboxAvailable)()) {
-    if (deps.legacyComputer?.() === true) servers.push(computerCapability(session, deps.computer));
-    else servers.push(computerV2Capability(session, deps.computerV2 ?? {}));
+    // Either computer tool drives the same helper, so neither is offered without it.
+    if (deps.computerV2Present?.() !== false) {
+      if (deps.legacyComputer?.() === true) servers.push(computerCapability(session, deps.computer));
+      else servers.push(computerV2Capability(session, deps.computerV2 ?? {}));
+    }
   }
   servers.push(browserCapability(session, deps.browser));
   servers.push(officeCapability(session, deps.office));

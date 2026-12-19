@@ -110,6 +110,22 @@ describe("the conversation stylesheet", () => {
   test("animations stop for reduced motion", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
   });
+
+  test("a slider in a reply wears the apps' neutral track and thumb, never the system's native ones", () => {
+    const rules = parseCss(css);
+    const decl = (selector: string, property: string) =>
+      rules.filter((r) => r.prelude.split(",").map((s) => s.trim()).includes(selector)).flatMap((r) => r.declarations).find((d) => d.property === property)?.value ?? "";
+    // No accent-coloured native range left: the control itself carries no accent-color.
+    expect(decl(".cl-conv-ui__range", "accent-color")).toBe("");
+    expect(decl(".cl-conv-ui__range", "appearance")).toBe("none");
+    expect(decl(".cl-conv-ui__range::-webkit-slider-runnable-track", "background")).toBe("var(--moss-color-hairline-raised)");
+    expect(decl(".cl-conv-ui__range::-webkit-slider-thumb", "background")).toBe("var(--moss-color-surface)");
+    expect(decl(".cl-conv-ui__range::-webkit-slider-thumb", "border-radius")).toBe("var(--moss-radius-round)");
+    expect(decl(".cl-conv-ui__range::-moz-range-track", "background")).toBe("var(--moss-color-hairline-raised)");
+    expect(decl(".cl-conv-ui__range::-moz-range-thumb", "background")).toBe("var(--moss-color-surface)");
+    // A ticked choice still takes the text colour (a checkbox, not the slider).
+    expect(decl(".cl-conv-ui__choice input", "accent-color")).toBe("var(--moss-color-text)");
+  });
 });
 
 describe("the window's title bar over the view", () => {

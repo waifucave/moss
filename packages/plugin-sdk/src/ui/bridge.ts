@@ -223,6 +223,8 @@ export type LayerMessage =
   /** An act of the window a bot's own frame asked for through `shell.*` (main checked the capability, the user's press and whose tab shows), to the main
    *  window's `moss` shell only. */
   | { type: "shell-act"; act: ShellAct }
+  /** The window's shell only: the sessions that are in windows of their own now (each shows there, and not as a tab of this window). */
+  | { type: "session-windows"; sessions: readonly string[] }
   /** Where the window is now (`ShellState`), to the frames of the plugin whose bot's tab shows that hold `shell.read`. */
   | { type: "shell-state"; state: ShellState }
   /** Which essential handles the shown bot's own controls offer (`shell.provide`), to the `moss` shell only. */
@@ -240,6 +242,17 @@ export type LayerMessage =
    *  can't be shown (the tool's text result is what shows then). */
   | { type: "app-view"; session: string; callId: string; height?: number; unavailable?: true };
 
+
+/** What a window's shell asks of the app about a session in a window of its own: open it there (a shift-click, a menu's item),
+ *  a tab let go after a drag (`outside`: the page saw it end outside its window), bring its window forward, move it back to the
+ *  main window, bring the main window forward (at a session, or the start page), or the session window's title. */
+export type SessionWindowAsk =
+  | { op: "open"; session: string }
+  | { op: "drop"; session: string; outside?: boolean }
+  | { op: "focus"; session: string }
+  | { op: "back"; session: string }
+  | { op: "main"; session?: string }
+  | { op: "title"; title: string };
 
 /** An item of a menu the core shows for a part (it crosses frames, so the core draws it): data only. */
 export interface MenuItem {
@@ -393,6 +406,9 @@ export interface LayerBridge {
   shell(mount: string, method: ShellMethod, args?: unknown): Promise<unknown>;
   /** The `moss` shell only: where the window is now (and its sidebar's app buttons); main keeps it for the plugin frames that read it. */
   shellReport(mount: string, report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView; tabs?: ShellTabCounts }): void;
+  /** The window's shell only (the part the core mounted in `app.root`): a session in a window of its own (`SessionWindowAsk`).
+   *  Main takes it only from that part of that window, and decides each ask itself (a drop by where the pointer let go). */
+  sessionWindow?(mount: string, ask: SessionWindowAsk): void;
   /** A plugin-API call to the core, on this part's own plugin's connection (the daemon checks it as that plugin). */
   api(mount: string, method: string, params?: unknown): Promise<unknown>;
   /** A key press or paste in a terminal's own element (`TerminalApi.input`): the core writes only what it derives

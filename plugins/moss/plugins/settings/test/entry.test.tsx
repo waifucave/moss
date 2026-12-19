@@ -162,7 +162,10 @@ describe("settings on the runtime", () => {
     await act(() => settle());
     const row = document.querySelector("[data-terminal]") as HTMLElement;
     expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Use moss in the terminal");
-    expect(row.querySelector("[data-terminal-say]")?.textContent).toBe("New terminal windows see the change; windows already open don't.");
+    expect(row.querySelector("[data-terminal-say]")).toBeNull();
+    fireEvent.mouseEnter(row.querySelector(".cl-settings__label [data-help-mark]")!);
+    expect(row.querySelector("[data-help-text]")?.textContent).toBe("New terminal windows see the change; windows already open don't.");
+    fireEvent.mouseLeave(row.querySelector(".cl-settings__label [data-help-mark]")!);
     const sw = row.querySelector("[data-terminal-switch]") as HTMLElement;
     expect(sw.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(sw);
@@ -569,10 +572,10 @@ describe("settings on the runtime", () => {
       await reopen({ section: "devices", item: "d3" });
       expect(marked()).toEqual([["d3", "true"]]);
       await reopen({ section: "levels", item: "Laptop" });
-      expect(screen.getByRole("region", { name: "Approval level" })).toBeTruthy();
+      expect(screen.getByRole("tabpanel", { name: "Approval level" })).toBeTruthy();
       expect(marked()).toEqual([["Laptop", "true"]]);
       expect(shown).toEqual(["d2", "d3", "Laptop"]);
-      fireEvent.click(within(screen.getByRole("navigation", { name: "Sections" })).getByRole("button", { name: "Plugins" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Sections" })).getByRole("tab", { name: "Plugins" }));
       expect(marked()).toEqual([]);
     } finally {
       HTMLElement.prototype.scrollIntoView = scroll;
@@ -581,14 +584,14 @@ describe("settings on the runtime", () => {
 
   test("no Bots page: bots are MOSS's to show; a kept card rule names its bot by its id", async () => {
     await mount({ section: "tools" });
-    expect(screen.queryByRole("button", { name: "Bots" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Bots" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit Alpha" })).toBeNull();
   });
 
   test("a section a plugin adds shows after MOSS's own and draws its page", async () => {
     const Section: EntryComponent = () => <p>Tarot settings</p>;
     await mount({}, { component: Section });
-    fireEvent.click(screen.getByRole("button", { name: "Tarot" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Tarot" }));
     await act(() => settle()); // the section's spot resolves through the layer, as in the app
     expect(screen.getByText("Tarot settings")).toBeTruthy();
   });
@@ -724,14 +727,14 @@ describe("the Wayland lines", () => {
 describe("Keys and sign-ins on the runtime", () => {
   test("listed from the first paint; where the core doesn't serve the sign-ins the page has no rows and no buttons; a key's press opens MOSS's own key dialog, and no field takes a key here", async () => {
     const off = await mount({ section: "keys" });
-    expect(screen.getByRole("button", { name: "Keys and sign-ins" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Keys and sign-ins" })).toBeTruthy();
     expect(document.querySelectorAll("[data-key-row]").length).toBe(0);
     expect(document.querySelector("[data-key-edit]")).toBeNull();
     expect(off.core.calls.filter((c) => c.method === "ui.secret")).toEqual([]);
     cleanup();
     const on = await mount({ section: "keys" }, { keys: true });
     await act(() => settle());
-    expect(screen.getByRole("button", { name: "Keys and sign-ins" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Keys and sign-ins" })).toBeTruthy();
     const listed = document.querySelectorAll("[data-key-row]");
     expect([...listed].map((r) => r.getAttribute("data-key-row"))).toEqual(["moss#0"]);
     fireEvent.click(screen.getByRole("button", { name: "Add a provider" }));
@@ -757,7 +760,7 @@ describe("Keys and sign-ins on the runtime", () => {
     const listed = () => [...document.querySelectorAll("button.cl-settings__section")].map((b) => b.textContent);
     const first = listed();
     expect(first).toContain("Keys and sign-ins");
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Tools" })); await settle(); });
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Tools" })); await settle(); });
     await act(async () => { answer(); await settle(); await settle(); });
     expect(listed()).toEqual(first);
     expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Tools");

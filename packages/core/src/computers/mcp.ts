@@ -25,6 +25,8 @@
 //   stricter of that computer's level and the call's (R1), its answer bound to the tool and its input.
 // * Mirror installs a local server on the other computers, each copy running on its own computer: `mcp.mirror` to
 //   each, which installs only with the user's answer for that computer's own card.
+// * An attached session (the owner's decision of 2026-12-18, normal tool mode) names where each call runs itself (`at`): its
+//   tools carry no `computer` field, so their schemas never change when it attaches elsewhere.
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { copyFile, lstat, rename, unlink } from "node:fs/promises";
 import { lstatSync, realpathSync } from "node:fs";
@@ -275,6 +277,25 @@ export function withoutFileLinks(result: McpResult): McpResult {
   return { ...result, content: result.content.map((c) => (isFileLink(c) ? notSaved("the computer that ran the tool didn't save it") : c)) };
 }
 
+/** Another computer's answer: its pictures as pictures only within the bounds this computer keeps them to here (an image type,
+ *  base64 data, `INLINE_IMAGES_MAX_CHARS` in all); a picture past them is left out with one line (its file line stays). */
+export function boundedImages(result: McpResult): McpResult {
+  const content = result.content ?? [];
+  if (!content.some((c) => c.type === "image")) return result;
+  let left = INLINE_IMAGES_MAX_CHARS;
+  return {
+    ...result,
+    content: content.map((c) => {
+      if (c.type !== "image") return c;
+      const { data, mimeType } = c as { data?: unknown; mimeType?: unknown };
+      const ok = typeof data === "string" && typeof mimeType === "string" && /^image\/[a-z0-9.+-]+$/i.test(mimeType) && /^[A-Za-z0-9+/=\r\n]*$/.test(data) && data.length <= left;
+      if (!ok) return { type: "text" as const, text: "(a picture in this result wasn't shown: it isn't one this computer shows, or the result's pictures are too large)" };
+      left -= (data as string).length;
+      return c;
+    }),
+  };
+}
+
 /** Where there is no computer node (no links, so no router and no holder: `localMcpRunner`): a result's handed files moved
  *  into `folder` (`real`, a real folder on this disk, a session's scratch folder; `tree` the name the result gives it), with no
  *  judgement of a destination, as the rest of that runner saves nothing elsewhere. With no folder, a handed file isn't saved and the result says so. */
@@ -316,17 +337,24 @@ async function saveHandedFilesInner(result: McpResult, folder: (() => { real: st
  *  instead. A session's (lane XC's C, the review's should-fix 1): the folder and every file are judged first as that
  *  bot's own Write of each (`here`, one judgement for the call, its one card), then written under that judgement; with
  *  no judgement nothing is written. Anyone else's are part of the call that was approved; the fence still applies. */
-export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge, ownScratch = false, sink?: (name: string, file: { base64: boolean; data: string; from?: string }) => void | Promise<void>): Promise<McpResult> {
+/** The most of a result's pictures, in base64 characters, that ride inline beside their saved files (`inlineImages`): one link
+ *  frame holds 16 MiB, and the answer carries the rest of the result too. A picture past it is only saved, as before. */
+export const INLINE_IMAGES_MAX_CHARS = 8 * 1024 * 1024;
+
+export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge, ownScratch = false, sink?: (name: string, file: { base64: boolean; data: string; from?: string }) => void | Promise<void>, o?: { inlineImages?: boolean }): Promise<McpResult> {
   try {
-    return await saveFilesInner(holder, result, folderOf, callId, as, here, ownScratch, sink);
+    return await saveFilesInner(holder, result, folderOf, callId, as, here, ownScratch, sink, o?.inlineImages === true);
   } finally {
     await discardHanded(result);
   }
 }
 
-async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge, ownScratch = false, sink?: (name: string, file: { base64: boolean; data: string; from?: string }) => void | Promise<void>): Promise<McpResult> {
+async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge, ownScratch = false, sink?: (name: string, file: { base64: boolean; data: string; from?: string }) => void | Promise<void>, inlineImages = false): Promise<McpResult> {
   const out: McpContent[] = [];
   let i = 0;
+  // `inlineImages`: each picture also stays in the result as the picture (the model sees it, as a tool run with no node shows it),
+  // within `INLINE_IMAGES_MAX_CHARS` in all.
+  let inlineLeft = inlineImages ? INLINE_IMAGES_MAX_CHARS : 0;
   const files = (result.content ?? []).filter((c) => c.type === "image" || handed.has(c) || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
     && ((c as { resource: { blob?: unknown; text?: unknown } }).resource.blob !== undefined || (c as { resource: { blob?: unknown; text?: unknown } }).resource.text !== undefined)));
   // The folder is named only when there is a file to save (a session's scratch folder may have no folder-tree name,
@@ -393,6 +421,10 @@ async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: 
     // the holder does, judged by the fence.
     if (sink !== undefined) await sink(saved, file);
     else await holder.write(path, file.base64 ? { encoding: "base64", data: file.data } : { encoding: "utf8", text: file.data }, call);
+    if (c.type === "image" && file.data.length <= inlineLeft) {
+      inlineLeft -= file.data.length;
+      out.push(c);
+    }
     out.push({ type: "text", text: `Saved ${c.type === "image" ? "an image" : "a file"} to ${path}` });
   }
   return { ...result, content: out };
@@ -438,6 +470,14 @@ export interface McpCallContext {
   signal?: AbortSignal;
   /** In-process only: this computer's judgement of where a session's call saves its files here (`here-judge.ts`). */
   here?: HereJudge;
+  /** The result's pictures stay in it as pictures, beside the saved-file line (`saveFiles`' `inlineImages`), here and from another
+   *  computer (`tool.run`'s `images: "inline"`): what a session's call asks, so the model sees a screenshot. */
+  inlineImages?: boolean;
+  /** A local server's call runs on this computer, by name, and nowhere else (the session's own choice, never a field of the
+   *  call): an attached session's home plugin runs at home, a tool that follows the attachment runs where the session is
+   *  attached, and `run_tool` runs its tool on the environment it names. The `computer` field, if the listing gave one, is
+   *  dropped unread. A computer that doesn't run the server is refused (`not_installed`). */
+  at?: string;
 }
 
 /** Where each MCP call runs, and where its files land. */
@@ -459,7 +499,13 @@ export class McpRouter {
     const self = this.#o.directory.self();
     if (placement.kind === "local") {
       if (placement.computers.length === 0) throw new ContractError("not_installed", `${server} isn't installed on any computer`);
-      if (fields.computer) {
+      if (ctx.at !== undefined) {
+        if (fields.computer) delete input[fields.computer];
+        const c = this.#o.directory.get(ctx.at);
+        const name = c?.name ?? ctx.at;
+        if (!placement.computers.includes(name)) throw new ContractError("not_installed", `${server}'s ${tool} isn't on ${name}`, { computer: name });
+        target = name;
+      } else if (fields.computer) {
         const named = input[fields.computer];
         delete input[fields.computer];
         if (typeof named !== "string" || named === "") throw new ContractError("invalid", `say which computer runs this in ${fields.computer}: ${placement.computers.join(", ")}`);
@@ -487,7 +533,7 @@ export class McpRouter {
     if (c.name === self) {
       const sessionLevel = ctx.sessionLevel;
       const result = await this.#o.call({ server, tool, input, as: ctx.as, session: ctx.session, ...(ctx.signal ? { signal: ctx.signal } : {}), ...(sessionLevel === undefined ? {} : { sessionLevel }) });
-      return { result: await saveFiles(this.#o.holder, result, () => saveTo ?? this.#o.scratch(ctx.session), ctx.callId, ctx.as, ctx.here, saveTo === undefined), computer: c.name };
+      return { result: await saveFiles(this.#o.holder, result, () => saveTo ?? this.#o.scratch(ctx.session), ctx.callId, ctx.as, ctx.here, saveTo === undefined, undefined, { inlineImages: ctx.inlineImages === true }), computer: c.name };
     }
     // Another computer: `tool.run`, at this computer's level for it; it saves the files on its own disk.
     const device = this.#o.deviceOf(c.name);
@@ -500,9 +546,11 @@ export class McpRouter {
       const link = await this.#o.transport.connect(device);
       const r = await withAnswer(ctx.answer ? undefined : this.#o.ask, askContextOf(ctx), (answer) => link.request<{ output: McpResult; isError: boolean }>("tool.run", {
         session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: mcpToolName(server, tool), input: carried, level, ...fenceParam(this.#o.fence),
+        // The pictures back as pictures (an older holder ignores it and answers saved-file lines, as before).
+        ...(ctx.inlineImages === true ? { images: "inline" } : {}),
         ...((answer ?? ctx.answer) ? { answer: answer ?? ctx.answer } : {}),
       }, { priority: "control" }));
-      return { result: withoutFileLinks(r.output), computer: c.name };
+      return { result: boundedImages(withoutFileLinks(r.output)), computer: c.name };
     } catch (e) {
       throw offlineAs(c.name, e);
     }
@@ -510,7 +558,7 @@ export class McpRouter {
 
   /** The holder's side of another computer's MCP call (`tool.run` with an `mcp__` tool, already judged): runs it on
    *  this computer's host and saves its files here, in `saveTo` or the session's scratch folder. */
-  async serveHere(p: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal }): Promise<{ output: McpResult; isError: boolean }> {
+  async serveHere(p: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal; images?: "inline" }): Promise<{ output: McpResult; isError: boolean }> {
     const name = parseMcpToolName(p.tool);
     if (!name) throw new ContractError("not_installed", `${p.tool} isn't an MCP tool`);
     const placement = this.#o.placement(name.server, name.tool);
@@ -530,7 +578,7 @@ export class McpRouter {
       if (p.as.kind !== "peer" || this.#o.peerFiles === undefined) throw new ContractError("refused", "this computer has no folder for another computer's files, so none was saved");
       return (own ??= this.#o.peerFiles(p.as.device));
     };
-    const saved = await saveFiles(this.#o.holder, result, () => saveTo ?? peerOwn().folder, p.callId, p.as, undefined, false, saveTo === undefined ? (name, file) => peerOwn().write(name, file) : undefined);
+    const saved = await saveFiles(this.#o.holder, result, () => saveTo ?? peerOwn().folder, p.callId, p.as, undefined, false, saveTo === undefined ? (name, file) => peerOwn().write(name, file) : undefined, { inlineImages: p.images === "inline" });
     return { output: saved, isError: saved.isError === true };
   }
 }

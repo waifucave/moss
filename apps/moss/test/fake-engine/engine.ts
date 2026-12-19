@@ -7,7 +7,7 @@
 //
 // It never touches a real home: the tests give it a temp folder. Everything it is asked goes to `<home>/fake/calls.jsonl`.
 import { createHmac, randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import {
@@ -17,7 +17,7 @@ import {
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
-import { BOTS, botId, cardsAt, sealedCard, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
+import { BOTS, botId, cardsAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
 
 export const FAKE_DEVICE = "devstudio0000000001";
 
@@ -74,8 +74,15 @@ export interface FakeEngineOptions {
   /** Bots drawn under another name (by id: the fixture's id stays, so a scene still opens it by that): the renders' long name. */
   names?: Record<string, string>;
   longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
+  /** While this file exists `models.list` answers `LONG_MODELS` (the renders' long-model scene: the page's own process writes it). */
+  longModelsWhileFile?: string;
   /** While this file exists `account.status` answers signed out (the renders' signed-out Account scene: the page's own process writes it). */
   signedOutWhileFile?: string;
+  /** The lease `main.get` answers at first (default: held here, on Studio). */
+  lease?: Record<string, unknown>;
+  /** While this file exists `main.get` answers the lease its contents name (`running`: Laptop runs the bots;
+   *  `paused`: Laptop runs them but can't be reached; the renders' lease scenes: the page's own process writes it). */
+  leaseWhileFile?: string;
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
   /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
@@ -136,6 +143,9 @@ export interface FakeEngine {
   hear(bot: string, e: Record<string, unknown>): void;
   /** A core event of the `devices` area to every connection that follows it (`pairing_changed`, `device_changed`). */
   devicesEvent(e: Record<string, unknown>): void;
+  /** The lease from now on (`main.get` answers it), and a `lease_changed` event for it, as the engine sends when who
+   *  runs the bots moves. */
+  setLease(lease: Record<string, unknown>): void;
   /** What `plugin.auth.list` adds to the Anthropic model plugin's one sign-in from now on (key sync's `from` and `renewsOn`);
    *  `emit` also sends `plugin_auth_changed`, as the engine does after a quiet moment when an origin moved. */
   setAuthOrigin(o: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }, emit?: boolean): void;
@@ -175,6 +185,19 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
+  /** How agents reach other environments (`computers.mode`): attached unless a test sets it by folder. */
+  let attachMode: "attached" | "by-folder" = "attached";
+  /** The lease `main.get` answers: held here unless a test (or a render scene's file) moves it. */
+  let lease: Record<string, unknown> = o.lease ?? { main: FAKE_DEVICE, holder: FAKE_DEVICE, heldBy: { kind: "self" }, epoch: 1, expiresAt: null, refresher: FAKE_DEVICE, state: "held" };
+  const leaseNow = (): Record<string, unknown> => {
+    if (o.leaseWhileFile !== undefined && existsSync(o.leaseWhileFile)) {
+      const named = readFileSync(o.leaseWhileFile, "utf8").trim();
+      const heldBy = { kind: "computer", computer: "Laptop" };
+      if (named === "paused") return { main: "devlaptop000000001", holder: "devlaptop000000001", heldBy, epoch: 2, expiresAt: 1_800_000_000_000, refresher: "devlaptop000000001", state: "unreachable" };
+      if (named === "running") return { main: "devlaptop000000001", holder: "devlaptop000000001", heldBy, epoch: 2, expiresAt: 1_800_000_000_000, refresher: "devlaptop000000001", state: "held" };
+    }
+    return lease;
+  };
   let beforeList: (() => void) | undefined;
 
   const now = Date.now();
@@ -626,11 +649,23 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "host.status":
         return o.host ?? { state: "running", crashes: 0, since: now };
       case "models.list":
-        return { models: o.models ?? (readme ? README_MODELS : MODELS), default: readme ? README_DEFAULT_MODEL : "anthropic/claude-sonnet" };
+        return { models: o.models ?? (readme ? README_MODELS : o.longModelsWhileFile !== undefined && existsSync(o.longModelsWhileFile) ? LONG_MODELS : MODELS), default: readme ? README_DEFAULT_MODEL : "anthropic/claude-sonnet" };
       case "plugin.install":
         return { id: "added-plugin", state: "found", card: "card_added_plugin" };
       case "account.status":
         return o.signedOutWhileFile !== undefined && existsSync(o.signedOutWhileFile) ? { signedIn: false } : account;
+      case "main.get":
+        return { lease: leaseNow() };
+      case "settings.list": {
+        const entry = { id: "computers.mode", section: "devices", title: "How agents reach your other environments", help: "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.", apps: ["moss", "moss-code"], kind: "choice", choices: [{ value: "attached", title: "Attached" }, { value: "by-folder", title: "By folder (Beta 1)" }], value: attachMode, belongs: "person", change: "yes", asOf: now };
+        return { computers: [{ computer: "Studio", device: FAKE_DEVICE, self: true, online: true, asOf: now, entries: [entry] }] };
+      }
+      case "settings.set": {
+        if (params.id !== "computers.mode" || (params.value !== "attached" && params.value !== "by-folder")) throw new RpcError(-32600, "computers.mode takes attached or by-folder");
+        attachMode = params.value;
+        const entry = { id: "computers.mode", section: "devices", title: "How agents reach your other environments", help: "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.", apps: ["moss", "moss-code"], kind: "choice", choices: [{ value: "attached", title: "Attached" }, { value: "by-folder", title: "By folder (Beta 1)" }], value: attachMode, belongs: "person", change: "yes", asOf: now };
+        return { applied: true, entry };
+      }
       case "account.signIn":
         if ("refuse" in signInAnswer) throw new RpcError(-32600, signInAnswer.refuse);
         return { url: signInAnswer.url };
@@ -776,6 +811,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     beforeCardList: (fn) => { beforeList = fn; },
     releaseChanged: (e) => event("release", { type: "release_changed", engine: o.release ?? "0.124.0", ...e }),
     devicesEvent: (e) => event("devices", e),
+    setLease: (l) => { lease = l; event("devices", { type: "lease_changed", lease: l }); },
     setAuthOrigin: (o, emit = false) => {
       authOrigin = o;
       if (emit) event("plugins", { type: "plugin_auth_changed", id: "moss/model-anthropic", auth: { index: 0, method: "api-key", state: "signed-in", ...o } });

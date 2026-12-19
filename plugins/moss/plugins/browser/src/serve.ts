@@ -26,7 +26,13 @@ export async function serveBrowser(transport: McpServerTransport, api: PluginApi
       const raw = await callerOf({ id: request.id });
       // The site the core's approval check judged the tab to be on, from the host's context only (never the request).
       const checked = typeof raw === "object" && raw !== null && typeof (raw as { checkedHost?: unknown }).checkedHost === "string" ? (raw as { checkedHost: string }).checkedHost : undefined;
-      return tool.call(args, parseCaller(raw), request.signal, checked);
+      // Where the session is attached (its new tabs open there) and the person's phones' names, from the same context.
+      const r = (typeof raw === "object" && raw !== null ? raw : {}) as { attached?: unknown; phones?: unknown };
+      const where = {
+        ...(typeof r.attached === "string" && r.attached.length > 0 && r.attached.length <= 128 ? { attached: r.attached } : {}),
+        ...(Array.isArray(r.phones) ? { phones: r.phones.filter((p): p is string => typeof p === "string").slice(0, 64) } : {}),
+      };
+      return tool.call(args, parseCaller(raw), request.signal, checked, where);
     },
   });
 }

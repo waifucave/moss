@@ -23,7 +23,7 @@ import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream,
 import type {
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
-import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts } from "./bridge";
+import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk } from "./bridge";
 import { EMPTY_STRINGS, translate } from "./strings";
 import { agentMark, type AgentMarkProps, type BotFaceProps } from "./marks";
 import { FaceCanvas, makeBot } from "./faces";
@@ -35,6 +35,8 @@ export { HelpMark, type HelpMarkProps } from "./HelpMark";
 export * from "../channel/index";
 export { writeLarge, WRITE_LARGE_PIECE, type WriteLargeFiles, type WriteLargeOptions } from "../api/write-large";
 export { agentMark, AGENT_MARK_NEUTRAL, isChromatic, type AgentMarkLook, type AgentMarkProps, type BotFaceProps } from "./marks";
+export { FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanvasProps, type Mood } from "./faces";
+export { SessionShard, sessionShardState, shardMotion, cachedShardBot, type SessionShardProps, type SessionShardStateInput, type ShardAttention, type ShardMood } from "./shards";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and
 // `TimedSpeech` (./speech), a feed made from mouth levels stamped in epoch milliseconds.
 export { TimedSpeech, type TimedSpeechClock, type TimedSpeechStats } from "./speech";
@@ -1687,6 +1689,18 @@ function shellApi(mount: string): NonNullable<PluginApi["shell"]> {
 export function useShellReport(): (report: { state: ShellState; apps: readonly ShellApp[]; account?: ShellAccount; trail?: ShellTrailView; tabs?: ShellTabCounts }) => void {
   const part = usePart();
   return useCallback((report) => rt().bridge.shellReport(part.mount, report), [part.mount]);
+}
+
+/** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
+ *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`). */
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[] } {
+  const part = usePart();
+  const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
+  useLayerMessage((m) => {
+    if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
+  });
+  const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
+  return { ask, elsewhere };
 }
 
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the

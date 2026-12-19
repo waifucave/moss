@@ -79,6 +79,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     botSettings: (bot) => ipcRenderer.invoke("moss:bot-settings", { bot }),
     setBotSetting: (bot, pluginId, key, value) => ipcRenderer.invoke("moss:set-bot-setting", { bot, pluginId, key, value }),
     setLevel: (computer, level) => ipcRenderer.invoke("moss:set-level", { computer, level }),
+    setAttachMode: (mode) => ipcRenderer.invoke("moss:set-attach-mode", { mode }),
     appearance: () => ipcRenderer.invoke("moss:appearance"),
     setAppearance: (theme) => ipcRenderer.invoke("moss:set-appearance", { theme }),
     notifications: () => ipcRenderer.invoke("moss:notifications"),

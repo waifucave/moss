@@ -89,7 +89,7 @@ import { hereJudgeForHarness, type HereJudgeOp } from "../tree/here-judge";
 import { agentCheckContext } from "./plugin-reach";
 import { remoteReadsFolder, rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { writable } from "./sandbox/writers";
-import { UNCLASSIFIED_TOOL_KIND } from "../contracts/agent-backend";
+import { UNCLASSIFIED_TOOL_KIND, stallLimitFor } from "../contracts/agent-backend";
 import { titleWithName } from "../approvals/title-name";
 
 const hostOsOf = (): "macos" | "windows" | "linux" => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
@@ -1194,6 +1194,9 @@ export class AgentManager {
       computer: e.computer, kind: e.bot === undefined ? "coding" : "agent",
       ...(view?.shellMode === undefined ? {} : { shellMode: view.shellMode }), ...(view?.attachedComputer === undefined ? {} : { attachedComputer: view.attachedComputer }),
       attachedChanged: (device) => { try { host.update?.(e.id, { attachedComputer: device }); } catch { /* an ended session records nothing */ } },
+      // Every environment it has been attached to, kept with the attach record: the tool search finds their tools after a restart.
+      ...((): { attachedVisited?: readonly string[] } => { const v = this.#o.host.attachedVisited?.(e.id) ?? []; return v.length === 0 ? {} : { attachedVisited: v }; })(),
+      visitedChanged: (visited) => { try { this.#o.host.setAttachedVisited?.(e.id, visited); } catch { /* an ended session records nothing */ } },
     };
   }
 
@@ -1628,9 +1631,11 @@ export class AgentManager {
       busy: () => e.driver.busy(),
       waitingOnUser: () => e.held > 0 || (s.waitingOnUser?.() ?? false),
       runningCommands: () => (s.openCalls?.() ?? []).filter((c) => c.kind === "execute"),
-    }, () => {
-      this.#o.log?.(`agents: ${e.id} made no progress for 10 minutes; stopping it`);
-      void e.driver.stall();
+      // The session's effort sets how long a turn may be quiet (`stallLimitFor`): none at a persistent one.
+      stallMs: () => stallLimitFor(e.effort),
+    }, (limitMs) => {
+      this.#o.log?.(`agents: ${e.id} made no progress for ${Math.round(limitMs / 60_000)} minutes; stopping it`);
+      void e.driver.stall(limitMs);
     });
     return session;
   }

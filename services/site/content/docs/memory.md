@@ -17,7 +17,7 @@ A bot's memory is in `~/.moss/bots/` on the computer that runs the bot, in the b
 
 ## Reading it
 
-Open the bot's settings and find **Memory**: every file the bot keeps, with its size and when it last changed. Press one to read it. This view is read only. To change what a bot remembers, tell it: *"Forget the old address,"* or *"Remember that I'm away the first week of March."*
+Open the bot's settings and its **Memory** tab: every file the bot keeps, with its size and when it last changed. Press one to read it. This view is read only. To change what a bot remembers, tell it: *"Forget the old address,"* or *"Remember that I'm away the first week of March."*
 
 ## MOSS Code's memory
 

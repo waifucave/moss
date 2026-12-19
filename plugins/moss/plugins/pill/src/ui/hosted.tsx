@@ -1,10 +1,11 @@
 // The Dispatch pill, hosted: what the manifest's `app.surface` entry names. Its bots come through its own plugin API (`bots.read`), its
 // words through the SDK's user-send (`useUserSend`, under the `user.send` capability), its window through `useSurface`.
-import { useMemo, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useSpotEntries, useSurface, useSurfaceEnvironment, usePluginApi, useT, useUserSend, type EntryProps } from "@waifucave/moss-plugin-sdk/ui";
 import { PillApp as PillView, PillHostContext, type PillHost } from "./host";
 import { useCoalesced, type SurfaceHostApi } from "../surface/window";
 import { displayText } from "@waifucave/moss-plugin-sdk/plain";
+import type { PillBotMood } from "../model/targets";
 import { usePillBots } from "./pill-bots";
 
 /* The pill's host ---------------------------------------------------------------------------------------------------
@@ -23,7 +24,24 @@ export function PillHosted({ props, tokens }: EntryProps<Record<string, unknown>
   const environment = live;
   const window: SurfaceHostApi = useCoalesced(surface);
   // Once per API object, then from `bot_changed` (a list bound afresh each render looped `bot.list`: ./pill-bots).
-  const bots: PillHost["bots"] = usePillBots(api);
+  const rawBots = usePillBots(api);
+  const [moods, setMoods] = useState<ReadonlyMap<string, PillBotMood>>(() => new Map());
+  useEffect(() => {
+    let live = true;
+    const onActivity = (a: { subject?: { kind?: string; id?: string }; state?: string }) => {
+      if (!live || a.subject?.kind !== "bots" || typeof a.subject.id !== "string" || typeof a.state !== "string") return;
+      const id = a.subject.id;
+      const mood = a.state as PillBotMood;
+      setMoods((cur) => (cur.get(id) === mood ? cur : new Map(cur).set(id, mood)));
+    };
+    const off = api.activity?.watch?.("bots", onActivity as never);
+    void Promise.resolve(api.activity?.list?.("bots")).then((list) => { for (const a of list ?? []) onActivity(a as never); }, () => undefined);
+    return () => { live = false; off?.(); };
+  }, [api]);
+  const bots: PillHost["bots"] = useMemo(
+    () => rawBots.map((b) => ({ ...b, ...(moods.has(b.id) ? { mood: moods.get(b.id)! } : {}) })),
+    [rawBots, moods],
+  );
   // The plugins' `pill.target` entries (title and handler data; the daemon runs the handler when the pill sends to one).
   const listed = useSpotEntries("pill.target").entries;
   const targets = useMemo<NonNullable<PillHost["targets"]>>(

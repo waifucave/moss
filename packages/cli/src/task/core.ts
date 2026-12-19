@@ -27,6 +27,7 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { treeRootOf } from "../code-cli";
+import { LEVELS, type Level } from "@waifucave/moss-protocol";
 
 export type Call = (method: string, params?: unknown) => Promise<unknown>;
 
@@ -129,27 +130,91 @@ export interface StartAgentTask {
   backend: string;
   /** A folder-tree path, or a local folder (the current one when left out); see `treeRootOf`. */
   folder?: string;
+  /** The environment to run on; left out (and no `MOSS_COMPUTER`, and a folder that names none): this computer, when it is the only one. */
   computer?: string;
   model?: string;
   effort?: string;
+  /** The session's own approval level (`TASK_LEVELS`, the names the composer offers a coding session). `automatic` needs the
+   *  person's confirmation, which a task never gives: the task starts at the level it has, and the answer says the level waits. */
+  level?: string;
   prompt: string;
   cwd?: string;
   home?: string;
   env?: Record<string, string | undefined>;
+  /** A new client message id for the prompt, when it is sent after the level is set. */
+  newId?: () => string;
 }
 
-export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise<{ task: string; kind: "agent"; session: string; backend: string; root: string }> {
+/** The levels a coding session takes (`session.setLevel`), strictest first, as the composer offers them. */
+export const TASK_LEVELS = LEVELS;
+/** The level a command may not set by itself: it needs the person's confirmation in MOSS. */
+export const CONFIRMED_LEVEL: Level = "automatic";
+
+/** Whether `name` is one of the levels a coding session takes. */
+export function isTaskLevel(name: string): name is Level {
+  return (TASK_LEVELS as readonly string[]).includes(name);
+}
+
+/** A level name `moss task` doesn't know, in one line with the names it takes. */
+export function unknownLevel(name: string): TaskError {
+  return new TaskError(`no level ${name.slice(0, 40)} (the levels: ${TASK_LEVELS.join(", ")})`, "unknown_level");
+}
+
+/** The environment a task runs on when none is named: this computer, when the home has it alone; with several, their names
+ *  in one line. */
+async function onlyEnvironment(call: Call): Promise<string> {
+  const listed = (await call("computer.list", {})) as { computers?: { name: string; link?: string }[] };
+  const all = listed.computers ?? [];
+  if (all.length === 1) return all[0]!.name;
+  if (all.length === 0) throw new TaskError("name the environment to run on with --computer <Name>", "bad_folder");
+  const names = all.map((c) => (c.link === "self" ? `${c.name} (this computer)` : c.name)).join(", ");
+  throw new TaskError(`name the environment to run on with --computer <Name>: ${names}`, "which_computer");
+}
+
+export interface StartedAgentTask {
+  task: string; kind: "agent"; session: string; backend: string; root: string;
+  /** The level the session was set to. */
+  level?: Level;
+  /** A level asked for that waits for the person's confirmation in MOSS (`automatic`): the task runs at the level it has. */
+  levelWaits?: Level;
+}
+
+export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise<StartedAgentTask> {
   if (a.prompt.trim() === "") throw new TaskError("a task needs words", "empty");
-  const computer = a.computer ?? (a.env ?? process.env)["MOSS_COMPUTER"];
+  if (a.level !== undefined && !isTaskLevel(a.level)) throw unknownLevel(a.level);
+  let computer = a.computer ?? (a.env ?? process.env)["MOSS_COMPUTER"];
+  // A folder that names its environment (`home/<Name>/…`) says where; anything else runs on this computer when it is the only one.
+  if (!computer && !(a.folder !== undefined && /^home\/[^/]+/.test(a.folder))) computer = await onlyEnvironment(deps.call);
   const root = treeRootOf(a.folder, { cwd: a.cwd ?? process.cwd(), home: a.home ?? homedir(), ...(computer ? { computer } : {}) });
   if (!root.ok) throw new TaskError(root.message, "bad_folder");
   const on = computer ?? root.computer;
   if (!on) throw new TaskError("name the computer to run on with --computer <Name>", "bad_folder");
+  const level = a.level as Level | undefined;
+  // With a level, the session opens first, takes its level while idle (so it holds from the first turn), then gets the prompt.
+  const withLevel = level !== undefined;
   const r = (await deps.call("agent.start", {
-    backend: a.backend, computer: on, root: root.root, prompt: a.prompt,
+    backend: a.backend, computer: on, root: root.root, ...(withLevel ? {} : { prompt: a.prompt }),
     ...(a.model ? { model: a.model } : {}), ...(a.effort ? { effort: a.effort } : {}),
   })) as { session: string };
-  return { task: agentTaskId(r.session), kind: "agent", session: r.session, backend: a.backend, root: root.root };
+  const out: StartedAgentTask = { task: agentTaskId(r.session), kind: "agent", session: r.session, backend: a.backend, root: root.root };
+  if (!withLevel) return out;
+  // Fully automatic needs the person's own confirmation: a command never gives it, so the level waits for them.
+  if (level === CONFIRMED_LEVEL) out.levelWaits = level;
+  else {
+    try {
+      await deps.call("session.setLevel", { id: r.session, level });
+    } catch (err) {
+      throw new TaskError(`${out.task} was opened, but its level wasn't set, so its prompt wasn't sent: ${err instanceof Error ? err.message : String(err)}`, "level_refused");
+    }
+    out.level = level;
+  }
+  const clientMessageId = (a.newId ?? (() => `task-${randomUUID()}`))();
+  try {
+    await deps.call("session.send", { id: r.session, message: { text: a.prompt, clientMessageId } });
+  } catch (err) {
+    throw new TaskError(`${out.task} was opened, but its prompt wasn't sent: ${err instanceof Error ? err.message : String(err)}`, "not_sent");
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -226,8 +291,11 @@ export function botVerdict(events: readonly Ev[], ourSeq: number, o: { joined?: 
   // seq before the local copy has it. `taskInfo` reads that as "running" for a while.
   if (ours === undefined) throw new TaskError(`the message this task sent (record ${ourSeq}) isn't in this computer's copy of the conversation yet`, "not_here");
   if (ours.type !== "user_message") throw new TaskError(`the record at ${ourSeq} in this conversation isn't the message this task sent, so its reply can't be told from another's`, "not_ours");
+  // A message the engine steered into the turn that was running (`disposition: "folded"`, an agent that takes one mid-turn)
+  // is answered by that turn, not a later one.
+  const folded = ours.disposition === "folded";
   for (const t of turnsOf(events, ourSeq)) {
-    if (!takesOurs(t, ourSeq)) continue;
+    if (folded ? !(t.start < ourSeq && (t.end === undefined || t.end > ourSeq)) : !takesOurs(t, ourSeq)) continue;
     const after = t.texts.filter((x) => x.seq > ourSeq);
     // A coding agent's reply arrives in chunks: its last run of text after our seq, joined.
     const last = o.joined ? (after.length > 0 ? joinRun(t.run.filter((x) => x.seq > ourSeq)) || undefined : undefined) : after.at(-1)?.text;

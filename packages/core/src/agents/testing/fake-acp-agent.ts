@@ -77,6 +77,9 @@ export interface FakeAcpConfig {
   editsFollowMode?: boolean;
   /** Asks a permission while it replays a `session/load`'s history, and reports the answer. */
   askDuringReplay?: boolean;
+  /** How a steer into a running turn is answered, where the quirks name a way (`turns.steering`): `injected` by default,
+   *  `failed`, or `hang` (never answered). With no turn running it answers `promptRequired`, as asked. */
+  steer?: "injected" | "startedNewTurn" | "failed" | "hang";
   /** Variables every MCP server it starts gets, whatever its quirks pass on. A run on a test-marked core gives the
    *  test's keychain file's variable here: that core refuses to start (as the bridge too) without it, and an agent's
    *  own environment never carries a MOSS_ variable (buildAgentEnv). */
@@ -275,6 +278,15 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
     }
     case "session/prompt":
       return runTurn(params);
+    case "_session/steering": {
+      if (q.turns.steering !== "_session/steering") throw new RpcError(-32601, `fake agent: no ${method}`);
+      const text = ((params["prompt"] as { text?: string }[] | undefined) ?? []).map((b) => b.text ?? "").join("");
+      report({ type: "steer", text, turn: turn !== undefined, idle: (params["_meta"] as { steering?: { idleBehavior?: string } } | undefined)?.steering?.idleBehavior ?? null });
+      if (turn === undefined) return { outcome: "promptRequired", reason: "noRunningTurn" };
+      const how = cfg.steer ?? "injected";
+      if (how === "hang") return new Promise(() => {});
+      return { outcome: how };
+    }
     default:
       throw new RpcError(-32601, `fake agent: no ${method}`);
   }

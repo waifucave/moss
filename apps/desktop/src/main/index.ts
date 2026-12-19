@@ -78,7 +78,7 @@ import { liveFrames } from "./live-frames";
 import { Worker } from "node:worker_threads";
 import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
 import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "./host-runtime";
-import { fallbackHere as fallbackHereOf, fallbackMayDraw, mountPlan, type MountPlan } from "./mount-plan";
+import { fallbackHere as fallbackHereOf, fallbackMayDraw, hostOwnsScreen, mountPlan, type MountPlan } from "./mount-plan";
 import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking";
 import { giveKeyBack, handBack as islandKeyHandBack, shrank as boundsShrank } from "./island-key";
 import { FocusHandBack } from "./focus-handback";
@@ -105,7 +105,9 @@ import { WebViews, isWebViewContents, webSpec } from "./ui/web-views";
 import type { Os } from "./ui/spots";
 import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
-import { APP_EVENT_AREAS, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
+import { cleanAsk, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
+import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
+import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowsHasAcrylic } from "./window";
@@ -341,7 +343,7 @@ const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
     return await startEngineThroughOs(identity.profile, cliLauncher({ binary, home, profile: identity.profile }), log);
   },
   changed: (n) => {
-    if (mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "respot" });
+    for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" });
     tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), ...(n === undefined ? {} : { status: n.kind === "waiting" || n.kind === "switching" ? "Waiting to switch to a newer MOSS…" : n.kind === "engine-down" ? "MOSS Code is waiting for the new engine to start" : n.kind === "offline" ? "Offline: MOSS Code can't update yet" : "Updating MOSS Code…" }) });
   },
   log: (line) => log(line),
@@ -593,10 +595,16 @@ async function ready(): Promise<void> {
     frameMetrics: (id, m) => runtime.setFrameMetrics(id, m),
     shellTabs: (id, tabs) => { shellTabCounts.set(id, tabs); },
     shellState: (id, state) => {
+      const dialogBefore = shellStates.get(id)?.dialog;
       shellStates.set(id, state);
+      // A session window shows its session, or none while Settings is open over it: a change is reported at once.
+      if (sessionWindows.entries().some((e) => !e.win.isDestroyed() && e.win.id === id) && dialogBefore !== state.dialog) void reportPresence();
+      // Each shell hears which sessions are in windows of their own (one place at a time), whenever it says where it is.
+      tellSessionWindows(id);
       // What the main window shows is its presence too (lane RT): a new tab is reported at once.
       if (mainWindow !== undefined && !mainWindow.isDestroyed() && id === mainWindow.id && presence.showingChanged(showingOf(state))) void reportPresence();
     },
+    sessionWindow: (id, ask) => sessionWindowAsk(id, ask),
     rootCommand: (_id, name) => {
       if (name === "restart-normally") void restart(false);
       if (name === "restart-safe-mode") void restart(true);
@@ -766,7 +774,7 @@ async function ready(): Promise<void> {
         : sealed.elementOf(token) === OWN_ELEMENT ? "fallback" : "window";
       const placed = cardOfPress === undefined ? undefined : enginePlaces.get(cardOfPress);
       // lane HS (B1): the app's own card takes a press only in the program the placement names.
-      if (!pressMayBeTaken({ from: source, placed, front: mainWindowFront(mainState()) }) || (source === "fallback" && !fallbackMayDraw(placed, fallbackHereOf(mountNow, islandGone())))) {
+      if (!pressMayBeTaken({ from: source, placed, front: mainWindowFront(mainState()), window: windowNameOf(from) ?? MAIN_WINDOW }) || (source === "fallback" && !fallbackMayDraw(placed, fallbackHereOf(mountNow, islandGone())))) {
         const refusal = pressRefusal(source, placed);
         log(refusal.log);
         return { accepted: false, reason: refusal.reason };
@@ -1310,6 +1318,8 @@ function noteStep(cardId: string, windowId: number | undefined, step: "frames as
 function surfaceName(windowId: number | undefined): string {
   if (windowId === undefined) return "a frame with no window";
   if (mainWindow !== undefined && !mainWindow.isDestroyed() && mainWindow.id === windowId) return "the main window";
+  const sessionWindowName = windowNameOf(windowId);
+  if (sessionWindowName !== undefined) return `the session window ${sessionWindowName}`;
   for (const s of surfaces.values()) if (!s.win.isDestroyed() && s.win.id === windowId) return s.ref;
   // The app's own card pages: the window's strip (lane RT), or the safety net's fallback card.
   for (const f of fallbacks.values()) if (f.win !== undefined && !f.win.isDestroyed() && f.win.id === windowId) return f.strip === true ? `the window's strip (window ${windowId})` : `the fallback card (window ${windowId})`;
@@ -1320,7 +1330,7 @@ function surfaceName(windowId: number | undefined): string {
  *  refused before the first that was made. */
 const cardAsks = new Map<string, Map<string, { first: number; outcome: string; notYet: number; refused: number; made: boolean }>>();
 function noteAsk(cardId: string, windowId: number | undefined, outcome: SealedAskOutcome): void {
-  if (outcome === "made" && mainWindow !== undefined && !mainWindow.isDestroyed() && windowId === mainWindow.id) drawnInWindow(cardId);
+  if (outcome === "made" && windowNameOf(windowId) !== undefined) drawnInWindow(cardId);
   const arrived = cardArrived.get(cardId);
   const where = surfaceName(windowId);
   let bySurface = cardAsks.get(cardId);
@@ -1453,6 +1463,7 @@ function enginePlaced(cardId: string, place: CardPlacement, from: "event" | "sna
   if (!fallbackHere(cardId)) { if (fallbacks.has(cardId)) { disarmFallback(cardId); heldOffFallbacks.add(cardId); } }
   else if (heldOffFallbacks.delete(cardId) && sealed.isPending(cardId)) void armFallback(cardId);
   if (cardPlaces.has(cardId)) placeCardNow(cardId);
+  if (program === "host" && place.kind === "elsewhere") notifyOwnChange(cardId);
   // A card's place changed: the buttons that showed it in the old place don't count in the new one.
   if (from === "event" && sealed.isPending(cardId) && !fallbacks.isLive(cardId) && !buttonsInPlace(cardId) && fallbackHere(cardId)) void armFallback(cardId);
   tellGuideAside();
@@ -1501,63 +1512,43 @@ function drawnInWindow(cardId: string): void {
   // The conversation came to draw a card the app's own card was showing: one place at a time.
   if (cardPlaces.get(cardId) === "window") placeCardNow(cardId);
 }
-/** A change the person made themselves (a device added from another computer, say) is drawn in this window's strip: the window comes
- *  forward for it when it is not in front, so the person who has to compare the four words finds them (the island never draws it). */
-function bringForwardForOwnChange(cardId: string): void {
-  const card = sealed.get(cardId);
-  if (card === undefined || card.kind !== "change" || card.origin !== "user" || card.change !== "device-add" || headless || mainWindow === undefined || mainWindow.isDestroyed()) return;
-  if (mainWindowFront(mainState())) return;
-  try {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    log(`card: ${cardId} (a change the person made) brought the window forward`);
-    // The system may not let it come forward (another app has the focus): one notification says who wants to join, with no words; its click brings the window.
-    const notice = pairJoinNotice(card.fields);
-    if (notice !== undefined && Notification.isSupported()) {
-      const win = mainWindow;
-      setTimeout(() => {
-        if (win.isDestroyed() || win.isFocused() || !sealed.isPending(cardId)) return;
-        try {
-          const n = new Notification({ title: notice.title, body: notice.body, silent: true });
-          n.on("click", () => { if (!win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
-          n.show();
-          log(`card: ${cardId} the window did not come forward: a notification says a device wants to join`);
-        } catch { /* the desktop has no notifications */ }
-      }, 1_500).unref?.();
-    }
-  } catch { /* the system may not let it come forward: the card still waits in the window's strip */ }
-}
-/** A device added from another computer while no window of this program is open: the window opens for it (the router then places the card in its
- *  strip), so the person who has to compare the four words finds them here. */
+/** Whether a card is a change the person made themselves (a device added from another computer). */
 function isOwnChange(cardId: string): boolean {
-  const card = sealed.get(cardId);
-  return card !== undefined && card.kind === "change" && card.origin === "user" && card.change === "device-add";
+  return isOwnChangeCard(sealed.get(cardId));
 }
-/** The background host has no window: for a change the person made (a device added from another computer, say) it asks the engine to open MOSS Code's
- *  window, and says it in one notification if no window took the card within a few seconds. The host's floating card stays for what an agent asks. */
-function askCodeWindowForOwnChange(cardId: string): void {
-  if (program !== "host" || headless || !isOwnChange(cardId)) return;
-  log(`card: ${cardId} (a change the person made) asks MOSS Code's window to open`);
-  void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch((err: unknown) => log(`host: open-code failed: ${why(err)}`));
-  const notice = pairJoinNotice(sealed.get(cardId)?.fields ?? {});
-  if (notice === undefined || !Notification.isSupported()) return;
-  setTimeout(() => {
-    const placed = enginePlaces.get(cardId);
-    if (!sealed.isPending(cardId) || placed?.kind === "strip" || placed?.kind === "conversation") return;
-    try {
-      const n = new Notification({ title: notice.title, body: notice.body, silent: true });
-      n.on("click", () => void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch(() => undefined));
-      n.show();
-      log(`card: ${cardId} no window took it: a notification says a device wants to join`);
-    } catch { /* the desktop has no notifications */ }
-  }, 3_000).unref?.();
-}
-function openWindowForOwnChange(cardId: string): void {
+/** A change the person made themselves (a device added from another computer, say) never raises, restores, shows,
+ *  focuses or opens a window by itself: when no window of ours is in front, one silent system notification is shown
+ *  instead, whose click brings MOSS Code's window forward (the card keeps waiting for the window's strip). */
+const ownChangeNotifier = new OwnChangeNotifier({
+  headless,
+  notificationsSupported: () => Notification.isSupported(),
+  needsYouOn: () => needsYouSwitch(async () => {
+    const c = pair?.client;
+    if (c === undefined) return undefined;
+    return await c.request<{ settings?: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/notifications" }, 3_000);
+  }),
+  isFront: () => (program === "host" ? engineFront || windowHoldsCard() : mainWindowFront(mainState())),
+  bringForward: () => {
+    if (program === "host") {
+      void pair?.client?.request("host.menu", { action: "open-code" }, 10_000).catch((err: unknown) => log(`host: open-code failed: ${why(err)}`));
+      return;
+    }
+    bringWindowForward(() => mainWindow, showMainWindow, openMainWindow);
+  },
+  showNotification: (payload, onClick) => {
+    const n = new Notification(payload);
+    n.on("click", onClick);
+    n.show();
+  },
+  log,
+  appName: "MOSS Code",
+});
+function notifyOwnChange(cardId: string): void {
   const card = sealed.get(cardId);
-  if (card === undefined || card.kind !== "change" || card.origin !== "user" || card.change !== "device-add" || headless || program !== "code") return;
-  log(`card: ${cardId} (a change the person made) opens the window`);
-  // A window that is shut to the tray or minimised is as good as none: it comes back (or opens), and the router then places the card in its strip.
-  void openMainWindow();
+  if (!isOwnChangeCard(card) || !sealed.isPending(cardId)) return;
+  const notice = pairJoinNotice(card!.fields);
+  const botName = card!.bot !== undefined ? botNames.get(card!.bot) : undefined;
+  void ownChangeNotifier.notify({ id: cardId, ...(notice !== undefined ? { notice } : {}), ...(botName !== undefined ? { botName } : {}) });
 }
 function placeCardNow(cardId: string): void {
   if (!sealed.isPending(cardId)) { cardPlaces.delete(cardId); return; }
@@ -1567,16 +1558,17 @@ function placeCardNow(cardId: string): void {
   cardPlaces.set(cardId, now);
   if (cardPlaces.size > 256) cardPlaces.delete(cardPlaces.keys().next().value!);
   log(placeLine(cardId, now, before));
-  if (now === "window") bringForwardForOwnChange(cardId);
+  if (now === "window" && program === "code") notifyOwnChange(cardId);
   const own = fallbacks.get(cardId);
   const act = netMove(before, now, fallbacks.isOpen(cardId));
   if (act === "show-strip") {
-    // The window's own card, at once: no 2-second wait.
-    // An entry of its own first (a part that showed both buttons took the timer's entry away): the window is kept in it, so
-    // the move back, or the answer, closes it. Without one the window was open for good, beside the island's card.
-    if (own !== undefined) clearTimeout(own.timer);
-    fallbacks.set(cardId, { timer: setTimeout(() => undefined, 0), fired: true, strip: true });
-    void showFallbackCard(cardId, true);
+    // The window's own card, at once while the window is in front (never spawning a visible card window while hidden,
+    // minimized, behind or closed; `movePendingCards` draws it as soon as the person brings the window forward).
+    if (headless || mainWindowFront(mainState())) {
+      if (own !== undefined) clearTimeout(own.timer);
+      fallbacks.set(cardId, { timer: setTimeout(() => undefined, 0), fired: true, strip: true });
+      void showFallbackCard(cardId, true);
+    }
   } else if (act === "stand-down") {
     // The conversation draws it, or the island does: the app's own card stands down, its timer starts over as the safety net.
     disarmFallback(cardId);
@@ -1592,7 +1584,11 @@ function placeArrivedCard(cardId: string): void {
 }
 /** The window's front state changed: every card still waiting is placed again (a card in the middle of its own grace waits for it). */
 function movePendingCards(): void {
-  for (const id of sealed.pendingIds()) if (cardPlaces.has(id)) placeCardNow(id);
+  const front = mainWindowFront(mainState());
+  for (const id of sealed.pendingIds()) {
+    if (cardPlaces.has(id)) placeCardNow(id);
+    if (front && cardPlaces.get(id) === "window" && !fallbacks.isOpen(id) && fallbackHere(id)) fallbacks.showNow(id, true);
+  }
 }
 
 /** A card the core told the app of (`card_requested`), or one already waiting when the app connected (`card.list`): the
@@ -1607,8 +1603,7 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);
   placeArrivedCard(card.id);
-  openWindowForOwnChange(card.id);
-  askCodeWindowForOwnChange(card.id);
+  if (program === "code" && !hostOwnsScreen(hostStateNow)) notifyOwnChange(card.id);
   log(`card: a ${card.kind} card ${card.id} arrived${waiting ? " (waiting when the app connected)" : ""}`);
 }
 function cardWaitingAtConnect(c: unknown): void {
@@ -1712,7 +1707,8 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   // with it, for a card the router placed in this window while it shows another session (or none). The safety net's card
   // (no strip) stands at the screen's top corner away from the cursor, as before.
   // A headless or test run's card is never docked (nothing there is on a screen, and the press runs offscreen).
-  const dock = strip && !headless && !offscreenPress && mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  // The window in front among the app's own (the main window or a session window): the strip is that window's.
+  const dock = strip && !headless && !offscreenPress ? frontAppWindow() : undefined;
   const win = new BrowserWindow({
     ...(dock !== undefined ? { parent: dock } : {}),
     width: FALLBACK_WIDTH, height: 280, useContentSize: true,
@@ -1761,6 +1757,11 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
       return;
     }
     if (!win.isDestroyed()) {
+      if (!headless && strip && !mainWindowFront(mainState())) {
+        win.close();
+        fallbacks.delete(cardId);
+        return;
+      }
       log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} (${card.kind}) is shown`);
       if (headless) {
         showInvisible(win);
@@ -1837,6 +1838,8 @@ function makePair(): Pair {
       // The pending cards, and their outcomes as they come: subscribed first, then listed (`subscribeThenListCards`: listed
       // first, a card raised the moment the core's parts came up was told to no connection, the upgrade pair's step 2).
       void refreshBotNames(client);
+      // The session windows kept from the last run open again (once; a list that can't be read yet is tried on the next connection).
+      void restoreSessionWindows(client);
       // The engine's placements are this connection's from its first subscription (it tells each card's place then, lane RT).
       enginePlaces.follow(client);
       // lane HS (the reviewer's S): a card resolved while the connection was down is dropped once the list says so, and the
@@ -1882,19 +1885,19 @@ function makePair(): Pair {
   // its `plugin` field, as the browser host's own contract does (lane L's `contract.ts`), so it passes through as is.
   p.handle("app.tab.open", async (params) => {
     const a = BROWSER_METHODS.appTabOpen.params.parse(params);
-    return { tab: await browserHost().open({ id: a.id, owner: a.owner, ...(a.url !== undefined ? { url: a.url } : {}), place: a.place }) };
+    return { tab: await (await browserHostMounted()).open({ id: a.id, owner: a.owner, ...(a.url !== undefined ? { url: a.url } : {}), place: a.place }) };
   });
   p.handle("app.tab.command", async (params) => {
     // lane HS: the engine's stream commands (a tab's pictures for the windows and the live picture), checked here.
     const stream = streamCommandOf(params);
     if (stream !== undefined) {
       if (stream.command.kind === "stream") log(`browser: the engine ${stream.command.on ? "starts" : "stops"} a tab's stream ${stream.command.stream} (${stream.command.codecs?.join(",") ?? "video"})`);
-      return { result: await browserHost().command(stream.id, stream.command) };
+      return { result: await (await browserHostMounted()).command(stream.id, stream.command) };
     }
     const a = BROWSER_METHODS.appTabCommand.params.parse(params);
-    return { result: await browserHost().command(a.id, a.command) };
+    return { result: await (await browserHostMounted()).command(a.id, a.command) };
   });
-  p.handle("app.tab.list", () => ({ tabs: browserHost().list() }));
+  p.handle("app.tab.list", async () => ({ tabs: (await browserHostMounted()).list() }));
   // The heartbeat (ruling R9): answered at once, from the main process, so a hung app goes unanswered.
   p.handle("app.ping", () => ({ ok: true }));
   // lane HS: the engine's requests to the host (host-runtime.ts).
@@ -1992,7 +1995,7 @@ function makePair(): Pair {
       }, 250);
       (guideKeysTimer as { unref?: () => void }).unref?.();
     }
-    if (type === "notice_changed" && program === "code" && mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "core-notices" });
+    if (type === "notice_changed" && program === "code") for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
     if (type === "release_changed") {
       const parsed = ReleaseChangedEvent.safeParse(params);
       if (parsed.success) {
@@ -2041,6 +2044,7 @@ function makePair(): Pair {
         restack(); // lane HS (R12): the overlays come back once no card is pending here
         cardArrived.delete(parsed.data.id);
         cardPlaces.delete(parsed.data.id);
+        ownChangeNotifier.forget(parsed.data.id);
         replacer.forget(parsed.data.id);
         windowDraws.delete(parsed.data.id);
         tellGuideAside();
@@ -2065,8 +2069,8 @@ const tabFrames = new TabFrameSender((params) => pair?.client?.request("host.tab
 const heldOffFallbacks = new Set<string>();
 /** Whether this program keeps its own fallback card for a card (B1), from the router's placement and what it draws. */
 function fallbackHere(cardId: string): boolean {
-  // A pairing approval is never drawn as a floating card (nor on the island): only in a window's strip, or in Settings; the
-  // window opens for it (`openWindowForOwnChange`), and the host asks MOSS Code's window to open.
+  // A pairing approval is never drawn as a floating card (nor on the island): only in a window's strip, or in Settings; when
+  // no window is in front, a silent notification tells the person to open MOSS Code instead of raising or opening the window.
   // (A headless or test run has no window the router could place it in: its own card is drawn offscreen for the test's press, as before.)
   if (!headless && isOwnChange(cardId) && !ownChangeMayDraw(enginePlaces.get(cardId))) return false;
   return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, islandGone()));
@@ -2128,6 +2132,8 @@ async function mounted(client: DaemonClient, hello: { mount?: MountList }): Prom
     hostStatusHeard(await client.request("host.status", {}, 5_000).catch(() => undefined));
   }
   applyMount();
+  helloMountApplied = true;
+  for (const done of [...helloMountWaiters]) done();
   if (program === "host") await sayHostReady(client, hostDeps());
 }
 
@@ -2430,7 +2436,7 @@ function stateChanged(s: PairState): void {
   engineWatch?.connected(s.kind === "connected" || s.kind === "ahead");
   // The root draws "Starting MOSS…" until the shell comes; once the pair has gone a long time with no daemon (and
   // again when one comes), it is asked to draw again, so it says so instead.
-  if (mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "respot" });
+  for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" });
   const status = pairStatusLine(s, pair.stuck !== undefined);
   tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), ...(status !== undefined ? { status } : {}) });
 }
@@ -2673,7 +2679,9 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   // lane HS: the host never has a window; "open" from it is the engine's (host.menu opens MOSS Code).
   if (!mountNow.mainWindow) return undefined;
   if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
+    if (!headless && mainWindow.isMinimized()) mainWindow.restore();
     showMainWindow(mainWindow);
+    if (!headless) mainWindow.focus();
     return mainWindow;
   }
   const dark = nativeTheme.shouldUseDarkColors;
@@ -2716,7 +2724,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   win.on("session-end", () => {
     shuttingDown = true;
   });
-  win.on("focus", () => runtime.focusReturned(id));
+  win.on("focus", () => { appWindowFocused(MAIN_WINDOW); runtime.focusReturned(id); });
   win.webContents.on("before-input-event", (event, input) => shortcut(event, input, win));
   win.once("ready-to-show", () => showMainWindow(win));
   win.once("ready-to-show", () => startClock.at("window ready to show"));
@@ -2737,6 +2745,231 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   }
   await win.loadURL("moss-core://app/");
   return win;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Session windows (session-windows.ts): a session in a window of its own, the same shell given that one session (`app.root`'s
+// `session` prop), our own windows on every system. One place at a time: the shells hear which sessions are in windows of their
+// own (`session-windows`), the main window's drops their tabs, and going to one brings its window forward.
+// ------------------------------------------------------------------------------------------------
+
+const sessionWindows = new SessionWindowBook<BrowserWindow>();
+/** The presence name of the app window that had the focus last (`focusedWindowOf`). */
+let lastFocusedWindow: string | undefined;
+/** The kept list is written a beat after the last move (a drag moves a window many times). */
+let keepTimer: ReturnType<typeof setTimeout> | undefined;
+
+const liveWin = (w: BrowserWindow | undefined): w is BrowserWindow => w !== undefined && !w.isDestroyed();
+
+/** The app's windows that show a shell: the main window and each session window. */
+function appWindows(): BrowserWindow[] {
+  return [...(liveWin(mainWindow) ? [mainWindow] : []), ...sessionWindows.entries().map((e) => e.win).filter((w) => !w.isDestroyed())];
+}
+
+/** A window's presence name: the main window's, a session window's (`session.<n>`), or none for any other window. */
+function windowNameOf(windowId: number | undefined): string | undefined {
+  if (windowId === undefined) return undefined;
+  if (liveWin(mainWindow) && mainWindow.id === windowId) return MAIN_WINDOW;
+  for (const e of sessionWindows.entries()) if (!e.win.isDestroyed() && e.win.id === windowId) return e.name;
+  return undefined;
+}
+
+/** The app window in front now, or the one that was last (a card window docks over it). */
+function frontAppWindow(): BrowserWindow | undefined {
+  const name = focusedWindowOf([...(liveWin(mainWindow) ? [{ name: MAIN_WINDOW, focused: mainWindow.isFocused() }] : []), ...sessionWindows.entries().filter((e) => !e.win.isDestroyed()).map((e) => ({ name: e.name, focused: e.win.isFocused() }))], lastFocusedWindow);
+  if (name === MAIN_WINDOW) return liveWin(mainWindow) ? mainWindow : sessionWindows.entries().find((e) => !e.win.isDestroyed())?.win;
+  return sessionWindows.entries().find((e) => e.name === name && !e.win.isDestroyed())?.win;
+}
+
+/** A window of the app got the focus: when the window in front changed (a click from one of ours to another), the router hears it at once. */
+function appWindowFocused(name: string): void {
+  if (lastFocusedWindow === name) return;
+  lastFocusedWindow = name;
+  void reportPresence();
+}
+
+/** Each shell hears which sessions are in windows of their own now. */
+function tellSessionWindows(only?: number): void {
+  const sessions = sessionWindows.sessions();
+  for (const w of appWindows()) if (only === undefined || w.id === only) runtime.rootPartMessage(w.id, { type: "session-windows", sessions });
+}
+
+/** The kept list, written a beat after the last change; never while the app is leaving (its windows close then, and open again next time). */
+function keepSessionWindows(now = false): void {
+  if (leaving || shuttingDown) return;
+  clearTimeout(keepTimer);
+  const write = () => {
+    prefs = { ...prefs, sessionWindows: sessionWindows.kept() };
+    writePrefs(prefsFile(), prefs, log);
+  };
+  if (now) { write(); return; }
+  keepTimer = setTimeout(write, 500);
+  keepTimer.unref?.();
+}
+
+function workAreaAt(point: { x: number; y: number } | undefined): Rect {
+  const d = point !== undefined ? screen.getDisplayNearestPoint(point) : liveWin(mainWindow) ? screen.getDisplayMatching(mainWindow.getBounds()) : screen.getPrimaryDisplay();
+  return d.workArea;
+}
+
+/** Opens a session in a window of its own (or brings its window forward when it has one): at `bounds` when given (a restart's
+ *  kept place, a drop's point), else a step from the main window. `focus`: the person asked (a drop, a shift-click, a menu): it
+ *  comes forward; a restart's windows open without taking the focus. */
+async function openSessionWindow(session: string, bounds: Rect | undefined, focus: boolean): Promise<BrowserWindow | undefined> {
+  if (!mountNow.mainWindow) return undefined;
+  const had = sessionWindows.windowOf(session);
+  if (liveWin(had)) {
+    if (focus) bringSessionWindow(had);
+    return had;
+  }
+  if (sessionWindows.size >= MAX_SESSION_WINDOWS) { log(`window: a session window was not opened (${MAX_SESSION_WINDOWS} are open)`); return undefined; }
+  const dark = nativeTheme.shouldUseDarkColors;
+  const plan = mainWindowPlan({
+    platform: process.platform,
+    acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
+    title: sessionWindowTitle(undefined, identity.productName),
+    dark,
+    solid: dark ? "#202020" : "#F5F5F5",
+    symbol: dark ? "#F2F2F2" : "#1F1F1F",
+    wayland: session_ === "wayland",
+    webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
+  });
+  const at = bounds ?? newWindowBounds({ ...(liveWin(mainWindow) ? { main: mainWindow.getBounds() } : {}), workArea: workAreaAt(undefined) });
+  const win = new BrowserWindow({ ...plan.options, x: at.x, y: at.y, width: at.width, height: at.height, minWidth: SESSION_WINDOW_MIN.width, minHeight: SESSION_WINDOW_MIN.height });
+  const name = sessionWindows.add(session, win, at);
+  const id = win.id;
+  watchWindow(win);
+  runtime.openWindow(id, { material: plan.material, session });
+  runtime.setWindowWidth(id, win.getContentBounds().width);
+  win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width));
+  if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 80, end: 0 });
+  else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 });
+  // Its place is kept as it changes (a restart opens it there again).
+  for (const ev of ["moved", "resized", "move", "resize"] as const) win.on(ev as "moved", () => { if (!win.isDestroyed()) { sessionWindows.moved(session, win.getNormalBounds()); keepSessionWindows(); } });
+  win.on("closed", () => {
+    runtime.closeWindow(id);
+    shellStates.delete(id);
+    shellTabCounts.delete(id);
+    if (lastFocusedWindow === name) lastFocusedWindow = undefined;
+    // At quit every window closes: the list stays as it was, and these windows open again at the next start.
+    if (sessionWindows.windowOf(session) === win) {
+      sessionWindows.remove(session);
+      if (!leaving && !shuttingDown) { keepSessionWindows(true); tellSessionWindows(); }
+    }
+    syncActivation();
+    void reportPresence();
+  });
+  win.on("hide", syncActivation);
+  for (const ev of ["focus", "blur", "show", "hide", "minimize", "restore", "closed"] as const) win.on(ev as "focus", followFront);
+  win.on("focus", () => { appWindowFocused(name); runtime.focusReturned(id); });
+  win.webContents.on("before-input-event", (event, input) => shortcut(event, input, win));
+  // The title is the window's own (the session's name, from its shell's `title` ask), never the page's.
+  win.on("page-title-updated", (event) => event.preventDefault());
+  win.once("ready-to-show", () => {
+    if (headless) return;
+    if (focus) showMainWindow(win);
+    else { if (process.platform === "darwin") app.setActivationPolicy("regular"); win.showInactive(); syncActivation(); }
+  });
+  log(`window: session window ${name} opened${focus ? "" : " (kept from the last run)"}`);
+  keepSessionWindows(true);
+  // The main window lets go of the session's tab; the new window's own shell hears it as it reports.
+  tellSessionWindows();
+  void reportPresence();
+  await win.loadURL("moss-core://app/");
+  return win;
+}
+
+/** A session window comes forward (its row in the list, a card's open, a notification): restored, shown and focused. */
+function bringSessionWindow(win: BrowserWindow): void {
+  if (headless) return;
+  if (win.isMinimized()) win.restore();
+  showMainWindow(win);
+  win.focus();
+}
+
+/** The session leaves its own window and comes back as a tab of the main window, shown there. */
+async function moveSessionBack(session: string): Promise<void> {
+  const win = sessionWindows.windowOf(session);
+  sessionWindows.remove(session);
+  keepSessionWindows(true);
+  tellSessionWindows();
+  if (liveWin(win)) win.close();
+  log("window: a session window moved back to the main window");
+  const main = await openMainWindow();
+  if (main !== undefined) runtime.rootPartMessage(main.id, { type: "shell-act", act: { kind: "go", target: { session } } });
+}
+
+/** The main window comes forward, at a session or at the start page. */
+async function mainWindowAt(session: string | undefined): Promise<void> {
+  if (session !== undefined && sessionWindows.has(session)) {
+    const w = sessionWindows.windowOf(session);
+    if (liveWin(w)) { bringSessionWindow(w); return; }
+  }
+  const main = await openMainWindow();
+  if (main !== undefined) runtime.rootPartMessage(main.id, { type: "shell-act", act: { kind: "go", target: session !== undefined ? { session } : { page: "start" } } });
+}
+
+/** An ask from a window's shell (only its `app.root` part reaches here: ui/electron.ts checks it). */
+function sessionWindowAsk(windowId: number, raw: unknown): void {
+  const ask = cleanAsk(raw);
+  if (ask === undefined) return;
+  const from = BrowserWindow.fromId(windowId);
+  if (from === null || from.isDestroyed()) return;
+  const isMain = liveWin(mainWindow) && mainWindow.id === windowId;
+  const own = sessionWindows.sessionOf(from);
+  if (ask.op === "title") {
+    if (own !== undefined) from.setTitle(sessionWindowTitle(ask.title, identity.productName));
+    return;
+  }
+  if (ask.op === "main") { void mainWindowAt(ask.session); return; }
+  if (ask.op === "focus") {
+    const w = sessionWindows.windowOf(ask.session);
+    if (liveWin(w)) bringSessionWindow(w);
+    else void mainWindowAt(ask.session);
+    return;
+  }
+  if (ask.op === "back") {
+    if (sessionWindows.has(ask.session)) void moveSessionBack(ask.session);
+    return;
+  }
+  if (ask.op === "open") {
+    if (!isMain && own !== ask.session) return;
+    if (own === ask.session) { bringSessionWindow(from); return; }
+    void openSessionWindow(ask.session, undefined, true);
+    return;
+  }
+  // A dragged tab let go: where the pointer is now decides (none on Wayland, where no window learns the pointer outside its own).
+  const point = session_ === "wayland" ? undefined : screen.getCursorScreenPoint();
+  const decision = dropDecision({ from: isMain ? "main" : "session", point, source: from.getBounds(), ...(liveWin(mainWindow) && mainWindow.isVisible() && !mainWindow.isMinimized() ? { main: mainWindow.getBounds() } : {}), barHeight: TITLE_BAR_HEIGHT, ...(ask.outside === true ? { outside: true } : {}) });
+  log(`window: a tab's drop ${decision === "open" ? "opens its session in a window of its own" : decision === "back" ? "moves its session back to the main window" : "changes nothing"}`);
+  if (decision === "open" && isMain) {
+    const area = workAreaAt(point);
+    void openSessionWindow(ask.session, newWindowBounds({ ...(point !== undefined ? { point } : { main: from.getBounds() }), workArea: area }), true);
+  } else if (decision === "back" && own === ask.session) void moveSessionBack(ask.session);
+}
+
+/** At a start, once the engine answers: the session windows kept from the last run open again, each once, where they were (on a
+ *  display that is still there), for each session the engine still has. A list that could not be read is tried again on the next
+ *  connection; a session that is gone is dropped from the list. */
+let sessionWindowsRestored = false;
+async function restoreSessionWindows(client: { request<T = unknown>(method: string, params?: unknown, timeoutMs?: number): Promise<T> }): Promise<void> {
+  if (sessionWindowsRestored || !mountNow.mainWindow || program !== "code") return;
+  const kept = prefs.sessionWindows ?? [];
+  if (kept.length === 0) { sessionWindowsRestored = true; return; }
+  let ids: Set<string> | undefined;
+  try {
+    const r = await client.request<{ sessions?: { sessionId?: unknown }[] }>("session.list", {}, 10_000);
+    ids = Array.isArray(r.sessions) ? new Set(r.sessions.flatMap((x) => (typeof x.sessionId === "string" ? [x.sessionId] : []))) : undefined;
+  } catch {
+    ids = undefined;
+  }
+  const plan = restorePlan(kept, ids, screen.getAllDisplays().map((d) => d.workArea));
+  if (ids === undefined) { log("window: the kept session windows wait (the session list could not be read)"); return; }
+  sessionWindowsRestored = true;
+  if (plan.open.length !== kept.length) log(`window: ${kept.length - plan.open.length} kept session window(s) not opened again (their sessions are gone)`);
+  prefs = { ...prefs, sessionWindows: plan.keep };
+  writePrefs(prefsFile(), prefs, log);
+  for (const k of plan.open) await openSessionWindow(k.session, k.bounds, false).catch((err: unknown) => log(`window: a kept session window did not open: ${why(err)}`));
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2849,7 +3082,7 @@ function mainState(): MainWindowState {
   if (typeof __MOSS_PREVIEW_BUILD__ === "string") return previewMainState(mainWindow);
   if (frontSeam !== undefined) return { exists: true, visible: true, minimized: false, focused: frontSeam };
   // MOSS is in front while its main window or one of its own card windows has the focus (a click on a card blurs the main window).
-  return mossFront(mainWindow, [...fallbacks.values()].map((f) => f.win));
+  return mossFront(mainWindow, [...fallbacks.values()].map((f) => f.win), sessionWindows.entries().map((e) => e.win));
 }
 
 /** This program's presence to the engine's router (lane RT, §3.5; `PresenceReporter`): its main window, focused or not (the
@@ -2858,8 +3091,17 @@ function mainState(): MainWindowState {
 let lastSaid = "";
 let presenceClient: DaemonClient | undefined;
 const presence = new PresenceReporter({
-  read: () => { const st = mainState(); return { exists: st.exists, visible: st.visible, minimized: st.minimized, front: mainWindowFront(st) }; },
+  read: () => {
+    const st = mainState();
+    // The main window's own entry: it may be closed while a session window is open (the app is still in front then).
+    const own = typeof __MOSS_PREVIEW_BUILD__ === "string" || frontSeam !== undefined || sessionWindows.size === 0 ? st
+      : liveWin(mainWindow) ? { exists: true, visible: mainWindow.isVisible(), minimized: mainWindow.isMinimized() } : { exists: false, visible: false, minimized: false };
+    return { exists: own.exists, visible: own.visible, minimized: own.minimized, front: mainWindowFront(st) };
+  },
   showing: () => (mainWindow !== undefined && !mainWindow.isDestroyed() ? showingOf(shellStates.get(mainWindow.id)) : null),
+  // Each session window, showing its one session (a Settings dialog over it shows none, as the main window's does).
+  others: () => sessionWindows.entries().filter((e) => !e.win.isDestroyed()).map((e) => ({ window: e.name, visible: e.win.isVisible(), minimized: e.win.isMinimized(), showing: shellStates.get(e.win.id)?.dialog === "settings" ? null : { kind: "session" as const, id: e.session } })),
+  focusedWindow: () => (frontSeam !== undefined ? MAIN_WINDOW : windowNameOf(frontAppWindow()?.id) ?? MAIN_WINDOW),
   send: async (report) => {
     // lane HS: the host has no windows: only windows report presence (§3.5).
     if (program === "host") return "unserved";
@@ -3638,6 +3880,9 @@ const notifications = new Notifications((req, onClick) => {
   return n;
 }, (session) => {
   void (async () => {
+    // A session in a window of its own: that window comes forward (one place at a time).
+    const own = session !== undefined ? sessionWindows.windowOf(session) : undefined;
+    if (liveWin(own)) { bringSessionWindow(own); return; }
     const win = await openMainWindow();
     if (win !== undefined && session !== undefined) runtime.command(win.id, "open-session", { session });
   })();
@@ -3683,7 +3928,7 @@ function startBrowser(): void {
     assets: { preload: join(here, "..", "..", BROWSER_ASSETS.preload.out), html: join(here, "..", "..", BROWSER_ASSETS.html.out) },
     // lane HS: a tab's pictures to the engine (host.tab.frame, one in flight, the newest waiting), for its windows' views.
     // A tab chord pressed in a browser page (its keys don't reach the window's own handler): the panel's row it is.
-    tabChord: (chord) => { if (mainWindow !== undefined && !mainWindow.isDestroyed()) { if (chord === "escape") runtime.command(mainWindow.id, "panel-escape", {}); else tabKey(mainWindow, chord, "panel"); } },
+    tabChord: (chord) => { const w = frontAppWindow(); if (w !== undefined) { if (chord === "escape") runtime.command(w.id, "panel-escape", {}); else tabKey(w, chord, "panel"); } },
     streamData: tabStreamData(tabFrames, (params) => pair?.client?.request("browser.stream.data", params, 10_000) ?? Promise.resolve()),
     streamAssets: { preload: join(here, "..", "..", BROWSER_ASSETS.streamPreload.out), html: join(here, "..", "..", BROWSER_ASSETS.streamHtml.out) },
   });
@@ -3693,6 +3938,25 @@ function startBrowser(): void {
 function browserHost(): BrowserHost {
   if (browser === undefined) throw new Error("the browser isn't started");
   return browser;
+}
+
+/** Whether the mount the engine's hello brings has been applied: until then this process doesn't know whether it runs the
+ *  browser's pages (MOSS Code starts them only once its hello says so), and a tab the engine asks for in that gap waits for
+ *  it rather than being refused. */
+let helloMountApplied = false;
+const helloMountWaiters = new Set<() => void>();
+
+/** The browser, once the hello's mount is applied (at most 20 s): a session's first tab asked for while the app is still
+ *  pairing opens when the pages start, as it did when the mount came first. */
+async function browserHostMounted(): Promise<BrowserHost> {
+  if (browser === undefined && !helloMountApplied && !preview) {
+    await new Promise<void>((resolve) => {
+      const done = (): void => { clearTimeout(timer); helloMountWaiters.delete(done); resolve(); };
+      const timer = setTimeout(done, 20_000);
+      helloMountWaiters.add(done);
+    });
+  }
+  return browserHost();
 }
 
 /** What the app watches in each of its own windows: the input the menu gate counts, hangs (R9), and the native views

@@ -452,6 +452,8 @@ function str(v: unknown, max = 256): string | undefined {
 export interface IpcHooks {
   /** What a window's shell said of its place (`app.open` waits on it). */
   shellState?(windowId: number, state: ShellState): void;
+  /** A window's shell asks about a session in a window of its own (session-windows.ts), checked to come from that window's shell. */
+  sessionWindow?(windowId: number, ask: unknown): void;
   /** How many tabs the window's shell could close now (the panel's and the session strip's): what the close chord asks. */
   shellTabs?(windowId: number, tabs: { panel: number; sessions: number }): void;
   /** The root's measured title-bar area, for the frame's variables. */
@@ -964,6 +966,18 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     sayProvides(s.windowId);
     if (JSON.stringify(report.state) !== before) runtime.windowPluginMessage(s.windowId, (p) => hearsShell(p, report.state), { type: "shell-state", state: report.state });
   });
+  // A session in a window of its own (session-windows.ts): only the window's shell (the part in its `app.root`) asks; main decides.
+  on("moss:session-window", (event, a) => {
+    const s = sender(event);
+    const mount = str(a.mount, 32);
+    if (mount === undefined) return;
+    try {
+      if (runtime.mainShell(s.frame, mount) === undefined) return;
+    } catch {
+      return;
+    }
+    hooks.sessionWindow?.(s.windowId, a.ask);
+  });
   handle("moss:terminal-input", (event, a) => {
     const s = sender(event);
     const mount = str(a.mount, 32);
@@ -1200,7 +1214,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
 
   return () => {
     for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh", "moss:sleep"]) ipcMain.removeHandler(c);
-    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:hold", "moss:release", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
+    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:hold", "moss:release", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:session-window", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
   };
 }
 

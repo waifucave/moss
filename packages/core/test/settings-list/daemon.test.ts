@@ -74,7 +74,7 @@ describe("the settings list on a real daemon", () => {
     expect([set.applied, set.entry.value]).toEqual([true, "dark"]);
     expect(((await app.request("ui.settings", {})).result as { appearance: string }).appearance).toBe("dark");
 
-    // Where agents run writes settings.json; the next read says so.
+    // How agents reach your other environments writes settings.json; the next read says so.
     await app.request("settings.set", { computer: "Studio", id: "computers.mode", value: "by-folder" });
     expect(JSON.parse(readFileSync(join(home, "settings.json"), "utf8")).computers?.mode).toBe("by-folder");
 

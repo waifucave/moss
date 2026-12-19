@@ -827,6 +827,7 @@ export class LocalHolder implements Holder {
     this.#caller(call, path);
     this.#namesChanged("create", call, [path]);
     const r = await this.#resolve(path, call, { follow: false, create: true });
+    const fencedAt = performance.now();
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
     if (!call.approved) {
@@ -836,16 +837,33 @@ export class LocalHolder implements Holder {
       if (call.exclusive) throw new ContractError("conflict", `${path} already exists`, { errno: "EEXIST" });
       if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
     }
-    // Only in a folder that is there (as open(2) with O_CREAT): no folders made on the way.
-    const fh = await this.#openChecked(r, FS.O_WRONLY | FS.O_CREAT | (call.exclusive ? FS.O_EXCL : 0), call, "write", path);
+    // Only in a folder that is there (as open(2) with O_CREAT): no folders made on the way. The fence just judged this very
+    // path when nothing between could have waited on a person (`#fencedJustNow`), so the open doesn't ask it again.
+    const seen: Opened = {};
+    const fh = await this.#openChecked(r, FS.O_WRONLY | FS.O_CREAT | (call.exclusive ? FS.O_EXCL : 0), call, "write", path, undefined, this.#fencedJustNow(call) ? r.real : undefined, seen);
     try {
       if (this.os !== "windows" && call.executable === true && !r.exists) await fh.chmod(0o755);
       const st = await fh.stat();
       this.changedAt(r.real);
+      // The fence verdict is kept only for the same path's first write after the create it just judged, nothing else: the key
+      // is this computer, this session and this path, the file is the one this create opened (its identity, read from the
+      // handle: a file replaced under the path is fenced again), under the same settings, and for no longer than any kept
+      // verdict (`VERDICT_REUSE_MS`). A rename, a removal or any other change of a name through this holder drops it
+      // (`#namesChanged`), as it drops every other.
+      this.#keepAfterCreate(call, r.real, seen, fencedAt);
       return this.#statOf(this.#treePath(path), r.real, st);
     } finally {
       await fh.close();
     }
+  }
+
+  /** The verdict a create just gave for its path, kept the way a write's is (`#confirmVerdict`), for that path's first write. */
+  #keepAfterCreate(call: HolderCall, real: string, seen: Opened, at: number): void {
+    const key = this.#reuseKey(call, "write", real);
+    const settings = key === undefined ? undefined : this.#reuseSettings(call);
+    if (key === undefined || settings === undefined || seen.id === undefined || seen.real !== real) return;
+    if (this.#verdicts.size >= VERDICT_REUSE_MAX) { this.#keptEnded("full"); this.#verdicts.clear(); }
+    this.#verdicts.set(key, { id: seen.id, at, settings });
   }
 
   async setattr(path: string, call: HolderCall & { size?: number; mtime?: number; atime?: number; executable?: boolean }): Promise<FileStat> {

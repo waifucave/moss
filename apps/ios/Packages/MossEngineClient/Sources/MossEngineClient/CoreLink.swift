@@ -91,6 +91,8 @@ public enum LinkEvent: Sendable {
     case sessionItem(session: String, seq: UInt64, item: LinkItem)
     /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
     case noticeChanged([EngineNotice], gone: Bool)
+    /// Settings of one environment changed (`settings_changed`).
+    case settingsChanged(computer: String, ids: [String])
     /// A card whose hash didn't match: not shown, never signed.
     case tamperedCard
     /// A message larger than the phone takes was dropped.
@@ -190,6 +192,12 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func notices() async throws -> [EngineNotice]
     func noticesSeen(id: String?) async throws
     func noticesDismiss(id: String?) async throws
+    /// The features the paired environment named in `protocol.hello` (for example `"settings.list"`).
+    func features() -> [String]
+    /// `settings.list`, `settings.choices` and `settings.set`.
+    func settingsList(computer: String?) async throws -> [SettingsComputerList]
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
     /// `screen.watch`: starts watching a display and opens its control stream; the core's `ScreenWatch`, in the screens' terms.
     func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching
 
@@ -210,6 +218,11 @@ public extension ConnectionLink {
     func notices() async throws -> [EngineNotice] { [] }
     func noticesSeen(id: String?) async throws {}
     func noticesDismiss(id: String?) async throws {}
+    /// A link that doesn't report features or settings reads as an older MOSS.
+    func features() -> [String] { [] }
+    func settingsList(computer: String?) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
+    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
 }
 
 /// The phone core (`PhoneCore`), made over the host's store.
@@ -222,17 +235,61 @@ public protocol CoreLink: AnyObject, Sendable {
     func shutdown() async
 }
 
-/// How the client reaches the core and its store: making a core (again, after an unpair or a locked Keychain), emptying
-/// the store of every item the core kept (the unpair leaves nothing of the pairing, the identity included), and the
-/// engine's one rule for drawing a computer's text outside a typed field (`visible_text`).
+/// How the client reaches the core and its store: making a core per host prefix (again, after an unpair or a locked
+/// Keychain), emptying one host's items or the whole service (when the last host is removed, leaving nothing of any
+/// pairing), reading/writing the host index in the same Keychain service, and the engine's one rule for drawing text
+/// outside a typed field (`visible_text`).
 public struct CoreFactory: Sendable {
-    public var make: @Sendable () throws -> CoreLink
+    public var makeForPrefix: @Sendable (String) throws -> CoreLink
+    public var wipePrefix: @Sendable (String) throws -> Void
     public var wipeStore: @Sendable () throws -> Void
+    public var loadIndex: @Sendable () throws -> Data?
+    public var saveIndex: @Sendable (Data) throws -> Void
+    public var deleteIndex: @Sendable () throws -> Void
     public var visible: @Sendable (String) -> String
     /// The same rule for a name (a computer's): `visible_text(text, name: true)`.
     public var visibleName: @Sendable (String) -> String
+
+    public init(
+        makeForPrefix: @escaping @Sendable (String) throws -> CoreLink,
+        wipePrefix: @escaping @Sendable (String) throws -> Void,
+        wipeStore: @escaping @Sendable () throws -> Void,
+        loadIndex: @escaping @Sendable () throws -> Data?,
+        saveIndex: @escaping @Sendable (Data) throws -> Void,
+        deleteIndex: @escaping @Sendable () throws -> Void,
+        visible: @escaping @Sendable (String) -> String = { $0 },
+        visibleName: @escaping @Sendable (String) -> String = { $0 }
+    ) {
+        self.makeForPrefix = makeForPrefix
+        self.wipePrefix = wipePrefix
+        self.wipeStore = wipeStore
+        self.loadIndex = loadIndex
+        self.saveIndex = saveIndex
+        self.deleteIndex = deleteIndex
+        self.visible = visible
+        self.visibleName = visibleName
+    }
+
+    /// Single-host convenience initializer (used by existing tests).
     public init(make: @escaping @Sendable () throws -> CoreLink, wipeStore: @escaping @Sendable () throws -> Void, visible: @escaping @Sendable (String) -> String = { $0 },
                 visibleName: @escaping @Sendable (String) -> String = { $0 }) {
-        self.make = make; self.wipeStore = wipeStore; self.visible = visible; self.visibleName = visibleName
+        final class IndexBox: @unchecked Sendable {
+            let lock = NSLock()
+            var data: Data?
+        }
+        let box = IndexBox()
+        self.init(
+            makeForPrefix: { _ in try make() },
+            wipePrefix: { _ in try wipeStore() },
+            wipeStore: {
+                box.lock.withLock { box.data = nil }
+                try wipeStore()
+            },
+            loadIndex: { box.lock.withLock { box.data } },
+            saveIndex: { d in box.lock.withLock { box.data = d } },
+            deleteIndex: { box.lock.withLock { box.data = nil } },
+            visible: visible,
+            visibleName: visibleName
+        )
     }
 }

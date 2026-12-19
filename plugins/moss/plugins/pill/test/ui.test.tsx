@@ -81,9 +81,10 @@ describe("the bar", () => {
     expect(onMenu).toHaveBeenCalledWith("targets");
     render(<BarMenus menu="targets" target={ALPHA} targets={TARGETS} width={316} onMenu={onMenu} onTarget={onTarget} />);
     const items = screen.getAllByRole("menuitemradio");
-    // Each a portrait (Alpha's image, the others' initials, hidden from screen readers) and a name.
-    expect(items.map((i) => i.textContent)).toEqual(["Alpha", "LLuna", "MMori"]);
-    expect(items[0]!.querySelector("img")!.getAttribute("src")).toBe(ALPHA.portrait!);
+    // Each bot target draws its living face (hidden from screen readers) beside its name.
+    expect(items.map((i) => i.textContent)).toEqual(["Alpha", "Luna", "Mori"]);
+    expect(items[0]!.querySelector('canvas[data-face="Alpha"]')).not.toBeNull();
+    expect(items[1]!.querySelector('canvas[data-face="Luna"]')).not.toBeNull();
     expect(items[1]!.querySelector(".clp-portrait")!.getAttribute("aria-hidden")).toBe("true");
     expect(items[0]!.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(items[1]!);
