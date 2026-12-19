@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -54,6 +55,9 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    moss("68-quoted", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
+    moss("69-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "swipe-message"),
+    moss("70-message-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "hold-message"),
     moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "bot-top-face"),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
     moss("67-thinking-face", FakeLaunch.of(Screen.conversation, scenario = Scenario.midTurn)),
@@ -260,6 +264,11 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         picture.launch.client().also { fake ->
+                            if (picture.name == "moss-68-quoted") {
+                                fake.setConversation("s_alpha", listOf(
+                                    ChatMessage("s_alpha#1", MessageRole.bot, "Should I send the report now?", 1000),
+                                    ChatMessage("s_alpha#2", MessageRole.user, "> Should I send the report now?\n\nYes, please.", 2000)))
+                            }
                             if (picture.name == "code-54-reply-files") {
                                 val bitmap = android.graphics.Bitmap.createBitmap(640, 320, android.graphics.Bitmap.Config.ARGB_8888)
                                 val canvas = android.graphics.Canvas(bitmap)
@@ -294,6 +303,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let {
             when (it) {
+                "swipe-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { swipeLeft() }
+                "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
                 "Open the side panel" -> compose.onNodeWithContentDescription(it).performClick()

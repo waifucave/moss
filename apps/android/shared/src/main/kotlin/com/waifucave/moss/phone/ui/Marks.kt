@@ -28,6 +28,9 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -51,10 +54,8 @@ import com.waifucave.moss.phone.model.BotFaceSpec
 import com.waifucave.moss.phone.model.BotState
 import kotlinx.coroutines.isActive
 import kotlin.coroutines.coroutineContext
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 typealias FaceMood = com.waifucave.moss.phone.model.BotMood
 
@@ -68,15 +69,15 @@ internal fun animationsOff(): Boolean {
     return remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
 }
 
-/** Whether the app is in front (its activity at least started): a face asks for no frames while it is not. */
+/** Whether the app is in front (its activity resumed): a face asks for no frames while it is not. */
 @Composable
 internal fun inFront(): Boolean {
     var ctx: Context? = LocalContext.current
     while (ctx != null && ctx !is LifecycleOwner) ctx = (ctx as? ContextWrapper)?.baseContext
     val owner = ctx as? LifecycleOwner ?: return true
-    var on by remember(owner) { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    var on by remember(owner) { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(owner) {
-        val o = LifecycleEventObserver { _, _ -> on = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
+        val o = LifecycleEventObserver { _, _ -> on = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
         owner.lifecycle.addObserver(o)
         onDispose { owner.lifecycle.removeObserver(o) }
     }
@@ -105,7 +106,16 @@ private const val CANVAS_SCALE = 1.12f
  */
 @Composable
 fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, size: Dp, modifier: Modifier = Modifier) {
-    val bot = remember(name, face) { LivingBots.makeBot(name, face?.shape, face?.color, face?.eyes, face?.temper, face?.seed) }
+    val bot = remember(name, face) { FaceLooks.get(name, face) }
+    val outline = remember(bot) {
+        Path().apply {
+            bot.outline.forEachIndexed { index, p ->
+                if (index == 0) moveTo(p[0].toFloat(), p[1].toFloat()) else lineTo(p[0].toFloat(), p[1].toFloat())
+            }
+            close()
+        }
+    }
+    val eyePath = remember { Path() }
     val life = remember(bot) { LivingBots.wake(bot, mood.name) }
     val fit = remember(bot) { FaceFit() }
     var frame by remember { mutableLongStateOf(0L) }
@@ -125,17 +135,18 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
     var reaction by remember(life) { mutableLongStateOf(0L) }
     if (visible && !faceFramesPaused(still, front)) {
         LaunchedEffect(life, mood, reaction) {
-            var last = android.os.SystemClock.uptimeMillis()
+            var last = withFrameNanos { it }
             while (coroutineContext.isActive) {
                 val rest = mood == FaceMood.idle || mood == FaceMood.asleep
-                val delayMs = when {
-                    !rest || life.blink >= 0 || last - reaction < 900 -> 50L
-                    mood == FaceMood.asleep -> 400L
-                    else -> min(faceFrameIntervalNanos(px) / 1_000_000, ((life.nextBlink - life.t) * 1000).toLong().coerceAtLeast(45L))
+                val reacting = android.os.SystemClock.uptimeMillis() - reaction < 1400
+                if (rest && life.blink < 0 && !reacting) {
+                    val wait = if (mood == FaceMood.asleep) 950L else
+                        min(faceFrameIntervalNanos(px) / 1_000_000, ((life.nextBlink - life.t) * 1000).toLong().coerceAtLeast(16L))
+                    delay(wait)
                 }
-                delay(delayMs)
-                val now = android.os.SystemClock.uptimeMillis()
-                var elapsed = min(.45, (now - last) / 1000.0)
+                val now = withFrameNanos { it }
+                if (now - last < 15_000_000L) continue
+                var elapsed = min(1.0, (now - last) / 1e9)
                 while (elapsed > 0) {
                     val dt = min(elapsed, .025)
                     LivingBots.step(bot, life, dt)
@@ -167,27 +178,28 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
                 fit.ax = pose.x + ((xs.min() + xs.max()) / 2 - 500) * pose.sx
                 fit.ay = pose.y + ((ys.min() + ys.max()) / 2 - pose.foot) * pose.sy
             }
-            val side = min(this.size.width, this.size.height)
-            val s = side / 1000.0
-            val ox = (this.size.width - side) / 2.0; val oy = (this.size.height - side) / 2.0
-            val cr = cos(pose.roll); val sr = sin(pose.roll)
-            fun map(x: Double, y: Double): Pair<Float, Float> {
-                // translate(-500, -foot), scale(sx, sy), rotate(roll), translate(x, y), then fit the shape into the box.
-                val qx = (x - 500) * pose.sx; val qy = (y - pose.foot) * pose.sy
-                val rx = qx * cr - qy * sr + pose.x; val ry = qx * sr + qy * cr + pose.y
-                val fx = (rx - fit.ax) * fit.fit + 500; val fy = (ry - fit.ay) * fit.fit + 500
-                return (ox + fx * s).toFloat() to (oy + fy * s).toFloat()
-            }
-            val body = Path()
-            pose.outline.forEachIndexed { i, p -> val (x, y) = map(p[0], p[1]); if (i == 0) body.moveTo(x, y) else body.lineTo(x, y) }
-            body.close()
-            drawPath(body, fillColor(pose.fill))
-            for (eye in pose.eyes) {
-                val path = Path()
-                var i = 0
-                while (i + 1 < eye.size) { val (x, y) = map(eye[i], eye[i + 1]); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y); i += 2 }
-                path.close()
-                drawPath(path, Ink)
+            val scale = (this.size.minDimension / 1000 * fit.fit).toFloat()
+            val middle = center
+            withTransform({
+                translate(middle.x, middle.y)
+                scale(scale, scale, Offset.Zero)
+                translate((pose.x - fit.ax).toFloat(), (pose.y - fit.ay).toFloat())
+                rotate(Math.toDegrees(pose.roll).toFloat(), Offset.Zero)
+                scale(pose.sx.toFloat(), pose.sy.toFloat(), Offset.Zero)
+                translate(-500f, -pose.foot.toFloat())
+            }) {
+                drawPath(outline, fillColor(pose.fill))
+                for (eye in pose.eyes) {
+                    eyePath.reset()
+                    var i = 0
+                    while (i + 1 < eye.size) {
+                        if (i == 0) eyePath.moveTo(eye[i].toFloat(), eye[i + 1].toFloat())
+                        else eyePath.lineTo(eye[i].toFloat(), eye[i + 1].toFloat())
+                        i += 2
+                    }
+                    eyePath.close()
+                    drawPath(eyePath, Ink)
+                }
             }
         }
     }

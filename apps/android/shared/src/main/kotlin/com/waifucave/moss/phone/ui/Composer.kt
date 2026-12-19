@@ -115,7 +115,12 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val twoRow = model.kind == ConversationKind.codingSession
-    val expanded = focused || preset.focus || (twoRow && pickerOpen)
+    var presetOpen by remember(preset.focus) { mutableStateOf(preset.focus) }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val expanded = focused || presetOpen || (twoRow && pickerOpen)
+    LaunchedEffect(model.quote) {
+        if (model.quote != null) { focus.requestFocus(); keyboard?.show() }
+    }
     val offers = model.offers ?: ComposerOffers()
     val modelName = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))?.base?.shortName
         ?: ModelGroup.summary(offers.model, offers.models)
@@ -123,7 +128,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val hasRows = if (twoRow) offers.pictures || offers.files || offers.commands.isNotEmpty() || offers.modes.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft)
 
-    LaunchedEffect(expanded) { if (expanded && (focused || preset.focus)) runCatching { focus.requestFocus() } }
+    LaunchedEffect(expanded) { if (expanded && (focused || presetOpen)) runCatching { focus.requestFocus() } }
 
     val plus: @Composable () -> Unit = {
         Box(
@@ -165,7 +170,13 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         }
     }
 
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().dismissOnDown {
+        presetOpen = false
+        onPicker(false)
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }) {
+        model.quote?.let { QuoteStrip(it) { model.replyTo(null) } }
         if (model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()) StagedStrip(model)
         val shape = RoundedCornerShape(if (expanded) 28.dp else 24.dp)
         Column(

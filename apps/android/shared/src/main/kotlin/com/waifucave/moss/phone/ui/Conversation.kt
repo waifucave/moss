@@ -135,6 +135,8 @@ fun ConversationScreen(
 ) {
     val c = MossTheme.colors
     val now = nowMs()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     var pickerOpen by remember { mutableStateOf(preset.picker) }
     var controlsOpen by remember { mutableStateOf(preset.controls) }
@@ -265,7 +267,7 @@ fun ConversationScreen(
                 // (Android's fading edge, over the bars' own heights): nothing of ours is drawn over a message, so text reads fully
                 // right up to both, and at rest the first and the last rows start right at them.
                 LazyColumn(
-                    state = list, modifier = Modifier.fillMaxSize()
+                    state = list, modifier = Modifier.fillMaxSize().dismissOnDown { focusManager.clearFocus(); keyboard?.hide() }
                         .fadingEdges(list, top = if (bot != null) BOT_TOP_HEIGHT else 0.dp, bottom = composerH).testTag("conversation-list"),
                     contentPadding = PaddingValues(start = side, end = side, top = if (bot != null) BOT_TOP_HEIGHT + 8.dp else 8.dp, bottom = composerH),
                     // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
@@ -291,24 +293,26 @@ fun ConversationScreen(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { heading() })
                             is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
-                            } else MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp), accent = botAccent, onOpenReplyFile = { f ->
-                                scope.launch {
-                                    val dir = java.io.File(appCtx.cacheDir, "reply-files")
-                                    val fetched = model.fetchReplyFile(f, item.m, dir)
-                                    if (fetched == null) {
-                                        android.widget.Toast.makeText(appCtx, "Couldn’t fetch this file.", android.widget.Toast.LENGTH_SHORT).show()
-                                        return@launch
+                            } else MessageActions(item.m, model::replyTo) {
+                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp), accent = botAccent, onOpenReplyFile = { f ->
+                                    scope.launch {
+                                        val dir = java.io.File(appCtx.cacheDir, "reply-files")
+                                        val fetched = model.fetchReplyFile(f, item.m, dir)
+                                        if (fetched == null) {
+                                            android.widget.Toast.makeText(appCtx, "Couldn’t fetch this file.", android.widget.Toast.LENGTH_SHORT).show()
+                                            return@launch
+                                        }
+                                        try { appCtx.startActivity(replyViewer(appCtx, fetched, f.picture)) }
+                                        catch (_: android.content.ActivityNotFoundException) {
+                                            android.widget.Toast.makeText(appCtx, "No app can open this file.", android.widget.Toast.LENGTH_SHORT).show()
+                                        } catch (_: IllegalArgumentException) {
+                                            android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
+                                        } catch (_: SecurityException) {
+                                            android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
                                     }
-                                    try { appCtx.startActivity(replyViewer(appCtx, fetched, f.picture)) }
-                                    catch (_: android.content.ActivityNotFoundException) {
-                                        android.widget.Toast.makeText(appCtx, "No app can open this file.", android.widget.Toast.LENGTH_SHORT).show()
-                                    } catch (_: IllegalArgumentException) {
-                                        android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
-                                    } catch (_: SecurityException) {
-                                        android.widget.Toast.makeText(appCtx, "Couldn’t open this file.", android.widget.Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            })
+                                })
+                            }
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
                                 onAnswer = { o -> scope.launch { cards.answer(item.card, o) } },
                                 onSettle = { if (cards.note(item.card) == CardNote.failed) cards.clearFailure(item.card) else cards.dismiss(item.card) },
@@ -514,11 +518,12 @@ internal fun MessageRow(
 ) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(20.dp)
+    val (quote, body) = remember(message.text) { MessageQuote.split(message.text) }
     val tint = accent?.takeIf { style.hasBubble }?.let { CardPalette.colour(it, c.dark) }
     when (message.role) {
         MessageRole.user -> Column(
             modifier.fillMaxWidth().padding(start = 64.dp).semantics(mergeDescendants = true) {
-                val lead = if (message.answersQuestion == null) "You: ${message.text}" else "Your answer: ${message.text}"
+                val lead = (quote?.let { "Reply to $it. " } ?: "") + if (message.answersQuestion == null) "You: $body" else "Your answer: $body"
                 contentDescription = lead + (message.delivery?.let { ". ${it.label}" } ?: "")
                 // "Not delivered" is a status: announced when it appears.
                 if (message.delivery is Delivery.NotDelivered) liveRegion = LiveRegionMode.Polite
@@ -537,17 +542,19 @@ internal fun MessageRow(
                     FadingText(label, MossType.small, c.secondary, maxLines = 1, softWrap = false)
                 }
             }
-            Text(message.text, style = MossType.body, color = if (tint == null) c.userBubbleText else Color.Black,
+            if (quote != null) QuoteStrip(quote)
+            Text(body, style = MossType.body, color = if (tint == null) c.userBubbleText else Color.Black,
                 modifier = Modifier.background(tint ?: c.userBubble, shape).padding(horizontal = 16.dp, vertical = 11.dp))
             message.delivery?.let { DeliveryMark(it) }
         }
         MessageRole.bot, MessageRole.agent -> {
             val reply = LocalReplyInterface.current.takeUnless { message.markdownOnly }
             // A reply's interface blocks sit outside the bubble, each in its own slot; the prose around them stays in it.
-            val segments = remember(message.text, reply != null) {
-                if (reply == null) listOf(MarkdownParser.Segment.Prose(message.text)) else MarkdownParser.segments(message.text)
+            val segments = remember(body, reply != null) {
+                if (reply == null) listOf(MarkdownParser.Segment.Prose(body)) else MarkdownParser.segments(body)
             }
             Column(modifier.fillMaxWidth().padding(end = style.trailingInset(segments.any { it is MarkdownParser.Segment.Visual })), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (quote != null) QuoteStrip(quote)
                 var named = false
                 segments.forEachIndexed { n, segment ->
                     when (segment) {
