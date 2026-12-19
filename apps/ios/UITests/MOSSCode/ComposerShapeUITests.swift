@@ -5,7 +5,8 @@ import CryptoKit
 /// MOSS Code's composer, state by state, as a person uses it: open, it has one model and effort label, the approval shield and the
 /// microphone, and the send button only with something to send; the label opens the effort slider over the blurred screen with the
 /// keyboard still up, and a drag there changes the session's effort; the slider's title opens the model and effort sheet, whose menus
-/// each change their value; the shield opens the levels and a choice sets the session's level; the plus menu grows out of the plus.
+/// each change their value; the shield opens the levels and a choice sets the session's level; the plus menu grows out of the plus
+/// (above the keyboard: the system draws the keyboard over every window of the app).
 /// Frames are printed with the prefix `IW ` (the one the workflow's log filter keeps), and the three menus open are printed as small
 /// pictures in the picture flow's format (`IW @@BEGIN`, `IW @@D`, `IW @@END`), since a menu can only be opened by a touch.
 final class ComposerShapeUITests: XCTestCase {
@@ -114,10 +115,11 @@ final class ComposerShapeUITests: XCTestCase {
         XCTAssertTrue(shield.isHittable, "the approval shield can be pressed")
         XCTAssertGreaterThan(shield.frame.minX, label.frame.maxX - 1, "the shield is right of the label")
         XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard is up")
-        XCTAssertFalse(app.buttons["Send"].exists, "no send button while there is nothing to send")
+        // The composer's own Send (the keyboard's return key is not it: a coding session keeps the plain return key).
+        let send = bar(app).buttons["Send"]
+        XCTAssertFalse(send.exists, "no send button while there is nothing to send")
 
         f.typeText("Hi")
-        let send = app.buttons["Send"]
         XCTAssertTrue(send.waitForExistence(timeout: 5), "the send button shows with text")
         print("IW send \(send.frame)")
         XCTAssertGreaterThan(send.frame.minX, shield.frame.maxX - 1, "send is at the far right")
@@ -214,7 +216,7 @@ final class ComposerShapeUITests: XCTestCase {
         XCTAssertTrue(waitFor(app.buttons["composer-permission"], toSay: "edits allowed"), "the session's level changed: \(app.buttons["composer-permission"].label)")
     }
 
-    func testThePlusMenuGrowsOutOfThePlusOverTheKeyboard() {
+    func testThePlusMenuGrowsOutOfThePlus() {
         let app = launch()
         open(app)
         let plus = app.buttons["Add to message"]
@@ -227,7 +229,8 @@ final class ComposerShapeUITests: XCTestCase {
         let window = app.windows.firstMatch.frame
         print("IW plus \(p) menu rows \(menu) window \(window)")
         XCTAssertLessThan(abs(menu.minX - p.minX), 48, "the menu starts at the plus")
-        XCTAssertLessThan(abs(menu.midY - p.midY), 140, "the menu is centred on the plus")
+        XCTAssertLessThan(abs(menu.midY - p.midY), 160, "the menu is drawn about the plus")
+        XCTAssertLessThan(menu.maxY, app.keyboards.firstMatch.frame.minY + 1, "its rows sit above the keyboard, none under its keys")
         XCTAssertLessThan(menu.height, window.height / 2, "a menu, not a full-height sheet")
         XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard stays up under it")
         XCTAssertFalse(app.buttons["Effort"].exists, "the model and effort are the composer's own label, not rows of the plus")

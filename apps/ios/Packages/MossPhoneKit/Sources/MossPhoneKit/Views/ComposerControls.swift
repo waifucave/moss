@@ -212,9 +212,9 @@ struct EffortSlider: View {
     }
 }
 
-/// The effort slider as the composer opens it: over everything, the keyboard too (it is drawn in a window above the keyboard, which
-/// stays up), a blur band around the composer's place; the model and effort as a large title with a chevron (it opens the sheet), and
-/// the slider under it. A tap anywhere else closes it. The title grows out of the composer's label; with Reduce Motion it fades.
+/// The effort slider as the composer opens it: over the app (in a window of its own; the keyboard stays up, drawn over it by the
+/// system), a blur band down to the keyboard's top edge; the model and effort as a large title with a chevron (it opens the sheet),
+/// and the slider under it. A tap anywhere else closes it. The title grows out of the composer's label; with Reduce Motion it fades.
 struct EffortOverlay: View {
     let modelName: String
     let levels: [String]
@@ -293,7 +293,7 @@ struct EffortOverlay: View {
         .accessibilityIdentifier("composer-effort-title")
     }
 
-    /// Blurred in place around the composer's place (the keyboard's top rows too), clear further up and down; a tap on it closes.
+    /// Blurred in place around the composer's place down to the keyboard, clear further up; a tap on it closes.
     private func backdrop(in size: CGSize, around card: CGRect) -> some View {
         let h = max(size.height, 1)
         func at(_ y: CGFloat) -> CGFloat { min(max(y / h, 0), 1) }

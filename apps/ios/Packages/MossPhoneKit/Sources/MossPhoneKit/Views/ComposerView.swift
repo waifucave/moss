@@ -63,6 +63,8 @@ struct ComposerView: View {
     /// The open card and its model and effort label, in window points: where the slider is drawn and what its title grows from.
     @State private var cardFrame: CGRect = .zero
     @State private var labelFrame: CGRect = .zero
+    /// The field had the keyboard when a sheet opened: it takes it back when the sheet closes.
+    @State private var refocusAfterSheet = false
     @State private var showModelSheet = false
     @State private var showPermissionSheet = false
     @State private var showConfirmMock = false
@@ -117,8 +119,8 @@ struct ComposerView: View {
                 try? await Task.sleep(for: .milliseconds(900))
                 switch c {
                 case "slider": sliderOpen = true
-                case "model": showModelSheet = true
-                case "permission": showPermissionSheet = true
+                case "model": letGoOfKeyboard(); showModelSheet = true
+                case "permission": letGoOfKeyboard(); showPermissionSheet = true
                 case "confirm": showConfirmMock = true
                 case "automatic": await model.setPermission(.automatic, confirmed: true)
                 default: break
@@ -148,7 +150,7 @@ struct ComposerView: View {
         .modifier(ComposerChrome(horizontal: wide ? 12 : 36, bottom: wide ? 12 : 6, radius: wide ? 28 : 999))
         // The system's spring as it opens and closes (none with Reduce Motion in a coding session; the bots' composer as before).
         .animation(twoRow && reduceMotion ? nil : .snappy(duration: 0.25), value: wide)
-        // The effort slider: over the whole screen, the keyboard too, in a window above it (the field keeps its focus).
+        // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
         .background {
             if twoRow {
                 AboveKeyboard(isPresented: sliderOpen) {
@@ -158,7 +160,7 @@ struct ComposerView: View {
                                       guard level != offers.effort else { return }
                                       Task { await model.setEffort(level) }
                                   },
-                                  onOpenSheet: { sliderOpen = false; showModelSheet = true },
+                                  onOpenSheet: { sliderOpen = false; letGoOfKeyboard(); showModelSheet = true },
                                   onClose: { sliderOpen = false })
                 }
             }
@@ -167,6 +169,9 @@ struct ComposerView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .onChange(of: scenePhase) { _, phase in if phase != .active { isPickerPresented = false; sliderOpen = false } }
         .onChange(of: isPickerPresented) { _, open in if !open { page = .rows } }
+        .onChange(of: showModelSheet || showPermissionSheet) { _, open in
+            if !open, refocusAfterSheet { refocusAfterSheet = false; focused = true }
+        }
         .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model) }
         .sheet(isPresented: $showPermissionSheet) {
             PermissionSheet(current: permission, canChange: ComposerControls.phoneMaySetPermission && permission != nil,
@@ -204,7 +209,7 @@ struct ComposerView: View {
                             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { labelFrame = $0 }
                     }
                     Spacer(minLength: 4)
-                    PermissionButton(level: permission, computerName: model.computerName) { showPermissionSheet = true }
+                    PermissionButton(level: permission, computerName: model.computerName) { letGoOfKeyboard(); showPermissionSheet = true }
                     codingTrailing
                 }
                 .padding(.leading, hasRows ? 4 : 10)
@@ -226,7 +231,14 @@ struct ComposerView: View {
     /// The effort slider over the screen (one stop per level the model has); a model with one level or none goes straight to the
     /// model and effort sheet.
     private func openControls() {
-        if offers.efforts.count > 1 { sliderOpen = true } else { showModelSheet = true }
+        if offers.efforts.count > 1 { sliderOpen = true } else { letGoOfKeyboard(); showModelSheet = true }
+    }
+
+    /// A sheet opens with the keyboard down, so none of its rows sit under the keys (the composer stays open while the sheet shows).
+    private func letGoOfKeyboard() {
+        refocusAfterSheet = focused || keyboardUp
+        focused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     // MARK: Controls
@@ -245,7 +257,8 @@ struct ComposerView: View {
                 .font(.body)
                 .lineLimit(1...5)
                 .focused($focused)
-                .submitLabel(.send)
+                // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
+                .submitLabel(twoRow ? .return : .send)
                 .accessibilityLabel(hint)
         }
         .dynamicTypeSize(...ComposerMetrics.fieldCap)
@@ -272,7 +285,7 @@ struct ComposerView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Add to message")
         .background {
-            ComposerAttachmentPresentation(isPresented: $isPickerPresented, isExpanded: wide, overKeyboard: twoRow) { picker }
+            ComposerAttachmentPresentation(isPresented: $isPickerPresented, isExpanded: wide, crossFade: twoRow) { picker }
         }
     }
 
