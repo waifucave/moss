@@ -36,7 +36,7 @@ export function runBotRecordsConformance(make: BotRecordsFactory): void {
       expect(pinned.face).toEqual(completeFace("Nova", four));
       expect(pinned.face).toMatchObject(four);
       // A face that names one trait changes that one; the others stay the bot's.
-      const calm = { ...completeFace("Nova", four), eyes: "calm" };
+      const calm = { ...completeFace("Nova", four), eyes: "calm" as const };
       expect((await bots.edit("nova", { face: { eyes: "calm" } })).face).toEqual(calm);
       // A rename keeps the look; a face cleared takes the look the name gives now.
       expect((await bots.edit("nova", { name: "Orbit" })).face).toEqual(calm);
