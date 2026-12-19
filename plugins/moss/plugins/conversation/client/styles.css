@@ -82,7 +82,7 @@
   max-width: 800px;
   max-height: calc(100cqh - var(--cl-inset-top, 0px) - 120px);
   margin: var(--cl-inset-top, 0px) auto calc(var(--moss-space-xl) + var(--moss-space-xs));
-  padding: 0 36px;
+  padding: 0 clamp(8px, calc((100cqw - 549px) / 2), 36px);
   border-top: var(--moss-space-s) solid var(--moss-color-surface);
   background: var(--moss-color-surface);
   box-shadow: 0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface);
@@ -1673,6 +1673,8 @@ button.cl-conv-diff:hover {
 /* Approval cards: this view's layout around the core's sealed frames. */
 
 .cl-conv-approval__card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1684,6 +1686,7 @@ button.cl-conv-diff:hover {
 
 .cl-conv-approval__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   color: var(--moss-color-text);

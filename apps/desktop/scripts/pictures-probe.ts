@@ -303,10 +303,10 @@ const shots: string[] = [];
 
 /** The window at 1280x800, light then dark: `<nn>-<scene>-<scheme>.png`. `ensure` runs after the scheme is taken and before the
  *  picture (a menu or card that closed is opened again). */
-async function shoot(cdp: Cdp, nn: string, scene: string, ensure?: () => Promise<void>): Promise<void> {
+async function shoot(cdp: Cdp, nn: string, scene: string, ensure?: () => Promise<void>, width = 1280): Promise<void> {
   if (README) return;
   const root = await rootDoc(cdp);
-  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, root.session).catch(() => undefined);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false }, root.session).catch(() => undefined);
   const made: Buffer[] = [];
   for (const scheme of ["light", "dark"] as const) {
     await emulate(cdp, scheme);
@@ -883,6 +883,10 @@ export async function run(ctx: Ctx): Promise<void> {
     await until("the card's sealed frames in the window", 30_000, async () => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`)) ? true : undefined).catch(() => say("05: no sealed frame of the card was found in the window"));
     await sleep(2_000);
     await shoot(cdp, "05", "approval-card");
+    for (const width of [1024, 900, 800]) {
+      await shoot(cdp, "05", `approval-card-${width}`, undefined, width);
+    }
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
     await islandWith("06", "island-approval-card", card.id);
     await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the approval card was not answered: ${why(e)}`));
   });
