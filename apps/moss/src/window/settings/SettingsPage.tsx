@@ -128,7 +128,8 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const terminalCall = useMemo(() => (m: string, p: unknown): Promise<unknown> => (m === "cli.path.set" ? bridge().setCliPath((p as { on: boolean }).on) : bridge().cliPath()).then(fail), []);
   // The look: the person's pick, shown at once, kept by the engine (MOSS Code's Settings sets the same one), put back if not.
   const [theme, setTheme] = useState<Theme | undefined>(undefined);
-  useEffect(() => { void bridge().appearance?.().then((r) => { if (r !== undefined && "theme" in r) setTheme(r.theme); }, () => undefined); }, []);
+  // The initial read can land after the person's first pick. Never undo that newer choice.
+  useEffect(() => { void bridge().appearance?.().then((r) => { if (r !== undefined && "theme" in r) setTheme((picked) => picked ?? r.theme); }, () => undefined); }, []);
   const pickTheme = (next: Theme): void => {
     const was = theme;
     setTheme(next);
