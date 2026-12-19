@@ -139,7 +139,10 @@ export interface FaceTicker {
   dispose(): void;
 }
 
-export function createFaceTicker(clock: TickerClock = defaultClock): FaceTicker {
+/** Small faces can share a capped cadence. Dirty faces always draw on the next frame. */
+export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: number): FaceTicker {
+  const activeInterval = activeFps !== undefined && activeFps > 0 ? 1000 / activeFps : 0;
+  let nextActive = 0;
   const mounted = new Set<FaceEntry>();
   const handleOf = new WeakMap<Element, FaceEntry>();
   let rafId = 0;
@@ -169,13 +172,19 @@ export function createFaceTicker(clock: TickerClock = defaultClock): FaceTicker 
     }
     let anySeen = false;
     let wantRaf = false;
+    let active = false;
     let soonest = Number.POSITIVE_INFINITY;
     for (const h of mounted) {
       if (!h.seen) continue;
       anySeen = true;
-      if (h.dirty || needsFullRate(h, now)) {
+      const full = needsFullRate(h, now);
+      if (h.dirty || (!activeInterval && full)) {
         wantRaf = true;
         break;
+      }
+      if (full) {
+        active = true;
+        continue;
       }
       if (!Number.isFinite(restIntervalOf(h))) continue;
       const due = h.nextDrawAt;
@@ -197,6 +206,9 @@ export function createFaceTicker(clock: TickerClock = defaultClock): FaceTicker 
       clock.cancelFrame(rafId);
       rafId = 0;
     }
+    // Batch slower blinks into the next active paint instead of waking the
+    // compositor between ticks. Dirty faces above take priority.
+    if (active) soonest = nextActive;
     if (!Number.isFinite(soonest)) {
       if (timerId !== 0) {
         clock.clearTimer(timerId);
@@ -217,6 +229,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock): FaceTicker 
       stopLoop();
       return;
     }
+    nextActive = now + activeInterval;
     let anyBlinkHold = false;
     let sharedIdleTicked = false;
     // Align all settled idle faces to one shared window slot so N idle bots share 1 compositor frame.
@@ -427,8 +440,9 @@ export function createFaceTicker(clock: TickerClock = defaultClock): FaceTicker 
         return h;
       },
       draw(t: number, fullRate: boolean): boolean {
-        const w = canvas.clientWidth;
-        const th = canvas.clientHeight;
+        // In the capped ticker, read size only on mount and resize.
+        const w = activeInterval && resizer && h.lastW ? h.lastW : canvas.clientWidth;
+        const th = activeInterval && resizer && h.lastH ? h.lastH : canvas.clientHeight;
         if (!h.seen || !w || !th || h.ctx === null) return false;
         const ratio = Math.min((typeof window !== "undefined" ? window.devicePixelRatio : 1) || 1, 3);
         const W = Math.round(w * ratio);
@@ -493,7 +507,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock): FaceTicker 
             }
             if (changed) schedule(t);
           },
-          { rootMargin: "64px" },
+          { rootMargin: activeInterval ? "0px" : "64px" },
         );
       }
       watcher.observe(canvas);
@@ -506,8 +520,13 @@ export function createFaceTicker(clock: TickerClock = defaultClock): FaceTicker 
           let shouldWake = false;
           for (const e of entries) {
             const m = handleOf.get(e.target);
-            if (m === undefined || !m.seen) continue;
-            if (m.canvas.clientWidth !== m.lastW || m.canvas.clientHeight !== m.lastH) {
+            if (m === undefined) continue;
+            const width = m.canvas.clientWidth;
+            const height = m.canvas.clientHeight;
+            if (width !== m.lastW || height !== m.lastH) {
+              m.lastW = width;
+              m.lastH = height;
+              if (!m.seen) continue;
               m.dirty = true;
               m.nextDrawAt = t;
               shouldWake = true;
@@ -559,9 +578,13 @@ export function createFaceTicker(clock: TickerClock = defaultClock): FaceTicker 
   return { mount, stats, dispose };
 }
 
-const sharedTicker = createFaceTicker();
+/** The window chooses its active cadence before the first mount. Calm follows
+ *  reduced motion unless explicitly set, as in the picture renderer. */
+export const faceMotion: { calm: boolean | undefined; activeFps?: number } = { calm: undefined };
+let sharedTicker: FaceTicker | undefined;
 
 /** Mount a living bot face onto the window's single shared demand-driven ticker. */
 export function mount(canvas: HTMLCanvasElement, who: string | Bot, options: MountOptions = {}): Handle {
+  sharedTicker ??= createFaceTicker(defaultClock, faceMotion.activeFps);
   return sharedTicker.mount(canvas, who, options);
 }

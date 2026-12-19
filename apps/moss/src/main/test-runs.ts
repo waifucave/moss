@@ -862,7 +862,7 @@ const FACE_COUNTER_INSTALL = `(() => {
   if (window.__mossFaceMeasure) return true;
   const orig = CanvasRenderingContext2D.prototype.clearRect;
   let frames = 0, draws = 0, lastFrameAt = -1e9, startedAt = performance.now();
-  let byFace = Object.create(null);
+  let byFace = Object.create(null), thinkingDraws = Object.create(null);
   CanvasRenderingContext2D.prototype.clearRect = function(...args) {
     const c = this.canvas;
     if (c && c.hasAttribute && c.hasAttribute("data-face")) {
@@ -871,13 +871,17 @@ const FACE_COUNTER_INSTALL = `(() => {
       if (now - lastFrameAt > 8) { frames++; lastFrameAt = now; }
       const who = c.getAttribute("data-face") || "?";
       byFace[who] = (byFace[who] || 0) + 1;
+      if (c.dataset.mood === "thinking") {
+        const surface = c.className;
+        thinkingDraws[surface] = (thinkingDraws[surface] || 0) + 1;
+      }
     }
     return orig.apply(this, args);
   };
   let hiddenOverride = false;
   const origVis = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState") || Object.getOwnPropertyDescriptor(document, "visibilityState");
   window.__mossFaceMeasure = {
-    reset() { frames = 0; draws = 0; lastFrameAt = -1e9; startedAt = performance.now(); byFace = Object.create(null); },
+    reset() { frames = 0; draws = 0; lastFrameAt = -1e9; startedAt = performance.now(); byFace = Object.create(null); thinkingDraws = Object.create(null); },
     read() {
       const ms = Math.max(1, performance.now() - startedAt);
       const seconds = ms / 1000;
@@ -888,7 +892,7 @@ const FACE_COUNTER_INSTALL = `(() => {
         draws,
         drawsPerSec: Math.round((draws / seconds) * 100) / 100,
         faces: document.querySelectorAll("canvas[data-face]").length,
-        byFace,
+        byFace, thinkingDraws,
       };
     },
     setDocHidden(hidden) {

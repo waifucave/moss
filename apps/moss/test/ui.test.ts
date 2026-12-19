@@ -181,7 +181,7 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       expect(existsSync(out), output.slice(-6000)).toBe(true);
       interface Phase { seconds: number; frames: number; framesPerSec: number; draws: number; drawsPerSec: number; faces?: number; byFace?: Record<string, number> }
       interface HiddenPhase extends Phase { mainFrames: number; docFrames: number }
-      interface IdleResult { ok: boolean; platform: string; visibleWindows: number; idle: Phase & { faces: number; cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: HiddenPhase; thinking: Phase & { visible: boolean; cpuByType20s: Record<string, number> }; working: Phase }
+      interface IdleResult { ok: boolean; platform: string; visibleWindows: number; idle: Phase & { faces: number; cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: HiddenPhase; thinking: Phase & { visible: boolean; thinkingDraws: Record<string, number>; cpuByType20s: Record<string, number> }; working: Phase }
       const m = JSON.parse(readFileSync(out, "utf8")) as IdleResult;
       console.log(`IDLE-MEASURE [${m.platform}] faces=${m.idle.faces} | idle: ${m.idle.framesPerSec} fps (${m.idle.drawsPerSec} draws/s, 20s CPU=${m.idle.cpuSeconds20s}s ${JSON.stringify(m.idle.cpuByType20s)}) | hidden: ${m.hidden.framesPerSec} fps (main=${m.hidden.mainFrames}, doc=${m.hidden.docFrames}, draws=${m.hidden.draws}) | working: ${m.working.framesPerSec} fps (${m.working.drawsPerSec} draws/s)`);
       expect(m.ok, output.slice(-6000)).toBe(true);
@@ -189,8 +189,11 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       // Same quarter-core ceiling as the host acceptance row, over the measured idle interval.
       expect((m.idle.cpuByType20s.GPU ?? 0) / m.idle.seconds).toBeLessThanOrEqual(0.25);
       expect(m.idle.faces).toBeGreaterThanOrEqual(9);
-      console.log(`THINKING-MEASURE [${m.platform}] ${m.thinking.framesPerSec} fps, CPU seconds ${JSON.stringify(m.thinking.cpuByType20s)}`);
+      console.log(`THINKING-MEASURE [${m.platform}] ${m.thinking.framesPerSec} fps, paints ${JSON.stringify(m.thinking.thinkingDraws)}, CPU seconds ${JSON.stringify(m.thinking.cpuByType20s)}`);
       expect(m.thinking.visible).toBe(true);
+      for (const surface of ["list", "header", "page"]) {
+        expect((m.thinking.thinkingDraws[`face face--${surface}`] ?? 0) / m.thinking.seconds).toBeGreaterThanOrEqual(10);
+      }
       expect(m.thinking.framesPerSec).toBeGreaterThanOrEqual(10);
       expect((m.thinking.cpuByType20s.GPU ?? 0) / m.thinking.seconds).toBeLessThanOrEqual(0.25);
       // Hidden window (both main-process hide/pause and Page Visibility API) must draw 0 frames.
