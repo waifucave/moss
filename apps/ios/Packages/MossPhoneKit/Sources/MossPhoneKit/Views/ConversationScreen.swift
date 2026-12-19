@@ -11,6 +11,7 @@ public struct ConversationScreen: View {
     @Environment(\.conversationScrollTo) private var scrollTarget
     @Environment(\.conversationScrollBy) private var scrollBy
     @Environment(\.botControls) private var botControls
+    @Environment(\.drawerCoversPage) private var drawerCoversPage
     /// The composer's camera, photo or file picker is over the conversation: its cards are not being looked at.
     @State private var composerCovering = false
     /// The Browser screen over the conversation: the tab the bot or session has open on the computer, watched live.
@@ -111,8 +112,11 @@ public struct ConversationScreen: View {
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
                 .cardContent()
+                // A pushed navigation stack can expose off-screen descendants through its own accessibility container.
+                .accessibilityHidden(drawerCoversPage)
             }
             .accessibilityIdentifier("conversation-transcript")
+            .accessibilityHidden(drawerCoversPage)
             }
           }
             .modifier(ScrollByHook(by: scrollBy))
@@ -196,6 +200,7 @@ public struct ConversationScreen: View {
             // design (its own elements are audited like any other).
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chrome-composer")
+            .accessibilityHidden(drawerCoversPage)
             .railBaseline("bottom")
         }
         // The link coming back: one quiet line in a fixed place under the top (the bot's top or the bar), wherever the person is
