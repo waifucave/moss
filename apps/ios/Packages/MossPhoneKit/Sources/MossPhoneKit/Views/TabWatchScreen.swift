@@ -15,10 +15,17 @@ public struct TabWatchScreen: View {
 
     public var body: some View {
         VStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.tab.name).font(.headline).lineLimit(2)
-                if let host = URL(string: model.tab.url)?.host {
-                    Text(host).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(1)
+            HStack {
+                if URL(string: model.tab.url)?.isFileURL == true {
+                    Image(systemName: AttachmentSymbol.forName(model.tab.name)).accessibilityHidden(true)
+                } else {
+                    SiteMark(icon: model.tab.icon)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.tab.name).font(.headline).fadesWhenLong(wrapLines: 2)
+                    if let host = URL(string: model.tab.url)?.host {
+                        Text(host).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

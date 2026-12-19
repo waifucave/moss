@@ -1,16 +1,50 @@
 import QuartzCore
+import SwiftUI
 import XCTest
 @testable import MossPhoneKit
 
-/// A bot's living face (`BotFaceView`, `FaceEngine`): every face moves at 60 frames a second and asks for none while hidden, in
+/// A bot's living face (`BotFaceView`, `FaceEngine`): settled faces rest between paints and asks for none while hidden, in
 /// the background or under Reduce Motion; a changed face is made again in place; and what one frame costs, printed
 /// (`MASCOT frame ms=…`).
 @MainActor
 final class FaceFrameTests: XCTestCase {
-    func testEveryFaceSizeAsksForSixtyFramesASecond() {
-        for size in [40, 48, 64, 76, 96, 120] as [CGFloat] {
-            XCTAssertEqual(BotFaceView.frameInterval(size: size), 1.0 / 60, accuracy: 1e-9, "a \(Int(size)) pt face asks for 60 frames a second")
+    func testSettledFacesRestAndActiveFacesMoveAtFullRate() {
+        XCTAssertEqual(BotFaceView.frameInterval(mood: .idle), 1.0 / 30, accuracy: 1e-9)
+        XCTAssertEqual(BotFaceView.frameInterval(mood: .asleep), 1.0 / 15, accuracy: 1e-9)
+        XCTAssertEqual(BotFaceView.frameInterval(mood: .working), 1.0 / 60, accuracy: 1e-9)
+        XCTAssertEqual(BotState.paused.mood(waiting: true, working: true), .asleep)
+        XCTAssertEqual(BotState.idle.mood(waiting: true, working: true), .asking)
+        XCTAssertEqual(BotState.idle.mood(waiting: false, working: true), .working)
+    }
+
+    func testFeedMoodsAndLocalAttention() {
+        for name in ["listening", "thinking", "working", "asking", "stuck", "done", "asleep"] {
+            XCTAssertEqual(BotState.idle.mood(waiting: false, working: false, activity: name).rawValue, name)
         }
+        XCTAssertEqual(BotState.paused.mood(waiting: true, working: true, activity: "working"), .asleep)
+        XCTAssertEqual(BotState.idle.mood(waiting: true, working: true, activity: "thinking"), .asking)
+    }
+
+    func testSessionCutIsCachedAndIndependentOfDisplaySize() throws {
+        let library = ShardLibrary.shared
+        let live = try XCTUnwrap(library.personalCut(stillSize: nil))
+        XCTAssertTrue(live === library.personalCut(stillSize: nil))
+        let still = try XCTUnwrap(library.personalCut(stillSize: 24))
+        XCTAssertEqual(live.recipe.back, still.recipe.back)
+        XCTAssertEqual(live.recipe.seam, still.recipe.seam)
+        XCTAssertEqual(live.recipe.back, library.personalCut(stillSize: 64)?.recipe.back)
+        XCTAssertFalse(live.pieces.isEmpty)
+        XCTAssertFalse(still.pieces.isEmpty)
+    }
+
+    func testSessionIdentityDoesNotChangeTheDrawing() throws {
+        func paint(_ id: String) throws -> Data {
+            let row = SessionRow(id: id, computer: "Studio", status: .idle, startedAt: 0, updatedAt: 0)
+            let frame = ShardFrame(row: row, size: 64, time: nil).environment(\.colorScheme, .dark)
+            return try XCTUnwrap(ImageRenderer(content: frame).uiImage?.pngData())
+        }
+        let first = try paint("c1")
+        XCTAssertEqual(first, try paint("c2"))
     }
 
     func testNoFramesWhileHiddenInTheBackgroundOrUnderReduceMotion() {
@@ -57,6 +91,23 @@ final class FaceFrameTests: XCTestCase {
     }
 
     /// What a frame costs on the main actor, the step and the read: printed for the handover, bounded loosely.
+    func testAnimatedFramePreparationCost() async {
+        let animator = FaceAnimator.shared
+        let key = "test-frame-actor"
+        let samples = 240
+        let look = BotFaceView.look(name: "Alpha", face: nil)
+        let start = CACurrentMediaTime()
+        var completed = 0
+        for _ in 0..<samples {
+            if let frame = await animator.frame(key: key, look: look, name: "Alpha", face: nil, mood: "thinking", size: 64, dark: false, dt: 1.0 / 60),
+               !frame.body.isEmpty && !frame.eyes.isEmpty { completed += 1 }
+        }
+        let cost = (CACurrentMediaTime() - start) * 1000 / Double(samples)
+        print(String(format: "MASCOT worker pose and paths ms=%.3f over %d frames", cost, samples))
+        await animator.drop(key)
+        XCTAssertEqual(completed, samples)
+    }
+
     func testWhatAFrameCosts() {
         let engine = FaceEngine.shared
         let sizes: [Double] = [48, 64, 76]

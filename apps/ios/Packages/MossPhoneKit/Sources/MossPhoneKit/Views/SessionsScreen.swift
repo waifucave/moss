@@ -7,17 +7,19 @@ struct SessionListRow: View {
     let waiting: Bool
     var body: some View {
         HStack(spacing: 13) {
-            AgentMarkView(backend: session.backend, size: 48)
+            AgentMarkView(backend: session.backend, size: 28).grayscale(1)
+                .frame(width: 40, height: 44)
+                .overlay(alignment: .bottomTrailing) { StateDot(state: waiting ? "Needs you" : session.badge.rawValue) }
             VStack(alignment: .leading, spacing: 2) {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
                     Text(session.title ?? "Untitled").font(.body.weight(.semibold)).fadesWhenLong()
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                    Text(TimeText.stamp(at: session.updatedAt, now: now)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(TimeText.stamp(at: session.updatedAt, now: now)).font(.subheadline).foregroundStyle(Theme.subtle)
                 }
                 HStack(spacing: 6) {
                     if waiting || session.badge == .needsYou { NeedsYouTag() }
                     else if session.badge != .none { Text(session.badge.rawValue).font(.subheadline.weight(.medium)).foregroundStyle(.primary) }
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary).fadesWhenLong()
+                    Text(detail).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong()
                 }
             }
         }
@@ -26,7 +28,7 @@ struct SessionListRow: View {
         .accessibilityLabel("\(session.title ?? "Untitled"). \(AgentLook.of(session.backend).name)\(session.model.map { ", " + $0 } ?? ""). \(waiting || session.badge == .needsYou ? "Needs you" : (session.badge == .none ? "" : session.badge.rawValue))")
     }
     private var detail: String {
-        [session.model, session.branch].compactMap { $0 }.joined(separator: " · ")
+        [session.computer, session.model, session.branch].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

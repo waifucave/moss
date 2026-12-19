@@ -353,7 +353,7 @@ struct ModelEffortSheet: View {
             Text(ComposerControls.modelSheetTitle).font(.headline)
                 .padding(.top, 24).padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
-            Form {
+            PhoneList {
                 Section {
                     if !groups.isEmpty {
                         let usual = groups.filter { $0.base.usual == true }
@@ -407,6 +407,7 @@ struct ModelEffortSheet: View {
             .pickerStyle(.menu)
             .tint(Theme.accent)
         }
+        .presentationBackground(Color(uiColor: .systemBackground))
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .accessibilityElement(children: .contain)
@@ -494,6 +495,7 @@ struct PermissionSheet: View {
         .sheet(isPresented: $confirming) {
             AutomaticConfirmation(onConfirm: { confirming = false; onPick(.automatic, true) }, onCancel: { confirming = false })
         }
+        .presentationBackground(Color(uiColor: .systemBackground))
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .accessibilityElement(children: .contain)

@@ -31,7 +31,7 @@ struct NoticesSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            PhoneList {
                 ForEach(model.notices) { n in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(n.text).font(.body).fixedSize(horizontal: false, vertical: true)

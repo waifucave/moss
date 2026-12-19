@@ -7,12 +7,14 @@ public struct SettingsScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: SettingsModel
     let appName: String
+    let bot: Bot?
     let simulatedCamera: Bool
     let onHostChanged: ((PairedComputer?, String?) -> Void)?
     let onUnpaired: () -> Void
     let onDone: () -> Void
     @Environment(\.nowMs) private var nowOverride
     @State private var helpEntry: SettingsEntry?
+    @State private var previewShard = false
     @State private var showingAddHost = false
     @State private var addHostModel: PairingModel?
     @State private var path: [SettingsPage] = []
@@ -22,6 +24,7 @@ public struct SettingsScreen: View {
     public init(
         model: SettingsModel,
         appName: String,
+        bot: Bot? = nil,
         simulatedCamera: Bool = false,
         onHostChanged: ((PairedComputer?, String?) -> Void)? = nil,
         onUnpaired: @escaping () -> Void,
@@ -29,6 +32,7 @@ public struct SettingsScreen: View {
     ) {
         self.model = model
         self.appName = appName
+        self.bot = bot
         self.simulatedCamera = simulatedCamera
         self.onHostChanged = onHostChanged
         self.onUnpaired = onUnpaired
@@ -39,7 +43,10 @@ public struct SettingsScreen: View {
 
     public var body: some View {
         NavigationStack(path: $path) {
-            firstPage
+            Group {
+                if let bot { botPage(bot) } else { firstPage }
+            }
+                .navigationDestination(isPresented: $previewShard) { ShardPreview() }
                 .navigationDestination(for: SettingsPage.self) { page in
                     switch page {
                     case .phone: phonePage
@@ -49,7 +56,8 @@ public struct SettingsScreen: View {
         }
         .onAppear {
             // For pictures and tests (Debug): open at one tab.
-            if let opensAt, path.isEmpty { path = [opensAt == "phone" ? SettingsPage.phone : SettingsPage.tab(opensAt, focus: nil)] }
+            if model.app == .code, opensAt == "shard" { previewShard = true; return }
+            if bot == nil, let opensAt, !opensAt.hasPrefix("bot:"), path.isEmpty { path = [opensAt == "phone" ? SettingsPage.phone : SettingsPage.tab(opensAt, focus: nil)] }
         }
         .confirmationDialog("Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
             Button("Unpair", role: .destructive) {
@@ -142,12 +150,49 @@ public struct SettingsScreen: View {
         .tint(Theme.accent)
     }
 
+    private func botPage(_ bot: Bot) -> some View {
+        PhoneList {
+            if model.environments.count > 1 { environmentSection }
+            ForEach(model.botTabs(bot.id)) { tab in
+                tabLink(.tab(tab.id, focus: nil), symbol: tab.id == "look" ? "face.smiling" : tab.id == "conversation" ? "bubble.left" : "puzzlepiece.extension",
+                        title: tab.title, line: model.tabLine(tab), id: "bot-tab-" + tab.id)
+            }
+            if !model.loadedSettings { ProgressView("Loading") }
+            if model.olderMoss { Text(model.olderMossLine) }
+        }
+        .onChange(of: model.environments.map(\.computer), initial: true) { _, names in
+            if let computer = bot.computer, names.contains(computer) { model.selectedEnvironment = computer }
+        }
+        .navigationTitle(bot.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
+    }
+
     /// The first page: this phone's tab, then the engine's tabs in its list's order; the search covers every setting.
     private var firstPage: some View {
-        List {
+        PhoneList {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
                     tabLink(.phone, symbol: "iphone", title: SettingsModel.phoneTabTitle, line: model.phoneLine, id: "settings-tab-phone")
+                }
+                if model.app == .code {
+                    Button { previewShard = true } label: {
+                        HStack(spacing: 14) {
+                            ShardFrame(size: 28, time: nil)
+                            Text("Shard")
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(Theme.subtle).accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings-shard")
+                }
+                if model.app == .moss, model.hosts.count > 1 {
+                    Section {
+                        ForEach(model.hosts) { host in hostButton(host, closeAfterSwitch: true) }
+                        if let error = model.hostError { Text(error).foregroundStyle(Theme.subtle) }
+                    } header: { FormHeader("Computers") }
                 }
                 if model.olderMoss {
                     Section {
@@ -160,7 +205,7 @@ public struct SettingsScreen: View {
                         environmentSection
                     }
                     Section {
-                        ForEach(model.sections) { section in
+                        ForEach(model.appSections) { section in
                             tabLink(.tab(section.id, focus: nil), symbol: SettingsModel.tabSymbol(for: section.id), title: section.title,
                                     line: model.tabLine(section), id: "settings-tab-\(section.id)")
                         }
@@ -189,7 +234,7 @@ public struct SettingsScreen: View {
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a setting")
         .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
     }
 
@@ -220,7 +265,7 @@ public struct SettingsScreen: View {
 
     /// This phone's tab: the hosts, this phone's pairing, Screen, Unpair and About.
     private var phonePage: some View {
-        Form {
+        PhoneList {
             hostsSection
 
             Section {
@@ -261,9 +306,19 @@ public struct SettingsScreen: View {
 
     /// One of the engine's tabs: its settings, each changed on the environment as before; opened from a search, at that setting.
     private func tabPage(_ id: String, focus: String?) -> some View {
-        let section = model.sections.first { $0.id == id }
+        let sections = bot.map { model.botTabs($0.id) } ?? model.appSections
+        let section = sections.first { $0.id == id }
         return ScrollViewReader { proxy in
-            Form {
+            PhoneList {
+                if let bot, id == "look" {
+                    Section {
+                        HStack {
+                            Spacer()
+                            BotFaceView(name: bot.name, face: bot.face, size: 96)
+                            Spacer()
+                        }.padding(.vertical, 12)
+                    }
+                }
                 if let section {
                     Section {
                         ForEach(section.entries) { entry in
@@ -293,37 +348,38 @@ public struct SettingsScreen: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private func hostButton(_ host: PairedHost, closeAfterSwitch: Bool) -> some View {
+        Button {
+            guard !host.isActive else { return }
+            Task {
+                if let next = await model.switchHost(id: host.id) {
+                    onHostChanged?(next, nil)
+                    if closeAfterSwitch { onDone() }
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                HostMark(host: host, size: 32).accessibilityHidden(true)
+                Text(host.name).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                Spacer(minLength: 8)
+                if host.isActive { Image(systemName: "checkmark").accessibilityHidden(true) }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.switchingHost)
+        .accessibilityLabel(host.name)
+        .accessibilityValue([host.isActive ? "Active" : nil, host.reachable == false ? "Can't be reached" : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(host.isActive ? .isSelected : [])
+        .accessibilityIdentifier("settings-host-" + host.id)
+    }
+
     @ViewBuilder
     private var hostsSection: some View {
         Section {
             ForEach(model.hosts) { host in
-                Button {
-                    guard !host.isActive else { return }
-                    Task {
-                        if let next = await model.switchHost(id: host.id) {
-                            onHostChanged?(next, nil)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Text(host.name)
-                            .foregroundStyle(Color.primary)
-                            .fadesWhenLong(wrapLines: 2)
-                        Spacer(minLength: 8)
-                        if host.isActive {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(Color.primary)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(model.switchingHost)
-                .accessibilityLabel(host.name)
-                .accessibilityValue(host.isActive ? "Active" : "")
-                .accessibilityAddTraits(host.isActive ? [.isSelected] : [])
+                hostButton(host, closeAfterSwitch: false)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button("Remove", role: .destructive) {
                         model.requestRemoveHost(host)
@@ -645,7 +701,7 @@ private struct SettingsChoicePickerScreen: View {
     }
 
     var body: some View {
-        List {
+        PhoneList {
             if model.isLoadingChoices(for: currentEntry) && filtered.isEmpty {
                 ProgressView()
                     .frame(maxWidth: .infinity)

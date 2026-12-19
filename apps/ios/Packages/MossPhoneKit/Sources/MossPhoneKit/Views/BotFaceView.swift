@@ -1,4 +1,5 @@
 import SwiftUI
+import QuartzCore
 
 final class TickBox {
     var last: Date?
@@ -18,22 +19,24 @@ final class TickBox {
 
 /// A bot's own living face, drawn by the kit (`FaceEngine`). Still when Reduce Motion is on.
 public struct BotFaceView: View {
-    public enum Mood: String, Sendable { case idle, thinking, working, asking, asleep }
+    public enum Mood: String, Sendable { case idle, listening, thinking, working, asking, stuck, done, asleep }
     let name: String
     let face: BotFaceSpec?
     let mood: Mood
     let size: CGFloat
     @State private var key = UUID().uuidString
-    @State private var clock = TickBox()
+    @State private var frame: FaceAnimator.Frame?
+    let tracksScroll: Bool
     @State private var onScreen = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.drawerFacesPaused) private var drawerPaused
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private var reduceMotion: Bool { systemReduceMotion || Motion.stillForTests }
 
-    /// The time asked between frames: every face moves at 60 a second, as on the Mac (a frame costs well under a
-    /// millisecond: no JSON, the outline path built once).
-    static func frameInterval(size: CGFloat) -> Double { 1.0 / 60 }
+    static func frameInterval(mood: Mood) -> Double {
+        switch mood { case .asleep: return 1.0 / 15; case .idle: return 1.0 / 30; default: return 1.0 / 60 }
+    }
     /// No frames are asked for while the face is off screen, the app is not in front, or Reduce Motion is on.
     static func paused(reduceMotion: Bool, onScreen: Bool, active: Bool) -> Bool { reduceMotion || !onScreen || !active }
     /// The look a face is made for: its name and its pins. A change to either remakes the bot in place.
@@ -41,82 +44,94 @@ public struct BotFaceView: View {
         [name, face?.shape ?? "", face?.color ?? "", face?.eyes ?? "", face?.temper ?? "", face?.seed.map(String.init) ?? "", face?.material ?? ""].joined(separator: "\u{1}")
     }
 
-    static let canvasScale: CGFloat = 1.12
-    public init(name: String, face: BotFaceSpec?, mood: Mood = .idle, size: CGFloat) {
+    nonisolated static let canvasScale: CGFloat = 1.12
+    public init(name: String, face: BotFaceSpec?, mood: Mood = .idle, size: CGFloat, tracksScroll: Bool = true) {
+        self.tracksScroll = tracksScroll
         self.name = name; self.face = face; self.mood = mood; self.size = size
     }
 
+    private struct Playback: Equatable {
+        let look: String
+        let mood: Mood
+        let dark: Bool
+        let size: CGFloat
+        let playing: Bool
+        let active: Bool
+    }
+
     public var body: some View {
-        TimelineView(.animation(minimumInterval: Self.frameInterval(size: size),
-                                paused: Self.paused(reduceMotion: reduceMotion, onScreen: onScreen, active: scenePhase == .active))) { timeline in
-            Canvas { ctx, canvasSize in
-                let dt: Double = {
-                    guard let last = clock.last else { return 0 }
-                    return min(max(timeline.date.timeIntervalSince(last), 0), 0.1)
-                }()
-                clock.last = timeline.date
-                let engine = FaceEngine.shared
-                let look = Self.look(name: name, face: face)
-                if clock.needsMake(for: look) { engine.make(key: key, name: name, face: face, mood: mood.rawValue); clock.made(for: look) }
-                guard let pose = engine.pose(key: key, dt: reduceMotion ? 0 : dt, px: Double(size), dark: scheme == .dark) else { return }
-                let s = min(canvasSize.width, canvasSize.height) / 1000
-                // The kit draws a shape with air around it; scale so the shape's own longer side fills the face's box (the canvas
-                // is a little larger than the box, so a squash or a bounce is not cut off), centred on where it first stood.
-                if clock.fit == nil {
-                    let xs = pose.outline.compactMap { $0.count == 2 ? $0[0] : nil }, ys = pose.outline.compactMap { $0.count == 2 ? $0[1] : nil }
-                    if let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() {
-                        let ext = max((x1 - x0) * pose.sx, (y1 - y0) * pose.sy)
-                        clock.fit = ext > 1 ? (1000 / Double(Self.canvasScale)) / ext : 1
-                        clock.ax = pose.x + ((x0 + x1) / 2 - 500) * pose.sx
-                        clock.ay = pose.y + ((y0 + y1) / 2 - pose.foot) * pose.sy
-                    } else { clock.fit = 1 }
-                }
-                var c = ctx
-                c.translateBy(x: (canvasSize.width - 1000 * s) / 2, y: (canvasSize.height - 1000 * s) / 2)
-                c.scaleBy(x: s, y: s)
-                c.translateBy(x: 500, y: 500)
-                c.scaleBy(x: clock.fit ?? 1, y: clock.fit ?? 1)
-                c.translateBy(x: -clock.ax, y: -clock.ay)
-                c.translateBy(x: pose.x, y: pose.y)
-                c.rotate(by: .radians(pose.roll))
-                c.scaleBy(x: pose.sx, y: pose.sy)
-                c.translateBy(x: -500, y: -pose.foot)
-                let body = clock.outline ?? path(pose.outline)
-                clock.outline = body
-                if let glow = FaceGlow(material: face?.material, fill: pose.fill) {
-                    glow.fill(body, in: c)
-                } else {
-                    c.fill(body, with: .color(Self.parse(pose.fill)))
-                }
-                for eye in pose.eyes { c.fill(path(flat: eye), with: .color(Theme.ink)) }
+        let playback = Playback(look: Self.look(name: name, face: face), mood: mood,
+                                dark: scheme == .dark, size: size,
+                                playing: !Self.paused(reduceMotion: reduceMotion, onScreen: onScreen && !drawerPaused, active: scenePhase == .active),
+                                active: scenePhase == .active)
+        Canvas { context, bounds in
+            guard let frame else { return }
+            let scale = min(bounds.width, bounds.height) / 1000
+            context.scaleBy(x: scale, y: scale)
+            context.concatenate(frame.transform)
+            if let glow = frame.glow {
+                glow.fill(frame.body, in: context)
+            } else {
+                context.fill(frame.body, with: .color(frame.fill))
             }
+            for eye in frame.eyes { context.fill(eye, with: .color(Theme.ink)) }
         }
         .frame(width: size * Self.canvasScale, height: size * Self.canvasScale)
         .frame(width: size, height: size)
+        .task(id: playback) { await animate(playback) }
         .onAppear { onScreen = true }
-        .onDisappear { onScreen = false; FaceEngine.shared.drop(key: key); clock.dropped() }
-        .onChange(of: mood) { _, m in if clock.made { FaceEngine.shared.setMood(key: key, mood: m.rawValue) } }
+        .onScrollVisibilityChange(threshold: 0.01) { visible in
+            if tracksScroll { onScreen = visible }
+        }
+        .onDisappear {
+            onScreen = false
+            let old = key
+            key = UUID().uuidString
+            Task { await FaceAnimator.shared.drop(old) }
+        }
         .accessibilityHidden(true)
     }
 
-    private func path(_ pts: [[Double]]) -> Path {
-        var p = Path()
-        for (i, q) in pts.enumerated() where q.count == 2 {
-            let pt = CGPoint(x: q[0], y: q[1]); i == 0 ? p.move(to: pt) : p.addLine(to: pt)
+    private func animate(_ playback: Playback) async {
+        guard playback.active else { return }
+        let id = key
+        var last: Double?
+        func draw(_ time: Double) async {
+            let dt = min(1.5, max(0, time - (last ?? time)))
+            last = time
+            guard let next = await FaceAnimator.shared.frame(key: id, look: playback.look, name: name,
+                    face: face, mood: playback.mood.rawValue, size: playback.size,
+                    dark: playback.dark, dt: dt), !Task.isCancelled, id == key else { return }
+            frame = next
+            #if DEBUG
+            FaceProbe.shared.record(id: id, dt: dt, active: playback.playing)
+            #endif
         }
-        p.closeSubpath(); return p
-    }
-    private func path(flat: [Double]) -> Path {
-        var p = Path()
-        var i = 0
-        while i + 1 < flat.count {
-            let pt = CGPoint(x: flat[i], y: flat[i + 1]); i == 0 ? p.move(to: pt) : p.addLine(to: pt); i += 2
+
+        // A still frame also warms the rail before its first reveal.
+        await draw(CACurrentMediaTime())
+        guard playback.playing, !Task.isCancelled else { return }
+        let interval = Self.frameInterval(mood: playback.mood)
+        if interval >= 0.5 {
+            var next = ContinuousClock.now
+            while !Task.isCancelled {
+                next = next.advanced(by: .seconds(interval))
+                do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
+                await draw(CACurrentMediaTime())
+                if next < ContinuousClock.now.advanced(by: .seconds(-interval)) { next = .now }
+            }
+        } else {
+            let subscription = UUID()
+            defer { FaceDisplayClock.shared.stop(subscription) }
+            for await time in FaceDisplayClock.shared.ticks(subscription) {
+                if Task.isCancelled { return }
+                await draw(time)
+            }
         }
-        p.closeSubpath(); return p
     }
 
     /// The kit gives a `#rrggbb` or an `rgb(r,g,b)` fill.
-    static func parse(_ s: String) -> Color {
+    nonisolated static func parse(_ s: String) -> Color {
         if s.hasPrefix("#") { return Theme.color(hex: s) }
         let nums = s.filter { "0123456789,.".contains($0) }.split(separator: ",").compactMap { Double($0) }
         guard nums.count >= 3 else { return .gray }
@@ -125,6 +140,14 @@ public struct BotFaceView: View {
 }
 
 public extension BotState {
+    func mood(waiting: Bool, working: Bool, activity: String? = nil) -> BotFaceView.Mood {
+        if self == .paused || self == .asleep { return .asleep }
+        if waiting { return .asking }
+        if let activity, let derived = BotFaceView.Mood(rawValue: activity), derived != .idle || !working {
+            return derived
+        }
+        return working ? .working : faceMood
+    }
     var faceMood: BotFaceView.Mood {
         switch self { case .idle: return .idle; case .thinking: return .thinking; case .asleep, .paused: return .asleep }
     }

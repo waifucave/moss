@@ -39,6 +39,7 @@ shoot() { # appearance, prefix, bundle, name, args...
   # PICTURES_ONLY (a regular expression over "<app>-<name>"): draw only those, to keep a lane's own run short.
   if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
   xcrun simctl terminate "$SIM" "$bid" 2>/dev/null || true
+  if [ "$ap" = dark ]; then set -- -dark "$@"; fi
   if ! xcrun simctl launch "$SIM" "$bid" -stillMotion "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
   # Wait for the screen to settle: at least 10 s, then until two shots 2 s apart are the same picture (up to 15 s more).
   sleep 10
@@ -58,6 +59,7 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
   if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
   xcrun simctl terminate "$SIM" "$bundle" 2>/dev/null || true
   echo "@@RECORDING $pre-$name-$ap $(date -u +%H:%M:%S)"
+  if [ "$ap" = dark ]; then set -- -dark "$@"; fi
   if ! xcrun simctl launch "$SIM" "$bundle" "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
   sleep 8
   local f="$OUT/$pre-$name-$ap.mp4"
@@ -74,13 +76,28 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
 }
 
 for AP in light dark; do
-  xcrun simctl ui "$SIM" appearance "$AP"
+  xcrun simctl ui "$SIM" appearance "$AP" || exit 1
   # MOSS
   shoot $AP moss $MOSS home -screen home
-  # The first screen on the system's own bar, the host rail revealed behind it (one host, three), search at the bottom with the
-  # keyboard, and a recording of the rail opening and closing.
+  shoot $AP moss $MOSS floating-short -screen conversation -scenario quiet -open wren
+  shoot $AP moss $MOSS floating-end -screen conversation -scenario quiet
+  shoot $AP moss $MOSS floating-middle -screen conversation -scenario visualReply -scrollTo v3
+  shoot $AP moss $MOSS floating-question -screen conversation -open luna
+  shoot $AP code $CODE floating-middle -screen session -scenario visualReply -open c2 -scrollTo v3
+  shoot $AP code $CODE floating-environments -screen environments -scenario tabBarMany
+  shoot $AP moss $MOSS chat-files -screen conversation -scenario replyFiles -open alpha -settingsTab files
+  shoot $AP moss $MOSS chat-keyboard -screen conversation -scenario quiet -focus
+  shoot $AP code $CODE chat-shard -screen settings -settingsTab shard
+  shoot $AP code $CODE chat-home -screen home
+  shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
+  shoot $AP code $CODE chat-environments -screen environments
+  shoot $AP code $CODE chat-busy -screen session -open c1 -scenario midTurn
+  record $AP moss $MOSS face-motion 8 -screen conversation
+  record $AP code $CODE shard-motion 8 -screen session -open c1 -scenario tabBar
+  shoot $AP code $CODE shard-top -screen session -open c1 -scenario tabBar
+  # The opening transcript, the face rail, search, and a switch between bots.
   shoot $AP moss $MOSS first-bar -screen home
-  shoot $AP moss $MOSS first-bar-scrolled -screen home -scrollTo pip
+  shoot $AP moss $MOSS first-empty -screen home -scenario empty
   shoot $AP moss $MOSS first-rail-one -screen home -rail
   shoot $AP moss $MOSS first-rail-three -screen home -scenario threeHosts -rail
   shoot $AP moss $MOSS first-search -screen home -searchOpen
@@ -90,6 +107,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS home-unreachable -screen home -scenario unreachable
   shoot $AP moss $MOSS home-empty -screen home -scenario empty
   shoot $AP moss $MOSS conversation-resting -screen conversation
+  shoot $AP moss $MOSS reply-quote -screen conversation -scenario quiet -draft "I can check that." -controls reply
   shoot $AP moss $MOSS routine-result -screen conversation -open wren
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
   shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
@@ -107,10 +125,12 @@ for AP in light dark; do
   shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
+  shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
-  shoot $AP moss $MOSS settings-tab-alpha -screen settings -settingsTab bot:alpha
+  shoot $AP moss $MOSS settings-tab-alpha -screen conversation -open alpha -settingsTab bot
+  shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
   # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop
@@ -119,7 +139,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS visual-reply-largest -screen conversation -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS visual-trip -screen conversation -scenario visualReply -scrollTo v2
   shoot $AP moss $MOSS visual-tip -screen conversation -scenario visualReply -scrollTo v4
-  # A user's bubble (black in light, white in dark) put under the bot's top (its bottom edge at about 176, 150, 120 and 60 pt) and under the composer.
+  # A user's bubble (Alpha's coral) put under the bot's top (its bottom edge at about 176, 150, 120 and 60 pt) and under the composer.
   shoot $AP moss $MOSS under-top-176 -screen conversation -scenario visualReply -scrollTo v2
   shoot $AP moss $MOSS under-top-150 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 26
   shoot $AP moss $MOSS under-top-120 -screen conversation -scenario visualReply -scrollTo v2 -scrollBy 56
@@ -192,7 +212,7 @@ for AP in light dark; do
   shoot $AP code $CODE gate-empty -scenario empty
   shoot $AP code $CODE first-panel -screen sessions -scenario threeHosts
   shoot $AP code $CODE first-panel-scrolled -screen sessions -scenario tabBarMany -scrollTo m9
-  shoot $AP code $CODE first-search -screen session -open c5 -scenario tabBar -searchOpen
+  shoot $AP code $CODE first-search -screen sessions -scenario tabBar -searchOpen
   record $AP code $CODE first-panel-recording 12 -screen session -open c1 -scenario threeHosts -cycleDrawer
   record $AP code $CODE gate-recording 16 -screen session -open c1 -scenario tabBar -cycleTabs
   # The composer's controls in MOSS Code: the model and effort label and the approval shield in the composer, the effort slider over

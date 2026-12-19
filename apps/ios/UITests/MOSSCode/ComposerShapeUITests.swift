@@ -103,6 +103,19 @@ final class ComposerShapeUITests: XCTestCase {
 
     // MARK: Rows
 
+    func testSwipeDownKeepsTheDraftAndClosesTheComposer() {
+        let app = launch()
+        open(app)
+        field(app).typeText("Keep this draft")
+        let start = bar(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 100)))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["composer-model"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(waitFor(field(app), toSay: "Keep this draft"))
+        open(app)
+        XCTAssertTrue(waitFor(field(app), toSay: "Keep this draft"))
+    }
+
     func testOpenItHasOneLabelTheShieldAndTheSendButtonOnlyWithText() {
         let app = launch()
         XCTAssertFalse(app.buttons["composer-model"].exists, "at rest the composer is one row with no model")
