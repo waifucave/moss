@@ -2,7 +2,7 @@
 // (mcp__moss__WebSearch, mcp__moss__WebFetch). The tools live in src/tools.ts; this file hands each transport to
 // a server over them, with the plugin API's fetch (the core's, which keeps the network floors; search runs on Exa's
 // anonymous tier, since the plugin declares no key). A video site's address, or a page that shows a video, is saved by
-// the helper programs in src/extract (yt-dlp, started by command line through the `programs()` seam), which is why
+// the helper programs it stages (yt-dlp, started by command line through the `programs()` seam in src/programs.ts), which is why
 // this host runs in a process of its own with `programs: true`. A site that refuses without the person's sign-in is
 // tried once more with that site's cookies from their browser, which MOSS's sign-in child reads (src/signin.ts).
 //
@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serveMcp, type McpServerTransport } from "../src/server";
 import type { HostPluginApi, SettingsApi } from "@waifucave/moss-plugin-sdk";
-import { closeSharedJobs } from "../src/jobs";
+import { closeSharedJobs } from "@waifucave/clover-web/media";
 import { pointSignIn } from "../src/signin";
 import { WEB_TOOLS, webTools } from "../src/tools";
 

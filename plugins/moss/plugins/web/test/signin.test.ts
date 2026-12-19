@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ytDlpStaged } from "../src/extract/programs";
+import { ytDlpStaged } from "../src/programs";
 import { pointSignIn, SIGN_IN_JAR_MAX, SIGN_IN_POINT } from "../src/signin";
 
 const YT = "https://www.youtube.com/watch?v=abc123";

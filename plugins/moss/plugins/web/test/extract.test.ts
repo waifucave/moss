@@ -5,11 +5,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ResourceLinkItem } from "../src/core-contract";
-import { helperPaths, programs, setProgramsForTest, stagedPrograms, ytDlpStaged, type Programs } from "../src/extract/programs";
-import { KNOWN_VIDEO_HOSTS, isKnownVideoHost, isWeChatHost, pageShowsVideo } from "../src/extract/resolve/index";
-import { NOT_AVAILABLE_YET, type SignInSeam } from "../src/extract/seam";
-import { JobManager } from "../src/jobs";
+import type { ResourceLinkItem } from "@waifucave/clover-web/media";
+import { helperPaths, programs, setProgramsForTest, stagedPrograms, ytDlpStaged, type Programs } from "../src/programs";
+import { KNOWN_VIDEO_HOSTS, isKnownVideoHost, isWeChatHost, pageShowsVideo } from "@waifucave/clover-web/media";
+import { NOT_AVAILABLE_YET, type SignInSeam } from "@waifucave/clover-web/media";
+import { JobManager } from "@waifucave/clover-web/media";
 import { webTools, type CoreFetch, type ToolResult } from "../src/tools";
 import { makeFake, type Fake, type FakeConfig } from "./fake-ytdlp";
 
@@ -607,7 +607,8 @@ describe("the person's sign-in: only after a refusal, through MOSS's sign-in chi
     };
     walk(join(web, "host", "index.ts"));
     const files = [...seen].map((f) => f.slice(web.length + 1));
-    expect(files).toContain(join("src", "extract", "resolve", "ytdlp.ts"));
+    // The video engine is the web package's now: no copy of it is walked in this tree.
+    expect(files.some((f) => f.startsWith(join("src", "extract")))).toBe(false);
     expect(files).toContain(join("src", "signin.ts"));
     expect(files.filter((f) => /browsers|sign-in[\\/]/.test(f) || /cookies-from-browser/.test(readFileSync(join(web, f), "utf8")))).toEqual([]);
     expect(existsSync(join(web, "src", "extract", "signin"))).toBe(false);

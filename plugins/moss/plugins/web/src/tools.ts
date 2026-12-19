@@ -10,19 +10,18 @@
 // * **Only `https:`** (an `http:` address is upgraded); an address with a user name or password is refused.
 // * **What a page says is cut** to `WEB_FETCH_TEXT_MAX_CHARS`, and its text is labelled as the page's, never the user's.
 import { rm } from "node:fs/promises";
-import { programs as stagedPrograms } from "./extract/programs";
+import { programs as stagedPrograms } from "./programs";
 import { tmpdir } from "node:os";
 import { convertFetchedHtmlPage, createExaMcpHttpTransport, createExaSearchClient, isDomainBlocked, mergeDomainLists, unfetchableUrlReason, upgradeToHttps, type ExaSearchClient, type ExaSearchResult } from "@waifucave/clover-web";
-import type { ResourceLinkItem } from "./core-contract";
 import {
-  describeSaved, findMedia, fmtBytes, kindOf, oneLine, pageTitle, planPageMedia, saveResponse, savePageMedia, statFree, videoCapBytes, videoLimitBytes, WEB_FETCH_TOTAL_MS,
-  type CoreFetch, type MediaCtx, type MediaMode, type Saved,
-} from "./media";
-import { CONTAINERS, type Container } from "./extract/resolve/ytdlp";
-import { isDashUrl, isKnownVideoHost, isWeChatHost, pageHasDash, pageShowsVideo } from "./extract/resolve/index";
-import { NOT_INSTALLED, viaDirect, viaWeChat, viaYtDlp, type VideoOptions, type VideoResult, type Wanted } from "./video";
+  CONTAINERS, NOT_INSTALLED, describeSaved, findMedia, fmtBytes, isDashUrl, isKnownVideoHost, isWeChatHost, kindOf, oneLine, pageHasDash, pageShowsVideo, pageTitle, planPageMedia, saveResponse, savePageMedia, statFree, viaDirect, viaWeChat, viaYtDlp, videoCapBytes, videoLimitBytes, WEB_FETCH_TOTAL_MS,
+  type Container, type CoreFetch, type MediaCtx, type MediaMode, type ResourceLinkItem, type Saved, type VideoOptions, type VideoResult, type Wanted,
+} from "@waifucave/clover-web/media";
 
-export type { CoreFetch } from "./media";
+export type { CoreFetch } from "@waifucave/clover-web/media";
+
+/** MOSS's name in the media half's answers, and where its largest-video limit is set. */
+const MEDIA_WORDS = { app: "MOSS", limitPlace: "the plugin's settings (Largest video WebFetch saves)" } as const;
 
 export interface ToolResult {
   content: ({ type: "text"; text: string } | ResourceLinkItem)[];
@@ -222,7 +221,7 @@ export function webTools(o: WebToolsOptions) {
     if (outer.aborted) ac.abort();
     const timer = setTimeout(() => { timedOut = true; ac.abort(); }, o.totalMs ?? WEB_FETCH_TOTAL_MS);
     const ctx: MediaCtx = {
-      fetch: o.fetch, signal: ac.signal, cancelled: () => outer.aborted, blocked,
+      fetch: o.fetch, signal: ac.signal, cancelled: () => outer.aborted, blocked, words: MEDIA_WORDS,
       tmpDir: (o.tmpDir ?? tmpdir)(), freeBytes: o.freeBytes ?? statFree, deadlineAt: Date.now() + (o.totalMs ?? WEB_FETCH_TOTAL_MS), askedUrl: url.toString(), videoCap: videoCapBytes(o.maxVideoMB?.()), ...(videoLimitBytes(o.maxVideoMB?.()) === undefined ? {} : { videoLimit: videoLimitBytes(o.maxVideoMB?.())! }), written: new Set(),
     };
     try {
@@ -245,11 +244,14 @@ export function webTools(o: WebToolsOptions) {
     ctx.written.clear();
   }
 
+  /** The video options with MOSS's staged programs as the default (a test hands its own paths instead). */
+  const videoOpts = (): VideoOptions => ({ programs: stagedPrograms, ...(o.video ?? {}) });
+
   /** One try at saving a video from `address` with the site tools; a stop's reason is a note for the model. */
   async function tryVideo(address: URL | string, ctx: MediaCtx, want: Wanted, how: "ytdlp" | "wechat" = "ytdlp"): Promise<VideoResult> {
     const href = typeof address === "string" ? address : address.toString();
     try {
-      return how === "wechat" ? await viaWeChat(ctx, href, o.video ?? {}) : await viaYtDlp(ctx, href, want, o.video ?? {});
+      return how === "wechat" ? await viaWeChat(ctx, href, videoOpts()) : await viaYtDlp(ctx, href, want, videoOpts());
     } catch (err) {
       if (ctx.signal.aborted) throw err;
       return { kind: "stopped", text: `the video tool failed: ${err instanceof Error ? err.message : String(err)}` };
@@ -323,7 +325,7 @@ export function webTools(o: WebToolsOptions) {
       if (direct.kind === "video" || direct.kind === "audio") {
         let r: VideoResult;
         try {
-          r = await viaDirect(ctx, finalUrl, direct, res.headers.get("content-length") !== null && Number.isFinite(length) && length > 0 ? length : undefined, o.video ?? {});
+          r = await viaDirect(ctx, finalUrl, direct, res.headers.get("content-length") !== null && Number.isFinite(length) && length > 0 ? length : undefined, videoOpts());
         } catch (err) {
           if (signal.aborted) throw err;
           return text(`${url.toString()} was not saved: ${err instanceof Error ? err.message : String(err)}.`, true);
@@ -388,7 +390,7 @@ export function webTools(o: WebToolsOptions) {
   /** The Media section after a page's text, and the files' links. A media failure never fails the page. */
   async function pageMedia(html: string, base: string, mode: MediaMode, ctx: MediaCtx): Promise<{ text: string; links: ResourceLinkItem[]; savedVideo: boolean }> {
     const line = (t: string) => defusePage(oneLine(t).slice(0, 400));
-    const plan = planPageMedia(findMedia(html, mode === "all"), base, mode, blocked());
+    const plan = planPageMedia(findMedia(html, mode === "all"), base, mode, blocked(), MEDIA_WORDS);
     const refusedNotes = plan.refused.slice(0, 8).map((r) => `- ${line(r.raw)} was not saved: it ${line(r.why)}.`);
     const any = plan.video.length + plan.image.length > 0;
     const none = "Media: none found. Only the media a page itself declares (and, with media: \"all\", what its main text holds) is read.";

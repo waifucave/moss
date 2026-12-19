@@ -199,7 +199,7 @@ export function signFeeds(plan: ReleasePlan, read: (dir: string, name: string) =
  *  (deno, ffmpeg). The versions are the ones plugins/moss/moss.build.json pins (a test holds them together). */
 export const BUNDLED_SOURCES = { ytDlp: "2026.12.06", deno: "2.9.9", ffmpeg: "v9.1-moss.1" } as const;
 export function sourceOfBundledPrograms(version: string): string {
-  const doc = `https://github.com/waifucave/moss/blob/v${version}/plugins/moss/plugins/web/src/extract/THIRD-PARTY.md`;
+  const doc = `https://github.com/waifucave/moss/blob/v${version}/plugins/moss/plugins/web/THIRD-PARTY.md`;
   return [
     "## Source of bundled programs",
     "",
