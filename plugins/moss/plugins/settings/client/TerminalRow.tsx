@@ -1,6 +1,9 @@
 // "Use moss in the terminal": one switch, its state read from the engine (`cli.path.get`, which reads the person's shell startup file, or
 // on Windows their Path, every time), and the person's press sent as `cli.path.set` (the app's door lets it through only right after that
-// press). The line under it is the engine's. An engine without the calls, or no host call, draws nothing.
+// press). The engine's line sits behind the question mark beside the title while the switch is offered; with no switch it is the
+// only reason shown, so it stays under the title, and so does what the engine said when a press didn't make the change. An engine
+// without the calls, or no host call, draws nothing.
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { S } from "./strings";
 
@@ -23,13 +26,14 @@ export function TerminalRow({ call: given }: { call: ((method: string, params: u
     if (busy || !row.available) return;
     setBusy(true);
     setNote(undefined);
-    void call("cli.path.set", { on: !row.on }).then(setRow, () => setNote(S.terminalFailed)).finally(() => setBusy(false));
+    const want = !row.on;
+    void call("cli.path.set", { on: want }).then((r) => { setRow(r); if (r.on !== want) setNote(r.say); }, () => setNote(S.terminalFailed)).finally(() => setBusy(false));
   };
   return (
     <div className="cl-settings__row" role="group" aria-labelledby={id} data-item="terminal" data-terminal={row.on ? "on" : "off"}>
       <div className="cl-settings__text">
-        <span className="cl-settings__label" id={id}>{S.terminal}</span>
-        <span className="cl-settings__detail" data-terminal-say>{row.say}</span>
+        <span className="cl-settings__label" id={id}>{S.terminal}{row.available ? <HelpMark text={row.say} /> : null}</span>
+        {row.available ? null : <span className="cl-settings__detail" data-terminal-say>{row.say}</span>}
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <span className="cl-settings__control">

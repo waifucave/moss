@@ -679,7 +679,7 @@
       "shape": "single",
       "declaredBy": "app",
       "botsOffer": false,
-      "doc": "The main window's root: the shell, which declares every other spot.",
+      "doc": "A window's root: the shell, which declares every other spot. `session`: set in a window given to one session (a session window).",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -688,7 +688,11 @@
       "props": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "session": {
+            "type": "string"
+          }
+        }
       }
     },
     {

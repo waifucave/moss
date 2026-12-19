@@ -5,3 +5,7 @@ export const ACCOUNT_SIGNED_OUT_FILE = ".account-signed-out";
 /** The marker a scene with its own set of waiting cards writes in the render folder ("three", "long" or "default"); the render script watches it and has the fake
  *  engine raise and resolve cards to match (so every scene draws the same way in a run of one scene and in a full run). */
 export const CARD_SET_FILE = ".card-set";
+
+/** The marker the long-model scene writes in the render folder while it is drawn: the fake engine's `models.list` then names Juniper's
+ *  model with a title of about 140 characters (scripts/render.ts passes its path). */
+export const LONG_MODELS_FILE = ".long-models";

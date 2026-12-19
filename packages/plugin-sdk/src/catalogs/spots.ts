@@ -68,8 +68,8 @@ export const MAIN_ROUTES = ["agent", "settings", "plugins", "app", "start"] as c
 
 export const SPOTS: readonly SpotInfo[] = [
   // The app's core points (§5.3).
-  { name: "app.root", shape: "single", declaredBy: "app", botsOffer: false, fields: none, props: none,
-    doc: "The main window's root: the shell, which declares every other spot." },
+  { name: "app.root", shape: "single", declaredBy: "app", botsOffer: false, fields: none, props: z.object({ session: z.string().optional() }),
+    doc: "A window's root: the shell, which declares every other spot. `session`: set in a window given to one session (a session window)." },
   { name: "app.surface", shape: "list", declaredBy: "app", botsOffer: false, context: ["surface", "os"], fields: titledOpt,
     props: z.object({ surface: z.string() }),
     doc: "Top-level floating windows, such as the island and the Dispatch pill; `window` says how they float." },

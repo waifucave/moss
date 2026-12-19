@@ -458,6 +458,9 @@ export function ownCardPage(input: {
   /** A plugin's OK card or update card: the page offers a Review (the owner's ruling, 2026-11-13), advice the app
    *  fetches for this page alone and shows as text; it never answers the card. */
   reviewable?: boolean;
+  /** A card MOSS can't answer from here (the engine's card about MOSS's own new key: answer-key.ts `isOwnKeyCard`): no button is
+   *  offered, and this one line says where it can be answered, before any press. */
+  notHere?: string;
 }): string {
   // The fields in the core's own order (§5.5), read at once.
   const fields = CARD_FIELD_ORDER.filter((name) => {
@@ -679,8 +682,8 @@ export function ownCardPage(input: {
 ${pairHtml ?? `${preview}\n${all}`}
 ${kidsHtml(kids)}
 ${review}
-<div class="own-foot">${input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons">${buttons}</div>
-<p class="state" data-state="waiting" role="status"></p>${footnote}</div>
+${input.notHere !== undefined ? `<div class="own-foot" data-not-here="yes"><p class="state not-here" data-state="not-here" role="status">${esc(input.notHere).replace(/\u0060([^\u0060]+)\u0060/g, "<code>$1</code>")}</p>${footnote}</div>` : `<div class="own-foot">${input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons">${buttons}</div>
+<p class="state" data-state="waiting" role="status"></p>${footnote}</div>`}
 </main>`, "seal-own", true, script);
 }
 
@@ -881,6 +884,7 @@ body:has(.seal-button.glyph) .state { display: none }
 .seal-button[data-again] { animation: seal-again 600ms ease-out 2 }
 @keyframes seal-again { 0% { box-shadow: 0 0 0 0 var(--seal-muted, #8888) } 100% { box-shadow: 0 0 0 6px transparent } }
 .state { margin: 0; font-size: 0.85em; color: var(--moss-card-muted, var(--seal-muted)); min-height: 1.2em }
+.own .state.not-here { font-size: 0.9em; color: var(--moss-card-text, var(--seal-text)) }
 .hidden { visibility: hidden }
 /* The app's own card. */
 /* The card is the window: a frameless transparent window holds one rounded card with a hairline rim, as the island's card is, in the

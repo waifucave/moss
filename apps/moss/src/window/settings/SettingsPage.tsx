@@ -18,6 +18,7 @@ import type { Level } from "@waifucave/moss-protocol";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
 import { Card, Pending, Waiting } from "./card";
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { BotPanel } from "../bots/BotPanel";
 
 export const LEVELS: readonly { value: Level; label: string }[] = [
@@ -353,10 +354,9 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
   const lapsed = ticking && p.expiresAt! <= now;
   return (
     <div className="ma2-pair" data-pairing>
-      <h3 className="small">Pair a device</h3>
+      <h3 className="small">Pair a device<HelpMark text="Show a code here and enter it on the other device, or enter the code another device shows. No account needed." /></h3>
       {p === undefined ? (
         <>
-          <p className="muted small">Show a code here and enter it on the other device, or enter the code another device shows. No account needed.</p>
           <div className="ma2-pair__row">
             <button type="button" className="text-button" data-pair-begin onClick={() => run(bridge().pairBegin())}>Show a code</button>
             <form className="ma2-pair__row" onSubmit={(e) => { e.preventDefault(); if (code.trim() !== "") run(bridge().pairJoin(code.trim())); }}>

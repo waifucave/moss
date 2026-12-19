@@ -5471,9 +5471,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             pathFolders,
           }];
         };
+        // The held-link targets the off-the-loop look hands over for a session's next draw, once: `sandboxLookOf`
+        // puts the value here and `sandboxOf` takes it (and passes it into the draw), so the draw the look was made
+        // for reads no link and gets exactly the settings computed. A draw with nothing handed over looks itself.
+        const handedHeldLinks = new Map<string, readonly string[]>();
         const sandboxOf = (ctx: BotSessionContext) => {
           const [policy, o] = drawArgsOf(ctx);
-          return blocking("bot sandbox: draw", () => botSandboxSettings(policy, o));
+          const heldLinks = handedHeldLinks.get(ctx.sessionId);
+          handedHeldLinks.delete(ctx.sessionId);
+          return blocking("bot sandbox: draw", () => botSandboxSettings(policy, heldLinks === undefined ? o : { ...o, heldLinks }));
         };
         // The draw's look for repositories made ahead off the event loop (`botSandboxLookOffLoop`): an async caller awaits it,
         // and the synchronous draw right after finds it and walks nothing. A failure leaves the draw to look itself.
@@ -5481,8 +5487,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Never a throw, synchronous or not: what waits on it goes on, and the draw after it answers as it did before.
           try {
             const [policy, o] = drawArgsOf(ctx);
-            await botSandboxLookOffLoop(policy, o);
-          } catch { /* the draw looks itself */ }
+            const heldLinks = await botSandboxLookOffLoop(policy, o);
+            handedHeldLinks.delete(ctx.sessionId);
+            handedHeldLinks.set(ctx.sessionId, heldLinks);
+            while (handedHeldLinks.size > 64) handedHeldLinks.delete(handedHeldLinks.keys().next().value!);
+          } catch { handedHeldLinks.delete(ctx.sessionId); /* the draw looks itself */ }
         };
         // Windows (lane WS): a bot's Bash and PowerShell are the core's (fence/win-shell-tools.ts), run through the fence's
         // Windows leg and held to the same settings the runtime gets (`sandboxOf`, under the driver's floors), since the

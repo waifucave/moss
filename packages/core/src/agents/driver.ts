@@ -2,7 +2,9 @@
 // agent's state, log, queue and task notifications; this runs its turns on the agent.
 //
 // * It can't fold (`canFold: false`): ACP has no standard mid-turn input, so the host queues a message that arrives
-//   during a turn and sends it as the next prompt (S5 §8).
+//   during a turn and sends it as the next prompt (S5 §8). Where the agent's quirks name a way to reach a running turn
+//   (`turns.steering`, Codex's adapter), the person's message is steered into it instead (`canSteer`, `steer`); one the
+//   agent refuses waits for the next turn as before.
 // * The agent starts lazily, in the first turn, so `Agent` returns at once (§9.3 "starts a background agent and
 //   returns at once"). A sign-in the agent needs, a crash, or a stall ends the turn `failed` with that reason, and the
 //   agent's process is ended with it, since the host gives a failed session no further turns.
@@ -13,7 +15,7 @@
 // * The user's interrupt is ACP's `session/cancel`; `stop` cancels, then ends the agent's process group.
 // * Everything recorded and the turn's final text pass `redact` first (review 9): the bridge's token must not reach the
 //   session's log through the agent's own words or a tool call's input.
-import type { AgentEvent, AgentSession, AgentTurnEnd } from "../contracts/agent-backend";
+import { AGENT_STALL_MS, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
 import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import { THINKING_TEXT_MAX_LENGTH, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -144,6 +146,8 @@ export class AgentDriver implements SessionDriver {
   #signal: AbortSignal | undefined;
   #stopping = false;
   #stalled = false;
+  /** The limit the watchdog found run out, for the turn's end. */
+  #stalledMs = AGENT_STALL_MS;
   #ended = false;
   #pendingModel: { model: string; effort?: string } | undefined;
   /** The `agent_started` record of the running process was made (by the first turn that ran on it). */
@@ -408,7 +412,7 @@ export class AgentDriver implements SessionDriver {
 
   async #failStalled(): Promise<TurnEnd> {
     await this.#release();
-    return { reason: "failed", failure: "stalled", text: "The agent made no progress for 10 minutes, so MOSS stopped it." };
+    return { reason: "failed", failure: "stalled", text: `The agent made no progress for ${Math.round(this.#stalledMs / 60_000)} minutes, so MOSS stopped it.` };
   }
 
   async #fail(err: unknown): Promise<TurnEnd> {
@@ -423,11 +427,28 @@ export class AgentDriver implements SessionDriver {
     await this.#session?.cancel();
   }
 
-  /** The watchdog found no progress for 10 minutes: the turn ends `failed`, `stalled`. */
-  async stall(): Promise<void> {
+  /** The watchdog found no progress for `limitMs` (10 minutes by default): the turn ends `failed`, `stalled`. */
+  async stall(limitMs: number = AGENT_STALL_MS): Promise<void> {
     if (this.#stopping || this.#ended) return;
     this.#stalled = true;
+    this.#stalledMs = limitMs;
     await this.#session?.stop();
+  }
+
+  /** Whether the person's message can be steered into the running turn now: a turn runs on an agent whose session can. */
+  canSteer(): boolean {
+    return this.#origin !== undefined && !this.#stopping && !this.#stalled && this.#session?.steer !== undefined && this.#session.canSteer?.() === true;
+  }
+
+  /** Steers the person's message into the running turn (`canSteer`). A turn that ended meanwhile, or a session that
+   *  can't, is `refused`: nothing reached the agent, so the host puts it in line for the next turn. */
+  async steer(input: TurnInput): Promise<SteerOutcome> {
+    const session = this.#session;
+    if (!this.canSteer() || session?.steer === undefined) return "refused";
+    let prompt: Awaited<ReturnType<AgentDriverOptions["promptOf"]>>;
+    try { prompt = await this.#opts.promptOf(input); } catch { return "refused"; }
+    if (!this.canSteer() || this.#session !== session) return "refused";
+    return await session.steer(prompt).catch((): SteerOutcome => "unclear");
   }
 
   async setModel(model: string, effort?: string): Promise<void> {

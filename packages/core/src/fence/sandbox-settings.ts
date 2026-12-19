@@ -31,6 +31,7 @@ import { renamedFromHomes } from "../other-installs";
 import { blocking, count, during } from "../loop-watch";
 import { createHash } from "node:crypto";
 import { closeSync, constants as fsConstants, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
+import { lstat as lstatAsync, readlink as readlinkAsync, realpath as realpathAsync } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Level, Os } from "@waifucave/moss-protocol";
@@ -396,6 +397,9 @@ export interface BotSandboxOptions {
   os?: Os;
   /** Tests: draw the folders a bot can fill from the engine's records on any OS (`SandboxSettingsOptions.fromRecords`). */
   fromRecords?: boolean;
+  /** The held-link targets already worked out off the loop for this draw (`heldLinkTargetsAsync`, handed over by the
+   *  caller that awaited the look): used as given, so the draw reads no link. Without it the draw looks itself. */
+  heldLinks?: readonly string[];
 }
 
 /** The write roots a draw is made over, and what its look for repositories is given: the one computation the draw and the
@@ -431,11 +435,22 @@ function runLaterLookOf(roots: readonly string[], o: { userHome: string; mossHom
 }
 
 /** The look for repositories a draw at these options will ask for, made now off the event loop and kept for that draw
- *  (`runLaterLookOffLoop`): an async caller awaits it before a synchronous draw, which then finds it and walks nothing. */
-export async function botSandboxLookOffLoop(policy: SandboxPolicy, o: BotSandboxOptions): Promise<void> {
+ *  (`runLaterLookOffLoop`): an async caller awaits it before a synchronous draw, which then finds it and walks nothing.
+ *  It also works out the draw's held-link targets off the loop (`heldLinkTargetsAsync`, for the draw's own roots and
+ *  held names) and hands them back: the caller passes that value into the draw (`heldLinks`), once, so the draw reads
+ *  no link and denies exactly what the look computed. */
+export async function botSandboxLookOffLoop(policy: SandboxPolicy, o: BotSandboxOptions): Promise<string[]> {
   const { os, granted, roots } = drawnRoots(policy, o);
   const look = runLaterLookOf(roots, { userHome: o.userHome, mossHome: o.mossHome, os, ownBudgetRoots: granted, level: o.level });
   await runLaterLookOffLoop(look.roots, look.o);
+  return heldLinkTargetsAsync(look.roots, runLaterNamesOf(look.roots, look.o), { userHome: o.userHome, os, mossHome: o.mossHome });
+}
+
+/** The held names `shellRunLaterDenies` draws for `roots` at `o` (its git holding by the look's completeness, read from
+ *  the look kept for these roots): the names an off-the-loop held-links look is given, so it is the draw's own list. */
+function runLaterNamesOf(roots: readonly string[], o: ConfigNamedOptions): string[] {
+  const scan = configNamed(roots, o);
+  return heldNames({ git: o.git === "whole" || (o.git === "hooks-config" && !scan.complete) });
 }
 
 export function botSandboxSettings(policy: SandboxPolicy, o: BotSandboxOptions): SandboxSettingsConfig {
@@ -449,7 +464,7 @@ export function botSandboxSettings(policy: SandboxPolicy, o: BotSandboxOptions):
   // Every OTHER MOSS home on this account is held whole too (the other profile's, the homes MOSS was renamed from, the ones other engines recorded): a start-up
   // file or a plugin written there is loaded by that engine, outside this sandbox (`shellRunLaterDenies`' `.moss` is a name under a root, never a root itself).
   const otherMossHomes = blocking("bot sandbox: other MOSS homes", () => [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomeSpellings(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && realOrSelf(h) !== realOrSelf(o.mossHome) && drawable(h)));
-  const runLater = [...blocking("bot sandbox: run-later denies", () => shellRunLaterDenies(runLaterLookOf(roots, { userHome: o.userHome, mossHome: o.mossHome, os, ownBudgetRoots: granted, level: o.level }).roots, { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted, ...(o.level === undefined ? {} : { level: o.level }) })), ...otherMossHomes, ...secrets];
+  const runLater = [...blocking("bot sandbox: run-later denies", () => shellRunLaterDenies(runLaterLookOf(roots, { userHome: o.userHome, mossHome: o.mossHome, os, ownBudgetRoots: granted, level: o.level }).roots, { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted, ...(o.level === undefined ? {} : { level: o.level }), ...(o.heldLinks === undefined ? {} : { heldLinks: o.heldLinks }) })), ...otherMossHomes, ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing
   // there anyway; leaving it out says so). None is, for the folders MOSS draws (sandbox-settings.test's invariant).
   // Windows (lane PW, run 46661513296's missing note): a root that IS one of the PATH folders stays in the list here, so
@@ -592,7 +607,7 @@ export function runLaterByName(path: string, o: { userHome: string; mossHome: st
  *  On Linux the runtime holds a glob's matches that exist when a command starts, and puts away after it what a command
  *  made at a held place: a `.git` made fresh there is only taken away after the run (under every root alike: the home
  *  at the wider levels, a granted folder). */
-export function shellRunLaterDenies(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; pathFolders: readonly string[]; ownBudgetRoots?: readonly string[]; level?: Level }): string[] {
+export function shellRunLaterDenies(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; pathFolders: readonly string[]; ownBudgetRoots?: readonly string[]; level?: Level; heldLinks?: readonly string[] }): string[] {
   const p = o.os === "windows" ? win32 : posix;
   const sep = p.sep;
   // From `/`, one per name: on macOS Seatbelt matches a regex as each path is opened; on Linux the agent runtime walks a
@@ -633,7 +648,9 @@ export function shellRunLaterDenies(roots: readonly string[], o: { userHome: str
     for (const f of pathFolders) if (!CONTROL.test(f) && roots.some((r) => isInsideOrSame(f, r, o.os) || isInsideOrSame(r, f, o.os))) out.push(f);
   });
   out.push(...scan.places.filter((x) => !CONTROL.test(x)));
-  out.push(...blocking("bot sandbox: link chains", () => heldLinkTargets(roots, names, { userHome: o.userHome, os: o.os, mossHome: o.mossHome })).filter((x) => !CONTROL.test(x)));
+  // Handed over already worked out off the loop (`heldLinkTargetsAsync`): used as given, no link read here. Without a
+  // hand-over the draw looks itself, as before.
+  out.push(...(o.heldLinks === undefined ? blocking("bot sandbox: link chains", () => heldLinkTargets(roots, names, { userHome: o.userHome, os: o.os, mossHome: o.mossHome })) : o.heldLinks).filter((x) => !CONTROL.test(x)));
   return [...new Set(out)];
 }
 
@@ -655,7 +672,8 @@ const LINK_HOPS_MAX = 40;
  * needn't be a root for its link's target to be one), one `lstat` each. Not looked up (the stated gap): a name with a
  * wildcard or a folder in it (`~/.config/git`), and a link deeper than a root's top level. Windows' junctions as held
  * names are untested (a Windows fence test is lane WA's follow-up). Each lookup is a synchronous `lstat`, so a root on a
- * file system that doesn't answer holds the draw that long (no bound is possible there).
+ * file system that doesn't answer holds the draw that long (no bound is possible there). `heldLinkTargetsAsync` gives
+ * the same answer off the loop; a draw handed that answer (`heldLinks`) reads no link here.
  */
 export function heldLinkTargets(roots: readonly string[], names: readonly string[], o: {
   userHome: string; os: Os; mossHome?: string;
@@ -716,6 +734,68 @@ function linkChain(start: string, f: { p: typeof posix; lstat: (x: string) => { 
   return { links, end: f.realpath(cur) ?? cur };
 }
 
+/** `heldLinkTargets` off the event loop (each disk call on node:fs/promises), step for step: the same plain names, the
+ *  same folders looked in, the same chains in the same order and the same answers (a row holds the two to the same
+ *  result). A draw handed this answer (`shellRunLaterDenies`' `heldLinks`, before its settings are built) reads no
+ *  link. The synchronous twin stays for draws no off-the-loop look was made for. */
+export async function heldLinkTargetsAsync(roots: readonly string[], names: readonly string[], o: {
+  userHome: string; os: Os; mossHome?: string;
+  lstat?: (p: string) => Promise<{ isSymbolicLink(): boolean } | undefined>;
+  readlink?: (p: string) => Promise<string | undefined>;
+  realpath?: (p: string) => Promise<string | undefined>;
+}): Promise<string[]> {
+  const p = o.os === "windows" ? win32 : posix;
+  const lstat = o.lstat ?? ((x: string) => { count("bot sandbox: link lookups"); return lstatAsync(x).catch(() => undefined); });
+  const readlink = o.readlink ?? ((x: string) => readlinkAsync(x).catch(() => undefined));
+  const realpathNative = (realpathAsync as unknown as { native?: typeof realpathAsync }).native ?? realpathAsync;
+  const realpath = o.realpath ?? ((x: string) => { count("bot sandbox: links resolved"); return realpathNative(x).catch(() => undefined); });
+  const plain = names.filter((n) => !/[*?[\]{}]/.test(n) && !n.includes("/") && !n.includes("\\"));
+  const protectedPlaces = [...roots, ...(o.mossHome !== undefined ? [o.mossHome] : [])];
+  // A path is denied only in a write root, and never one that is or holds a root, the bot's folders (roots) or the MOSS home.
+  const deniable = (x: string) => roots.some((r) => isInsideOrSame(x, r, o.os)) && !protectedPlaces.some((r) => isInsideOrSame(r, x, o.os));
+  const out: string[] = [];
+  const dirs = [...new Set([...roots, o.userHome])];
+  count("bot sandbox: link roots", dirs.length); // folders looked in, each for every plain held name (dirs × names lookups)
+  for (const dir of dirs) {
+    for (const n of plain) {
+      const at = p.join(dir, n);
+      if ((await lstat(at))?.isSymbolicLink() !== true) continue;
+      const chain = await linkChainAsync(at, { p, lstat, readlink, realpath });
+      for (const link of chain.links) if (link !== at && deniable(link)) out.push(link);
+      if (chain.end !== undefined && chain.end !== at && deniable(chain.end)) out.push(chain.end);
+    }
+  }
+  return [...new Set(out)];
+}
+
+/** `linkChain` off the event loop, step for step. */
+async function linkChainAsync(start: string, f: { p: typeof posix; lstat: (x: string) => Promise<{ isSymbolicLink(): boolean } | undefined>; readlink: (x: string) => Promise<string | undefined>; realpath: (x: string) => Promise<string | undefined> }): Promise<{ links: string[]; end: string | undefined }> {
+  const { p } = f;
+  const links: string[] = [];
+  let parts = p.resolve(start).split(p.sep).filter(Boolean);
+  let cur = p.parse(p.resolve(start)).root;
+  let hops = 0;
+  while (parts.length > 0) {
+    const part = parts.shift()!;
+    const next = p.join(cur, part);
+    const st = await f.lstat(next);
+    if (st === undefined) {
+      // Missing from here on: the real path of what exists, plus the rest (a dangling link's end).
+      const base = (await f.realpath(cur)) ?? cur;
+      return { links, end: p.join(base, part, ...parts) };
+    }
+    if (!st.isSymbolicLink()) { cur = next; continue; }
+    if (++hops > LINK_HOPS_MAX) return { links, end: undefined };
+    links.push(next);
+    const target = await f.readlink(next);
+    if (target === undefined) return { links, end: undefined };
+    const resolved = p.resolve(cur, target);
+    parts = [...resolved.split(p.sep).filter(Boolean), ...parts];
+    cur = p.parse(resolved).root;
+  }
+  return { links, end: (await f.realpath(cur)) ?? cur };
+}
+
 /** How many folders the look for repositories' configs walks under all the roots together, each time it runs. */
 export const SCAN_BUDGET = 6_000;
 /** How long a look is kept: the sandbox is drawn at each turn's start, and a file tool's call during a background
@@ -766,9 +846,13 @@ export async function runLaterLookOffLoop(roots: readonly string[], o: ConfigNam
 }
 
 /** The look `shellRunLaterDenies` makes for these roots at these options, made now off the event loop
- *  (`runLaterLookOffLoop`): an async caller awaits it, and the synchronous draw right after finds it and walks nothing. */
-export async function shellRunLaterLookOffLoop(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; ownBudgetRoots?: readonly string[]; level?: Level }): Promise<void> {
-  await runLaterLookOffLoop(roots, { userHome: o.userHome, mossHome: o.mossHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots ?? [], git: gitModeOf(o.level) });
+ *  (`runLaterLookOffLoop`): an async caller awaits it, and the synchronous draw right after finds it and walks nothing.
+ *  It also hands back the draw's held-link targets, worked out off the loop for these roots and held names
+ *  (`heldLinkTargetsAsync`): the caller passes that value into the draw (`heldLinks`), once. */
+export async function shellRunLaterLookOffLoop(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; ownBudgetRoots?: readonly string[]; level?: Level }): Promise<string[]> {
+  const look: ConfigNamedOptions = { userHome: o.userHome, mossHome: o.mossHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots ?? [], git: gitModeOf(o.level) };
+  await runLaterLookOffLoop(roots, look);
+  return heldLinkTargetsAsync(roots, runLaterNamesOf(roots, look), { userHome: o.userHome, os: o.os, mossHome: o.mossHome });
 }
 
 /** When the newest look kept for a key began (the draw's own or one made off the loop), if any is kept. */
