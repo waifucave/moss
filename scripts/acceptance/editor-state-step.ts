@@ -229,6 +229,22 @@ async function trustPage(ctx: ExampleCtx, s: string): Promise<string> {
   });
 }
 
+/** The panel filled with the window, or the split back, by the panel tab row's own button, as a person presses it. The editor's
+ *  trust page and the modal editor its settings and keybindings files open in lay out wider than the panel a person starts with
+ *  (398 px in this window: the Trust button past its right edge, not within 45 s in run 50394632771; the modal's close mark at
+ *  420 px, off screen, in run 50410359792): filling the window is how a person reaches them, and the split goes back after. */
+async function fillPanel(ctx: ExampleCtx, s: string, filled: boolean): Promise<void> {
+  const width = async (): Promise<number> => Number(await ctx.cdp.evaluate(s, "window.innerWidth").catch(() => NaN));
+  const before = await width();
+  await pressInTree(ctx, filled ? "the panel's Fill button" : "the panel's Back button", "button", filled ? "=Fill the window with the panel" : "=Back to the conversation and the panel", 30_000);
+  const after = await until(filled ? "the editor's frame filled wide" : "the editor's frame back in the panel", 15_000, async () => {
+    const w = await width();
+    return Number.isFinite(w) && (filled ? w > before + 100 : w < before) ? w : undefined;
+  }).catch(() => undefined);
+  out(`state_panel_${filled ? "fill" : "split_back"} width=${before}->${after ?? "unread"}`);
+  if (after === undefined) fail(`the panel didn't ${filled ? "fill the window" : "split back"} (the editor's frame stayed ${before} px wide)`);
+}
+
 /** The ctrl+alt+shift+J chord pressed in the page, as the editor's keybinding service sees a key. */
 async function pressStateKey(ctx: ExampleCtx, s: string): Promise<void> {
   const base = { key: "J", code: "KeyJ", windowsVirtualKeyCode: 74, nativeVirtualKeyCode: 74, modifiers: 1 | 2 | 8 };
@@ -478,7 +494,10 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     const header0 = await trustPage(ctx, s);
     out(`state_trust_page_before=${JSON.stringify(header0)} says=${trustPageSays(header0)}`);
     if (trustPageSays(header0) !== "restricted") fail(`the editor's trust page doesn't say Restricted Mode before the trust: ${header0}`);
-    // The person trusts the folder: the trust page's own "Trust" button (never "Trust Parent").
+    // The person trusts the folder: first the panel fills the window (its own button), since the trust page's Trust button and
+    // the modal its settings files open in sit past the 398 px panel's right edge; the split goes back below, after both files.
+    await fillPanel(ctx, s, true);
+    // The trust page's own "Trust" button (never "Trust Parent").
     const button = await until("the trust page's Trust button", 15_000, () => ctx.cdp.centerOf(s, ".workspace-trust-editor .workspace-trust-buttons-row .monaco-button", "=Trust"));
     await ctx.cdp.click(s, button.x, button.y);
     const header1 = await until("the trust page saying the folder is trusted", 20_000, async () => {
@@ -494,6 +513,8 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     // A setting and a keybinding, in the editor's own files.
     await writeOwnFile(ctx, s, "Preferences: Open User Settings (JSON)", `{ "${STATE_SETTING.key}": ${STATE_SETTING.value}, "editor.minimap.enabled": true }`, join(userDir(ctx), "settings.json"), STATE_SETTING.key);
     await writeOwnFile(ctx, s, "Preferences: Open Keyboard Shortcuts (JSON)", `[{ "key": "${STATE_KEY.key}", "command": "${STATE_KEY.command}" }]`, join(userDir(ctx), "keybindings.json"), STATE_KEY.command);
+    // Both files written and closed: the split back, as the person leaves the panel.
+    await fillPanel(ctx, s, false);
     // The editors closed but the file, left open; then the side bar widened.
     await palette(ctx, s, "View: Close All Editors");
     out(`state_file_reopened_by=${await openFile(ctx, s)}`);
