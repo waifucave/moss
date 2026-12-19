@@ -13,6 +13,7 @@ public struct SettingsScreen: View {
     let onDone: () -> Void
     @Environment(\.nowMs) private var nowOverride
     @State private var helpEntry: SettingsEntry?
+    @State private var previewShard = false
     @State private var showingAddHost = false
     @State private var addHostModel: PairingModel?
     @State private var path: [SettingsPage] = []
@@ -44,6 +45,7 @@ public struct SettingsScreen: View {
             Group {
                 if let bot { botPage(bot) } else { firstPage }
             }
+                .navigationDestination(isPresented: $previewShard) { ShardPreview() }
                 .navigationDestination(for: SettingsPage.self) { page in
                     switch page {
                     case .phone: phonePage
@@ -53,6 +55,7 @@ public struct SettingsScreen: View {
         }
         .onAppear {
             // For pictures and tests (Debug): open at one tab.
+            if model.app == .code, opensAt == "shard" { previewShard = true; return }
             if bot == nil, let opensAt, !opensAt.hasPrefix("bot:"), path.isEmpty { path = [opensAt == "phone" ? SettingsPage.phone : SettingsPage.tab(opensAt, focus: nil)] }
         }
         .confirmationDialog("Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
@@ -167,6 +170,19 @@ public struct SettingsScreen: View {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
                     tabLink(.phone, symbol: "iphone", title: SettingsModel.phoneTabTitle, line: model.phoneLine, id: "settings-tab-phone")
+                }
+                if model.app == .code {
+                    Button { previewShard = true } label: {
+                        HStack(spacing: 14) {
+                            ShardFrame(size: 28, time: nil)
+                            Text("Shard")
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(Theme.subtle).accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings-shard")
                 }
                 if model.app == .moss, model.hosts.count > 1 {
                     Section {

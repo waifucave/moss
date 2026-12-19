@@ -54,7 +54,7 @@ struct SessionMap: View {
                     Button { open(row) } label: {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack {
-                                ShardFrame(row: row, size: 24, time: nil)
+                                AgentMarkView(backend: row.backend, size: 22)
                                 Text(row.title ?? "Untitled").font(.headline).fadesWhenLong(wrapLines: 1)
                                 Spacer(minLength: 0)
                                 StateDot(state: row.badge.rawValue)

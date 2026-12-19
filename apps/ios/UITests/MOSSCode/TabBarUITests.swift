@@ -102,14 +102,15 @@ final class TabBarUITests: XCTestCase {
         XCTAssertFalse(app.tabBars.firstMatch.exists)
     }
 
-    func testSidebarKeepsTheIconPicker() {
-        let app = launch(["-screen", "sessions", "-scenario", "tabBar"])
-        let item = row(app, "Read the failing CI log")
-        XCTAssertTrue(item.waitForExistence(timeout: 30))
-        item.press(forDuration: 1)
-        XCTAssertTrue(app.buttons["Change icon"].waitForExistence(timeout: 10))
-        app.buttons["Change icon"].tap()
-        XCTAssertTrue(app.buttons["Use the default icon"].waitForExistence(timeout: 10))
+    func testSettingsShowsTheSharedShard() {
+        let app = launch(["-screen", "settings"])
+        let shard = app.buttons["settings-shard"]
+        XCTAssertTrue(shard.waitForExistence(timeout: 30))
+        shard.tap()
+        XCTAssertTrue(app.navigationBars["Shard"].waitForExistence(timeout: 10))
+        for title in ["Conversation header", "Home", "Tab row"] {
+            XCTAssertTrue(app.staticTexts[title].firstMatch.exists)
+        }
     }
 }
 

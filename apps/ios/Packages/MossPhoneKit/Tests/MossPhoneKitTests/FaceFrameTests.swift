@@ -1,4 +1,5 @@
 import QuartzCore
+import SwiftUI
 import XCTest
 @testable import MossPhoneKit
 
@@ -26,25 +27,24 @@ final class FaceFrameTests: XCTestCase {
 
     func testSessionCutIsCachedAndIndependentOfDisplaySize() throws {
         let library = ShardLibrary.shared
-        let live = try XCTUnwrap(library.cut("c1", stillSize: nil))
-        XCTAssertTrue(live === library.cut("c1", stillSize: nil))
-        let still = try XCTUnwrap(library.cut("c1", stillSize: 24))
+        let live = try XCTUnwrap(library.personalCut(stillSize: nil))
+        XCTAssertTrue(live === library.personalCut(stillSize: nil))
+        let still = try XCTUnwrap(library.personalCut(stillSize: 24))
         XCTAssertEqual(live.recipe.back, still.recipe.back)
         XCTAssertEqual(live.recipe.seam, still.recipe.seam)
-        XCTAssertNotEqual(live.recipe.back, library.cut("c2", stillSize: nil)?.recipe.back)
+        XCTAssertEqual(live.recipe.back, library.personalCut(stillSize: 64)?.recipe.back)
         XCTAssertFalse(live.pieces.isEmpty)
         XCTAssertFalse(still.pieces.isEmpty)
     }
 
-    func testCostOfRenderingFourWarmTabImages() {
-        let rows = (1...4).map { SessionRow(id: "c\($0)", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 0) }
-        func paint(_ t: Double) {
-            for row in rows { _ = BarTabImage.image(row: row, time: t, scheme: .dark, working: false) }
+    func testSessionIdentityDoesNotChangeTheDrawing() throws {
+        func paint(_ id: String) throws -> Data {
+            let row = SessionRow(id: id, computer: "Studio", status: .idle, startedAt: 0, updatedAt: 0)
+            let frame = ShardFrame(row: row, size: 64, time: nil).environment(\.colorScheme, .dark)
+            return try XCTUnwrap(ImageRenderer(content: frame).uiImage?.pngData())
         }
-        paint(0)
-        let start = CACurrentMediaTime()
-        for i in 1...40 { paint(Double(i) / 4) }
-        print(String(format: "SHARD four tab images ms=%.3f", (CACurrentMediaTime() - start) * 1000 / 40))
+        let first = try paint("c1")
+        XCTAssertEqual(first, try paint("c2"))
     }
 
     func testNoFramesWhileHiddenInTheBackgroundOrUnderReduceMotion() {

@@ -7,7 +7,9 @@ struct SessionListRow: View {
     let waiting: Bool
     var body: some View {
         HStack(spacing: 13) {
-            SessionShard(row: session, waiting: waiting, size: 48)
+            AgentMarkView(backend: session.backend, size: 28)
+                .frame(width: 40, height: 44)
+                .overlay(alignment: .bottomTrailing) { StateDot(state: waiting ? "Needs you" : session.badge.rawValue) }
             VStack(alignment: .leading, spacing: 2) {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
                     Text(session.title ?? "Untitled").font(.body.weight(.semibold)).fadesWhenLong()
@@ -26,7 +28,7 @@ struct SessionListRow: View {
         .accessibilityLabel("\(session.title ?? "Untitled"). \(AgentLook.of(session.backend).name)\(session.model.map { ", " + $0 } ?? ""). \(waiting || session.badge == .needsYou ? "Needs you" : (session.badge == .none ? "" : session.badge.rawValue))")
     }
     private var detail: String {
-        [session.model, session.branch].compactMap { $0 }.joined(separator: " · ")
+        [session.computer, session.model, session.branch].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

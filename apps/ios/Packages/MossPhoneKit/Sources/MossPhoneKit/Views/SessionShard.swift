@@ -45,7 +45,12 @@ final class ShardLibrary {
             "\nfunction cutForPhone(id) { return JSON.stringify(makeBot(id)); }")
     }
 
-    func cut(_ id: String, stillSize: CGFloat?) -> Cut? {
+    /// The generator needs a seed. Use one stable default until the paired computer supplies the person's selection.
+    func personalCut(stillSize: CGFloat?) -> Cut? {
+        cut("moss-code", stillSize: stillSize)
+    }
+
+    private func cut(_ id: String, stillSize: CGFloat?) -> Cut? {
         let key = "\(stillSize ?? 0):\(id)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         guard let json = context.objectForKeyedSubscript("cutForPhone")?.call(withArguments: [id])?.toString(),
@@ -57,21 +62,21 @@ final class ShardLibrary {
 }
 
 struct ShardFrame: View {
-    let row: SessionRow
+    var row: SessionRow? = nil
     var waiting = false
     var working = false
     let size: CGFloat
     let time: Double?
 
     var body: some View {
-        let cut = ShardLibrary.shared.cut(row.id, stillSize: time == nil ? size : nil)
-        let asleep = row.motion == .ended
-        let asking = waiting || row.badge == .needsYou
+        let cut = ShardLibrary.shared.personalCut(stillSize: time == nil ? size : nil)
+        let asleep = row?.motion == .ended
+        let asking = waiting || row?.badge == .needsYou
         Canvas { context, bounds in
             guard let cut else { return }
             let r = cut.recipe
             let t = time ?? 0
-            let thinking = !asking && row.motion == .running
+            let thinking = !asking && row?.motion == .running
             let busy = working && !asking
             func pulse(_ period: Double, _ offset: Double = 0) -> Double {
                 (1 - cos((t + offset) * 2 * .pi / period)) / 2
@@ -122,7 +127,7 @@ struct ShardFrame: View {
         .frame(width: size, height: size)
         .opacity(asleep && time == nil ? 0.65 : 1)
         .overlay(alignment: .bottomTrailing) {
-            if asking || row.status == .failed {
+            if asking || row?.status == .failed {
                 Circle().fill(asking ? Theme.waiting : Color(uiColor: .systemRed))
                     .frame(width: 7, height: 7)
                     .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
@@ -133,7 +138,7 @@ struct ShardFrame: View {
 }
 
 struct SessionShard: View {
-    let row: SessionRow
+    var row: SessionRow? = nil
     var waiting = false
     var working = false
     let size: CGFloat
@@ -142,7 +147,7 @@ struct SessionShard: View {
     @State private var visible = false
 
     var body: some View {
-        let still = reduce || Motion.stillForTests
+        let still = reduce || Motion.stillForTests || (!working && row?.motion != .running)
         TimelineView(.animation(minimumInterval: 0.25, paused: still || phase != .active || !visible)) { tick in
             ShardFrame(row: row, waiting: waiting, working: working, size: size,
                        time: still ? nil : tick.date.timeIntervalSinceReferenceDate)

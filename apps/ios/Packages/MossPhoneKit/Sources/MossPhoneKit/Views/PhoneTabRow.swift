@@ -3,6 +3,7 @@ import SwiftUI
 struct PhoneTabRow<Choice: Hashable>: View {
     @Binding var selection: Choice
     let items: [(Choice, String, String)]
+    var shardChoice: Choice? = nil
     @Namespace private var capsule
     @Environment(\.accessibilityReduceMotion) private var reduce
 
@@ -12,7 +13,13 @@ struct PhoneTabRow<Choice: Hashable>: View {
                 let (choice, title, symbol) = items[i]
                 let selected = choice == selection
                 Button { selection = choice } label: {
-                    Image(systemName: symbol)
+                    Group {
+                        if choice == shardChoice {
+                            ShardFrame(size: 23, time: nil).opacity(selected ? 1 : 0.65)
+                        } else {
+                            Image(systemName: symbol)
+                        }
+                    }
                         .font(.system(size: 19, weight: .medium))
                         .foregroundStyle(selected ? Color.primary : Theme.subtle)
                         .frame(width: 84, height: 44)
@@ -39,20 +46,21 @@ struct PhoneTabRow<Choice: Hashable>: View {
 }
 
 extension View {
-    func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, String)]) -> some View {
-        modifier(PhoneTabInset(selection: selection, items: items))
+    func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, String)], shardChoice: T? = nil) -> some View {
+        modifier(PhoneTabInset(selection: selection, items: items, shardChoice: shardChoice))
     }
 }
 
 private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     @Binding var selection: Choice
     let items: [(Choice, String, String)]
+    let shardChoice: Choice?
     @State private var keyboard = false
 
     func body(content: Content) -> some View {
         content
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                if !keyboard { PhoneTabRow(selection: $selection, items: items) }
+                if !keyboard { PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice) }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }

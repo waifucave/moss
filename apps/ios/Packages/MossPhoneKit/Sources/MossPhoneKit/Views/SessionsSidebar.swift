@@ -14,8 +14,6 @@ struct SessionsSidebar: View {
     let onBell: () -> Void
     let onNew: () -> Void
     let onNotices: () -> Void
-    /// The bar's actions on a row (the system tab bar has no menu of its own on a tab).
-    var onChangeIcon: ((SessionRow) -> Void)? = nil
     /// The hosts and the profile at the panel's bottom edge (not in the search tab).
     var hosts: [PairedHost] = []
     var onSwitchHost: ((PairedHost) -> Void)? = nil
@@ -85,11 +83,6 @@ struct SessionsSidebar: View {
                             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
-                            .contextMenu {
-                                if let onChangeIcon {
-                                    Button { onChangeIcon(s) } label: { Label("Change icon", systemImage: "square.grid.2x2") }
-                                }
-                            }
                         }
                     } header: {
                         Text(group.project).font(.footnote).foregroundStyle(Theme.subtle).textCase(nil)

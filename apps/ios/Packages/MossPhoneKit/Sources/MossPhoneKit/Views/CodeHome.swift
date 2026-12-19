@@ -2,14 +2,13 @@ import SwiftUI
 
 enum CodeTab: CaseIterable { case home, canvas, environments }
 
-/// A draft has no session ID. The shard's random seed stays local until a real session replaces it.
+/// The same shard wakes when the person begins a message.
 struct CodeHome: View {
     @Bindable var model: NewSessionModel
     let sessions: SessionsListModel
     let client: any EngineClient
     let host: PairedComputer
     let onOpen: (SessionRow, String) -> Void
-    @State private var seed = UUID().uuidString
     @State private var environments: [CodeEnvironment] = []
     @State private var folderPicker = false
     @State private var confirm = false
@@ -24,7 +23,7 @@ struct CodeHome: View {
         VStack(spacing: 10) {
             if !browsing {
                 VStack(spacing: 10) {
-                    FreshShard(seed: seed)
+                    SessionShard(working: focused && !model.firstMessage.isEmpty, size: BotTopBar.faceSize)
                     Text("What shall we work on?").font(.headline).foregroundStyle(Theme.subtle)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -160,19 +159,5 @@ struct CodeHome: View {
         model.firstMessage = ""
         model.pendingID = nil
         model.permission = nil
-    }
-}
-
-private struct FreshShard: View {
-    let seed: String
-    var body: some View {
-        Canvas { context, bounds in
-            guard let cut = ShardLibrary.shared.cut(seed, stillSize: bounds.width) else { return }
-            context.scaleBy(x: bounds.width / 1000, y: bounds.height / 1000)
-            context.fill(cut.back, with: .color(cut.seam))
-            for piece in cut.pieces { context.fill(piece, with: .color(.primary)) }
-        }
-        .frame(width: 64, height: 64)
-        .accessibilityHidden(true)
     }
 }

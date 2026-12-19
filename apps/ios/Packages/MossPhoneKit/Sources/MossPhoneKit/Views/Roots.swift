@@ -476,8 +476,7 @@ public struct MossCodeRoot: View {
     @State private var checked: Bool
     /// The tab bar, its sheets, and the grace the app asks for when it is put away.
     @State private var bar: TabBarModel
-    @State private var iconRow: SessionRow? = nil
-    @State private var showEditor: Bool
+    @State private var previewShard: Bool
     @State private var link: LinkKeeper
     @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
@@ -525,14 +524,13 @@ public struct MossCodeRoot: View {
         _showCards = State(initialValue: launch.screen == .cards)
         _showSettings = State(initialValue: launch.screen == .settings)
         _showNew = State(initialValue: launch.screen == .newSession)
-        _showEditor = State(initialValue: launch.screen == .barEdit)
+        _previewShard = State(initialValue: launch.screen == .barEdit || launch.screen == .barIcons)
         if launch.screen == .environments { _tab = State(initialValue: .environments) }
         if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
         _hostsRail = State(initialValue: HostsRailModel(client: c))
         if [.session, .barIcons, .barEdit].contains(launch.screen), let s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
             _path = State(initialValue: [s])
-            _iconRow = State(initialValue: launch.screen == .barIcons ? s : nil)
             tabBar.show(s.id)
         }
     }
@@ -550,8 +548,7 @@ public struct MossCodeRoot: View {
         showCards = false
         showNotices = false
         showNew = false
-        iconRow = nil
-        showEditor = false
+        previewShard = false
         if let next {
             let newSessions = SessionsListModel(client: client)
             let newBar = TabBarModel(
@@ -617,7 +614,7 @@ public struct MossCodeRoot: View {
                     .toolbarVisibility(.hidden, for: .tabBar)
                 } label: { Image(systemName: "desktopcomputer").accessibilityLabel("Environments") }
             }
-            .phoneTabs($tab, items: [(.home, "Home", "house"), (.canvas, "Canvas", "square.grid.2x2"), (.environments, "Environments", "desktopcomputer")])
+            .phoneTabs($tab, items: CodeTab.icons, shardChoice: .home)
         }
         .id(paired.id)
         .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.follow(whileOpen: sidebarOpen) }
@@ -668,7 +665,6 @@ public struct MossCodeRoot: View {
                         onPick: openRow,
                         onSettings: { sidebarOpen = false; showSettings = true }, onBell: { showCards = true },
                         onNew: { sidebarOpen = false; path = []; tab = .home }, onNotices: { showNotices = true },
-                        onChangeIcon: { iconRow = $0 },
                         hosts: hostsRail.hosts,
                         onSwitchHost: { host in
                             sidebarOpen = false
@@ -702,26 +698,13 @@ public struct MossCodeRoot: View {
         }
     }
 
-    /// The bar's own sheets.
-    private func barSheets<V: View>(_ v: V) -> some View {
-        v
-            .sheet(item: $iconRow) { row in
-                IconPickerSheet(row: row, current: bar.shownIcon(row),
-                                onPick: { id in iconRow = nil; Task { await bar.setIcon(row.id, to: id) } },
-                                onDefault: { iconRow = nil; Task { await bar.setIcon(row.id, to: nil) } },
-                                onDone: { iconRow = nil })
-            }
-            .sheet(isPresented: $showEditor) {
-                BarEditorSheet(model: bar, query: launch.barQuery, onDone: { showEditor = false })
-            }
-    }
-
-    private var cardsCovered: Bool { showCards || showSettings || showNew || showNotices || iconRow != nil || showEditor }
+    private var cardsCovered: Bool { showCards || showSettings || showNew || showNotices || previewShard }
 
     public var body: some View {
         Group {
             if let paired {
-                barSheets(living(pairedBody(paired), paired))
+                living(pairedBody(paired), paired)
+                .sheet(isPresented: $previewShard) { NavigationStack { ShardPreview() } }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, cardsCovered)
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
