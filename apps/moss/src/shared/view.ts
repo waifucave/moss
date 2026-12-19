@@ -266,15 +266,21 @@ export interface RoutineRow {
   pausedWhy?: string;
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
+  /** The model its file names for its runs, and its effort; absent: its bot's own model runs it. */
+  model?: string;
+  effort?: string;
   nextRunAt?: number;
 }
 
-/** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. */
+/** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `model`/`effort`:
+ *  a string sets it, null takes it out (the bot's own model runs it then). */
 export interface RoutineEdit {
   name?: string;
   schedule?: string;
   instructions?: string;
   paused?: boolean;
+  model?: string | null;
+  effort?: string | null;
 }
 
 /** One file of a bot's memory, as the engine serves it to MOSS (`memory.list`): read only here. */
