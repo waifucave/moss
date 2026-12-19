@@ -31,7 +31,7 @@ import { toBase64Url } from "../identity/bytes";
 import { decode, encode } from "./codec";
 import { mountTrace, mountTraceOn } from "../mount/trace";
 import { FrameReader, frame } from "./frames";
-import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS, nextRedialWaitMs } from "./timings";
+import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS, REDIAL_LADDER_MS, nextRedialWaitMs } from "./timings";
 import {
   ALPN_LINK, CLOSE_PROTOCOL, LIVE_STREAM_WINDOW, STREAM_WINDOW, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED, type DialTarget,
   type PathInfo, RESET_ABORTED, RESET_CONN_LOST, RESET_NOT_FOUND, WIRE_PRIORITY, type WireConn, type WireEndpoint,
@@ -121,7 +121,7 @@ const DEFAULTS = {
   idleTimeoutMs: LEGACY_IDLE_TIMEOUT_MS,
   helloTimeoutMs: 5_000,
   retireGraceMs: 5_000,
-  redialBackoffMs: [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000] as readonly number[],
+  redialBackoffMs: REDIAL_LADDER_MS,
   unpairedGraceMs: 60_000,
 };
 
@@ -298,7 +298,7 @@ export class MossLinkTransport implements LinkTransport {
     if (this.#closed) return;
     this.networkChanges++;
     this.#o.wire.networkChanged();
-    for (const l of this.#links.values()) if (l.wanted && !l.revoked) l.redialNow({ restartFastWindow: true });
+    for (const l of this.#links.values()) if (l.wanted && !l.revoked) l.redialNow();
   }
 
   async close(): Promise<void> {
@@ -706,12 +706,12 @@ class PeerLink implements Link {
     this.#changed();
   }
 
-  redialNow(o: { restartFastWindow?: boolean } = {}): void {
-    // This computer woke or changed network: the fast redial window begins again, from the early ladder.
-    if (o.restartFastWindow === true) {
-      this.#windowStart = this.#t.opts.clock.monotonic();
-      this.#attempt = 0;
-    }
+  redialNow(): void {
+    // A reset event dials at once and starts the ladder and the fast window again: this computer woke or changed
+    // network, or a person's action dialled now (`dialNow`). A device that has been unreachable long enough to be
+    // at the ladder's ceiling wait is therefore retried within seconds of any of those, not after the ceiling.
+    this.#windowStart = this.#t.opts.clock.monotonic();
+    this.#attempt = 0;
     this.#fullDueAt = undefined;
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
