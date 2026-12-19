@@ -13,6 +13,9 @@ data class BotFaceSpec(
     val seed: Long? = null,
 )
 
+data class PhoneRoutine(val id: String, val bot: String, val name: String, val state: String,
+    val schedules: List<String>, val nextRunAt: Long? = null, val pausedWhy: String? = null)
+
 enum class BotMood { idle, listening, thinking, working, asking, stuck, done, asleep }
 data class BotActivity(val id: String, val mood: BotMood, val since: Long)
 
@@ -358,6 +361,7 @@ class PairingException(val error: PairingError) : Exception(error.name)
 
 /** What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use). */
 sealed class EngineEvent {
+    data object AnswerFinished : EngineEvent()
     data class Activity(val row: BotActivity) : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()

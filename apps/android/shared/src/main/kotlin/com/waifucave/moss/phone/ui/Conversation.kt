@@ -2,6 +2,7 @@ package com.waifucave.moss.phone.ui
 
 import com.waifucave.moss.phone.vm.RECONNECTING_TEXT
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -129,6 +130,7 @@ fun ConversationScreen(
     onBrowser: (TabWatchModel) -> Unit = {},
     botRow: com.waifucave.moss.phone.vm.BotRow? = null,
     onSearch: (() -> Unit)? = null,
+    onRoutines: (Bot) -> Unit = {}, onBotSettings: (Bot) -> Unit = {},
     onBell: (() -> Unit)? = null,
 ) {
     val c = MossTheme.colors
@@ -170,6 +172,9 @@ fun ConversationScreen(
     }
     var expandedActions by remember(model) { mutableStateOf(emptySet<String>()) }
     val visible = remember(model.messages, expandedActions) { visibleActions(model.messages, expandedActions) }
+    val bot = botRow?.bot ?: (model.source as? ConversationModel.Source.OfBot)?.bot
+    val mood = botRow?.let { moodOf(it, waitingCards.isNotEmpty()) } ?: (bot?.state ?: BotState.idle).faceMood
+    val busyFace = bot != null && (mood == FaceMood.thinking || mood == FaceMood.working || model.turnLine != null)
     val rows = buildList<Item> {
         visible.forEachIndexed { i, m ->
             val prev = visible.getOrNull(i - 1)
@@ -177,7 +182,7 @@ fun ConversationScreen(
             add(Item.Msg(m, prev != null && prev.role != m.role))
         }
         waitingCards.forEach { add(Item.CardItem(it)) }
-        if (model.turnLine != null) add(Item.Status)
+        if (busyFace || model.turnLine != null) add(Item.Status)
     }
     val list = rememberLazyListState()
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
@@ -233,7 +238,7 @@ fun ConversationScreen(
 
     val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
     // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
-    val botAccent = remember(model) { (model.source as? ConversationModel.Source.OfBot)?.bot?.let { CardPalette.botAccent(it.name, it.face) } }
+    val botAccent = remember(bot?.name, bot?.face) { bot?.let { CardPalette.botAccent(it.name, it.face) } }
     val reply = remember(model, newestReply, model.isRunning, model.canPress, botAccent) {
         ReplyInterface(model.blocks, newestReply, model.isRunning, model.canPress, botAccent) { text -> model.sendPress(text) }
     }
@@ -241,10 +246,10 @@ fun ConversationScreen(
     DisposableEffect(model) { onDispose { if (!model.ownerDriven) model.blocks.close() } }
     // MOSS Code answers run the reading width with no bubble (as the desktop draws it); MOSS's bots keep their bubbles.
     val replyStyle = ReplyStyle.of(model.kind)
+    val side = if (replyStyle.hasBubble) 22.dp else 16.dp
     val appCtx = LocalContext.current
     CompositionLocalProvider(LocalReplyInterface provides reply) {
     // A bot's conversation has its own top (its face and name) drawn over the list, which passes under it; a session keeps its header row.
-    val bot = botRow?.bot ?: (model.source as? ConversationModel.Source.OfBot)?.bot
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
         if (bot == null) ConversationHeader(model, onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
@@ -262,7 +267,7 @@ fun ConversationScreen(
                 LazyColumn(
                     state = list, modifier = Modifier.fillMaxSize()
                         .fadingEdges(list, top = if (bot != null) BOT_TOP_HEIGHT else 0.dp, bottom = composerH).testTag("conversation-list"),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (bot != null) BOT_TOP_HEIGHT + 8.dp else 8.dp, bottom = composerH),
+                    contentPadding = PaddingValues(start = side, end = side, top = if (bot != null) BOT_TOP_HEIGHT + 8.dp else 8.dp, bottom = composerH),
                     // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
                 ) {
@@ -286,7 +291,7 @@ fun ConversationScreen(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { heading() })
                             is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
-                            } else MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp), onOpenReplyFile = { f ->
+                            } else MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp), accent = botAccent, onOpenReplyFile = { f ->
                                 scope.launch {
                                     val dir = java.io.File(appCtx.cacheDir, "reply-files")
                                     val fetched = model.fetchReplyFile(f, item.m, dir)
@@ -311,7 +316,12 @@ fun ConversationScreen(
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) },
                                 modifier = Modifier.padding(top = 6.dp))
-                            Item.Status -> StatusLine(model.turnLine ?: "", Modifier.padding(start = 4.dp, top = 2.dp))
+                            Item.Status -> if (bot != null) {
+                                BotFace(bot.name, bot.face, mood, 30.dp, Modifier.testTag("answer-face").semantics {
+                                    contentDescription = model.turnLine ?: "${bot.name} is ${mood.name}"
+                                    liveRegion = LiveRegionMode.Polite
+                                })
+                            } else StatusLine(model.turnLine ?: "", Modifier.padding(start = 4.dp, top = 2.dp))
                         }
                     }
                 }
@@ -359,7 +369,7 @@ fun ConversationScreen(
             },
         )
     }
-    if (bot != null) BotTop(bot, botRow?.let { moodOf(it, waitingCards.isNotEmpty()) } ?: (bot.state ?: BotState.idle).faceMood, onSearch, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onSearch, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
     // Under a bot's top, over the list (which passes under the top as it does): the line stays put wherever the person is.
     if (bot != null && model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = BOT_TOP_HEIGHT))
     }
@@ -392,7 +402,7 @@ private val BOT_CAPSULE_OVERLAP = 14.dp
  * alpha with a hairline and a soft shadow (no blur library). The face is the bot's, from its record, still when animations are off.
  */
 @Composable
-private fun BotTop(bot: Bot, mood: FaceMood, search: (() -> Unit)?, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
+private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () -> Unit, search: (() -> Unit)?, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT)
@@ -412,7 +422,7 @@ private fun BotTop(bot: Bot, mood: FaceMood, search: (() -> Unit)?, bell: (() ->
                     .semantics(mergeDescendants = true) { heading(); contentDescription = bot.name },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BotFace(bot.name, bot.face, mood, BOT_FACE, Modifier.testTag("bot-top-face"))
+                BotFace(bot.name, bot.face, mood, BOT_FACE, Modifier.testTag("bot-top-face").combinedClickable(onClickLabel = "Routines", onLongClickLabel = "Bot settings", onLongClick = settings, onClick = routines))
                 // The capsule overlaps the face's foot: its layout height is shorter than it draws, so the title's bottom is the capsule's.
                 val overlap = with(LocalDensity.current) { BOT_CAPSULE_OVERLAP.roundToPx() }
                 val density = LocalDensity.current
@@ -500,9 +510,11 @@ internal fun MessageRow(
     answered: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
     onOpenReplyFile: ((ChatReplyFile) -> Unit)? = null,
+    accent: String? = null,
 ) {
     val c = MossTheme.colors
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(20.dp)
+    val tint = accent?.takeIf { style.hasBubble }?.let { CardPalette.colour(it, c.dark) }
     when (message.role) {
         MessageRole.user -> Column(
             modifier.fillMaxWidth().padding(start = 64.dp).semantics(mergeDescendants = true) {
@@ -525,8 +537,8 @@ internal fun MessageRow(
                     FadingText(label, MossType.small, c.secondary, maxLines = 1, softWrap = false)
                 }
             }
-            Text(message.text, style = MossType.body, color = c.userBubbleText,
-                modifier = Modifier.background(c.userBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp))
+            Text(message.text, style = MossType.body, color = if (tint == null) c.userBubbleText else Color.Black,
+                modifier = Modifier.background(tint ?: c.userBubble, shape).padding(horizontal = 16.dp, vertical = 11.dp))
             message.delivery?.let { DeliveryMark(it) }
         }
         MessageRole.bot, MessageRole.agent -> {
@@ -542,7 +554,7 @@ internal fun MessageRow(
                         is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
                             val first = !named
                             named = true
-                            Column(if (style.hasBubble) Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp) else Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            Column(if (style.hasBubble) Modifier.background(c.botBubble, shape).padding(horizontal = 16.dp, vertical = 11.dp) else Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
                                 if (first) message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }

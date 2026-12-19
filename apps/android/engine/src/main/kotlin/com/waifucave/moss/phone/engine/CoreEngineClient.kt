@@ -226,7 +226,11 @@ class CoreEngineClient(
         firstUp = CompletableDeferred()
     }
 
+    private val feedback = TurnFeedback()
+    private val activityKind = if (app == PhoneApp.moss) "bots" else "sessions"
+
     private fun clearActiveState() {
+        feedback.reset()
         synchronized(this) {
             issued.clear()
             bots.clear()
@@ -346,7 +350,10 @@ class CoreEngineClient(
                 val event = Decode.parse(e.paramsJson)
                 val type = event["type"].str()
                 if (type?.startsWith("device_") == true) synchronized(this) { devices = null }
-                if (type == "activity_changed") Decode.activity(event["activity"])?.let { events.tryEmit(EngineEvent.Activity(it)) }
+                if (type == "activity_changed") Decode.activity(event["activity"], activityKind)?.let {
+                    if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
+                    if (feedback.activity(it, live = true)) events.tryEmit(EngineEvent.AnswerFinished)
+                }
             }
             // Events went past before they were read (the core's queue overflowed): an open conversation reads its page again (the
             // gap before the next record heard is filled), the lists and followed conversations as after a connect, and the cards
@@ -388,8 +395,11 @@ class CoreEngineClient(
         }
         val activeGeneration = generation
         try {
-            val rows = botActivity()
-            if (generation == activeGeneration) rows.forEach { events.tryEmit(EngineEvent.Activity(it)) }
+            val rows = calls.botActivity(activityKind)
+            if (generation == activeGeneration) rows.forEach {
+                feedback.activity(it, live = false)
+                if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
+            }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Older hosts only have bot state. */ }
         // Its own read: an earlier failure above must not skip it, nor its failure the lists above.
         try {
@@ -426,7 +436,13 @@ class CoreEngineClient(
 
     private fun sessionItem(i: SessionItem) {
         synchronized(this) { followed.heard(i.session, i.seq.toLong()) }
-        if (i.kind is ItemKind.TurnEnded) events.tryEmit(EngineEvent.StatusLine(i.session, null))
+        val end = i.kind as? ItemKind.TurnEnded
+        if (end != null) {
+            events.tryEmit(EngineEvent.StatusLine(i.session, null))
+            val bot = synchronized(this) { bots.values.firstOrNull { it.mainSession == i.session } }
+            if (!i.late && end.reason != "aborted" && (bot != null) == (app == PhoneApp.moss) &&
+                feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
+        }
         val changes = observe(i)
         message(i)?.let { if (thinkingChanged(it)) events.tryEmit(EngineEvent.Message(i.session, it)) }
         for (c in changes) events.tryEmit(EngineEvent.Delivered(i.session, "${i.session}#${c.seq}", c.mark))
@@ -708,7 +724,7 @@ class CoreEngineClient(
                 val r = e.reason.lowercase()
                 when {
                     "words" in r || "cancel" in r || "said no" in r -> PairingError.wordsDoNotMatch
-                    "expired" in r || "isn't showing" in r -> PairingError.expired
+                    "expired" in r || "timed out" in r || "isn't showing" in r -> PairingError.expired
                     else -> PairingError.unreachable
                 }
             }
@@ -761,7 +777,7 @@ class CoreEngineClient(
         }
     }
 
-    override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer = io {
+    override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer = withContext(Dispatchers.IO + NonCancellable) {
         val pending = synchronized(this) { pairings.remove(proposal.pairingId) } ?: throw PairingException(PairingError.expired)
         try {
             pending.pairing.confirm()
@@ -815,6 +831,7 @@ class CoreEngineClient(
         page.items.mapNotNull { Typed.message(it, true, ::deviceName) } to next?.takeIf { page.hasMore }
     }
 
+    override suspend fun routines(bot: String): List<PhoneRoutine> = io { calls.routines(bot) }
     override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }

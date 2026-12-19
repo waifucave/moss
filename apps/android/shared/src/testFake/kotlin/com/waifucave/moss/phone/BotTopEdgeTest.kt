@@ -76,12 +76,12 @@ class BotTopEdgeTest(private val dark: Boolean) {
         println("EDGES first-below-top ${if (dark) "dark" else "light"}: top ends ${edge / density} dp, first row starts ${first.top / density} dp, gap $gap dp")
         assertTrue("the first row starts below the top (gap $gap dp)", gap >= -0.5f)
         assertTrue("nothing is kept clear below the top: the first row starts right below it (gap $gap dp)", gap <= 16f)
-        // The first user bubble below the top is its own colour (black in light, white in dark) in its first rows.
+        // The first user bubble below the top is the bot’s colour (black in light, white in dark) in its first rows.
         val bubble = compose.onAllNodes(hasContentDescription("You:", substring = true) and hasAnyAncestor(hasTestTag("conversation-list")))
             .fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.top >= edge - 1 }.minByOrNull { it.top } ?: return
         val px = compose.onRoot().captureToImage().toPixelMap()
-        // The theme's user bubble (0xFF121212 in light, 0xFFEDEDED in dark), as relative luminance.
-        val fill = androidx.compose.ui.graphics.Color(if (dark) 0xFFEDEDED else 0xFF121212).luminance()
+        // Alpha has a pinned coral face in both themes.
+        val fill = com.waifucave.moss.phone.ui.CardPalette.colour("coral", dark).luminance()
         var near = 0; var n = 0
         var x = (bubble.left + 8 * density).toInt()
         while (x < (bubble.right - 8 * density).toInt()) {

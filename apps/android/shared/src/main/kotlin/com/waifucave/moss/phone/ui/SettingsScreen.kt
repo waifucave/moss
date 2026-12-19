@@ -58,6 +58,7 @@ fun SettingsScreen(
     onScreen: (() -> Unit)? = null,
     onHostChanged: ((PairedComputer?, String?) -> Unit)? = null,
     sampleCode: String? = null,
+    bot: Bot? = null,
 ) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
@@ -102,12 +103,12 @@ fun SettingsScreen(
         }
     }
 
-    var page by remember(model) { mutableStateOf<String?>(if (model.confirmingUnpair) "" else null) }
+    var page by remember(model) { mutableStateOf<String?>(when { bot != null -> "look"; model.confirmingUnpair -> ""; else -> null }) }
     var focus by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
-    val sections = model.sections
+    val sections = if (bot == null) model.appSections else model.botTabs(bot.id)
     val current = sections.firstOrNull { it.id == page }
-    val back: () -> Unit = { if (page == null) onBack() else { page = null; focus = null } }
+    val back: () -> Unit = { if (bot != null || page == null) onBack() else { page = null; focus = null } }
     BackHandler(enabled = page != null, onBack = back)
     val scroll = key(page, query) { rememberScrollState() }
 
@@ -115,7 +116,7 @@ fun SettingsScreen(
         containerColor = c.grouped,
         topBar = {
             CenterAlignedTopAppBar(
-                title = { NameText(if (page == "") "This phone" else current?.title ?: "Settings", MossType.title, c.text) },
+                title = { NameText(bot?.name ?: if (page == "") "This phone" else current?.title ?: "Settings", MossType.title, c.text) },
                 navigationIcon = {
                     IconButton(onClick = back) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.text)
@@ -132,7 +133,20 @@ fun SettingsScreen(
                 .verticalScroll(scroll)
                 .padding(bottom = 28.dp),
         ) {
-            if (page == null) {
+            if (bot != null) {
+                val index = sections.indexOfFirst { it.id == page }.coerceAtLeast(0)
+                ScrollableTabRow(selectedTabIndex = index, edgePadding = 12.dp, containerColor = c.grouped) {
+                    sections.forEachIndexed { i, section ->
+                        Tab(selected = index == i, onClick = { page = section.id }, text = { Text(section.title) })
+                    }
+                }
+                if (page == "look") Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
+                    BotFace(bot.name, bot.face, size = 84.dp)
+                }
+                if (current?.entries.isNullOrEmpty() && model.loadedSettings) Text(
+                    "No settings available here.", color = c.secondary, modifier = Modifier.padding(24.dp))
+            }
+            if (page == null && bot == null) {
                 val q = query.trim()
                 OutlinedTextField(query, { query = it }, singleLine = true,
                     placeholder = { Text("Find a setting") },

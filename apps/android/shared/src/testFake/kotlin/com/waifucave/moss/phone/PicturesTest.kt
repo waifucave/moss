@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -53,6 +54,9 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "bot-top-face"),
+    moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
+    moss("67-thinking-face", FakeLaunch.of(Screen.conversation, scenario = Scenario.midTurn)),
     moss("64-eight-moods", FakeLaunch.of(scenario = Scenario.multiHost)),
     code("54-reply-files", FakeLaunch.of(Screen.session, openID = "c1")),
     code("52-script-closed", FakeLaunch.of(Screen.session, openID = "c1")),
@@ -288,7 +292,15 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         }
         compose.waitForIdle()
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
-        picture.press?.let { (if (it == "Open the side panel") compose.onNodeWithContentDescription(it) else compose.onNodeWithText(it)).performClick(); compose.waitForIdle() }
+        picture.press?.let {
+            when (it) {
+                "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
+                "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
+                "Open the side panel" -> compose.onNodeWithContentDescription(it).performClick()
+                else -> compose.onNodeWithText(it).performClick()
+            }
+            compose.waitForIdle()
+        }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()

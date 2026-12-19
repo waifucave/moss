@@ -187,27 +187,31 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
         catch (e: CancellationException) { throw e } catch (e: Exception) { Step.Failed(PairingError.unreachable) }
     }
 
-    /** The person says the four words match what the computer shows. */
+    /** The joining phone sends its part once. The computer decides whether to add this phone. */
+    private var submitted = false
     suspend fun confirm() {
         val s = step as? Step.Confirming ?: return
+        if (submitted) return
+        submitted = true
         step = try { Step.Paired(client.confirmPairing(s.proposal)) }
         catch (e: PairingException) { Step.Failed(e.error) }
         catch (e: CancellationException) { throw e } catch (e: Exception) { Step.Failed(PairingError.unreachable) }
     }
 
-    /** The words do not match, or the person backs out. */
+    /** Only an unsubmitted offer can still be rejected from the joining phone. */
     suspend fun cancel() {
+        if (submitted) return
         (step as? Step.Confirming)?.let { client.cancelPairing(it.proposal) }
         step = Step.Scanning
     }
-    fun retry() { heldCode = null; step = Step.Scanning }
+    fun retry() { submitted = false; heldCode = null; step = Step.Scanning }
 }
 
 val PairingError.message: String
     get() = when (this) {
         PairingError.unreadableCode -> "That isn't a MOSS pairing code. Scan the code your computer shows."
         PairingError.expired -> "That code has expired. Show a new one on your computer."
-        PairingError.wordsDoNotMatch -> "The words didn't match, so nothing was paired."
+        PairingError.wordsDoNotMatch -> "The computer declined or cancelled pairing. This phone wasn’t added."
         PairingError.unreachable -> "Can't reach your computer. Is it on and nearby?"
         PairingError.openInMoss -> "That code is for MOSS. Open MOSS on this phone to pair it."
         PairingError.openInMossCode -> "That code is for MOSS Code. Open MOSS Code on this phone to pair it."
@@ -306,6 +310,32 @@ class SettingsModel(
                 SettingsSectionGroup(sectionId, sectionTitle(sectionId, items), items)
             }
         }
+
+    val appSections: List<SettingsSectionGroup>
+        get() = sections.filterNot { it.id.startsWith("bot:") }.mapNotNull { section ->
+            val rows = section.entries.filterNot { it.belongs is SettingBelongs.Bot }
+            if (rows.isEmpty()) null else section.copy(entries = rows)
+        }
+
+    fun botTabs(id: String): List<SettingsSectionGroup> {
+        val prefix = "bot:$id."
+        val groups = linkedMapOf("look" to mutableListOf<SettingsEntry>(), "conversation" to mutableListOf())
+        sections.firstOrNull { it.id == "bot:$id" }?.entries?.forEach { entry ->
+            if (entry.belongs != SettingBelongs.Bot(id) || !entry.id.startsWith(prefix)) return@forEach
+            val key = entry.id.removePrefix(prefix)
+            val group = when {
+                key.startsWith("plugin:") -> key.substringBefore('.')
+                key in setOf("name", "shape", "color", "eyes", "temper", "face") -> "look"
+                else -> "conversation"
+            }
+            groups.getOrPut(group) { mutableListOf() }.add(entry)
+        }
+        return groups.mapNotNull { (key, rows) ->
+            if (rows.isEmpty() && key != "look") return@mapNotNull null
+            val title = when (key) { "look" -> "Look"; "conversation" -> "Conversation"; else -> sectionTitle(key, rows) }
+            SettingsSectionGroup(key, title, rows)
+        }
+    }
 
     fun entry(id: String): SettingsEntry? = selectedList?.entries?.firstOrNull { it.id == id }
 

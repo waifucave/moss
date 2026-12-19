@@ -53,19 +53,10 @@ fun largeText(): Boolean = LocalDensity.current.fontScale >= 1.6f
 @Composable
 fun RoundButton(icon: ImageVector, label: String, badge: Int = 0, onClick: () -> Unit) {
     val c = MossTheme.colors
-    Box(
-        Modifier.size(48.dp).clickable(onClickLabel = null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(40.dp).background(c.softButton, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = c.text, modifier = Modifier.size(22.dp))
-        }
-        if (badge > 0) {
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp).defaultMinSize(18.dp, 18.dp)
-                    .background(c.waiting, CircleShape).padding(horizontal = 5.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("$badge", style = MossType.small, fontWeight = FontWeight.Bold, color = Color.White) }
+    FilledTonalIconButton(onClick = onClick, modifier = Modifier.size(48.dp),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = c.softButton)) {
+        BadgedBox(badge = { if (badge > 0) Badge(containerColor = c.waiting) { Text(badge.toString()) } }) {
+            Icon(icon, label, tint = c.text)
         }
     }
 }
