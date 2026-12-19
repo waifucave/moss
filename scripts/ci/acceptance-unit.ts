@@ -144,6 +144,45 @@ export function parseHarnessLate(text: string): HarnessLate[] {
   }
   return out;
 }
+/** Parses run.ts's own loop-held lines (`exit-line.ts` `watchLoop`: "this process's own loop was held N s from ISO")
+ *  and stall-watch harness-late lines ("STALL: the harness itself ran N s late (its 1 s timer) ... time ISO") into HarnessLate windows. */
+export function parseProgressLoopHeld(progress: string): HarnessLate[] {
+  const out: HarnessLate[] = [];
+  for (const m of progress.matchAll(/this process's own loop was held ([\d.]+) s from (\d{4}-\d\d-\d\dT[\d:.]+Z)/g)) {
+    const at = Date.parse(m[2]!);
+    const ms = Math.round(Number(m[1]) * 1000);
+    if (Number.isFinite(at) && Number.isFinite(ms) && ms > 0) out.push({ at, ms });
+  }
+  for (const m of progress.matchAll(/STALL: the harness itself ran ([\d.]+) s late \(its 1 s timer\)[^\n]*?time (\d{4}-\d\d-\d\dT[\d:.]+Z)/g)) {
+    const end = Date.parse(m[2]!);
+    const ms = Math.round(Number(m[1]) * 1000);
+    if (Number.isFinite(end) && Number.isFinite(ms) && ms > 0) out.push({ at: end - ms, ms });
+  }
+  return out;
+}
+/** Total harness stall (ms, merged union so duplicates never double-count) overlapping `[from, to]`. */
+function mergedHarnessStallMs(from: number, to: number, lates: readonly HarnessLate[]): number {
+  const overlapping: [number, number][] = [];
+  for (const l of lates) {
+    if (l.at < to && l.at + l.ms > from) overlapping.push([l.at, l.at + l.ms]);
+  }
+  if (overlapping.length === 0) return 0;
+  overlapping.sort((a, b) => a[0] - b[0]);
+  let totalMs = 0;
+  let [curStart, curEnd] = overlapping[0]!;
+  for (let i = 1; i < overlapping.length; i++) {
+    const [s, e] = overlapping[i]!;
+    if (s <= curEnd) {
+      if (e > curEnd) curEnd = e;
+    } else {
+      totalMs += curEnd - curStart;
+      curStart = s;
+      curEnd = e;
+    }
+  }
+  totalMs += curEnd - curStart;
+  return totalMs;
+}
 /** An engine's block line (loop-watch.ts): its length and its wall start. */
 const BLOCK_LINE = /\[loop\] the event loop was blocked ([\d.]+) s from (\d{4}-\d\d-\d\dT[\d:.]+Z)/g;
 /** The engine blocks the runner was also late in: "the runner stalled too (the harness was late N s)", at most 20. */
@@ -155,7 +194,7 @@ export function runnerStalls(logs: readonly { file: string; text: string }[], la
     for (const m of f.text.matchAll(BLOCK_LINE)) {
       const from = Date.parse(m[2]!);
       const to = from + Number(m[1]) * 1000;
-      const late = Math.max(0, ...lates.filter((l) => l.at < to && l.at + l.ms > from).map((l) => l.ms));
+      const late = mergedHarnessStallMs(from, to, lates);
       if (late > 1000 && out.length < 20) out.push(`${f.file}: a block of ${m[1]} s from ${m[2]}: the runner stalled too (the harness was late ${(late / 1000).toFixed(1)} s)`);
     }
   }
@@ -259,7 +298,8 @@ export function judge(input: { exit: number; table: string; progress: string; lo
   problems.push(...blocks.problems);
   problems.push(...lateSyncClocks(input.logs));
   // A runner stall explains a block; it never turns a red green (a print only).
-  blocks.lines.push(...runnerStalls(input.logs, input.harnessLate ?? []));
+  const allHarnessLate = [...(input.harnessLate ?? []), ...parseProgressLoopHeld(input.progress)];
+  blocks.lines.push(...runnerStalls(input.logs, allHarnessLate));
   // run.ts exits 1 for a row it could not pass: with every such row listed as not on Windows, that exit is already said.
   const exitProblem = `run.ts exited ${input.exit}`;
   const unexplainedRows = problems.filter((p) => p !== exitProblem).length > 0 || failed.length > 0;
