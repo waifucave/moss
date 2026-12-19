@@ -31,6 +31,7 @@ import { project, type CoreEvent } from "./project";
 import type { ActionOutcome, ConversationItem, MessageAction, QuestionAnswer, SharedTime } from "./types";
 
 export interface ConversationEntryProps {
+  waitingStatus?: boolean;
   bot: { id: string; name: string };
   session: string;
   /** Opens an agent's live tab: a bot's tab opens it in the panel (the owner's item 90). */
@@ -289,6 +290,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <ConversationView
         bot={props.bot}
+        waitingStatus={props.waitingStatus === true}
         session={props.session}
         {...(accent !== undefined ? { accent } : {})}
         items={items as ConversationItem[]}

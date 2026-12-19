@@ -145,7 +145,7 @@ describe("the view", () => {
   });
 
   test("a pinned card leaves one waiting announcement without a second visible working row", async () => {
-    const { container } = await renderSettled({ items: APPROVAL_PENDING, turn: { running: true, phase: "waiting" } });
+    const { container } = await renderSettled({ items: APPROVAL_PENDING, waitingStatus: true, turn: { running: true, phase: "waiting" } });
     expect(container.querySelector(".cl-conv__stack")).toBeTruthy();
     expect(container.querySelector(".cl-conv-working")).toBeNull();
     expect(container.querySelector(".cl-conv__announce")?.textContent).toBe("Alpha is waiting for you");
