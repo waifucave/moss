@@ -155,10 +155,12 @@ const LATE_SAID_EVERY_MS = 60_000;
 /** A request nobody awaited that the link's end (or a failed dial) rejected: it is not a crash, but it is said once in the log, with
  *  the method's name and the reason's code (never params, a payload or a peer key), so a dropped request stays visible. Whether anyone
  *  awaited is whether a `then`, `catch` or `finally` was ever called on the promise handed out; checked a macrotask after the
- *  rejection so a late attach still counts. Returns the same promise. */
+ *  rejection so a late attach still counts. */
 function droppedRequestSaid<R>(asked: Promise<R>, method: string, log: ((line: string) => void) | undefined): Promise<R> {
-  const out = new WatchedRequest<R>((resolve, reject) => { asked.then(resolve, reject); });
-  Promise.prototype.then.call(out, undefined, (e: unknown) => {
+  // Observe the request itself immediately. Never forward its rejection to a second, independently
+  // rejected promise just to track whether somebody awaited it.
+  const out = new WatchedRequest(asked);
+  void asked.catch((e: unknown) => {
     setTimeout(() => {
       if (out.observed) return;
       const why = e instanceof ContractError ? e.code : e instanceof Error ? e.name : "failed";
@@ -168,14 +170,25 @@ function droppedRequestSaid<R>(asked: Promise<R>, method: string, log: ((line: s
   return out;
 }
 
-/** A promise that knows whether anyone attached to it. A subclass, so `await` (which skips `then` on a plain native promise) goes
- *  through `then`; `catch` and `finally` route through it too. Derived promises are plain ones. */
-class WatchedRequest<T> extends Promise<T> {
+/** A view of the same request. Await calls this then method, just as an explicit consumer does. */
+class WatchedRequest<T> implements Promise<T> {
+  readonly [Symbol.toStringTag] = "Promise";
   observed = false;
-  static override get [Symbol.species](): PromiseConstructor { return Promise; }
-  override then<A = T, B = never>(onfulfilled?: ((value: T) => A | PromiseLike<A>) | null, onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null): Promise<A | B> {
+  constructor(private readonly request: Promise<T>) {}
+
+  then<A = T, B = never>(onfulfilled?: ((value: T) => A | PromiseLike<A>) | null, onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null): Promise<A | B> {
     this.observed = true;
-    return super.then(onfulfilled, onrejected);
+    return this.request.then(onfulfilled, onrejected);
+  }
+
+  catch<B = never>(onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null): Promise<T | B> {
+    this.observed = true;
+    return this.request.catch(onrejected);
+  }
+
+  finally(onfinally?: (() => void) | null): Promise<T> {
+    this.observed = true;
+    return this.request.finally(onfinally);
   }
 }
 const offline = (peer: string, extra: Record<string, unknown> = {}) => new ContractError("offline", `${peer} can't be reached`, { peer, ...extra });
