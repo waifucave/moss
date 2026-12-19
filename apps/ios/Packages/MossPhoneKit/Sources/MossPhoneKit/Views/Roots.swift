@@ -136,7 +136,7 @@ public struct AppLaunch {
 /// so it can't be switched to canned data and carries no sample conversation.
 enum Fake {
     #if DEBUG
-    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, waitForComputer: l.screen == .pairWords) }
+    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, waitForComputer: l.screen == .pairWords, previewGlow: l.settingsTab == "bot-glow") }
     static var pinned: [String] { SampleData.pinned }
     static var now: Int64 { SampleData.now }
     static var computerName: String { SampleData.computerName }
@@ -227,7 +227,7 @@ public struct MossRoot: View {
         _showSearch = State(initialValue: launch.searchOpen)
         #if DEBUG
         if !real, launch.screen == .conversation, let id = launch.openID, let bot = Fake.bots.first(where: { $0.id == id }) {
-            if launch.settingsTab == "bot" { _settingsBot = State(initialValue: bot) }
+            if launch.settingsTab == "bot" || launch.settingsTab == "bot-glow" { _settingsBot = State(initialValue: bot) }
             if launch.settingsTab == "routines" { _routineBot = State(initialValue: bot) }
         }
         #endif
@@ -356,7 +356,13 @@ public struct MossRoot: View {
                     BotRoutines(bot: bot, client: client)
                 }
                 .sheet(item: $settingsBot) { bot in
-                    BotPreferences(bot: bot, client: client, simulated: !real)
+                    BotPreferences(bot: bot, client: client, simulated: !real) { key, value in
+                        guard self.paired?.id == paired.id,
+                              var current = bots.rows.first(where: { $0.id == bot.id })?.bot else { return }
+                        if key == "name" { current.name = value }
+                        else { current.face = BotLook.updated(current.face, key: key, value: value) }
+                        bots.apply(.botChanged(current))
+                    }
                 }
                 .sheet(isPresented: $showSearch) {
                     BotSearch(rows: bots.pinned + bots.others, client: client) { bot, target in

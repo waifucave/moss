@@ -13,7 +13,7 @@ public enum SampleData {
     public static let phoneName = "Phone"
 
     public static let bots: [Bot] = [
-        Bot(id: "alpha", name: "Alpha", model: "fireworks/kimi-k3", effort: "medium", face: BotFaceSpec(color: "coral"), state: .idle, computer: computerName, mainSession: "s_alpha"),
+        Bot(id: "alpha", name: "Alpha", model: "fireworks/kimi-k3", effort: "medium", face: BotFaceSpec(shape: "drop", color: "coral", eyes: "round", temper: "steady", seed: 777), state: .idle, computer: computerName, mainSession: "s_alpha"),
         Bot(id: "luna", name: "Luna", model: "anthropic/claude-sonnet", face: nil, state: .thinking, computer: computerName, mainSession: "s_luna"),
         Bot(id: "juniper", name: "Juniper", model: "openai/gpt-5", face: nil, state: .idle, computer: computerName, mainSession: "s_juniper"),
         Bot(id: "pip", name: "Pip", face: BotFaceSpec(shape: "drop", color: "sky"), state: .idle, computer: computerName, mainSession: "s_pip"),
@@ -512,6 +512,11 @@ public enum SampleData {
     public static var settingsEnvironments: [SettingsComputerList] {
         let studioAt = ago(30)
         let laptopAt = ago(7200)
+        func trait(_ key: String, _ label: String, _ value: String, _ options: [String]) -> SettingsEntry {
+            SettingsEntry(id: "bot:alpha." + key, section: "bot:alpha", title: "Alpha: " + label, apps: ["moss"],
+                          kind: "choice", choices: options.map { SettingChoice(value: .text($0), title: $0.capitalized) },
+                          value: .text(value), belongs: .bot("alpha"), change: .yes, asOf: studioAt)
+        }
         return [
             SettingsComputerList(
                 computer: computerName,
@@ -599,6 +604,11 @@ public enum SampleData {
                         id: "bot:alpha.name", section: "bot:alpha", title: "Alpha: name",
                         apps: ["moss"], kind: "text", value: .text("Alpha"),
                         belongs: .bot("alpha"), change: .yes, asOf: studioAt),
+                    trait("shape", "shape", "drop", ["ball", "drop", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"]),
+                    trait("color", "colour", "coral", ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"]),
+                    trait("eyes", "eyes", "round", ["round", "tall", "dot", "calm"]),
+                    trait("temper", "temper", "steady", ["steady", "restless", "slow", "bright"]),
+                    trait("material", "material", "flat", ["flat", "glow"]),
                     SettingsEntry(
                         id: "bot:alpha.visualAnswers", section: "bot:alpha", title: "Alpha: visual answers",
                         help: "Buttons, charts and forms in its replies.",

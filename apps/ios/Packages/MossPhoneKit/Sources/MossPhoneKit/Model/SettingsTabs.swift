@@ -93,7 +93,7 @@ extension SettingsModel {
             let key = String(entry.id.dropFirst(prefix.count))
             let tab: String
             if key.hasPrefix("plugin:") { tab = String(key.prefix { $0 != "." }) }
-            else if ["name", "shape", "color", "eyes", "temper", "face"].contains(key) { tab = "look" }
+            else if ["name", "shape", "color", "eyes", "temper", "material", "face"].contains(key) { tab = "look" }
             else { tab = "conversation" }
             if let i = tabs.firstIndex(where: { $0.id == tab }) { tabs[i].entries.append(entry) }
             else {
