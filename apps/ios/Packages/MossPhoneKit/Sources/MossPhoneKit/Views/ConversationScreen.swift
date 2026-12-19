@@ -20,6 +20,7 @@ public struct ConversationScreen: View {
     /// Whether the conversation was at its end before the area below it last changed size (see `.onScrollGeometryChange`).
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var atEnd = true
+    @State private var composerHeight: CGFloat = 0
     private var movement: Animation? { reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2) }
     /// An answer that finished while the person was reading further up.
     @State private var unseenAnswer = false
@@ -87,7 +88,10 @@ public struct ConversationScreen: View {
                         }
                         MessageRow(message: m, botName: speaker, answered: answeredText, onOpenReplyFile: { f in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
-                        }).modifier(MessageActions(message: m, model: model)).id(m.id)
+                        })
+                            .modifier(MessageActions(message: m, model: model))
+                            .modifier(BubbleColumn(outgoing: m.role == .user))
+                            .id(m.id)
                             #if DEBUG
                             .background {
                                 if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
@@ -115,6 +119,14 @@ public struct ConversationScreen: View {
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
                     Color.clear.frame(height: 10).id("end")
+                        .onScrollVisibilityChange(threshold: 0.5) { visible in
+                            if visible {
+                                atEnd = true
+                                unseenAnswer = false
+                            } else if userScrolling {
+                                atEnd = false
+                            }
+                        }
                 }
                 .padding(.horizontal, ReplyStyle.of(model.kind).sideMargin).padding(.top, 8)
                 .environment(\.replyInterface, replyInterface)
@@ -139,7 +151,7 @@ public struct ConversationScreen: View {
                 userScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
                 if phase == .interacting { leftInitialPosition = true }
                 // Settled, or under the finger: read where the conversation really is. Not while a scroll of our own runs.
-                if phase != .animating {
+                if userScrolling {
                     let end = context.geometry.chatAtEnd
                     atEnd = end
                     if end { unseenAnswer = false }
@@ -234,24 +246,25 @@ public struct ConversationScreen: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chrome-composer")
             .railBaseline("bottom")
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { composerHeight = $0 }
             #if DEBUG
             .background { if KeyboardTrace.shared.enabled { KeyboardMarker(composer: true) } }
             #endif
+        }
             // While the person reads further up: an arrow back to the end, centred over the composer. Three dots while the
             // bot thinks, "Answer" once its answer is ready.
-            .overlay(alignment: .top) {
+            .overlay(alignment: .bottom) {
                 if !atEnd, model.loaded, cards.loaded {
                     JumpToEnd(kind: jumpKind) {
                         leftInitialPosition = true
                         atEnd = true; unseenAnswer = false
                         withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
                     }
-                    .offset(y: -54)
+                    .padding(.bottom, composerHeight + 10)
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
             }
             .animation(movement, value: atEnd)
-        }
         }
         // The link coming back: one quiet line in a fixed place under the top (the bot's top or the bar), wherever the person is
         // in the conversation; the conversation is inset below it, so it never covers a message.
@@ -393,6 +406,17 @@ private struct ReplyBubble: ViewModifier {
     }
 }
 
+private struct BubbleColumn: ViewModifier {
+    let outgoing: Bool
+    func body(content: Content) -> some View {
+        if outgoing {
+            HStack(spacing: 0) { Spacer(minLength: 64); content }
+        } else {
+            content
+        }
+    }
+}
+
 struct MessageRow: View {
     let message: ChatMessage
     let botName: String
@@ -484,8 +508,6 @@ struct MessageRow: View {
                 if let mark = message.delivery { DeliveryMarkView(mark: mark) }
             }
 
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.leading, 64)
             .accessibilityElement(children: .combine)
             .accessibilityLabel((parts.quote.map { "Replying to \($0). " } ?? "") + (message.answersQuestion == nil ? "You: \(parts.body)" : "Your answer: \(parts.body)") + (message.delivery.map { ". \($0.label)" } ?? ""))
         case .bot, .agent:

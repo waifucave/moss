@@ -104,6 +104,7 @@ struct HostRail: View {
     static let width: CGFloat = 76
     let onSearch: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.drawerFacesPaused) private var hidden
     @Namespace private var pick
 
     private func face(_ row: BotRow) -> some View {
@@ -144,6 +145,8 @@ struct HostRail: View {
     var body: some View {
         GeometryReader { geo in
             let frame = geo.frame(in: .global)
+            // Navigation toolbar controls can escape accessibilityHidden on the parent drawer.
+            if !hidden {
             NavigationStack {
                 VStack(spacing: 0) {
                     ScrollView {
@@ -175,6 +178,7 @@ struct HostRail: View {
                             .accessibilityIdentifier("new")
                     }
                 }
+            }
             }
         }
     }
