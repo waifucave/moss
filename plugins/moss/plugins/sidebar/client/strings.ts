@@ -12,6 +12,10 @@ export const S = {
   untitled: "Untitled session",
   newSessionIn: (project: string) => `New session in ${project}`,
   deleteSession: "Delete this session…",
+  /** A session in a window of its own: the row's mark and its menu's items. */
+  inOwnWindow: "In its own window",
+  openInWindow: "Open in its own window",
+  showWindow: "Show its window",
   search: "Search",
   outputs: "Outputs",
   plugins: "Plugins",

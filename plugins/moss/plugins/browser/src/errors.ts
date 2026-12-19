@@ -55,10 +55,10 @@ export function describeError(e: unknown, verb: string): string {
   const code = errorCode(e);
   if (code !== undefined) {
     // The phone's own answer (its browser sleeps while MOSS isn't open on it) is not about this computer's app.
-    // The tab you had there is closed when the phone sleeps, so opening one on this computer works at once.
-    if (code === "no_app" && messageOf(e) === PHONE_BROWSER_ASLEEP) return `The phone's browser is asleep: MOSS isn't open on the phone, so there is nothing to work in, and the tab you had there is closed. Open a new tab on this computer, or ask the person to open MOSS on the phone and open one there.`;
+    // The tab you had there is closed when the phone sleeps, so a tab on a computer works at once once the session attaches back.
+    if (code === "no_app" && messageOf(e) === PHONE_BROWSER_ASLEEP) return `The phone's browser is asleep: MOSS isn't open on the phone, so there is nothing to work in, and the tab you had there is closed. Attach to a computer with attach_environment and open a new tab there, or ask the person to open MOSS on the phone and open one there.`;
     if (code === "held" && /on their phone/.test(messageOf(e))) return HELD_PHONE_SENTENCE;
-    if (code === "no_computer" && /isn't paired/.test(messageOf(e))) return "That phone isn't paired with this computer any more, so its tabs are closed. Open a new tab on this computer.";
+    if (code === "no_computer" && /isn't paired/.test(messageOf(e))) return "That phone isn't paired with this computer any more, so its tabs are closed. Attach to a computer with attach_environment and open a new tab there.";
     const sentence = SENTENCES[code];
     if (sentence !== undefined) return sentence;
     if (WITH_DETAIL.has(code)) return `The browser refused the ${verb}: ${messageOf(e)}`;

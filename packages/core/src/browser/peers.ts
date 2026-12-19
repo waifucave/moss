@@ -19,7 +19,7 @@ import type { Level } from "@waifucave/moss-protocol";
 import type { Link, LinkTransport } from "../contracts/link-transport";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { Screenshot, ScreenshotFormat, TabOwner, TabView, Viewport } from "./contract";
-import { BrowserError, type BrowserErrorCode } from "./policy";
+import { BrowserError, sameOwner, type BrowserErrorCode } from "./policy";
 import { peerSessionId, type BrowserCaller, type BrowserEvent, type BrowserService, type CdpListener } from "./service";
 
 /** Lane J's computers, as the browser needs them, and lane H's link. */
@@ -232,6 +232,11 @@ export function serveBrowserPeers(o: { service: BrowserService; peers: BrowserPe
 interface RemoteTab {
   computer: string;
   device: string;
+  /** The tab as last seen (its open, a list, a call that answered it, or the holder's own word), for a session that asks
+   *  where its tabs are while that computer is off. */
+  view?: TabView;
+  /** The owner this computer's caller asked with (the holder keeps a session's tab under its (device, session) pair). */
+  asked?: TabOwner;
 }
 
 /** The calling side: another computer's tabs, reached for this computer's sessions. `BrowserService` holds one when
@@ -246,7 +251,9 @@ export class RemoteBrowsers {
     const t = peers.transport;
     this.offs.push(t.onNotify("tab_changed", (params, from) => {
       const tab = (params as { tab?: TabView }).tab;
-      if (tab === undefined || this.tabs.get(tab.id)?.device !== from) return;
+      const r = tab === undefined ? undefined : this.tabs.get(tab.id);
+      if (tab === undefined || r?.device !== from) return;
+      r.view = tab;
       this.emit({ type: "tab_changed", tab });
     }));
     this.offs.push(t.onNotify("tab_closed", (params, from) => {
@@ -279,16 +286,32 @@ export class RemoteBrowsers {
     return this.tabs.get(id)?.computer;
   }
 
+  /** The other computers' tabs of `owner` this computer knows of, as last seen (no call goes out: a tab on a computer that is
+   *  off is still listed, where it is). Each carries the owner it was asked with. */
+  views(owner: TabOwner): TabView[] {
+    const out: TabView[] = [];
+    for (const r of this.tabs.values()) {
+      if (r.view === undefined || r.asked === undefined || !sameOwner(r.asked, owner)) continue;
+      out.push({ ...r.view, owner: r.asked, computer: r.computer });
+    }
+    return out;
+  }
+
+  #seen(computer: string, device: string, tab: TabView, asked: TabOwner | undefined): void {
+    const was = this.tabs.get(tab.id);
+    this.tabs.set(tab.id, { computer, device, view: tab, ...((asked ?? was?.asked) === undefined ? {} : { asked: asked ?? was!.asked! }) });
+  }
+
   async list(caller: BrowserCaller, computer: string, owner?: TabOwner): Promise<TabView[]> {
     const { tabs } = await this.call<{ tabs: TabView[] }>(computer, "browser.tabs", caller, owner !== undefined ? { owner } : {});
     const device = this.where(computer).device;
-    for (const tab of tabs) this.tabs.set(tab.id, { computer, device });
+    for (const tab of tabs) this.#seen(computer, device, tab, owner);
     return tabs;
   }
 
   async open(caller: BrowserCaller, computer: string, args: { owner: TabOwner; url?: string }): Promise<TabView> {
     const { tab } = await this.call<{ tab: TabView }>(computer, "browser.open", caller, { owner: args.owner, ...(args.url !== undefined ? { url: args.url } : {}) });
-    this.tabs.set(tab.id, { computer, device: this.where(computer).device });
+    this.#seen(computer, this.where(computer).device, tab, args.owner);
     this.emit({ type: "tab_changed", tab });
     return tab;
   }
@@ -302,11 +325,18 @@ export class RemoteBrowsers {
   }
 
   async navigate(caller: BrowserCaller, id: string, url: string): Promise<TabView> {
-    return (await this.onTab<{ tab: TabView }>(caller, id, "browser.navigate", { url })).tab;
+    return this.#fresh(id, (await this.onTab<{ tab: TabView }>(caller, id, "browser.navigate", { url })).tab);
   }
 
   async hide(caller: BrowserCaller, id: string): Promise<TabView> {
-    return (await this.onTab<{ tab: TabView }>(caller, id, "browser.hide", {})).tab;
+    return this.#fresh(id, (await this.onTab<{ tab: TabView }>(caller, id, "browser.hide", {})).tab);
+  }
+
+  /** A tab a call answered: kept as last seen. */
+  #fresh(id: string, tab: TabView): TabView {
+    const r = this.tabs.get(id);
+    if (r !== undefined) r.view = tab;
+    return tab;
   }
 
   async screenshot(caller: BrowserCaller, id: string, opts: { format?: ScreenshotFormat; quality?: number }): Promise<Screenshot> {

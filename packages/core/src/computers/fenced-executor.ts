@@ -181,18 +181,18 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
    *  as each path opens), Linux (the agent runtime's own sandbox holds them, as for a local bot: the peer spawner's
    *  `peerFolderSpawnerLinux`) and Windows (the fence stamps what exists and the peer spawner checks the folder by
    *  identity before and after the run, `peerFolderSpawnerWindows`, which says itself when the folder can't be given). */
-  const prepare = (folder: string, level?: Level): { folder: PeerWriteFolder } | { why: string } => {
+  const prepare = (folder: string, level?: Level, heldLinks?: readonly string[]): { folder: PeerWriteFolder } | { why: string } => {
     const held = (os: Os | undefined) => os === "macos" || os === "linux" || os === "windows";
     if (floor === undefined || !held(floor.os) || !held(o.os) || floor.os !== o.os) return { why: `this computer gives another computer's commands no folder, so it ran without access to ${folder}` };
     let real: string;
     try { real = realpathSync.native(folder); } catch { real = ""; }
     if (real !== folder || !lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return { why: `${folder} changed before the command started, so it ran without access to it` };
     const f = { ...floor, pathFolders: floor.pathFolders() };
-    return { folder: { path: folder, denyWrite: peerFolderDenies(folder, f, level) } };
+    return { folder: { path: folder, denyWrite: peerFolderDenies(folder, f, level, heldLinks) } };
   };
   /** The look for repositories `prepare`'s denies make, made first off the event loop where `prepare` would draw them. */
-  const prepareLook = (folder: string, level?: Level): Promise<void> => {
-    if (floor === undefined || floor.os !== o.os || (floor.os !== "macos" && floor.os !== "linux" && floor.os !== "windows")) return Promise.resolve();
+  const prepareLook = (folder: string, level?: Level): Promise<string[] | undefined> => {
+    if (floor === undefined || floor.os !== o.os || (floor.os !== "macos" && floor.os !== "linux" && floor.os !== "windows")) return Promise.resolve(undefined);
     return peerFolderLookOffLoop(folder, { ...floor, pathFolders: floor.pathFolders() }, level);
   };
   return {
@@ -212,8 +212,13 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
 
   async function runOnce(tool: string, input: unknown, ctx: ToolRunContext, wants: string | undefined): Promise<{ output: unknown; isError: boolean }> {
       if (tool !== "Bash") return { output: { error: `${tool} doesn't run through this computer's executor; only Bash does` }, isError: true };
-      const i = (typeof input === "object" && input !== null ? input : {}) as { command?: unknown; timeoutMs?: unknown };
+      const i = (typeof input === "object" && input !== null ? input : {}) as { command?: unknown; timeoutMs?: unknown; shell?: unknown };
       if (typeof i.command !== "string" || i.command.length === 0) return { output: { error: "Bash: no command" }, isError: true };
+      // The call's own shell choice (`shell: "powershell"`): only Windows has PowerShell; on a Mac or Linux
+      // environment it is refused here, in one plain line, before anything runs. No choice: as before (bash).
+      const shell = i.shell === undefined ? undefined : i.shell === "bash" || i.shell === "powershell" ? i.shell : null;
+      if (shell === null) return { output: { error: `refused: a shell of ${JSON.stringify(String(i.shell))} isn't one this computer runs; name "bash" or "powershell"` }, isError: true };
+      if (shell === "powershell" && o.os !== "windows") return { output: { error: `refused: PowerShell runs only on a Windows environment; this one is ${o.os === "macos" ? "macOS" : o.os}` }, isError: true };
       const background = (i as { background?: unknown }).background === true && ctx.background === true;
       const asked = typeof i.timeoutMs === "number" && Number.isInteger(i.timeoutMs) && i.timeoutMs > 0 ? i.timeoutMs : BASH_DEFAULT_TIMEOUT_MS;
       // A background run is under no default timeout (it ends, is cancelled, or the link to its caller drops).
@@ -237,8 +242,9 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
           const parent = peerFolderParent(o.temp, o.mossHome);
           mkdirNoLinks(parent);
           peerRoot = mkdtempSync(join(parent, "peer-"));
-          if (wants !== undefined) await prepareLook(wants, ctx.level);
-          ready = wants === undefined ? undefined : prepare(wants, ctx.level);
+          // The look's held-link targets, handed to this command's draw as a value, once: the draw reads no link.
+          const heldLinks = wants === undefined ? undefined : await prepareLook(wants, ctx.level);
+          ready = wants === undefined ? undefined : prepare(wants, ctx.level, heldLinks);
           if (ready !== undefined && "why" in ready) note = ready.why;
           const folder = ready !== undefined && "folder" in ready ? ready.folder : undefined;
           spawner = folder === undefined ? o.peerSpawner(peerRoot) : o.peerSpawner(peerRoot, folder);
@@ -246,7 +252,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
         } else tmp = tempFor(ctx.as);
         const env = { ...base, ...(tmp === undefined ? {} : { TMPDIR: tmp }) };
         r = await spawner.run({
-          command: i.command, cwd: ctx.cwd, env, timeoutMs, signal: ctx.signal, who: { caller: ctx.as },
+          command: i.command, cwd: ctx.cwd, env, timeoutMs, signal: ctx.signal, who: { caller: ctx.as }, ...(shell === undefined ? {} : { shell }),
           ...(ctx.stdin === undefined ? {} : { stdinPort: ctx.stdin }),
           ...(live ? { onOutput: (text: string, stream: "stdout" | "stderr") => { streamed = { ...streamed, [stream]: true }; ctx.output(text, stream); } } : {}),
         });

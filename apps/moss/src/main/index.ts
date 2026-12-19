@@ -34,7 +34,7 @@ import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
-import { fileVault, memoryVault, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
+import { fileVault, isOwnKeyCard, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
 import { PresenceReporter } from "./presence";
 import { answerPress, cardHeight, PressRecord, refusalWords, windowPointOf, writeRefusalWords, type WriteTake } from "./press";
@@ -48,7 +48,7 @@ import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
 import { CLEAR_BACKING, materialOf, materialOptions, type Material } from "./window-plan";
-import { runSmoke, runRender } from "./test-runs";
+import { runSmoke, runRender, renderTheme } from "./test-runs";
 
 declare const __MOSS_TEST_BUILD__: string | false;
 
@@ -461,6 +461,8 @@ async function hardenSession(ses: Session): Promise<void> {
       ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
       ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
+      // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
+      ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),
     });
     return new Response(html, { headers: { ...COMMON_HEADERS, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SEALED_CSP } });
   });
@@ -581,7 +583,7 @@ function startGlassSeam(): void {
 /** The person's look on this window: the window's colour scheme (its `prefers-color-scheme`, which window.css follows) and
  *  the backing drawn behind it match. The test build's seam, when it is on, decides instead. */
 function applyTheme(theme: "light" | "dark" | "system"): void {
-  if (appearanceSeamOn()) return;
+  if (appearanceSeamOn() || (typeof __MOSS_TEST_BUILD__ === "string" && renderTheme.held !== undefined)) return;
   nativeTheme.themeSource = theme;
   const w = mainWindow;
   if (w !== undefined && !w.isDestroyed() && windowMaterial !== "vibrancy") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");

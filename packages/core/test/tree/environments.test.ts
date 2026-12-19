@@ -10,7 +10,8 @@ import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
 import { botPaths } from "../../src/bots/paths";
 import { BotSessionDriver, type BotDriverDeps } from "../../src/runtime-sdk/turn-loop/driver";
 import { botPathsJudge } from "../../src/approvals/bot-check";
-import { AttachmentBook, computerTools, type EnvironmentEntry } from "../../src/tree/computer-tools";
+import { AttachmentBook, computerTools, environmentsOf, WINDOWS_SHELL_ATTACHED, type EnvironmentEntry } from "../../src/tree/computer-tools";
+import { callShell } from "../../src/tree/tools";
 import { TreeRouter } from "../../src/tree/route";
 import type { TreeComputer } from "../../src/tree/tree";
 import { installedAppsKind } from "../../src/computers/environment-kind";
@@ -23,7 +24,7 @@ import { FileDeviceRegistry } from "../../src/devices/registry";
 import { DeviceKey } from "../../src/identity/device-key";
 import { generateEd25519 } from "../../src/identity/keys";
 import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
-import { Cluster, ClusterDevices, type TestComputer, until } from "./cluster-support";
+import { Cluster, ClusterDevices, shellExecutor, type TestComputer, until } from "./cluster-support";
 
 let cluster: Cluster | undefined;
 const offs: (() => void)[] = [];
@@ -449,4 +450,80 @@ describe("kind", () => {
     await until(() => dir.get("Gamma")?.kind === "desktop", 3000, "Gamma a desktop on Alpha");
     expect(await kinds()).toEqual({ Alpha: "headless", Beta: "unknown", Gamma: "desktop" });
   });
+});
+
+describe("a Windows environment's shell, in what the agent reads", () => {
+  const winDir = {
+    self: () => "Alpha",
+    get: (name: string): TreeComputer | undefined =>
+      name === "Alpha"
+        ? { name: "Alpha", aliases: [], online: true, level: "automatic", os: "macos", device: "aaaaaaa1-alpha", kind: "desktop" }
+        : name === "Beta"
+          ? { name: "Beta", aliases: [], online: true, level: "automatic", os: "windows", device: "bbbbbbb2-beta", kind: "desktop", home: "C:\\Users\\beta" }
+          : undefined,
+  };
+
+  test("its description says commands run in Windows PowerShell, Git Bash only by name, and the path shape", () => {
+    const listed = environmentsOf({ directory: winDir, names: () => ["Alpha", "Beta"] });
+    const beta = listed.find((e) => e.entry.name === "Beta")!.entry;
+    expect(beta.os).toBe("windows");
+    expect(beta.description).toContain("commands run in Windows PowerShell");
+    expect(beta.description).toContain('shell "bash" runs Git Bash where it is installed');
+    expect(beta.description).toContain("C:\\…");
+    const alpha = listed.find((e) => e.entry.name === "Alpha")!.entry;
+    expect(alpha.description).not.toContain("PowerShell");
+    expect(alpha.description).not.toContain("Git Bash");
+  });
+
+  test("the attach answer for a Windows environment says the same", async () => {
+    const attached: string[] = [];
+    const router = { attachedTo: "Alpha", attach: (name: string) => { attached.push(name); } } as unknown as TreeRouter;
+    const tools = computerTools({ router, directory: winDir, names: () => ["Alpha", "Beta"], transfer: async () => ({ text: "", isError: false }) });
+    const r = await tools.find((t) => t.name === "attach_environment")!.run({ environment_id: "bbbbbbb2" }, { signal: sig });
+    expect(r.isError).toBe(false);
+    expect(attached).toEqual(["Beta"]);
+    // Before its first command the agent knows: PowerShell 5.1 (no &&), bash only by name, Windows paths.
+    expect(r.text).toContain(WINDOWS_SHELL_ATTACHED);
+    expect(WINDOWS_SHELL_ATTACHED).toContain("commands run in Windows PowerShell 5.1");
+    expect(WINDOWS_SHELL_ATTACHED).toContain('pass shell: "bash" to run one in Git Bash');
+    expect(r.text).toContain("C:\\…");
+  });
+
+  test("an attached command on a Windows environment with no shell named runs in PowerShell; a named one as named; by folder, or on a Mac or Linux environment, none is sent", () => {
+    expect(callShell(undefined, true, "windows")).toBe("powershell");
+    expect(callShell("bash", true, "windows")).toBe("bash");
+    expect(callShell("powershell", true, "windows")).toBe("powershell");
+    expect(callShell(undefined, false, "windows")).toBeUndefined();
+    expect(callShell(undefined, true, "macos")).toBeUndefined();
+    expect(callShell(undefined, true, "linux")).toBeUndefined();
+    expect(callShell(undefined, true, undefined)).toBeUndefined();
+    expect(callShell("powershell", true, "linux")).toBe("powershell");
+    expect(callShell("zsh", true, "windows")).toBe("powershell");
+  });
+
+  test("a Bash call's `shell` choice reaches the other environment's executor over the link", async () => {
+    if (process.platform === "win32") return;
+    const seen: unknown[] = [];
+    cluster = new Cluster();
+    const alpha = await cluster.add("Alpha");
+    const beta = await cluster.add("Beta", {
+      executor: (name) => name !== "Beta" ? undefined : {
+        run: async (tool, input, ctx) => { seen.push(input); return shellExecutor.run(tool, input, ctx); },
+      },
+    });
+    alpha.bots.push("luna");
+    await cluster.join();
+    for (const c of [alpha, beta]) await c.node.registry.setLevel(c.name, "automatic", { via: "terminal" });
+    await until(() => alpha.node.registry.get("Beta")?.level === "automatic", 5000, "Beta's level on Alpha");
+    mkdirSync(join(beta.home, "proj"), { recursive: true });
+    writeFileSync(join(beta.home, "proj", "who"), "Beta\n");
+    const driver = driverOn(alpha);
+    try {
+      const out = await driver.dispatchRoutedCall({ name: "Bash", input: { command: "cat proj/who", shell: "powershell" }, callId: "shell-1", environment_id: idOf(beta) }, sig);
+      expect(out.kind).toBe("answered");
+      expect(seen).toEqual([expect.objectContaining({ command: "cat proj/who", shell: "powershell" })]);
+    } finally {
+      await driver.stop();
+    }
+  }, 60_000);
 });

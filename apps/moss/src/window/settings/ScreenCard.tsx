@@ -3,6 +3,7 @@
 // macOS for them only when the person presses Allow… (`screen.ask`, right after their own click). Opening Settings asks nothing. An engine
 // without the calls draws nothing.
 import { useCallback, useEffect, useState } from "react";
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import type { ScreenGrantsRow } from "../../shared/view";
 import { bridge } from "../bridge";
 
@@ -25,7 +26,7 @@ export function screenOffersAllow(g: ScreenGrantsRow): boolean {
   return g.os === "linux" && g.session === "wayland" && !g.screenRecording;
 }
 
-/** What the card says under its title: macOS's two permissions on a Mac, otherwise just what the card is for. */
+/** What the card is for (and, on a Mac, macOS's two permissions): behind the question mark beside its title. */
 export function screenDetailLine(g: ScreenGrantsRow): string {
   if (g.os === undefined) return "Lets your phone and your other computers watch and control this computer's screen. macOS asks for two permissions, both for MOSS Screen.";
   return "Lets your phone and your other computers watch and control this computer's screen.";
@@ -76,8 +77,7 @@ export function ScreenCard() {
   };
   return (
     <section className="settings-section" data-settings="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
-      <h2>Screen viewing</h2>
-      <p className="muted small ma2-note">{screenDetailLine(grants)}</p>
+      <h2>Screen viewing<HelpMark text={screenDetailLine(grants)} /></h2>
       <p data-screen-state>{screenStateLine(grants)}</p>
       {screenOffersAllow(grants) ? <div className="ma2-pair__row"><button type="button" className="text-button" onClick={() => void press()} data-screen-button>Allow…</button></div> : null}
       {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}

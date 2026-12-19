@@ -597,6 +597,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       return answer;
     },
     shellReport: (mount, report) => note("shellReport", mount, [report]),
+    sessionWindow: (mount, ask) => note("sessionWindow", mount, [ask]),
     async api(mount, method, params) {
       note("api", mount, [method, params]);
       const pluginId = pluginOf(mount);

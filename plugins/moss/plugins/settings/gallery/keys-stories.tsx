@@ -25,14 +25,14 @@ function KeysDemo({ start, item }: { start: SettingsSection; item?: string }) {
     <SettingsModal
       section={section} onSection={setSection} onClose={noop} values={VALUES} onChange={noop} onOpenLanguage={noop}
       terminalCall={async (m: string, p: unknown) => ({ available: true, on: m === "cli.path.set" ? (p as { on: boolean }).on : false, say: "New terminal windows see the change; windows already open don't." })}
-      keys={KEY_ROWS} onKeySave={said} onKeySignIn={said} onKeyRemove={said} onOpenSetup={noop} onEraseEverything={noop}
+      keys={KEY_ROWS} onKeySave={said} onKeySignIn={said} onKeyRemove={said} onOpenSetup={noop} onDeleteAccount={noop} onEraseEverything={noop}
       {...(item !== undefined ? { item } : {})}
     />
   );
 }
 
 export const keysStories: Story[] = [
-  { id: "settings/account", title: "Settings: Account", notes: "Titles and controls (\"Use moss in the terminal\" through the host's call); the extras behind the question marks. Erase everything keeps its one warning line.", width: 1060, height: 820, render: () => <KeysDemo start="account" /> },
+  { id: "settings/account", title: "Settings: Account", notes: "Titles and controls only (\"Use moss in the terminal\" through the host's call, Delete account, Erase everything): every explanation, the engine's terminal line among them, is behind the question mark beside its title.", width: 1060, height: 820, render: () => <KeysDemo start="account" /> },
   { id: "settings/keys", title: "Settings: Keys and sign-ins", notes: "The connected providers first; the rest behind Add a provider, never a wall of empty fields.", width: 1060, height: 820, render: () => <KeysDemo start="keys" /> },
   { id: "settings/keys-add", title: "Settings: Add a provider", notes: "Add a provider opens a search and the first twelve; a link that names a provider opens it here.", width: 1060, height: 820, render: () => <KeysDemo start="keys" item="moss/model-mistral#0" /> },
 ];

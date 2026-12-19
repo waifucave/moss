@@ -15,7 +15,11 @@
 // * that caller's own tabs. A bot's session drives its bot's tab, a session with no bot its own; the owner is the
 //   caller's, never a parameter's. The person's own browser is never reached from here, at any level, and no card is
 //   raised for it.
-// * one tab per bot: `open` with a tab already open is refused with the tab's id, so the tool navigates it.
+// * where: a session's new tab opens on the environment it is attached to (`BrowserService.placeOf`: this computer, another of
+//   the person's computers, or a phone), never where a parameter says; a tab stays where it was opened, and the tool's calls on
+//   it go there whatever the session is attached to later. A call that still names a place (`computer`) is refused in one line.
+// * one tab per bot in each environment: `open` with a tab already open there is refused with the tab's id, so the tool
+//   navigates it.
 // * DevTools only through the tool's own short list (`TOOL_CDP_METHODS`): the nine methods the tool calls, nothing
 //   wider, whatever the core's wider allow list passes for the browser view. A component (the person's live view) has
 //   three more, its device preview's (`PANEL_CDP_METHODS`: touch and a mobile user agent); the tool never has them, and
@@ -55,6 +59,10 @@ export interface ToolCaller {
   bot?: string;
   /** The site the approval check judged this call's tab to be on: the tool acts only while the page is still on it. */
   checkedHost?: string;
+  /** The environment the session is attached to, by name (where its new tab opens); absent: this computer. */
+  attached?: string;
+  /** The person's phones' place names (a tab's `computer` on one of them), when there are any. */
+  phones?: string[];
 }
 
 type SessionCaller = Extract<Caller, { kind: "session" }>;
@@ -152,7 +160,11 @@ export function browserApiHandlers(getService: () => BrowserService | undefined,
       const c = sessionOf(ctx);
       if (ctx.process === "ui") throw new ContractError("refused", "browser.toolCaller is a host half's: it tells a Browser tool whose tool call it serves");
       const checkedHost = takeCheckedHost(c.sessionId);
-      const out: ToolCaller = { kind: "session", sessionId: c.sessionId, sessionKind: c.sessionKind, ...(c.bot !== undefined ? { bot: c.bot } : {}), ...(checkedHost !== undefined ? { checkedHost } : {}) };
+      const service = getService();
+      const place = service?.placeOf(c.sessionId);
+      const attached = place !== undefined && place !== service?.computerName ? place : undefined;
+      const phones = service?.phonePlaces().map((p) => p.name) ?? [];
+      const out: ToolCaller = { kind: "session", sessionId: c.sessionId, sessionKind: c.sessionKind, ...(c.bot !== undefined ? { bot: c.bot } : {}), ...(checkedHost !== undefined ? { checkedHost } : {}), ...(attached !== undefined ? { attached } : {}), ...(phones.length > 0 ? { phones } : {}) };
       return out;
     },
     "browser.tabs": async (ctx, args) => {
@@ -160,8 +172,8 @@ export function browserApiHandlers(getService: () => BrowserService | undefined,
       const filter = obj(args[0]);
       if (a.own !== undefined) {
         if (filter.owner !== undefined) assertOwn(a.session!, filter.owner);
-        if (typeof filter.computer === "string" && filter.computer !== svc().computerName && !isPhonePlace(svc(), filter.computer)) throw new ContractError("refused", "the Browser tool works on this computer's tabs and the person's phone's only", { code: "not_yours" });
-        return run(() => svc().list(a.caller, { owner: a.own! }));
+        // The session's own tabs wherever they are (a filter by place is not the tool's: a tab stays where it was opened).
+        return run(() => svc().ownTabs(a.caller, a.own!).map((t) => ({ ...t, owner: a.own! })));
       }
       const computer = typeof filter.computer === "string" ? filter.computer : undefined;
       return run(() => svc().list(a.caller, { ...(filter.owner !== undefined ? { owner: ownerArg(filter.owner) } : {}), ...(computer !== undefined ? { computer } : {}) }));
@@ -178,15 +190,15 @@ export function browserApiHandlers(getService: () => BrowserService | undefined,
         return tab;
       }
       if (o.owner !== undefined) assertOwn(a.session!, o.owner);
-      // A tab on another computer (no peers are served), or shown at once in a view, is not the tool's to ask for; this
-      // computer, named as the tool names it, or the person's phone, named by its place name, are the places it opens.
-      const phoneName = typeof o.computer === "string" && isPhonePlace(svc(), o.computer) ? o.computer : undefined;
-      if ((o.computer !== undefined && o.computer !== svc().computerName && phoneName === undefined) || o.show !== undefined) throw new ContractError("refused", `the Browser tool opens a tab on this computer or on the person's phone, drawn out of sight${svc().phonePlaces().length > 0 ? ` (the phone's name: ${svc().phonePlaces().map((p) => p.name).join(", ")})` : " (no phone is paired)"}`);
-      const mine = await run(() => svc().list(a.caller, { owner: a.own! }));
-      if (mine.length > 0) throw new ContractError("refused", `${a.session!.bot !== undefined ? `${a.session!.bot} has` : "this session has"} a tab open already (${mine[0]!.id}): navigate it instead of opening another`, { code: "one_tab" });
-      const tab: TabView = await run(() => svc().open(a.caller, { owner: a.own!, ...(url !== undefined ? { url } : {}), ...(phoneName !== undefined ? { computer: phoneName } : {}) }));
+      // Where the session is attached is where its tab opens: no parameter names a place (the owner's ruling of 12-18).
+      const place = svc().placeOf(a.session!.sessionId);
+      if (o.computer !== undefined && o.computer !== place) throw new ContractError("refused", `the Browser tool opens a tab where the session is attached (${place}), never where a call says; to open one elsewhere, call attach_environment first`, { code: "not_yours" });
+      if (o.show !== undefined) throw new ContractError("refused", "the Browser tool draws its tab out of sight; where a tab shows is the person's");
+      const mine = svc().ownTabs(a.caller, a.own!).filter((t) => t.computer === place);
+      if (mine.length > 0) throw new ContractError("refused", `${a.session!.bot !== undefined ? `${a.session!.bot} has` : "this session has"} a tab open already on ${place} (${mine[0]!.id}): navigate it instead of opening another`, { code: "one_tab" });
+      const tab: TabView = await run(() => svc().open(a.caller, { owner: a.own!, ...(url !== undefined ? { url } : {}), ...(place !== svc().computerName ? { computer: place } : {}) }));
       drives?.(ctx, tab.id);
-      return tab;
+      return { ...tab, owner: a.own! };
     },
     "browser.close": async (ctx, args) => {
       const a = actorOf(ctx);
@@ -241,11 +253,6 @@ export function browserApiHandlers(getService: () => BrowserService | undefined,
       }));
     },
   };
-}
-
-/** Whether `name` picks one of the person's paired phones as a place for tabs. */
-function isPhonePlace(svc: BrowserService, name: string): boolean {
-  return svc.phonePlaces().some((p) => p.name === name) || svc.isPhoneNamed(name);
 }
 
 /** A tab owner a call names must be the caller's own (the tool says it; the core doesn't take its word for another). */

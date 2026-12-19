@@ -56,7 +56,9 @@ describe("the bots, from the engine", () => {
     expect(by.get("juniper")).toMatchObject({ name: "Juniper", mood: "working", tool: "mcp__moss__Browser", unread: false });
     expect(by.get("kite")).toMatchObject({ mood: "asking", unread: true });
     expect(by.get("onyx")?.mood).toBe("asleep");
-    expect(by.get("ada")?.face).toEqual({ shape: "cup", color: "violet" });
+    // Her pinned traits, and the rest her name gives, stored as her own by the engine.
+    expect(by.get("ada")?.face).toMatchObject({ shape: "cup", color: "violet" });
+    expect(Object.keys(by.get("ada")?.face ?? {}).sort()).toEqual(["color", "eyes", "seed", "shape", "temper"]);
     expect(new Set(v.bots.map((b) => b.mood)).size).toBe(8);
     // Newest activity first.
     expect(v.bots[0]?.id).toBe("juniper");

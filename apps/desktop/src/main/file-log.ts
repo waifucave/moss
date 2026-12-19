@@ -26,7 +26,7 @@ const REF = "[\\w.:/#@+-]{1,100}";
 /** A word from a closed set the app's own code spells out (a kind, an outcome, a phase). */
 const W = "[a-z-]{1,24}";
 /** What the app calls a window or a surface (`surfaceName` in index.ts): its fixed phrases, a window number, or a surface's ref. */
-const SURF = `(?:a frame with no window|the main window|the window's strip \\(window \\d{1,6}\\)|the fallback card \\(window \\d{1,6}\\)|window \\d{1,6}|${REF})`;
+const SURF = `(?:a frame with no window|the main window|the session window session\\.\\d{1,6}|the window's strip \\(window \\d{1,6}\\)|the fallback card \\(window \\d{1,6}\\)|window \\d{1,6}|${REF})`;
 /** The ipc counters' pairs: `name count`, comma-separated, none to eight; a name has no space, quote, slash or sentence in it. */
 // The calls part of a counters line: at most four method names or event types (letters, digits and . _ : -; the app's own fixed names, the SDK catalog's camelCase call paths, or `other`), each with a count.
 const IPC_CALLS = "(?:[A-Za-z][A-Za-z0-9._:-]{0,47} \\d{1,9}(?:, [A-Za-z][A-Za-z0-9._:-]{0,47} \\d{1,9}){0,3})";
@@ -58,6 +58,8 @@ export const KEEP: RegExp[] = [
   kp(String.raw`release: (?:the engine wasn't put under the home; this app starts its own copy|the engine starts from the home's copy \(release ${V}(?:, the login item re-registered from it)?\)|the update downloaded but did not start installing; checking again later|the update waits: a panel holds work that isn't saved and the person kept the app open|no engine answers after the switch; starting it through the OS|no notice|notice [a-z-]{1,30}(?: \([a-z-]{1,30}\))?|a test build's stand-in update installs here \(nothing is installed\)|the login item was not re-registered from the home's engine \(exit \S{1,8}\)|asked the OS to start the new engine \(${OKFAIL}\)|the engine has no login item; registered it so the new engine starts under supervise \(${OKFAIL}\))`),
   // windows, audio, the test seams
   kp(String.raw`window: (?:the test's size ${N}x${N}|the test's size let go|the test seam (?:says the main window is (?:in front|not in front)|closes the main window|opens the main window)|a drag began \(window at ${SN}, ${SN}; cursor at (?:${SN}|\?), (?:${SN}|\?)\)|a drag ended with the window where it began \(${SN}, ${SN}\)|the test seam moves the main window to \(${SN}, ${SN}\)|moved by its title area, from \(${SN}, ${SN}\) to \(${SN}, ${SN}\)|shown invisible while headless \(the sealed smoke's input routing: opacity 0, ignores the mouse\))`),
+  // A session's own window (session-windows.ts): its opening, the bound, a tab's drop, a move back, the kept windows at a start.
+  kp(String.raw`window: (?:a session window was not opened \(${N} are open\)|session window session\.${N} opened(?: \(kept from the last run\))?|a session window moved back to the main window|a tab's drop (?:opens its session in a window of its own|moves its session back to the main window|changes nothing)|the kept session windows wait \(the session list could not be read\)|${N} kept session window\(s\) not opened again \(their sessions are gone\))`),
   // The window seam's `state` read (a test-marked build only): yes/no flags, numbers, a scale.
   kp(String.raw`window: the test seam reads the main window: (?:none|shown (?:yes|no), minimized (?:yes|no), focused (?:yes|no), offscreen (?:yes|no), painting (?:yes|no|n/a), frame rate (?:${N}|n/a), throttled (?:yes|no), bounds ${SN},${SN} ${N}x${N}, display ${N}x${N} at ${SN},${SN} scale ${DEC})`),
   // xvfb-visible.ts (CI's acceptance host only: the call is folded out of a release build): which display served it, or why the host's surfaces stay offscreen. A display name and one tool's name: nothing personal.
@@ -142,6 +144,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^window: shown while headless \(.*/, "window: shown while headless"],
   [/^window: shown invisible while headless \(the sealed smoke's fallback card .*/, "window: shown invisible while headless (the sealed smoke's fallback card)"],
   [/^window: a drag was refused\b.*/, "window: a drag was refused"],
+  [/^window: a kept session window did not open\b.*/, "window: a kept session window did not open"],
   [/^audio: played unmuted in a headless run or a test build\b.*/, "audio: played unmuted in a headless run or a test build"],
   [/^pair: ([a-z-]{1,24})(?: \(.*\))?$/, "pair: $1"],
   [/^pair: setting up the connection failed: .*; (given up after \d{1,9} tries|asking again in \d{1,9} ms)$/, "pair: setting up the connection failed; $1"],

@@ -15,6 +15,7 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconClose,
+  IconOwnWindow,
   IconGear,
   IconGlobe,
   IconGrid,
@@ -85,17 +86,29 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
   const selected = sameRoute(props.route, target);
   const finished = FINISHED.has(session.status);
+  // In a window of its own: a small mark, and a click brings that window forward (the shell's navigate does it).
+  const own = props.windows?.includes(session.id) === true;
   return (
-    <li className="cl-sidebar__agent" data-status={session.status}>
+    <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined}>
       <button
         type="button"
         className="cl-sidebar__row cl-sidebar__row--nested"
         aria-current={selected ? "page" : undefined}
         data-session={session.id}
         title={session.title}
-        onClick={() => props.onNavigate(target)}
+        onClick={(e) => {
+          // A shift-click opens the session in a window of its own.
+          if (e.shiftKey && props.onOpenWindow !== undefined && !own) { e.preventDefault(); props.onOpenWindow(session.id); return; }
+          props.onNavigate(target);
+        }}
+        onContextMenu={props.onSessionMenu === undefined ? undefined : (e) => { e.preventDefault(); props.onSessionMenu?.(session.id, { x: e.clientX, y: e.clientY }); }}
       >
         <Fade className="cl-sidebar__title">{session.title}</Fade>
+        {own && (
+          <span className="cl-sidebar__own-window" role="img" aria-label={S.inOwnWindow} title={S.inOwnWindow}>
+            <IconOwnWindow />
+          </span>
+        )}
         {session.branch && (
           <span className="cl-sidebar__branch" aria-label={S.branch(session.branch, session.changes)} title={S.branch(session.branch, session.changes)}>
             <IconBranch />

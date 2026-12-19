@@ -33,8 +33,9 @@ export interface ExecSession {
 export interface ExecCommandInput {
   cmd: string;
   workdir?: string;
-  /** "bash" or "powershell" (Windows only: a command on macOS or Linux that asks for it is refused). On Windows Git Bash runs a command
-   *  unless this asks for PowerShell, or Git Bash isn't installed. A command on another computer runs in that computer's own shell. */
+  /** "bash" or "powershell" (Windows only: a command on macOS or Linux that asks for it is refused). On Windows Windows PowerShell runs a
+   *  command unless this asks for bash, which runs Git Bash where it is installed and is answered in one line where it isn't. A named
+   *  shell goes with a command to another computer; with none, a Windows environment runs it in PowerShell, a Mac or Linux one in its own. */
   shell?: string;
   tty?: boolean;
   login?: boolean;

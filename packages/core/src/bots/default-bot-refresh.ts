@@ -6,7 +6,7 @@
 //   * instructions: the file is an earlier default's text (compared by hash, trailing space ignored), and the layer holds
 //     no instructions for her;
 //   * greeting: an earlier default's text, likewise;
-//   * face: no pins at all gets the three.
+//   * face: no pins at all (or only the look her name gives, stored since: face.ts) gets the default's look.
 // The step is recorded in `user-layers/moved/default-bot.json` (beside the move's journal, in the fenced folder) the first
 // time her live record is looked at, whatever it changed, so it never runs twice: a person who later un-pins a trait or
 // renames her is never overruled at the next start. A home where she is archived or absent is not marked: she is
@@ -15,10 +15,11 @@
 import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
-import type { BotPatch, BotRecord, Text } from "@waifucave/moss-protocol";
+import type { BotFace, BotPatch, BotRecord, Text } from "@waifucave/moss-protocol";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { DEFAULT_BOT_FACE, DEFAULT_BOT_GREETING, DEFAULT_BOT_ID, DEFAULT_BOT_INSTRUCTIONS, DEFAULT_BOT_NAME, PLUGIN_ERA_MODEL } from "./default-bot";
 import type { UserLayerStore } from "./user-layer";
+import { completeFace, sameFace } from "./face";
 
 export const DEFAULT_BOT_REFRESH_FILE = ["user-layers", "moved", "default-bot.json"] as const;
 /** The default bots a person or a bot changed on this computer (`markDefaultBotTouched`): this computer's own fact, never
@@ -86,13 +87,25 @@ export function defaultBotRefreshed(home: string): boolean {
   }
 }
 
+/** Her whole look as a build makes her: the default's pins, the rest stored from her name (face.ts). */
+function defaultLook(): BotFace {
+  return completeFace(DEFAULT_BOT_NAME, DEFAULT_BOT_FACE);
+}
+
+/** Whether her face pins nothing beyond what her name gives: none at all, or the look her name gives stored as it is
+ *  (face.ts keeps each bot's look as its own; a build that stored it from her name pinned nothing she chose). */
+function nameOnlyFace(record: BotRecord): boolean {
+  const face = record.face;
+  return face === undefined || Object.keys(face).length === 0 || sameFace(face, completeFace(record.name));
+}
+
 /** The patch that takes her to the new default where she is still an earlier default's; empty when nothing is. */
 export function refreshPatch(record: BotRecord, instructions: string, layer: { name?: Text; instructions?: string }): BotPatch {
   const patch: BotPatch = {};
   if (layer.name === undefined && record.name === OLD_NAME) patch.name = DEFAULT_BOT_NAME;
   if (layer.instructions === undefined && OLD_INSTRUCTIONS.has(hash(instructions))) patch.instructions = DEFAULT_BOT_INSTRUCTIONS;
   if (record.greeting !== undefined && OLD_GREETINGS.has(hash(record.greeting))) patch.greeting = DEFAULT_BOT_GREETING;
-  if (record.face === undefined || Object.keys(record.face).length === 0) patch.face = DEFAULT_BOT_FACE;
+  if (nameOnlyFace(record)) patch.face = defaultLook();
   return patch;
 }
 
@@ -111,7 +124,9 @@ export function untouchedDefaultBot(record: BotRecord, instructions: string): bo
   if (h !== hash(DEFAULT_BOT_INSTRUCTIONS) && !OLD_INSTRUCTIONS.has(h)) return false;
   if (record.greeting !== undefined && hash(record.greeting) !== hash(DEFAULT_BOT_GREETING) && !OLD_GREETINGS.has(hash(record.greeting))) return false;
   const face = record.face ?? {};
-  const defaultFace = Object.keys(face).length === 0 || JSON.stringify(Object.entries(face).sort()) === JSON.stringify(Object.entries(DEFAULT_BOT_FACE).sort());
+  // A build's face: the default's pins, those pins with the rest stored from her name (face.ts), or the look her name
+  // alone gives (an earlier build's record with no pins, its look stored since).
+  const defaultFace = nameOnlyFace(record) || sameFace(face, DEFAULT_BOT_FACE) || sameFace(face, defaultLook());
   if (!defaultFace) return false;
   const pluginEra = record.model === PLUGIN_ERA_MODEL.model && (record.effort === undefined || record.effort === PLUGIN_ERA_MODEL.effort);
   if (!(record.model === undefined && record.effort === undefined) && !pluginEra) return false;

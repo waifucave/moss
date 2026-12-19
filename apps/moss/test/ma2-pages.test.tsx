@@ -27,7 +27,7 @@ const { createElement: h } = await import("react");
 const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
-const { PluginSettings } = await import("../src/window/bots/BotPanel");
+const { BotPanel } = await import("../src/window/bots/BotPanel");
 const { SetupGuide } = await import("../src/window/setup/SetupGuide");
 
 /** A 1x1 PNG, the fixture picture's frame. */
@@ -47,6 +47,13 @@ async function until(what: () => boolean, ms = 3_000): Promise<void> {
     if (Date.now() > end) throw new Error("timed out");
     await settle(20);
   }
+}
+/** Opens a tab of a bot's panel, as a press on it: `face`, `model`, `visual-answers`, `instructions`, `memory`, `archive` or `plugin:<id>`. */
+async function botTab(r: { container: HTMLElement }, tab: string): Promise<void> {
+  const sel = `[data-bot-panel] [role=tab][data-section="${tab}"]`;
+  await until(() => r.container.querySelector(sel) !== null && r.container.querySelector("[data-bot-page]") !== null);
+  await act(async () => { fireEvent.click(r.container.querySelector(sel)!); });
+  await until(() => r.container.querySelector(`[data-bot-page][data-bot-tab="${tab}"]`) !== null);
 }
 
 /** MOSS's window bridge over the real engine seam, as main wires it (no press gate: there is no main here). Every call
@@ -544,6 +551,9 @@ describe("Settings", () => {
     expect(r.container.querySelector("[data-device=devphone000000000001] [data-device-seen]")?.textContent).toMatch(/^Phone · last seen /);
     expect(r.container.querySelector("[data-device]:not([data-device=devphone000000000001]) [data-device-seen]")?.textContent).toBe("Computer · online now");
     expect(callsOf(e, "device.pair.begin").length).toBe(0);
+    // "Pair a device" says what it does behind its question mark, never in a line under its title.
+    expect(r.container.querySelector("[data-pairing]")?.textContent).not.toContain("No account needed");
+    expect(r.container.querySelector("[data-pairing] h3 [data-help-mark]")).not.toBeNull();
     await act(async () => { fireEvent.click(r.container.querySelector("[data-pair-begin]")!); });
     await until(() => engine.view().pairing?.code !== undefined);
     expect(callsOf(e, "device.pair.begin").length).toBe(1);
@@ -676,34 +686,53 @@ describe("Settings", () => {
     const { e, engine } = await setup();
     const bots = engine.view().bots;
     const r = render(h(SettingsPage, { bots, bot: "juniper" }));
-    await until(() => r.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
+    // The panel opens on its face: the name, then the four traits.
+    await until(() => r.container.querySelector("[data-bot-page=juniper][data-bot-tab=face] [data-shape]") !== null);
     const page = r.container.querySelector("[data-bot-page=juniper]")!;
     expect((page.querySelector("input[aria-label=\"The bot's name\"]") as HTMLInputElement).value).toBe("Juniper");
-    const model = page.querySelector("[data-model-picker]") as HTMLSelectElement;
-    expect(model.value).toBe("anthropic/claude-sonnet");
-    expect([...model.options].map((o) => o.textContent)).toContain("GPT-5.4 mini · OpenAI (not signed in)");
-    // The instructions as they are now (`bot.instructions.get`), edited in place.
-    await until(() => page.querySelector("[data-instructions-text]") !== null);
-    expect((page.querySelector("[data-instructions-text]") as HTMLTextAreaElement).value).toBe("You plan trips. Book nothing without asking, keep receipts in the Travel folder, prefer window seats.");
     expect(page.querySelectorAll("[data-shape]").length).toBe(10);
     expect(page.querySelectorAll("[data-color]").length).toBe(10);
     expect(page.querySelectorAll("[data-eyes]").length).toBe(4);
     expect(page.querySelectorAll("[data-temper]").length).toBe(4);
-    expect(page.querySelector("[data-face-traits]")?.textContent).toMatch(/^Now: \w+, \w+, \w+ eyes, \w+\.$/);
+    // Each row its real options, one of them selected: no "From the name", no line restating the traits.
+    for (const group of ["Shape", "Colour", "Eyes", "Temper"]) expect([group, page.querySelectorAll(`[role=radiogroup][aria-label=${group}] [aria-checked=true]`).length]).toEqual([group, 1]);
+    expect(page.textContent).not.toContain("From the name");
+    expect(page.textContent).not.toContain("Now:");
 
-    await act(async () => { fireEvent.click(page.querySelector("[data-shape=gem]")!); });
-    await until(() => callsOf(e, "bot.edit").length === 1);
-    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { face: { shape: "gem" } } });
+    // Pressing the shape already chosen does nothing; another is saved.
+    const shownShape = page.querySelector("[role=radiogroup][aria-label=Shape] [aria-checked=true]")!.getAttribute("data-shape")!;
+    const shape = shownShape === "gem" ? "ball" : "gem";
+    await act(async () => { fireEvent.click(page.querySelector(`[data-shape=${shownShape}]`)!); });
     await settle();
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-page=juniper] [data-temper=bright]")!); });
+    expect(callsOf(e, "bot.edit")).toEqual([]);
+    await act(async () => { fireEvent.click(page.querySelector(`[data-shape=${shape}]`)!); });
+    await until(() => callsOf(e, "bot.edit").length === 1);
+    // The bot's whole look goes with the change (the engine keeps all of it), the one trait changed.
+    expect(callsOf(e, "bot.edit")[0]).toMatchObject({ id: "juniper", patch: { face: { shape } } });
+    expect(Object.keys((callsOf(e, "bot.edit")[0]!.patch as { face: object }).face).sort()).toEqual(["color", "eyes", "seed", "shape", "temper"]);
+    await settle();
+    const shownTemper = r.container.querySelector("[data-bot-page=juniper] [role=radiogroup][aria-label=Temper] [aria-checked=true]")!.getAttribute("data-temper")!;
+    const temper = shownTemper === "bright" ? "slow" : "bright";
+    await act(async () => { fireEvent.click(r.container.querySelector(`[data-bot-page=juniper] [data-temper=${temper}]`)!); });
     await until(() => callsOf(e, "bot.edit").length === 2);
-    expect(callsOf(e, "bot.edit")[1]).toEqual({ id: "juniper", patch: { face: { shape: "gem", temper: "bright" } } });
+    expect(callsOf(e, "bot.edit")[1]).toMatchObject({ id: "juniper", patch: { face: { shape, temper } } });
+    expect((callsOf(e, "bot.edit")[1]!.patch as { face: { seed?: number } }).face.seed).toBe((callsOf(e, "bot.edit")[0]!.patch as { face: { seed?: number } }).face.seed);
+    // The model, on its own tab.
+    await botTab(r, "model");
+    await until(() => r.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
+    const model = r.container.querySelector("[data-model-picker]") as HTMLSelectElement;
+    expect(model.value).toBe("anthropic/claude-sonnet");
+    expect([...model.options].map((o) => o.textContent)).toContain("GPT-5.4 mini · OpenAI (not signed in)");
     await act(async () => { fireEvent.change(r.container.querySelector("[data-model-picker]")!, { target: { value: "" } }); });
     await settle();
     expect(callsOf(e, "bot.edit").length).toBe(2);
     await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-settings=model] button")].find((b) => b.textContent === "Save")!); });
     await until(() => callsOf(e, "bot.edit").length === 3);
     expect(callsOf(e, "bot.edit")[2]).toEqual({ id: "juniper", patch: { model: null } });
+    // The instructions as they are now (`bot.instructions.get`), edited in place on their tab.
+    await botTab(r, "instructions");
+    await until(() => r.container.querySelector("[data-instructions-text]") !== null);
+    expect((r.container.querySelector("[data-instructions-text]") as HTMLTextAreaElement).value).toBe("You plan trips. Book nothing without asking, keep receipts in the Travel folder, prefer window seats.");
     // Unchanged instructions are never sent; a change is saved whole.
     const save = () => [...r.container.querySelectorAll("[data-settings=instructions] button")].find((b) => b.textContent === "Save instructions") as HTMLButtonElement;
     expect(save().disabled).toBe(true);
@@ -711,7 +740,8 @@ describe("Settings", () => {
     await act(async () => { fireEvent.click(save()); });
     await until(() => callsOf(e, "bot.edit").length === 4);
     expect(callsOf(e, "bot.edit")[3]).toEqual({ id: "juniper", patch: { instructions: "You plan trips. Ask first." } });
-    // The bot's settings from plugins: the fake's voice plugin, drawn from its schema.
+    // The bot's settings from plugins: the fake's voice plugin, drawn from its schema on its own tab.
+    await botTab(r, "plugin:moss/voice");
     await until(() => r.container.querySelector("[data-plugin-settings=\"moss/voice\"] [data-bot-setting=voice] select") !== null);
     r.unmount();
   });
@@ -731,6 +761,7 @@ describe("Settings", () => {
     (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
     const open = async () => {
       const r = render(h(SettingsPage, { bots, bot: "juniper" }));
+      await botTab(r, "model");
       await until(() => r.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
       return r;
     };
@@ -824,6 +855,7 @@ describe("Settings", () => {
     (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
     const open = async () => {
       const r = render(h(SettingsPage, { bots, bot: "juniper" }));
+      await botTab(r, "model");
       await until(() => r.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
       return r;
     };
@@ -864,16 +896,17 @@ describe("Settings", () => {
     (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
     const open = async () => {
       const r = render(h(SettingsPage, { bots, bot: "juniper" }));
+      await botTab(r, "visual-answers");
       await until(() => r.container.querySelector("[data-bot-page=juniper] [data-visual-answers]") !== null);
       return r;
     };
-    // No field in the record: on, in a card of its own (not the Model card), with the muted line.
+    // No field in the record: on, on a tab of its own (not the Model tab), its short line behind the question mark on the tab's title.
     let r = await open();
-    const card = r.container.querySelector("[data-settings=visual-answers]")!;
-    expect(card.querySelector("h2")!.textContent).toBe("Visual answers");
-    fireEvent.focus(card.querySelector("[data-help-mark] button")!);
-    expect(card.textContent).toContain("Replies can include buttons, charts and forms.");
-    expect(r.container.querySelector("[data-settings=model] [data-visual-answers]")).toBeNull();
+    const title = r.container.querySelector("[data-bot-panel] .cl-settings__page-title")!;
+    expect(title.textContent).toContain("Visual answers");
+    fireEvent.focus(title.querySelector("[data-help-mark] button")!);
+    expect(title.textContent).toContain("Replies can include buttons, charts and forms.");
+    expect(r.container.querySelector("[data-settings=model]")).toBeNull();
     let sw = r.container.querySelector("[data-visual-answers]") as HTMLInputElement;
     expect(sw.checked).toBe(true);
     await act(async () => { fireEvent.click(sw); });
@@ -895,6 +928,7 @@ describe("Settings", () => {
     const { e, engine } = await setup();
     const bots = engine.view().bots;
     const r = render(h(SettingsPage, { bots, bot: "juniper" }));
+    await botTab(r, "archive");
     await until(() => r.container.querySelector("[data-delete-bot=juniper]") !== null);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-delete-conversation=juniper]")!); });
     await until(() => callsOf(e, "session.delete").length === 1);
@@ -924,15 +958,29 @@ describe("Settings", () => {
       { pluginId: "zeta/lamp", pluginName: "Zeta Lamp", key: "token", type: "secret", title: "Lamp token", set: true },
     ];
     const set: { bot: string; pluginId: string; key: string; value: unknown }[] = [];
-    (window as unknown as { moss: Partial<MossBridge> }).moss = {
+    const { engine, bridge } = await setup();
+    const over: Partial<MossBridge> = {
       botSettings: async () => rows,
       setBotSetting: async (bot, pluginId, key, value) => { set.push({ bot, pluginId, key, value }); return true; },
     };
-    const r = render(h(PluginSettings, { bot: "kite" }));
-    await until(() => r.container.querySelectorAll("[data-plugin-settings]").length === 2);
+    (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
+    const r = render(h(BotPanel, { bot: engine.view().bots.find((b) => b.id === "kite")!, onClose: () => {} }));
+    // Each plugin has its own tab, under the line, named by the plugin; a tab draws only its own plugin's rows.
+    await until(() => r.container.querySelectorAll("[data-bot-panel] [role=tab]").length === 8);
+    const tabs = [...r.container.querySelectorAll("[data-bot-panel] [role=tab]")];
+    expect(tabs.slice(6).map((t) => [t.textContent, t.getAttribute("data-section")])).toEqual([["Acme Tides", "plugin:acme/tides"], ["Zeta Lamp", "plugin:zeta/lamp"]]);
+    await botTab(r, "plugin:zeta/lamp");
+    expect([...r.container.querySelectorAll("[data-plugin-settings]")].map((g) => g.getAttribute("data-plugin-settings"))).toEqual(["zeta/lamp"]);
+    expect(r.container.querySelector("[data-bot-panel] .cl-settings__page-title")?.textContent).toBe("Zeta Lamp");
+    expect((r.container.querySelector("[data-plugin-settings=\"zeta/lamp\"] [data-bot-setting=motto] input") as HTMLInputElement).value).toBe("glow on");
+    expect((r.container.querySelector("[data-plugin-settings=\"zeta/lamp\"] [data-bot-setting=hue] input") as HTMLInputElement).type).toBe("color");
+    const token = r.container.querySelector("[data-plugin-settings=\"zeta/lamp\"] [data-bot-setting=token] input") as HTMLInputElement;
+    expect([token.type, token.value]).toEqual(["password", ""]);
+    fireEvent.change(token, { target: { value: SECRET } });
+    await act(async () => { fireEvent.keyDown(token, { key: "Enter" }); });
+    await botTab(r, "plugin:acme/tides");
+    expect([...r.container.querySelectorAll("[data-plugin-settings]")].map((g) => g.getAttribute("data-plugin-settings"))).toEqual(["acme/tides"]);
     const group = (id: string) => r.container.querySelector(`[data-plugin-settings="${id}"]`)!;
-    expect(group("acme/tides").querySelector("h2")?.textContent).toContain("Acme Tides");
-    expect(group("zeta/lamp").querySelector("h2")?.textContent).toContain("Zeta Lamp");
     const current = group("acme/tides").querySelector("[data-bot-setting=current] select") as HTMLSelectElement;
     expect([...current.options].map((o) => o.textContent)).toEqual(["Inward", "Outward", "Still"]);
     expect(current.value).toBe("out");
@@ -941,13 +989,10 @@ describe("Settings", () => {
     expect([depth.type, depth.getAttribute("min"), depth.getAttribute("max")]).toEqual(["number", "1", "9"]);
     expect(group("acme/tides").querySelector("[data-bot-setting=depth]")?.textContent).toContain("default");
     expect((group("acme/tides").querySelector("[data-bot-setting=night] input") as HTMLInputElement).type).toBe("checkbox");
-    expect((group("zeta/lamp").querySelector("[data-bot-setting=motto] input") as HTMLInputElement).value).toBe("glow on");
-    expect((group("zeta/lamp").querySelector("[data-bot-setting=hue] input") as HTMLInputElement).type).toBe("color");
-    const token = group("zeta/lamp").querySelector("[data-bot-setting=token] input") as HTMLInputElement;
-    expect([token.type, token.value]).toEqual(["password", ""]);
 
     await act(async () => { fireEvent.change(current, { target: { value: "still" } }); });
-    expect(set.length).toBe(0);
+    // Only the token so far: a menu's change alone sends nothing.
+    expect(set.length).toBe(1);
     await act(async () => { fireEvent.click([...group("acme/tides").querySelectorAll("[data-bot-setting=current] button")].find((b) => b.textContent === "Save")!); });
     // Out of range: not sent; in range, with Enter: sent as a number.
     fireEvent.change(depth, { target: { value: "12" } });
@@ -955,14 +1000,12 @@ describe("Settings", () => {
     fireEvent.change(depth, { target: { value: "7" } });
     await act(async () => { fireEvent.keyDown(depth, { key: "Enter" }); });
     await act(async () => { fireEvent.click(group("acme/tides").querySelector("[data-bot-setting=night] input")!); });
-    fireEvent.change(token, { target: { value: SECRET } });
-    await act(async () => { fireEvent.keyDown(token, { key: "Enter" }); });
     await settle();
     expect(set).toEqual([
+      { bot: "kite", pluginId: "zeta/lamp", key: "token", value: SECRET },
       { bot: "kite", pluginId: "acme/tides", key: "current", value: "still" },
       { bot: "kite", pluginId: "acme/tides", key: "depth", value: 7 },
       { bot: "kite", pluginId: "acme/tides", key: "night", value: true },
-      { bot: "kite", pluginId: "zeta/lamp", key: "token", value: SECRET },
     ]);
     // The secret's field was emptied as it was sent, and its value is drawn nowhere.
     expect(r.container.innerHTML.includes(SECRET)).toBe(false);
@@ -1063,6 +1106,7 @@ describe("a bot's memory", () => {
   test("Settings shows the bot's memory files as the engine serves them, and a file's text as text, read only", async () => {
     const { e, engine } = await setup();
     const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
+    await botTab(r, "memory");
     await until(() => r.container.querySelectorAll("[data-memory-file]").length === 2);
     expect([...r.container.querySelectorAll("[data-memory-file]")].map((x) => x.getAttribute("data-memory-file"))).toEqual(["MEMORY.md", "trips.md"]);
     await click(r.container.querySelector("[data-memory-file=\"MEMORY.md\"] button"));
@@ -1077,6 +1121,7 @@ describe("a bot's memory", () => {
     r.unmount();
     // A bot with none says so.
     const k = render(h(SettingsPage, { bots: engine.view().bots, bot: "kite" }));
+    await botTab(k, "memory");
     await until(() => k.container.querySelector("[data-memory-empty]") !== null);
     k.unmount();
   });
@@ -1127,8 +1172,6 @@ describe("who runs the bots, in the list", () => {
 // ---- A bot's settings are its own panel, not a Settings section (the owner, 2026-12-16) ----
 
 const { settingsPlace } = await import("../src/window/settings/SettingsPage");
-const { BotPanel } = await import("../src/window/bots/BotPanel");
-
 describe("a bot's own settings panel", () => {
   test("every old link into Settings still lands on its tab, with its row", () => {
     const rows: [string | undefined, ReturnType<typeof settingsPlace>][] = [
@@ -1188,9 +1231,151 @@ describe("a bot's own settings panel", () => {
     const panel = p.container.querySelector("[data-bot-panel=juniper]")!;
     expect(panel.getAttribute("role")).toBe("dialog");
     expect(panel.getAttribute("aria-label") ?? panel.textContent).toContain("Juniper's settings");
-    await until(() => p.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
+    await until(() => p.container.querySelector("[data-bot-page=juniper] .ma2-name") !== null);
     await act(async () => { fireEvent.keyDown(panel, { key: "Escape" }); });
     expect(closed).toBe(1);
     p.unmount();
+  });
+
+  /** The panel over the fake engine, its plugins' rows as given (none: the engine's own, MOSS Voice). */
+  const panelWith = async (rows?: BotSetting[], tab?: string) => {
+    const { engine, bridge } = await setup();
+    if (rows !== undefined) {
+      const over: Partial<MossBridge> = { botSettings: async () => rows };
+      (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
+    }
+    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
+    const r = render(h(BotPanel, { bot, onClose: () => {}, ...(tab !== undefined ? { tab } : {}) }));
+    await until(() => r.container.querySelector("[data-bot-page=juniper]") !== null);
+    return { r, bot };
+  };
+  const tabsOf = (r: { container: HTMLElement }) => [...r.container.querySelectorAll<HTMLElement>("[data-bot-panel] [role=tab]")];
+
+  test("the tabs as Settings draws them: Face first, MOSS's own tabs, then a thin line and one tab per plugin with the plugin's mark", async () => {
+    const { r } = await panelWith();
+    await until(() => tabsOf(r).length === 7);
+    const tabs = tabsOf(r);
+    expect(tabs.map((t) => t.getAttribute("data-section"))).toEqual(["face", "model", "visual-answers", "instructions", "memory", "archive", "plugin:moss/voice"]);
+    expect(tabs.slice(0, 6).map((t) => t.textContent)).toEqual(["Face", "Model", "Visual answers", "Instructions", "Memory", "Archive and delete"]);
+    // Settings' own list: the same classes, a list of tabs for assistive tech, the line under MOSS's last tab only.
+    const list = r.container.querySelector("[data-bot-panel] [role=tablist]")!;
+    expect(list.classList.contains("cl-settings__sections")).toBe(true);
+    expect(list.getAttribute("aria-orientation")).toBe("vertical");
+    expect(tabs.every((t) => t.classList.contains("cl-settings__section") && t.querySelector("svg.cl-settings-icon") !== null)).toBe(true);
+    expect([...list.querySelectorAll("li[data-group-end]")].map((li) => li.querySelector("[role=tab]")!.getAttribute("data-section"))).toEqual(["archive"]);
+    expect(r.container.querySelector("[data-bot-panel]")!.classList.contains("cl-settings")).toBe(true);
+    // The face is open: the name, the bot drawn beside it, the traits; "Changes apply" is behind the title's question mark, not a line.
+    expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
+    const page = r.container.querySelector("[data-bot-panel] [role=tabpanel]")!;
+    expect(page.getAttribute("aria-label")).toBe("Face");
+    expect(page.querySelector(".ma2-name")).not.toBeNull();
+    expect(page.querySelector("[data-settings=name] canvas[data-face]")).not.toBeNull();
+    expect(page.textContent).not.toContain("next turn");
+    fireEvent.focus(page.querySelector(".cl-settings__page-title [data-help-mark] button")!);
+    expect(page.querySelector(".cl-settings__page-title")!.textContent).toContain("Changes apply from Juniper's next turn.");
+    r.unmount();
+  });
+
+  test("with no plugin that has a setting for the bot, there is no line and no second group", async () => {
+    const { r } = await panelWith([]);
+    await settle(100);
+    expect(tabsOf(r).map((t) => t.getAttribute("data-section"))).toEqual(["face", "model", "visual-answers", "instructions", "memory", "archive"]);
+    expect(r.container.querySelectorAll("[data-bot-panel] li[data-group-end]").length).toBe(0);
+    expect(r.container.textContent).not.toContain("No plugin has a setting");
+    r.unmount();
+  });
+
+  test("every open starts on the face, never on the tab last used; an open that names a tab starts there", async () => {
+    const { r } = await panelWith();
+    await botTab(r, "memory");
+    r.unmount();
+    const again = await panelWith();
+    expect(again.r.container.querySelector("[data-bot-page]")!.getAttribute("data-bot-tab")).toBe("face");
+    expect(tabsOf(again.r).find((t) => t.getAttribute("aria-selected") === "true")?.getAttribute("data-section")).toBe("face");
+    again.r.unmount();
+    const model = await panelWith(undefined, "model");
+    await until(() => model.r.container.querySelector("[data-model-picker]") !== null);
+    expect(model.r.container.querySelector("[data-bot-page]")!.getAttribute("data-bot-tab")).toBe("model");
+    model.r.unmount();
+    // A plugin's tab, asked for before the plugins' rows are read, opens once they are.
+    const voice = await panelWith(undefined, "plugin:moss/voice");
+    await until(() => voice.r.container.querySelector("[data-plugin-settings=\"moss/voice\"]") !== null);
+    voice.r.unmount();
+  });
+
+  test("the keyboard: only the open tab is in the Tab order; the arrow keys, Home and End move to a tab and open it", async () => {
+    const { r } = await panelWith();
+    await until(() => tabsOf(r).length === 7);
+    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1]);
+    tabsOf(r)[0]!.focus();
+    await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" }); });
+    await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=model]") !== null);
+    expect(document.activeElement?.getAttribute("data-section")).toBe("model");
+    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1, -1]);
+    await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "End" }); });
+    await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=\"plugin:moss/voice\"]") !== null);
+    await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" }); });
+    await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=face]") !== null);
+    await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" }); });
+    await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=\"plugin:moss/voice\"]") !== null);
+    r.unmount();
+  });
+
+  test("a face nobody pinned shows the traits the name gives it as selected, the same as pinned ones; a press pins that one trait", async () => {
+    const { makeBot } = await import("@waifucave/moss-plugin-sdk/ui/faces");
+    const { e, engine, bridge } = await setup();
+    let rec: { id: string; name: string; face?: Record<string, string>; instructionsBytes: number } = { id: "juniper", name: "Juniper", instructionsBytes: 0 };
+    const over: Partial<MossBridge> = { botRecord: async () => rec as never };
+    (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
+    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
+    const r = render(h(BotPanel, { bot, onClose: () => {} }));
+    await until(() => r.container.querySelector("[data-bot-page=juniper] [data-shape]") !== null);
+    const made = makeBot("Juniper");
+    const checked = (group: string, attr: string) => [...r.container.querySelectorAll(`[role=radiogroup][aria-label=${group}] [aria-checked=true]`)].map((b) => b.getAttribute(attr));
+    expect(checked("Shape", "data-shape")).toEqual([made.shape]);
+    expect(checked("Colour", "data-color")).toEqual([made.colorName]);
+    expect(checked("Eyes", "data-eyes")).toEqual([made.eye.kind]);
+    expect(checked("Temper", "data-temper")).toEqual([made.temper]);
+    expect(r.container.querySelector(`[data-shape=${made.shape}]`)!.className).toContain("is-on");
+    const other = (["ball", "gem"] as const).find((x) => x !== made.shape)!;
+    // The one already selected: nothing is saved.
+    await act(async () => { fireEvent.click(r.container.querySelector(`[data-shape=${made.shape}]`)!); });
+    await act(async () => { fireEvent.click(r.container.querySelector(`[data-temper=${made.temper}]`)!); });
+    expect(callsOf(e, "bot.edit")).toEqual([]);
+    await act(async () => { fireEvent.click(r.container.querySelector(`[data-shape=${other}]`)!); });
+    await until(() => callsOf(e, "bot.edit").length === 1);
+    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { face: { shape: other } } });
+    // Pinned: shown the same way.
+    rec = { ...rec, face: { shape: other } };
+    r.unmount();
+    const again = render(h(BotPanel, { bot, onClose: () => {} }));
+    await until(() => again.container.querySelector(`[data-shape=${other}][aria-checked=true]`) !== null);
+    again.unmount();
+  });
+
+  test("a face is drawn from the seed its record keeps, the same before and after a rename; a face without one draws from its name", async () => {
+    const { Face } = await import("../src/window/faces/Face");
+    const { makeBot } = await import("@waifucave/moss-plugin-sdk/ui/faces");
+    const seed = makeBot("Nova").hash;
+    const look = { shape: "ball", color: "sky", eyes: "round", temper: "steady", seed } as const;
+    const seedOf = (r: ReturnType<typeof render>) => r.container.querySelector("canvas[data-face]")!.getAttribute("data-face-seed");
+    const before = render(h(Face, { name: "Nova", face: look, mood: "idle", size: 34 }));
+    const after = render(h(Face, { name: "Orbit", face: look, mood: "idle", size: 34 }));
+    expect(seedOf(before)).toBe(String(seed));
+    expect(seedOf(after)).toBe(String(seed));
+    const plain = render(h(Face, { name: "Nova", face: { shape: "ball" }, mood: "idle", size: 34 }));
+    expect(plain.container.querySelector("canvas[data-face]")!.hasAttribute("data-face-seed")).toBe(false);
+    for (const r of [before, after, plain]) r.unmount();
+  });
+
+  test("a draft of the instructions is kept across a visit to another tab", async () => {
+    const { r } = await panelWith();
+    await botTab(r, "instructions");
+    await until(() => r.container.querySelector("[data-instructions-text]") !== null);
+    await act(async () => { fireEvent.change(r.container.querySelector("[data-instructions-text]")!, { target: { value: "A draft not saved yet." } }); });
+    await botTab(r, "model");
+    await botTab(r, "instructions");
+    expect((r.container.querySelector("[data-instructions-text]") as HTMLTextAreaElement).value).toBe("A draft not saved yet.");
+    r.unmount();
   });
 });
