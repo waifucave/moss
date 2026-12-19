@@ -55,6 +55,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
   listen<[boolean]>("moss:window-paused", markPaused);
   const bridge: MossBridge = {
+    menuPreferences: change => ipcRenderer.invoke("moss:menu-preferences", change),
+    menuAction: action => ipcRenderer.send("moss:menu-action", action),
     view: () => ipcRenderer.invoke("moss:view"),
     onView: (fn) => listen<[MossView]>("moss:view", fn),
     showing: (page) => ipcRenderer.send("moss:showing", page),

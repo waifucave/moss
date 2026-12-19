@@ -1,3 +1,4 @@
+import { MenuPanel } from "./menu-panel";
 // MOSS's main process (spec §1.2, §3.1, §3.4, §3.5, §5.5, §6.10): the app for bots, a fixed built-in window on the shared
 // engine. It connects as the `app` role with `surface: "moss"`, mounts no plugin part and runs no plugin UI runtime: its
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
@@ -145,6 +146,11 @@ const answerKey = new ProgramAnswerKey((() => {
 })(), log);
 let device: string | undefined;
 let mainWindow: BrowserWindow | undefined;
+let menuPanel: MenuPanel | undefined;
+let menuBot: string | undefined;
+function senderWindow(event: IpcMainEvent | IpcMainInvokeEvent) {
+  return menuPanel?.window?.webContents === event.sender ? menuPanel.window : mainWindow;
+}
 /** Tracks whether MOSS's window is hidden, minimised, or covered by OS lock/sleep so living faces draw 0 frames when unseen. */
 const windowPause = new WindowPauseTracker();
 function pushWindowPaused(win: BrowserWindow, paused: boolean): void {
@@ -506,6 +512,25 @@ async function openWindow(): Promise<BrowserWindow> {
     },
   });
   mainWindow = win;
+  wireWindow(win, false);
+  win.once("ready-to-show", () => {
+    startClock.at("window ready to show");
+    if (!headless) win.show();
+  });
+  // A headless run puts nothing on the screen: should anything ever show this window, it says so (the tests look for it).
+  win.on("show", () => { if (headless) log("window: shown while headless"); });
+  if (devIcon.window !== undefined) win.setIcon(join(app.getAppPath(), devIcon.window));
+  // The dev copy says which commit it runs (the title bar draws no title on macOS): its title kept, and one plain line.
+  if (devCopy?.mark !== undefined) {
+    win.on("page-title-updated", (event) => event.preventDefault());
+    const line = devCopyTitle(identity.productName, devCopy);
+    win.webContents.on("did-finish-load", () => { void win.webContents.executeJavaScript(devCopyLineScript(line)).catch(() => undefined); });
+  }
+  await win.loadURL(`${APP_SCHEME}://app/index.html`);
+  return win;
+}
+
+function wireWindow(win: BrowserWindow, panel: boolean): void {
   const id = win.id;
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
@@ -525,6 +550,7 @@ async function openWindow(): Promise<BrowserWindow> {
     }
   });
   win.webContents.on("before-input-event", (event, input) => {
+    if (panel && input.type === "keyDown" && input.key === "Escape") { event.preventDefault(); menuPanel?.close(); return; }
     if (runAppShortcut(input, process.platform, { quit: () => app.quit(), closeWindow: () => win.close(), settings: showSettings })) { event.preventDefault(); return; }
     if (isTalkKey(input) || (talk.holding && input.type === "keyUp" && input.code === "Space")) {
       // The talk key belongs to MOSS's main process: it reads the key here and never prevents it (Chromium would then drop
@@ -547,6 +573,13 @@ async function openWindow(): Promise<BrowserWindow> {
   });
   win.on("closed", () => {
     windowPause.unregister(id);
+    if (panel) {
+      record.forget(id);
+      talk.cancel();
+      menuBot = undefined;
+      pushPresence();
+      return;
+    }
     // The person left with a bot's tab in hand: it is given back, so the bot is told and isn't left waiting.
     void takeOver.releaseAll();
     void remoteScreens.stopAll();
@@ -555,21 +588,6 @@ async function openWindow(): Promise<BrowserWindow> {
     if (mainWindow === win) mainWindow = undefined;
     pushPresence();
   });
-  win.once("ready-to-show", () => {
-    startClock.at("window ready to show");
-    if (!headless) win.show();
-  });
-  // A headless run puts nothing on the screen: should anything ever show this window, it says so (the tests look for it).
-  win.on("show", () => { if (headless) log("window: shown while headless"); });
-  if (devIcon.window !== undefined) win.setIcon(join(app.getAppPath(), devIcon.window));
-  // The dev copy says which commit it runs (the title bar draws no title on macOS): its title kept, and one plain line.
-  if (devCopy?.mark !== undefined) {
-    win.on("page-title-updated", (event) => event.preventDefault());
-    const line = devCopyTitle(identity.productName, devCopy);
-    win.webContents.on("did-finish-load", () => { void win.webContents.executeJavaScript(devCopyLineScript(line)).catch(() => undefined); });
-  }
-  await win.loadURL(`${APP_SCHEME}://app/index.html`);
-  return win;
 }
 
 function frameKey(f: WebFrameMain | null | undefined): string | undefined {
@@ -650,7 +668,7 @@ function startFrontSeam(): void {
 }
 
 function standing(windowId: number): { window: string; visible: boolean; focused: boolean; minimized: boolean } | undefined {
-  const w = mainWindow;
+  const w = menuPanel?.window?.id === windowId ? menuPanel.window : mainWindow;
   if (w === undefined || w.isDestroyed() || w.id !== windowId) return undefined;
   if (testFrontSeam !== undefined) return { window: MAIN_WINDOW_ID, visible: true, focused: testFrontSeam, minimized: false };
   if (testFront) return { window: MAIN_WINDOW_ID, visible: true, focused: true, minimized: false };
@@ -658,6 +676,11 @@ function standing(windowId: number): { window: string; visible: boolean; focused
 }
 
 function pushPresence(): void {
+  const panel = menuPanel?.window;
+  if (panel && !panel.isDestroyed() && panel.isFocused() && panel.isVisible()) {
+    presence.update({ focused: true, visible: true, showing: menuBot && engine.hasBot(menuBot) ? { kind: "bot", id: menuBot } : null });
+    return;
+  }
   const w = mainWindow;
   if (w === undefined || w.isDestroyed()) return presence.update(undefined);
   const s = standing(w.id)!;
@@ -671,7 +694,7 @@ function pushPresence(): void {
 
 /** The sender must be MOSS's own page: its window's top frame, on its own scheme. */
 function fromPage(event: IpcMainEvent | IpcMainInvokeEvent): BrowserWindow | undefined {
-  const w = mainWindow;
+  const w = senderWindow(event);
   const f = event.senderFrame;
   if (w === undefined || w.isDestroyed() || event.sender !== w.webContents || f === null || f.detached) return undefined;
   if (f !== w.webContents.mainFrame || !f.url.startsWith(`${APP_SCHEME}://app/`)) return undefined;
@@ -695,17 +718,23 @@ function textMap(v: unknown): Record<string, string> | null {
 }
 const str = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length > 0 && v.length <= max ? v : undefined);
 
+const panelChannels = new Set([
+  "view", "menu-preferences", "menu-action", "conversation", "send", "pick-attachments", "drop-attachments",
+  "release-attachments", "mark-read", "talk", "card-frame", "retry", "answer", "skip-question", "stop",
+  "open-link", "open-reply-file",
+].map(name => "moss:" + name));
+
 function handle(channel: string, fn: (w: BrowserWindow, a: Record<string, unknown>) => unknown): void {
   ipcMain.handle(channel, (event, a) => {
     const w = fromPage(event);
-    if (w === undefined) throw new Error("not MOSS's window");
+    if (!w || (w !== mainWindow && !panelChannels.has(channel))) throw new Error("not MOSS's window");
     return fn(w, (a ?? {}) as Record<string, unknown>);
   });
 }
 function on(channel: string, fn: (w: BrowserWindow, a: Record<string, unknown>) => void): void {
   ipcMain.on(channel, (event, a) => {
     const w = fromPage(event);
-    if (w !== undefined) fn(w, (a ?? {}) as Record<string, unknown>);
+    if (w && (w === mainWindow || panelChannels.has(channel))) fn(w, (a ?? {}) as Record<string, unknown>);
   });
 }
 
@@ -748,6 +777,32 @@ const talk = new Talk(async (held) => {
 }, log);
 
 function wireBridge(): void {
+  handle("moss:menu-preferences", (w, a) => {
+    if (menuPanel && w === mainWindow && typeof a.enabled === "boolean" && typeof a.shortcut === "string" && personPressed(w)) {
+      menuPanel.configure(a.enabled, a.shortcut);
+    }
+    return menuPanel?.settings;
+  });
+  on("moss:menu-action", (w, a) => {
+    if (!menuPanel || menuPanel.window !== w) return;
+    if (typeof a.height === "number") menuPanel.resize(a.height, a.reduced === true);
+    if (typeof a.select === "string" && engine.hasBot(a.select)) {
+      menuBot = a.select;
+      menuPanel.select(menuBot);
+      pushPresence();
+    }
+    if (a.dismiss === true) menuPanel.dismiss();
+    if (a.open && personPressed(w)) {
+      menuPanel.close();
+      if (a.open === "settings") showSettings();
+      else if (menuBot) {
+        const bot = menuBot;
+        if (!mainWindow) pendingShow = { bot };
+        else mainWindow.webContents.send("moss:show", { bot });
+        void openWindow();
+      } else void openWindow();
+    }
+  });
   handle("moss:view", () => engine.view());
   // The page's start: what is behind it (sync, so its first paint is the right one). Only MOSS's own page is told.
   ipcMain.on("moss:material", (event) => { event.returnValue = fromPage(event) !== undefined ? windowMaterial : "none"; });
@@ -757,6 +812,7 @@ function wireBridge(): void {
   });
   handle("moss:show-pending", () => { const w = pendingShow; pendingShow = undefined; return w; });
   on("moss:showing", (_w, a) => {
+    if (typeof a.bot === "string" && engine.hasBot(a.bot)) menuPanel?.select(a.bot);
     showing = typeof a.bot === "string" ? { bot: a.bot } : { page: typeof a.page === "string" ? a.page : "none" };
     pushPresence();
   });
@@ -781,7 +837,11 @@ function wireBridge(): void {
   });
   handle("moss:pick-attachments", async (w) => {
     if (headless) return [];
-    const r = await dialog.showOpenDialog(w, { properties: ["openFile", "multiSelections"] });
+    const panel = menuPanel?.window === w ? menuPanel : undefined;
+    if (panel) panel.picking = true;
+    const r = await dialog.showOpenDialog(w, { properties: ["openFile", "multiSelections"] }).finally(() => {
+      if (panel) panel.picking = false;
+    });
     if (r.canceled) return [];
     return r.filePaths.slice(0, STORE_FILES_MAX).flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; });
   });
@@ -1139,12 +1199,14 @@ function wireBridge(): void {
   });
 
   engine.onView((v) => {
+    menuPanel?.update(v);
+    menuPanel?.window?.webContents.send("moss:view", v);
     const w = mainWindow;
     if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", v);
     pushPresence();
   });
-  engine.onMessage((bot, m) => mainWindow?.webContents.send("moss:message", bot, m));
-  engine.onConversationReset((bot) => mainWindow?.webContents.send("moss:conversation-reset", bot));
+  engine.onMessage((bot, m) => { mainWindow?.webContents.send("moss:message", bot, m); menuPanel?.window?.webContents.send("moss:message", bot, m); });
+  engine.onConversationReset((bot) => { mainWindow?.webContents.send("moss:conversation-reset", bot); menuPanel?.window?.webContents.send("moss:conversation-reset", bot); });
   // Never nowhere: a bot's card no window or island draws (no host, MOSS not in front) is told with one notification;
   // its click brings MOSS forward, where the router then places the card in the bot's conversation to be pressed.
   engine.onElsewhere((card) => {
@@ -1197,7 +1259,7 @@ function wireBridge(): void {
 /** The sender is a sealed frame on its own token, bound as the mint said: its token and its binding key, or undefined. */
 function sealedSender(event: IpcMainEvent | IpcMainInvokeEvent, token: unknown): { token: string; key: string; frame: string; windowId: number } | undefined {
   const f = event.senderFrame;
-  const w = mainWindow;
+  const w = senderWindow(event);
   if (f === null || f.detached || w === undefined || w.isDestroyed() || event.sender !== w.webContents) return undefined;
   if (!f.url.startsWith(`${SEALED_SCHEME}://card/`)) return undefined;
   const t = str(token, 128);
@@ -1298,7 +1360,7 @@ function wireSealed(): void {
   ipcMain.handle("moss:sealed-answer", (event, a: { token?: unknown; option?: unknown; children?: unknown; press?: unknown }) => {
     // The binding is the answer's own (the sender's parent frame), checked in the store; here the sender and its token.
     const f = event.senderFrame;
-    const w = mainWindow;
+    const w = senderWindow(event);
     if (f === null || f.detached || w === undefined || event.sender !== w.webContents || !f.url.startsWith(`${SEALED_SCHEME}://card/`)) throw new Error("not a sealed frame");
     const t = str(a?.token, 128);
     if (t === undefined || new URL(f.url).searchParams.get("token") !== t) throw new Error("bad sealed answer");
@@ -1322,7 +1384,7 @@ function wireSealed(): void {
     }, { token: t, option: str(a?.option, 64), senderKey: key, frame: `${f.processId}:${f.routingId}`, windowId: w.id, ...(children !== undefined ? { children } : {}), ...(press !== undefined ? { press } : {}) }).then((r) => {
       // Why a press was refused, in plain words, beside the card in MOSS's own window (the sealed page shows only that it
       // was refused; its own line is lane RT's): what the engine said, or what covers the button and what to do.
-      if (!r.accepted && cardId !== undefined) mainWindow?.webContents.send("moss:card-said", cardId, refusalWords(r));
+      if (!r.accepted && cardId !== undefined && !w.isDestroyed()) w.webContents.send("moss:card-said", cardId, refusalWords(r));
       return r;
     });
   });
@@ -1363,6 +1425,7 @@ function wireSealed(): void {
     cardHeights.set(cardId, next);
     while (cardHeights.size > 64) cardHeights.delete(cardHeights.keys().next().value!);
     mainWindow?.webContents.send("moss:card-height", cardId, next);
+    menuPanel?.window?.webContents.send("moss:card-height", cardId, next);
   });
   ipcMain.handle("moss:sealed-review", async (event, a: { token?: unknown; peek?: unknown }) => {
     const s = sealedSender(event, a?.token);
@@ -1441,6 +1504,13 @@ if (!app.requestSingleInstanceLock()) {
     await hardenSession(windowSession);
     startClock.at("session hardened");
     wireBridge();
+    if (!headless && process.platform === "darwin") {
+      menuPanel = new MenuPanel(() => engine.view(), { webPreferences: {
+        preload: join(here, "preload.cjs"), session: windowSession, sandbox: true, contextIsolation: true,
+        nodeIntegration: false, nodeIntegrationInSubFrames: true, webSecurity: true, webviewTag: false,
+        spellcheck: false, navigateOnDragDrop: false, safeDialogs: true, autoplayPolicy: "user-gesture-required",
+      } }, () => sealed.anyPending(), w => wireWindow(w, true));
+    }
     wireSealed();
     // The window loads while the engine is placed and dialled (the start's seconds were these three one after another).
     const opened = openWindow().then((w) => { startClock.at("window loaded"); return w; });

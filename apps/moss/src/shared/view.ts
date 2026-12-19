@@ -412,6 +412,8 @@ export type NotificationSwitches = Record<NotificationKey, boolean>;
 export type Theme = "light" | "dark" | "system";
 
 export interface MossBridge {
+  menuPreferences?(change?: { enabled: boolean; shortcut: string }): Promise<MenuPreferences | undefined>;
+  menuAction?(action: MenuAction): void;
   view(): Promise<MossView>;
   onView(fn: (view: MossView) => void): () => void;
   /** What the window shows now: a bot's conversation, or a page with none (presence's `showing`). */
@@ -607,3 +609,6 @@ export const MOOD_WORDS: Readonly<Record<ActivityState, string>> = {
   done: "Done",
   asleep: "Asleep",
 };
+
+export interface MenuPreferences { enabled: boolean; shortcut: string; tip: boolean; selected?: string; unavailable?: boolean }
+export type MenuAction = { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true };

@@ -7,6 +7,8 @@
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { addedLine, renewedNote, renewsLine } from "../../shared/key-origin-text";
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { MenuSettings } from "../MenuPanel";
+import type { MenuPreferences } from "../../shared/view";
 import { bridge } from "../bridge";
 import { ScreenCard } from "./ScreenCard";
 import { AttachRow, SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
@@ -151,7 +153,10 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system" },
     ...(notices !== undefined ? { notifications: notices } : {}),
   };
+  const [menu, setMenu] = useState<MenuPreferences>();
+  useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, []);
   const extraSections: ExtraSection[] = [
+    ...(menu ? [{ id: "menu-bar", title: "Menu bar", index: ["Shortcut"], render: () => <MenuSettings initial={menu} /> }] : []),
     { id: "devices", title: "Devices", index: ["Pair a device", "Relay", "Screen viewing"], render: () => <Devices s={s} pairing={props.pairing} onChanged={load} /> },
     { id: "archived", title: "Archived bots", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
     ...(notices === undefined ? [{ id: "notifications", title: "Notifications", render: () => <Pending /> }] : []),

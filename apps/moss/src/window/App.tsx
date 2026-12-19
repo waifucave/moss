@@ -1,6 +1,7 @@
 // MOSS's window (spec §6.10, the owner's picture of 2026-11-16): the bots on the left, the selected bot's one
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
+import { MenuPanel } from "./MenuPanel";
 import { autoOpenBot } from "./auto-open";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -202,4 +203,8 @@ export function App() {
 const root = document.getElementById("moss");
 // MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows; window.css holds the rule): every list, page and panel here.
 markThinBars(document.documentElement, navigator.platform);
-if (root !== null) createRoot(root).render(<App />);
+if (root !== null) {
+  const menu = window.location.hash === "#menu";
+  if (menu) document.documentElement.classList.add("menu-window");
+  createRoot(root).render(menu ? <MenuPanel /> : <App />);
+}
