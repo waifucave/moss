@@ -2,13 +2,14 @@ diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
 index 0b25088..b4198a6 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
-@@ -63,7 +63,9 @@ mod test_budget;
+@@ -63,8 +63,10 @@ mod test_budget;
  #[cfg(test)]
  mod tests;
  #[cfg(test)]
  mod moss_text_ink_tests;
 +#[cfg(test)]
 +mod moss_toolbar_fit_tests;
+ #[cfg(test)]
  use tests::panels as tests_panels;
  #[cfg(test)]
  use tests::{fixtures as tests_fixtures, render_fixtures as tests_render_fixtures};
