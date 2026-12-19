@@ -12,6 +12,9 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit -p ."
   },
+  "dependencies": {
+    "@waifucave/clover-web": "0.0.122"
+  },
   "devDependencies": {
     "@types/bun": "1.4.4",
     "@waifucave/moss-plugin-sdk": "workspace:*",
