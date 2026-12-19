@@ -257,6 +257,26 @@ async fn pairs_calls_hears_and_answers_cards_then_is_revoked() {
         other => panic!("a call off the remote list should be refused: {other:?}"),
     }
 
+    // Only the listed settings go over the phone link. The app reads the
+    // resulting record on its independent connection and sees its event.
+    let look = engine.ok(json!({ "cmd": "makeLookBot" })).await;
+    let bot_id = look["id"].as_str().expect("a bot id");
+    let setting = |trait_name: &str| format!("bot:{bot_id}.{trait_name}");
+    let text = |s: &str| moss_phone_core::engine::SettingValue::Text { value: s.to_string() };
+    for (field, choice) in [("shape", "tile"), ("eyes", "calm"), ("temper", "slow"), ("material", "glow"), ("color", "coral")] {
+        let saved = conn.settings_set("Studio".into(), setting(field), text(choice), false).await.unwrap();
+        assert_eq!(saved.value, Some(text(choice)));
+        assert!(conn.settings_set("Studio".into(), setting(field), text("unknown"), false).await.is_err());
+    }
+    let desktop = engine.ok(json!({ "cmd": "desktopLook", "bot": bot_id })).await;
+    assert_eq!(desktop["color"], "coral");
+    assert_eq!(desktop["shape"], "tile");
+    assert_eq!(desktop["eyes"], "calm");
+    assert_eq!(desktop["temper"], "slow");
+    assert_eq!(desktop["material"], "glow");
+    assert_eq!(desktop["seed"], look["seed"]);
+    assert!(conn.settings_set("Studio".into(), setting("seed"), text("1"), false).await.is_err());
+
     // A card raised now arrives as an event; the phone answers it and the engine takes the signature.
     let card_id = engine.ok(json!({ "cmd": "raiseCard" })).await["cardId"].as_str().unwrap().to_string();
     let heard = until_event(&conn, "the card_requested event", |e| card_event(e, &card_id).is_some()).await;
@@ -322,6 +342,7 @@ async fn pairs_calls_hears_and_answers_cards_then_is_revoked() {
     until_event(&conn, "revoked", |e| matches!(e, ConnEvent::Revoked)).await;
     assert_eq!(conn.state(), moss_phone_core::LinkState::Revoked);
     assert!(matches!(conn.call("bot.list".into(), "{}".into()).await, Err(_)));
+    assert!(conn.settings_set("Studio".into(), setting("color"), text("mint"), false).await.is_err());
     conn.disconnect();
     // Forgetting the computer deletes every item its pairing kept (the group key's item named by a hash of the id).
     assert!(storage.0.lock().unwrap().keys().any(|k| k.starts_with("group-key:") && k.len() == "group-key:".len() + 32));
