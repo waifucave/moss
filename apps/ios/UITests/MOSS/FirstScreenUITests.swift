@@ -66,7 +66,9 @@ final class FirstScreenUITests: XCTestCase {
         let drawer = app.buttons["drawer-open"]
         XCTAssertTrue(drawer.waitForExistence(timeout: 30))
         let top = drawer.frame
-        let bottom = element(app, "chrome-composer").frame
+        let skip = app.buttons["Skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 10))
+        let bottom = skip.frame
         drawer.tap()
         let plus = app.buttons["new"]
         XCTAssertTrue(plus.waitForExistence(timeout: 10))

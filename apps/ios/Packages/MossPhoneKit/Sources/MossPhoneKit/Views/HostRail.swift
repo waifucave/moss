@@ -143,7 +143,7 @@ struct HostRail: View {
                     Button(action: onSettings) { ProfileMark() }
                         .buttonStyle(.plain)
                         .railButton("Settings", id: "rail-settings")
-                        .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["bottom"] ?? frame.maxY - 22) - 22)))
+                        .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["question-actions"] ?? metrics["bottom"] ?? frame.maxY - 22) - 22)))
                 }
                 .containerBackground(Theme.panel, for: .navigation)
                 .navigationBarTitleDisplayMode(.inline)

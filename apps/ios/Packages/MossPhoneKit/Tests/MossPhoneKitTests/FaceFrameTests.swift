@@ -91,6 +91,23 @@ final class FaceFrameTests: XCTestCase {
     }
 
     /// What a frame costs on the main actor, the step and the read: printed for the handover, bounded loosely.
+    func testAnimatedFramePreparationCost() async {
+        let animator = FaceAnimator.shared
+        let key = "test-frame-actor"
+        let samples = 240
+        let look = BotFaceView.look(name: "Alpha", face: nil)
+        let start = CACurrentMediaTime()
+        var completed = 0
+        for _ in 0..<samples {
+            if let frame = await animator.frame(key: key, look: look, name: "Alpha", face: nil, mood: "thinking", size: 64, dark: false, dt: 1.0 / 60),
+               !frame.body.isEmpty && !frame.eyes.isEmpty { completed += 1 }
+        }
+        let cost = (CACurrentMediaTime() - start) * 1000 / Double(samples)
+        print(String(format: "MASCOT worker pose and paths ms=%.3f over %d frames", cost, samples))
+        await animator.drop(key)
+        XCTAssertEqual(completed, samples)
+    }
+
     func testWhatAFrameCosts() {
         let engine = FaceEngine.shared
         let sizes: [Double] = [48, 64, 76]
