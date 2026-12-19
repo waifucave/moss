@@ -11,9 +11,7 @@ struct TranscriptPan: UIViewRepresentable {
     final class Marker: UIView {
         private weak var transcript: UIScrollView?
         private var lock: CGFloat?
-        private let fade = CAGradientLayer()
         private var boundsObservation: NSKeyValueObservation?
-        private var insetObservation: NSKeyValueObservation?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -27,11 +25,9 @@ struct TranscriptPan: UIViewRepresentable {
                     if KeyboardTrace.shared.enabled { KeyboardTrace.shared.surface = window }
                     #endif
                     scroll.keyboardLayoutGuide.keyboardDismissPadding = ComposerView.restingHeight + ComposerMetrics.lift
-                    fade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
+                    scroll.bottomEdgeEffect.style = .soft
+                    scroll.topEdgeEffect.style = .soft
                     boundsObservation = scroll.observe(\.bounds, options: [.initial, .new]) { [weak self] _, _ in
-                        MainActor.assumeIsolated { self?.updateViewport() }
-                    }
-                    insetObservation = scroll.observe(\.contentInset, options: [.new]) { [weak self] _, _ in
                         MainActor.assumeIsolated { self?.updateViewport() }
                     }
                     scroll.panGestureRecognizer.addTarget(self, action: #selector(pan(_:)))
@@ -41,35 +37,14 @@ struct TranscriptPan: UIViewRepresentable {
             }
         }
 
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            updateViewport()
-        }
-
-        // The scroll view itself owns its insets. Apply the ramp only above the unobscured
-        // viewport, without adding any material or touching the composer or its actions.
         private func updateViewport() {
-            guard let scroll = transcript else { return }
-            if let lock, scroll.contentOffset.y < lock - 0.1 {
+            if let scroll = transcript, let lock, scroll.contentOffset.y < lock - 0.1 {
                 scroll.contentOffset.y = lock
-                return
             }
-            guard scroll.layer.mask == nil || scroll.layer.mask === fade else { return }
-            let top = min(scroll.bounds.height, max(0, scroll.adjustedContentInset.top))
-            let height = max(1, scroll.bounds.height)
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            fade.frame = scroll.bounds
-            fade.startPoint = CGPoint(x: 0.5, y: max(0, top - 48) / height)
-            fade.endPoint = CGPoint(x: 0.5, y: top / height)
-            scroll.layer.mask = top > 1 ? fade : nil
-            CATransaction.commit()
         }
 
         func detach() {
             boundsObservation = nil
-            insetObservation = nil
-            if transcript?.layer.mask === fade { transcript?.layer.mask = nil }
             transcript?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
             transcript = nil
             lock = nil

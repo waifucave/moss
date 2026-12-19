@@ -83,6 +83,7 @@ struct BotRoutines: View {
                 } else if routines == nil { ProgressView("Loading") }
                 else if routines?.isEmpty == true { ContentUnavailableView("No routines", systemImage: "calendar") }
             }
+            .phoneListBar()
             .navigationTitle("Routines")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { controls?.open() } } }

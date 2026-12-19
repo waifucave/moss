@@ -213,44 +213,46 @@ public struct ConversationScreen: View {
                 }
             }
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            VStack(spacing: 6) {
-                if let e = model.errorText {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.circle").accessibilityHidden(true).foregroundStyle(Theme.subtle)
-                        Text(e).font(.footnote).foregroundStyle(Theme.subtle)
-                        Spacer(minLength: 0)
-                        if model.failedSend != nil {
-                            // The button's own ink, not the line's grey: it is the thing to press.
-                            Button("Retry") { Task { await model.retry() } }
-                                .font(.footnote.weight(.semibold)).buttonStyle(.bordered).controlSize(.small).tint(Theme.accent).foregroundStyle(.primary)
-                                .frame(minHeight: 44)
+            PhoneBar {
+                VStack(spacing: 6) {
+                    if let e = model.errorText {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.circle").accessibilityHidden(true).foregroundStyle(Theme.subtle)
+                            Text(e).font(.footnote).foregroundStyle(Theme.subtle)
+                            Spacer(minLength: 0)
+                            if model.failedSend != nil {
+                                // The button's own ink, not the line's grey: it is the thing to press.
+                                Button("Retry") { Task { await model.retry() } }
+                                    .font(.footnote.weight(.semibold)).buttonStyle(.bordered).controlSize(.small).tint(Theme.accent).foregroundStyle(.primary)
+                                    .frame(minHeight: 44)
+                            }
                         }
+                        .padding(.horizontal, 20)
                     }
-                    .padding(.horizontal, 20)
+                    if model.gone {
+                        // Deleted on the computer: nothing to send to.
+                        EmptyView()
+                    } else if let q = model.question {
+                        // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
+                        QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
+                                             onSkip: model.kind == .bot ? { drawn in await model.skipQuestion(drawn) } : nil)
+                            // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
+                            .id(q.callId)
+                    } else {
+                        ComposerView(model: model, placeholder: model.placeholder)
+                    }
                 }
-                if model.gone {
-                    // Deleted on the computer: nothing to send to.
-                    EmptyView()
-                } else if let q = model.question {
-                    // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
-                    QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
-                                         onSkip: model.kind == .bot ? { drawn in await model.skipQuestion(drawn) } : nil)
-                        // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
-                        .id(q.callId)
-                } else {
-                    ComposerView(model: model, placeholder: model.placeholder)
-                }
+                // Nothing of our own behind the composer: the system's soft bottom edge effect softens what passes under it.
+                // The composer's bar, named for the contrast audit: conversation text scrolled under it is half-covered by
+                // design (its own elements are audited like any other).
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("chrome-composer")
+                .railBaseline("bottom")
+                #if DEBUG
+                .background { if KeyboardTrace.shared.enabled { KeyboardMarker(composer: true) } }
+                #endif
             }
-            // Nothing of our own behind the composer: the system's soft bottom edge effect softens what passes under it.
-            // The composer's bar, named for the contrast audit: conversation text scrolled under it is half-covered by
-            // design (its own elements are audited like any other).
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("chrome-composer")
-            .railBaseline("bottom")
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { composerHeight = $0 }
-            #if DEBUG
-            .background { if KeyboardTrace.shared.enabled { KeyboardMarker(composer: true) } }
-            #endif
         }
             // While the person reads further up: an arrow back to the end, centred over the composer. Three dots while the
             // bot thinks, "Answer" once its answer is ready.

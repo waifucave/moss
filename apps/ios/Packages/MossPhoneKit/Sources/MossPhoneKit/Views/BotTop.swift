@@ -16,16 +16,18 @@ extension EnvironmentValues {
     @Entry var botControls: BotControls? = nil
 }
 
-/// The system bar owns the controls. The face and its name stay together on the scroll edge.
+/// The face and side controls share a centre line; the capsule defines the reading edge.
 struct BotTopBar: View {
     let bot: Bot
     let mood: BotFaceView.Mood
+    let onBrowser: (() -> Void)?
+    let siteIcon: String?
     @Environment(\.botControls) private var controls
     static let faceSize: CGFloat = 64
 
     var body: some View {
-        HStack {
-            VStack(spacing: -16) {
+        ZStack(alignment: .top) {
+            VStack(spacing: -10) {
                 BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize, tracksScroll: false)
                 Text(bot.name)
                     .font(.headline)
@@ -49,10 +51,34 @@ struct BotTopBar: View {
             .accessibilityAction { controls?.routines() }
             .accessibilityAction(named: "Bot settings") { controls?.settings() }
             .accessibilityIdentifier("bot-top-name")
+            .padding(.horizontal, onBrowser == nil ? 52 : 100)
+
+            HStack(spacing: 8) {
+                if let controls {
+                    RoundButton(symbol: "chevron.backward.2", label: "Open the side panel", action: controls.open)
+                        .accessibilityIdentifier("drawer-open")
+                        .railBaseline("top")
+                }
+                Spacer()
+                if let onBrowser {
+                    Button(action: onBrowser) { SiteMark(icon: siteIcon).frame(width: 44, height: 44) }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .accessibilityLabel("Browser")
+                        .accessibilityIdentifier("browser-button")
+                }
+                if let controls {
+                    RoundButton(symbol: "bell", label: controls.count > 0 ? "\(controls.count) need you" : "Notices",
+                                badge: controls.count, action: controls.bell)
+                        .accessibilityIdentifier("bell")
+                        .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
+                }
+            }
+            .padding(.top, (Self.faceSize - 44) / 2)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
-        .padding(.top, 4).padding(.bottom, 6)
+        .padding(.top, -6).padding(.bottom, 6)
         // The element's frame is the bar itself (the inset the conversation keeps clear).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bot-top")
@@ -66,33 +92,21 @@ struct BotTopChrome: ViewModifier {
     let onBrowser: (() -> Void)?
     let siteIcon: String?
 
-    @Environment(\.botControls) private var controls
+    @Environment(\.pageBounds) private var bounds
+    @State private var topClearance: CGFloat = 0
 
     func body(content: Content) -> some View {
         if let bot {
             content
-                .toolbar {
-                    if let controls {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button("Open the side panel", systemImage: "chevron.backward.2", action: controls.open)
-                                .accessibilityIdentifier("drawer-open")
+                .toolbar(.hidden, for: .navigationBar)
+                .safeAreaBar(edge: .top, spacing: 0) {
+                    BotTopBar(bot: bot, mood: mood, onBrowser: onBrowser, siteIcon: siteIcon)
+                        .padding(.top, topClearance)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { edge in
+                            topClearance = max(0, bounds.minY - edge)
                         }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button(controls.count > 0 ? "\(controls.count) need you" : "Notices", systemImage: "bell", action: controls.bell)
-                                .badge(controls.count)
-                                .accessibilityIdentifier("bell")
-                                .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
-                        }
-                    }
-                    if let onBrowser {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button(action: onBrowser) { SiteMark(icon: siteIcon) }
-                                .accessibilityLabel("Browser")
-                                .accessibilityIdentifier("browser-button")
-                        }
-                    }
                 }
-                .safeAreaBar(edge: .top, spacing: 0) { BotTopBar(bot: bot, mood: mood) }
+                .scrollEdgeEffectStyle(.soft, for: .top)
         } else {
             content
         }

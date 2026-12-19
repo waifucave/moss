@@ -20,16 +20,38 @@ struct CodeHome: View {
     }
 
     var body: some View {
-        VStack(spacing: 10) {
-            if !browsing {
-                VStack(spacing: 10) {
-                    SessionShard(working: focused && !model.firstMessage.isEmpty, size: BotTopBar.faceSize)
-                    Text("What shall we work on?").font(.headline).foregroundStyle(Theme.subtle)
+        Group {
+            if browsing {
+                composer
+            } else {
+                ScrollView {
+                    VStack(spacing: 10) {
+                        SessionShard(working: focused && !model.firstMessage.isEmpty, size: BotTopBar.faceSize)
+                        Text("What shall we work on?").font(.headline).foregroundStyle(Theme.subtle)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .containerRelativeFrame(.vertical)
+                    .contentShape(Rectangle())
+                    .onTapGesture { focused = false }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture { focused = false }
+                .scrollDismissesKeyboard(.interactively)
+                .safeAreaBar(edge: .bottom, spacing: 0) { PhoneBar { composer } }
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
             }
+        }
+        .disabled(model.starting || model.opening)
+        .task {
+            if model.backends.isEmpty { await model.load() }
+            environments = (try? await client.environmentStates()) ?? []
+        }
+        .sheet(isPresented: $folderPicker) { folders }
+        .sheet(isPresented: $confirm) {
+            AutomaticConfirmation(onConfirm: { model.permission = .automatic; confirm = false }, onCancel: { confirm = false })
+        }
+    }
+
+    private var composer: some View {
+        VStack(spacing: 10) {
             if model.loading { ProgressView() }
             else if model.loadFailed { UnreachableNotice(onRetry: { Task { await model.load() } }) }
             else {
@@ -72,15 +94,6 @@ struct CodeHome: View {
             .modifier(ComposerChrome(horizontal: ComposerMetrics.side, bottom: ComposerMetrics.lift,
                                      radius: focused ? 24 : ComposerMetrics.restingRadius))
             .simultaneousGesture(DragGesture().onEnded { if $0.translation.height > 36 { focused = false } })
-        }
-        .disabled(model.starting || model.opening)
-        .task {
-            if model.backends.isEmpty { await model.load() }
-            environments = (try? await client.environmentStates()) ?? []
-        }
-        .sheet(isPresented: $folderPicker) { folders }
-        .sheet(isPresented: $confirm) {
-            AutomaticConfirmation(onConfirm: { model.permission = .automatic; confirm = false }, onCancel: { confirm = false })
         }
     }
 

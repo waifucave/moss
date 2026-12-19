@@ -56,6 +56,10 @@ final class BotTopUITests: XCTestCase {
         print("BOTTOP name element frame \(f)")
         XCTAssertGreaterThanOrEqual(f.height, 76, "the face (64 pt) is above the name's capsule, in the same element")
         XCTAssertGreaterThanOrEqual(f.width, 64, "wide enough for the face")
+        let drawer = app.buttons["drawer-open"].frame
+        let bell = app.buttons["bell"].frame
+        XCTAssertEqual(drawer.midY, bell.midY, accuracy: 1)
+        XCTAssertEqual(f.minY + 32, drawer.midY, accuracy: 2, "Face and buttons share a row")
         let centre = f.midX
         XCTAssertEqual(centre, app.windows.firstMatch.frame.midX, accuracy: 2, "centred at the top")
     }

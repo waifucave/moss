@@ -12,14 +12,21 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     let enabled: Bool
     let changed: (CGFloat) -> Void
     let ended: (CGFloat, CGFloat) -> Void
+    var excludesTabs = false
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var leftward = false
         var enabled = true
         var began: TimeInterval = 0
+        var excludesTabs = false
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard enabled else { return false }
+            if excludesTabs, let window = touch.window {
+                let p = touch.location(in: window)
+                let bottom = window.bounds.maxY - window.safeAreaInsets.bottom
+                if abs(p.x - window.bounds.midX) <= 126, p.y >= bottom - 50 { return false }
+            }
             began = ProcessInfo.processInfo.systemUptime
             var ancestor = touch.view
             while let view = ancestor {
@@ -63,6 +70,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         context.coordinator.leftward = leftward
         context.coordinator.enabled = enabled
+        context.coordinator.excludesTabs = excludesTabs
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -110,7 +118,11 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
 
     public var body: some View {
         GeometryReader { safe in
-            layers(insets: safe.safeAreaInsets)
+            let frame = safe.frame(in: .global)
+            let insets = safe.safeAreaInsets
+            layers(insets: insets)
+                .environment(\.pageBounds, CGRect(x: frame.minX, y: frame.minY + insets.top,
+                                                 width: frame.width, height: max(0, frame.height - insets.top - insets.bottom)))
                 .ignoresSafeArea(.container)
         }
     }
@@ -176,7 +188,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     drag = 0
                     open = next
                 }
-            }))
+            }, excludesTabs: !open))
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.32), value: open)
             // The binding changes once at the snap. Finger movement changes only drag.
             .onChange(of: open) { _, isOpen in
