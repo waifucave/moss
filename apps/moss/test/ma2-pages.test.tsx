@@ -87,7 +87,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     settings: () => engine.settings(), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l), setAttachMode: (m) => engine.setAttachMode(m),
-    appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t),
+    appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
     notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
     pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),

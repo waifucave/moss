@@ -3,7 +3,7 @@ import type { Language, SettingsValues } from "../client/types";
 
 export const VALUES: SettingsValues = {
   account: { name: "Sam", main: "Studio" },
-  appearance: { theme: "system", textSize: "default" },
+  appearance: { theme: "system", textSize: "default", appIcon: "auto" },
   language: { id: "en-US", name: "English (United States)" },
   notifications: { needsYou: true, agentDone: true, routineFailed: true, sounds: false },
   plugins: [

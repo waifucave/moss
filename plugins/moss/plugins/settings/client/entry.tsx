@@ -29,7 +29,7 @@ export function botNameOf(id: string): string {
 
 interface ToolsRaw { plugins: { pluginId: string; name: string; server: string; tools: { name: string; title?: string; permission: ToolPermission; availability?: ToolAvailability; declared?: "preload" | "on-demand"; isNew?: boolean; cardRules: { bot: string; computers: string[] }[] }[] }[] }
 
-const DEFAULT_APPEARANCE: SettingsValues["appearance"] = { theme: "system", textSize: "default" };
+const DEFAULT_APPEARANCE: SettingsValues["appearance"] = { theme: "system", textSize: "default", appIcon: "auto" };
 const DEFAULT_NOTIFICATIONS: SettingsValues["notifications"] = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
 
 export interface SettingsEntryProps {
@@ -489,6 +489,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       {...(item !== undefined ? { item } : {})}
       onClose={() => props.close?.()}
       values={values}
+      hideRows={["appIcon"]}
       onChange={onChange}
       onOpenLanguage={() => setPicking(true)}
       {...(accountControls !== undefined ? { account: accountControls } : {})}

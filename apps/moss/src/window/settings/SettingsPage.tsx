@@ -86,7 +86,7 @@ export function SettingsPage(props: SettingsPageProps) {
 
 const EMPTY_VALUES: Omit<SettingsValues, "levels" | "devices"> = {
   account: { name: "", main: "" },
-  appearance: { theme: "system", textSize: "default" },
+  appearance: { theme: "system", textSize: "default", appIcon: "auto" },
   language: { id: "en-US", name: "English" },
   notifications: { needsYou: true, agentDone: true, routineFailed: true, sounds: false },
   plugins: [],
@@ -133,6 +133,14 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     setTheme(next);
     void bridge().setAppearance(next).then((ok) => { if (!ok) { setTheme(was); setFailure("The look wasn't saved."); } });
   };
+  // The app icon: main keeps the choice (automatic, or one face) and wears it; a failed save puts the pick back.
+  const [appIcon, setAppIcon] = useState<string>("auto");
+  useEffect(() => { void bridge().appIcon?.().then((v) => { if (typeof v === "string") setAppIcon(v); }, () => undefined); }, []);
+  const pickAppIcon = (next: string): void => {
+    const was = appIcon;
+    setAppIcon(next);
+    void bridge().setAppIcon(next).then((ok) => { if (!ok) { setAppIcon(was); setFailure("The app icon wasn't saved."); } });
+  };
   // The notifier's switches: the tab is listed from the first paint (the list never moves under a press) and reads until the
   // engine answers for them; a flip shows at once, is kept in the notifier's own field, and goes back with the engine's why when it isn't.
   const [notices, setNotices] = useState<NotificationSwitches | undefined>(undefined);
@@ -148,7 +156,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     ...EMPTY_VALUES,
     levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level })),
     devices: [],
-    appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system" },
+    appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system", appIcon: appIcon as SettingsValues["appearance"]["appIcon"] },
     ...(notices !== undefined ? { notifications: notices } : {}),
   };
   const extraSections: ExtraSection[] = [
@@ -168,6 +176,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       values={values}
       onChange={(path, v) => {
         if (path === "appearance.theme" && (v === "light" || v === "dark" || v === "system")) { setFailure(undefined); pickTheme(v); }
+        if (path === "appearance.appIcon" && typeof v === "string") { setFailure(undefined); pickAppIcon(v); }
         const key = path.startsWith("notifications.") ? path.slice("notifications.".length) : "";
         if ((NOTIFICATION_KEYS as readonly string[]).includes(key) && typeof v === "boolean") { setFailure(undefined); flip(key as NotificationKey, v); }
       }}

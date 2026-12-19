@@ -465,6 +465,10 @@ export interface MossBridge {
   appearance(): Promise<{ theme: Theme } | { waiting: true }>;
   /** A person's pick of the look; main takes it only right after their own press, and applies it once the engine kept it. */
   setAppearance(theme: Theme): Promise<boolean>;
+  /** The app-icon choice main keeps (`app-icon.json`): automatic, or one face of the six. */
+  appIcon(): Promise<string>;
+  /** A person's pick of the app icon; main takes it only right after their own press and wears it at once. */
+  setAppIcon(choice: string): Promise<boolean>;
   /** The notifier's own switches (the `moss/notifications` plugin's settings, as MOSS Code's Settings and its Plugins page edit
    *  them): none when the engine has no such plugin. */
   notifications(): Promise<NotificationSwitches | { waiting: true }>;

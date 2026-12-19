@@ -35,6 +35,7 @@ import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
+import { APP_ICON_ROTATE_MS, appIconDirs, appIconFile, nextAppIcon, parseAppIconChoice, parseAppIconSetting, serializeAppIconSetting, shownAppIcon, type AppIconChoice } from "./app-icon";
 import { fileVault, isOwnKeyCard, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
 import { PresenceReporter } from "./presence";
@@ -66,6 +67,41 @@ const home = engineHome(process.env);
 /** The dev copy (`bun run dev:copy`; unpackaged and dev only, never a packaged build): its mark in the title. */
 const devCopy = devCopyOf(process.env, { packaged: app.isPackaged, profile });
 const devIcon = devAppIcon({ profile, packaged: app.isPackaged, platform: process.platform });
+
+// The app icon family (app-icon.ts): the choice is kept in userData, applied at launch and, when automatic,
+// changed every few hours. A dev copy keeps its dev icon instead (devIcon above), so it never looks like the release app.
+function appIconSettingPath(): string {
+  return join(app.getPath("userData"), "app-icon.json");
+}
+let appIconChoice: AppIconChoice = "auto";
+let appIconLoaded = false;
+
+/** The stored choice, read once (after the userData override above has run, so tests and dev read their own). */
+function loadedAppIconChoice(): AppIconChoice {
+  if (!appIconLoaded) {
+    appIconLoaded = true;
+    try { appIconChoice = parseAppIconSetting(readFileSync(appIconSettingPath(), "utf8")); } catch { appIconChoice = "auto"; }
+  }
+  return appIconChoice;
+}
+let appIconCurrent: number | undefined;
+
+function applyAppIcon(): void {
+  if (headless || devIcon.dock !== undefined || devIcon.window !== undefined) return;
+  appIconCurrent = shownAppIcon(loadedAppIconChoice(), appIconCurrent, Math.random);
+  const file = appIconFile(appIconCurrent, nativeTheme.shouldUseDarkColors);
+  const path = appIconDirs(app.getAppPath()).map((d) => join(d, file)).find((f) => existsSync(f));
+  if (path === undefined) return;
+  if (process.platform === "darwin") app.dock?.setIcon(path);
+  else if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.setIcon(path);
+}
+
+function rotateAppIcon(): void {
+  if (loadedAppIconChoice() !== "auto") return;
+  appIconCurrent = nextAppIcon(appIconCurrent, Math.random);
+  applyAppIcon();
+}
+
 
 app.setName(identity.productName);
 if (process.platform === "win32") app.setAppUserModelId(identity.appId);
@@ -562,6 +598,7 @@ async function openWindow(): Promise<BrowserWindow> {
   // A headless run puts nothing on the screen: should anything ever show this window, it says so (the tests look for it).
   win.on("show", () => { if (headless) log("window: shown while headless"); });
   if (devIcon.window !== undefined) win.setIcon(join(app.getAppPath(), devIcon.window));
+  else applyAppIcon();
   // The dev copy says which commit it runs (the title bar draws no title on macOS): its title kept, and one plain line.
   if (devCopy?.mark !== undefined) {
     win.on("page-title-updated", (event) => event.preventDefault());
@@ -911,6 +948,17 @@ function wireBridge(): void {
     const r = await engine.appearance();
     if ("theme" in r) applyTheme(r.theme);
     return r;
+  });
+  // The app icon: read when the page asks; a pick is the person's own press, kept in userData and worn at once.
+  handle("moss:app-icon", () => loadedAppIconChoice());
+  handle("moss:set-app-icon", (w, a) => {
+    if (!personPressed(w)) return false;
+    appIconLoaded = true;
+    appIconChoice = parseAppIconChoice(a.choice);
+    appIconCurrent = appIconChoice === "auto" ? nextAppIcon(appIconCurrent, Math.random) : Number(appIconChoice);
+    try { writeFileSync(appIconSettingPath(), serializeAppIconSetting(appIconChoice)); } catch { return false; }
+    applyAppIcon();
+    return true;
   });
   handle("moss:set-appearance", async (w, a) => {
     const theme = a.theme === "light" || a.theme === "dark" || a.theme === "system" ? a.theme : undefined;
@@ -1422,6 +1470,11 @@ if (!app.requestSingleInstanceLock()) {
     }
     // MOSS Dev, unpackaged, would otherwise wear Electron's icon in the Dock.
     if (process.platform === "darwin" && !headless && devIcon.dock !== undefined) app.dock?.setIcon(join(app.getAppPath(), devIcon.dock));
+    // The app icon family: worn from the first paint, changed again every few hours when automatic, and
+    // re-worn in the system's new appearance when the OS flips light/dark (the eyes follow it).
+    applyAppIcon();
+    nativeTheme.on("updated", () => applyAppIcon());
+    setInterval(rotateAppIcon, APP_ICON_ROTATE_MS).unref?.();
     { const menu = appMenuTemplate({ platform: process.platform, productName: identity.productName, openSettings: showSettings, quit: () => app.quit() }); Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu)); }
     if (headless) log("audio: muted (headless: every page muted)");
     startFrontSeam();

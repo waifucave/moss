@@ -145,10 +145,72 @@ def ios_set(outdir: pathlib.Path, light: str, dark: str, tmp: pathlib.Path, stem
     (outdir / "Contents.json").write_text(json.dumps({"images": entries, "info": {"author": "xcode", "version": 1}}, indent=2) + "\n")
 
 
+# MOSS's icon family (part 2): one gold ball in six expressions. Number 1 is the installed icon above;
+# number 2 is the owner's wink drawing. Eyes are the paper white in light, ink in dark; cuts are the tile colour.
+K_GRAD = ("57%", "38%", "61%", 58, "#DF8210", "#F6A217", "#FFCF55")
+N_GRAD = ("20%", "17%", "90%", 68, "#FFCC55", "#FFAC18", "#EF8714")
+SHADE = '<path d="M9 78 L96 30 A50 50 0 0 1 9 78" fill="#BD5600" opacity="0.26"/>'
+DESIGNS = [
+    dict(grad=K_GRAD, scale=0.84, shade=SHADE, cuts=[("M-3 85 L103 26", 7)], centre=(44, 34), rot=-6,
+         eyes=[(-15.5, -10.0, 10, 20, 5.0), (6.0, -9.0, 9.0, 18.0, 4.5)]),
+    dict(grad=N_GRAD, scale=0.86, shade="", cuts=[("M1 89L41 58L104 74M41 58L18 4", 6)], centre=(62, 39), rot=8,
+         eyes=[(-17.0, -10.5, 11, 21, 5.5), (4.075, -3.74, 14.85, 7.48, 3.74)]),
+    dict(grad=K_GRAD, scale=0.85, shade=SHADE, cuts=[("M-3 78 L103 44", 6.5), ("M62 103 L96 60", 6)], centre=(52, 36), rot=-4,
+         eyes=[(-16, -10, 11, 20, 5.5), (6, -10, 11, 20, 5.5)]),
+    dict(grad=K_GRAD, scale=0.85, shade=SHADE, cuts=[("M-3 66 L103 52", 7)], centre=(46, 27), rot=-8,
+         eyes=[(-14, -8, 10, 16, 5.0), (5, -8, 10, 16, 5.0)]),
+    dict(grad=K_GRAD, scale=0.85, shade=SHADE, cuts=[("M4 96 L44 66 L100 88 M44 66 L68 4", 6)], centre=(48, 37), rot=3,
+         eyes=[(-17, -4, 15, 8, 4.0), (4, -4, 15, 8, 4.0)]),
+    dict(grad=K_GRAD, scale=0.85, shade=SHADE, cuts=[("M-3 84 L103 30", 6.5), ("M20 102 L84 18", 6)], centre=(47, 35), rot=0,
+         eyes=[(-17, -12, 13, 24, 6.5), (6, -12, 13, 24, 6.5)]),
+]
+
+
+def moss_svg(design, dark=False, small=False):
+    tile = "#211E1D" if dark else "#FFFAF2"
+    eye = "#251B11" if dark else "#FFFAF2"
+    cx, cy, r, stop, c0, c1, c2 = design["grad"]
+    scale = design["scale"] + 0.05 if small else design["scale"]
+    cuts = "".join(
+        f'<path d="{d}" fill="none" stroke="{tile}" stroke-width="{10 if small else w}"/>'
+        for d, w in design["cuts"]
+    )
+    rects = ""
+    for x, y, w, h, rx in design["eyes"]:
+        if small:
+            x, y, w, h, rx = x * 1.2, y * 1.2, w * 1.35, h * 1.35, rx * 1.35
+        rects += f'<rect x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="{rx:g}"/>'
+    ex, ey = design["centre"]
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">\n'
+        f'<defs><radialGradient id="ball" cx="{cx}" cy="{cy}" r="{r}"><stop stop-color="{c0}"/><stop offset="{stop}%" stop-color="{c1}"/><stop offset="100%" stop-color="{c2}"/></radialGradient></defs>\n'
+        f'<rect width="100" height="100" fill="{tile}"/>\n'
+        f'<g transform="translate(50 50) scale({scale}) translate(-50 -50)"><circle cx="50" cy="50" r="50" fill="url(#ball)"/>{design["shade"]}{cuts}</g>'
+        f'<g transform="translate({ex} {ey}) rotate({design["rot"]})" fill="{eye}">{rects}</g></svg>\n'
+    )
+
+
+def moss_body(design, dark=False, small=False):
+    return body_text(moss_svg(design, dark, small))
+
+
+def body_text(t: str) -> str:
+    return t[t.index(">") + 1 : t.rindex("</svg>")].strip()
+
+
 def main():
-    moss_light = body(MOSS / "app-icon.svg")
-    moss_dark = body(MOSS / "app-icon-dark.svg")
-    moss_small = body(MOSS / "app-icon-small.svg")
+    # The masters themselves are regenerated from the family designs, so they cannot drift from the code.
+    (MOSS / "app-icon.svg").write_text(moss_svg(DESIGNS[0]))
+    (MOSS / "app-icon-dark.svg").write_text(moss_svg(DESIGNS[0], dark=True))
+    (MOSS / "app-icon-small.svg").write_text(moss_svg(DESIGNS[0], small=True))
+    (MOSS / "family").mkdir(parents=True, exist_ok=True)
+    for i, d in enumerate(DESIGNS, 1):
+        (MOSS / "family" / f"icon-{i}.svg").write_text(moss_svg(d))
+        (MOSS / "family" / f"icon-{i}-dark.svg").write_text(moss_svg(d, dark=True))
+        (MOSS / "family" / f"icon-{i}-small.svg").write_text(moss_svg(d, small=True))
+    moss_light = moss_body(DESIGNS[0])
+    moss_dark = moss_body(DESIGNS[0], dark=True)
+    moss_small = moss_body(DESIGNS[0], small=True)
     gem = body(CODE / "app-icon.svg")
     gem_small = small_gem(gem)
     gem_paper = body(CODE / "app-icon-paper.svg")
@@ -175,6 +237,13 @@ def main():
         render(dev, 512, tmp, "moss-dev-dock", "inset").save(moss_build / "dev-dock.png")
         render(dev, 256, tmp, "moss-dev-window", "inset").save(moss_build / "dev-window.png")
 
+        # MOSS's family at runtime (the Dock/window icon the app swaps between) and on the iPhone as alternates.
+        fam_dir = moss_build / "family"
+        fam_dir.mkdir(exist_ok=True)
+        for i, d in enumerate(DESIGNS, 1):
+            render(mac_grid(moss_body(d)), 512, tmp, f"fam{i}-light", "inset").save(fam_dir / f"icon-{i}-light.png")
+            render(mac_grid(moss_body(d, dark=True)), 512, tmp, f"fam{i}-dark", "inset").save(fam_dir / f"icon-{i}-dark.png")
+
         # MOSS Code desktop: mac-grid .icns, rounded .ico and Linux set, paper-tile Dev copies.
         code_build = ROOT / "apps/desktop/build"
         code_mac = mac_grid_gem(gem)
@@ -200,6 +269,13 @@ def main():
 
         # iPhone: light, dark and tinted at 1024, opaque squares (iOS rounds them).
         ios_set(ROOT / "apps/ios/Apps/MOSS/Assets.xcassets/AppIcon.appiconset", (MOSS / "app-icon.svg").read_text(), (MOSS / "app-icon-dark.svg").read_text(), tmp)
+        for i, d in enumerate(DESIGNS, 1):
+            if i > 1:
+                ios_set(ROOT / f"apps/ios/Apps/MOSS/Assets.xcassets/AppIcon{i}.appiconset", moss_svg(d), moss_svg(d, dark=True), tmp)
+            prev = ROOT / f"apps/ios/Apps/MOSS/Assets.xcassets/AppIconPreview{i}.imageset"
+            prev.mkdir(parents=True, exist_ok=True)
+            render(moss_svg(d), 180, tmp, f"preview{i}").convert("RGB").save(prev / "preview.png")
+            (prev / "Contents.json").write_text(json.dumps({"images": [{"filename": "preview.png", "idiom": "universal", "scale": "1x"}], "info": {"author": "xcode", "version": 1}}, indent=2) + "\n")
         ios_set(ROOT / "apps/ios/Apps/MOSSCode/Assets.xcassets/AppIcon.appiconset", svg1024(gem_light_tile), svg1024(body(CODE / "app-icon.svg").replace("#221D1C", "#100F0E")), tmp)
 
         # Android adaptive icons: background colour + foreground vector inside the safe zone.
