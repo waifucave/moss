@@ -101,7 +101,7 @@ describe("capabilities.list", () => {
     c.close();
   });
 
-  test("with no settings for them, computer_v2 and lsp default enabled:true — the legacy computer off", async () => {
+  test("with no settings for them, computer_v2 and lsp default enabled:true — the legacy environment off", async () => {
     // Computer use is default-ON since 2026-10-07 (user ruling); it was opt-in before. Since ComputerV2
     // (2026-10-08) the live computer server is `computer_v2`; the old `computer` only with legacyComputer.
     const { socketPath, harnessToken } = await boot();
@@ -125,7 +125,7 @@ describe("capabilities.list", () => {
     c.close();
   });
 
-  test("settings.computerUse.enabled:false reports computer off", async () => {
+  test("settings.computerUse.enabled:false reports environment off", async () => {
     const { socketPath, harnessToken } = await boot({ computerUse: { enabled: false } });
     const c = await TestClient.connect(socketPath);
     await c.hello(harnessToken, "cli");
@@ -135,7 +135,7 @@ describe("capabilities.list", () => {
     c.close();
   });
 
-  test("settings.computerUse.legacyComputer:true flips the OLD computer live instead; settings.lsp.enabled:false flips lsp off", async () => {
+  test("settings.computerUse.legacyComputer:true flips the OLD environment live instead; settings.lsp.enabled:false flips lsp off", async () => {
     const { socketPath, harnessToken } = await boot({ computerUse: { enabled: true, legacyComputer: true }, lsp: { enabled: false } });
     const c = await TestClient.connect(socketPath);
     await c.hello(harnessToken, "cli");

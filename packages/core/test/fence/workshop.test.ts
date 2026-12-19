@@ -163,7 +163,7 @@ function onDisk() {
   return { home, moss, f, cutter: join(moss, "plugins", "luna-cutter"), lock: (rel: string) => { chmodSync(join(home, rel), 0o000); t.locked.push(join(home, rel)); } };
 }
 
-describe("the workshop on the holder (every computer's tree)", () => {
+describe("the workshop on the holder (every environment's tree)", () => {
   test("Luna's sessions write, move and remove inside its plugin through the tree; the folder, a .git and another plugin refuse", async () => {
     const { home, moss, f, cutter } = onDisk();
     const h = new LocalHolder({
@@ -214,7 +214,7 @@ darwinDescribe("the workshop in the sandboxes, on a Mac", () => {
     }
   });
 
-  darwinTest("the fenced process's profile (a bot's Bash on a computer it doesn't run on), live under sandbox-exec", () => {
+  darwinTest("the fenced process's profile (a bot's Bash on an environment it doesn't run on), live under sandbox-exec", () => {
     const { home, moss, f, cutter } = onDisk();
     const ctx = f.contextFor(LUNA);
     const policy = f.policy(ctx);

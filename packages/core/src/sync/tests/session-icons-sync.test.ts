@@ -91,7 +91,7 @@ describe("session icons on their own stream", () => {
     expect([a.sync.stream.ids(), b.sync.stream.ids()]).toEqual([[], []]);
   });
 
-  test("the later write wins on both computers", async () => {
+  test("the later write wins on both environments", async () => {
     const { a, b, link } = await world();
     await link();
     a.set("c_one", "rocket");
@@ -128,7 +128,7 @@ describe("session icons on their own stream", () => {
     expect(b.iconSync!.stream.meta("c_one")).toMatchObject({ deleted: true });
   });
 
-  test("a computer that was off catches up when its link comes up", async () => {
+  test("an environment that was off catches up when its link comes up", async () => {
     const { a, b, link } = await world();
     a.set("c_one", "rocket");
     await a.iconSync!.stream.changed("c_one");

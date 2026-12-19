@@ -126,7 +126,7 @@ async function push(from: Computer, to: Computer, entries: unknown[], bot = BOT)
 }
 
 describe("review-h H-M3 probes", () => {
-  test("M1: a file last written by a since-revoked computer jams a whole page for a computer that was off", async () => {
+  test("M1: a file last written by a since-revoked environment jams a whole page for an environment that was off", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.linkAll();
     const key = (n: string) => w.at(n).d.key.publicKey;
@@ -149,7 +149,7 @@ describe("review-h H-M3 probes", () => {
     expect(w.at("Server").read("z.md")).toBe("by the laptop\n");
   });
 
-  test("M2: a paired computer fills another's key ring (256 junk keys) and squats a far epoch", async () => {
+  test("M2: a paired environment fills another's key ring (256 junk keys) and squats a far epoch", async () => {
     const w = await world(["Studio", "Laptop", "Server", "Old"]);
     await w.linkAll();
     w.at("Studio").write("MEMORY.md", "one\n");
@@ -174,7 +174,7 @@ describe("review-h H-M3 probes", () => {
     expect(w.at("Studio").read("MEMORY.md")).toBe("three\n");
   });
 
-  test("M3: a paired computer pins a file with a maxed version vector, then is revoked", async () => {
+  test("M3: a paired environment pins a file with a maxed version vector, then is revoked", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.linkAll();
     w.at("Studio").write("MEMORY.md", "real\n");

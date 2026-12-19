@@ -110,7 +110,7 @@ describe("card.answer across the door, the router and the program keys", () => {
 });
 
 describe("computer use and MOSS Code's key in the program table", () => {
-  test("while computer use acts on this computer, card.answer from every program is refused with that reason, whatever its place or key", async () => {
+  test("while computer use acts on this environment, card.answer from every program is refused with that reason, whatever its place or key", async () => {
     const w = await world();
     w.router.report({ connId: 2, program: "moss" }, { windows: [{ window: "moss", focused: true, visible: true, showing: { kind: "bot", id: "bot-a" } }] });
     const card = await w.raise("bot-a");

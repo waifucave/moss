@@ -195,7 +195,7 @@ function setup(opts: { readyMs?: number; askMs?: number } = {}) {
 const PLACE = "Sam-s-iPhone";
 
 describe("the person's phone as a place for the Browser tool", () => {
-  test("a place name is the device's name as a computer-style name, and never a computer's", () => {
+  test("a place name is the device's name as a computer-style name, and never an environment's", () => {
     expect(phonePlaceName("Sam's iPhone")).toBe(PLACE);
     expect(phonePlaceName("Studio", (c) => c === "Studio")).toBe("Studio-phone");
     expect(phonePlaceName("🙂")).toBe("my-phone");
@@ -377,7 +377,7 @@ describe("the person's phone as a place for the Browser tool", () => {
     expect(events.at(-1)).toEqual({ type: "tab_closed", id: tab.id, computer: PLACE });
   });
 
-  test("a tab on the phone is not drawn in a view here and not streamed, and this computer's own tabs are as they were", async () => {
+  test("a tab on the phone is not drawn in a view here and not streamed, and this environment's own tabs are as they were", async () => {
     const { call, openOn, app, service } = setup();
     const tab = await openOn(PLACE, alpha);
     await expect(service.show({ kind: "user" }, tab.id, "browser", { width: 800, height: 600 })).rejects.toMatchObject({ code: "not_yours" });

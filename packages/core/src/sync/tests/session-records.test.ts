@@ -173,8 +173,8 @@ async function world(names: string[], opts: { stale?: (name: string, epoch: numb
   return { c, hosts, h: (n: string) => hosts.get(n)! };
 }
 
-describe("sessions' records across computers", () => {
-  test("the runner's records reach the others live; the takeover computer finds the open turn and its started call", async () => {
+describe("sessions' records across environments", () => {
+  test("the runner's records reach the others live; the takeover environment finds the open turn and its started call", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.c.devices.get("Studio")!.transport.connect(w.c.devices.get("Laptop")!.id);
     const studio = w.h("Studio");
@@ -189,7 +189,7 @@ describe("sessions' records across computers", () => {
     expect(w.h("Laptop").openTurn("b_alpha")).toEqual({ on: "Studio", calls: ["call_1"] });
   });
 
-  test("a computer whose link comes up later catches up from the runner's history", async () => {
+  test("an environment whose link comes up later catches up from the runner's history", async () => {
     const w = await world(["Studio", "Laptop"]);
     const studio = w.h("Studio");
     studio.open(view("Studio"));
@@ -206,7 +206,7 @@ describe("sessions' records across computers", () => {
     expect(lines[0]).toMatch(/^Laptop \[sync\] first sync with Studio done \(\d+ records, \d+\.\d s\)$/);
   });
 
-  test("only the computer running a session gives its records places", async () => {
+  test("only the environment running a session gives its records places", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.c.devices.get("Server")!.transport.connect(w.c.devices.get("Laptop")!.id);
     // The server claims a session the studio runs.
@@ -296,7 +296,7 @@ describe("sessions' records across computers", () => {
   });
 });
 
-describe("forks: two computers that wrote the same place", () => {
+describe("forks: two environments that wrote the same place", () => {
   /** Ten records both hold, written by the laptop (the main now) and copied to the studio. */
   async function shared() {
     const w = await world(["Studio", "Laptop"], { holder: () => null });
@@ -350,7 +350,7 @@ describe("forks: two computers that wrote the same place", () => {
     expect(studio.bodies("b_alpha")).toEqual(laptop.bodies("b_alpha"));
   });
 
-  test("a computer that holds more than the main: the heads exchange finds it, and its own records go to the main, late", async () => {
+  test("an environment that holds more than the main: the heads exchange finds it, and its own records go to the main, late", async () => {
     const { w, studioDev, laptopDev } = await shared();
     const studio = w.h("Studio");
     const laptop = w.h("Laptop");

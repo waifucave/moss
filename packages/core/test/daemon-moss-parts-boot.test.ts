@@ -92,7 +92,7 @@ async function pair(a: DeviceLinks, b: DeviceLinks): Promise<void> {
 }
 
 describe("the daemon's MOSS parts, booted", () => {
-  test("links, node and bot side start; device.*, main.* and bot.* answer over the socket; the main computer is the lease's; the stop closes them", async () => {
+  test("links, node and bot side start; device.*, main.* and bot.* answer over the socket; the main environment is the lease's; the stop closes them", async () => {
     const hs = startFakeHandshake();
     stops.push(() => hs.stop());
     const net = new MemoryNetwork();
@@ -134,7 +134,7 @@ describe("the daemon's MOSS parts, booted", () => {
     const laptop = await peer(net, hs, "Laptop");
     await pair(links, laptop.links);
     expect(await call("main.set", { device: links.key.id })).toEqual({ applied: true });
-    await waitFor("this computer holding the lease", () => links.main!.lease.state().holder === links.key.id && node.registry.self().isMain);
+    await waitFor("this environment holding the lease", () => links.main!.lease.state().holder === links.key.id && node.registry.self().isMain);
     await waitFor("the laptop seeing it", () => laptop.links.main!.lease.state().holder === links.key.id);
     const laptopNode = laptop.parts.node!;
     await waitFor("the laptop's tree naming Studio", () => laptopNode.registry.get("Studio")?.isMain === true);
@@ -222,7 +222,7 @@ describe("the daemon's MOSS parts, booted", () => {
     const side = daemon.mossParts.bots()!;
     expect(side.bots.list().map((b) => b.id).sort()).toEqual(["alpha", "luna"]); // the default bot (lane MC) and the moved plugin bot
     // Its own main: it runs its bots.
-    await waitFor("this computer running the bots", () => side.bots.botsRunHere().length === 2); // Luna and the default bot (lane MC)
+    await waitFor("this environment running the bots", () => side.bots.botsRunHere().length === 2); // Luna and the default bot (lane MC)
     const cli = { role: "cli" as const, token: daemon.tokens.harness, clientName: "int-test" };
     expect((await mossCall(daemon.socketPath, cli, "device.list", {}) as { devices: { isThis: boolean }[] }).devices).toEqual([expect.objectContaining({ isThis: true })]);
   }, 30_000);
@@ -395,7 +395,7 @@ describe("the daemon's MOSS parts at the edges", () => {
     expect(removed).toBe(1);
   }, 30_000);
 
-  test("a third party's per-computer MCP server this computer doesn't tick never starts; a bundled one runs here unless unticked", async () => {
+  test("a third party's per-computer MCP server this environment doesn't tick never starts; a bundled one runs here unless unticked", async () => {
     const net = new MemoryNetwork();
     const home = temp("moss-int-home-");
     const opened: string[] = [];
@@ -524,7 +524,7 @@ describe("the daemon's MOSS parts at the edges", () => {
     }
   }, 30_000);
 
-  test("the daemon's real boot hands the computer node its cloud option, with the plugin registry and host it started", async () => {
+  test("the daemon's real boot hands the environment node its cloud option, with the plugin registry and host it started", async () => {
     const net = new MemoryNetwork();
     const home = temp("moss-int-home-");
     let seen: unknown;
@@ -656,8 +656,8 @@ describe("the daemon's MOSS parts at the edges", () => {
   }, 40_000);
 });
 
-describe("the sessions' records across computers", () => {
-  test("the main computer's sessions are copied to the others as they run; a grant made there never grants on the copy", async () => {
+describe("the sessions' records across environments", () => {
+  test("the main environment's sessions are copied to the others as they run; a grant made there never grants on the copy", async () => {
     const hs = startFakeHandshake();
     stops.push(() => hs.stop());
     const net = new MemoryNetwork();

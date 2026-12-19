@@ -116,8 +116,8 @@ async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: numb
 
 const pluginRef = (name: string) => ({ owner: { kind: "plugin" as const, pluginId: PLUGIN }, name });
 
-describe("the person's keys across his computers", () => {
-  test("a key set on one computer appears in the other's store, and a removal follows; where it came from is told", async () => {
+describe("the person's keys across his environments", () => {
+  test("a key set on one environment appears in the other's store, and a removal follows; where it came from is told", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");
     const studio = w.get("Studio");
@@ -193,11 +193,11 @@ describe("the person's keys across his computers", () => {
     await Bun.sleep(100);
     expect(pushed).toEqual([]);
     expect(await link.request("sync.heads", { prefixes: ["keys:"] })).toEqual({ heads: {} });
-    await expect(link.request("sync.pull", { stream: "keys:all" })).rejects.toThrow("only a paired computer syncs");
-    await expect(link.request("sync.push", { stream: "keys:all", entries: [] })).rejects.toThrow("only a paired computer syncs");
+    await expect(link.request("sync.pull", { stream: "keys:all" })).rejects.toThrow("only a paired environment syncs");
+    await expect(link.request("sync.push", { stream: "keys:all", entries: [] })).rejects.toThrow("only a paired environment syncs");
   });
 
-  test("a revoked computer gets nothing new, and is told: it removes the keys others wrote and keeps its own, and says which", async () => {
+  test("a revoked environment gets nothing new, and is told: it removes the keys others wrote and keeps its own, and says which", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");
     const studio = w.get("Studio");
@@ -212,7 +212,7 @@ describe("the person's keys across his computers", () => {
     expect(laptop.inner.items.get("exa-api-key")).toBe(DUMMIES[1]!);
     expect(laptop.notices).toEqual([{
       kind: "keys-removed-revoked",
-      text: `This computer was removed from your devices on another of your computers, so the keys it had from your other computers were removed here: ${keyItemDisplayName(OPENAI)}.`,
+      text: `This environment was removed from your devices on another of your environments, so the keys it had from your other environments were removed here: ${keyItemDisplayName(OPENAI)}.`,
       where: { computer: studio.d.registry.self().computer ?? "Studio" },
     }]);
     // Nothing new reaches it, and its own change isn't taken.
@@ -246,7 +246,7 @@ describe("the person's keys across his computers", () => {
     expect(JSON.stringify(s.d.registry.rotations()).includes("dummy")).toBe(false);
   });
 
-  test("a key changed on two computers apart: the later is kept on both, and the computer whose value was replaced says so", async () => {
+  test("a key changed on two environments apart: the later is kept on both, and the environment whose value was replaced says so", async () => {
     const w = await world(["Studio", "Laptop"]);
     const studio = w.get("Studio");
     const laptop = w.get("Laptop");
@@ -262,14 +262,14 @@ describe("the person's keys across his computers", () => {
     // Told where the value was replaced (the Studio); the laptop, whose value stayed, is told only if it saw both.
     await waitFor(() => studio.notices.length > 0);
     const tree = (c: Computer) => c.d.registry.self().computer ?? c.d.name;
-    const text = `Your ${keyItemDisplayName(OPENAI)} was changed on two of your computers at about the same time; the one from the computer shown is kept.`;
+    const text = `Your ${keyItemDisplayName(OPENAI)} was changed on two of your environments at about the same time; the one from the environment shown is kept.`;
     expect(studio.notices).toEqual([{ kind: "key-sync-conflict", text, where: { computer: tree(laptop) } }]);
     expect(text.includes(tree(laptop)) || text.includes(tree(studio))).toBe(false);
     expect(laptop.notices.every((n) => n.text === text && n.where?.computer === tree(laptop))).toBe(true);
     expect(laptop.inner.items.get("openai:default")).toBe(apiKey(DUMMIES[1]!));
   });
 
-  test("two different keys that clash in one burst with the same computer kept give one notice naming both", async () => {
+  test("two different keys that clash in one burst with the same environment kept give one notice naming both", async () => {
     const w = await world(["Studio", "Laptop"], { conflictBurstMs: 150 });
     const studio = w.get("Studio");
     const laptop = w.get("Laptop");
@@ -353,7 +353,7 @@ describe("the person's keys across his computers", () => {
     expect(headsServed.get(laptop.d.id) ?? 0).toBeLessThanOrEqual(ticks);
   });
 
-  test("a computer that was off when it was revoked is told as it dials back: it removes the keys others wrote, with the notice", async () => {
+  test("an environment that was off when it was revoked is told as it dials back: it removes the keys others wrote, with the notice", async () => {
     const w = await world(["Studio", "Laptop"], { scanEveryMs: 100 });
     await w.link("Studio", "Laptop");
     const studio = w.get("Studio");
@@ -370,7 +370,7 @@ describe("the person's keys across his computers", () => {
     expect(laptop.notices.map((n) => n.kind)).toEqual(["keys-removed-revoked"]);
   });
 
-  test("a change made while the other computer is off waits for the link: nothing is queued, mailed or staged in the home", async () => {
+  test("a change made while the other environment is off waits for the link: nothing is queued, mailed or staged in the home", async () => {
     const w = await world(["Studio", "Laptop"]);
     const studio = w.get("Studio");
     await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
@@ -381,7 +381,7 @@ describe("the person's keys across his computers", () => {
     await waitFor(() => w.get("Laptop").inner.items.has("openai:default"));
   });
 
-  test("an item this computer can't read is left as it is; the other keys still go", async () => {
+  test("an item this environment can't read is left as it is; the other keys still go", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");
     const studio = w.get("Studio");
@@ -413,7 +413,7 @@ describe("the person's keys across his computers", () => {
     for (const ref of [gone, half, pluginRef("token")]) expect(await w.get("Laptop").contract.get(ref)).toBeNull();
   });
 
-  test("a plugin secret the store keeps to this computer (synced: false) never goes", async () => {
+  test("a plugin secret the store keeps to this environment (synced: false) never goes", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");
     const s = w.get("Studio");
@@ -426,7 +426,7 @@ describe("the person's keys across his computers", () => {
     expect(await w.get("Laptop").contract.get(pluginRef("local-only"))).toBeNull();
   });
 
-  test("a provider slot that comes to hold a sign-in's material is left as it is: no removal goes out, and another computer's key doesn't overwrite it", async () => {
+  test("a provider slot that comes to hold a sign-in's material is left as it is: no removal goes out, and another environment's key doesn't overwrite it", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");
     const studio = w.get("Studio");
@@ -448,7 +448,7 @@ describe("the person's keys across his computers", () => {
     expect(laptop.logs.join("\n").includes("dummy")).toBe(false);
   });
 
-  test("a revoked computer leaves a provider slot that holds a sign-in's material now, even when another computer wrote the key it had", async () => {
+  test("a revoked environment leaves a provider slot that holds a sign-in's material now, even when another environment wrote the key it had", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");
     const studio = w.get("Studio");

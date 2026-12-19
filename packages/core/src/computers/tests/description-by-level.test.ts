@@ -117,7 +117,7 @@ describe("a plugin tool's description by level", () => {
     } finally { w.close(); }
   });
 
-  test("a server on two computers serves the same texts, with the computer field added", async () => {
+  test("a server on two environments serves the same texts, with the environment field added", async () => {
     const w = await world(["Studio", "Laptop"]);
     try {
       const tools = w.mcp.servers("bot", undefined, "alpha", { level: "automatic" }).find((s) => s.server === SERVER)!.tools;
@@ -185,7 +185,7 @@ describe("a plugin tool's description by level", () => {
     } finally { w.close(); }
   });
 
-  test("another computer's listing carries the plain description alone", async () => {
+  test("another environment's listing carries the plain description alone", async () => {
     const w = await world();
     try {
       const wire = JSON.stringify(w.mcp.listing());

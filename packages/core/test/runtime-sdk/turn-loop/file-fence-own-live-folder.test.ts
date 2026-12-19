@@ -22,7 +22,7 @@ describe("the session's own live folder on Windows", () => {
   const own: LiveMount = { point: `${OWN}\\home\\Studio`, computer: "Studio", session: "b_luna" };
   const other: LiveMount = { point: `${OTHER}\\home\\Studio`, computer: "Studio", session: "b_sol" };
 
-  test("Read and Write under its own home\\<Computer> work, written absolute or relative", () => {
+  test("Read and Write under its own home\\<Environment> work, written absolute or relative", () => {
     const f = fence([own, other]);
     expect(windowsRefusal(`${OWN}\\home\\Studio\\notes\\a.txt`, f, OWN, VOLUME)).toBeUndefined();
     expect(windowsRefusal("home\\Studio\\notes\\a.txt", f, OWN, VOLUME)).toBeUndefined();

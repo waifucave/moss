@@ -291,7 +291,7 @@ async function world(names: string[], o: { codexGrant?: (name: string, named: Na
   return { c, ep, lease, at, link, codexSignIn, codexOf, pluginSignIn, pluginOf, mcpSignIn, mcpOf, off, on };
 }
 
-describe("a sign-in reaches the person's other computers, and one computer renews it", () => {
+describe("a sign-in reaches the person's other environments, and one environment renews it", () => {
   test("A signs in, and B gets the sign-in with refresher = A", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");
@@ -611,7 +611,7 @@ describe("every renewal seam goes through the refresher", () => {
     ev("grants posted to the token route", tokenPosts);
   });
 
-  test("xAI's sign-in syncs with A as its refresher; with no grant registered no computer renews it", async () => {
+  test("xAI's sign-in syncs with A as its refresher; with no grant registered no environment renews it", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");
     const t = w.ep.mint(20_000);
@@ -640,7 +640,7 @@ describe("a renewal in the air", () => {
     return { p, open };
   };
 
-  test("hand-over waits for a grant in the air: the computer taking over never posts the token it spent", async () => {
+  test("hand-over waits for a grant in the air: the environment taking over never posts the token it spent", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");
     await w.codexSignIn("Studio");
@@ -684,7 +684,7 @@ describe("a renewal in the air", () => {
     ev("token endpoint posts", w.ep.posts.length);
   });
 
-  test("a revoked refresher is never taken over by the lease holder: only the revoking computer renews", async () => {
+  test("a revoked refresher is never taken over by the lease holder: only the revoking environment renews", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.link("Studio", "Laptop");
     await w.link("Studio", "Server");
@@ -736,7 +736,7 @@ describe("a renewal in the air", () => {
   });
 });
 
-describe("Renew here instead (the person's button on a row whose renewing computer is off)", () => {
+describe("Renew here instead (the person's button on a row whose renewing environment is off)", () => {
   /** Studio signs in to Codex and the plugin; Laptop has both; then Studio is off and Laptop holds no main lease. */
   const studioOff = async () => {
     const w = await world(["Studio", "Laptop"]);
@@ -944,7 +944,7 @@ describe("before the sign-in sync is up, or without it", () => {
     return { local, codex, mcp, plugin };
   };
 
-  test("a computer another one renews for (recorded role = A), with the sync not up or after a failed start: zero posts", async () => {
+  test("an environment another one renews for (recorded role = A), with the sync not up or after a failed start: zero posts", async () => {
     const w = await synced();
     const laptop = w.at("Laptop");
     // Not up yet (the wait is short here), then a start that failed.
@@ -969,7 +969,7 @@ describe("before the sign-in sync is up, or without it", () => {
     ev("B's readers see a refresh token", readersSawRefreshToken);
   });
 
-  test("a single computer with no recorded roles still renews locally", async () => {
+  test("a single environment with no recorded roles still renews locally", async () => {
     const w = await world(["Studio"]);
     const home = mkdtempSync(join(tmpdir(), "moss-ks2-gate-"));
     stops.push(() => rmSync(home, { recursive: true, force: true }));
@@ -980,7 +980,7 @@ describe("before the sign-in sync is up, or without it", () => {
     ev("local renewals (Codex, MCP, plugin)", r.local);
   });
 
-  test("a computer whose recorded role is itself renews locally before the sync is up", async () => {
+  test("an environment whose recorded role is itself renews locally before the sync is up", async () => {
     const w = await synced();
     const studio = w.at("Studio");
     const gate = new SignInGate({ home: studio.home, self: () => studio.d.id, waitMs: 50, granted: [CODEX] });
@@ -1041,25 +1041,25 @@ describe("the role moves", () => {
     // The revoked computer's copy is dead at the provider.
     expect(w.ep.alive(first.refreshToken)).toBe(false);
     ev("grants by the revoker", w.ep.grantsBy("Laptop"));
-    ev("the revoked computer's refresh token still works", w.ep.alive(first.refreshToken));
+    ev("the revoked environment's refresh token still works", w.ep.alive(first.refreshToken));
   });
 });
 
-describe("only the person's computers, and only sign-ins", () => {
+describe("only the person's environments, and only sign-ins", () => {
   test("a phone gets nothing: no push goes to it, its renew ask and pulls are refused, its heads list nothing", async () => {
     const l = await lone([{ name: "Phone", kind: "phone" }, { name: "Laptop", kind: "desktop" }]);
     await l.named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: "at-dummy-phone-1", refreshToken: "rt-dummy-phone-1" }));
     await l.sync.stream.changed(CODEX_ID);
     await Bun.sleep(30);
     expect(l.sent.filter((s) => s.method === "sync.push").map((s) => s.peer)).toEqual([l.id("Laptop")]);
-    await expect(l.call(SIGNIN_LINK.renew, { id: CODEX_ID, force: true }, "Phone")).rejects.toThrow("only a paired computer asks");
-    await expect(l.call(SIGNIN_LINK.pull, {}, "Phone")).rejects.toThrow("only a paired computer asks");
-    await expect(l.call("sync.pull", { stream: "signins:all" }, "Phone")).rejects.toThrow("only a paired computer syncs");
+    await expect(l.call(SIGNIN_LINK.renew, { id: CODEX_ID, force: true }, "Phone")).rejects.toThrow("only a paired environment asks");
+    await expect(l.call(SIGNIN_LINK.pull, {}, "Phone")).rejects.toThrow("only a paired environment asks");
+    await expect(l.call("sync.pull", { stream: "signins:all" }, "Phone")).rejects.toThrow("only a paired environment syncs");
     expect(await l.call("sync.heads", { prefixes: ["signins:"] }, "Phone")).toEqual({ heads: {} });
     ev("pushes to the phone", l.sent.filter((s) => s.method === "sync.push" && s.peer === l.id("Phone")).length);
   });
 
-  test("anthropic:console never leaves the computer", async () => {
+  test("anthropic:console never leaves the environment", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");
     await w.at("Studio").named.set("anthropic:console", JSON.stringify({ kind: "bearer", token: "bearer-dummy-1" }));
@@ -1121,7 +1121,7 @@ test("across every row, never two grants with the same refresh token", async () 
   await w.at("Studio").sync.router.handOver();
   await Promise.all(["Studio", "Laptop", "Server"].map((n) => w.at(n).sync.router.renewAccount(CODEX).catch(() => undefined)));
   expect(w.ep.posts.length).toBeGreaterThan(0);
-  ev("posts across the three computers", w.ep.posts.length);
+  ev("posts across the three environments", w.ep.posts.length);
   ev("refresh tokens posted twice", w.ep.reused().length);
   ev("rows checked for reuse", endpoints.length);
   expect(w.ep.reused()).toEqual([]);

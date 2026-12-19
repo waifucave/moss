@@ -395,7 +395,7 @@ describe("the Plugins page: what is installed", () => {
     expect(pane()).toBeNull();
   });
 
-  test("the detail says OK'd on <computer> for an OK carried from another computer, and nothing for one given here", () => {
+  test("the detail says OK'd on <environment> for an OK carried from another environment, and nothing for one given here", () => {
     const d = installedDetail("tarot-panel") as never;
     const pane = (okFrom?: string) => {
       const view = toDetail(okFrom === undefined ? d : ({ ...(d as object), okFrom } as never), {});
@@ -455,7 +455,7 @@ describe("the Plugins page: what is installed", () => {
     expect(screen.getByText("This folder's 24 hours had already ended; add it again from Plugins › Add.")).toBeTruthy();
   });
 
-  test("a plugin not for this computer says so in its row, with the platforms it supports", () => {
+  test("a plugin not for this environment says so in its row, with the platforms it supports", () => {
     const notHere = { ...INSTALLED[0]!, state: "off", enabled: false, reason: "Not for this computer: it supports windows-x64" } as never;
     render(<Installed plugins={[notHere]} query="" onQuery={() => undefined} onOpen={() => undefined} />);
     expect(document.querySelector("[data-not-here]")?.textContent).toBe("Not for this computer: it supports windows-x64");

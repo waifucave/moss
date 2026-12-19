@@ -154,7 +154,7 @@ export class SocketDisks {
     await this.#within(this.#reaping, left(), "the clean-up of an earlier run's disks").catch(() => undefined);
     if (this.#stopping) return refuse("the engine is stopping");
     if (this.#late.has(bot)) return refuse("an earlier try at its disk is still finishing");
-    if (this.#state.size >= (this.#d.maxDisks ?? MAX_DISKS) && !this.#state.has(bot)) return refuse(`this computer already has ${this.#d.maxDisks ?? MAX_DISKS} socket disks attached`);
+    if (this.#state.size >= (this.#d.maxDisks ?? MAX_DISKS) && !this.#state.has(bot)) return refuse(`this environment already has ${this.#d.maxDisks ?? MAX_DISKS} socket disks attached`);
     if (!(await this.#within(this.#d.ops.guiSession(), left(), "the check for the person's session"))) return refuse("MOSS is not running in the person's own session (a disk is attached only there)");
     const paths = diskPaths(this.#d.home, bot, this.#d.mountPointMax);
     if (!paths.ok) return refuse(`the folder for the bot's socket disk is too long: ${paths.reason}`);

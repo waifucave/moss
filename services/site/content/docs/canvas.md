@@ -31,7 +31,7 @@ The bar at the top counts your sessions. **Hide ended** takes the ended ones off
 
 ## Starting a session
 
-Press **+** on the bar, or **New session** in the sidebar. Pick the **Agent**, its **Model and effort** and the **Folder** it works in, each already set to what you used last, then press **Create session**. An agent that isn't installed on this computer is marked *not installed*.
+Press **+** on the bar, or **New session** in the sidebar. Pick the **Agent**, its **Model and effort** and the **Folder** it works in, each already set to what you used last, then press **Create session**. An agent that isn't installed on this environment is marked *not installed*.
 
 ## Writing to a session from the canvas
 

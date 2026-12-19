@@ -232,7 +232,7 @@ describe("the fence's lease hook", () => {
   });
 });
 
-describe("this computer's Windows piece", () => {
+describe("this environment's Windows piece", () => {
   test("WinFsp absent is a sentence naming what to install, told to the bot; no helper is a plain none", () => {
     expect(windowsMountPiece({ helper: "C:\\m.exe", exists: () => true, installed: () => false })).toEqual({ why: WINFSP_MISSING, tell: true });
     expect(WINFSP_MISSING).toContain("https://winfsp.dev");
@@ -249,7 +249,7 @@ describe("this computer's Windows piece", () => {
     expect(winfspInstallDirOf("ERROR: The system was unable to find the specified registry key or value.")).toBeNull();
   });
 
-  test("a file tool's path in a live folder, as the tree names it: absolute, or home\\<Computer>\\… with backslashes", () => {
+  test("a file tool's path in a live folder, as the tree names it: absolute, or home\\<Environment>\\… with backslashes", () => {
     const live = new LiveMounts();
     live.add({ point: `${SCRATCH}\\home\\Studio`, computer: "Studio", session: "b_luna" });
     const fake = { treePathOf: (p: string) => (p.startsWith(`${SCRATCH}\\home\\Studio\\`) ? `home/Studio/${p.slice(SCRATCH.length + 13).replace(/\\/g, "/")}` : undefined), points: () => live.points() };
@@ -262,7 +262,7 @@ describe("this computer's Windows piece", () => {
   });
 });
 
-describe("a file tool's call handed to the computer that holds a live folder", () => {
+describe("a file tool's call handed to the environment that holds a live folder", () => {
   test("each path naming a live folder goes as its tree path; anything else as it was", async () => {
     const tp = (p: string) => (p.startsWith(POINT) ? `home/Studio${p.slice(POINT.length).replace(/\\/g, "/")}` : p.startsWith("home\\Studio") ? `home/Studio${p.slice(11).replace(/\\/g, "/")}` : undefined);
     expect(liveFolderInput({ file_path: `${POINT}\\a.txt`, content: "x" }, tp)).toEqual({ file_path: "home/Studio/a.txt", content: "x" });

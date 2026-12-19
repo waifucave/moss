@@ -39,8 +39,8 @@ function setup(accessibility: boolean) {
   return { a, g };
 }
 
-describe("the relay passes the computer's one plain line to the app's view", () => {
-  test("input on a computer with no Accessibility comes back to the view as one notice event, and no input reaches its helper", async () => {
+describe("the relay passes the environment's one plain line to the app's view", () => {
+  test("input on an environment with no Accessibility comes back to the view as one notice event, and no input reaches its helper", async () => {
     const s = setup(false);
     const answer = await s.a.watch(1, { computer: "Studio", display: 1 });
     const app = new AppDuplex();

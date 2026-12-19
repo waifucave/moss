@@ -10,7 +10,7 @@ import { installMarkerPath, parseInstallMarker, type InstallMarker } from "./win
 export const PORTS_NOTICE_KIND = "windows-local-ports";
 
 export const PORTS_NOTICE_TEXT =
-  "Bash on this computer was set up before local ports, so a bot's command can't reach a program on this computer yet (a dev server it started, a database). " +
+  "Bash on this environment was set up before local ports, so a bot's command can't reach a program on this environment yet (a dev server it started, a database). " +
   "Open MOSS's Settings and press the setup button under Bash for bots to turn them on; Windows asks for your permission once.";
 
 /** The notice for this marker, or none: a marker that is there, is this owner's and has no `ports` is the old shape; no marker

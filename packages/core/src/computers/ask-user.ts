@@ -42,7 +42,7 @@ export function effectOfCall(method: string, fields?: Readonly<Record<string, un
 
 /** No device of the person's here can sign an answer (lane XC): the card would wait for nothing. */
 export function noSignerWords(computer: string): string {
-  return `${computer} needs your yes from a device that signs its answers (MOSS on a computer, or your phone); none is set up here`;
+  return `${computer} needs your yes from a device that signs its answers (MOSS on an environment, or your phone); none is set up here`;
 }
 
 /** A yes that came back unsigned (an app without an answer key): the holder can't check it. */
@@ -65,7 +65,7 @@ export function brokerAsker(o: {
   return async (need, ctx) => {
     const parsed = HolderCard.safeParse(need.card);
     if (!parsed.success) {
-      log(`askUser: ${need.computer}'s refusal of ${need.method} carried no card this computer can show`);
+      log(`askUser: ${need.computer}'s refusal of ${need.method} carried no card this environment can show`);
       return null;
     }
     const card = parsed.data;

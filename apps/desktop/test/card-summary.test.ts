@@ -247,7 +247,7 @@ describe("a long path", () => {
     expect(shortenPath("~/Projects/aaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbb/Foo.app/cccccccccccccccccccccc/dddd/e.txt")).toContain("/Foo.app/");
     expect(shortenPath("~/Projects/aaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbb/repo.git/cccccccccccccccccccccc/dddd/e.txt")).toContain("/repo.git/");
   });
-  test("a long Windows path is cut on its own backslashes, by its shape and not this computer's", () => {
+  test("a long Windows path is cut on its own backslashes, by its shape and not this environment's", () => {
     const long = "C:\\Users\\me\\Projects\\some-very-long-client-name\\another-long-folder\\yet-another-folder\\.git\\modules\\x\\config";
     expect(shortenPath(long)).toBe("C:\\Users\\me\\…(4 folders)\\.git\\…(1 folder)\\x\\config");
     const unc = "\\\\fileserver\\share\\Projects\\some-very-long-client-name\\another-long-folder\\yet-another-folder\\deep\\a.md";
@@ -287,8 +287,8 @@ describe("the Browser acting card", () => {
     expect(summarize(browser(undefined), undefined, HOME)).toMatchObject({ who: "This coding session", verb: "click and type on browser-other.test" });
   });
   test("the kept rule is said without the tool's internal name", () => {
-    expect(summarize(browser("alpha"), "Alpha", HOME)!.always).toBe("Always allow Alpha to click and type on browser-other.test, on this computer (Delta) only.");
-    expect(summarize(browser(undefined), undefined, HOME)!.always).toBe("Always allow your coding sessions to click and type on browser-other.test, on this computer (Delta) only.");
+    expect(summarize(browser("alpha"), "Alpha", HOME)!.always).toBe("Always allow Alpha to click and type on browser-other.test, on this environment (Delta) only.");
+    expect(summarize(browser(undefined), undefined, HOME)!.always).toBe("Always allow your coding sessions to click and type on browser-other.test, on this environment (Delta) only.");
   });
 });
 

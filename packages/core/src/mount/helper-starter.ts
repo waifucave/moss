@@ -178,7 +178,7 @@ export class HelperStarter implements MountStarter {
   #unmount(o: UnmountOrder): Promise<UnmountOutcome> {
     if (this.o.unmount !== undefined) return this.o.unmount(o);
     const helper = this.o.helperPath();
-    if (helper === undefined) return Promise.resolve({ refused: "no mount helper for this computer" });
+    if (helper === undefined) return Promise.resolve({ refused: "no mount helper for this environment" });
     return runUnmount(unmountArgv(helper, o));
   }
 
@@ -188,7 +188,7 @@ export class HelperStarter implements MountStarter {
     if (table === undefined) return process.platform === "darwin" ? "the mount table can't be read" : true;
     const on = table.filter((e) => e.on === o.point);
     if (on.length === 0) return true;
-    if (on.length > 1 || !isMossNfs(on[0]!) || on[0]!.fsid === undefined) return `something MOSS didn't make is mounted at ${named(o.point)}; ask the person to restart this computer or remove it`;
+    if (on.length > 1 || !isMossNfs(on[0]!) || on[0]!.fsid === undefined) return `something MOSS didn't make is mounted at ${named(o.point)}; ask the person to restart this environment or remove it`;
     const e = on[0]!;
     const r = await this.#unmount({ point: o.point, expect: o.expect, fsid: e.fsid!, from: e.from });
     if (r === "gone" || r === "none") {
@@ -200,7 +200,7 @@ export class HelperStarter implements MountStarter {
 
   async start(s: { computer: string; point: string; expect: string; sessions: readonly string[] }): Promise<MountHandle> {
     const helper = this.o.helperPath();
-    if (helper === undefined) throw new Error("no mount helper for this computer");
+    if (helper === undefined) throw new Error("no mount helper for this environment");
     // The point must be on the volume MOSS's home is on (checked at engine start for the home), now, for this mount: a
     // volume attached inside a scratch folder (at the scratch folder, its `home/` or the point) would carry the point
     // off the volume whose identities and permissions the rest of the checks rely on.

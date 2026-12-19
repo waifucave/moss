@@ -76,13 +76,13 @@ export interface EngineMessengerWorld extends Omit<SessionMessengerWorld, "deliv
 }
 
 /** The refusal for a message to an agent whose program isn't installed: said at send time, never run and failed. */
-export const programMissingRefusal = (agent: string, program: string): string => `Not delivered: ${agent} can't run here: its program ${program} isn't installed on this computer`;
+export const programMissingRefusal = (agent: string, program: string): string => `Not delivered: ${agent} can't run here: its program ${program} isn't installed on this environment`;
 
 const MAX_CHAIN = 8;
 
 /** What every sender is told of a message to a dormant agent whose backend plugin isn't here: it waits, with no time limit,
  *  until the program is (the same words ListAgents shows). */
-export const AGENT_PROGRAM_MISSING = "waits: its agent program isn't available on this computer now";
+export const AGENT_PROGRAM_MISSING = "waits: its agent program isn't available on this environment now";
 
 /** What a sent message's answer tells its sender, the same words for a bot's `SendMessage` and an agent's. `waitingFor`: the
  *  target's computer answers but hasn't taken it yet (a message to a computer that is off is refused instead). */

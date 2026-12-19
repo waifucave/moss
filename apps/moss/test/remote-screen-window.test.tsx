@@ -73,7 +73,7 @@ describe("the side panel's remote screen", () => {
     expect(remoteScreenPort({})).toBeUndefined();
   });
 
-  test("the computer's displays are listed, and a computer with none says why", async () => {
+  test("the environment's displays are listed, and an environment with none says why", async () => {
     const f = fakePort({ displays: [DISPLAY, SECOND] });
     const r = render(h(RemoteScreen, { computer: "Studio", onClose: () => {}, port: f.port, hooks }));
     await settle();
@@ -104,7 +104,7 @@ describe("the side panel's remote screen", () => {
     expect(r.container.querySelector("[data-remote-view]")?.getAttribute("data-phase")).toBe("live");
   });
 
-  test("a session the computer refuses says why and shows no view", async () => {
+  test("a session the environment refuses says why and shows no view", async () => {
     const f = fakePort({ watch: { ok: false, why: "Studio is offline" } });
     const r = await open(f);
     expect(r.container.querySelector("[data-remote-said]")?.textContent).toBe("Studio is offline");
@@ -123,7 +123,7 @@ describe("the side panel's remote screen", () => {
     expect(r.container.querySelector("[data-remote-waiting]")).toBeNull();
   });
 
-  test("a press, a key and a typed word go to the computer as input in the display's points", async () => {
+  test("a press, a key and a typed word go to the environment as input in the display's points", async () => {
     const f = fakePort();
     const r = await open(f);
     const view = r.container.querySelector("[data-remote-view]") as HTMLElement;
@@ -226,7 +226,7 @@ describe("the window's glue, bytes before the answer", () => {
   test("a session that ended before the answer is reported ended", async () => {
     const f = fakePort();
     const answer = f.port.watch;
-    f.port.watch = async (c, d) => { f.over("the computer went away"); return answer(c, d); };
+    f.port.watch = async (c, d) => { f.over("the environment went away"); return answer(c, d); };
     const started = await startRemoteView(f.port, "Studio", DISPLAY, { ...hooks, draw: () => {} });
     if (!started.ok) throw new Error("not started");
     expect(started.view.viewer.state.phase).toBe("ended");
@@ -234,8 +234,8 @@ describe("the window's glue, bytes before the answer", () => {
   });
 });
 
-describe("the entry point: Settings' computers", () => {
-  test("every other computer has Watch screen, this one does not, and a press names the computer", async () => {
+describe("the entry point: Settings' environments", () => {
+  test("every other environment has Watch screen, this one does not, and a press names the environment", async () => {
     const { SettingsPage } = await import("../src/window/settings/SettingsPage");
     const settings = { account: { signedIn: false }, signIns: [], computers: [{ name: "Laptop", level: "ask", self: true }, { name: "Studio", level: "ask" }], devices: [] };
     (window as unknown as { moss: unknown }).moss = new Proxy({ settings: async () => settings }, {

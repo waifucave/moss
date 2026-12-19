@@ -15,7 +15,7 @@ afterEach(() => removeTemps());
 
 describe("an agent whose program isn't here", () => {
   test("deliveryOutcome says it waits for the program, and says queued without it", () => {
-    expect(deliveryOutcome("queued", undefined, "later")).toBe("waits: its agent program isn't available on this computer now");
+    expect(deliveryOutcome("queued", undefined, "later")).toBe("waits: its agent program isn't available on this environment now");
     expect(deliveryOutcome("queued")).toBe("it waits for their next turn");
   });
 
@@ -30,7 +30,7 @@ describe("an agent whose program isn't here", () => {
     expect(sent.text).toContain(AGENT_PROGRAM_MISSING);
     expect(sent.text).not.toContain("their next turn");
     const line = (await list!.run({ kind: "agent" })).text;
-    expect(line).toContain("a message waits: its agent program isn't available on this computer now");
+    expect(line).toContain("a message waits: its agent program isn't available on this environment now");
     // The program is back: the same agent reads as any other.
     missing = undefined;
     expect((await list!.run({ kind: "agent" })).text).not.toContain(AGENT_PROGRAM_MISSING);
@@ -48,7 +48,7 @@ describe("an agent whose program is missing", () => {
     const [send] = botToolDefs({ host: b.host, bots: b.bots, agents }, "b_alpha");
     const r = await send!.run({ to: "s_mine", message: "hi" });
     expect(r).toEqual({ text: programMissingRefusal("s_mine", "codex"), isError: true });
-    expect(r.text).toContain("its program codex isn't installed on this computer");
+    expect(r.text).toContain("its program codex isn't installed on this environment");
     await flush();
     expect(driver.turns).toHaveLength(0);
     await b.shutdown();

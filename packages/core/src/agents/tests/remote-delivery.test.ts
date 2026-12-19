@@ -49,8 +49,8 @@ function restart(p: Pair, side: "a" | "b"): { peers: AgentPeers; manager: AgentM
 
 const notifications = (p: Pair) => p.a.parentInputs("task-notification").map((x) => x.input as { stopReason: string; text: string });
 
-describe("a turn on another computer always ends", () => {
-  test("the other computer restarted mid-turn: once the link is back the turn ends cut off, said once, never again at a later link-up", async () => {
+describe("a turn on another environment always ends", () => {
+  test("the other environment restarted mid-turn: once the link is back the turn ends cut off, said once, never again at a later link-up", async () => {
     const p = make({ b: { script: [[{ say: "Working." }, { wait: true }, { say: "Done." }]] } });
     await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -71,7 +71,7 @@ describe("a turn on another computer always ends", () => {
     expect(notifications(p)).toHaveLength(1);
   });
 
-  test("a turn's end lost on the link after it left the other computer is taken from there once the link is back", async () => {
+  test("a turn's end lost on the link after it left the other environment is taken from there once the link is back", async () => {
     const p = make({ b: { script: [[{ say: "Working." }, { wait: true }, { say: "Done." }]] } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -101,7 +101,7 @@ describe("a turn on another computer always ends", () => {
     expect(notifications(p)).toHaveLength(1);
   });
 
-  test("a turn notice from an earlier daemon on the bot's computer (another run) is dropped; this daemon's is taken", async () => {
+  test("a turn notice from an earlier daemon on the bot's environment (another run) is dropped; this daemon's is taken", async () => {
     const p = make({ b: { script: [[{ say: "Working." }, { wait: true }, { say: "Done." }]] } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -119,10 +119,10 @@ describe("a turn on another computer always ends", () => {
   });
 });
 
-describe("a stop or an interrupt to a computer that is off is given up after the window, never kept", () => {
+describe("a stop or an interrupt to an environment that is off is given up after the window, never kept", () => {
   const script: FakeAcpStep[][] = [[{ say: "Working." }, { wait: true }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }, { say: "Done." }]];
 
-  test("a TaskStop to an agent on a computer that is off is refused at once, saying it may still be running there; a later TaskStop stops it", async () => {
+  test("a TaskStop to an agent on an environment that is off is refused at once, saying it may still be running there; a later TaskStop stops it", async () => {
     const p = make({ windowMs: 2_000, b: { script } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -151,7 +151,7 @@ describe("a stop or an interrupt to a computer that is off is given up after the
     expect(p.a.host.get(r.sessionId)?.status).toBe("stopped");
   });
 
-  test("a message to an agent placed on a computer that is off is refused at once, Not delivered; the computer back, it goes", async () => {
+  test("a message to an agent placed on an environment that is off is refused at once, Not delivered; the environment back, it goes", async () => {
     const p = make({ windowMs: 1_000, b: { script } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -169,7 +169,7 @@ describe("a stop or an interrupt to a computer that is off is given up after the
     expect(await p.a.manager.placedOff(r.sessionId)).toBeUndefined();
   });
 
-  test("the agent's computer off since this computer's MOSS started: a message to it and a TaskStop are refused within the window, and the session stays as it was", async () => {
+  test("the agent's environment off since this environment's MOSS started: a message to it and a TaskStop are refused within the window, and the session stays as it was", async () => {
     const p = make({ b: { script } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -210,7 +210,7 @@ describe("a stop or an interrupt to a computer that is off is given up after the
     expect(host.get(r.sessionId)!.status).toBe(before);
   });
 
-  test("an agent whose computer was removed from the person's computers: a message and a TaskStop are refused at once, saying it was removed", async () => {
+  test("an agent whose environment was removed from the person's computers: a message and a TaskStop are refused at once, saying it was removed", async () => {
     const p = make({ b: { script } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -230,14 +230,14 @@ describe("a stop or an interrupt to a computer that is off is given up after the
     opened.push({ peers, manager });
     expect(manager.reattach(view)).toBe(true);
     const at = Date.now();
-    expect(await manager.placedOff(r.sessionId)).toBe("Laptop was removed from your computers");
+    expect(await manager.placedOff(r.sessionId)).toBe("Laptop was removed from your environments");
     expect(Date.now() - at).toBeLessThan(500);
     const taskStop = agentToolDefs(manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"] }).find((t) => t.name === "TaskStop")!;
     expect(await taskStop.run({ id: r.sessionId })).toEqual({ text: "Not delivered: Laptop was removed from your computers.", isError: true });
     expect(Date.now() - at).toBeLessThan(1_000);
   });
 
-  test("an agent whose computer doesn't know this device yet (it just restarted): a message is not refused as removed, it is tried through the window", async () => {
+  test("an agent whose environment doesn't know this device yet (it just restarted): a message is not refused as removed, it is tried through the window", async () => {
     const p = make({ b: { script } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -264,7 +264,7 @@ describe("a stop or an interrupt to a computer that is off is given up after the
     expect(dials).toBeGreaterThan(1);
   });
 
-  test("a TaskStop while the link just dropped waits through the window: the computer back within it stops the agent once", async () => {
+  test("a TaskStop while the link just dropped waits through the window: the environment back within it stops the agent once", async () => {
     const p = make({ windowMs: 5_000, b: { script } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -321,7 +321,7 @@ describe("a stop or an interrupt to a computer that is off is given up after the
     expect(p.b.manager.peerHosted(r.sessionId)).toBeDefined();
   });
 
-  test("an interrupt while the agent's computer is unreachable goes when it is back within the window: the turn there is interrupted", async () => {
+  test("an interrupt while the agent's environment is unreachable goes when it is back within the window: the turn there is interrupted", async () => {
     const p = make({ graceMsB: 60_000, windowMs: 10_000, b: { script } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -340,7 +340,7 @@ describe("a stop or an interrupt to a computer that is off is given up after the
     expect(log.some((x) => x.type === "turn_ended" && x.end?.reason === "interrupted")).toBe(true);
   });
 
-  test("a stop the other computer refused while its lease view was behind goes once it is current, within the window, and another agent there takes its turn", async () => {
+  test("a stop the other environment refused while its lease view was behind goes once it is current, within the window, and another agent there takes its turn", async () => {
     const p = make({ windowMs: 10_000, b: { script } });
     const first = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the first agent at work");
@@ -362,8 +362,8 @@ describe("a stop or an interrupt to a computer that is off is given up after the
   });
 });
 
-describe("a restarted bot's computer never takes an earlier daemon's turn", () => {
-  test("the other computer answers a turn's state only for the run that sent it", async () => {
+describe("a restarted bot's environment never takes an earlier daemon's turn", () => {
+  test("the other environment answers a turn's state only for the run that sent it", async () => {
     const p = make({ b: { script: [[{ say: "First." }]] } });
     const r = await delegate(p);
     await waitFor(() => notification(p.a), "the first turn's end");
@@ -379,7 +379,7 @@ describe("a restarted bot's computer never takes an earlier daemon's turn", () =
   });
 });
 
-test("a reattach of an agent on this computer whose record can't be read for a moment leaves it alone and reattaches it on the next try", async () => {
+test("a reattach of an agent on this environment whose record can't be read for a moment leaves it alone and reattaches it on the next try", async () => {
   const w = new World({ script: [[{ say: "First." }]] });
   try {
     const r = await w.delegate();

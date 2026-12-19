@@ -244,18 +244,18 @@ describe("buildPluginForShipping", () => {
     expect(e.message).toContain("linked.md is a symlink");
   });
 
-  test("a native built on this computer (a .node of its own) ships only for this computer's target", async () => {
+  test("a native built on this environment (a .node of its own) ships only for this environment's target", async () => {
     const c = await checkout({ plugin: { "host/index.ts": `import { own } from "own-native";\nexport const start = () => own;\n` }, lock: { "own-native": ["own-native@1.0.0", "", {}, "sha512-AAAA"] } });
     write(c.root, { "node_modules/own-native/package.json": pkg("own-native"), "node_modules/own-native/index.js": "export const own = 1;\n", "node_modules/own-native/build/Release/own.node": "bin" });
     const here = hostShipTarget();
     for (const target of SHIP_TARGETS) {
       const r = await buildPluginForShipping(c.plugin, { target, download: c.download, dev: true }).catch((x) => x);
       if (target === here) expect(r.natives).toEqual([{ file: "node_modules/own-native/build/Release/own.node", package: "own-native", target }]);
-      else expect([target, r instanceof PluginBuildError && r.message.includes("built on this computer")]).toEqual([target, true]);
+      else expect([target, r instanceof PluginBuildError && r.message.includes("built on this environment")]).toEqual([target, true]);
     }
     // A release never ships one, whatever the target.
     const release = await buildPluginForShipping(c.plugin, { target: here ?? "linux-x64", download: c.download }).catch((x) => x);
-    expect(release instanceof PluginBuildError && release.message.includes("built on this computer")).toBe(true);
+    expect(release instanceof PluginBuildError && release.message.includes("built on this environment")).toBe(true);
   });
 
   test("a CommonJS dependency's __dirname and __filename are the module's own at run time, never the builder's path", async () => {
@@ -272,12 +272,12 @@ describe("buildPluginForShipping", () => {
     expect(loaded.start()).toEqual({ dir: join(r.dir, "host"), file: join(r.dir, "host", "index.js") });
   });
 
-  test("a path of the computer that built it, anywhere in what the build writes, fails the build", async () => {
+  test("a path of the environment that built it, anywhere in what the build writes, fails the build", async () => {
     const c = await checkout();
     write(c.plugin, { "host/index.ts": `export const start = () => ${JSON.stringify(join(realpathSync(c.root), "secret"))};\n` });
     const e = await buildPluginForShipping(c.plugin, { target: "linux-arm64", download: c.download }).catch((x) => x);
     expect(e).toBeInstanceOf(PluginBuildError);
-    expect(e.message).toContain("index.js: holds the checkout, a path of the computer that built it");
+    expect(e.message).toContain("index.js: holds the checkout, a path of the environment that built it");
     write(c.plugin, { "host/index.ts": `export const start = () => "/x/${userInfo().username}/y";\n` });
     const u = await buildPluginForShipping(c.plugin, { target: "linux-arm64", download: c.download }).catch((x) => x);
     expect(u.message).toContain("the user's name in a path");

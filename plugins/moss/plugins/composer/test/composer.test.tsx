@@ -234,7 +234,7 @@ describe("model, voice and actions", () => {
     expect(screen.queryByRole("menuitemradio", { name: "Standard" })).toBeNull();
   });
 
-  test("the level pill names its computer and offers MOSS's five levels; a pick is a request (review SF1)", () => {
+  test("the level pill names its environment and offers MOSS's five levels; a pick is a request (review SF1)", () => {
     const onRequest = mock((_l: string) => undefined);
     setup({ level: { ...LEVEL, onRequest } });
     fireEvent.click(screen.getByRole("button", { name: "Approval level on Studio: Ask before risky actions" }));

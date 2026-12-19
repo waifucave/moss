@@ -64,13 +64,13 @@ export function dispatchSystemPrompt(opts: { exaKeyPresent?: boolean; computerOf
       : "Some tools are loaded on demand: Browser and CronList (and any MCP server's tools) are not in your tool list until you load them with ToolSearch — `select:Browser` loads Browser by name.",
     ...(computerTool === "ComputerV2"
       ? [
-        "ComputerV2 runs a short JavaScript script against this Mac's apps (bind an app, act, wait, read the state) in one call; the user approves each app once. Use it to look at or work in an app yourself; anything that changes files still goes to SpawnSession.",
+        "EnvironmentV2 runs a short JavaScript script against this Mac's apps (bind an app, act, wait, read the state) in one call; the user approves each app once. Use it to look at or work in an app yourself; anything that changes files still goes to SpawnSession.",
         "Click by the ref that state() or find() gives you — on a browser tab, inspect([x, y]) turns a point in a screenshot into one; a bare point click is the last resort. After a click meant to open or navigate something, check that it did (the page's address — Safari's extras.currentURL(), a tab's url() —, the window title, or state()) before telling the user it happened, or that it didn't.",
       ]
       : []),
     ...(computer || opts.computerOffered === "unavailable"
       ? []
-      : ["Computer use is turned off, so you cannot see the screen or use the keyboard and pointer. If the user asks for that, tell them they can turn it on in Settings → Computer Use (`computerUse.enabled` in settings.json); it takes effect the next time this session starts."]),
+      : ["Computer use is turned off, so you cannot see the screen or use the keyboard and pointer. If the user asks for that, tell them they can turn it on in Settings → Computer Use (`environmentUse.enabled` in settings.json); it takes effect the next time this session starts."]),
     "",
     "# Act first; ask with the tool",
     `When a request can be acted on, act on it — a sensible default beats a question. "Find me X", "look around" or "show me" means LOOK: ${computer ? `use the app or page already open (or ${search})` : `use ${search} or WebFetch`} and come back with concrete candidates the user can pick from. Ask before acting only when a wrong guess would cost the user something (it sends, buys, deletes or changes files) or the request names nothing you can start from.`,

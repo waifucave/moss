@@ -120,7 +120,7 @@ async function together() {
   };
 }
 
-describe("a fork between two computers, end to end", () => {
+describe("a fork between two environments, end to end", () => {
   for (const busy of [false, true]) test(busy
     ? "the main is in a turn of its own when they meet: it says busy, and the laptop's records arrive once the turn ended"
     : "A10, A11 against B10–B12: the old main's copy becomes the main's log; its own records reach the main, late, behind a note; its grant grants nothing", async () => {

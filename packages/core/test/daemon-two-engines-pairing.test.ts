@@ -138,7 +138,7 @@ test("two engines on two temp homes pair without an account, list each other, an
   expect((await ok<Devices>(a, "device.list", {})).devices).toHaveLength(1);
   await approve(b, brokerB.cards()[0]!.id);
   terminal.close();
-  await until("both lists holding both computers", async () => (await ok<Devices>(a, "device.list", {})).devices.length === 2 && (await ok<Devices>(b, "device.list", {})).devices.length === 2);
+  await until("both lists holding both environments", async () => (await ok<Devices>(a, "device.list", {})).devices.length === 2 && (await ok<Devices>(b, "device.list", {})).devices.length === 2);
   const listA = (await ok<Devices>(a, "device.list", {})).devices;
   const listB = (await ok<Devices>(b, "device.list", {})).devices;
   expect(listA.map((d) => d.name).sort()).toEqual(["Laptop", "Studio"]);

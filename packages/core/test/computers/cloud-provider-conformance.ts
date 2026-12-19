@@ -51,9 +51,9 @@ export function runCloudProviderConformance(kind: RigKind): void {
       const other = r.cloud.foreign("computer-other");
       for (const f of [byHand, other]) {
         const at = { serverId: f.serverId, label: r.label, region: f.region };
-        expect(await fails(r.handler.delete(at))).toContain("isn't the MOSS computer");
-        expect(await fails(r.handler.resize({ ...at, size: r.sizes.big }))).toContain("isn't the MOSS computer");
-        expect(await fails(r.handler.status(at))).toContain("isn't the MOSS computer");
+        expect(await fails(r.handler.delete(at))).toContain("isn't the MOSS environment");
+        expect(await fails(r.handler.resize({ ...at, size: r.sizes.big }))).toContain("isn't the MOSS environment");
+        expect(await fails(r.handler.status(at))).toContain("isn't the MOSS environment");
       }
       expect(r.cloud.billed()).toBe(3);
       // A name where an id goes is refused, not looked up.

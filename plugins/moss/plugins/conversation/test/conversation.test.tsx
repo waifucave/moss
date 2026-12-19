@@ -464,7 +464,7 @@ describe("thinking", () => {
 });
 
 describe("tool runs", () => {
-  test("a run reads as one sentence with its computer, and opens to each call", () => {
+  test("a run reads as one sentence with its environment, and opens to each call", () => {
     renderView({ items: TOOLS.slice(0, 6) });
     const summary = screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ });
     expect(summary.textContent).toContain("on Studio");
@@ -697,7 +697,7 @@ describe("questions", () => {
     fireEvent.change(second!, { target: { value: "3:30" } });
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     expect(onAnswerQuestion).toHaveBeenCalledWith(QUESTION_MULTI.callId, {
-      answers: { "Which computers should run the nightly backup?": "Studio, Cloud computer, the old NAS", "When should it run?": "3:30" },
+      answers: { "Which environments should run the nightly backup?": "Studio, Cloud environment, the old NAS", "When should it run?": "3:30" },
     });
   });
 

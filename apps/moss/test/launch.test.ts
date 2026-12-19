@@ -185,7 +185,7 @@ describe("a packaged MOSS's key across restarts", () => {
     expect(isOwnKeyCard(ask, { kind: "registered" })).toBe(false);
     expect(isOwnKeyCard(ask, { kind: "refused", why: "held" })).toBe(false);
     // The line says where it is answered: MOSS Code here, another device, or the terminal.
-    for (const w of ["MOSS Code on this computer", "another of your devices", "moss device key reset moss"]) expect(OWN_KEY_CARD_WORDS).toContain(w);
+    for (const w of ["MOSS Code on this environment", "another of your devices", "moss device key reset moss"]) expect(OWN_KEY_CARD_WORDS).toContain(w);
   });
 });
 

@@ -468,7 +468,7 @@ describe("the composer and dropped things", () => {
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     const bridge = (window as unknown as { moss: MossBridge }).moss;
     const sent: unknown[][] = [];
-    const busy = "Your computer was too busy to confirm that press in time. Nothing was lost: press again.";
+    const busy = "Your environment was too busy to confirm that press in time. Nothing was lost: press again.";
     const answers: (() => Promise<{ ok: true } | { ok: false; why: string }>)[] = [
       async () => ({ ok: false, why: busy }),
       async () => { throw new Error("Error invoking remote method 'moss:send': Error: not MOSS's window"); },
@@ -723,7 +723,7 @@ describe("the engine's notices in the window", () => {
     unseen: 2,
     items: [
       { id: "n-2", text: `A command from Studio made more in /work/app than MOSS could check. ${EVIL}`, where: "Studio · /work/app", at: now - 120_000, count: 3, seen: false },
-      { id: "n-1", text: "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", at: now - 3_600_000, count: 1, seen: false },
+      { id: "n-1", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", at: now - 3_600_000, count: 1, seen: false },
     ],
     ...over,
   });
@@ -773,7 +773,7 @@ describe("the engine's notices in the window", () => {
 });
 
 describe("the Windows sandbox's button (the guide's Windows step and the Settings row)", () => {
-  const MISSING = { supported: true, kind: "missing" as const, say: "Bots can't run commands on this computer yet.", button: "Set up", working: false };
+  const MISSING = { supported: true, kind: "missing" as const, say: "Bots can't run commands on this environment yet.", button: "Set up", working: false };
   async function panel(first: unknown, press: unknown[]) {
     let asked = 0;
     const calls: string[] = [];
@@ -787,7 +787,7 @@ describe("the Windows sandbox's button (the guide's Windows step and the Setting
     return { r, asked: () => asked, calls };
   }
 
-  test("a computer where it isn't set up shows the sentence and the button; pressing asks the engine once and shows it working", async () => {
+  test("an environment where it isn't set up shows the sentence and the button; pressing asks the engine once and shows it working", async () => {
     const p = await panel(MISSING, [{ ...MISSING, working: true, say: "Setting up.", button: undefined }]);
     expect(p.r.container.querySelector("[data-sandbox=missing]")?.textContent).toContain("Bots can't run commands");
     await act(async () => { (p.r.container.querySelector("[data-sandbox-button]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
@@ -798,14 +798,14 @@ describe("the Windows sandbox's button (the guide's Windows step and the Setting
   });
 
   test("a No at Windows' prompt leaves the sentence and the button", async () => {
-    const p = await panel(MISSING, [{ ...MISSING, last: { result: "declined", say: "You said no, so bots can't run commands on this computer." } }]);
+    const p = await panel(MISSING, [{ ...MISSING, last: { result: "declined", say: "You said no, so bots can't run commands on this environment." } }]);
     await act(async () => { (p.r.container.querySelector("[data-sandbox-button]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
     expect(p.r.container.querySelector("[data-sandbox-last=declined]")?.textContent).toContain("You said no");
     expect((p.r.container.querySelector("[data-sandbox-button]") as HTMLButtonElement).textContent).toBe("Set up");
     p.r.unmount();
   });
 
-  test("the guide has a fourth step for it on a Windows computer that needs it, with Next always open (a No is allowed), and three steps elsewhere", async () => {
+  test("the guide has a fourth step for it on a Windows environment that needs it, with Next always open (a No is allowed), and three steps elsewhere", async () => {
     (window as unknown as { moss: Partial<MossBridge> }).moss = { sandbox: async () => MISSING, setUpSandbox: async () => MISSING, setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), models: async () => ({ waiting: true }) };
     const { SetupGuide } = await import("../src/window/setup/SetupGuide");
     const r = render(h(SetupGuide, { setup: undefined, botName: "Juniper", initialStep: "sandbox", onClose: () => {}, onDone: () => {} }));

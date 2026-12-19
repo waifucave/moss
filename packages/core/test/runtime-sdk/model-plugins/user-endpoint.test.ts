@@ -78,10 +78,10 @@ describe("a provider pointed at the user's own endpoint", () => {
     expect(w.declared).toEqual(["https://generativelanguage.googleapis.com/v1beta/models"]);
   });
 
-  test("plain http to a local-network address is refused in words: it needs https, or http on this computer only", async () => {
+  test("plain http to a local-network address is refused in words: it needs https, or http on this environment only", async () => {
     const w = world();
     w.set({ providers: { google: { baseUrl: "http://192.168.77.5:8080/v1beta" } } } as unknown as Settings);
-    expect(await w.fetch(GOOGLE, "http://192.168.77.5:8080/v1beta/models")).toEqual({ error: expect.stringContaining("an endpoint on the local network needs https; plain http reaches only this computer") });
+    expect(await w.fetch(GOOGLE, "http://192.168.77.5:8080/v1beta/models")).toEqual({ error: expect.stringContaining("an endpoint on the local network needs https; plain http reaches only this environment") });
   });
 
   test("another provider's plugin doesn't reach it, and a provider without the setting is unchanged; the setting is read at each call", async () => {

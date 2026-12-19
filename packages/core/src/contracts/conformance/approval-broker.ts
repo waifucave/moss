@@ -142,7 +142,7 @@ export function runApprovalBrokerConformance(make: ApprovalBrokerFactory): void 
       expect(broker.cards()).toHaveLength(1);
     });
 
-    test("rule 5: a move between computers takes the stricter level; a routine's own level replaces them", async () => {
+    test("rule 5: a move between environments takes the stricter level; a routine's own level replaces them", async () => {
       const { broker } = setup({ levels: { Studio: "automatic", Laptop1: "read-only" } });
       expect(await broker.request(bash({ computers: ["Studio", "Laptop1"], effect: "move" }))).toMatchObject({ allowed: false, level: "read-only" });
       expect(await broker.request(bash({ computers: ["Laptop1"], level: "automatic", origin: "routine" }))).toMatchObject({ allowed: true, level: "automatic" });
@@ -208,7 +208,7 @@ export function runApprovalBrokerConformance(make: ApprovalBrokerFactory): void 
       expect(broker.cards()).toHaveLength(2);
     });
 
-    test("rule 4: a card's always saves MOSS's own rule for those computers", async () => {
+    test("rule 4: a card's always saves MOSS's own rule for those environments", async () => {
       const { broker } = setup();
       const { card, decision } = await carded(broker, bash({ ruleKey: "Bash(git push:*)" }));
       expect(card.options.map((o) => o.id)).toEqual(["approve", "always", "deny"]);
@@ -374,7 +374,7 @@ export function runApprovalBrokerConformance(make: ApprovalBrokerFactory): void 
       expect(await broker.answer(two.card.id, { optionId: "approve", hash: two.card.hash, proof: await proof(phone, two.card, "approve") }, from(phone))).toBe("bad-proof");
     });
 
-    test("a card about a device (a revoke naming it) can't be answered by that device, by its link or as an answer another computer relays; another device's answer works", async () => {
+    test("a card about a device (a revoke naming it) can't be answered by that device, by its link or as an answer another environment relays; another device's answer works", async () => {
       const clock = new FakeClock();
       const { registry } = await FakeDeviceRegistry.create({ clock, name: "Studio" });
       const lost = await makeFakePhone();
@@ -406,7 +406,7 @@ export function runApprovalBrokerConformance(make: ApprovalBrokerFactory): void 
       expect(broker.aboutDevice(plain.card.id)).toBeUndefined();
     });
 
-    test("a computers-only card (a device's removal): a computer answers it, a phone never does unless its own request raised it, the named device never; none of them is sent it", async () => {
+    test("a computers-only card (a device's removal): an environment answers it, a phone never does unless its own request raised it, the named device never; none of them is sent it", async () => {
       const clock = new FakeClock();
       const { registry } = await FakeDeviceRegistry.create({ clock, name: "Studio" });
       // One phone with both apps paired is two devices of kind phone (A, B); a second phone (C); a desktop with an app-held answer key.
@@ -480,7 +480,7 @@ export function runApprovalBrokerConformance(make: ApprovalBrokerFactory): void 
       expect(await answer(one.card, laptop.id, laptopApp)).toBe("accepted");
     });
 
-    test("a signed answer counts as proof only for the call its card binds, on this computer, once", async () => {
+    test("a signed answer counts as proof only for the call its card binds, on this environment, once", async () => {
       const clock = new FakeClock();
       const { registry } = await FakeDeviceRegistry.create({ clock, name: "Studio" });
       const phone = await makeFakePhone();
@@ -578,7 +578,7 @@ export function runApprovalBrokerConformance(make: ApprovalBrokerFactory): void 
       expect((await unbound.decision).signed).toBeUndefined();
     });
 
-    test("a holder's card raised as it is: refused unless it is one bound call on a computer the request touches", async () => {
+    test("a holder's card raised as it is: refused unless it is one bound call on an environment the request touches", async () => {
       const { broker } = setup({ levels: { Studio: "automatic" } });
       const binds = { computer: "Studio", method: "computer.setLevel", params: sha256(callBindingInput("computer.setLevel", { name: "Studio", level: "automatic" })) };
       const content = { kind: "change" as const, change: "computer-level" as const, fields: {}, options: [{ id: "approve", kind: "approve" as const, label: "Raise" }], binds };
@@ -598,7 +598,7 @@ export function runApprovalBrokerConformance(make: ApprovalBrokerFactory): void 
       expect(await ro.broker.request(bash({ effect: "edit", boundCard: toolCard }))).toMatchObject({ allowed: false, by: "level" });
     });
 
-    test("R15: one answer for a move between computers binds both ends, and each end takes it once (#179's review, F2)", async () => {
+    test("R15: one answer for a move between environments binds both ends, and each end takes it once (#179's review, F2)", async () => {
       const clock = new FakeClock();
       const { registry } = await FakeDeviceRegistry.create({ clock, name: "Studio" });
       const phone = await makeFakePhone();
@@ -668,7 +668,7 @@ export function runApprovalBrokerConformance(make: ApprovalBrokerFactory): void 
       expect(broker.cards()).toHaveLength(4);
     });
 
-    test("a binding naming a computer the request doesn't touch is refused before anything, with no card", async () => {
+    test("a binding naming an environment the request doesn't touch is refused before anything, with no card", async () => {
       const { broker } = setup({ levels: { Studio: "automatic", Laptop1: "read-only" } });
       const call = { computer: "Laptop1", method: "tool.run", params: { tool: "Bash", input: {} } };
       // Judged at Studio's level, carded for Laptop1: never.
@@ -685,7 +685,7 @@ export function runApprovalBrokerConformance(make: ApprovalBrokerFactory): void 
       expect(broker.cards().map((c) => [c.computer, c.binds?.source])).toEqual([["Studio", "Desk"]]);
     });
 
-    test("the source rules: only a transfer has one, never its own destination, always a computer the request names", async () => {
+    test("the source rules: only a transfer has one, never its own destination, always an environment the request names", async () => {
       const { broker } = setup({ levels: { Studio: "automatic", Desk: "automatic" } });
       const both = ["Studio", "Desk"];
       const change = { kind: "change" as const, change: "computer-level" as const, effect: "other" as const };

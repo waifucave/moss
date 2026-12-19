@@ -53,7 +53,7 @@ describe("computers.* for plugins", () => {
 });
 
 describe("files.* for plugins: the Files panel's data", () => {
-  test("list, read and watch under a folder of another computer, fenced as the plugin", async () => {
+  test("list, read and watch under a folder of another environment, fenced as the plugin", async () => {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");
     const laptop = await cluster.add("Laptop1");
@@ -113,7 +113,7 @@ describe("files.* for plugins: the Files panel's data", () => {
 });
 
 describe("the device list", () => {
-  test("computers come from the paired devices; a revoked one leaves the tree, and an unpaired one is refused", async () => {
+  test("environments come from the paired devices; a revoked one leaves the tree, and an unpaired one is refused", async () => {
     const clock = { now: () => Date.now() };
     const { registry: studioDevices, device: studioKey } = await FakeDeviceRegistry.create({ clock, name: "Studio" });
     const { registry: laptopDevices, device: laptopKey } = await FakeDeviceRegistry.create({ clock, name: "Laptop1" });
@@ -178,7 +178,7 @@ describe("a peer's command at a level that asks", () => {
 });
 
 describe("ComputerView.command (the engine's own command, in an answer only)", () => {
-  test("present on this computer's own row, absent on the others, absent from the registry; B's answer shows A's row without it", async () => {
+  test("present on this environment's own row, absent on the others, absent from the registry; B's answer shows A's row without it", async () => {
     cluster = new Cluster();
     const a = await cluster.add("Studio");
     const b = await cluster.add("Laptop1");

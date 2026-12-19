@@ -5018,12 +5018,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // other computers as a delete.
         pluginList: {
           setComputers: (pluginId, target, computers) => {
-            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
+            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other environments yet");
             pluginListSync.list.setComputers(pluginId, target, computers);
           },
           computersOf: (pluginId) => pluginListSync?.list.computersOf(pluginId),
           setOptedOut: (pluginId, device, out) => {
-            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
+            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other environments yet");
             pluginListSync.list.setOptedOut(pluginId, device, out);
           },
           // Where the OK here came from when it was carried (`plugin.get`), and the update of a local plugin held back from
@@ -5031,7 +5031,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           okFromOf: (pluginId) => pluginListSync?.list.okFromOf(pluginId),
           heldLocal: () => pluginListSync?.list.heldLocal() ?? [],
           updateHeld: (pluginId) => {
-            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
+            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other environments yet");
             return pluginListSync.list.updateHeld(pluginId);
           },
         },
@@ -5348,7 +5348,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         home: mossHome,
         render: async (params) => {
           const app = (mossServer?.connections() ?? []).find((c) => c.role === "app" && c.features.includes(APP_RENDER_FEATURE));
-          if (app === undefined || mossServer === undefined) throw new Error((mossServer?.connections() ?? []).some((c) => c.role === "app") ? "the app on this computer is older than AppScreenshot" : "the app isn't running on this computer");
+          if (app === undefined || mossServer === undefined) throw new Error((mossServer?.connections() ?? []).some((c) => c.role === "app") ? "the app on this environment is older than AppScreenshot" : "the app isn't running on this environment");
           const answer = AppRenderResult.safeParse(await mossServer.ask(app, "app.window.render", params, APP_RENDER_TIMEOUT_MS));
           if (!answer.success) throw new Error("the app's answer to app.window.render isn't one");
           return answer.data;
@@ -5577,7 +5577,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           },
           // Windows: each run holds one of the sandbox's accounts, so the background commands' caps count it with them.
           ...(winSpawner === undefined ? {} : { cap: (sessionId: string, mine: { session: number; all: number }) =>
-            mine.all + windowsBackgroundCount() >= WIN_SHELL_BACKGROUND_ENGINE ? `${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this computer already, and no more can start`
+            mine.all + windowsBackgroundCount() >= WIN_SHELL_BACKGROUND_ENGINE ? `${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this environment already, and no more can start`
             : mine.session + windowsBackgroundOf(sessionId).length >= WIN_SHELL_BACKGROUND_PER_SESSION ? `${WIN_SHELL_BACKGROUND_PER_SESSION} background commands of your conversation are running already`
             : undefined }),
           limitMs: APPROVED_RUN_MAX_MS,
@@ -5762,7 +5762,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           helperPath: () => { const w = windowsMountPiece(); return "helper" in w ? w.helper : undefined; },
           requests: (computer, sessions) => {
             const w = mountWiredLate;
-            if (w === undefined || sessions[0] === undefined) return async () => { throw new MountError("EIO", "this computer's live folders aren't ready"); };
+            if (w === undefined || sessions[0] === undefined) return async () => { throw new MountError("EIO", "this environment's live folders aren't ready"); };
             return w.requests(computer, sessions[0]);
           },
           writable: () => true,
@@ -6302,7 +6302,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     try {
       const p = opts.parts ?? {};
       const bots = p.bots === false ? false : p.bots ?? (pluginRegistry !== undefined ? await daemonBots(pluginRegistry) : false);
-      console.error("[parts] the bot side is made; starting the computer node, the browser and the agents");
+      console.error("[parts] the bot side is made; starting the environment node, the browser and the agents");
       if (partsStopping) return void (await closeStarted());
       // The tree folder only for the default home: a dev or test daemon never makes the shared one.
       const treeRoot = opts.secrets === undefined && isDefaultMossHome(home, profile) ? (() => { try { return defaultTreeRoot(); } catch { return undefined; } })() : undefined;
@@ -6415,8 +6415,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         log: (line) => console.error(line),
       });
-      console.error("[parts] the computer node, the browser and the agents are up");
-      point("parts: the computer node, the browser and the agents are up");
+      console.error("[parts] the environment node, the browser and the agents are up");
+      point("parts: the environment node, the browser and the agents are up");
       if (windowSeen) daemonParts.node?.appConnected();
       // G1: the settings list's record stream and its two link methods, over the links and this environment's node.
       void settingsListWire.linksUp(links, contractSecrets).catch((err: unknown) => console.error(`[settings list] not started (${err instanceof Error ? err.name : "error"})`));
@@ -6455,7 +6455,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The lease is read now: a `host.start: "main"` host half starts here when this computer is the main (no lease
       // here: it is its own).
       const mainHere = daemonParts.main;
-      blocking("parts: the main computer told to the plugin host", () => setPluginMain(mainHere));
+      blocking("parts: the main environment told to the plugin host", () => setPluginMain(mainHere));
       // The record bots' definitions on the person's other computers: in the background, never on the start path (its first
       // look and each catch-up run without being waited for); never fatal to the rest.
       const syncedService = daemonParts.bots?.bots;
@@ -6522,7 +6522,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // Where the parts' start is: what waited on the parts (`partsReady`, the doors) runs next, in the same turn.
       point("parts: the start's last piece asked; what waited on the parts runs next");
     } catch (err) {
-      console.error(`[parts] the computer node and bot side not started: ${(err as Error).message}`);
+      console.error(`[parts] the environment node and bot side not started: ${(err as Error).message}`);
     }
   })().catch((err: unknown) => { console.error(`[links] not started: ${(err as Error).message}`); })
     .finally(() => blocking("parts: the doors let in", () => { settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsDoorsIn(); }));
@@ -6876,7 +6876,7 @@ function startCloudJoin(links: DeviceLinks, dir: string): void {
   const files = readCloudJoinFiles(dir);
   if (files === null) return;
   void joinCloudComputerUntilPaired({ pairing: links.pairing, ticket: files.join, dir, log: (line) => console.error(`[cloud-join] ${line}`) }).catch((err: unknown) => {
-    console.error(`[cloud-join] this computer did not pair with its main computer: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`[cloud-join] this environment did not pair with its main computer: ${err instanceof Error ? err.message : String(err)}`);
   });
 }
 

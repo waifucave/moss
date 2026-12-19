@@ -102,7 +102,7 @@ export const stories: Story[] = [
   {
     id: "composer/asleep",
     title: "The bot is asleep",
-    notes: "No computer running the bot can be reached: the draft stays and sending waits.",
+    notes: "No environment running the bot can be reached: the draft stays and sending waits.",
     render: () => <Demo initial="Remind me to call the bank tomorrow." asleep={{ reason: "Studio can't be reached" }} />,
   },
   {
@@ -118,7 +118,7 @@ export const stories: Story[] = [
   {
     id: "composer/level-asked",
     title: "A level change asked for",
-    notes: "The pill names the computer the level belongs to. A pick is a request: the old level stands, with the asked-for one beside it, until the sealed card is answered (spec §5.5).",
+    notes: "The pill names the environment the level belongs to. A pick is a request: the old level stands, with the asked-for one beside it, until the sealed card is answered (spec §5.5).",
     render: () => (
       <Bottom>
         <Demo level={{ ...LEVEL, requested: "automatic" }} initialMenu="level" />
@@ -138,7 +138,7 @@ export const stories: Story[] = [
   {
     id: "composer/attached",
     title: "Attached to another environment",
-    notes: "A coding session attached to Laptop (not this computer, Studio) says so in the controls row, with the environment's kind icon. A press lists the environments, read-only: the agent attaches, the person watches. Attached here, or by folder, there is no pill.",
+    notes: "A coding session attached to Laptop (not this environment, Studio) says so in the controls row, with the environment's kind icon. A press lists the environments, read-only: the agent attaches, the person watches. Attached here, or by folder, there is no pill.",
     render: () => (
       <Bottom>
         <Demo attached={{ name: "Laptop", computers: [{ name: "Studio", here: true }, { name: "Laptop", attached: true }] }} />

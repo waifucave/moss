@@ -86,7 +86,7 @@ for (const kind of ["fake", "real"] as const) {
       expect(w.shown).toHaveLength(1);
     });
 
-    test("a transfer's card names both computers; a deny or a sealed frame's click give no answer, each in its own words; no card gives none", async () => {
+    test("a transfer's card names both environments; a deny or a sealed frame's click give no answer, each in its own words; no card gives none", async () => {
       const w = await world(kind);
       const ask = brokerAsker({ broker: w.broker });
       const move = { operation: "move", from: "home/Studio/p", to: "home/Laptop1/p", source: "Studio", destination: "Laptop1" };
@@ -103,7 +103,7 @@ for (const kind of ["fake", "real"] as const) {
       expect(w.shown).toHaveLength(before);
     });
 
-    test("a card that binds another call, another computer, or isn't a card is never raised", async () => {
+    test("a card that binds another call, another environment, or isn't a card is never raised", async () => {
       const w = await world(kind);
       const ask = brokerAsker({ broker: w.broker });
       const card = render({ computer: "Laptop1", method: "tree.write", params: WRITE })!;

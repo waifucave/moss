@@ -91,7 +91,7 @@ describe("moss.json", () => {
     expect([report.readOnlyTools, report.containedTools]).toEqual([[], []]);
   });
 
-  test("macOS only: `platforms` leaves every other computer out, so it is off there and its server never starts", () => {
+  test("macOS only: `platforms` leaves every other environment out, so it is off there and its server never starts", () => {
     expect(manifest.platforms).toEqual(["darwin-arm64"]);
   });
 });

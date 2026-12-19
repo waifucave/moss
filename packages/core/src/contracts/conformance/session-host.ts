@@ -242,7 +242,7 @@ export function runSessionHostConformance(make: SessionHostFactory): void {
       expect(isContractError(await host.sendUser("s_side", user("x")).catch((e: unknown) => e), "refused")).toBe(true);
     });
 
-    test("with no connection to the computer running the bot, the user's message isn't sent", async () => {
+    test("with no connection to the environment running the bot, the user's message isn't sent", async () => {
       const { host } = setup();
       host.setAsleep("s_alpha", true);
       expect(isContractError(await host.sendUser("s_alpha", user("hi")).catch((e: unknown) => e), "bot_asleep")).toBe(true);

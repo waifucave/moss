@@ -29,7 +29,7 @@ function browserDeps(): BrowserToolDeps {
 }
 
 describe("capability concurrency lanes", () => {
-  test("Computer and Browser each declare their own lane; no other capability tool has one", () => {
+  test("Environment and Browser each declare their own lane; no other capability tool has one", () => {
     const withLane = Object.entries(MOSS_CAPABILITY_TOOLS).filter(([, facts]) => "lane" in facts).map(([name, facts]) => [name, (facts as { lane: string }).lane]);
     expect(withLane).toEqual([
       ["mcp__moss__computer__computer", "computer"],
@@ -85,7 +85,7 @@ describe("capability concurrency lanes", () => {
     expect(performance.now() - started).toBeLessThan(BROWSER_CANCEL_SETTLE_MS * 0.75);
   });
 
-  test("the runtime's cancel stops a Computer wait at once (a pure timer: nothing is left running)", async () => {
+  test("the runtime's cancel stops a Environment wait at once (a pure timer: nothing is left running)", async () => {
     const computer = computerCapability(session({ computerUse: {} as ComputerUseService }), { computerUse: () => undefined }).instance as WinterMcpServerInstance;
     const cancel = new AbortController();
     const started = performance.now();
@@ -143,7 +143,7 @@ describe("capability concurrency lanes", () => {
     expect(results.map((r) => JSON.stringify(r.content))).toEqual([0, 1, 2].map((i) => JSON.stringify([{ type: "text", text: `spawned for p${i}` }])));
   });
 
-  test("the daemon runs a Computer call and a Browser call at the same time", async () => {
+  test("the daemon runs a Environment call and a Browser call at the same time", async () => {
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
     let computerStarted = false;

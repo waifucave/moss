@@ -23,7 +23,7 @@ const tmp = (): string => {
   return d;
 };
 
-const WAITING = "waiting for someone at the computer to allow it";
+const WAITING = "waiting for someone at the environment to allow it";
 const DEV = "d".repeat(32);
 const wayland = async () => ({ type: "wayland" as const, env: { WAYLAND_DISPLAY: "wayland-0", XDG_SESSION_TYPE: "wayland" } });
 
@@ -147,10 +147,10 @@ describe("a watch while the desktop's dialog is up", () => {
     expect(r.f.ops("start")[0]!.restoreToken).toBeUndefined();
     r.f.event({ ev: "waiting", text: WAITING });
     await watching;
-    r.f.event({ ev: "error", message: "declined at the computer" });
+    r.f.event({ ev: "error", message: "declined at the environment" });
     r.f.event({ ev: "stopped", reason: "failed" });
     await until(() => r.ended.length > 0);
-    expect(r.ended[0]).toEqual({ device: DEV, reason: "failed", message: "declined at the computer" });
+    expect(r.ended[0]).toEqual({ device: DEV, reason: "failed", message: "declined at the environment" });
     await until(() => r.h.sessions().length === 0);
   });
 
@@ -179,7 +179,7 @@ describe("a watch while the desktop's dialog is up", () => {
   });
 });
 
-describe("other computers are unchanged", () => {
+describe("other environments are unchanged", () => {
   test("a Mac's start carries no token field", async () => {
     const f = new FakeHelper();
     const h = new ScreenHost({ helper: { spawn: f.spawn }, transport: new FakeTransport(), helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });

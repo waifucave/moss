@@ -322,7 +322,7 @@ describe("the attachment is by device id", () => {
 });
 
 describe("old names", () => {
-  test("a computer paired under another's old name is listed (suffixed), and a rename onto an old name is suffixed too", async () => {
+  test("an environment paired under another's old name is listed (suffixed), and a rename onto an old name is suffixed too", async () => {
     if (process.platform === "win32") return;
     const clock = { now: () => Date.now() };
     const devices = await FileDeviceRegistry.open({
@@ -364,7 +364,7 @@ describe("old names", () => {
 });
 
 describe("words", () => {
-  test("the real answers an attached agent reads say environment, never computer (the computer_offline code aside)", async () => {
+  test("the real answers an attached agent reads say environment, never environment (the computer_offline code aside)", async () => {
     if (process.platform === "win32") return;
     const { alpha, beta, gamma } = await threeComputers();
     const driver = driverOn(alpha);

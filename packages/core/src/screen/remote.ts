@@ -155,9 +155,9 @@ export class ScreenRemote {
 
   /** Starts watching `computer`'s `display`: B's answer, its stream taken, its control stream opened. The app view then `attach`es. */
   async watch(owner: string | number, a: { computer: string; display: number; maxKbps?: number; window?: number; viewerPlugin?: string }): Promise<{ session: string; viewer: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
-    if (this.closed) throw new ScreenRemoteError("closed", "this computer's screen control is closing");
+    if (this.closed) throw new ScreenRemoteError("closed", "this environment's screen control is closing");
     const device = this.o.deviceOf(a.computer);
-    if (device === undefined) throw new ScreenRemoteError("not_found", `no computer named ${a.computer}`);
+    if (device === undefined) throw new ScreenRemoteError("not_found", `no environment named ${a.computer}`);
     // One view of a display at a time from this computer: the other computer answers a second watch with the same session and opens
     // no second stream, so asking again would break the first view. Refused cleanly, the first view untouched.
     const key = `${a.computer}|${a.display}`;
@@ -285,7 +285,7 @@ export class ScreenRemote {
   /** One `peer.call` to `computer` as the person; the result B's method answered. */
   private async call(computer: string, method: string, params: unknown): Promise<unknown> {
     const device = this.o.deviceOf(computer);
-    if (device === undefined) throw new ScreenRemoteError("not_found", `no computer named ${computer}`);
+    if (device === undefined) throw new ScreenRemoteError("not_found", `no environment named ${computer}`);
     let link;
     try {
       link = await this.o.transport.connect(device);
@@ -313,7 +313,7 @@ export class ScreenRemote {
     return new Promise<LinkStream>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting.delete(key);
-        reject(new ScreenRemoteError("failed", "the other computer's screen stream didn't arrive"));
+        reject(new ScreenRemoteError("failed", "the other environment's screen stream didn't arrive"));
       }, this.o.streamWaitMs ?? 10_000);
       (timer as { unref?: () => void }).unref?.();
       this.waiting.set(key, (s) => {
@@ -326,7 +326,7 @@ export class ScreenRemote {
   private onVideoStream(stream: LinkStream, meta: unknown, from: string): void {
     const m = z.object({ stream: z.string().min(1).max(128) }).safeParse(meta);
     if (!m.success || this.closed) {
-      stream.abort("not a screen stream this computer asked for");
+      stream.abort("not a screen stream this environment asked for");
       return;
     }
     const key = `${from}|${m.data.stream}`;
@@ -346,14 +346,14 @@ export class ScreenRemote {
     }
     const timer = setTimeout(() => {
       this.early.delete(key);
-      stream.abort("no screen watch of this computer's named it");
+      stream.abort("no screen watch of this environment's named it");
     }, this.o.streamWaitMs ?? 10_000);
     (timer as { unref?: () => void }).unref?.();
     this.early.set(key, { stream, timer });
   }
 
   private deviceGone(device: string): void {
-    for (const s of [...this.sessions.values()]) if (s.device === device) this.finish(s, "the computer went away", false, "failed");
+    for (const s of [...this.sessions.values()]) if (s.device === device) this.finish(s, "the environment went away", false, "failed");
   }
 
   /** B's bytes: whole frames, passed to the app's view. */
@@ -363,7 +363,7 @@ export class ScreenRemote {
     try {
       frames = s.split.push(bytes);
     } catch {
-      this.finish(s, "the other computer's stream broke", true, "failed");
+      this.finish(s, "the other environment's stream broke", true, "failed");
       return;
     }
     for (const f of frames) this.fromB(s, f);

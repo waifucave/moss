@@ -89,7 +89,7 @@ function outsideOf(ctx: SignInContext): Outside | undefined {
 
 /** The line the conversation gets first, before anything runs outside the sandbox (it can't name the browser yet). */
 export function noteText(site: string): string {
-  return `${site} needs your sign-in for this video. MOSS reads this one site's cookies from your browser and doesn't keep them; your computer may ask once for access to the browser's saved keys.`;
+  return `${site} needs your sign-in for this video. MOSS reads this one site's cookies from your browser and doesn't keep them; your environment may ask once for access to the browser's saved keys.`;
 }
 
 /** Opens the site's sign-in page (in `browser` when it is one MOSS reads and not the default, on a Mac) and says so:

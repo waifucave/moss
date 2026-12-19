@@ -46,7 +46,7 @@ describe("moss.json", () => {
     for (const name of Object.keys(manifest.contributes.mcpServers)) expect([name, typeof entry.mcp?.[name]]).toEqual([name, "function"]);
   });
 
-  test("one host MCP server, `browser`, per computer, whose one tool is the server's", () => {
+  test("one host MCP server, `browser`, per environment, whose one tool is the server's", () => {
     const servers = manifest.contributes.mcpServers;
     expect(Object.keys(servers)).toEqual(["browser"]);
     const browser = servers.browser;

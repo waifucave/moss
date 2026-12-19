@@ -98,10 +98,10 @@ export class FolderWatches {
    *  subscriber's fence keeps from it. */
   subscribe(real: string, treeRoot: string, visible: (realChild: string) => boolean, fn: (e: TreeWatchEvent) => void, watcher = "local"): Unsubscribe {
     const held = this.#held.get(watcher) ?? 0;
-    if (held >= this.#budget) throw new ContractError("refused", `you already watch ${this.#budget} folders on this computer`);
+    if (held >= this.#budget) throw new ContractError("refused", `you already watch ${this.#budget} folders on this environment`);
     let w = this.#watched.get(real);
     if (!w) {
-      if (this.#watched.size >= this.#total) throw new ContractError("refused", `this computer already watches ${this.#total} folders`);
+      if (this.#watched.size >= this.#total) throw new ContractError("refused", `this environment already watches ${this.#total} folders`);
       w = { real, watcher: null, subscribers: new Set(), pending: new Set(), flush: null, retry: null, backoffMs: 500, catchUp: null };
       this.#watched.set(real, w);
       this.#arm(w);

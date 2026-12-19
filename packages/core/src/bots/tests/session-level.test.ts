@@ -88,7 +88,7 @@ describe("session.setLevel", () => {
   test("a bot's conversation is refused with a plain line and nothing is written", async () => {
     const s = await setup();
     const err = await s.fails(M.sessionSetLevel, { id: s.b.bots.mainSession("alpha"), level: "ask" }, thePhone);
-    expect(err.message).toContain("computer's level");
+    expect(err.message).toContain("environment's level");
     expect(s.told).toEqual([]);
     await s.b.shutdown();
   });
@@ -96,7 +96,7 @@ describe("session.setLevel", () => {
   test("a bot's background agent is refused as a bot is, and has no level in its view", async () => {
     const s = await setup();
     const err = await s.fails(M.sessionSetLevel, { id: "a_bots", level: "ask" }, thePhone);
-    expect(err.message).toContain("computer's level");
+    expect(err.message).toContain("environment's level");
     expect(s.told).toEqual([]);
     expect(await s.levelOf("a_bots")).toBeUndefined();
     await s.b.shutdown();

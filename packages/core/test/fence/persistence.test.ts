@@ -244,7 +244,7 @@ describe("a code session the user drives: asks, never silently writes", () => {
   });
 });
 
-describe("git's included config files, on this computer's real fence", () => {
+describe("git's included config files, on this environment's real fence", () => {
   test("~/.gitconfig.local and an includeIf's work.inc can't be written; the rest of the home can", () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "lane-c-gitinc-")));
     mkdirSync(join(home, "w"));

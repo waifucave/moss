@@ -27,7 +27,7 @@ export function inProcessSandboxReady(): boolean {
  *  (`usernsRefusal`: Ubuntu's restriction and the profile that allows it, or bubblewrap's own words). */
 export function linuxSandboxReason(id: string, state: BwrapState): string {
   if (state.ok) return `${id} runs in a sandbox (bubblewrap) that isn't available here right now`;
-  if (state.missing) return `${id} runs its commands in a sandbox that needs bubblewrap, and it isn't installed on this computer: install the bubblewrap package (on Ubuntu or Debian, sudo apt install bubblewrap; on Fedora, sudo dnf install bubblewrap), then try again. MOSS looks again by itself, so no restart is needed`;
+  if (state.missing) return `${id} runs its commands in a sandbox that needs bubblewrap, and it isn't installed on this environment: install the bubblewrap package (on Ubuntu or Debian, sudo apt install bubblewrap; on Fedora, sudo dnf install bubblewrap), then try again. MOSS looks again by itself, so no restart is needed`;
   // An AppImage is told by the app's environment, or by the marker in a home the process names (never a guessed one).
   const mossHome = process.env.MOSS_HOME;
   const appImage = (process.env.APPIMAGE ?? "") !== "" || (mossHome !== undefined && runsFromAppImage(mossHome));
@@ -41,7 +41,7 @@ export function notAvailableHere(id: string, version?: string, linux?: BwrapStat
   // Windows (lane WS8): MOSS's coding agent and the `moss` subagent (lane W8) run their commands under MOSS's own fence there
   // (the daemon's `windowsShell` and `sandboxReady`), which needs `moss-core sandbox setup`.
   const reason = os === "win32" && (id === "moss-code" || id === "moss")
-    ? `${id} runs its commands under MOSS's sandbox, which isn't set up on this computer yet: open MOSS's Settings and press the setup button under Bash for bots`
+    ? `${id} runs its commands under MOSS's sandbox, which isn't set up on this environment yet: open MOSS's Settings and press the setup button under Bash for bots`
     : os === "linux"
       ? linuxSandboxReason(id, linux ?? bwrapCheck.state())
       : `${id} runs in the embedded runtime's sandbox, which is macOS-only for now: it isn't available ${where} yet`;

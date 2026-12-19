@@ -380,18 +380,18 @@ export function createBotSide(o: BotSideOptions): BotSide {
         const sent: DeliveredInput = meta?.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId };
         if (view.kind === "bot") {
           const runner = main.runner();
-          if (runner === undefined || runner === o.computer) throw new ContractError("bot_asleep", `no computer runs ${view.bot ?? view.id}'s conversation now`);
+          if (runner === undefined || runner === o.computer) throw new ContractError("bot_asleep", `no environment runs ${view.bot ?? view.id}'s conversation now`);
           // The report of an agent this computer keeps but another runs goes as the engine's notice (`placedAgentReport`).
           return relay.deliver(runner, view.id, placedAgentReport(host, o.computer, input, meta) ?? placedAgentMessage(host, o.computer, input, meta) ?? sent);
         }
-        if (view.computer === o.computer) throw new ContractError("closed", `session ${view.id} isn't running on this computer`);
+        if (view.computer === o.computer) throw new ContractError("closed", `session ${view.id} isn't running on this environment`);
         // An agent this computer keeps for one of its bots, run on another computer (its view names that computer), has no
         // copy anywhere else: the computer running it vouches for it from its own record (links/bot-relay.ts `peerAgents`),
         // but a third computer can't confirm it sent the message: said at once, holding nothing back.
         const sender = senderOfInput(input);
         const from = sender === undefined ? undefined : host.get(sender);
         if (from !== undefined && from.computer !== o.computer && !host.runsElsewhere(from.id) && from.kind !== "bot" && from.computer.toLowerCase() !== view.computer.toLowerCase()) {
-          throw new ContractError("refused", `${view.computer} can't confirm the session that sent it (${from.id} runs its agent on ${from.computer} for this computer)`);
+          throw new ContractError("refused", `${view.computer} can't confirm the session that sent it (${from.id} runs its agent on ${from.computer} for this environment)`);
         }
         return relay.deliver(view.computer, view.id, sent);
       },

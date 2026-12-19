@@ -76,7 +76,7 @@ test("frames reach a view on the core streams byte for byte, its acks and inputs
   await flush();
 });
 
-test("a second downlink for one session is refused, and the view's streams ending end the session on both computers", async () => {
+test("a second downlink for one session is refused, and the view's streams ending end the session on both environments", async () => {
   const net = new FakeLinkNetwork();
   const helper = new FakeHelper();
   const b = mountScreen({ transport: net.endpoint("B"), helper: { spawn: helper.spawn }, tuning: { idleMs: 25 }, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });

@@ -139,7 +139,7 @@ describe("the VRM avatar", () => {
   test("without WebGL it says so", async () => {
     const onError = mock((_: string, __?: string) => {});
     render(<VrmAvatar src={bytes()} name="Alpha" createRenderer={() => { throw new Error("no gl"); }} onError={onError} />);
-    await waitFor(() => expect(onError).toHaveBeenCalledWith("This computer can't draw the 3D avatar here.", "no gl"));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith("This environment can't draw the 3D avatar here.", "no gl"));
   });
 
   test("animates only while seen: off screen or with the window hidden, no frame runs", async () => {

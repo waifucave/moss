@@ -150,7 +150,7 @@ describe("turns: the caps on queued takes, and a take's note", () => {
     expect(capture(() => takeOf(q, "tarot/deck", "tarot"))).toBeUndefined();
   });
 
-  test("a plugin's takes over all its names are capped; the cap on every take on the computer too", () => {
+  test("a plugin's takes over all its names are capped; the cap on every take on the environment too", () => {
     const { q } = make();
     const perName = TURN_TAKES_PER_PLUGIN / TURN_TAKES_PER_NAME;
     for (let n = 0; n < perName; n++) for (let i = 0; i < TURN_TAKES_PER_NAME; i++) takeOf(q, `tarot/n${n}`, "tarot");
@@ -165,7 +165,7 @@ describe("turns: the caps on queued takes, and a take's note", () => {
     expect(q.size).toBe(TURN_TAKES_ALL);
     const full = capture(() => takeOf(q, "fresh/deck", "fresh"));
     expect(isContractError(full, "refused")).toBe(true);
-    expect((full as Error).message).toBe(`${TURN_TAKES_ALL} takes are held or waiting on this computer; one must end before another joins`);
+    expect((full as Error).message).toBe(`${TURN_TAKES_ALL} takes are held or waiting on this environment; one must end before another joins`);
     q.endPlugin("p0", "its plugin is off");
     expect(capture(() => takeOf(q, "fresh/deck", "fresh"))).toBeUndefined();
     q.close();

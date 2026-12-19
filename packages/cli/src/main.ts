@@ -2035,7 +2035,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       for (const spec of DCOM_SPECS) {
         const pol = await run([...dcomQueryArgs(DCOM_POLICY_KEY, spec.name)]);
         if (pol.code === 0 && parseRegValue(pol.out, spec.name) !== null) {
-          console.error(`sandbox setup refused: a group policy value ${spec.name} is in force and overrides the COM block MOSS needs; MOSS does not edit a policy value. Ask whoever manages this computer's policy to remove it.`);
+          console.error(`sandbox setup refused: a group policy value ${spec.name} is in force and overrides the COM block MOSS needs; MOSS does not edit a policy value. Ask whoever manages this environment's policy to remove it.`);
           process.exitCode = 1;
           return;
         }
@@ -2917,7 +2917,7 @@ if (import.meta.main) {
     // A test-marked build's own Linux fence stages (`fence/linux-fence-args.ts`: the sandbox shim and the bus relay, started by the engine with a
     // command's environment, which carries no test keychain) open no keychain and read no home of the engine's: its start check, which
     // refuses a process without the test's keychain file, is the engine's own and was already passed. Without this every fenced command of a
-    // test-marked engine (a peer's command, `cd home/<Computer>/…`) was refused as "did not report that it started".
+    // test-marked engine (a peer's command, `cd home/<Environment>/…`) was refused as "did not report that it started".
     const fenceStageStart = process.argv[2] === "__linux-sandbox-shim" || process.argv[2] === "__linux-bus-relay";
     const keychain = typeof __MOSS_TEST_BUILD__ === "string" ? (fenceStageStart ? undefined : testBuildStartRefusal(process.env, raw)) : (hookShimStart ? undefined : homeRefusal()) ?? testKeychainRefusal(process.env, raw);
     const refusal = (hookShimStart ? undefined : tlsEnvRefusal(process.env, undefined, raw)) ?? keychain ?? dyldRefusal(raw);
@@ -3613,7 +3613,7 @@ if (import.meta.main) {
     const nav = argv[1] === "open" || argv[1] === "where";
     const parsed = nav ? parseNavArgs(argv.slice(1)) : parseAppArgs(argv.slice(1));
     if (typeof parsed === "string") { console.error(parsed); process.exit(2); }
-    if (!(await endpointAnswers(socketPath()))) { console.error("MOSS isn't running on this computer: start it, then try again"); process.exit(1); }
+    if (!(await endpointAnswers(socketPath()))) { console.error("MOSS isn't running on this environment: start it, then try again"); process.exit(1); }
     const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
     if (!token) { console.error("this terminal can't reach MOSS: its token isn't readable"); process.exit(1); }
     process.exit(await runApp(argv.slice(1), {
@@ -4135,7 +4135,7 @@ if (import.meta.main) {
     };
     const args = process.argv.slice(3);
     if (args.length === 0 || !["pair", "list", "revoke", "main", "folders", "key", "relay", "rename"].includes(args[0]!)) emit({ code: 2, output: dcli.DEVICE_USAGE });
-    if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this computer: start it, then try again" });
+    if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this environment: start it, then try again" });
     const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
     if (!token) emit({ code: 1, output: "this terminal can't reach MOSS: its token isn't readable" });
     const conn = await dcli.openDeviceConn(socketPath(), token!);
@@ -4178,7 +4178,7 @@ if (import.meta.main) {
       const CHANGES = ["install", "wrap", "enable", "disable", "remove", "update", "pin", "unpin", "restart", "index", "info"];
       if (sub === "list" || sub === "dev" || sub === "logs" || (sub !== undefined && CHANGES.includes(sub))) {
         // The running daemon, as the CLI: never one this command starts.
-        if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this computer: start it, then try again" });
+        if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this environment: start it, then try again" });
         const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
         if (!token) emit({ code: 1, output: "this terminal can't reach MOSS: its token isn't readable" });
         const call = (method: string, params: unknown) => mossCall(socketPath(), { role: "cli", token: token!, clientName: "moss-plugin" }, method, params, 15_000);
@@ -4668,8 +4668,8 @@ if (import.meta.main) {
   trust <dir> [--list] | trust list | trust remove <path>
   skills                                          list discovered skills for this directory
   mcp | mcp serve                              list MCP servers or serve MOSS over stdio
-  device pair [--join] | list | revoke <name>   pair this computer from its terminal (you type the four words), list or remove devices
-  device main [set <name>]                     which computer is the main one; make one the main (this one at once, another on its card)
+  device pair [--join] | list | revoke <name>   pair this environment from its terminal (you type the four words), list or remove devices
+  device main [set <name>]                     which environment is the main one; make one the main (this one at once, another on its card)
   device rename <name> <new-name> | folders [clear <folder>]
   device relay get | relay set n0 | relay set off | relay set custom <https-url>
   settings [list] | get <id> | set <id> <value> | choices <list>  [--on <environment>]   the Settings pages' entries, here or on another environment

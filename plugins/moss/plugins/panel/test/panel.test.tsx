@@ -6,10 +6,10 @@ import { BOT_COLUMN, SESSION } from "../gallery/fixtures";
 afterEach(cleanup);
 
 describe("the session column", () => {
-  test("shows where the session runs: the computer, its level, the folders and the branch; no phone switch", () => {
+  test("shows where the session runs: the environment, its level, the folders and the branch; no phone switch", () => {
     const onChange = mock(() => undefined);
     render(<SessionView {...SESSION} environment={{ ...SESSION.environment!, level: { label: "Ask before risky", onChange } }} />);
-    expect(screen.getByText("This computer")).toBeTruthy();
+    expect(screen.getByText("This environment")).toBeTruthy();
     expect(screen.getByText("Level: Ask before risky")).toBeTruthy();
     expect(screen.getByText("lane/f-m1", { selector: ".cl-session__row--static .cl-session__name" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Change" }));

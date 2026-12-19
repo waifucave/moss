@@ -14,7 +14,7 @@ export function OpenSourceCard({ windows = onWindows() }: { windows?: boolean })
   return (
     <section className="settings-section" data-settings="open-source">
       <h2>Open-source software</h2>
-      <p className="muted small">{WINFSP_CREDIT}. MOSS installs it for the live folders of your other computers.</p>
+      <p className="muted small">{WINFSP_CREDIT}. MOSS installs it for the live folders of your other environments.</p>
       <p className="small">
         <button type="button" className="text-button" data-winfsp-link onClick={() => { void bridge().openLink(WINFSP_REPOSITORY); }}>{WINFSP_REPOSITORY}</button>
       </p>

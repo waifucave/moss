@@ -30,7 +30,7 @@ describe("a hint after the failure, never a refusal before it", () => {
     expect(junctionHint("git -C home/Beta status", GIT, WIN)).toBeUndefined();
   });
 
-  test("the computer's name matches in any letter case and is written as the person has it", () => {
+  test("the environment's name matches in any letter case and is written as the person has it", () => {
     expect(junctionHint("git -C home/beta/project/r status", GIT, WIN)).toContain("`cd home/beta/project/r && git status`");
   });
 });

@@ -13,7 +13,7 @@ Its window is made of plugins, so it can be restyled and rearranged. There are n
 
 ## The agents it runs
 
-MOSS Code comes with a plugin for each of these agents. You install the agent itself the way its makers say, and sign in to it the way it asks; MOSS Code finds it on your computer.
+MOSS Code comes with a plugin for each of these agents. You install the agent itself the way its makers say, and sign in to it the way it asks; MOSS Code finds it on your environment.
 
 | Agent | What MOSS Code starts |
 | :- | :- |
@@ -31,9 +31,9 @@ MOSS Code comes with a plugin for each of these agents. You install the agent it
 | Qwen | `qwen --acp` |
 | Kimi | `kimi acp` |
 
-If an agent isn't installed, MOSS Code says so, in those words: *"opencode isn't installed on this computer."*
+If an agent isn't installed, MOSS Code says so, in those words: *"opencode isn't installed on this environment."*
 
-**The adapters.** Claude Code and Codex don't speak the protocol MOSS uses to talk to agents (ACP) themselves, so MOSS runs a small adapter for each, from npm. The first time, it asks on a card that names the package, its version, where it comes from and its size, and says plainly that it is code from npm that MOSS will run on your computer. Nothing is downloaded unless you say yes, and every file is checked against a fingerprint the agent's plugin names before anything is unpacked or run.
+**The adapters.** Claude Code and Codex don't speak the protocol MOSS uses to talk to agents (ACP) themselves, so MOSS runs a small adapter for each, from npm. The first time, it asks on a card that names the package, its version, where it comes from and its size, and says plainly that it is code from npm that MOSS will run on your environment. Nothing is downloaded unless you say yes, and every file is checked against a fingerprint the agent's plugin names before anything is unpacked or run.
 
 **Codex on Linux.** Codex runs its own shell in bubblewrap: the first `bwrap` on your PATH, or one of its own if there is none. On Ubuntu 24.04 and later, AppArmor must allow that bubblewrap's user namespaces, or Codex's sandbox fails (`bwrap: loopback: Failed RTM_NEWADDR`). That is Codex's own requirement: MOSS starts Codex as a plain program and doesn't wrap it. Codex's own documentation on its sandbox says how to allow them.
 
@@ -49,7 +49,7 @@ You can also start one from the command line:
 moss code ~/projects/web-app --computer Studio --backend opencode -p "Fix the flaky login test"
 ```
 
-`--computer` is this computer's name in MOSS, the one Settings shows beside its approval level (here, *Studio*); with `MOSS_COMPUTER` set in your shell you can leave it out. The folder must be inside your home folder. `--backend` is the agent's id (`claude-code`, `codex`, `opencode` and so on); `--model` and `--effort` pick the rest.
+`--computer` is this environment's name in MOSS, the one Settings shows beside its approval level (here, *Studio*); with `MOSS_COMPUTER` set in your shell you can leave it out. The folder must be inside your home folder. `--backend` is the agent's id (`claude-code`, `codex`, `opencode` and so on); `--model` and `--effort` pick the rest.
 
 ## Tabs and windows
 
@@ -82,9 +82,9 @@ Click a block to write to that session without leaving the canvas, or open it in
 
 ## The cards
 
-Each agent runs as its own program, with its own sign-in and its own sandbox; MOSS doesn't wrap it in another. It starts the agent in a mode where the agent asks before risky actions, and every permission the agent asks for goes through your [level](/docs/approvals/#the-levels) for that computer: answered on its own where the level allows, otherwise shown to you as a card, the same cards MOSS shows for its bots. A model never answers them.
+Each agent runs as its own program, with its own sign-in and its own sandbox; MOSS doesn't wrap it in another. It starts the agent in a mode where the agent asks before risky actions, and every permission the agent asks for goes through your [level](/docs/approvals/#the-levels) for that environment: answered on its own where the level allows, otherwise shown to you as a card, the same cards MOSS shows for its bots. A model never answers them.
 
-MOSS also tells each agent's sandbox to keep away from MOSS's own settings, keys and plugins, in that agent's own format. An agent that has no sandbox on a computer, or one whose sandbox MOSS hasn't checked there, starts only after you OK it, on a card that says what that means.
+MOSS also tells each agent's sandbox to keep away from MOSS's own settings, keys and plugins, in that agent's own format. An agent that has no sandbox on an environment, or one whose sandbox MOSS hasn't checked there, starts only after you OK it, on a card that says what that means.
 
 ## Sessions that talk to each other
 
@@ -122,7 +122,7 @@ Any agent that speaks ACP can be added with a plugin: a folder with a `moss.json
 }
 ```
 
-- `command` and `args` are what MOSS starts, found on your computer's `PATH`.
+- `command` and `args` are what MOSS starts, found on your environment's `PATH`.
 - `icon` is the agent's mark, a PNG or SVG file in the plugin's folder, and `color` its colour. Without one, MOSS Code draws the agent's first letter.
 - `quirks` names a file of what MOSS knows about how the agent behaves. An agent without one isn't offered. [An agent MOSS doesn't ship](/docs/agent-plugin/) goes through it.
 

@@ -15,7 +15,7 @@ export const SCREEN_POLL_MAX = 40;
 export const SCREEN_LINE_WINDOWS = "Nothing to allow on Windows. Administrator windows and Windows' own security screens can be watched but not controlled.";
 export const SCREEN_LINE_X11 = "Nothing to allow: this desktop needs no permission.";
 /** Wayland: the desktop's own dialog asks someone at this computer; where the desktop keeps the choice, it asks once. */
-export const SCREEN_LINE_WAYLAND_ASK = "This desktop asks someone at this computer before it can be watched. Allow… asks now, so a later watch from your phone needs no one here.";
+export const SCREEN_LINE_WAYLAND_ASK = "This desktop asks someone at this environment before it can be watched. Allow… asks now, so a later watch from your phone needs no one here.";
 export const SCREEN_LINE_WAYLAND_ALLOWED = "Allowed: this desktop kept your choice.";
 export const SCREEN_LINE_WAYLAND_WATCH_ONLY = "Watching is allowed. Control isn't offered on this desktop.";
 
@@ -28,8 +28,8 @@ export function screenOffersAllow(g: ScreenGrantsRow): boolean {
 
 /** What the card is for (and, on a Mac, macOS's two permissions): behind the question mark beside its title. */
 export function screenDetailLine(g: ScreenGrantsRow): string {
-  if (g.os === undefined) return "Lets your phone and your other computers watch and control this computer's screen. macOS asks for two permissions, both for MOSS Screen.";
-  return "Lets your phone and your other computers watch and control this computer's screen.";
+  if (g.os === undefined) return "Lets your phone and your other environments watch and control this environment's screen. macOS asks for two permissions, both for MOSS Screen.";
+  return "Lets your phone and your other environments watch and control this environment's screen.";
 }
 
 /** The state line for what is allowed. */
@@ -40,7 +40,7 @@ export function screenStateLine(g: ScreenGrantsRow): string {
     if (!g.screenRecording) return SCREEN_LINE_WAYLAND_ASK;
     return g.accessibility ? SCREEN_LINE_WAYLAND_ALLOWED : SCREEN_LINE_WAYLAND_WATCH_ONLY;
   }
-  if (!g.available) return g.reason === undefined || g.reason === "" ? "Not available on this computer yet" : `Not available on this computer yet: ${g.reason}`;
+  if (!g.available) return g.reason === undefined || g.reason === "" ? "Not available on this environment yet" : `Not available on this environment yet: ${g.reason}`;
   if (!g.screenRecording) return "Screen Recording is off";
   if (!g.accessibility) return "Accessibility is off: viewing works, control doesn't";
   return "Allowed";

@@ -129,7 +129,7 @@ export class FakeAgentBackend implements AgentBackend {
 
   async start(spec: AgentStartSpec): Promise<AgentSession> {
     const d = await this.detect();
-    if (!d.installed) throw new ContractError("not_installed", `${this.id} isn't installed on this computer`);
+    if (!d.installed) throw new ContractError("not_installed", `${this.id} isn't installed on this environment`);
     if (!d.identityOk) throw new ContractError("refused", `${d.path ?? this.id} isn't ${this.id}'s binary`);
     if (this.#opts.signedIn === false) throw new ContractError("sign_in", `sign in to ${this.id} yourself, then try again`);
     if (!this.quirks.mcp.transports.includes("stdio")) throw new ContractError("refused", `${this.id} takes no stdio MCP server, so the bridge can't reach it`);

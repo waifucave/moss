@@ -200,8 +200,8 @@ describe("the Plugins page", () => {
     for (const words of [
       "Off hides a tool and refuses calls to it, On demand lets bots look it up when they need it, Always on gives it to them from the start.",
       "The plugin's own choice is marked default.",
-      "Always allow runs a tool without asking, Ask follows your computer's level, Always block refuses every use, and the bot is told.",
-      "This holds for every bot on this computer.",
+      "Always allow runs a tool without asking, Ask follows your environment's level, Always block refuses every use, and the bot is told.",
+      "This holds for every bot on this environment.",
       "A tool that only reads may run without a card at Ask.",
       "An always-allowed tool also runs in routines, and after its plugin is updated or edited.",
     ]) expect(legend).toContain(words);
@@ -326,7 +326,7 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("the account, each computer's approval level as a choice, and the devices, each on its own tab", async () => {
+  test("the account, each environment's approval level as a choice, and the devices, each on its own tab", async () => {
     const { e } = await setup();
     const r = render(h(SettingsPage, { bots: [] }));
     await until(() => r.container.querySelector("[data-account-sign-out]") !== null);
@@ -429,13 +429,13 @@ describe("Settings", () => {
   test("the engine's refusal is shown in its own words and the buttons still work; an address that isn't https is not opened", async () => {
     const { e, opened } = await setup();
     e.setAccount({ signedIn: false });
-    e.setSignIn({ refuse: "accounts aren't set up on this computer" });
+    e.setSignIn({ refuse: "accounts aren't set up on this environment" });
     const r = render(h(SettingsPage, { bots: [] }));
     await until(() => r.container.querySelector("[data-account-sign-in]") !== null);
     const card = r.container;
     await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=google]")!); });
     await until(() => card.querySelector("[data-account-note]") !== null);
-    expect(card.querySelector("[data-account-note]")?.textContent).toBe("accounts aren't set up on this computer");
+    expect(card.querySelector("[data-account-note]")?.textContent).toBe("accounts aren't set up on this environment");
     expect(card.querySelector("[data-account-waiting]")).toBeNull();
     expect(opened).toEqual([]);
     for (const b of card.querySelectorAll("[data-account-sign-in]")) expect((b as HTMLButtonElement).disabled).toBe(false);
@@ -494,7 +494,7 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("a key written on another computer: the engine's plugin_auth_changed makes the open Settings row say Added on <Computer>, with no reopen (key sync)", async () => {
+  test("a key written on another environment: the engine's plugin_auth_changed makes the open Settings row say Added on <Environment>, with no reopen (key sync)", async () => {
     const { e, engine } = await setup();
     const draw = () => h(SettingsPage, { bots: [], section: "keys", devicesRev: engine.view().devicesRev ?? 0 });
     const r = render(draw());
@@ -549,7 +549,7 @@ describe("Settings", () => {
     expect(r.container.querySelector("[data-device=devphone000000000001] button")?.textContent).toBe("Remove");
     expect(r.container.querySelector("[data-device]:not([data-device=devphone000000000001]) button")).toBeNull();
     expect(r.container.querySelector("[data-device=devphone000000000001] [data-device-seen]")?.textContent).toMatch(/^Phone · last seen /);
-    expect(r.container.querySelector("[data-device]:not([data-device=devphone000000000001]) [data-device-seen]")?.textContent).toBe("Computer · online now");
+    expect(r.container.querySelector("[data-device]:not([data-device=devphone000000000001]) [data-device-seen]")?.textContent).toBe("Environment · online now");
     expect(callsOf(e, "device.pair.begin").length).toBe(0);
     // "Pair a device" says what it does behind its question mark, never in a line under its title.
     expect(r.container.querySelector("[data-pairing]")?.textContent).not.toContain("No account needed");
@@ -1146,7 +1146,7 @@ describe("making a bot", () => {
 });
 
 describe("who runs the bots, in the list", () => {
-  test("here says nothing; another computer one quiet line; unreachable paused, with the question mark saying the bots carry on when it is back", async () => {
+  test("here says nothing; another environment one quiet line; unreachable paused, with the question mark saying the bots carry on when it is back", async () => {
     const { engine } = await setup();
     const base = engine.view();
     const here = render(h(BotList, { view: base, page: { page: "plugins" }, onPage: () => {} }));

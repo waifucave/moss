@@ -124,7 +124,7 @@ describe("Agent", () => {
     expect(isContractError(await w.manager.agentMessage(r.sessionId, "me?", r.sessionId).catch((e: unknown) => e), "refused")).toBe(true);
   });
 
-  test("a plugin tool through the bridge runs for the delegation: its bot, computer and origin reach the tool source", async () => {
+  test("a plugin tool through the bridge runs for the delegation: its bot, environment and origin reach the tool source", async () => {
     const seen: unknown[] = [];
     const w = make({
       pluginTools: {
@@ -332,7 +332,7 @@ describe("Agent", () => {
     expect((await waitFor(() => notification(w), "the notification")).stopReason).toBe("stopped");
   });
 
-  test("the root folder: MOSS's own home is refused, other computers and unknown backends too", async () => {
+  test("the root folder: MOSS's own home is refused, other environments and unknown backends too", async () => {
     const w = make();
     const err = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e);
     expect(isContractError(await err(w.delegate("x", { root: "home/Studio" })), "fenced")).toBe(true);
@@ -799,7 +799,7 @@ describe("models and sessions", () => {
     const detect = backend2.detect.bind(backend2);
     backend2.detect = async () => ({ ...(await detect()), installed: false });
     expect(await m2.missingProgram(r.sessionId)).toBe("fake");
-    expect(programMissingRefusal(r.sessionId, "fake")).toBe(`Not delivered: ${r.sessionId} can't run here: its program fake isn't installed on this computer`);
+    expect(programMissingRefusal(r.sessionId, "fake")).toBe(`Not delivered: ${r.sessionId} can't run here: its program fake isn't installed on this environment`);
   });
 
   test("the program check on a send gives up after 3 s and the send goes on", async () => {
@@ -1025,7 +1025,7 @@ describe("check 2's minors", () => {
     expect(selections.record("fake", "model")).toBeUndefined();
   });
 
-  test("lowering the computer to read-only reaches a running agent at its next turn, and raising it switches back (minor 5)", async () => {
+  test("lowering the environment to read-only reaches a running agent at its next turn, and raising it switches back (minor 5)", async () => {
     const quirks: AgentQuirks = { ...WELL_BEHAVED_QUIRKS, marks: ["unasked-actions"] };
     const w = make({ quirks, level: "ask", modes: ["agent", "plan", "ask"], readOnlyMode: { option: "mode", values: ["ask", "plan"] }, script: [[{ say: "one" }], [{ say: "two" }], [{ say: "three" }]] });
     const r = await w.delegate();
@@ -1043,7 +1043,7 @@ describe("check 2's minors", () => {
 });
 
 describe("a level drop reaches every running agent at once (INT, #292 review)", () => {
-  test("S1: a routine agent started at automatic is judged at the computer's level once it drops: its write at read-only is refused", async () => {
+  test("S1: a routine agent started at automatic is judged at the environment's level once it drops: its write at read-only is refused", async () => {
     const w = make({ level: "automatic", script: [[{ wait: true }, { tool: { kind: "edit", title: "Edit", paths: ["a.txt"] } }, { say: "edited" }]] });
     await w.manager.start({
       caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "routine", level: "automatic" },
@@ -1236,7 +1236,7 @@ describe("K-M2 review", () => {
     expect(w.host.get(r.sessionId)?.status).toBe("stopped");
   });
 
-  test("a stopped agent with no daemon record, or one this computer holds no record of on another computer, is not resumable and keeps the refusal", async () => {
+  test("a stopped agent with no daemon record, or one this environment holds no record of on another environment, is not resumable and keeps the refusal", async () => {
     const w = make({ durableHost: true, script: [[{ say: "one" }]] });
     const r = await w.delegate();
     await waitFor(() => notification(w), "the first notification");
@@ -1394,7 +1394,7 @@ describe("the agent's own sandbox, and the OK for one without", () => {
     expect(existsSync(dir)).toBe(false);
   });
 
-  test("an agent with no sandbox MOSS counts on starts only after the person's OK, asked once per version and computer", async () => {
+  test("an agent with no sandbox MOSS counts on starts only after the person's OK, asked once per version and environment", async () => {
     const w = make({ sandbox: "none", script: [[{ say: "one" }]] });
     const r = await personStart(w);
     const card = await waitFor(() => w.approvals.cards()[0], "the OK card");
@@ -1434,7 +1434,7 @@ describe("the agent's own sandbox, and the OK for one without", () => {
 });
 
 describe("the agent methods", () => {
-  test("agent.start opens a coding session the user drives; agent.backends says what this computer has", async () => {
+  test("agent.start opens a coding session the user drives; agent.backends says what this environment has", async () => {
     const w = make({ script: [[{ say: "Hello from the agent." }]] });
     // The plugins' presets, as B-M2's registry holds them: an active preset shows; a path entry, a waiting one and
     // one naming a root it can't don't.
@@ -1518,7 +1518,7 @@ describe("the agent methods", () => {
     expect(seen.seen("agent_other", "https://docs.example.com/guide")).toBe(false);
   });
 
-  test("the terminal here starts a session as this computer's device, and on a read-only computer it is held to read-only", async () => {
+  test("the terminal here starts a session as this environment's device, and on a read-only environment it is held to read-only", async () => {
     const quirks: AgentQuirks = { ...WELL_BEHAVED_QUIRKS, marks: ["unasked-actions"] };
     const w = make({ quirks, level: "read-only", modes: ["agent", "plan", "ask"], readOnlyMode: { option: "mode", values: ["ask", "plan"] }, script: [[{ say: "only reading" }]] });
     const here = "c".repeat(32);

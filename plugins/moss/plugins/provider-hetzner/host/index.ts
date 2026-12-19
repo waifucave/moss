@@ -36,7 +36,7 @@ async function labelled(c: HetznerClient, serverId: string, label: string): Prom
   if (!/^\d{1,20}$/.test(serverId)) throw new Error(`Hetzner: ${serverId} isn't a server id`);
   const s = await c.getServer(serverId);
   if (!s) return null;
-  if (s.labels?.[LABEL] !== label) throw new Error(`Hetzner: server ${serverId} isn't the MOSS computer ${label}; nothing was done`);
+  if (s.labels?.[LABEL] !== label) throw new Error(`Hetzner: server ${serverId} isn't the MOSS environment ${label}; nothing was done`);
   return s;
 }
 

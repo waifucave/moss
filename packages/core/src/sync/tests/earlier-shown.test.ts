@@ -95,7 +95,7 @@ async function together(opts: { olderStudio?: boolean; laptopGreetingOnly?: bool
     hosts.set(name, host);
     const base = hostForSync(host);
     const forSync = name === "Studio" && opts.olderStudio
-      ? { ...base, appendLate: () => { throw new ContractError("refused", "this computer doesn't run session b_alpha; another computer's earlier records go to the one that does"); } }
+      ? { ...base, appendLate: () => { throw new ContractError("refused", "this environment doesn't run session b_alpha; another environment's earlier records go to the one that does"); } }
       : base;
     const sync = new SessionRecordSync({
       self: dev.id, computer: () => name, transport: dev.transport, registry: dev.registry, host: forSync,
@@ -171,7 +171,7 @@ const laptopTwo = (w: Awaited<ReturnType<typeof together>>) => async () => {
   await flush();
 };
 
-describe("what a computer set aside stays in the person's view until it is copied back (lane G3)", () => {
+describe("what an environment set aside stays in the person's view until it is copied back (lane G3)", () => {
   test("a runner that keeps refusing them (an older MOSS): the laptop shows its own records, late, behind 'Earlier on Laptop', and search finds them; nothing is lost", async () => {
     const w = await together({ olderStudio: true });
     await w.fork(laptopTwo(w));
@@ -247,7 +247,7 @@ describe("what a computer set aside stays in the person's view until it is copie
     expect(conversation(w.host("Laptop"))).toEqual(["one", "bot:last"]);
   }, 30_000);
 
-  test("a catch-up asked while one to the same computer runs waits for it, then runs once more; more asks join that one", async () => {
+  test("a catch-up asked while one to the same environment runs waits for it, then runs once more; more asks join that one", async () => {
     const w = await together();
     const sync = w.syncs.get("Laptop")!;
     const studio = w.c.devices.get("Studio")!;
@@ -336,7 +336,7 @@ describe("what a computer set aside stays in the person's view until it is copie
     expect(search(laptop, "two")).toEqual(["two"]);
   }, 30_000);
 
-  test("a new bot's greeting alone is no conversation: nothing set before the person as 'Earlier on Laptop', on either computer", async () => {
+  test("a new bot's greeting alone is no conversation: nothing set before the person as 'Earlier on Laptop', on either environment", async () => {
     const w = await together();
     await w.fork(async () => {
       w.host("Laptop").recordCore("b_alpha", { type: "assistant_message", threadId: "b_alpha", text: "Hi, I'm MOSS.", greeting: true });
@@ -352,7 +352,7 @@ describe("what a computer set aside stays in the person's view until it is copie
     expect(w.host("Laptop").shownEarlier?.("b_alpha") ?? []).toEqual([]);
   }, 30_000);
 
-  test("an older computer sends a greeting-only run: the runner drops it with no note", async () => {
+  test("an older environment sends a greeting-only run: the runner drops it with no note", async () => {
     const w = await together();
     await w.fork(async () => {});
     const n = w.host("Studio").appendLate("b_alpha", [

@@ -64,7 +64,7 @@ function read(home: string): TombstoneFile {
 
 /** Why the record of what was deleted can't be trusted now, or undefined: shown by `moss doctor`, logged by the syncs. */
 export function tombstoneProblem(home: string): string | undefined {
-  return read(home).damaged ? `${tombstonePath(home)} can't be read: memory and conversation sync is refused until it is fixed or removed (removing it lets deleted bots' memory and sessions come back from your other computers)` : undefined;
+  return read(home).damaged ? `${tombstonePath(home)} can't be read: memory and conversation sync is refused until it is fixed or removed (removing it lets deleted bots' memory and sessions come back from your other environments)` : undefined;
 }
 
 /** Throws before anything is deleted: an id the record can't hold, or a damaged record. */

@@ -29,7 +29,7 @@ describe("MOSS's Screen card", () => {
     expect(screenStateLine({ available: true, screenRecording: true, accessibility: true })).toBe("Allowed");
     expect(screenStateLine({ available: true, screenRecording: false, accessibility: false })).toBe("Screen Recording is off");
     expect(screenStateLine({ available: true, screenRecording: true, accessibility: false })).toBe("Accessibility is off: viewing works, control doesn't");
-    expect(screenStateLine({ available: false, reason: "screen control isn't on Windows yet", screenRecording: false, accessibility: false })).toBe("Not available on this computer yet: screen control isn't on Windows yet");
+    expect(screenStateLine({ available: false, reason: "screen control isn't on Windows yet", screenRecording: false, accessibility: false })).toBe("Not available on this environment yet: screen control isn't on Windows yet");
   });
 
   test("opening it only reads; Allow… asks once, and the line then says what macOS has given", async () => {
@@ -55,7 +55,7 @@ describe("MOSS's Screen card", () => {
     c.r.unmount();
   });
 
-  test("when everything is allowed, or this computer has no helper, there is no button", async () => {
+  test("when everything is allowed, or this environment has no helper, there is no button", async () => {
     const all = await card({ available: true, screenRecording: true, accessibility: true });
     expect(all.r.container.querySelector("[data-screen-state]")?.textContent).toBe("Allowed");
     expect(all.r.container.querySelector("[data-screen-button]")).toBeNull();
@@ -72,7 +72,7 @@ describe("MOSS's Screen card", () => {
       [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "x11" }, "Nothing to allow: this desktop needs no permission."],
       [{ available: true, screenRecording: true, accessibility: true, os: "linux", session: "wayland" }, "Allowed: this desktop kept your choice."],
       [{ available: true, screenRecording: true, accessibility: false, os: "linux", session: "wayland" }, "Watching is allowed. Control isn't offered on this desktop."],
-      [{ available: false, reason: "no one is signed in to a desktop on this computer", screenRecording: false, accessibility: false, os: "linux", session: "wayland" }, "Not available on this computer yet: no one is signed in to a desktop on this computer"],
+      [{ available: false, reason: "no one is signed in to a desktop on this environment", screenRecording: false, accessibility: false, os: "linux", session: "wayland" }, "Not available on this environment yet: no one is signed in to a desktop on this environment"],
     ];
     for (const [row, line] of cases) {
       const c = await card(row);
@@ -86,7 +86,7 @@ describe("MOSS's Screen card", () => {
 
   test("Linux Wayland before the desktop kept a choice: a plain line and Allow…, which asks the engine only on the press", async () => {
     const c = await card({ available: true, screenRecording: false, accessibility: false, os: "linux", session: "wayland" });
-    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("This desktop asks someone at this computer before it can be watched. Allow… asks now, so a later watch from your phone needs no one here.");
+    expect(c.r.container.querySelector("[data-screen-state]")?.textContent).toBe("This desktop asks someone at this environment before it can be watched. Allow… asks now, so a later watch from your phone needs no one here.");
     expect(c.r.container.textContent).not.toContain("macOS");
     expect(c.r.container.querySelector("[data-screen-button]")).not.toBeNull();
     expect(c.calls).toEqual(["read"]);

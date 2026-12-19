@@ -70,7 +70,7 @@ async function started(judged: boolean) {
   return { studio, beta, call, textOf: (x: { content: { text?: string }[] }) => x.content.map((c) => c.text ?? "").join("\n") };
 }
 
-describe("a harness's transfer from this computer's disk is judged as its own Read of that path", () => {
+describe("a harness's transfer from this environment's disk is judged as its own Read of that path", () => {
   test("an ordinary file here goes to Beta; a secret place here is refused with its reason and nothing reaches Beta", async () => {
     const t = await started(true);
     await t.call("attach_environment", { environment_id: "Beta" });

@@ -160,7 +160,7 @@ test("a server inside a bot (its own `scope: \"own-bot\"`, §5.5) is that bot's 
   }
 });
 
-test("a per-computer server is placed on exactly the computers lane J's node says run it, and its process starts only where it's ticked", async () => {
+test("a per-computer server is placed on exactly the environments lane J's node says run it, and its process starts only where it's ticked", async () => {
   const registry = fakeRegistry([
     entry("acme", "blender", { type: "host", perComputer: true, tools: { "*": "preload" } }),
     entry("acme", "maya", { type: "host", perComputer: true, tools: { "*": "preload" } }),
@@ -206,7 +206,7 @@ test("a per-computer server is placed on exactly the computers lane J's node say
   }
 });
 
-test("remote servers fill only names this computer doesn't list; listing() gives the per-computer servers listed here, raw", async () => {
+test("remote servers fill only names this environment doesn't list; listing() gives the per-computer servers listed here, raw", async () => {
   const registry = fakeRegistry([
     entry("acme", "blender", { type: "host", perComputer: true, tools: { WebSearch: "preload", "*": "on-demand" }, scope: "agents" }),
     entry("acme", "maya", { type: "host", perComputer: true }),
@@ -886,7 +886,7 @@ function webRegistry() {
   return fakeRegistry([entry("moss/web", "web", { type: "host", tools: { WebSearch: "preload", WebFetch: "preload" } })], { "moss/web": folder }, {}, { "moss/web": { granted: ["network:mcp.exa.ai", "network:public"] } });
 }
 
-test("a plugin being removed slower than the host's state wait (a busy computer): the second listing is given up when the host marks it stopped; no 'worker went' line, no failure line, no wait for the listing limit", async () => {
+test("a plugin being removed slower than the host's state wait (a busy environment): the second listing is given up when the host marks it stopped; no 'worker went' line, no failure line, no wait for the listing limit", async () => {
   const { host, opens } = slowStopHost((set) => { setTimeout(() => set("stopped", "being removed"), 300); });
   const logs: string[] = [];
   const mcp = new PluginMcp({ registry: webRegistry(), host: host as never, self: () => "Studio", log: (l) => logs.push(l) });
@@ -1785,7 +1785,7 @@ test("a file a host half hands back by path is checked against that plugin's own
   }
 });
 
-test("one home (an attached session's list): no computer field, a bundled plugin with a helper follows the attach and one without doesn't; another computer's servers only through remoteOnly", async () => {
+test("one home (an attached session's list): no environment field, a bundled plugin with a helper follows the attach and one without doesn't; another environment's servers only through remoteOnly", async () => {
   const registry = fakeRegistry([
     entry("moss/sky", "sky", { type: "host", perComputer: true, tools: { "*": "preload" } }),
     entry("moss/browse", "browse", { type: "host", perComputer: true, tools: { "*": "preload" } }),

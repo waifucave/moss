@@ -7,7 +7,7 @@ export const VALUES: SettingsValues = {
   language: { id: "en-US", name: "English (United States)" },
   notifications: { needsYou: true, agentDone: true, routineFailed: true, sounds: false },
   plugins: [
-    { id: "moss", name: "MOSS", source: "Bundled", state: "running", enabled: true, oks: ["Reads your bots and conversations", "Answers cards", "Uses your computers' files"] },
+    { id: "moss", name: "MOSS", source: "Bundled", state: "running", enabled: true, oks: ["Reads your bots and conversations", "Answers cards", "Uses your environments' files"] },
     { id: "tarot-panel", name: "Tarot panel", source: "From the plugin index", state: "running", enabled: true, oks: ["Reads conversations"] },
     { id: "weather-routine", name: "Weather routine", source: "From the plugin index", state: "found", enabled: false, oks: ["Reaches api.weather.example"] },
     { id: "story-mode", name: "Story mode", source: "From a folder: home/Laptop/code/story-mode", state: "stopped", enabled: true, reason: "Stopped after three crashes in two minutes", oks: [] },
@@ -20,7 +20,7 @@ export const VALUES: SettingsValues = {
   levels: [
     { computer: "Studio", here: true, level: "ask-risky" },
     { computer: "Laptop", level: "ask", requested: "accept-edits" },
-    { computer: "Cloud computer", level: "automatic" },
+    { computer: "Cloud environment", level: "automatic" },
   ],
   levelOptions: [
     { id: "read-only", label: "Read only" },

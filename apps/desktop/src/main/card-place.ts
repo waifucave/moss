@@ -79,7 +79,7 @@ const programName = (program: string): string => PROGRAM_NAME[program] ?? progra
 export function cardPlaceName(placed: CardPlacement | undefined): string {
   if (placed === undefined) return "not placed yet";
   if (placed.kind === "island") return "on the island";
-  if (placed.kind === "elsewhere") return "nowhere on this computer (no window of MOSS's is in front)";
+  if (placed.kind === "elsewhere") return "nowhere on this environment (no window of MOSS's is in front)";
   return `in ${programName(placed.program)}'s window, ${placed.kind === "conversation" ? "its conversation" : "its own card"}`;
 }
 

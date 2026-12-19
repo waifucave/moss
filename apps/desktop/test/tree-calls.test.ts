@@ -126,7 +126,7 @@ describe("the door for parts: by capability, never by id (F2)", () => {
     }
   });
 
-  test("a new session (spec §9.4): agent.start takes only the part's own pick token for a folder in this computer's home, never a path", async () => {
+  test("a new session (spec §9.4): agent.start takes only the part's own pick token for a folder in this environment's home, never a path", async () => {
     const tokens = new PickTokens();
     const sent: unknown[] = [];
     const go = (params: unknown) => {
@@ -144,8 +144,8 @@ describe("the door for parts: by capability, never by id (F2)", () => {
     expect(await go({ backend: "codex", root: tokens.issue("someone-else", join(homedir(), "x"), "agent.start") })).toBe("pick the session's folder first");
     expect(await go({ backend: "codex", root: tokens.issue(THIRD, join(homedir(), "x"), "plugin.install") })).toBe("pick the session's folder first");
     // A folder outside the home, or the home itself: refused.
-    expect(await go({ backend: "codex", root: tokens.issue(THIRD, "/opt/elsewhere", "agent.start") })).toBe("a session works in a folder of this computer's home: pick one inside it");
-    expect(await go({ backend: "codex", root: tokens.issue(THIRD, homedir(), "agent.start") })).toBe("a session works in a folder of this computer's home: pick one inside it");
+    expect(await go({ backend: "codex", root: tokens.issue(THIRD, "/opt/elsewhere", "agent.start") })).toBe("a session works in a folder of this environment's home: pick one inside it");
+    expect(await go({ backend: "codex", root: tokens.issue(THIRD, homedir(), "agent.start") })).toBe("a session works in a folder of this environment's home: pick one inside it");
     expect(await go({ backend: "../x", root: tokens.issue(THIRD, join(homedir(), "x"), "agent.start") })).toBe("which agent?");
     expect(sent.filter((x) => (x as string[])[0] === "agent.start")).toEqual([]);
     // Its own capability: neither sessions.read nor user.send ("sends as you") starts a session, or picks its folder.
@@ -886,7 +886,7 @@ describe("the Screen panel's calls", () => {
     }
   });
 
-  test("the Screen panel's computer list is already in the table (computers.read), and the panel holds it", () => {
+  test("the Screen panel's environment list is already in the table (environments.read), and the panel holds it", () => {
     expect(TREE_CALLS["computer.list"]?.needs).toBe("computers.read");
     expect(capsOf("moss/screen-view").has("computers.read")).toBe(true);
   });
@@ -1035,7 +1035,7 @@ describe("the Plugins page's calls as main sends them", () => {
     expect(await go(["sessions.start", "user.send"], { backend: "codex", root: root(), prompt: "" })).toBe("what should the first message say?");
   });
 
-  test("agent.recent gives no folder; ui.pick {recent, dialog:false} gives this computer's still-existing recent folders as tokens, with no press and no dialog", async () => {
+  test("agent.recent gives no folder; ui.pick {recent, dialog:false} gives this environment's still-existing recent folders as tokens, with no press and no dialog", async () => {
     const tokens = new PickTokens();
     const made = mkdtempSync(join(homedir(), ".moss-recent-test-"));
     try {

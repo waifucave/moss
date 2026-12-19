@@ -28,7 +28,7 @@ describe("computers.mountStatus", () => {
     expect(t.get().detail).not.toMatch(/live folder/i);
   });
 
-  test("no stored mode is the default, attached: off, and on Windows nothing is asked at the start or when another computer is paired", async () => {
+  test("no stored mode is the default, attached: off, and on Windows nothing is asked at the start or when another environment is paired", async () => {
     expect(make({ mode: undefined }).t.get().status).toBe("off");
     const asked: string[] = [];
     const { t } = make({ os: "windows", mode: undefined, peers: 1, installWinFsp: async () => { asked.push("asked"); return { kind: "declined" }; } });
@@ -46,8 +46,8 @@ describe("computers.mountStatus", () => {
   });
 
   test("unsupported: the front end can't run (no FUSE on Linux), with the plain reason", () => {
-    const { t } = make({ mode: "by-folder", os: "linux", support: () => ({ none: "this computer has no FUSE" }) });
-    expect(t.get()).toEqual({ status: "unsupported", detail: "this computer has no FUSE" });
+    const { t } = make({ mode: "by-folder", os: "linux", support: () => ({ none: "this environment has no FUSE" }) });
+    expect(t.get()).toEqual({ status: "unsupported", detail: "this environment has no FUSE" });
   });
 
   test("refresh tells the listener once per change, never twice for one state", () => {
@@ -295,7 +295,7 @@ describe("Windows: by-folder in effect when the engine starts asks once", () => 
     expect(kept.declined).toBe(true); // asked, said no again: kept again
   });
 
-  test("a lone Windows computer with by-folder in effect is never asked; pairing the first other computer asks once, a second pairing doesn't ask again", async () => {
+  test("a lone Windows environment with by-folder in effect is never asked; pairing the first other environment asks once, a second pairing doesn't ask again", async () => {
     const asked: string[] = [];
     const { t, state } = make({ os: "windows", mode: "by-folder", peers: 0, installWinFsp: install(asked, "installed") });
     await t.start();
@@ -313,7 +313,7 @@ describe("Windows: by-folder in effect when the engine starts asks once", () => 
     expect(asked).toEqual(["asked"]);
   });
 
-  test("with another computer paired the start asks once; after a no nothing asks (not the start, not a pairing) until the person picks by-folder", async () => {
+  test("with another environment paired the start asks once; after a no nothing asks (not the start, not a pairing) until the person picks by-folder", async () => {
     const asked: string[] = [];
     const { t, state } = make({ os: "windows", mode: "by-folder", peers: 1, installWinFsp: install(asked) });
     await t.start();

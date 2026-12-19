@@ -32,7 +32,7 @@ function providerOf(tag: string | undefined): string | undefined {
 const WORDS = {
   step: (n: number, of: number) => `Step ${n} of ${of}`,
   sandboxTitle: "Let bots run commands",
-  sandboxIntro: "A bot can run commands on this computer. MOSS keeps them inside a protected area, which Windows needs your permission to set up.",
+  sandboxIntro: "A bot can run commands on this environment. MOSS keeps them inside a protected area, which Windows needs your permission to set up.",
   skip: "Skip for now",
   next: "Next",
   back: "Back",
@@ -72,7 +72,7 @@ const WORDS = {
   signIn: "Sign in",
   devices: "Connect your other devices",
   relayTitle: "Connecting your devices",
-  relayIntro: "Your computers and phone connect to each other directly. When two of them can't (behind strict routers, on a mobile network), a relay carries their traffic between them.",
+  relayIntro: "Your environments and phone connect to each other directly. When two of them can't (behind strict routers, on a mobile network), a relay carries their traffic between them.",
   relayPrivacy: "Everything stays end-to-end encrypted, so a relay never sees what your devices say. It does see which of your devices are online and how much they send.",
   relayN0: "n0's public relays",
   relayN0Detail: "On by default. Run by n0, free to use.",

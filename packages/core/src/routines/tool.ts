@@ -39,7 +39,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
     description: [
       "Create a routine: saved instructions that run in a side thread of yours when a trigger fires, on a schedule",
       "(`every 15m`, or a 5-field cron like `0 8 * * 1-5`, in the routine's time zone) or when its webhook URL is called.",
-      "Choose the computer that runs it: a routine that must always run belongs on an always-on computer, such as a",
+      "Choose the environment that runs it: a routine that must always run belongs on an always-on environment, such as a",
       "cloud computer. Its result posts into your conversation. To change or remove a routine later, edit or delete",
       "its file with your file tools.",
     ].join(" "),
@@ -50,10 +50,10 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
         instructions: { type: "string", description: "What to do when it runs, written to stand on its own." },
         schedule: { type: "string", description: "When it runs: `every <N><s|m|h|d>` or a 5-field cron." },
         webhook: { type: "boolean", description: "Also run it when its webhook URL is called (the URL comes back)." },
-        computer: { type: "string", description: "The computer that runs it; this one by default." },
+        computer: { type: "string", description: "The environment that runs it; this one by default." },
         timezone: { type: "string", description: "An IANA time zone for the schedule; the user's by default." },
-        level: { type: "string", enum: [...LEVELS], description: "Its approval level; the computer's by default. One above the computer's waits for the user's OK." },
-        missed: { type: "string", enum: ["run-once", "skip"], description: "Runs missed while the computer was off: run once on wake (default) or skip." },
+        level: { type: "string", enum: [...LEVELS], description: "Its approval level; the environment's by default. One above the environment's waits for the user's OK." },
+        missed: { type: "string", enum: ["run-once", "skip"], description: "Runs missed while the environment was off: run once on wake (default) or skip." },
       },
       required: ["name", "instructions"],
       additionalProperties: false,
@@ -86,7 +86,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
       const computers = deps.computers();
       const computer = typeof i["computer"] === "string" ? i["computer"] : deps.computer;
       const target = computers.find((c) => c.name === computer) ?? (computer === deps.computer ? { name: deps.computer, level: "ask-risky" as Level } : undefined);
-      if (target === undefined) return fail(`There is no computer ${computer}; the computers are ${computers.map((c) => c.name).join(", ")}.`);
+      if (target === undefined) return fail(`There is no environment ${computer}; the environments are ${computers.map((c) => c.name).join(", ")}.`);
       const fileName = routineFileName(name);
       const id = mintRoutineId();
       const text = serializeRoutine({
@@ -112,7 +112,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
               : `It has no webhook URL yet (${hook.message})${schedule === undefined ? "" : "; it runs on its schedule meanwhile"}.`);
           }
         } else {
-          if (!deps.writeRemote) return fail(`This computer can't reach ${target.name}'s files yet; create the routine here, or on ${target.name}.`);
+          if (!deps.writeRemote) return fail(`This environment can't reach ${target.name}'s files yet; create the routine here, or on ${target.name}.`);
           await deps.writeRemote(target.name, treePath, text);
           if (webhook) notes.push(`${target.name} gives its webhook URL once it loads the file.`);
         }

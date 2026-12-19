@@ -168,7 +168,7 @@ export class BulkSlots {
   async run<T>(device: string, fn: () => Promise<T>): Promise<T> {
     if ((this.#running.get(device) ?? 0) >= BULK_PER_DEVICE) {
       const q = this.#waiting.get(device) ?? [];
-      if (q.length >= BULK_QUEUE) throw new ContractError("refused", "too many file calls from your computer at once; try again shortly");
+      if (q.length >= BULK_QUEUE) throw new ContractError("refused", "too many file calls from your environment at once; try again shortly");
       await new Promise<void>((resolve) => {
         q.push(resolve);
         this.#waiting.set(device, q);
@@ -205,7 +205,7 @@ export class TreeService {
     const t = opts.transport;
     const serve = <K extends keyof typeof TREE_PEER_PARAMS>(method: K, fn: (p: z.infer<(typeof TREE_PEER_PARAMS)[K]>, call: HolderCall, from: string) => unknown) => {
       this.#off.push(t.handle(method, async (raw, from) => {
-        if (!opts.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+        if (!opts.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
         const p0 = mountTraceOn ? performance.now() : 0;
         const parsed = TREE_PEER_PARAMS[method].safeParse(raw);
         const schemaMs = mountTraceOn ? performance.now() - p0 : 0;
@@ -423,8 +423,8 @@ export class TreeService {
   async #run(p: z.infer<(typeof TREE_PEER_PARAMS)["tool.run"]>, call: HolderCall, from: string): Promise<{ output: unknown; isError: boolean }> {
     if (p.tool.startsWith("mcp__")) return this.#runMcp(p, call, from);
     const tools = this.#o.tools;
-    if (!tools) throw new ContractError("refused", "this computer runs no tool calls for others");
-    if (p.tool !== "Bash") throw new ContractError("not_installed", `${p.tool} doesn't run on another computer yet`);
+    if (!tools) throw new ContractError("refused", "this environment runs no tool calls for others");
+    if (p.tool !== "Bash") throw new ContractError("not_installed", `${p.tool} doesn't run on another environment yet`);
     const input = BashInput.safeParse(p.input);
     if (!input.success) throw new ContractError("invalid", `Bash: ${input.error.issues[0]?.message ?? "bad input"}`);
     // Where it runs: a folder of this computer's tree, fenced as the peer.
@@ -506,7 +506,7 @@ export class TreeService {
     if (p.level === undefined) throw new ContractError("invalid", "a peer's grant says its level");
     if (p.grant !== undefined) throw new ContractError("invalid", "a grant isn't asked under another grant");
     const tools = this.#o.tools;
-    if (tools?.peerFolder === undefined) throw new ContractError("refused", "this computer gives no write grants to other computers' commands");
+    if (tools?.peerFolder === undefined) throw new ContractError("refused", "this environment gives no write grants to other environments' commands");
     const holder = this.#o.holder.name;
     const reals: string[] = [];
     for (const folder of folders) reals.push(await this.#o.holder.realFolder(folder, call));
@@ -554,7 +554,7 @@ export class TreeService {
    *  temp's removal) rides the grant. Refused before any card when the file has other names (hard links), as the
    *  commit's move would be; the folders on the way are made after the answer, as a write's are, under that one card. */
   async #fileGrant(file: string, createDirs: boolean, p: { level?: Level; ttlMs?: number; grant?: string }, call: HolderCall, from: string): Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }> {
-    if (call.as.kind !== "peer") throw new ContractError("invalid", "a file's write grant is another computer's");
+    if (call.as.kind !== "peer") throw new ContractError("invalid", "a file's write grant is another environment's");
     if (p.level === undefined) throw new ContractError("invalid", "a peer's grant says its level");
     if (p.grant !== undefined) throw new ContractError("invalid", "a grant isn't asked under another grant");
     const h = this.#o.holder;

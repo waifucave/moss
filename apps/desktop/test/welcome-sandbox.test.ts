@@ -13,7 +13,7 @@ afterAll(async () => {
 
 const wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const t = (key: string, vars?: Record<string, unknown>) => (vars === undefined ? key : `${key} ${JSON.stringify(vars)}`);
-const MISSING = { supported: true, kind: "missing", say: "Bots can't run commands on this computer yet.", button: "Set up", working: false };
+const MISSING = { supported: true, kind: "missing", say: "Bots can't run commands on this environment yet.", button: "Set up", working: false };
 
 async function guide(state: unknown, onSetup: () => unknown = () => state) {
   const host = document.createElement("div");
@@ -37,9 +37,9 @@ async function guide(state: unknown, onSetup: () => unknown = () => state) {
 const next = (host: HTMLElement) => (host.querySelector("[data-moss-welcome=next]") as HTMLButtonElement).click();
 
 describe("the guide's Windows step", () => {
-  test("a computer that needs it: step 3 of 4 between the model and the end, the sentence, the button; a press asks the engine; a No leaves both", async () => {
+  test("an environment that needs it: step 3 of 4 between the model and the end, the sentence, the button; a press asks the engine; a No leaves both", async () => {
     let pressed = 0;
-    const declined = { ...MISSING, last: { result: "declined", say: "You said no, so bots can't run commands on this computer." } };
+    const declined = { ...MISSING, last: { result: "declined", say: "You said no, so bots can't run commands on this environment." } };
     const { host, asked } = await guide(MISSING, () => { pressed++; return declined; });
     expect(host.textContent).toContain('"total":4');
     next(host); await wait();
@@ -62,8 +62,8 @@ describe("the guide's Windows step", () => {
     expect(host.querySelector("[data-moss-welcome-step=sandbox]")).not.toBeNull();
   });
 
-  test("a computer that has it, another system, or an engine without the answer: three steps", async () => {
-    for (const state of [{ supported: true, kind: "ready", say: "Bots can run commands on this computer.", button: "Repair", working: false }, { supported: false, kind: "unsupported", say: "", working: false }]) {
+  test("an environment that has it, another system, or an engine without the answer: three steps", async () => {
+    for (const state of [{ supported: true, kind: "ready", say: "Bots can run commands on this environment.", button: "Repair", working: false }, { supported: false, kind: "unsupported", say: "", working: false }]) {
       const { host } = await guide(state);
       next(host); await wait();
       next(host); await wait();

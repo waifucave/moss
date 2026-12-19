@@ -383,7 +383,7 @@ export class LinkOutbox {
    *  own refusal is the answer as it gave it. */
   async sendUser(computer: string, session: string, p: UserRelayParams): Promise<{ seq: number }> {
     const send = this.#o.send.sendUser;
-    if (send === undefined) throw new ContractError("refused", `Not delivered: this computer can't send a message to ${computer}`);
+    if (send === undefined) throw new ContractError("refused", `Not delivered: this environment can't send a message to ${computer}`);
     const key = computer.toLowerCase();
     const first = this.#o.now();
     // Never past the answer limit, counted from the start of the send; each try is held to what is left of it.
@@ -450,7 +450,7 @@ export class LinkOutbox {
         this.#drop(e);
         const why = maybe ? `MOSS stopped while it was being sent to ${e.computer}; it may or may not have arrived` : `MOSS stopped before ${e.computer} answered`;
         w({ refused: new ContractError("closed", `${maybe ? "Not confirmed" : "Not delivered"}: ${why}`, { computer: e.computer, why, notDelivered: true }) });
-      } else w({ waiting: e?.computer ?? "the other computer" });
+      } else w({ waiting: e?.computer ?? "the other environment" });
     }
     this.#waiters.clear();
   }
@@ -468,7 +468,7 @@ export class LinkOutbox {
     const maxBytes = this.#o.maxBytes ?? OUTBOX_MAX_BYTES;
     if (this.#queue.length >= maxEntries || this.#total() + size > maxBytes) {
       // `busy`: a sender that holds what it sends (the engine's owed reports) tries again later; it is never final.
-      throw new ContractError("busy", `not sent: ${this.#queue.length} deliveries already wait for computers that are off, as many as MOSS keeps; try again once they are back`);
+      throw new ContractError("busy", `not sent: ${this.#queue.length} deliveries already wait for environments that are off, as many as MOSS keeps; try again once they are back`);
     }
     writeJsonAtomic(this.#path(entry), entry, { mode: 0o600 });
     this.#queue.push(entry);
@@ -697,7 +697,7 @@ export class LinkOutbox {
         const busyTooLong = (e.busy ?? 0) >= (this.#o.busyTries ?? OUTBOX_BUSY_TRIES) && now - (e.busySince ?? now) >= (this.#o.busyMaxMs ?? OUTBOX_BUSY_MAX_MS);
         if (kind !== "final" && !busyTooLong) {
           blocked = true;
-          this.#o.log?.(`[outbox] ${e.kind === "stop" ? "a stop" : e.hold === true ? "a report" : "a message"} for ${e.session} on ${"here" in route ? "this computer" : route.computer} waits (try ${e.tries}): ${err instanceof Error ? err.message : String(err)}`);
+          this.#o.log?.(`[outbox] ${e.kind === "stop" ? "a stop" : e.hold === true ? "a report" : "a message"} for ${e.session} on ${"here" in route ? "this environment" : route.computer} waits (try ${e.tries}): ${err instanceof Error ? err.message : String(err)}`);
           if (kind === "computer") {
             off = err;
             // Its messages and stops whose window ran out are refused now, those behind a held report too.
@@ -745,7 +745,7 @@ export class LinkOutbox {
     const fence = this.#fenceNow();
     if ("here" in route) {
       const local = this.#hooks.local;
-      if (local === undefined) throw new ContractError("bot_asleep", "this computer's sessions aren't up yet");
+      if (local === undefined) throw new ContractError("bot_asleep", "this environment's sessions aren't up yet");
       if (e.kind === "stop") {
         await local.stop(e.session, e.reason);
         return { stopped: true };

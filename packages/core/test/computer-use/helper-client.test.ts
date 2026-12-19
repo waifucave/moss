@@ -128,7 +128,7 @@ describe("the helper client", () => {
     fake.running = false;
     fake.installed = false;
     await expect(client(fake).c.ensure()).rejects.toThrow("bun run dev:helper");
-    await expect(client(fake, { profile: "dist" }).c.ensure()).rejects.toThrow("its helper is not on this computer");
+    await expect(client(fake, { profile: "dist" }).c.ensure()).rejects.toThrow("its helper is not on this environment");
     const slow = new FakeHelper();
     slow.running = false;
     slow.launcher.launch = async () => { /* launched, but it never listens */ };

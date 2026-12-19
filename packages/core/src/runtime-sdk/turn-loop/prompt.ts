@@ -120,7 +120,7 @@ export function sortedServers(servers: readonly PromptMcpServer[]): PromptMcpSer
 }
 
 function serverEntry(s: PromptMcpServer): string {
-  const where = s.computers !== undefined && s.computers.length > 0 ? ` computers="${attr(s.computers.join(", "))}"` : "";
+  const where = s.computers !== undefined && s.computers.length > 0 ? ` environments="${attr(s.computers.join(", "))}"` : "";
   const off = s.reachable === false ? " state=\"offline\"" : "";
   const text = cappedInstructions(s.instructions);
   const head = `<mcp-server plugin="${attr(s.plugin)}" name="${attr(s.server)}"${where}${off}>`;
@@ -171,7 +171,7 @@ export function devicesBlock(computer: string, computers: readonly PromptCompute
     ...lines,
     attached
       ? `A tool that works on files or runs commands works in the environment that holds them; one that is off answers "environment offline". A plugin tool that takes a \`computer\` field says where it runs. Your shell and file tools act on the environment you are attached to (list_environments, attach_environment; an attach lasts across turns until you attach again); transfer_files carries files between environments. The Browser tool opens a new tab on the attached environment, and a tab stays where it was opened; a phone has the Browser only.`
-      : `A tool that works on files or runs commands works in the environment that holds them; one that is off answers "environment offline". A plugin tool that takes a \`computer\` field says where it runs. ${mounted ? "A shell command runs in one environment, and reaches the others' files as a live folder in your scratch folder, home/<Computer>/…." : "A shell command runs in one environment; only `cp` and `mv` move files between environments."}`,
+      : `A tool that works on files or runs commands works in the environment that holds them; one that is off answers "environment offline". A plugin tool that takes a \`computer\` field says where it runs. ${mounted ? "A shell command runs in one environment, and reaches the others' files as a live folder in your scratch folder, home/<Environment>/…." : "A shell command runs in one environment; only `cp` and `mv` move files between environments."}`,
     ...(attachedNote === undefined ? [] : [attachedNote]),
     "</devices>",
   ].join("\n");

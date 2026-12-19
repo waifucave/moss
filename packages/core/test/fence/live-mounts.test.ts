@@ -68,7 +68,7 @@ describe("live mounts", () => {
     expect(gitRunLaterPlaces(join(point, "repo"), o).places).toEqual([]);
   });
 
-  test("the router maps a file tool's mount path to the tree path and sends it to that computer", () => {
+  test("the router maps a file tool's mount path to the tree path and sends it to that environment", () => {
     const r = new TreeRouter({
       directory: {
         self: () => "Alpha",
@@ -83,7 +83,7 @@ describe("live mounts", () => {
 });
 
 describe("liveFolderOf: whose live folder a path is in, by its text", () => {
-  test("a path in <scratch>/home/<Computer>, absolute or relative to the scratch folder, on each system's spelling", () => {
+  test("a path in <scratch>/home/<Environment>, absolute or relative to the scratch folder, on each system's spelling", () => {
     expect(liveFolderOf("/s/bot/home/Studio/a/b.txt", ["/s/bot"], "linux", ["Studio"])).toBe("Studio");
     expect(liveFolderOf("/s/bot/home/Studio", ["/s/bot"], "linux", ["Studio"])).toBe("Studio");
     expect(liveFolderOf("home/Studio/a", ["/s/bot"], "linux", ["Studio"])).toBe("Studio");
@@ -101,7 +101,7 @@ describe("liveFolderOf: whose live folder a path is in, by its text", () => {
     expect(liveFolderOf("home/../home/Studio/x", ["/s/bot"], "linux", ["Studio"])).toBe("Studio");
   });
 
-  test("nothing for a path elsewhere, the home folder itself, a name that is no computer, or ~ and drive-relative forms", () => {
+  test("nothing for a path elsewhere, the home folder itself, a name that is no environment, or ~ and drive-relative forms", () => {
     const at = (p: string, os: "linux" | "windows" = "linux") => liveFolderOf(p, [os === "windows" ? "C:\\s\\bot" : "/s/bot"], os, ["Studio", "Beta"]);
     expect(at("/s/bot/notes.md")).toBeUndefined();
     expect(at("/s/bot/home")).toBeUndefined();

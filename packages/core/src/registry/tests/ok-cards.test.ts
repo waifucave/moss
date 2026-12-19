@@ -47,7 +47,7 @@ describe("OK cards through the broker", () => {
     expect(reg.get("solo")?.state).toBe("refused");
   });
 
-  test("onApproved runs here for an approve of this computer's card, never for a deny or an OK that arrives by sync", async () => {
+  test("onApproved runs here for an approve of this environment's card, never for a deny or an OK that arrives by sync", async () => {
     const broker = new FakeApprovalBroker({ clock: new FakeClock() });
     const approved: string[] = [];
     const cards = brokerOkCards(broker, (id) => ({ title: id, lines: [], source: "Found on disk" }), (id) => approved.push(id));

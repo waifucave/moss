@@ -11,7 +11,7 @@ The two apps take a plugin differently. In MOSS, a plugin's tools, models and vo
 
 ## Nothing runs before your OK
 
-When a plugin arrives, by any of the ways below, a card says what it is and what it may do, and nothing of it runs until you answer. A plugin with code says so plainly: its card says it runs code on your computers, and which hosts its code may reach. On Windows and Linux the card also says that this code could read MOSS's logins and approve its own cards, because there a plugin's code runs as you. A new version that changes a plugin's code asks again.
+When a plugin arrives, by any of the ways below, a card says what it is and what it may do, and nothing of it runs until you answer. A plugin with code says so plainly: its card says it runs code on your environments, and which hosts its code may reach. On Windows and Linux the card also says that this code could read MOSS's logins and approve its own cards, because there a plugin's code runs as you. A new version that changes a plugin's code asks again.
 
 Plugins are trusted code: install the ones you trust, and read the card before you say OK. On a Mac, MOSS fences each plugin's processes to its own folder and data.
 
@@ -23,7 +23,7 @@ Plugins are trusted code: install the ones you trust, and read the card before y
 
 **In MOSS Code**, press **Plugins** in the sidebar, then **Add**:
 
-- **From a folder on this computer**: a MOSS plugin, a Claude Code plugin, a skill folder or an agent file. MOSS copies the folder into its plugins folder and leaves the original as it is. Unzip a `.zip` first.
+- **From a folder on this environment**: a MOSS plugin, a Claude Code plugin, a skill folder or an agent file. MOSS copies the folder into its plugins folder and leaves the original as it is. Unzip a `.zip` first.
 - **From npm**: a package's name, and a version if you want one. Its files are checked against npm's own record.
 - **An MCP server**: paste a configuration (an `.mcp.json`, or its `mcpServers`) or a server's address. Each server becomes a plugin of its own, and keys in the configuration go into your system's secret store.
 - **From an index**: search the plugin indexes you added under **Indexes**.
@@ -50,9 +50,9 @@ Every tool a plugin gives your bots has two settings of its own: on MOSS's Plugi
 
 *On demand* keeps a plugin with many tools from filling a bot's context: the bot finds the tool when a job calls for it.
 
-## A plugin on another of your computers
+## A plugin on another of your environments
 
-A bot's tools come from the plugins installed on the computer it runs on, and they stay the same when it [attaches](/docs/computers/) to another computer: those plugins keep answering from this computer. A plugin installed only on another computer is reached differently. After the bot has attached to that computer once, the tool search finds its tools, with their description and input, and the bot runs one with `run_tool`. This works for a plugin this computer has never installed: nothing of it is installed, loaded or run here. The tool runs on that computer, and its settings there apply: **Always block** on that computer refuses it, **Always allow** runs it there with no card, and **Ask** follows that computer's approval level. Only a computer you paired, that still is, and that runs MOSS lists its plugins this way; a phone never does. Cards, the conversation and plugins' hooks show the tool itself, not `run_tool`. A picture the tool returns, such as a screenshot, reaches the bot as a picture. The computers a bot has attached to are remembered with the conversation, so this keeps working after MOSS restarts.
+A bot's tools come from the plugins installed on the environment it runs on, and they stay the same when it [attaches](/docs/environments/) to another environment: those plugins keep answering from this environment. A plugin installed only on another environment is reached differently. After the bot has attached to that environment once, the tool search finds its tools, with their description and input, and the bot runs one with `run_tool`. This works for a plugin this environment has never installed: nothing of it is installed, loaded or run here. The tool runs on that environment, and its settings there apply: **Always block** on that environment refuses it, **Always allow** runs it there with no card, and **Ask** follows that environment's approval level. Only an environment you paired, that still is, and that runs MOSS lists its plugins this way; a phone never does. Cards, the conversation and plugins' hooks show the tool itself, not `run_tool`. A picture the tool returns, such as a screenshot, reaches the bot as a picture. The environments a bot has attached to are remembered with the conversation, so this keeps working after MOSS restarts.
 
 ## Turning one off, updating, removing
 

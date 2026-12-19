@@ -115,6 +115,6 @@ test("without links the parts start without a broker, and a found plugin's OK is
   await app.request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token: readFileSync(join(home, "run", "app.token"), "utf8"), clientName: "test-app", features: ["app.quit"] });
   for (let i = 0; i < 300 && (await app.request("plugin.get", { id: "tarot" }))["error"] !== undefined; i++) await Bun.sleep(10);
   const switched = await app.request("plugin.setEnabled", { id: "tarot", enabled: true });
-  expect(JSON.stringify(switched["error"])).toContain("the approval cards aren't up on this computer");
+  expect(JSON.stringify(switched["error"])).toContain("the approval cards aren't up on this environment");
   app.close();
 });

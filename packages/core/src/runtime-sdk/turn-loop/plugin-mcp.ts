@@ -1338,8 +1338,8 @@ export class PluginMcp {
   async readUi(server: string, tool: string, uri: string, as: Caller, o: { signal?: AbortSignal } = {}): Promise<{ uri: string; mimeType?: string; text?: string; blobBase64?: string; _meta?: unknown }[]> {
     const key = this.#resolve(server, tool);
     const l = key === undefined ? undefined : this.#listed.get(key);
-    if (key === undefined || l === undefined) throw new ContractError("not_found", "this computer doesn't serve that plugin's server");
-    if (!this.#runsHere(key, { pluginId: l.plugin, value: l.entry } as Contribution)) throw new ContractError("not_found", "that plugin's server runs on another computer");
+    if (key === undefined || l === undefined) throw new ContractError("not_found", "this environment doesn't serve that plugin's server");
+    if (!this.#runsHere(key, { pluginId: l.plugin, value: l.entry } as Contribution)) throw new ContractError("not_found", "that plugin's server runs on another environment");
     const r = await this.#client(key, l.plugin, l.name, l.entry.type).request("resources/read", { uri }, { as, ...(o.signal === undefined ? {} : { signal: o.signal }), timeoutMs: 15_000 });
     const contents = isObject(r) && Array.isArray(r.contents) ? r.contents : [];
     // The client caps one message at 8 MiB as it reads (http: `HTTP_MCP_MESSAGE_MAX`, stdio: `STDIO_MCP_LINE_MAX`); a page the
@@ -1431,7 +1431,7 @@ export class PluginMcp {
     if (isLocal(l.entry) && !(this.#o.computers?.(server).includes(this.#o.self()) ?? false)) {
       this.#clients.get(server)?.client.close();
       this.#clients.delete(server);
-      throw new ContractError("not_installed", `the MCP server ${server} isn't ticked on this computer`);
+      throw new ContractError("not_installed", `the MCP server ${server} isn't ticked on this environment`);
     }
     if (l.stopped !== undefined) throw new ContractError("plugin_stopped", l.stopped);
     if (!l.tools.some((t) => t.name === tool)) throw new ContractError("not_found", `the MCP server ${server} has no tool ${tool}`);

@@ -511,7 +511,7 @@ describe("calls that never ended", () => {
     expect(driverEvents(third.host.history("s_code"), "agent_text_end")).toHaveLength(1);
   });
 
-  test("a takeover of another computer's session cut off mid-reply gives one message and no result for the reply", async () => {
+  test("a takeover of another environment's session cut off mid-reply gives one message and no result for the reply", async () => {
     const laptopHome = tempHome();
     const clock = new FakeClock();
     const laptop = new DurableSessionHost({ home: laptopHome, clock, computer: "Laptop" });
@@ -532,7 +532,7 @@ describe("calls that never ended", () => {
     expect(sayings(studio)).toEqual(["on the laptop"]);
   });
 
-  test("a turn another computer left open waits; a takeover ends it, saying where its calls may have run", async () => {
+  test("a turn another environment left open waits; a takeover ends it, saying where its calls may have run", async () => {
     // Laptop ran the bot and stopped answering mid-turn; its log reached Studio as it was (lane H's sync).
     const laptopHome = tempHome();
     const clock = new FakeClock();
@@ -619,7 +619,7 @@ describe("deliver is never the user's (review S2)", () => {
     expect(host.history("b_alpha").some((r) => r.type === "input")).toBe(false);
   });
 
-  test("an input for a bot's conversation another computer runs is forwarded there, never kept here", async () => {
+  test("an input for a bot's conversation another environment runs is forwarded there, never kept here", async () => {
     const forwarded: string[] = [];
     const host = new DurableSessionHost({
       home: tempHome(), clock: new FakeClock(), runsHere: () => false,

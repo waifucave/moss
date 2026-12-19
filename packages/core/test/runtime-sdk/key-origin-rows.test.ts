@@ -25,7 +25,7 @@ const originsFor = (o: { from?: [KeyItemId, { computer: string; at: number }]; r
 });
 
 describe("credential.list rows", () => {
-  test("a row carries `from` when the origins say another computer wrote it, and nothing when they don't", async () => {
+  test("a row carries `from` when the origins say another environment wrote it, and nothing when they don't", async () => {
     const store = new Store();
     await store.set(EXA_API_KEY_SECRET, "dummy123");
     const plain = await credentialRows(store);

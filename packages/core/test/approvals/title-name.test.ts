@@ -28,7 +28,7 @@ const OWNERS: { builder: string; bundled: TitleNameOwner; third: TitleNameOwner[
     { kind: "plugin", record: { id: "moss/x", source: "dev" } }, { kind: "plugin", record: { id: "moss/x", source: "wrapped" } },
     { kind: "plugin", record: { id: "evil/x", source: "bundled" } }, { kind: "plugin", record: undefined },
   ] },
-  { builder: "plugin remove and update (never a bundled one), routine level, tool from another computer, session title, device name, bot-agent reason", bundled: { kind: "other" }, third: [{ kind: "other" }] },
+  { builder: "plugin remove and update (never a bundled one), routine level, tool from another environment, session title, device name, bot-agent reason", bundled: { kind: "other" }, third: [{ kind: "other" }] },
 ];
 
 describe("trustedTitleName", () => {

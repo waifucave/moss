@@ -472,8 +472,8 @@ export class TreeDoor {
     if (route.kind === "local") return { kind: "local", path };
     if (route.kind === "here") return { kind: "local", path: String((route.input as { file_path?: unknown }).file_path ?? path) };
     const tools = this.#tree.tools;
-    if (tools?.fetchShownLocally === undefined) return { kind: "error", text: `this computer can't bring a picture from ${route.computer}` };
-    if (!route.online) return { kind: "error", text: `Error: computer offline: ${route.computer} is offline` };
+    if (tools?.fetchShownLocally === undefined) return { kind: "error", text: `this environment can't bring a picture from ${route.computer}` };
+    if (!route.online) return { kind: "error", text: `Error: environment offline: ${route.computer} is offline` };
     const held = await this.#h.gate(signal);
     if (held !== undefined) return { kind: "error", text: held };
     const ctx = this.#treeCtxFor({ callId: crypto.randomUUID(), judged: `view_image ${path}`, ...(route.cwd === undefined ? {} : { cwd: route.cwd }), level: this.#levelFor([route.computer]), signal });
@@ -496,7 +496,7 @@ export class TreeDoor {
   async applyRuntimeHints(): Promise<void> {
     const sink = this.#tree.runtimeHints;
     if (sink === undefined || this.#router === undefined || this.#router.shell !== "attached") return;
-    try { await sink.apply(this.#h.sessionId, runtimeComputerHints(this.#h.computer, this.#router.attachedTo)); } catch (e) { this.#h.log(`bot driver ${this.#h.sessionId}: the runtime's computer hints weren't applied: ${e instanceof Error ? e.message : String(e)}`); }
+    try { await sink.apply(this.#h.sessionId, runtimeComputerHints(this.#h.computer, this.#router.attachedTo)); } catch (e) { this.#h.log(`bot driver ${this.#h.sessionId}: the runtime's environment hints weren't applied: ${e instanceof Error ? e.message : String(e)}`); }
   }
 
   /** `attach_environment`'s folder: the tree's own look (`TreeTools.checkFolder`), through the same context as any call. */

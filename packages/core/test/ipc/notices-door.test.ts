@@ -27,7 +27,7 @@ function boot() {
   cleanup.push(() => rmSync(home, { recursive: true, force: true }));
   const store = new EngineNoticeStore({ home });
   store.add({ kind: "two-relays", text: "Two relays are on." });
-  store.add({ kind: "peer-folder-unchecked", text: "A folder of another computer was not checked.", where: WHERE });
+  store.add({ kind: "peer-folder-unchecked", text: "A folder of another environment was not checked.", where: WHERE });
   const tokens = new MossTokens({ appToken: APP_TOKEN, verifyCli: async () => false });
   const server = createMossServer({
     tokens, processes: new SessionProcesses(), serverVersion: "test", deviceId: "d".repeat(32), appToken: APP_TOKEN, appPeer: "none", probe: () => outside,
@@ -71,7 +71,7 @@ describe("the notices through the real door", () => {
     expect(b.store.list().notices).toHaveLength(0);
   });
 
-  test("the host, the web companion and another computer are refused, and nothing changes", async () => {
+  test("the host, the web companion and another environment are refused, and nothing changes", async () => {
     const b = boot();
     const host = await b.app("host");
     expect([host.conn.role, host.conn.program]).toEqual(["app", "host"]);

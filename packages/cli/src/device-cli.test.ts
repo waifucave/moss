@@ -59,7 +59,7 @@ describe("moss device pair", () => {
     expect(r).toEqual({ code: 0, output: "paired" });
     expect(out.printed.join("\n")).toContain("Pairing code: ABCD-EFGH");
     // The payload is printed to paste after `moss device pair --join`, never as an argument (argv is seen by ps and kept in history).
-    expect(out.printed.join("\n")).toContain("On the other computer run: moss device pair --join, then paste this:\nmoss-pair:xyz");
+    expect(out.printed.join("\n")).toContain("On the other environment run: moss device pair --join, then paste this:\nmoss-pair:xyz");
     expect(out.printed.join("\n")).not.toContain("--join '");
     expect(out.printed.join("\n")).toContain(`these four words: ${WORDS.join(" ")}`);
     // The other device's own name is shown plain: the bidi control is gone.
@@ -110,26 +110,26 @@ describe("moss device pair", () => {
   });
 });
 
-describe("moss device main (lane XC 5c: the person's way back after a main computer restarts with its peer off)", () => {
-  test("says which computer is the main one, or that none is", async () => {
-    expect((await runDevice(["main"], fakeDaemon().conn, io([]))).output).toContain("no computer is the main one now");
-    expect((await runDevice(["main"], fakeDaemon({ mainHolder: "d1" }).conn, io([]))).output).toBe("Server (this computer) is the main computer");
-    expect((await runDevice(["main"], fakeDaemon({ mainHolder: "d2" }).conn, io([]))).output).toBe("Laptop is the main computer");
+describe("moss device main (lane XC 5c: the person's way back after a main environment restarts with its peer off)", () => {
+  test("says which environment is the main one, or that none is", async () => {
+    expect((await runDevice(["main"], fakeDaemon().conn, io([]))).output).toContain("no environment is the main one now");
+    expect((await runDevice(["main"], fakeDaemon({ mainHolder: "d1" }).conn, io([]))).output).toBe("Server (this environment) is the main environment");
+    expect((await runDevice(["main"], fakeDaemon({ mainHolder: "d2" }).conn, io([]))).output).toBe("Laptop is the main environment");
   });
 
-  test("a chosen main that can't be confirmed is named; another computer holding the lease is said in one clause", async () => {
-    expect((await runDevice(["main"], fakeDaemon({ main: "d2" }).conn, io([]))).output).toBe("Laptop is the main computer, but it can't be reached right now");
-    expect((await runDevice(["main"], fakeDaemon({ main: "d1" }).conn, io([]))).output).toBe("Server (this computer) is the main computer, but it can't be confirmed right now");
-    expect((await runDevice(["main"], fakeDaemon({ main: "d2", mainHolder: "d1" }).conn, io([]))).output).toBe("Laptop is the main computer; Server (this computer) runs your bots for now");
-    expect((await runDevice(["main"], fakeDaemon({ main: "d2", mainHolder: "d2" }).conn, io([]))).output).toBe("Laptop is the main computer");
+  test("a chosen main that can't be confirmed is named; another environment holding the lease is said in one clause", async () => {
+    expect((await runDevice(["main"], fakeDaemon({ main: "d2" }).conn, io([]))).output).toBe("Laptop is the main environment, but it can't be reached right now");
+    expect((await runDevice(["main"], fakeDaemon({ main: "d1" }).conn, io([]))).output).toBe("Server (this environment) is the main environment, but it can't be confirmed right now");
+    expect((await runDevice(["main"], fakeDaemon({ main: "d2", mainHolder: "d1" }).conn, io([]))).output).toBe("Laptop is the main environment; Server (this environment) runs your bots for now");
+    expect((await runDevice(["main"], fakeDaemon({ main: "d2", mainHolder: "d2" }).conn, io([]))).output).toBe("Laptop is the main environment");
   });
 
-  test("main set asks y/N; this computer is made the main at once, another waits for its own card; nothing on a no", async () => {
+  test("main set asks y/N; this environment is made the main at once, another waits for its own card; nothing on a no", async () => {
     const no = fakeDaemon();
     expect((await runDevice(["main", "set", "Server"], no.conn, io(["n"]))).output).toBe("not changed");
     expect(no.calls.map((c) => c.method)).not.toContain("main.set");
     const here = fakeDaemon();
-    expect((await runDevice(["main", "set", "Server"], here.conn, io(["y"]))).output).toBe("Server is the main computer now");
+    expect((await runDevice(["main", "set", "Server"], here.conn, io(["y"]))).output).toBe("Server is the main environment now");
     expect(here.calls.find((c) => c.method === "main.set")?.params).toEqual({ device: "d1" });
     const there = fakeDaemon();
     expect((await runDevice(["main", "set", "Laptop"], there.conn, io(["yes"]))).output).toContain("waits for your OK on its card");
@@ -139,8 +139,8 @@ describe("moss device main (lane XC 5c: the person's way back after a main compu
     expect(silent.calls.map((c) => c.method)).not.toContain("main.set");
   });
 
-  test("main set prints the engine's sentence when the main computer can't move there, and says nothing changed", async () => {
-    const sentence = "Your bots are paused: this computer can't reach your other computers, or the MOSS service that says which computer runs them. They start again as soon as it reaches either.";
+  test("main set prints the engine's sentence when the main environment can't move there, and says nothing changed", async () => {
+    const sentence = "Your bots are paused: this environment can't reach your other environments, or the MOSS service that says which environment runs them. They start again as soon as it reaches either.";
     const d = fakeDaemon();
     const conn: DeviceConn = { ...d.conn, request: async <T>(method: string, params?: unknown): Promise<T> => {
       if (method === "main.set") throw Object.assign(new Error(sentence), { code: -32600 });
@@ -166,15 +166,15 @@ describe("moss device main (lane XC 5c: the person's way back after a main compu
 });
 
 describe("moss device list and revoke", () => {
-  test("lists the devices, this one marked; revoke asks y/N and removes only after a yes; never this computer", async () => {
-    expect((await runDevice(["list"], fakeDaemon().conn, io([]))).output).toBe("Server (this computer)\nLaptop");
+  test("lists the devices, this one marked; revoke asks y/N and removes only after a yes; never this environment", async () => {
+    expect((await runDevice(["list"], fakeDaemon().conn, io([]))).output).toBe("Server (this environment)\nLaptop");
     const no = fakeDaemon();
     expect((await runDevice(["revoke", "Laptop"], no.conn, io(["n"]))).output).toBe("not removed");
     expect(no.calls.map((c) => c.method)).not.toContain("device.revoke");
     const yes = fakeDaemon();
     expect((await runDevice(["revoke", "Laptop"], yes.conn, io(["y"]))).output).toBe("removed Laptop");
     expect(yes.calls.find((c) => c.method === "device.revoke")?.params).toEqual({ id: "d2" });
-    expect((await runDevice(["revoke", "Server"], fakeDaemon().conn, io(["y"]))).output).toBe("that is this computer");
+    expect((await runDevice(["revoke", "Server"], fakeDaemon().conn, io(["y"]))).output).toBe("that is this environment");
     expect((await runDevice(["revoke", "Nope"], fakeDaemon().conn, io(["y"]))).code).toBe(1);
     // Two devices of one name: neither is removed, both are listed.
     const twin = fakeDaemon();
@@ -253,7 +253,7 @@ describe("moss device folders (lane PW)", () => {
     expect(no.calls.map((c) => c.method)).not.toContain("computer.peerFolders.clear");
     const yes = fakeDaemon();
     const r = await runDevice(["folders", "clear", "C:\\Users\\me\\proj"], yes.conn, io(["y"]));
-    expect(r).toEqual({ code: 0, output: "C:\\Users\\me\\proj is cleared: commands from your other computers may write it again" });
+    expect(r).toEqual({ code: 0, output: "C:\\Users\\me\\proj is cleared: commands from your other environments may write it again" });
     const silent = fakeDaemon();
     expect((await runDevice(["folders", "clear", "C:\\x"], silent.conn, { print: () => {} })).output).toBe("not cleared");
     expect((await runDevice(["folders", "clear"], fakeDaemon().conn, io([]))).code).toBe(2);

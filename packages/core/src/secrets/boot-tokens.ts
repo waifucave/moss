@@ -16,7 +16,7 @@ import { asRecheck } from "./keyring-ask";
 export type BootTokens = { harness: string; admin: string; remote: string };
 
 /** What the person is told while the tokens wait: plain, and the one thing to do. */
-export const TOKENS_WAITING_SENTENCE = "MOSS's saved logins and its terminal and phone pairing tokens are locked in this computer's keyring, and nothing in this session can unlock it: the app and what needs no saved login keep working. Unlock the keyring once (sign in at the desktop) and MOSS picks them up on its own.";
+export const TOKENS_WAITING_SENTENCE = "MOSS's saved logins and its terminal and phone pairing tokens are locked in this environment's keyring, and nothing in this session can unlock it: the app and what needs no saved login keep working. Unlock the keyring once (sign in at the desktop) and MOSS picks them up on its own.";
 
 export interface TokenWait {
   /** The tokens: empty strings until they are read (the object is filled in place, so a holder of it sees them arrive). */

@@ -38,7 +38,7 @@ const LEVELS: Level[] = ["read-only", "ask", "ask-risky", "accept-edits", "autom
 /** What a refusal says, by its words (the hash pins them exactly; the label only makes the table readable). */
 function label(message: string): string {
   if (message.includes("run or apply later")) return "run-later";
-  if (message.includes("fenced on this computer")) return "fenced";
+  if (message.includes("fenced on this environment")) return "fenced";
   if (message.includes("level doesn't allow")) return "level";
   if (message.includes("which bots never read or change")) return "secret";
   if (message.includes("the person declined it")) return "declined";

@@ -125,7 +125,7 @@ export class UsageLedger {
         n INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE,
         dedupe TEXT NOT NULL UNIQUE,
-        computer TEXT NOT NULL,
+        environment TEXT NOT NULL,
         source TEXT NOT NULL,
         at INTEGER NOT NULL,
         provider TEXT, model TEXT, bot TEXT, session TEXT,
@@ -151,7 +151,7 @@ export class UsageLedger {
   /** Adds rows, skipping any already counted, and moves a session's cursor, in one transaction. Returns the rows it
    *  added. */
   add(rows: readonly LedgerRowInput[], cursor?: LedgerCursor & { session: string }): UsageRow[] {
-    const insert = this.#db.query(`INSERT OR IGNORE INTO rows (id, dedupe, computer, source, at, provider, model, bot, session, input, output, cache_read, cache_write, cost_usd)
+    const insert = this.#db.query(`INSERT OR IGNORE INTO rows (id, dedupe, environment, source, at, provider, model, bot, session, input, output, cache_read, cache_write, cost_usd)
       VALUES ($id, $dedupe, $computer, $source, $at, $provider, $model, $bot, $session, $input, $output, $cacheRead, $cacheWrite, $cost)`);
     const rename = this.#db.query("UPDATE rows SET id = $id WHERE n = $n");
     const added: UsageRow[] = [];
@@ -206,7 +206,7 @@ export class UsageLedger {
     const where = ["at >= $since"];
     const params: Record<string, string | number> = { $since: q.since, $limit: limit + 1 };
     if (q.until !== undefined) (where.push("at < $until"), (params.$until = q.until));
-    if (q.computer !== undefined) (where.push("computer = $computer"), (params.$computer = q.computer));
+    if (q.computer !== undefined) (where.push("environment = $computer"), (params.$computer = q.computer));
     if (q.source !== undefined) (where.push("source = $source"), (params.$source = q.source));
     if (q.bot !== undefined) (where.push("bot = $bot"), (params.$bot = q.bot));
     if (q.session !== undefined) (where.push("session = $session"), (params.$session = q.session));

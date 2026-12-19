@@ -110,7 +110,7 @@ describe("computerCapability: callTool", () => {
     const instance = server.instance as WinterMcpServerInstance;
     const bad = await instance.callTool("computer", { action: "teleport" });
     expect(bad.isError).toBe(true);
-    expect((bad.content[0] as { text: string }).text).toContain("invalid arguments for computer");
+    expect((bad.content[0] as { text: string }).text).toContain("invalid arguments for environment");
     const unknown = await instance.callTool("keyboard", {});
     expect(unknown.isError).toBe(true);
     expect((unknown.content[0] as { text: string }).text).toBe("unknown tool: keyboard");

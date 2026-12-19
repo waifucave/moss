@@ -60,7 +60,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
 };
 
 /** The order of MOSS Code's sections (lane G5's pages); a plugin's own sections and the bots' come after. */
-export const SECTION_ORDER = ["account", "keys", "devices", "appearance", "notifications", "plugins", "tools", "levels"] as const;
+export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "levels"] as const;
 
 const BOTH: SettingsApp[] = ["moss", "moss-code"];
 const CODE: SettingsApp[] = ["moss-code"];
@@ -167,16 +167,18 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
   }
 
   // ---- Keys
-  put({ id: "model.default", section: "keys", title: "Default model", help: "What a bot or a session with no model of its own runs on.", apps: BOTH, kind: "choice", choicesFrom: "models", value: models?.default ?? null, belongs: "person", rule: "open" }, async (value) => {
-    if (typeof value !== "string" || value === "") throw new ContractError("invalid", "Default model takes one of its choices");
-    await s.call("models.setDefault", { model: value });
-  });
   for (const k of (await quiet(() => s.storedKeys())) ?? []) {
     put({ id: `key:${k.pluginId}#${k.index}`, section: "keys", title: cut(k.name, 200), help: "Replace the key, or remove it. A key is never shown again.", apps: BOTH, kind: "secret", set: true, belongs: "person", rule: "open" }, async (value) => {
       if (value === null) await s.call("plugin.auth.signOut", { id: k.pluginId, index: k.index });
       else await s.call("plugin.auth.signIn", { id: k.pluginId, index: k.index, key: value });
     });
   }
+
+  // ---- Model: the default model has its own section, not Keys (a choice of model is not a key).
+  put({ id: "model.default", section: "models", title: "Default model", help: "What a bot or a session with no model of its own runs on.", apps: BOTH, kind: "choice", choicesFrom: "models", value: models?.default ?? null, belongs: "person", rule: "open" }, async (value) => {
+    if (typeof value !== "string" || value === "") throw new ContractError("invalid", "Default model takes one of its choices");
+    await s.call("models.setDefault", { model: value });
+  });
 
   // ---- Devices
   if (relay !== undefined) {

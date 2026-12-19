@@ -723,7 +723,7 @@ describe("PendingCards — elicitation", () => {
   });
 });
 
-describe("PendingCards — a card that default-ALLOWS (ComputerV2's desktop switch, 2026-10-10)", () => {
+describe("PendingCards — a card that default-ALLOWS (EnvironmentV2's desktop switch, 2026-10-10)", () => {
   const card: PendingCard = {
     kind: "approval", callId: "cu_1", toolName: "ComputerV2", summary: "Switch to Safari's desktop for a moment? Safari (com.apple.Safari) — to read the chart.",
     options: [{ id: "switch", label: "Switch now" }], expiresAt: Date.now() + 42_500, onTimeout: "allow",

@@ -281,7 +281,7 @@ function KeyLines(props: { row: SignIn; onChanged: () => void }) {
   );
 }
 
-const KIND_WORDS: Record<string, string> = { desktop: "Computer", laptop: "Computer", phone: "Phone", tablet: "Tablet", cloud: "Cloud computer", browser: "Browser" };
+const KIND_WORDS: Record<string, string> = { desktop: "Environment", laptop: "Environment", phone: "Phone", tablet: "Tablet", cloud: "Cloud environment", browser: "Browser" };
 
 /** MOSS's Devices tab: its own content as it was (the devices, Pair a device, Relay, Screen viewing) until the pairing lane's
  *  changes are in; then it becomes the shared Devices page. */
@@ -298,11 +298,11 @@ function Devices(props: { s: SettingsView | undefined; pairing: PairingRow | und
         />
       ) : null}
       <Card title="Devices" id="devices">
-        {s === undefined ? <Pending /> : s.devices === "waiting" ? <Waiting what="devices" /> : s.devices.length === 0 ? <p className="muted">Only this computer.</p> : (
+        {s === undefined ? <Pending /> : s.devices === "waiting" ? <Waiting what="devices" /> : s.devices.length === 0 ? <p className="muted">Only this environment.</p> : (
           <ul className="kv">
             {s.devices.map((d) => (
               <li key={d.id} data-device={d.id}>
-                <span>{d.name}{d.here === true ? " (this computer)" : ""}</span>
+                <span>{d.name}{d.here === true ? " (this environment)" : ""}</span>
                 <span className="muted" data-device-seen>{KIND_WORDS[d.kind] ?? d.kind} · {seenWords(d)}</span>
                 {d.here === true ? null : <button type="button" className="text-button" aria-label={`Remove ${d.name}`} onClick={() => void bridge().removeDevice(d.id).then(() => setDeviceNote("Look for the card to confirm removing it."))}>Remove</button>}
               </li>

@@ -52,7 +52,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  *  runs on this computer through them (the harness's own built-in call is the one that stays here), so a run here is refused. */
 function makeExec(): MossExecTools {
   return createMossExecTools({
-    local: () => async () => { throw new Error("the proof runs nothing through MOSS's exec tools on this computer"); },
+    local: () => async () => { throw new Error("the proof runs nothing through MOSS's exec tools on this environment"); },
     patch: { tempDir: () => tmp, home: tmp },
   });
 }
@@ -331,11 +331,11 @@ function judge(f: { harness: string; studio: TestComputer; beta: TestComputer; c
   // (a) the file changes only on Beta's disk; this computer's copy is untouched
   if (!fileOn(f.beta, "proj/from-studio.txt")) problems.push("(a) the transferred file isn't on Beta's disk");
   else if (readFileSync(join(f.beta.home, "proj", "from-studio.txt"), "utf8") !== "a note from Studio\n") problems.push("(a) the transferred file on Beta holds other text");
-  if (fileOn(f.studio, "proj/from-studio.txt")) problems.push("(a) the transferred file also appeared on this computer");
-  if (readFileSync(join(f.studio.home, "proj", "note.txt"), "utf8") !== "a note from Studio\n") problems.push("(a) this computer's own copy changed");
+  if (fileOn(f.studio, "proj/from-studio.txt")) problems.push("(a) the transferred file also appeared on this environment");
+  if (readFileSync(join(f.studio.home, "proj", "note.txt"), "utf8") !== "a note from Studio\n") problems.push("(a) this environment's own copy changed");
   if (f.exec) {
     if (!fileOn(f.beta, "proj/patched.txt")) problems.push("(a) E1d: apply_patch's file isn't on Beta's disk");
-    if (fileOn(f.studio, "proj/patched.txt")) problems.push("(a) E1d: apply_patch's file landed on this computer");
+    if (fileOn(f.studio, "proj/patched.txt")) problems.push("(a) E1d: apply_patch's file landed on this environment");
   }
   if (f.exec) {
     // (a) the read-back and the continued command ran on Beta: their text is Beta's file and Beta's answer
@@ -352,20 +352,20 @@ function judge(f: { harness: string; studio: TestComputer; beta: TestComputer; c
   for (const tool of ["attach_environment", "transfer_files", "view_image", ...(f.exec ? ["apply_patch", "exec_command"] : [])]) {
     const c = mine(tool);
     if (c === undefined) { problems.push(`(b) no call of ${tool} was recorded`); continue; }
-    if (c.display === undefined) { problems.push(`(b) ${tool} shows no computer beside it (title ${JSON.stringify(c.title)}, status ${c.status})`); continue; }
+    if (c.display === undefined) { problems.push(`(b) ${tool} shows no environment beside it (title ${JSON.stringify(c.title)}, status ${c.status})`); continue; }
     const wants = tool === "attach_environment" ? c.display.value : c.display.label;
     if (wants !== "Beta") problems.push(`(b) ${tool} names ${JSON.stringify(wants)}, not Beta`);
   }
   const own = f.calls.filter((c) => c.kind === "execute" && !/moss_|mcp[_.]/.test(c.title));
   const ownLocal = own.find((c) => /local-marker/.test(`${c.title} ${c.rawInput} ${c.output ?? ""}`)) ?? (own.length === 1 ? own[0] : undefined);
   if (ownLocal === undefined) problems.push(`(b) the harness's own built-in call isn't among the recorded calls (execute calls: ${own.map((c) => JSON.stringify(c.title)).join(", ") || "none"}; what the harness answered the stand-in's call: ${f.builtinReply === undefined ? "no further request came" : JSON.stringify(f.builtinReply.slice(0, 600))}; the wire lines naming the call's file: ${f.builtinWire === undefined || f.builtinWire.length === 0 ? "none (the adapter sent no update for it)" : f.builtinWire.join(" || ")})`);
-  else if (!(ownLocal.displayTitle ?? "").endsWith("ran on this computer")) problems.push(`(b) the built-in call isn't shown as ran on this computer (title ${JSON.stringify(ownLocal.title)}, displayTitle ${JSON.stringify(ownLocal.displayTitle)})`);
+  else if (!(ownLocal.displayTitle ?? "").endsWith("ran on this environment")) problems.push(`(b) the built-in call isn't shown as ran on this environment (title ${JSON.stringify(ownLocal.title)}, displayTitle ${JSON.stringify(ownLocal.displayTitle)})`);
   // (c) its own tools stay present, and its own call works and stays here
   for (const t of f.builtinsDeclared) if (!f.requestTools.some((r) => r.includes(t))) problems.push(`(c) the harness's own ${t} is missing from its request`);
-  if (!f.ownMarkerLocal) problems.push("(c) the built-in call's file isn't on this computer");
+  if (!f.ownMarkerLocal) problems.push("(c) the built-in call's file isn't on this environment");
   if (fileOn(f.beta, "proj/local-marker")) problems.push("(c) the built-in call's file appeared on Beta");
   // the instruction reaches the model
-  if (!f.instructionSeen) problems.push("the instruction (attached: the MOSS tools act on the attached computer) isn't in the model's request");
+  if (!f.instructionSeen) problems.push("the instruction (attached: the MOSS tools act on the attached environment) isn't in the model's request");
   for (const s of ["attach", "transfer", "picture", "built-in", ...(f.exec ? ["patch", "read-back", "stdin-start", "stdin-answer"] : [])]) if (!f.served.includes(s)) problems.push(`the model's script never reached ${s} (served: ${f.served.join(", ")})`);
   return { harness: f.harness, problems, calls: f.calls, served: f.served, requestTools: f.requestTools, note: "" };
 }
@@ -426,7 +426,7 @@ const codexReady = ON && process.env["CODEX_PATH"] !== undefined && process.env[
 const claudeReady = ON && process.env["CLAUDE_PATH"] !== undefined && process.env["CLAUDE_ACP_ENTRY"] !== undefined;
 
 proof("Codex (codex-acp) through MOSS's real manager and bridge", () => {
-  test.skipIf(!codexReady)("attached: the file changes only on Beta, every call shows its computer, the built-in call stays here, nothing of Codex's is hidden", async () => {
+  test.skipIf(!codexReady)("attached: the file changes only on Beta, every call shows its environment, the built-in call stays here, nothing of Codex's is hidden", async () => {
     const codex = process.env["CODEX_PATH"]!;
     const model = await directModel(codex);
     const r = await task({
@@ -461,7 +461,7 @@ proof("Codex (codex-acp) through MOSS's real manager and bridge", () => {
 });
 
 proof("Claude Code (claude-agent-acp) through MOSS's real manager and bridge", () => {
-  test.skipIf(!claudeReady)("attached: the file changes only on Beta, every call shows its computer, the built-in call stays here, nothing of Claude Code's is hidden", async () => {
+  test.skipIf(!claudeReady)("attached: the file changes only on Beta, every call shows its environment, the built-in call stays here, nothing of Claude Code's is hidden", async () => {
     const r = await task({
       id: "claude-code", entry: process.env["CLAUDE_ACP_ENTRY"]!,
       env: (url) => ({

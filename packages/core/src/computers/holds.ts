@@ -40,7 +40,7 @@ export function serveHolds(o: { transport: LinkTransport; registry: CoreComputer
   const takenBy = new Map<string, string>();
   const offs: Unsubscribe[] = [];
   const guard = (from: string) => {
-    if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+    if (!o.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
   };
   offs.push(t.handle("computer.takeHold", (raw, from) => {
     guard(from);
@@ -111,7 +111,7 @@ export class HoldRouter {
 
   async takeHold(req: HoldRequest): Promise<HoldView> {
     const c = this.#registry.get(req.computer);
-    if (!c) throw new ContractError("not_found", `no computer ${req.computer}`);
+    if (!c) throw new ContractError("not_found", `no environment ${req.computer}`);
     if (c.name === this.#registry.self().name) return this.#registry.takeHold({ ...req, computer: c.name });
     if (c.state !== "online") throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
     const r = await this.#request<{ hold: HoldView }>(c.name, c.device, "computer.takeHold", { target: req.target, pluginId: req.pluginId, ...(req.session ? { session: req.session } : {}) });
@@ -153,7 +153,7 @@ export class HoldRouter {
   /** The holds on a computer's screen, from that computer. */
   async holds(computer: string): Promise<{ holds: HoldView[]; userWorking: boolean }> {
     const c = this.#registry.get(computer);
-    if (!c) throw new ContractError("not_found", `no computer ${computer}`);
+    if (!c) throw new ContractError("not_found", `no environment ${computer}`);
     if (c.name === this.#registry.self().name) return { holds: this.#registry.holds(c.name), userWorking: this.#registry.userWorking(c.name).length > 0 };
     if (c.state !== "online") throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
     return this.#request(c.name, c.device, "computer.holds", {});

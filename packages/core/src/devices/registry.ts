@@ -1010,7 +1010,7 @@ const WINDOWS_DEVICE_NAMES = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 /** Why `name` can't be a computer's tree name, by lane J's rules (letters, digits and single hyphens, at most 63, and
  *  no name Windows keeps for a device); null when it can. */
 export function computerNameProblem(name: string): string | null {
-  if (name.length === 0 || name.length > 63 || !COMPUTER_NAME_RE.test(name)) return "a computer's name is letters, digits and hyphens";
+  if (name.length === 0 || name.length > 63 || !COMPUTER_NAME_RE.test(name)) return "an environment's name is letters, digits and hyphens";
   if (WINDOWS_DEVICE_NAMES.test(name)) return `${name} is a name Windows keeps for a device`;
   return null;
 }

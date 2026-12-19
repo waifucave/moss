@@ -390,7 +390,7 @@ describe("pairing links: the files a phone's Camera needs", () => {
     expect(checkSite(known.out).problems).toEqual([]);
   }, 60_000);
 
-  test("the QR the computers show points at this site, at each app's own path (the computer's and the site's lists agree)", () => {
+  test("the QR the environments show points at this site, at each app's own path (the environment's and the site's lists agree)", () => {
     expect(PAIR_LINK_BASE).toBe(`https://${PAIR_HOST}/pair/`);
     expect(PAIR_APPS.map((a) => a.app)).toEqual(PHONE_APPS.map((a) => a.key));
     expect(PAIR_APPS.map((a) => a.name)).toEqual(PHONE_APPS.map((a) => a.name));
@@ -566,8 +566,8 @@ describe("removing MOSS, as the page says", () => {
     expect(panel).toContain(">Delete the conversation with {rec.name}</button>");
     expect(panel).toContain(">Delete {rec.name}</button>");
     expect(settings).toContain('<Card title="Archived bots"');
-    expect(src("packages", "core", "src", "deletion", "session-rpc.ts")).toContain('"Your other computers keep their copies until you delete it there too. This computer never takes them back."');
-    expect(archiving).toContain("Your other computers keep their copies until you delete it there too, and this computer never takes them back.");
+    expect(src("packages", "core", "src", "deletion", "session-rpc.ts")).toContain('"Your other environments keep their copies until you delete it there too. This environment never takes them back."');
+    expect(archiving).toContain("Your other environments keep their copies until you delete it there too, and this environment never takes them back.");
     expect(src("packages", "cli", "src", "delete-cli.ts")).toContain('export const DELETE_WORD = "DELETE"');
     expect(archiving).toContain("after you type DELETE");
   });
@@ -634,7 +634,7 @@ describe("the reference pages name what the SDK and the engine really have", () 
     for (const key of ["attach", "model", "level", "send", "stop"]) expect(composer).toContain(`\`${key}\``);
   });
 
-  test("the computers page's server commands are the ones the engine has", () => {
+  test("the environments page's server commands are the ones the engine has", () => {
     // Read from the source, not imported: server-install.ts imports the whole engine, which the site's typecheck doesn't take.
     const SERVER_USAGE = /export const SERVER_USAGE = "([^"]+)"/.exec(readFileSync(join(REPO_ROOT, "packages", "cli", "src", "server-install.ts"), "utf8"))![1]!;
     expect(SERVER_USAGE).toContain("server install");
@@ -661,7 +661,7 @@ describe("the sandbox page's network sentence", () => {
     expect(win).toContain('...(o.networkOpen === true ? ["--network-open"] : [])');
     expect(win).toContain('...(o.allowLoopback === true ? ["--allow-loopback"] : [])');
     expect(win).toContain("if (wfp.allowLoopback !== wantLoopback) return no(");
-    expect(page).toContain("except to your own computer's loopback address (127.0.0.1 and ::1)");
+    expect(page).toContain("except to your own environment's loopback address (127.0.0.1 and ::1)");
     expect(page).toContain("other bots' commands, can reach it too");
     // No grant gives a command the network.
     expect(src("approvals", "request-access.ts")).toContain("Network access for shell commands isn't available yet");

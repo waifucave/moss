@@ -136,7 +136,7 @@ export function ScreenPanel({ props, sources }: ScreenEntryProps & { sources?: S
       {shown === undefined && streams !== undefined && core !== undefined ? (
         <div className="cl-screen__picker" data-screen-picker>
           {computers === undefined ? <p className="cl-screen__note">Reading your computers…</p> : computers.length === 0 ? <p className="cl-screen__note" data-screen-none>You have no other computer to watch.</p> : (
-            <ul className="cl-screen__list" aria-label="Your computers">
+            <ul className="cl-screen__list" aria-label="Your environments">
               {computers.map((c) => (
                 <li key={c.name}>
                   <button type="button" className="cl-screen__computer" data-computer={c.name} aria-pressed={computer === c.name} disabled={c.state !== "online" || !c.hasDisplay} onClick={() => setComputer(c.name)}>

@@ -206,7 +206,7 @@ export interface AgentPauseGate {
 /** The ACP call kinds a harness's own tools make that act on a computer. */
 const OWN_TOOL_KINDS: ReadonlySet<string> = new Set(["execute", "edit", "delete", "move"]);
 /** The guard's word (`AgentDriverOptions.ownCallNote`), verbatim. */
-export const OWN_CALL_NOTE = "ran on this computer";
+export const OWN_CALL_NOTE = "ran on this environment";
 
 /** A bridge token this close to its expiry is renewed at the next turn. */
 const TOKEN_RENEW_MARGIN_MS = 60 * 60_000;
@@ -551,9 +551,9 @@ export class AgentManager {
    *  a root that now leads somewhere other than where it led at the start is no longer held (`#childCommandsHeld`). */
   #rootAsAsked(root: string): string {
     const loc = this.#o.tree.resolve(root);
-    if (loc.area !== "home") throw new ContractError("refused", "an agent's root folder is a folder in a computer's home (home/<Computer>/…)");
+    if (loc.area !== "home") throw new ContractError("refused", "an agent's root folder is a folder in an environment's home (home/<Environment>/…)");
     if (loc.computer !== this.#o.computer) {
-      throw new ContractError("refused", `${root} is on ${loc.computer}; an agent runs on the computer that holds its root, which comes with K-M3`);
+      throw new ContractError("refused", `${root} is on ${loc.computer}; an agent runs on the environment that holds its root, which comes with K-M3`);
     }
     return loc.path;
   }
@@ -660,7 +660,7 @@ export class AgentManager {
    *  refusal reaches the bot at once; then the session opens here, as for a local agent. */
   async #startRemote(req: AgentRequest, computer: string): Promise<{ sessionId: string; transcript: string }> {
     const peers = this.#peers;
-    if (!peers) throw new ContractError("refused", `this computer has no link to ${computer} yet, so the agent can't run there`);
+    if (!peers) throw new ContractError("refused", `this environment has no link to ${computer} yet, so the agent can't run there`);
     const loc = this.#o.tree.resolve(req.root);
     if (loc.area !== "home" || loc.computer !== computer) {
       throw new ContractError("refused", `an agent on ${computer} works in a folder of ${computer}'s home (home/${computer}/…)`);
@@ -750,7 +750,7 @@ export class AgentManager {
   openForPeer(o: PeerOpen, device: string): { rebound: boolean; pluginId: string } {
     const have = this.#entries.get(o.id);
     if (have) {
-      if (!have.peer) throw new ContractError("refused", `${o.id} is one of this computer's own agents`);
+      if (!have.peer) throw new ContractError("refused", `${o.id} is one of this environment's own agents`);
       if (have.peer.device === device) return { rebound: false, pluginId: have.backend.pluginId };
       have.peer.device = device;
       return { rebound: true, pluginId: have.backend.pluginId };
@@ -764,7 +764,7 @@ export class AgentManager {
     if (backend.quirks.placement !== "local") throw new ContractError("refused", `${o.backend} runs in its vendor's cloud, which doesn't start yet`);
     const rootPath = this.#rootPath(o.root);
     const peers = this.#peers;
-    if (!peers) throw new ContractError("refused", "this computer serves no other computer's agents yet");
+    if (!peers) throw new ContractError("refused", "this environment serves no other environment's agents yet");
     const transcript = new AgentTranscript(this.#o.home, o.id, o.bot, undefined, { sink: (file, text) => peers.sendTranscript(entry.peer!.device, o.id, file, text) });
     const who = { ...(o.bot === undefined ? {} : { bot: o.bot }), ...(o.parent === undefined ? {} : { parent: o.parent }) };
     const daemon: DaemonAgentRecord = {
@@ -989,7 +989,7 @@ export class AgentManager {
   /** A: an agent this computer's bot placed on another computer, after this daemon restarted: its session is opened
    *  here again, and its first turn opens the agent there again, resuming its own session. */
   #reattachRemote(view: SessionView, refuse: (why: string) => boolean, refuseForGood: (why: string) => boolean): boolean {
-    if (!this.#peers) return refuse(`it runs on ${view.computer}, and this computer has no link yet`);
+    if (!this.#peers) return refuse(`it runs on ${view.computer}, and this environment has no link yet`);
     if (this.#remote.has(view.id)) return false;
     if (!view.backend || !view.root) return refuseForGood("the host's view names no backend or root");
     if ((view.kind === "agent") !== (view.bot !== undefined)) return refuseForGood("its kind and its bot disagree");
@@ -1435,7 +1435,7 @@ export class AgentManager {
       fields: {
         // The agent's name comes from a plugin or a registry entry, so it is a row of its own (a name), never a word of the engine's sentence.
         title: { type: "text", text: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Download ${n}'s adapter?`, "Download an agent's adapter from npm?") },
-        what: { type: "text", text: "The agent below doesn't speak ACP itself, so MOSS runs an adapter for it: the package named below, from npm. It is code from npm that MOSS will run on this computer to talk to the agent, not MOSS's own. MOSS checks each download against a fingerprint its plugin names before anything is unpacked or run. Nothing is downloaded unless you say yes." },
+        what: { type: "text", text: "The agent below doesn't speak ACP itself, so MOSS runs an adapter for it: the package named below, from npm. It is code from npm that MOSS will run on this environment to talk to the agent, not MOSS's own. MOSS checks each download against a fingerprint its plugin names before anything is unpacked or run. Nothing is downloaded unless you say yes." },
         computer: { type: "text", text: e.computer },
         source: { type: "rows", rows: [
           { label: "Agent's name", value: sealedText(name, 200), name: true },
@@ -1447,7 +1447,7 @@ export class AgentManager {
         ] },
         detail: { type: "rows", rows: [
           { label: "Runs on", value: "MOSS's own runtime, never your own node" },
-          ...(offer.uses.length === 0 ? [] : [{ label: "Drives, from your computer", value: sealedText(offer.uses.join(", "), 4000) }]),
+          ...(offer.uses.length === 0 ? [] : [{ label: "Drives, from your environment", value: sealedText(offer.uses.join(", "), 4000) }]),
           ...(offer.again === undefined ? [] : [{ label: "Why again", value: sealedText(offer.again, 4000) }]),
         ] },
       },
@@ -1495,7 +1495,7 @@ export class AgentManager {
         ] },
         detail: { type: "rows", rows: [
           { label: "Runs on", value: "MOSS's own runtime, never your own node" },
-          ...(offer.uses.length === 0 ? [] : [{ label: "Drives, from your computer", value: sealedText(offer.uses.join(", "), 4000) }]),
+          ...(offer.uses.length === 0 ? [] : [{ label: "Drives, from your environment", value: sealedText(offer.uses.join(", "), 4000) }]),
           { label: "Gets from your environment", value: sealedText(e.backend.quirks.launch.envAllow.join(", ") || "nothing", 4000) },
           { label: "Sets in its environment", value: sealedText(Object.keys(e.backend.quirks.launch.envSet).join(", ") || "nothing", 4000) },
           ...(offer.again === undefined ? [] : [{ label: "Why again", value: sealedText(offer.again, 4000) }]),
@@ -1510,7 +1510,7 @@ export class AgentManager {
     t.mark("provide-adapter");
     const d = await e.backend.detect();
     t.mark("detect");
-    if (!d.installed) throw new ContractError("not_installed", d.reason ?? `${e.backend.id} isn't installed on this computer`);
+    if (!d.installed) throw new ContractError("not_installed", d.reason ?? `${e.backend.id} isn't installed on this environment`);
     if (!d.identityOk) throw new ContractError("refused", d.reason ?? `${e.backend.id}'s program isn't its publisher's`);
     const why: string[] = [];
     if (!d.sandboxed) {
@@ -1969,7 +1969,7 @@ export class AgentManager {
    *  approval level's mode). The agent may refuse it; a session that hasn't started has none to set. */
   async setOption(sessionId: string, option: string, value: string): Promise<void> {
     const e = this.#entries.get(sessionId);
-    if (!e) throw new ContractError("not_found", `no agent ${sessionId} on this computer`);
+    if (!e) throw new ContractError("not_found", `no agent ${sessionId} on this environment`);
     const s = e.driver.session;
     if (s?.setOption === undefined) throw new ContractError("refused", "this agent has no option to set yet");
     await s.setOption(option, value);
@@ -1982,7 +1982,7 @@ export class AgentManager {
     const r = this.#remote.get(sessionId);
     if (r) {
       const driver = r.driver as { setLevel?(level: Level): Promise<"now" | "at-turn-end"> };
-      if (driver.setLevel === undefined) throw new ContractError("refused", `the computer running ${sessionId} can't be told its level`);
+      if (driver.setLevel === undefined) throw new ContractError("refused", `the environment running ${sessionId} can't be told its level`);
       const applies = await driver.setLevel(level);
       r.daemon.chosen = level;
       writeAgentRecord(this.#o.home, r.daemon);
@@ -1993,12 +1993,12 @@ export class AgentManager {
     if (!e) {
       // A saved coding session of this computer that isn't running (not reopened yet): the level goes in its record and holds when it opens.
       const saved = this.#o.host.get(sessionId);
-      if (saved === undefined || saved.computer !== this.#o.computer) throw new ContractError("not_found", `no session ${sessionId} on this computer`);
-      if (saved.kind !== "coding") throw new ContractError("refused", "a bot uses its computer's level, set in Settings");
+      if (saved === undefined || saved.computer !== this.#o.computer) throw new ContractError("not_found", `no session ${sessionId} on this environment`);
+      if (saved.kind !== "coding") throw new ContractError("refused", "a bot uses its environment's level, set in Settings");
       this.#recordLevel(sessionId, level);
       return "now";
     }
-    if (e.bot !== undefined) throw new ContractError("refused", "a bot uses its computer's level, set in Settings");
+    if (e.bot !== undefined) throw new ContractError("refused", "a bot uses its environment's level, set in Settings");
     const before = this.#levelOf(e);
     const raises = levelAbove(peerLevel(e.level, level), before);
     if (e.peer === undefined) {
@@ -2019,7 +2019,7 @@ export class AgentManager {
 
   /** The session's own level in its record (the host's), which its view and the other computers' copies show. */
   #recordLevel(sessionId: string, level: Level): void {
-    if (this.#o.host.update === undefined) throw new ContractError("refused", "this computer can't record a session's level");
+    if (this.#o.host.update === undefined) throw new ContractError("refused", "this environment can't record a session's level");
     this.#o.host.update(sessionId, { level });
   }
 
@@ -2033,7 +2033,7 @@ export class AgentManager {
       return;
     }
     const e = this.#entries.get(sessionId);
-    if (!e) throw new ContractError("not_found", `no agent ${sessionId} on this computer`);
+    if (!e) throw new ContractError("not_found", `no agent ${sessionId} on this environment`);
     await e.driver.setModel(model, effort);
     // The agent started again after a failed turn starts on it.
     e.model = model;
@@ -2236,7 +2236,7 @@ export class AgentManager {
   setAttached(sessionId: string, computer: string): void {
     const e = this.#entries.get(sessionId);
     const group = e === undefined ? undefined : this.#groupFor(e);
-    if (group === undefined) throw new ContractError("not_found", "this session isn't attached to a computer by name");
+    if (group === undefined) throw new ContractError("not_found", "this session isn't attached to an environment by name");
     group.attach(computer);
   }
 
@@ -2346,7 +2346,7 @@ export class AgentManager {
       : r !== undefined ? { id: r.id, kind: r.bot === undefined ? "coding" : "agent", backend: r.backend, ...(r.bot === undefined ? {} : { bot: r.bot }), computer: r.computer, root: r.root }
       : undefined;
     if (facts === undefined || facts.bot === undefined) return undefined;
-    if (judge === undefined) return async () => "SendMessage was refused: this computer's approvals aren't running for agents here, so a bot's agent's message isn't sent.";
+    if (judge === undefined) return async () => "SendMessage was refused: this environment's approvals aren't running for agents here, so a bot's agent's message isn't sent.";
     const level = e === undefined ? r?.level : this.#routineLevelOf(e);
     const signal = e?.driver.currentSignal();
     const ctx: BridgeCallContext = {
@@ -2366,7 +2366,7 @@ export class AgentManager {
     if (!e) throw new ContractError("not_found", `no agent ${sessionId}`);
     // An agent run here for another computer's bot: that computer checks where it may go and delivers it.
     if (e.peer) {
-      if (!this.#peers) throw new ContractError("closed", "this computer has no link to the bot's computer");
+      if (!this.#peers) throw new ContractError("closed", "this environment has no link to the bot's environment");
       return this.#peers.sendMessage(e.peer.device, sessionId, text, to);
     }
     return this.#send(sessionId, text, to);
@@ -2503,7 +2503,7 @@ export function botChildPolicy(policy: SandboxPolicy, rootPath: string, userHome
     return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
   };
   const allowWrite = policy.allowWrite.filter((w) => w !== userHome && !holds(w));
-  if (allowWrite.length === 0) throw new ContractError("refused", "an agent a bot starts needs a temp folder to write, and this computer's fence names none");
+  if (allowWrite.length === 0) throw new ContractError("refused", "an agent a bot starts needs a temp folder to write, and this environment's fence names none");
   return { ...policy, allowWrite };
 }
 
@@ -2531,7 +2531,7 @@ export function botRootRefusalOnDisk(rootPath: string, userHome: string | undefi
  *  The fence's `checkAgentRoot` has already refused the MOSS home (every bot's folder is in it), a development folder
  *  and every fenced item. With no user home known, a bot starts no agent. */
 export function botRootRefusal(rootPath: string, userHome: string | undefined, os: Os): string | undefined {
-  if (userHome === undefined) return "can't be checked: this computer's home isn't known";
+  if (userHome === undefined) return "can't be checked: this environment's home isn't known";
   const rel = relative(userHome, rootPath);
   if (rel === "" ) return "is your whole home";
   if (rel.startsWith("..") || isAbsolute(rel)) return "isn't inside your home";

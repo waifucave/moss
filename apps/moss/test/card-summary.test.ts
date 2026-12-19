@@ -7,7 +7,7 @@ describe("a long path", () => {
     expect(shortenPath("/Users/me/Projects/some-very-long-client-name/another-long-folder/yet-another-folder/deep/a.md")).toBe("/Users/me/…(4 folders)/deep/a.md");
     expect(shortenPath("~/a/b.md")).toBe("~/a/b.md");
   });
-  test("a long Windows path is cut on its own backslashes, by its shape and not this computer's", () => {
+  test("a long Windows path is cut on its own backslashes, by its shape and not this environment's", () => {
     const long = "C:\\Users\\me\\Projects\\some-very-long-client-name\\another-long-folder\\yet-another-folder\\.git\\modules\\x\\config";
     expect(shortenPath(long)).toBe("C:\\Users\\me\\…(4 folders)\\.git\\…(1 folder)\\x\\config");
     const unc = "\\\\fileserver\\share\\Projects\\some-very-long-client-name\\another-long-folder\\yet-another-folder\\deep\\a.md";

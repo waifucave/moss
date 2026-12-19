@@ -980,9 +980,9 @@ async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ 
   if (path === undefined) throw r.refuse("pick the session's folder first");
   const listed = obj(await r.request("computer.list", {}));
   const self = (Array.isArray(listed.computers) ? listed.computers : []).map(obj).find((c) => c.link === "self");
-  if (typeof self?.name !== "string") throw r.refuse("this computer isn't known yet");
+  if (typeof self?.name !== "string") throw r.refuse("this environment isn't known yet");
   const root = homeTreePathOf(path, self.name);
-  if (root === undefined) throw r.refuse("a session works in a folder of this computer's home: pick one inside it");
+  if (root === undefined) throw r.refuse("a session works in a folder of this environment's home: pick one inside it");
   const got = obj(await r.request("agent.start", {
     backend: raw.backend, computer: self.name, root,
     ...(raw.model === undefined ? {} : { model: raw.model }), ...(raw.effort === undefined ? {} : { effort: raw.effort }), ...(raw.prompt === undefined ? {} : { prompt: raw.prompt }),

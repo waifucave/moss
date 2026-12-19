@@ -55,7 +55,7 @@ describe("names fade, never an ellipsis (docs/brand.md, the fade)", () => {
 });
 
 describe("the account row keeps the gear in view", () => {
-  test("this computer's name takes the room left, gives way first and fades; the gear keeps its size", () => {
+  test("this environment's name takes the room left, gives way first and fades; the gear keeps its size", () => {
     const rules = parseCss(css);
     const decl = (selector: string, property: string) =>
       rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((x) => x.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;

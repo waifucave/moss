@@ -158,7 +158,7 @@ export function resultMessage(tool: string, command: string, end: { how: RunHow;
     : end.how === "timed-out" ? `The ${tool} command the person allowed ran past its time limit${end.limitMs === undefined ? "" : ` (${durationWords(end.limitMs)})`} and was ended${after}:`
     : end.how === "bot" ? `The ${tool} command the person allowed was stopped by your TaskStop${after}:`
     : end.how === "paused" ? `The ${tool} command the person allowed was stopped because the person paused the bots${after}; it was not run again:`
-    : end.how === "moved" ? `The ${tool} command the person allowed was stopped because this computer stopped running your conversation${after}; it was not run again:`
+    : end.how === "moved" ? `The ${tool} command the person allowed was stopped because this environment stopped running your conversation${after}; it was not run again:`
     : end.how === "cut-off" ? `The ${tool} command the person allowed was cut off when MOSS stopped while it ran; it was not run again. What it printed until then is below:`
     : `The ${tool} command the person allowed could not start (${end.reason ?? "the sandbox refused it"}); it did not run:`;
   const lines = [head, fenced(tool, command)];
@@ -488,7 +488,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     if (res === undefined || res.text === "" || state.resultDelivered.has(callId)) return false;
     const k = cardKey(sessionId, callId);
     if (!deliversHere(sessionId)) {
-      if (!heldResults.has(k)) warn(`${sessionId}: how the allowed command ${callId} ran is kept until the bot's conversation runs on this computer again`);
+      if (!heldResults.has(k)) warn(`${sessionId}: how the allowed command ${callId} ran is kept until the bot's conversation runs on this environment again`);
       heldResults.add(k);
       watchGate();
       return false;
@@ -532,17 +532,17 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
   /** Why an allowed command can't start now, or undefined; `wait` when the bots are paused (it starts at the resume). */
   const hold = (sessionId: string, a: Asked): string | "wait" | undefined => {
     const runs = o.runs;
-    if (runs === undefined) return "this computer can't run approved commands in the background";
+    if (runs === undefined) return "this environment can't run approved commands in the background";
     const here = runs.here();
-    if (a.computer !== here) return `it was asked on ${a.computer}, and only that computer runs it`;
+    if (a.computer !== here) return `it was asked on ${a.computer}, and only that environment runs it`;
     const view = o.host.get(sessionId);
     if (view === undefined || view.kind !== "bot") return "its conversation is gone";
     if (view.computer !== here) return `your conversation runs on ${view.computer} now, not on ${here}, where it was asked`;
-    if (runs.gate !== undefined && !runs.gate.mayAct({ kind: "bot" })) return runs.gate.paused ? "wait" : `this computer (${here}) doesn't run the bots' conversations now`;
+    if (runs.gate !== undefined && !runs.gate.mayAct({ kind: "bot" })) return runs.gate.paused ? "wait" : `this environment (${here}) doesn't run the bots' conversations now`;
     const level = runs.levelOf(a.computer);
-    if (level === undefined) return "this computer's level can't be read now";
-    if (level === "read-only") return "this computer's level is read-only now";
-    if (a.level !== undefined && LEVELS.indexOf(level) < LEVELS.indexOf(a.level)) return `this computer's level was lowered since it was asked (from ${a.level} to ${level})`;
+    if (level === undefined) return "this environment's level can't be read now";
+    if (level === "read-only") return "this environment's level is read-only now";
+    if (a.level !== undefined && LEVELS.indexOf(level) < LEVELS.indexOf(a.level)) return `this environment's level was lowered since it was asked (from ${a.level} to ${level})`;
     if (!existsSync(a.cwd) || realOrSelf(a.cwd) !== a.cwd) return `its working folder (${a.cwd}) is gone`;
     const mine = { session: [...running.values()].filter((r) => r.sessionId === sessionId).length, all: running.size };
     return runs.cap?.(sessionId, mine);
@@ -726,8 +726,8 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
       if (grant === undefined) return undefined;
       const why = !existsSync(grant.cwd) ? `its working folder (${grant.cwd}) is gone`
         : cwd !== grant.cwd ? `it was allowed in ${grant.cwd}, and this conversation now works in ${cwd}`
-        : levelNow === "read-only" ? "this computer's level is read-only now"
-        : levelNow !== undefined && grant.level !== undefined && LEVELS.indexOf(levelNow) < LEVELS.indexOf(grant.level) ? `this computer's level was lowered since it was asked (from ${grant.level} to ${levelNow})`
+        : levelNow === "read-only" ? "this environment's level is read-only now"
+        : levelNow !== undefined && grant.level !== undefined && LEVELS.indexOf(levelNow) < LEVELS.indexOf(grant.level) ? `this environment's level was lowered since it was asked (from ${grant.level} to ${levelNow})`
         : undefined;
       // Recorded before the command runs or is refused: the grant is used once, whatever happens next.
       try {

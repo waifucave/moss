@@ -57,7 +57,7 @@ test("the doors refuse until the agents are up: a code-agent client is told to t
   const doors = lateAgentDoors(handlers);
   await expect(doors.codeAgent.open({ connId: 1, clientName: "x", toClient: () => {}, end: () => {} }, { cwd: "/" })).rejects.toThrow(/isn't running on this computer yet/);
   expect(() => doors.codeAgent.input(1, "{}")).toThrow(/isn't running/);
-  expect(await doors.bridge.gate.accept("token", "s_1", 1)).toEqual({ ok: false, reason: "no agents are running on this computer" });
+  expect(await doors.bridge.gate.accept("token", "s_1", 1)).toEqual({ ok: false, reason: "no agents are running on this environment" });
   expect(Object.keys(handlers)).toEqual([]);
 });
 

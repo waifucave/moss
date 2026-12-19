@@ -444,8 +444,8 @@ export class PluginServers {
     }
     for (const addr of this.#world.otherAddresses()) {
       if (await this.#world.connects(addr, s.port, 500)) {
-        this.#failedStart(s, child, `its port ${s.port} answers on another address of this computer`);
-        throw new ContractError("refused", `${s.name} answers on another address of this computer, not only on ${SERVER_HOST}, so it was stopped: start it listening on \${host}`);
+        this.#failedStart(s, child, `its port ${s.port} answers on another address of this environment`);
+        throw new ContractError("refused", `${s.name} answers on another address of this environment, not only on ${SERVER_HOST}, so it was stopped: start it listening on \${host}`);
       }
     }
     if (s.child !== child || !s.wanted) throw new ContractError("failed", `${s.name} was stopped while it started`);

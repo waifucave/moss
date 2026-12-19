@@ -45,7 +45,7 @@ describe("API errors become tool errors", () => {
     h.browser.failures.set("cdp:Page.reload", apiError("method_refused", "Page.reload isn't allowed"));
     expect((await h.call({ verb: "reload" })).content[0]!.text).toBe("The browser refused the reload: Page.reload isn't allowed");
     h.browser.failures.set("tabs", apiError("no_app", "the MOSS app isn't running"));
-    expect((await h.call({ verb: "tabs" })).content[0]!.text).toContain("The MOSS app isn't running on this computer");
+    expect((await h.call({ verb: "tabs" })).content[0]!.text).toContain("The MOSS app isn't running on this environment");
   });
 
   test("a code arriving as JSON-RPC error data, and an error with no code", async () => {

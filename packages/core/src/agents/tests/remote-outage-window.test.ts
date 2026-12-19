@@ -22,7 +22,7 @@ function windowFence(self: string, acting: () => boolean = () => true) {
   return leaseFence({ self, state: () => state, watch: () => () => {}, outlasting: () => (acting() ? { ...WINDOW } : undefined) });
 }
 
-describe("an agent on another computer, past the lease record's end with the holder acting on", () => {
+describe("an agent on another environment, past the lease record's end with the holder acting on", () => {
   test("the holder opens it there, and its events, transcript and turn end come back to the holder", async () => {
     const p = make({ b: { script: [[{ say: "Working. " }, { say: "Done in the window." }]] }, actFenceA: windowFence(STUDIO), actFenceB: windowFence(LAPTOP) });
     const r = await delegate(p);
@@ -32,7 +32,7 @@ describe("an agent on another computer, past the lease record's end with the hol
     expect(log).toEqual(expect.arrayContaining(["agent_started", "agent_text"]));
   });
 
-  test("the other computer's own agent open toward the holder is refused not_main", async () => {
+  test("the other environment's own agent open toward the holder is refused not_main", async () => {
     const p = make({ b: { script: [[{ say: "Done." }]] }, actFenceA: windowFence(STUDIO), actFenceB: windowFence(LAPTOP) });
     const laptop = await p.net.endpoint(LAPTOP).connect(STUDIO);
     const open = { id: "agent_window01", backend: "fake", root: "home/Studio/project1", bot: "alpha", parent: "s_alpha", paused: false, epoch: "laptop:1", fence: { ...WINDOW } };
@@ -41,7 +41,7 @@ describe("an agent on another computer, past the lease record's end with the hol
     expect(isContractError(await laptop.request("agent.message", { id: "agent_window01", text: "hi", fence: { ...WINDOW } }).catch((e: unknown) => e), "not_main")).toBe(true);
   });
 
-  test("once the other computer's own rule no longer names the holder, the holder's open is refused there", async () => {
+  test("once the other environment's own rule no longer names the holder, the holder's open is refused there", async () => {
     const p = make({ b: { script: [[{ say: "Done." }]] }, actFenceA: windowFence(STUDIO), actFenceB: windowFence(LAPTOP, () => false) });
     expect(isContractError(await delegate(p).catch((e: unknown) => e), "not_main")).toBe(true);
   });

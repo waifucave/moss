@@ -26,8 +26,8 @@ const need = () => {
 };
 const ASKER = { as: { kind: "core" } } as const;
 
-describe("a card going up and down, as the calling computer knows it", () => {
-  test("up before the user is asked, down after the answer, with the computer whose card it is and nothing else", async () => {
+describe("a card going up and down, as the calling environment knows it", () => {
+  test("up before the user is asked, down after the answer, with the environment whose card it is and nothing else", async () => {
     const events: (CardNoticeInfo | "asked")[] = [];
     let runs = 0;
     const out = await withAnswer(async (n) => { events.push("asked"); return { id: "a1", computer: n.computer } as never; }, { ...ASKER, cardNotice: (n) => events.push(n) }, async () => {
@@ -157,7 +157,7 @@ describe("through the door", () => {
     }
   }, 60_000);
 
-  test("a computer whose level asks nothing: the call goes as today and nothing is told", async () => {
+  test("an environment whose level asks nothing: the call goes as today and nothing is told", async () => {
     if (process.platform === "win32") return;
     const phone = await makePhone();
     const { alpha, beta } = await pair(phone);

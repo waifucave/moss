@@ -223,7 +223,7 @@ export function forbiddenIn(text: string, file: string, forbid: readonly Forbidd
   const out: string[] = [];
   for (const f of forbid) {
     const hit = typeof f.text === "string" ? f.text !== "" && text.includes(f.text) : f.text.test(text);
-    if (hit) out.push(`${file}: holds ${f.label}, a path of the computer that built it`);
+    if (hit) out.push(`${file}: holds ${f.label}, a path of the environment that built it`);
   }
   return out;
 }

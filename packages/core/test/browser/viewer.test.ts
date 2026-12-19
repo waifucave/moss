@@ -110,7 +110,7 @@ async function threeTabs(s: Setup): Promise<string[]> {
   return out;
 }
 
-describe("a phone watches a tab of the computer it is linked to", () => {
+describe("a phone watches a tab of the environment it is linked to", () => {
   test("it lists every tab it may watch: a bot's, a coding session's and its own, read-only", async () => {
     const s = setup();
     const ids = await threeTabs(s);
@@ -180,8 +180,8 @@ describe("a phone on a relayed link", () => {
   });
 });
 
-describe("another of the person's computers watches through peer.call", () => {
-  test("the person at the other computer lists all the tabs and streams one to their own device", async () => {
+describe("another of the person's environments watches through peer.call", () => {
+  test("the person at the other environment lists all the tabs and streams one to their own device", async () => {
     const s = setup();
     const [botTab] = await threeTabs(s);
     const user: Caller = { kind: "user", client: "app" };
@@ -197,7 +197,7 @@ describe("another of the person's computers watches through peer.call", () => {
     expect(s.wire.streams[0]!.kinds()).toEqual(["config", "key"]);
   });
 
-  test("a session of the other computer sees only its own tabs, as for every other call of a peer", async () => {
+  test("a session of the other environment sees only its own tabs, as for every other call of a peer", async () => {
     const s = setup();
     await threeTabs(s);
     const session: Caller = { kind: "session", sessionId: "s_remote", sessionKind: "coding" };

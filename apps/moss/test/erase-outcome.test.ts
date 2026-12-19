@@ -27,7 +27,7 @@ describe("the erase's result at MOSS's next connection", () => {
     const o = takeEraseResult(home);
     expect(o?.ok).toBe(true);
     // True on a brand-new install as well as after an erase.
-    expect(o?.message).toBe("MOSS is starting fresh on this computer.");
+    expect(o?.message).toBe("MOSS is starting fresh on this environment.");
     expect(existsSync(eraseResultPath(home))).toBe(false);
     expect(takeEraseResult(home)).toBeUndefined();
   });

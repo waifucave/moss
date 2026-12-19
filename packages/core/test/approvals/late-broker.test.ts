@@ -34,7 +34,7 @@ describe("the late broker", () => {
 
   test("parts that started without a broker: refused with why, at once", async () => {
     const late = lateApprovalBroker(Promise.resolve(undefined));
-    expect(((await late.request(okRequest as never).catch((e: unknown) => e)) as ContractError).message).toContain("aren't up on this computer");
+    expect(((await late.request(okRequest as never).catch((e: unknown) => e)) as ContractError).message).toContain("aren't up on this environment");
   });
 
   test("two switches of one found plugin while its card waits for the broker give one card", async () => {

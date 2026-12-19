@@ -480,8 +480,8 @@ describe("a local server's model (2026-11-24): offered after its answer expires,
   });
 });
 
-describe("a bot with a session another computer runs", () => {
-  test("bot.remove archives it whole and never stops the other computer's session from here", async () => {
+describe("a bot with a session another environment runs", () => {
+  test("bot.remove archives it whole and never stops the other environment's session from here", async () => {
     const home = tempDir();
     const clock = new FakeClock();
     const b = await recordsBoot(home, clock);

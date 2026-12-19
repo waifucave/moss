@@ -336,7 +336,7 @@ describe("2f Task 7: peripheral lease end-to-end gate", () => {
     // branch and raised the ONE outcome plan-immunity forbids for a chat session: an approval card.
     // Unreachable today (computer/peripheral isn't chat-eligible), but it's exactly the "every
     // comparison site handles chat explicitly" class of fix this slice otherwise claims closed.
-    test("chat policy (post-fix: the stored row genuinely reads 'chat') denies immediately — no approval card, chat never asks and has no computer tool anyway", async () => {
+    test("chat policy (post-fix: the stored row genuinely reads 'chat') denies immediately — no approval card, chat never asks and has no environment tool anyway", async () => {
       const c = await TestClient.connect(harness.socketPath);
       await c.hello(harness.harnessToken, "chat-leaser");
       const { result: created } = await c.request(METHODS.sessionCreate, { scope: "global", mode: "chat" });

@@ -136,7 +136,7 @@ export class PeerRoots {
     const s = this.#read();
     if (s === null) return `the record of the folders MOSS couldn't check (${this.#file}) can't be read`;
     const hit = [...this.#unchecked.values(), ...s.unchecked].find((u) => pathWithin(folder, u.path, "windows") || pathWithin(u.path, folder, "windows"));
-    return hit === undefined ? undefined : `a command from another computer left more in ${hit.path} than MOSS could check (${hit.why}); the person here has to look at it first, then clear it with \`moss device folders clear\``;
+    return hit === undefined ? undefined : `a command from another environment left more in ${hit.path} than MOSS could check (${hit.why}); the person here has to look at it first, then clear it with \`moss device folders clear\``;
   }
 
   /** Puts `folder` on the unchecked list (with the first reason): in this engine run at once, and in the record. A record
@@ -178,7 +178,7 @@ export class PeerRoots {
   async noteCall(folder: string, id: string, computer: string): Promise<string | undefined> {
     await this.start();
     const s = this.#read();
-    if (s === null) return `the record of the folders other computers' commands were given (${this.#file}) can't be read`;
+    if (s === null) return `the record of the folders other environments' commands were given (${this.#file}) can't be read`;
     const at = this.#now();
     const had = s.roots.find((r) => same(r.path, folder));
     if (had !== undefined) {
@@ -189,7 +189,7 @@ export class PeerRoots {
       if (roots === null) return "the sandbox's list of folders it already opened (srt-win user status) couldn't be read";
       s.roots.push({ path: folder, id, computer, first: at, last: at, wasRoot: roots.some((r) => same(r, folder)) });
     }
-    if (!this.#write(s)) return `the record of the folders other computers' commands were given (${this.#file}) can't be written`;
+    if (!this.#write(s)) return `the record of the folders other environments' commands were given (${this.#file}) can't be written`;
     this.#arm();
     return undefined;
   }
@@ -226,7 +226,7 @@ export class PeerRoots {
       }
       const now = this.#read();
       if (now !== null) { now.roots = now.roots.filter((x) => !same(x.path, path)); this.#write(now); }
-      this.#o.log?.(`[peer-folder] the grant another computer's commands had on ${path} was taken back`);
+      this.#o.log?.(`[peer-folder] the grant another environment's commands had on ${path} was taken back`);
       return true;
     });
   }

@@ -175,7 +175,7 @@ describe("settings.json", () => {
     expect(shellModeOf(undefined)).toBe("by-folder");
   });
 
-  test("the later write wins on both computers; a value that arrived is not made a new version", async () => {
+  test("the later write wins on both environments; a value that arrived is not made a new version", async () => {
     const { a, b } = await pair2();
     a.edit((s) => ({ ...s, titles: { enabled: false } }));
     await waitFor(() => loadSettings(b.path).titles?.enabled === false);
@@ -187,7 +187,7 @@ describe("settings.json", () => {
     for (const c of [a, b]) expect(c.sync.stream.meta("s:titles.enabled")).toMatchObject({ by: a.d.id, deleted: false });
   });
 
-  test("a removed key goes away on the other computer; a value that isn't valid here is refused", async () => {
+  test("a removed key goes away on the other environment; a value that isn't valid here is refused", async () => {
     const { a, b } = await pair2();
     a.edit((s) => ({ ...s, webSearch: { provider: "brave" } }));
     await waitFor(() => loadSettings(b.path).webSearch !== undefined);
@@ -202,7 +202,7 @@ describe("settings.json", () => {
     expect(src.accepts("s:provider")).toBe(true);
   });
 
-  test("a computer that was off catches up when its link comes up", async () => {
+  test("an environment that was off catches up when its link comes up", async () => {
     const w = await world(["Studio", "Laptop"]);
     w.at("Studio").edit((s) => ({ ...s, cleaner: { enabled: false } }));
     await w.link("Studio", "Laptop");
@@ -210,7 +210,7 @@ describe("settings.json", () => {
   });
 });
 
-describe("a setting changed on both computers while apart", () => {
+describe("a setting changed on both environments while apart", () => {
   const tree = (c: { d: { registry: { self(): { computer?: string; name: string } } } }) => c.d.registry.self().computer ?? c.d.registry.self().name;
 
   /** Studio and Laptop each change `edits` before they are linked; Laptop's change is the later. */
@@ -227,11 +227,11 @@ describe("a setting changed on both computers while apart", () => {
     return { w, a, b };
   }
 
-  test("a setting changed on both computers while apart tells the person once, naming the computer whose version was kept", async () => {
+  test("a setting changed on both environments while apart tells the person once, naming the environment whose version was kept", async () => {
     const { a, b } = await apart((s, who) => ({ ...s, titles: { enabled: who === "b" } }));
     await waitFor(() => a.notices.length > 0);
     await Bun.sleep(300);
-    const text = "Your automatic titles setting was changed on two of your computers at about the same time; the one from the computer shown is kept.";
+    const text = "Your automatic titles setting was changed on two of your environments at about the same time; the one from the environment shown is kept.";
     console.log(`row: Studio's notice: ${a.notices[0]!.text}`);
     expect(a.notices).toEqual([{ kind: "settings-sync-conflict", text, where: { computer: tree(b) } }]);
     expect(a.notices[0]!.text.includes(tree(a)) || a.notices[0]!.text.includes(tree(b))).toBe(false);
@@ -253,7 +253,7 @@ describe("a setting changed on both computers while apart", () => {
     expect(a.notices[0]!.where).toEqual({ computer: tree(b) });
   });
 
-  test("two clash bursts with different computer pairs give two notices", async () => {
+  test("two clash bursts with different environment pairs give two notices", async () => {
     const store = new EngineNoticeStore({ home: tmp(), minIntervalMs: 0 });
     const names: Record<string, string> = { d1: "Studio", d2: "Laptop", d3: "Pad" };
     const clashes = new ConflictNotifier({ kind: "settings-sync-conflict", notices: store, computerName: (d) => names[d]!, debounceMs: 20 });
@@ -267,7 +267,7 @@ describe("a setting changed on both computers while apart", () => {
     expect(list[0]!.text).not.toMatch(/Studio|Laptop|Pad/);
   });
 
-  test("two clashes of different items with the same computer kept: one notice naming both, and the computer only in where", () => {
+  test("two clashes of different items with the same environment kept: one notice naming both, and the environment only in where", () => {
     const store = new EngineNoticeStore({ home: tmp(), minIntervalMs: 0 });
     const clashes = new ConflictNotifier({ kind: "key-sync-conflict", notices: store, computerName: (d) => ({ d1: "Desk", d2: "Studio" })[d]!, debounceMs: 20 });
     clashes.add("OpenAI key", "d1", "d2");
@@ -275,11 +275,11 @@ describe("a setting changed on both computers while apart", () => {
     clashes.flush();
     const list = store.list().notices;
     expect(list).toHaveLength(1);
-    expect(list[0]!.text).toBe("Your OpenAI key and Exa key were changed on two of your computers at about the same time; the ones from the computer shown are kept.");
+    expect(list[0]!.text).toBe("Your OpenAI key and Exa key were changed on two of your environments at about the same time; the ones from the environment shown are kept.");
     expect(list[0]!.where).toEqual({ computer: "Desk" });
   });
 
-  test("two clashes apart in time with the same computer kept fold into one notice that says the newest sentence", () => {
+  test("two clashes apart in time with the same environment kept fold into one notice that says the newest sentence", () => {
     const store = new EngineNoticeStore({ home: tmp(), minIntervalMs: 0 });
     const clashes = new ConflictNotifier({ kind: "key-sync-conflict", notices: store, computerName: (d) => ({ d1: "Desk", d2: "Studio" })[d]!, debounceMs: 20 });
     clashes.add("OpenAI key", "d1", "d2");
@@ -289,10 +289,10 @@ describe("a setting changed on both computers while apart", () => {
     const list = store.list().notices;
     expect(list).toHaveLength(1);
     expect(list[0]!.count).toBe(2);
-    expect(list[0]!.text).toBe("Your Exa key was changed on two of your computers at about the same time; the one from the computer shown is kept.");
+    expect(list[0]!.text).toBe("Your Exa key was changed on two of your environments at about the same time; the one from the environment shown is kept.");
   });
 
-  test("a change made on one computer only tells nothing", async () => {
+  test("a change made on one environment only tells nothing", async () => {
     const { a, b } = await pair2();
     a.edit((s) => ({ ...s, titles: { enabled: false } }));
     await waitFor(() => loadSettings(b.path).titles?.enabled === false);
@@ -328,7 +328,7 @@ describe("plugin settings", () => {
 });
 
 describe("plugin synced stores", () => {
-  test("a store syncs whole, its moss. keys stay on each computer, and the later write wins", async () => {
+  test("a store syncs whole, its moss. keys stay on each environment, and the later write wins", async () => {
     const { a, b } = await pair2();
     // Each computer's own add-on hash (a `moss.` key) stays where it is.
     a.storeBackend.write("luna", { "moss.addon": "hash-on-a" });
@@ -345,7 +345,7 @@ describe("plugin synced stores", () => {
     expect(b.storeBackend.read("luna")["moss.addon"]).toBe("hash-on-b");
   });
 
-  test("a plugin's synced-store listener hears a change made on another computer, per key, and the plugin's UI layer is told as for a local write", async () => {
+  test("a plugin's synced-store listener hears a change made on another environment, per key, and the plugin's UI layer is told as for a local write", async () => {
     const { a, b } = await pair2();
     const heard: string[] = [];
     const told: string[] = [];
@@ -389,7 +389,7 @@ describe("who takes part", () => {
     expect(pushed).toEqual([]);
     const link = await phone.transport.connect(studio.d.id);
     expect(await link.request("sync.heads", { prefixes: ["settings:"] })).toEqual({ heads: {} });
-    await expect(link.request("sync.pull", { stream: "settings:all" })).rejects.toThrow("only a paired computer syncs");
+    await expect(link.request("sync.pull", { stream: "settings:all" })).rejects.toThrow("only a paired environment syncs");
   });
 });
 

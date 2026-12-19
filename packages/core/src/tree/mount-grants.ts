@@ -110,7 +110,7 @@ export class MountGrants {
     this.#sweep();
     const fileGrant = g.file !== undefined;
     const mine = [...this.#grants.values()].filter((x) => x.device === g.device && (x.file !== undefined) === fileGrant);
-    if (mine.length >= (fileGrant ? MOUNT_FILE_GRANTS_PER_DEVICE : MOUNT_GRANTS_PER_DEVICE)) throw new ContractError("refused", "too many write grants from your computer at once");
+    if (mine.length >= (fileGrant ? MOUNT_FILE_GRANTS_PER_DEVICE : MOUNT_GRANTS_PER_DEVICE)) throw new ContractError("refused", "too many write grants from your environment at once");
     const grant: MountGrant = { ...g, id: `mg_${randomBytes(16).toString("hex")}`, expiresAt: this.o.now() + Math.min(Math.max(1, ttlMs), MOUNT_GRANT_MAX_MS) };
     this.#grants.set(grant.id, grant);
     if (fileGrant && o.adopt !== false) {
@@ -279,7 +279,7 @@ export class MountGrants {
       for (const r of reals) if (!exactlyWithin(r, g.real, this.o.os)) return refuse(`${g.folder} is the folder this command may write; this is outside it`);
     }
     const level = strictestLevel([ownLevel ?? g.level, g.level, ...(callLevel === undefined ? [] : [callLevel])])!;
-    if (levelDecision(level, effect) === "deny") return refuse("this computer's level no longer lets another computer change files");
+    if (levelDecision(level, effect) === "deny") return refuse("this environment's level no longer lets another environment change files");
     if (g.file !== undefined) g.expiresAt = this.o.now() + MOUNT_GRANT_MAX_MS;
   }
 

@@ -227,7 +227,7 @@ describe("the synced plugin list on the record stream", () => {
     expect(b.opened.registry.get("luna")).toBeUndefined();
     expect(existsSync(join(b.home, "plugins", "luna"))).toBe(false);
     expect(b.sync.list.problems()[0]?.why).toContain("another tree");
-    expect(b.notices.join("\n")).toContain("plugin-sync: The plugin luna from your other computer wasn't added here: its index lists another tree");
+    expect(b.notices.join("\n")).toContain("plugin-sync: The plugin luna from your other environment wasn't added here: its index lists another tree");
     // Its record is still B's to pass on, as it arrived.
     expect(b.sync.list.read("luna")).toEqual(a.sync.list.read("luna")!);
   });
@@ -288,12 +288,12 @@ describe("the synced plugin list on the record stream", () => {
     const bot = await refused({ id: "luna", target: "cards", computers: ["Beta"] }, BOT);
     const wrong = await refused({ id: "luna", target: "nope", computers: ["Beta"] }, APP);
     const stranger = await refused({ id: "luna", target: "cards", computers: ["Gamma"] }, APP);
-    console.log(`row: setComputers refused: from a bot "${bot}"; an unknown server "${wrong}"; an unknown computer "${stranger}"`);
-    expect([bot === "applied", wrong, stranger]).toEqual([false, expect.stringContaining("no local server"), expect.stringContaining("not one of your computers")]);
+    console.log(`row: setComputers refused: from a bot "${bot}"; an unknown server "${wrong}"; an unknown environment "${stranger}"`);
+    expect([bot === "applied", wrong, stranger]).toEqual([false, expect.stringContaining("no local server"), expect.stringContaining("not one of your environments")]);
     expect(await a.m["plugin.setComputers"]!({ id: "luna", target: "cards", computers: ["Beta"] }, APP)).toEqual({ applied: true });
-    await waitFor("computers on B", () => b.sync.list.computersOf("luna") !== undefined);
+    await waitFor("environments on B", () => b.sync.list.computersOf("luna") !== undefined);
     const detail = (await b.m["plugin.get"]!({ id: "luna" }, APP)) as { plugin: { computers?: unknown } };
-    console.log(`row: computers on B ${JSON.stringify(detail.plugin.computers)}; ticks before B's OK: A=${JSON.stringify([...a.ticks])} B=${JSON.stringify([...b.ticks])}`);
+    console.log(`row: environments on B ${JSON.stringify(detail.plugin.computers)}; ticks before B's OK: A=${JSON.stringify([...a.ticks])} B=${JSON.stringify([...b.ticks])}`);
     expect(detail.plugin.computers).toEqual({ cards: ["Beta"] });
     expect([a.ticks.get("luna-cards"), b.ticks.has("luna-cards")]).toEqual([false, false]);
     await b.opened.registry.approve("luna", hash);
@@ -336,8 +336,8 @@ describe("the synced plugin list on the record stream", () => {
       const copy = await link.request(PLUGIN_COPY_LINK.files, { id: "luna", treeHash: hash }).then(() => "answered", (e: Error) => e.message);
       console.log(`row: ${n}: heads ${JSON.stringify(heads)}; pull "${pull}"; copy "${copy}"`);
       expect(heads).toEqual({ heads: {} });
-      expect(pull).toContain("only a paired computer syncs");
-      expect(copy).toContain("only a paired computer copies a plugin");
+      expect(pull).toContain("only a paired environment syncs");
+      expect(copy).toContain("only a paired environment copies a plugin");
     }
   });
 
@@ -361,7 +361,7 @@ describe("the synced plugin list on the record stream", () => {
     expect([onB.treeHash, onB.state]).toEqual([r.treeHash, "found"]);
   });
 
-  test("the list's order follows the records' ranks, the same on each computer", async () => {
+  test("the list's order follows the records' ranks, the same on each environment", async () => {
     const w = await world(["Alpha", "Beta"]);
     const one = await onIndex(w, "one", tree("one"));
     const two = await onIndex(w, "two", tree("two"));
@@ -392,7 +392,7 @@ async function editTree(c: Computer, id: string, text: string): Promise<string> 
   return c.opened.registry.get(id)!.treeHash!;
 }
 
-describe("a newer tree from another computer is held back, never overwritten", () => {
+describe("a newer tree from another environment is held back, never overwritten", () => {
   test("held on B; B's switch while held reaches A under A's tree; a restart of B doesn't flip it back; B updating settles it", async () => {
     const { w, a, b } = await twoWithLuna();
     const t1 = await installOn(a, "luna", false);
@@ -440,7 +440,7 @@ describe("a clash on the plugin list", () => {
     return { w, a, b };
   };
 
-  test("a plugin's switch changed on both computers while apart tells the person, naming the kept computer", async () => {
+  test("a plugin's switch changed on both environments while apart tells the person, naming the kept environment", async () => {
     const { w, a, b } = await apartWithLuna();
     a.opened.registry.setSwitches("luna", { enabled: false });
     await a.sync.stream.changed("luna");
@@ -452,12 +452,12 @@ describe("a clash on the plugin list", () => {
     const winner = a.sync.stream.meta("luna")!.by;
     const kept = winner === b.d.id ? b.name : a.name;
     const name = a.opened.registry.get("luna")!.manifest?.name;
-    const text = `plugin-sync-conflict: Your ${name} in your plugin list was changed on two of your computers at about the same time; the one from the computer shown is kept. [${kept}]`;
+    const text = `plugin-sync-conflict: Your ${name} in your plugin list was changed on two of your environments at about the same time; the one from the environment shown is kept. [${kept}]`;
     console.log(`row: ${a.notices.join(" | ")}`);
     expect(a.notices.filter((n) => n.startsWith("plugin-sync-conflict:"))).toEqual([text]);
   });
 
-  test("a change made on one computer only tells nothing", async () => {
+  test("a change made on one environment only tells nothing", async () => {
     const { a, b } = await twoWithLuna();
     await installOn(a, "luna");
     await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
@@ -468,7 +468,7 @@ describe("a clash on the plugin list", () => {
   });
 });
 
-describe("opting a computer out", () => {
+describe("opting an environment out", () => {
   test("B opted out: B removes the plugin (its data kept) and doesn't install it; A keeps it; opted back in, B installs it again", async () => {
     const { a, b } = await twoWithLuna();
     await installOn(a, "luna", false);
@@ -543,8 +543,8 @@ describe("the plugin copy method refuses what it doesn't serve", () => {
   });
 });
 
-describe("each computer's own reading of an install settles", () => {
-  test("a folder found on two computers settles, with no further writes", async () => {
+describe("each environment's own reading of an install settles", () => {
+  test("a folder found on two environments settles, with no further writes", async () => {
     const w = await world(["Alpha", "Beta"]);
     w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
     const a = await w.open("Alpha");
@@ -587,7 +587,7 @@ describe("each computer's own reading of an install settles", () => {
 });
 
 describe("a local plugin opted back in on B itself", () => {
-  test("is copied again from the computer that sent its record", async () => {
+  test("is copied again from the environment that sent its record", async () => {
     const w = await world(["Alpha", "Beta"]);
     w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
     const a = await w.open("Alpha");
@@ -639,7 +639,7 @@ describe("started as the daemon starts it", () => {
 });
 
 describe("plugin.setOptedOut", () => {
-  test("served for the user only (a bot or a plugin is refused), by computer name; the computer named leaves the plugin off", async () => {
+  test("served for the user only (a bot or a plugin is refused), by environment name; the environment named leaves the plugin off", async () => {
     const { a, b } = await twoWithLuna();
     await installOn(a, "luna");
     await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
@@ -649,13 +649,13 @@ describe("plugin.setOptedOut", () => {
     const stranger = await call({ id: "luna", computer: "Gamma", out: true }, APP);
     const ok = await call({ id: "luna", computer: "Beta", out: true }, APP);
     await waitFor("luna gone from B", () => b.opened.registry.get("luna") === undefined);
-    console.log(`row: plugin.setOptedOut: from a bot "${bot}"; from a plugin "${plugin}"; an unknown computer "${stranger}"; Beta ${ok}, B holds luna=${b.opened.registry.get("luna") !== undefined}, A holds luna=${a.opened.registry.get("luna") !== undefined}`);
+    console.log(`row: plugin.setOptedOut: from a bot "${bot}"; from a plugin "${plugin}"; an unknown environment "${stranger}"; Beta ${ok}, B holds luna=${b.opened.registry.get("luna") !== undefined}, A holds luna=${a.opened.registry.get("luna") !== undefined}`);
     expect([bot.includes("only the user"), plugin.includes("only the user"), stranger, ok, a.opened.registry.get("luna") !== undefined]).toEqual([true, true, "not one of your computers: Gamma", JSON.stringify({ applied: true }), true]);
   });
 });
 
-describe("which computer a name means", () => {
-  test("a paired desktop resolves; a phone, a browser or a revoked computer named as the computer is not one of yours", async () => {
+describe("which environment a name means", () => {
+  test("a paired desktop resolves; a phone, a browser or a revoked environment named as the environment is not one of yours", async () => {
     const w = await world(["Alpha", "Beta", "Gamma"], [{ name: "Pocket", kind: "phone" }, { name: "Tabs", kind: "browser" }]);
     w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
     const a = await w.open("Alpha");
@@ -771,7 +771,7 @@ describe("the person's OK carried with the record", () => {
     expect([onB.okHash, onB.state, b.sync.list.okFromOf("luna")]).toEqual([undefined, "found", undefined]);
   });
 
-  test("an OK named by a computer that is no longer paired counts for nothing, and neither does one named by a phone", async () => {
+  test("an OK named by an environment that is no longer paired counts for nothing, and neither does one named by a phone", async () => {
     const w = await world(["Alpha", "Beta", "Gamma"], [{ name: "Pocket", kind: "phone" }]);
     const luna = await onIndex(w, "luna", tree("luna"));
     w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna] }] });
@@ -830,7 +830,7 @@ describe("the person's OK carried with the record", () => {
     await waitFor("luna off on A", () => a.opened.registry.get("luna")?.enabled === false);
   });
 
-  test("only an OK travels: a refusal or a held card on one computer is not carried", async () => {
+  test("only an OK travels: a refusal or a held card on one environment is not carried", async () => {
     const { a, b } = await twoWithLuna();
     await installOn(a, "luna", false);
     await waitFor("luna on B behind its card", () => b.opened.registry.okCards().some((c) => c.id === "luna"));
@@ -852,7 +852,7 @@ describe("the person's OK carried with the record", () => {
     expect([b.opened.registry.get("luna")!.state, b.opened.registry.get("luna")!.okHash]).toEqual(["refused", undefined]);
   });
 
-  test("the OK survives another computer rewriting the record (a switch flipped elsewhere)", async () => {
+  test("the OK survives another environment rewriting the record (a switch flipped elsewhere)", async () => {
     const { a, b } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
     const hash = await installOn(a, "luna");
     await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === hash);
@@ -873,7 +873,7 @@ describe("the person's OK carried with the record", () => {
     expect([...a.notices, ...b.notices].filter((n) => n.startsWith("plugin-sync-conflict"))).toEqual([]);
   });
 
-  test("the Plugins page view says OK'd on <computer> for a carried OK, and nothing for a local OK", async () => {
+  test("the Plugins page view says OK'd on <environment> for a carried OK, and nothing for a local OK", async () => {
     const { a, b } = await twoWithLuna(tree("luna"), ["Laptop", "Desktop"]);
     const hash = await installOn(a, "luna");
     await waitFor("B holds the OK", () => b.opened.registry.get("luna")?.okHash === hash);
@@ -1012,7 +1012,7 @@ describe("an update follows an OK carried for its new tree", () => {
     expect(b.sync.list.problems()).toEqual([]);
   });
 
-  test("a record written by a computer that has since been revoked brings no OK, even on a retry", async () => {
+  test("a record written by an environment that has since been revoked brings no OK, even on a retry", async () => {
     const w = await world(["Laptop", "Desktop", "Gamma"]);
     w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
     const [a, b] = [await w.open("Laptop"), await w.open("Desktop")];

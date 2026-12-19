@@ -100,7 +100,7 @@ const outside = (command: string) => ({ command, dangerouslyDisableSandbox: true
 const taskIdOf = (message: string | undefined) => /apr_[0-9a-f]{12}/.exec(message ?? "")?.[0];
 
 describe("a bot's command that needs the person doesn't hold its turn", () => {
-  test("the call returns at once with fixed words and its task id; the card is open and recorded with the exact input, folder, computer, level and task id; it shows the folder", async () => {
+  test("the call returns at once with fixed words and its task id; the card is open and recorded with the exact input, folder, environment, level and task id; it shows the folder", async () => {
     const w = await world();
     const r = await w.call("Bash", cmd("rm -rf build"));
     const taskId = taskIdOf(r.message)!;
@@ -322,8 +322,8 @@ describe("the checks at the person's yes", () => {
     const res = w.results();
     expect(res).toHaveLength(1);
     expect(res[0]!.deliveryId).toBe(resultDeliveryIdOf(callId));
-    expect(res[0]!.text).toBe(notRunMessage("Bash", "make deploy", "this computer's level was lowered since it was asked (from ask-risky to ask)"));
-    expect(res[0]!.approval).toMatchObject({ outcome: "not-run", reason: "this computer's level was lowered since it was asked (from ask-risky to ask)" });
+    expect(res[0]!.text).toBe(notRunMessage("Bash", "make deploy", "this environment's level was lowered since it was asked (from ask-risky to ask)"));
+    expect(res[0]!.approval).toMatchObject({ outcome: "not-run", reason: "this environment's level was lowered since it was asked (from ask-risky to ask)" });
     await w.shutdown();
   });
 
@@ -334,7 +334,7 @@ describe("the checks at the person's yes", () => {
     await w.answer(w.cards()[0]!, "approve");
     await flush();
     expect(w.jobs).toHaveLength(0);
-    expect(w.results()[0]!.text).toContain("this computer's level is read-only now");
+    expect(w.results()[0]!.text).toContain("this environment's level is read-only now");
     await w.shutdown();
   });
 
@@ -350,13 +350,13 @@ describe("the checks at the person's yes", () => {
     await w.shutdown();
   });
 
-  test("a command asked on another computer never runs here, and says so", async () => {
+  test("a command asked on another environment never runs here, and says so", async () => {
     const w = await world({ here: "Laptop" });
     await w.call("Bash", cmd("make deploy"));
     await w.answer(w.cards()[0]!, "approve");
     await flush();
     expect(w.jobs).toHaveLength(0);
-    expect(w.results()[0]!.text).toContain(`it was asked on ${w.computer}, and only that computer runs it`);
+    expect(w.results()[0]!.text).toContain(`it was asked on ${w.computer}, and only that environment runs it`);
     await w.shutdown();
   });
 
@@ -365,7 +365,7 @@ describe("the checks at the person's yes", () => {
     await w.call("Bash", cmd("make deploy"));
     await w.answer(w.cards()[0]!, "approve");
     await flush();
-    expect(w.results()[0]!.text).toContain("this computer can't run approved commands in the background");
+    expect(w.results()[0]!.text).toContain("this environment can't run approved commands in the background");
     await w.shutdown();
   });
 
@@ -469,8 +469,8 @@ function movableMain(self = "Studio") {
   return { main, away: () => set(false), back: () => set(true) };
 }
 
-describe("the bots moving to another computer", () => {
-  test("a run ended by the move keeps its result in this computer's log, never sent on; it is delivered once, by its delivery id, when the bots run here again", async () => {
+describe("the bots moving to another environment", () => {
+  test("a run ended by the move keeps its result in this environment's log, never sent on; it is delivered once, by its delivery id, when the bots run here again", async () => {
     const m = movableMain();
     const w = await world({ main: m.main });
     await w.call("Bash", cmd("npm run serve"));
@@ -489,7 +489,7 @@ describe("the bots moving to another computer", () => {
     const res = w.results();
     expect({ delivered: res.length, warnings: w.warnings }).toMatchObject({ delivered: 1 });
     expect(res[0]).toMatchObject({ deliveryId: resultDeliveryIdOf(callId), approval: { outcome: "cut-off" } });
-    expect(res[0]!.text).toContain("this computer stopped running your conversation");
+    expect(res[0]!.text).toContain("this environment stopped running your conversation");
     // Moving away and back again delivers nothing twice, and runs nothing again.
     m.away();
     m.back();
@@ -674,7 +674,7 @@ describe("restarts", () => {
     await w.shutdown();
   });
 
-  test("a record copied from another computer is never read as this computer's grant or yes", async () => {
+  test("a record copied from another environment is never read as this environment's grant or yes", async () => {
     const w = await world();
     await w.call("Bash", outside("brew upgrade"));
     const asked = w.events(ASKED_EVENT)[0]!;

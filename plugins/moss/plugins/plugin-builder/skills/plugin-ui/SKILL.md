@@ -274,7 +274,7 @@ Use it before something the user would want to know about, not for routine steps
 - Its page: a `main` entry keyed by your plugin's id, and a `sidebar.app` button (plugin-examples, `ex-app`).
 - The user's media: `files` and the pickers below; play and preview with `api.files.url(token)`; take drops with
   `api.files.onDrop`. The project file and caches: the host half's data folder (plugin-host).
-- Export: `api.files.pickSave` for the output, then either the host half runs an encoder installed on the computer
+- Export: `api.files.pickSave` for the output, then either the host half runs an encoder installed on the environment
   (ffmpeg) on the picks' real paths, with `"programs": true` (plugin-host, "Programs"), or the page encodes (WebCodecs,
   or a WebAssembly encoder such as ffmpeg.wasm, multi-threaded with `isolated`, below) and writes the bytes with
   `api.files.write(token, bytes)` on the save token.

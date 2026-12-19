@@ -217,7 +217,7 @@ describe("screen.permissions and screen.ask", () => {
     return { ...g, srv, mounted };
   }
 
-  test("are the app's own calls, the person's alone, and no phone or other computer has them", () => {
+  test("are the app's own calls, the person's alone, and no phone or other environment has them", () => {
     for (const spec of Object.values(SCREEN_PERMISSION_METHODS)) expect([spec.name, [...spec.roles], spec.userOnly]).toEqual([spec.name, ["app"], true]);
     expect(SCREEN_PERMISSION_METHODS.screenAsk.windowOnly).toBe(true);
     for (const role of ["remote", "peer", "layer", "cli", "web"] as const) {
@@ -246,7 +246,7 @@ describe("screen.permissions and screen.ask", () => {
     expect(s.helper.ops("ask")).toEqual([]);
   });
 
-  test("where the computer has no helper, they say so and ask nothing", async () => {
+  test("where the environment has no helper, they say so and ask nothing", async () => {
     const mounted = mountScreen({ transport: new FakeTransport(), helper: { unavailable: "screen control isn't on Linux yet" } });
     closers.push(() => mounted.close());
     const ctx = { caller: { kind: "user", client: "app" } as never };

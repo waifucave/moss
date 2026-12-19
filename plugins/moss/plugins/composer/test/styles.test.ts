@@ -58,7 +58,7 @@ describe("the footer row stays on one line", () => {
     expect(onButtons).toEqual([":where(.cl-composer) button"]);
   });
 
-  test("the effort word gives way whole first, then the computer's name", () => {
+  test("the effort word gives way whole first, then the environment's name", () => {
     expect(decl('.cl-composer__under[data-drop="1"] [data-drop-order="1"]', "display")).toBe("none");
     expect(decl('.cl-composer__under[data-drop="2"] [data-drop-order]', "display")).toBe("none");
   });

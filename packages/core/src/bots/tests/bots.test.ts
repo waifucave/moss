@@ -457,7 +457,7 @@ describe("the user layer", () => {
 });
 
 describe("a bot's state and its sessions", () => {
-  test("thinking while its conversation runs a turn, idle after, asleep without its computer; each change is a bot_changed", async () => {
+  test("thinking while its conversation runs a turn, idle after, asleep without its environment; each change is a bot_changed", async () => {
     const home = tempDir();
     const b = await boot({ home, plugins: await alphaInputs() });
     const events: BotServiceEvent[] = [];
@@ -556,7 +556,7 @@ describe("a bot's state and its sessions", () => {
     await again.shutdown();
   });
 
-  test("another computer's running side thread, copied here, is left running when the bot loads again here", async () => {
+  test("another environment's running side thread, copied here, is left running when the bot loads again here", async () => {
     const clock = new FakeClock();
     const studio = await boot({ home: tempDir(), clock, plugins: await alphaInputs() });
     void studio.bots.runSideThread("alpha", { routine: "r_digest", name: "Digest", text: "Summarise the feeds." });

@@ -1241,7 +1241,7 @@ export function statusText(o: { ready: boolean; reason: string | null; unchecked
 /** The refusal when the principal or its filters are missing: Bash never runs without the fence. */
 export function setupBashRefusal(reason: string | null): string {
   const why = reason ? `${reason}. ` : "";
-  return `${why}Bash isn't set up under MOSS's fence on this computer yet. Open MOSS's Settings and press the setup button under Bash for bots; Windows asks for your permission once.`;
+  return `${why}Bash isn't set up under MOSS's fence on this environment yet. Open MOSS's Settings and press the setup button under Bash for bots; Windows asks for your permission once.`;
 }
 
 /** Whether `net session` (admin-only) succeeded: the elevation check for `setup` and `remove`. */

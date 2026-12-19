@@ -106,7 +106,7 @@ describe("the prober", () => {
     expect(r.asked.length).toBe(2);
   });
 
-  test("a declared endpoint off this computer is never asked; one the person typed is", async () => {
+  test("a declared endpoint off this environment is never asked; one the person typed is", async () => {
     for (const url of ["http://127.0.0.1:11434/v1", "http://127.8.9.10:1/v1", "http://localhost:1234/v1", "http://[::1]:8080/v1"]) expect({ url, loopback: isLoopbackUrl(url) }).toEqual({ url, loopback: true });
     for (const url of ["http://192.168.1.20:11434/v1", "https://example.com/v1", "http://127.0.0.1.example.com/v1", "http://10.0.0.1/v1", "not a url",
       // Forms a parser rewrites into a loopback address, and a user name or password: refused.
@@ -121,7 +121,7 @@ describe("the prober", () => {
     expect(typed.asked.map((a) => a.provider)).toEqual(["ollama-local"]);
   });
 
-  test("the daemon's endpoint builder: the person's endpoint, else the plugin's; a declared one off this computer is never asked", async () => {
+  test("the daemon's endpoint builder: the person's endpoint, else the plugin's; a declared one off this environment is never asked", async () => {
     const served = [
       ["ollama-local", { input: { entry: { endpoint: { baseUrl: "http://192.168.1.20:11434/v1" } } } }],
       ["lm-studio", { input: { entry: { endpoint: { baseUrl: "http://127.0.0.1:1234/v1" } } } }],

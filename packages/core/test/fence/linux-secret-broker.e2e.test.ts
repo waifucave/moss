@@ -288,7 +288,7 @@ describe.skipIf(!ready)("linux: the credential broker inside the real fence", ()
     try {
       const r = await run("echo ran-without-the-credentials", GRANTS);
       expect(r.kind).toBe("refused");
-      expect(outOf(r)).toContain("credentials were granted, but this computer has no session bus to read them from");
+      expect(outOf(r)).toContain("credentials were granted, but this environment has no session bus to read them from");
       expect(outOf(r)).not.toContain("ran-without-the-credentials");
     } finally {
       process.env.DBUS_SESSION_BUS_ADDRESS = saved.dbus;

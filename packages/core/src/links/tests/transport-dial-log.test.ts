@@ -64,7 +64,7 @@ async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {
   }
 }
 
-describe("a link that can't reach a paired computer says why, once", () => {
+describe("a link that can't reach a paired environment says why, once", () => {
   test("the first failure with the wire's reason, a changed reason once, and back online once; nothing per attempt", async () => {
     const { kb, ta, wa, lines } = await pair();
     const mine = () => lines.filter((l) => l.startsWith(`links: ${kb.id}:`));

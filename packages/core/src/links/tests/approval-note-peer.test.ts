@@ -29,8 +29,8 @@ function peer(features: readonly string[] | undefined) {
   return { sender, sent };
 }
 
-describe("a notice's approval field and an older computer", () => {
-  test("a computer that names the feature gets the field; one that doesn't gets the notice without it, which its schema takes", async () => {
+describe("a notice's approval field and an older environment", () => {
+  test("an environment that names the feature gets the field; one that doesn't gets the notice without it, which its schema takes", async () => {
     const newer = peer([LINK_FEATURE_APPROVAL_NOTE]);
     await newer.sender.deliver("Laptop", "b_alpha", notice, { deliveryId: "approval-call_1" });
     expect((newer.sent[0]!.params["input"] as Record<string, unknown>)["approval"]).toEqual(notice.from === "notice" ? notice.approval : undefined);

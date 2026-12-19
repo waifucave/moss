@@ -288,7 +288,7 @@ describe("moss plugin install, wrap, enable, remove, update, pin, index, info", 
     const no = io();
     const r = await runPluginCommand("remove", ["tarot"], d.call, no.io);
     expect(r).toEqual({ code: 1, output: "tarot wasn't removed (answer y, or add --yes)" });
-    expect(no.asked).toEqual(["Remove Tarot (tarot)? Its saved keys and settings on this computer are deleted. Its data is set aside. [y/N] "]);
+    expect(no.asked).toEqual(["Remove Tarot (tarot)? Its saved keys and settings on this environment are deleted. Its data is set aside. [y/N] "]);
     expect(d.calls.some((c) => c.method === "plugin.remove")).toBe(false);
     expect(await runPluginCommand("remove", ["tarot"], d.call, io({ yes: true }).io)).toEqual({ code: 0, output: "removed tarot" });
     const quiet = io();

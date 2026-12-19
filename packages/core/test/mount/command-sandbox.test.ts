@@ -164,7 +164,7 @@ describe("one command's sandbox", () => {
     expect(f.count()).toBe(0);
   });
 
-  test("a mount that never comes: that computer's place is unavailable, with the launcher's reason", async () => {
+  test("a mount that never comes: that environment's place is unavailable, with the launcher's reason", async () => {
     const failed: string[] = [];
     const f = fakeLink({ mounted: false, why: "bwrap: setting up uid map: Permission denied" });
     await commandSandboxFor(deps({ points: [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }], link: f.make, failed }), { id: "b", scratch: "/s" }, base).sandboxFor(call);
@@ -279,7 +279,7 @@ describe("writes through a live folder (one granted command)", () => {
     expect((a.filesystem as Within).allowWriteWithin).toBeUndefined();
   });
 
-  test("below 0.0.102 a granted command's live folder stays read-only and the bot is TOLD so (once per session and computer), never a bare EROFS", async () => {
+  test("below 0.0.102 a granted command's live folder stays read-only and the bot is TOLD so (once per session and environment), never a bare EROFS", async () => {
     const told: string[] = [];
     const c = make({ runtime: "0.0.101", computers: ["Studio"], told });
     const a = await c.sandboxFor(call);

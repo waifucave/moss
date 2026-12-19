@@ -51,7 +51,7 @@ describe("a session's recorded shell mode", () => {
     expect(shellModeOf(view.shellMode)).toBe("by-folder");
   });
 
-  test("a takeover keeps the recorded mode: the copy on the other computer carries it, in its view and in its meta", async () => {
+  test("a takeover keeps the recorded mode: the copy on the other environment carries it, in its view and in its meta", async () => {
     const clock = new FakeClock();
     const laptopHome = tempHome();
     const studioHome = tempHome();
@@ -92,7 +92,7 @@ describe("a session's recorded shell mode", () => {
     expect(again.get("b_alpha")?.shellMode).toBe("any-command");
   });
 
-  test("the attached computer is recorded as a device: made with the session, moved by update, kept across a restart and a takeover, an unknown id parses and is kept", async () => {
+  test("the attached environment is recorded as a device: made with the session, moved by update, kept across a restart and a takeover, an unknown id parses and is kept", async () => {
     const clock = new FakeClock();
     const laptopHome = tempHome();
     const laptop = hostOn(laptopHome, clock, "Laptop");
@@ -122,7 +122,7 @@ describe("a session's recorded shell mode", () => {
     expect(metaOf(studioHome)).toMatchObject({ attachedComputer: "dev_beta", title: "kept" });
   });
 
-  test("a session saved before the field has no attached computer after an update, and a bad value in a meta is read without it", () => {
+  test("a session saved before the field has no attached environment after an update, and a bad value in a meta is read without it", () => {
     const home = tempHome();
     const clock = new FakeClock();
     hostOn(home, clock).open(spec, new FakeSessionDriver({ canFold: true }));

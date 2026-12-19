@@ -135,7 +135,7 @@ test("an ordinary file tool calls nothing: a path in the scratch folder, one els
   await t.d.stop();
 });
 
-test("a file tool on the path of a computer that is off fails at once with computer offline, and nothing waits", async () => {
+test("a file tool on the path of an environment that is off fails at once with environment offline, and nothing waits", async () => {
   const t = make({ betaOnline: false, listed: false, before: () => new Promise(() => {}) /* would wait forever */ });
   const t0 = Date.now();
   for (const [tool, input] of ([

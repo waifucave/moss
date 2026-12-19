@@ -20,9 +20,9 @@ function harness() {
 describe("ShellCardQueue", () => {
   test("only the card being answered shows its prompt; a 'y' answers THAT card, then the next prompt appears", async () => {
     const h = harness();
-    h.cards.raiseApproval("a", "approve Computer? [y/N] ");
+    h.cards.raiseApproval("a", "approve Environment? [y/N] ");
     h.cards.raiseApproval("b", "approve Bash? [y/N] ");
-    expect(h.out).toEqual(["approve Computer? [y/N] "]); // b waits, unprinted
+    expect(h.out).toEqual(["approve Environment? [y/N] "]); // b waits, unprinted
     expect(h.suspended()).toBe(1);
     expect(await h.cards.answerApproval("y\n")).toBe(true);
     expect(h.answers).toEqual([{ callId: "a", approved: true }]);
@@ -110,17 +110,17 @@ describe("ShellCardQueue", () => {
   });
 });
 
-describe("a card that default-ALLOWS (ComputerV2's desktop switch, 2026-10-10)", () => {
+describe("a card that default-ALLOWS (EnvironmentV2's desktop switch, 2026-10-10)", () => {
   test("its prompt says what silence does; every other card keeps approve … [y/N]", () => {
     const dim = (s: string): string => `<${s}>`;
     expect(approvalPromptLine({ toolName: "ComputerV2", summary: "Switch to Safari's desktop?", onTimeout: "allow" }, dim))
-      .toBe("ComputerV2: <Switch to Safari's desktop?> [y = switch now, n = don't switch; no answer within a minute switches] ");
+      .toBe("EnvironmentV2: <Switch to Safari's desktop?> [y = switch now, n = don't switch; no answer within a minute switches] ");
     expect(approvalPromptLine({ toolName: "bash", summary: "ls" }, dim)).toBe("approve bash? <ls> [y/N] ");
   });
 
   test("running out while on screen says it was allowed by no answer — never 'answered elsewhere'", () => {
     const h = harness();
-    h.cards.raiseApproval("cu_1", "ComputerV2: … ");
+    h.cards.raiseApproval("cu_1", "EnvironmentV2: … ");
     h.cards.resolved("cu_1", approvalResolvedHow({ approved: true, by: "timeout" }));
     expect(h.out.at(-1)).toContain("(no answer in time — allowed)");
     expect(approvalResolvedHow({ approved: false, by: "timeout" })).toBeUndefined();

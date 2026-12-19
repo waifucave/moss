@@ -13,7 +13,7 @@ import { LocalHolder } from "../../src/tree/holder";
 import { hostOs } from "../../src/tree/names";
 
 describe("the disk path forms", () => {
-  test("a path on a POSIX computer's disk", () => {
+  test("a path on a POSIX environment's disk", () => {
     expect(toDiskTreePath("Beta", "macos", "/etc/hosts")).toBe("disk/Beta/etc/hosts");
     expect(toDiskTreePath("Beta", "linux", "/")).toBe("disk/Beta");
     expect(toDiskTreePath("Beta", "linux", "/var/log/")).toBe("disk/Beta/var/log");
@@ -23,7 +23,7 @@ describe("the disk path forms", () => {
     expect(toDiskTreePath("Beta", "macos", "/a/../b")).toBeNull();
   });
 
-  test("a path on a Windows computer's disk starts with its drive letter", () => {
+  test("a path on a Windows environment's disk starts with its drive letter", () => {
     expect(toDiskTreePath("Beta", "windows", "C:\\Users\\x\\a.txt")).toBe("disk/Beta/C/Users/x/a.txt");
     expect(toDiskTreePath("Beta", "windows", "d:\\")).toBe("disk/Beta/D");
     expect(diskReal("windows", "C/Users/x/a.txt")).toBe("C:\\Users\\x\\a.txt");
@@ -69,7 +69,7 @@ function setup(o: { rules?: string[] } = {}) {
   return { h, base, home, disk, peer };
 }
 
-describe("the holder serves a disk path to another computer's call, as it judges a command there", () => {
+describe("the holder serves a disk path to another environment's call, as it judges a command there", () => {
   test("a file outside the home folder is read, listed and stat'd", async () => {
     const { h, base, disk, peer } = setup();
     const file = disk(join(base, "outside", "a.txt"));
@@ -92,7 +92,7 @@ describe("the holder serves a disk path to another computer's call, as it judges
     expect(await h.read(disk(join(home, "own.txt")), { as: peer, encoding: "utf8" })).toEqual(await h.read("home/Studio/own.txt", { as: peer, encoding: "utf8" }));
   });
 
-  test("nobody but another computer's call gets a disk path: the user, the core, a session and a plugin are told it isn't in the tree", async () => {
+  test("nobody but another environment's call gets a disk path: the user, the core, a session and a plugin are told it isn't in the tree", async () => {
     const { h, base, disk } = setup();
     const file = disk(join(base, "outside", "a.txt"));
     for (const as of [{ kind: "user" }, { kind: "core" }, { kind: "session", sessionId: "s", sessionKind: "bot", bot: "b" }, { kind: "plugin", pluginId: "x/y" }] as Caller[]) {
@@ -120,7 +120,7 @@ describe("the holder serves a disk path to another computer's call, as it judges
     }
   });
 
-  test("another computer's name, a Windows path with no drive and a climb are refused", async () => {
+  test("another environment's name, a Windows path with no drive and a climb are refused", async () => {
     const { h, base, disk, peer } = setup();
     expect((await refusal(h.read(disk(join(base, "outside", "a.txt")).replace("disk/Studio", "disk/Elsewhere"), { as: peer, encoding: "utf8" })))?.code).toBe("not_found");
     expect((await refusal(h.read("disk/Studio/a/../b", { as: peer, encoding: "utf8" })))?.code).toBe("invalid");
@@ -163,7 +163,7 @@ describe("the holder serves a disk path to another computer's call, as it judges
 import { hereHintOf } from "../../src/agents/moss-code/routing";
 import { shownLocallyAs } from "../../src/tree/tools";
 
-describe("a picture or a PDF on the attached computer's disk is shown, as a Read shows one locally", () => {
+describe("a picture or a PDF on the attached environment's disk is shown, as a Read shows one locally", () => {
   test("its disk path is a tree path whose extension says what it is", () => {
     expect(shownLocallyAs("disk/Beta/var/shots/a.png")).toBe("an image");
     expect(shownLocallyAs("disk/Beta/var/docs/a.pdf")).toBe("a PDF");
@@ -171,8 +171,8 @@ describe("a picture or a PDF on the attached computer's disk is shown, as a Read
   });
 });
 
-describe("a MOSS Code session's read miss on the attached computer is told where this computer holds the path", () => {
-  test("a path this computer holds in its home is named by its tree path; a missing one, a secret place and a path outside the home are not", async () => {
+describe("a MOSS Code session's read miss on the attached environment is told where this environment holds the path", () => {
+  test("a path this environment holds in its home is named by its tree path; a missing one, a secret place and a path outside the home are not", async () => {
     const base = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-here-hint-")));
     temps.push(base);
     const home = join(base, "alpha");
@@ -226,7 +226,7 @@ describe("a current holder's own refusals for a disk path pass through unchanged
 });
 
 describe("a holder too old for disk paths", () => {
-  test("it answers `invalid` as its link service did for a path shape it doesn't know: the caller names the computer and both ways out", async () => {
+  test("it answers `invalid` as its link service did for a path shape it doesn't know: the caller names the environment and both ways out", async () => {
     const cluster = new Cluster();
     try {
       const studio = await cluster.add("Studio");

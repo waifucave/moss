@@ -212,7 +212,7 @@ describe("pairing", () => {
     expect(hs.groups.get(group)?.members.size).toBe(1);
   });
 
-  test("a device removed while the service takes the join is refused: this computer leaves that group at the service, its key is gone, no member key is bound and no group is set", async () => {
+  test("a device removed while the service takes the join is refused: this environment leaves that group at the service, its key is gone, no member key is bound and no group is set", async () => {
     const { hs, group, logged } = await revokedWhileAsked({ method: "joinGroup" });
     expect(hs.groups.get(group)?.members.size).toBe(1);
     expect(logged).toEqual([]);
@@ -224,7 +224,7 @@ describe("pairing", () => {
     expect(logged).toEqual(["[pairing] leaving the group joined for a removed device didn't go through at the service; its key here is deleted"]);
   });
 
-  test("a merge whose host is removed while this computer leaves its old group: the join is undone after its group was set, that group is let go, no member key is bound, and the pairing is refused", async () => {
+  test("a merge whose host is removed while this environment leaves its old group: the join is undone after its group was set, that group is let go, no member key is bound, and the pairing is refused", async () => {
     // Four devices pairing register more than the service's default ten a minute.
     const hs = startFakeHandshake({ registrationsPerMinute: 100 });
     cleanup.push(() => hs.stop());

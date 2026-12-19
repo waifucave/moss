@@ -8,7 +8,7 @@ const UNSAFE = "check: live folders: possible\ncheck: FAILS CLOSED: the sandbox 
 const LAUNCHER = "check: FAILS CLOSED: the sandbox accounts may have WinFsp's launcher start \"memfs64\", which runs as SYSTEM";
 const decode = (argv: readonly string[]): string => Buffer.from(argv[argv.length - 1]!, "base64").toString("utf16le");
 
-describe("winfspProblem (every sandboxed command, when WinFsp is on the computer)", () => {
+describe("winfspProblem (every sandboxed command, when WinFsp is on the environment)", () => {
   test("WinFsp absent: nothing checked, nothing refused", () => {
     expect(winfspProblem({ installed: false, check: null })).toBeNull();
   });

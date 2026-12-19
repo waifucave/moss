@@ -31,7 +31,7 @@ export function runLeaseConformance(make: LeaseFactory): void {
       expect(laptop.canAct()).toBe(false);
     });
 
-    test("another computer takes over only after the lease lapses, with a new epoch", async () => {
+    test("another environment takes over only after the lease lapses, with a new epoch", async () => {
       const { clock, studio, laptop } = setup();
       await studio.acquire();
       expect(isContractError(await laptop.acquire().catch((e: unknown) => e), "not_main")).toBe(true);
@@ -113,14 +113,14 @@ export function runLeaseConformance(make: LeaseFactory): void {
       expect(await studio.acquire()).toMatchObject({ epoch: 1 });
     });
 
-    test("Hand over and quit releases at once, so another computer takes the bots", async () => {
+    test("Hand over and quit releases at once, so another environment takes the bots", async () => {
       const { studio, laptop } = setup();
       await studio.acquire();
       await studio.release();
       expect(await laptop.acquire()).toMatchObject({ holder: "laptop", epoch: 2 });
     });
 
-    test("a computer that can't reach the handshake can't take over, and sees the lease as unreachable", async () => {
+    test("an environment that can't reach the handshake can't take over, and sees the lease as unreachable", async () => {
       const { authority, laptop } = setup();
       authority.cutOff("laptop");
       expect(laptop.state().state).toBe("unreachable");

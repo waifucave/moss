@@ -132,7 +132,7 @@ describe("cookies(): a plain line first, the jar gone after, never another site'
     const r = await cookies({ url: YT }, ctx);
     // The note before any call outside the sandbox: before the default browser is looked up, before any read.
     expect(events).toEqual(["note", "plutil", "read:chrome"]);
-    expect(notes[0]).toBe("youtube.com needs your sign-in for this video. MOSS reads this one site's cookies from your browser and doesn't keep them; your computer may ask once for access to the browser's saved keys.");
+    expect(notes[0]).toBe("youtube.com needs your sign-in for this video. MOSS reads this one site's cookies from your browser and doesn't keep them; your environment may ask once for access to the browser's saved keys.");
     expect("jar" in r && r.jar.includes(DUMMY)).toBe(true);
     expect(JSON.stringify(r)).not.toContain(OTHER);
     expect(readdirSync(root)).toEqual([]);
@@ -184,7 +184,7 @@ describe("cookies(): a plain line first, the jar gone after, never another site'
       const { ctx, notes } = ctxOf(outside, events);
       await cookies({ url: YT }, ctx);
       expect(events[0]).toBe("note");
-      expect(notes[0]).toContain("your computer may ask once for access to the browser's saved keys");
+      expect(notes[0]).toContain("your environment may ask once for access to the browser's saved keys");
       const asked = steps.map((s) => `${s.program} ${s.args.join(" ")}`.toLowerCase()).join("\n");
       expect(asked).not.toContain("safari");
       expect(asked).not.toContain("full disk");

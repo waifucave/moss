@@ -18,7 +18,7 @@ const desk = (id: string, addedAt: number, kind: DeviceRecord["kind"] = "desktop
   id, name: id, kind, runsCore: true, publicKey: "k", addedAt, addedBy: "code", computer: id,
 });
 
-describe("the automatic main among computers of one rank", () => {
+describe("the automatic main among environments of one rank", () => {
   const devices = [desk("b", T0), desk("a", T0), desk("s", T0, "server")];
   test("the earlier setup date wins over the lower id; the id breaks a tie; a server still ranks before a desktop", () => {
     const since = (id: string) => ({ a: T0 + 5_000, b: T0 + 1_000, s: T0 + 9_000 })[id];
@@ -42,7 +42,7 @@ describe("the automatic main among computers of one rank", () => {
     expect(automaticMain([...pair].reverse(), late)).toBe("a");
   });
 
-  test("a computer paired long ago whose link is down waits for its date as long as this engine is young, then ranks by the lower id", () => {
+  test("an environment paired long ago whose link is down waits for its date as long as this engine is young, then ranks by the lower id", () => {
     const since = (id: string) => (id === "b" ? T0 : undefined);
     const pair = [desk("a", T0 - 10 * SINCE_WAIT_MS), desk("b", T0 - 10 * SINCE_WAIT_MS)];
     expect(automaticMain(pair, { since, uptimeMs: () => 1_000 })).toBeUndefined();
@@ -56,7 +56,7 @@ describe("the automatic main among computers of one rank", () => {
     expect(automaticMain(devices.filter((d) => d.kind === "desktop"))).toBe("a");
   });
 
-  test("two starts at the same instant are settled on what each computer says about itself, so both sides pick the same one", () => {
+  test("two starts at the same instant are settled on what each environment says about itself, so both sides pick the same one", () => {
     const x = { id: "x", since: T0 + 5 };
     const y = { id: "y", since: T0 };
     expect(MainChoice.ranksBeforeAnnounced(y, x)).toBe(true);
@@ -99,8 +99,8 @@ async function computers(names: string[]) {
   return out;
 }
 
-describe("the dates a computer says and hears", () => {
-  test("its own word about itself wins over a report; reports keep the earlier; a date for this computer, an unknown one or a bad one is ignored; it survives a restart", async () => {
+describe("the dates an environment says and hears", () => {
+  test("its own word about itself wins over a report; reports keep the earlier; a date for this environment, an unknown one or a bad one is ignored; it survives a restart", async () => {
     const c = await computers(["A", "B", "C"]);
     const [a, b, cc] = ["A", "B", "C"].map((n) => c.get(n)!);
     for (const x of [b!, cc!]) await a!.registry.add(recordFor(x.key, x.registry.self().name), { via: "terminal" });
@@ -142,7 +142,7 @@ function hub(c: Map<string, { key: Awaited<ReturnType<typeof makeDeviceKey>>; re
   return { transport, link };
 }
 
-describe("three computers, two never linked to each other", () => {
+describe("three environments, two never linked to each other", () => {
   let offs: (() => void)[] = [];
   afterEach(() => { for (const o of offs.splice(0)) o(); });
 

@@ -11,7 +11,7 @@ import { pluginNetworkAllowed } from "../../../src/plugin-host/daemon-host";
 import { modelPluginApiHandlers, secretStoreCredentials } from "../../../src/runtime-sdk/model-plugins/plugin-api";
 
 const seen: { port: number; key: string | null }[] = [];
-const serve = () => { const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r) => { seen.push({ port: s.port!, key: r.headers.get("x-api-key") }); return new Response("from this computer"); } }); return s; };
+const serve = () => { const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r) => { seen.push({ port: s.port!, key: r.headers.get("x-api-key") }); return new Response("from this environment"); } }); return s; };
 const ollama = serve();
 const other = serve();
 afterAll(() => { ollama.stop(true); other.stop(true); });
@@ -43,11 +43,11 @@ async function world() {
   };
 }
 
-test("a declared host on this computer with its port is reached, plain http, with its key or keyless", async () => {
+test("a declared host on this environment with its port is reached, plain http, with its key or keyless", async () => {
   const fetch = await world();
   seen.length = 0;
-  expect(await fetch("keyed", `http://127.0.0.1:${ollama.port}/api/chat`, "api-key")).toBe("200 from this computer");
-  expect(await fetch("keyless", `http://localhost:${ollama.port}/api/chat`)).toBe("200 from this computer");
+  expect(await fetch("keyed", `http://127.0.0.1:${ollama.port}/api/chat`, "api-key")).toBe("200 from this environment");
+  expect(await fetch("keyless", `http://localhost:${ollama.port}/api/chat`)).toBe("200 from this environment");
   expect(seen).toEqual([{ port: ollama.port!, key: "LOCAL-KEY" }, { port: ollama.port!, key: null }]);
 });
 

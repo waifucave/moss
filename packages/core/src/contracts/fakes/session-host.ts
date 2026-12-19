@@ -82,7 +82,7 @@ export class FakeSessionHost implements SessionHost {
 
   async sendUser(id: string, input: Omit<UserInput, "from">): Promise<{ disposition: Disposition }> {
     const s = this.#live(id);
-    if (s.asleep) throw new ContractError("bot_asleep", "can't reach the computer running this bot; the draft is kept");
+    if (s.asleep) throw new ContractError("bot_asleep", "can't reach the environment running this bot; the draft is kept");
     if (s.view.kind === "side-thread") throw new ContractError("refused", "a side thread takes no messages from the user");
     const full: UserInput = { from: "user", ...input, sentAt: clampSentAt(input.sentAt, this.#clock.now()) };
     if (s.running && s.view.kind === "bot") {

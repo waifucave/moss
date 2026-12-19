@@ -90,12 +90,12 @@ describe("the Routine tool and the engine on the bot side", () => {
     await b.shutdown();
   });
 
-  test("refused: no trigger, a bad schedule or zone, an unknown computer, a name taken; another computer needs the tree", async () => {
+  test("refused: no trigger, a bad schedule or zone, an unknown environment, a name taken; another environment needs the tree", async () => {
     const { b, routine } = await side();
     expect((await routine().run({ name: "x", instructions: "y" })).text).toContain("needs a trigger");
     expect((await routine().run({ name: "x", instructions: "y", schedule: "every week" })).text).toContain("doesn't read");
     expect((await routine().run({ name: "x", instructions: "y", schedule: "every 1h", timezone: "Mars/Olympus" })).text).toContain("isn't a time zone");
-    expect((await routine().run({ name: "x", instructions: "y", schedule: "every 1h", computer: "Nowhere" })).text).toContain("no computer Nowhere");
+    expect((await routine().run({ name: "x", instructions: "y", schedule: "every 1h", computer: "Nowhere" })).text).toContain("no environment Nowhere");
     expect((await routine().run({ name: "Dup", instructions: "y", schedule: "every 1h" })).isError).toBe(false);
     expect((await routine().run({ name: "Dup", instructions: "z", schedule: "every 1h" })).text).toContain("exists already");
     expect((await routine().run({ name: "Remote", instructions: "y", schedule: "every 1h", computer: "Box" })).text).toContain("can't reach Box's files");

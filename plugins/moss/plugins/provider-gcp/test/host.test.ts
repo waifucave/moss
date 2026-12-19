@@ -110,8 +110,8 @@ describe("the computerProviders handler", () => {
     expect((await provider.list({}, ctx)).map((i) => i.label).sort()).toEqual([LABEL, "computer-cloud2"]);
     expect(await provider.list({ label: "computer-cloud2" }, ctx)).toMatchObject([{ serverId: other.id }]);
     for (const id of [other.id, mine.id]) {
-      expect(((await provider.delete({ serverId: id, label: LABEL, region: Z }, ctx).catch((e: Error) => e)) as Error).message).toContain("isn't the MOSS computer");
-      expect(((await provider.resize({ serverId: id, label: LABEL, region: Z, size: "e2-medium" }, ctx).catch((e: Error) => e)) as Error).message).toContain("isn't the MOSS computer");
+      expect(((await provider.delete({ serverId: id, label: LABEL, region: Z }, ctx).catch((e: Error) => e)) as Error).message).toContain("isn't the MOSS environment");
+      expect(((await provider.resize({ serverId: id, label: LABEL, region: Z, size: "e2-medium" }, ctx).catch((e: Error) => e)) as Error).message).toContain("isn't the MOSS environment");
     }
     expect(c.instances.has("cloud2") && c.instances.has("hand-made")).toBe(true);
     // A name where the id goes is refused.

@@ -5,9 +5,9 @@ description: Your devices connect to each other directly. When two of them can't
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-Your computers and phone connect to each other directly whenever they can: on the same network, or across the internet. Some can't, for example two devices behind strict routers or on a mobile carrier's network. For those, a relay carries their traffic between them.
+Your environments and phone connect to each other directly whenever they can: on the same network, or across the internet. Some can't, for example two devices behind strict routers or on a mobile carrier's network. For those, a relay carries their traffic between them.
 
-A link through n0's public relays carries only about 90 KB a second, far slower than a direct one: [Working across computers](/docs/computers/#when-two-computers-can-t-connect-directly) says what that means for files and folders.
+A link through n0's public relays carries only about 90 KB a second, far slower than a direct one: [Working across environments](/docs/environments/#when-two-environments-can-t-connect-directly) says what that means for files and folders.
 
 ## What a relay sees
 

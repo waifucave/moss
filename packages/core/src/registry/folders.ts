@@ -554,7 +554,7 @@ export class PluginFolders {
    *  (`workshopAdds`), or undefined when it would apply without a card. No OK kept: everything asks. */
   async workshopTrigger(id: string, folder: string, provenance: PluginProvenance): Promise<string | undefined> {
     const ok = this.#o.store.loadOk(id);
-    if (ok === undefined) return "it has no OK on this computer yet";
+    if (ok === undefined) return "it has no OK on this environment yet";
     const r = await readPluginFolder(folder, {
       source: "local", bundled: false, provenance,
       homes: homesOf(this.#o.pluginsDir),
@@ -581,7 +581,7 @@ export class PluginFolders {
    *  No OK kept: everything asks. The staged folder is read as the registry reads its own. */
   async updateTrigger(id: string, folder: string, provenance: PluginProvenance): Promise<string | undefined> {
     const ok = this.#o.store.loadOk(id);
-    if (ok === undefined) return "it has no OK on this computer";
+    if (ok === undefined) return "it has no OK on this environment";
     const r = await readPluginFolder(folder, {
       source: provenance.npm !== undefined ? "npm" : "index", bundled: false, provenance,
       homes: homesOf(this.#o.pluginsDir),

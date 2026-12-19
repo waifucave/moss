@@ -580,7 +580,7 @@ describe("sandbox admissions and OKs", () => {
     expect(admissionFor(table, "x", "macos", undefined)).toMatchObject({ status: "unverified" });
   });
 
-  test("an OK is kept per backend, version, computer, program path and file hash, in the fenced trust folder", () => {
+  test("an OK is kept per backend, version, environment, program path and file hash, in the fenced trust folder", () => {
     const home = mkdtempSync(join(tmpdir(), "moss-k-oks-"));
     try {
       const oks = new FileAgentOks(home);

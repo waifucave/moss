@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 describe("the bot relay over the link", () => {
-  test("a user's message and a bot's message reach the computer running the bot", async () => {
+  test("a user's message and a bot's message reach the environment running the bot", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
     stops.push(() => c.close());
     const studio = c.devices.get("Studio")!;
@@ -58,7 +58,7 @@ describe("the bot relay over the link", () => {
     expect(isContractError(await relay.deliver("Nowhere", "b_alpha", { from: "routine", routine: "r", name: "n", sideThread: "s", text: "t" }).catch((e: unknown) => e), "bot_asleep")).toBe(true);
   });
 
-  test("#313's review and L10: a delivery must be the protocol's own, name its own computer, go to a session run here, and come from the computer running its sender", async () => {
+  test("#313's review and L10: a delivery must be the protocol's own, name its own environment, go to a session run here, and come from the environment running its sender", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
     stops.push(() => c.close());
     const studio = c.devices.get("Studio")!;

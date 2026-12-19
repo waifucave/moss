@@ -632,7 +632,7 @@ export function serveTransfer(o: TransferOptions): {
   };
 
   offs.push(t.handle("tree.receive", async (raw, from) => {
-    if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+    if (!o.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
     const p = ReceiveParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", `tree.receive: ${p.error.issues[0]?.message ?? "bad params"}`);
     checkActFence(o.fence, p.data.fence, "tree.receive", from);
@@ -644,14 +644,14 @@ export function serveTransfer(o: TransferOptions): {
   offs.push(t.onStream("tree.send", (stream, meta, from) => {
     void o.bulk.run(from, async () => {
       try {
-        if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+        if (!o.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
         const parsed = SendMeta.safeParse(meta);
         if (!parsed.success) throw new ContractError("invalid", "tree.send: bad params");
         const m = parsed.data;
         // The stream of a copy or move this computer began from these files (the session's call it keeps by session and
         // source path, `expectSource`): the holder takes it in the exception's window too.
         checkActFence(o.fence, m.fence, "tree.send", from, m.session !== undefined && sources.has(sourceKey(m.session, m.from)));
-        if (o.deviceFor(m.from).device !== null) throw new ContractError("invalid", `${m.from} isn't on this computer`);
+        if (o.deviceFor(m.from).device !== null) throw new ContractError("invalid", `${m.from} isn't on this environment`);
         const as: Caller = { kind: "peer", device: from, ...(m.session ? { sessionId: m.session } : {}) };
         const call: HolderCall = { as, level: m.level, ...(m.answer ? { answer: m.answer } : {}) };
         const src = await o.holder.realEntry(m.from, call, m.move ? "delete" : "read");
@@ -674,7 +674,7 @@ export function serveTransfer(o: TransferOptions): {
   }));
 
   offs.push(t.handle("tree.judge", async (raw, from) => {
-    if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+    if (!o.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
     const p = JudgeParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", `tree.judge: ${p.error.issues[0]?.message ?? "bad params"}`);
     checkActFence(o.fence, p.data.fence, "tree.judge", from);
@@ -686,7 +686,7 @@ export function serveTransfer(o: TransferOptions): {
   }));
 
   offs.push(t.handle("tree.sent", async (raw, from) => {
-    if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+    if (!o.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
     const p = SentParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", `tree.sent: ${p.error.issues[0]?.message ?? "bad params"}`);
     // For a send this computer served that device (its id): the holder takes it in the exception's window too.

@@ -37,7 +37,7 @@ Run from this folder with the repository's Bun (`../../scripts/pinned-bun`):
 
 ## Pairing links (a phone's own Camera)
 
-The computer's pairing QR is `https://moss.waifucave.com/pair/moss#<code>` (`/pair/code#<code>` for MOSS Code). The code is in
+The environment's pairing QR is `https://moss.waifucave.com/pair/moss#<code>` (`/pair/code#<code>` for MOSS Code). The code is in
 the fragment, which no server sees. This site holds what makes the phone open it in the right app, and what it shows when the
 app isn't there ([`src/pairing.ts`](src/pairing.ts); the built files are in `dist/`):
 

@@ -672,7 +672,7 @@ describe("file modes", () => {
 describe("downloads for a platform", () => {
   const record = (id: string, downloads: Record<string, Download>) => ({ id, enabled: true, state: "running", granted: [], manifest: { manifest: 1, id, name: id, downloads } });
   const ctxOf = (id: string, downloads: Record<string, Download>) => ({ pluginId: id, process: "own", caller: { kind: "plugin", pluginId: id }, record: record(id, downloads), path: "downloads.status" }) as never;
-  test("list names only this computer's downloads; another platform's is refused as not for this computer", async () => {
+  test("list names only this environment's downloads; another platform's is refused as not for this environment", async () => {
     const home = homeOf();
     const api = downloadsApi(store(home), { platform: "linux-x64" });
     const d = decl("/editor.zip", EDITOR);
@@ -682,8 +682,8 @@ describe("downloads for a platform", () => {
     const fetchWhy = await failure(Promise.resolve().then(() => api["downloads.fetch"]!(ctxOf("video", all), ["mac"])));
     console.log(`evidence: on linux-x64, list gives ${JSON.stringify(names)}; the mac download: ${why}`);
     expect(names).toEqual(["everywhere", "mine"]);
-    expect(why).toContain("is not for this computer");
-    expect(fetchWhy).toContain("is not for this computer");
+    expect(why).toContain("is not for this environment");
+    expect(fetchWhy).toContain("is not for this environment");
     expect(await api["downloads.status"]!(ctxOf("video", all), ["mine"])).toEqual({ state: "absent", size: d.size });
   });
 });
@@ -747,7 +747,7 @@ describe("the API", () => {
     expect(store(home).filesFolder("office", "editor", { sha256: "c".repeat(64) })).toBe(join(home, "run", "plugin-downloads", "office", "editor", "c".repeat(64), "files"));
   });
 
-  test("a plugin with 10 downloads, 5 for each of two platforms, gets a valid view listing only this computer's", () => {
+  test("a plugin with 10 downloads, 5 for each of two platforms, gets a valid view listing only this environment's", () => {
     const home = homeOf();
     const d = decl("/editor.zip", EDITOR);
     const downloads = Object.fromEntries([...Array.from({ length: 5 }, (_, i) => [`mac${i}`, { ...d, platform: "darwin-arm64" }]), ...Array.from({ length: 5 }, (_, i) => [`win${i}`, { ...d, platform: "windows-x64" }])]);
@@ -801,14 +801,14 @@ describe("downloads.program", () => {
     expect(await api["downloads.program"]!(ctxWith("office", { tool: d }, RUNS), ["tool", "bin/tool"])).toEqual(got);
     // Another platform's download, a path out of it and a file changed since it was placed are refused.
     const elsewhere = await program(RUNS, ["tool", "bin/tool"], { tool: { ...d, platform: "windows-x64" } });
-    expect(elsewhere).toBe("tool is not for this computer (it is for windows-x64; this is darwin-arm64)");
+    expect(elsewhere).toBe("tool is not for this environment (it is for windows-x64; this is darwin-arm64)");
     expect(await program(RUNS, ["tool", "../tool"])).toContain("isn't a plain path");
     writeFileSync(join(dir, "lib", "x.txt"), "changed");
     expect(await program(RUNS, ["tool", "lib/x.txt"])).toContain("changed since it was checked");
     console.log(`downloads.program: mode ${before.toString(8)} -> ${after.toString(8)}; refused without own+programs: ${refusals.length}/3; another platform's: ${elsewhere}`);
   });
 
-  test("a process that runs programs reads its own download folders for this computer, never writes them; others read none", () => {
+  test("a process that runs programs reads its own download folders for this environment, never writes them; others read none", () => {
     const home = "/home/m";
     const any = decl("/tool.zip", TOOL);
     const downloads = { a: any, w: { ...any, platform: "windows-x64" }, m: { ...any, platform: "darwin-arm64" } } as Record<string, Download>;

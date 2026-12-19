@@ -208,7 +208,7 @@ export class Cluster {
 
   get(name: string): TestComputer {
     const c = this.computers.get(name);
-    if (!c) throw new Error(`no computer ${name}`);
+    if (!c) throw new Error(`no environment ${name}`);
     return c;
   }
 

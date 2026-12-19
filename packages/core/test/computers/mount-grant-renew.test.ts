@@ -67,7 +67,7 @@ async function pair(o: { devices?: boolean } = {}) {
 }
 
 describe("tree.renew on the holder", () => {
-  test("(1)(2) the same computer and session renew a live command grant: only its expiry moves, to now plus the cap; its writes pass past the old expiry, outside its folder still refused; nothing judged again", async () => {
+  test("(1)(2) the same environment and session renew a live command grant: only its expiry moves, to now plus the cap; its writes pass past the old expiry, outside its folder still refused; nothing judged again", async () => {
     const w = await pair();
     if (!w) return;
     const { holder, call } = w.remote();

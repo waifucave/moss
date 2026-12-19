@@ -699,7 +699,7 @@ export function kidsHtml(d: DrawnChildren): string {
 
 /** The words that head each sealed field on the card's own page. */
 const FIELD_TITLES: Record<string, string> = {
-  title: "What", what: "Tool", command: "Command", computer: "Computer", risk: "Risk", reason: "Why", source: "From", host: "Site",
+  title: "What", what: "Tool", command: "Command", computer: "Environment", risk: "Risk", reason: "Why", source: "From", host: "Site",
   paths: "Files", detail: "Everything it sends", expires: "Expires",
 };
 
@@ -743,11 +743,11 @@ export const REFUSED_TEXT = "Couldn't confirm — try again.";
 
 /** What a card says when MOSS holds a different answer key for this desktop than the app has (one made by an
  *  earlier build or another app on this home): trying again can't help, so the card doesn't ask for it. */
-export const KEY_CHANGED_TEXT = "Couldn't confirm: this computer's answer key isn't the one MOSS has for it, so answers from here can't be checked.";
+export const KEY_CHANGED_TEXT = "Couldn't confirm: this environment's answer key isn't the one MOSS has for it, so answers from here can't be checked.";
 
 /** What a card says when MOSS couldn't take this desktop's answer key at all (its answers told nothing, again and
  *  again): reconnecting starts a fresh registration, so the card says that may help. */
-export const KEY_FAULT_TEXT = "Couldn't confirm: MOSS couldn't take this computer's key. Reconnecting may help: a reconnect registers it again.";
+export const KEY_FAULT_TEXT = "Couldn't confirm: MOSS couldn't take this environment's key. Reconnecting may help: a reconnect registers it again.";
 
 /** What a render window (`app.window.render`: a bot's AppScreenshot) gets where a card's sealed frame would be: the
  *  real page's layout with every word hidden and no script of its own, under a plain box that says "approval button"
@@ -879,7 +879,7 @@ body:has(.seal-button.glyph) { overflow: hidden }
 body:has(.seal-button.glyph) .state { display: none }
 .seal-button:disabled { opacity: 0.5; cursor: wait }
 .seal-button.quiet { background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 14%, transparent); color: var(--moss-card-text, var(--seal-text)) }
-.seal-title body, .seal-computer body, .seal-expires body, .seal-source body { font-size: 0.87em; font-weight: 600; color: var(--moss-card-muted, var(--seal-muted)) }
+.seal-title body, .seal-environment body, .seal-expires body, .seal-source body { font-size: 0.87em; font-weight: 600; color: var(--moss-card-muted, var(--seal-muted)) }
 .seal-deny .seal-button { background: var(--moss-card-deny-background, var(--seal-control)); color: var(--moss-card-deny-text, var(--seal-text)) }
 .seal-button[data-again] { animation: seal-again 600ms ease-out 2 }
 @keyframes seal-again { 0% { box-shadow: 0 0 0 0 var(--seal-muted, #8888) } 100% { box-shadow: 0 0 0 6px transparent } }

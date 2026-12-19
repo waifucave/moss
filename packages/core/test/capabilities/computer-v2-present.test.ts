@@ -34,7 +34,7 @@ const toolsOf = (mode: CapabilitySession["mode"], d: CapabilityDeps): string[] =
   return server === undefined ? [] : (server.instance as WinterMcpServerInstance).listTools().map((t) => t.name);
 };
 
-describe("the computer tool is offered only with its helper", () => {
+describe("the environment tool is offered only with its helper", () => {
   test("no helper: not offered in code, dispatch or chat", () => {
     for (const mode of ["code", "dispatch", "chat"] as const) {
       expect(buildCapabilitiesFor({ ...SESSION, mode }, deps(() => false))[KEY]).toBeUndefined();
@@ -48,13 +48,13 @@ describe("the computer tool is offered only with its helper", () => {
     expect(toolsOf("chat", deps(() => true))).toEqual([]);
   });
 
-  test("no helper: the legacy computer tool is not offered either", () => {
+  test("no helper: the legacy environment tool is not offered either", () => {
     const d = deps(() => false, { available: () => true, legacy: () => true });
     expect(buildCapabilitiesFor(SESSION, d)[capabilityServerName("computer")]).toBeUndefined();
     expect(buildCapabilitiesFor(SESSION, d)[KEY]).toBeUndefined();
   });
 
-  test("no helper (Linux or Windows included): neither computer tool is offered, helper present or not", () => {
+  test("no helper (Linux or Windows included): neither environment tool is offered, helper present or not", () => {
     // `computerUseAvailable` is false where the macOS sandbox is not there (Linux and Windows).
     for (const present of [() => true, () => false]) {
       for (const legacy of [undefined, () => true]) {
@@ -65,7 +65,7 @@ describe("the computer tool is offered only with its helper", () => {
     }
   });
 
-  test("no helper: dispatch's standing text names no computer tool and does not say it is turned off", () => {
+  test("no helper: dispatch's standing text names no environment tool and does not say it is turned off", () => {
     const text = dispatchSystemPrompt({ computerOffered: "unavailable" });
     expect(text).not.toContain("ComputerV2");
     expect(text).not.toContain("turned off");

@@ -57,7 +57,7 @@ async function watched(s: Setup, owner = 1, args: { display?: number; window?: n
   return { answer, app };
 }
 
-describe("the app's view watches another computer's display through its own engine", () => {
+describe("the app's view watches another environment's display through its own engine", () => {
   test("lists B's displays through peer.call as the person", async () => {
     const s = setup();
     const out = await s.a.displays("Studio");
@@ -149,7 +149,7 @@ describe("the app's view watches another computer's display through its own engi
     expect(app.frames()).toEqual([jpegConfig, picture]);
   });
 
-  test("the view going away stops B; B's stream ending ends the view; a computer that goes away ends it as failed", async () => {
+  test("the view going away stops B; B's stream ending ends the view; an environment that goes away ends it as failed", async () => {
     const one = setup();
     const a1 = await watched(one);
     a1.app.cut();
@@ -212,7 +212,7 @@ describe("the app's view watches another computer's display through its own engi
 });
 
 describe("one view of a display at a time", () => {
-  test("a second watch of the same computer and display is refused cleanly, and the first view goes on", async () => {
+  test("a second watch of the same environment and display is refused cleanly, and the first view goes on", async () => {
     const s = setup();
     const { answer, app } = await watched(s);
     await expect(s.a.watch(2, { computer: "Studio", display: 1 })).rejects.toMatchObject({ code: "refused", message: expect.stringContaining("already being watched") });
@@ -250,7 +250,7 @@ describe("one view of a display at a time", () => {
 });
 
 describe("who may do what", () => {
-  test("another connection can't stop the session; an unknown session or a second view is refused; a computer that isn't there is not found", async () => {
+  test("another connection can't stop the session; an unknown session or a second view is refused; an environment that isn't there is not found", async () => {
     const s = setup();
     const answer = await s.a.watch(1, { computer: "Studio", display: 1 });
     expect(() => s.a.stop(2, answer.session)).toThrow(/no such screen session/);

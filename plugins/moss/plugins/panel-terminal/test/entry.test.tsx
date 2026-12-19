@@ -10,7 +10,7 @@ afterEach(cleanup);
 const CODE: SessionView = { id: "code-1", kind: "coding", computer: "Laptop", root: "home/Laptop/code/tarot", status: "idle", startedAt: 0, updatedAt: 0 };
 
 describe("the terminal entry", () => {
-  test("opens in the session's folder on its computer, shows what comes back, and sends keys and pastes apart", async () => {
+  test("opens in the session's folder on its environment, shows what comes back, and sends keys and pastes apart", async () => {
     const opens: unknown[] = [];
     const writes: unknown[] = [];
     const feeds = new Map<string, (data: string, exited?: { code: number | null }) => void>();

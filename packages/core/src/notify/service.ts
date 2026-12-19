@@ -218,7 +218,7 @@ export class NotifyService {
     // through the notifiers keeps them out of this check.
     const mutes = this.muted();
     if (mutes.includes(pluginId) || mutes.includes(top)) throw new ContractError("refused", `${pluginId}'s notifications are muted in Settings`);
-    if (this.#cardWaiting()) throw new ContractError("refused", "an approval card is waiting on this computer; a plugin's notification can't show over it, try again once it is answered");
+    if (this.#cardWaiting()) throw new ContractError("refused", "an approval card is waiting on this environment; a plugin's notification can't show over it, try again once it is answered");
     const now = this.#o.clock.now();
     const sent = (this.#sent.get(top) ?? []).filter((t) => now - t < 3_600_000);
     const lastMinute = sent.filter((t) => now - t < 60_000);

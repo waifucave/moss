@@ -3,7 +3,7 @@ import * as nodePath from "node:path";
 import { SessionCreateParams, SessionSetCwdParams, TrustDirParams, SessionSetDirsParams, MemoryListParams } from "@waifucave/moss-protocol";
 import { hostAbsoluteDirIssue, nonHostDirectoryFields } from "../../src/ipc/host-paths";
 
-describe("a directory the request names must be absolute on this computer", () => {
+describe("a directory the request names must be absolute on this environment", () => {
   test("on a POSIX host a POSIX path is taken, a Windows path is refused", () => {
     expect(hostAbsoluteDirIssue("/Users/x/proj", nodePath.posix)).toBeNull();
     expect(hostAbsoluteDirIssue("C:\\Users\\x", nodePath.posix)).not.toBeNull();

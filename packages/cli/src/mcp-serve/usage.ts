@@ -3,7 +3,7 @@ export function mcpServeUsage(command: string): string {
   const json = (indent: string) => JSON.stringify({ command, args: ["mcp", "serve"] }, null, 2).split("\n").join(`\n${indent}`);
   return `moss mcp serve
   Serves MOSS to other apps over MCP (stdio): they can ask a bot, hand a coding task to a coding agent, and read back the
-  result. MOSS must be running on this computer. Nothing is printed on stdout except MCP messages.
+  result. MOSS must be running on this environment. Nothing is printed on stdout except MCP messages.
 
 Tools: list_bots, list_agents, ask_bot, start_coding_task, task_status, task_result, send_followup, cancel_task.
 A task that needs a card answered waits until you answer it in MOSS or on your phone: the other app cannot answer one.

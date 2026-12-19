@@ -76,7 +76,7 @@ export function computerV2Label(argsJson: string): string {
     ...[...code.matchAll(SAVED_SCRIPT_CALL)].filter((m) => m[1] !== "save").map((m) => ({ at: m.index ?? 0, verb: `script ${m[1]!}` })),
   ].sort((a, b) => a.at - b.at).map((x) => x.verb))];
   const label = [apps.join(", "), verbs.join(", ")].filter((p) => p.length > 0).join(" · ");
-  return label.length === 0 ? "Using the computer" : label.slice(0, 80);
+  return label.length === 0 ? "Using the environment" : label.slice(0, 80);
 }
 
 /** The bold name and the parenthesized head a tool row shows. ComputerV2 shows its label, never its code. */

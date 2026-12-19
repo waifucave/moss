@@ -436,7 +436,7 @@ describe("the registration, tried again while the core can't take it yet (try 8)
   test("RETRY and a timeout are tried again; a definite refusal stops it and ready() says why", async () => {
     const key = new AnswerKey(memoryVault("none"));
     const answers: Array<() => unknown> = [
-      () => { throw new RpcCallError(-32007, "this computer's device registry isn't open yet: try again in a moment"); },
+      () => { throw new RpcCallError(-32007, "this environment's device registry isn't open yet: try again in a moment"); },
       () => { throw new RpcCallError(CLIENT_ERR.TIMEOUT, "timed out"); },
       () => { throw new RpcCallError(-32600, "this desktop already has an answer key: replacing it takes the current key's hand-over"); },
     ];

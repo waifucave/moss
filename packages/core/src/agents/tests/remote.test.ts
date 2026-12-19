@@ -26,8 +26,8 @@ import { blockedOn, closePair, delegate, HeldWatch, LAPTOP, make, notification, 
 setDefaultTimeout(60_000);
 afterEach(closePair);
 
-describe("an agent on another computer", () => {
-  test("runs there, in that computer's folder; the session, the transcript and the task notification are the bot's computer's", async () => {
+describe("an agent on another environment", () => {
+  test("runs there, in that environment's folder; the session, the transcript and the task notification are the bot's environment's", async () => {
     const p = make({ b: { script: [[{ say: "Working. " }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }, { say: "All 12 tests pass." }]] } });
     const r = await delegate(p);
     expect(p.a.host.get(r.sessionId)).toMatchObject({ kind: "agent", bot: "alpha", parent: "s_alpha", backend: "fake", computer: "Laptop", root: "home/Laptop/project1" });
@@ -55,7 +55,7 @@ describe("an agent on another computer", () => {
     expect(p.a.manager.list().map((v) => v.id)).toContain(r.sessionId);
   });
 
-  test("a bot's start of an agent on another computer raises no card there: the start is judged on the bot's computer", async () => {
+  test("a bot's start of an agent on another environment raises no card there: the start is judged on the bot's environment", async () => {
     // Laptop asks before acts (`ask`): what the agent does there is its own to judge, but opening the agent isn't.
     const p = make({ b: { level: "ask", script: [[{ say: "Done." }]] } });
     const shown: string[] = [];
@@ -67,14 +67,14 @@ describe("an agent on another computer", () => {
     expect(shown).toEqual([]);
   });
 
-  test("a backend the other computer hasn't, or a root on another computer, refuses the start at once", async () => {
+  test("a backend the other environment hasn't, or a root on another environment, refuses the start at once", async () => {
     const p = make();
     expect(isContractError(await delegate(p, { backend: "nope" }).catch((e: unknown) => e), "not_installed")).toBe(true);
     expect(isContractError(await delegate(p, { root: "home/Studio/project1" }).catch((e: unknown) => e), "refused")).toBe(true);
     expect(p.a.host.list().filter((v) => v.kind === "agent")).toEqual([]);
   });
 
-  test("its SendMessage reaches its own bot on the bot's computer, and nothing else", async () => {
+  test("its SendMessage reaches its own bot on the bot's environment, and nothing else", async () => {
     const p = make({ b: { quirks: S5_CURSOR_QUIRKS, level: "ask", script: [[{ mcp: { server: "$bridge", tool: "SendMessage", input: { message: "Halfway: 6 of 12 fixed." } } }, { say: "Done." }]] } });
     const r = await delegate(p);
     expect((await waitFor(() => notification(p.a), "the task notification")).text).toBe("Done.");
@@ -101,7 +101,7 @@ describe("an agent on another computer", () => {
     expect(p.a.host.history("s_mine").find((x) => x.type === "input" && x.input.from === "session")).toMatchObject({ input: { from: "session", session: r.sessionId, text: "hi from the agent", depth: 1 } });
   });
 
-  test("the other computer judges at its own level: the bot's routine level counts only when it isn't above it", async () => {
+  test("the other environment judges at its own level: the bot's routine level counts only when it isn't above it", async () => {
     expect(peerLevel("automatic", "ask")).toBe("ask");
     expect(peerLevel("read-only", "automatic")).toBe("read-only");
     expect(peerLevel(undefined, "accept-edits")).toBe("accept-edits");
@@ -119,7 +119,7 @@ describe("an agent on another computer", () => {
     expect(second).toMatchObject({ origin: "peer" });
   });
 
-  test("the bot's pause on its own computer holds a tool call already running on the other", async () => {
+  test("the bot's pause on its own environment holds a tool call already running on the other", async () => {
     const p = make({ b: { script: [[{ say: "Working." }, { wait: true }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }, { say: "Done." }]] } });
     await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent's long step");
@@ -135,7 +135,7 @@ describe("an agent on another computer", () => {
     expect((await waitFor(() => notification(p.a), "the task notification")).text).toBe("Done.");
   });
 
-  test("a dropped link holds the agent's next call until the bot's computer is back, and the turn goes on", async () => {
+  test("a dropped link holds the agent's next call until the bot's environment is back, and the turn goes on", async () => {
     const p = make({ b: { script: [[{ say: "Working." }, { wait: true }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }, { say: "Done." }]] } });
     await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent's long step");
@@ -152,7 +152,7 @@ describe("an agent on another computer", () => {
     expect(n).toMatchObject({ stopReason: "end_turn", text: "Done." });
   });
 
-  test("TaskStop on the bot's computer stops the agent on the other", async () => {
+  test("TaskStop on the bot's environment stops the agent on the other", async () => {
     const p = make({ b: { script: [[{ say: "Working." }, { wait: true }]] } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -162,7 +162,7 @@ describe("an agent on another computer", () => {
     expect(p.a.host.get(r.sessionId)?.status).toBe("stopped");
   });
 
-  test("the computer running it vouches for it, from its own record, to the bot's computer only: its message to a session there passes the receiver's check", async () => {
+  test("the environment running it vouches for it, from its own record, to the bot's environment only: its message to a session there passes the receiver's check", async () => {
     const p = make({ b: { script: [[{ say: "Working." }, { wait: true }]] } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -181,7 +181,7 @@ describe("an agent on another computer", () => {
     expect(isContractError(other, "refused")).toBe(true);
   });
 
-  test("the other computer restarted: the bot's next message opens the agent there again, resuming its own session", async () => {
+  test("the other environment restarted: the bot's next message opens the agent there again, resuming its own session", async () => {
     const p = make({ b: { script: [[{ say: "First." }]] } });
     const r = await delegate(p);
     await waitFor(() => notification(p.a), "the first turn's end");
@@ -194,7 +194,7 @@ describe("an agent on another computer", () => {
     expect(p.b.report("session")[1]).toMatchObject({ sessionId: "fake-session-1", cwd: p.b.project });
   });
 
-  test("the bot's computer restarted: it reattaches the session from its own record, and the agent there goes on", async () => {
+  test("the bot's environment restarted: it reattaches the session from its own record, and the agent there goes on", async () => {
     const p = make({ b: { script: [[{ say: "First." }]] } });
     const r = await delegate(p);
     await waitFor(() => notification(p.a), "the first turn's end");
@@ -224,7 +224,7 @@ describe("an agent on another computer", () => {
     }
   });
 
-  test("the bot's computer restarted during an outage: the old turn there ends, its held call cancelled, before anything goes on", async () => {
+  test("the bot's environment restarted during an outage: the old turn there ends, its held call cancelled, before anything goes on", async () => {
     const p = make({ graceMs: 300, graceMsB: 60_000, b: { script: [[{ say: "Working." }, { wait: true }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }, { say: "Done." }], [{ say: "new" }]] } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -293,7 +293,7 @@ describe("an agent on another computer", () => {
     expect(p.b.report("prompt")).toHaveLength(2);
   });
 
-  test("an owed interrupt to a computer that no longer has the agent is done: the next message re-opens it and runs", async () => {
+  test("an owed interrupt to an environment that no longer has the agent is done: the next message re-opens it and runs", async () => {
     const p = make({ graceMs: 300, graceMsB: 60_000, b: { script: [[{ say: "Working." }, { wait: true }]] } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -314,7 +314,7 @@ describe("an agent on another computer", () => {
     expect(p.b.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
   });
 
-  test("a hold lifts when the opener's state comes before this computer's watch says the link is back", async () => {
+  test("a hold lifts when the opener's state comes before this environment's watch says the link is back", async () => {
     const held = new HeldWatch();
     const p = make({ heldWatchB: held, b: { script: [[{ say: "Working." }, { wait: true }]] } });
     await delegate(p);
@@ -605,7 +605,7 @@ describe("an agent on another computer", () => {
   // both orders are run: whichever comes first, nothing more of the turn lands, and a call it still makes is never
   // allowed.
   for (const wakeFirst of [false, true]) {
-    test(`a re-open from the same computer while a turn runs there ends that turn: nothing more of it lands (${wakeFirst ? "the agent goes on before the cancel" : "the cancel first"})`, async () => {
+    test(`a re-open from the same environment while a turn runs there ends that turn: nothing more of it lands (${wakeFirst ? "the agent goes on before the cancel" : "the cancel first"})`, async () => {
       const p = make({ b: { script: [[{ say: "Working." }, { wait: true }, { say: "AFTER-REOPEN" }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }]] } });
       const r = await delegate(p);
       await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -625,7 +625,7 @@ describe("an agent on another computer", () => {
     });
   }
 
-  test("a computer whose view of the lease is behind can't place or drive an agent", async () => {
+  test("an environment whose view of the lease is behind can't place or drive an agent", async () => {
     const p = make({ b: { script: [[{ say: "Done." }]] } });
     // Laptop saw a takeover Studio missed.
     p.fenceB.view = { scope: "acct_1", epoch: 4, holder: OTHER };
@@ -634,7 +634,7 @@ describe("an agent on another computer", () => {
     expect(p.a.host.list().filter((v) => v.kind === "agent")).toEqual([]);
   });
 
-  test("only the computer that opened an agent drives it; another opens it again first, which moves it", async () => {
+  test("only the environment that opened an agent drives it; another opens it again first, which moves it", async () => {
     const p = make({ b: { script: [[{ say: "Working." }, { wait: true }]] } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -692,7 +692,7 @@ describe("an agent on another computer", () => {
     expect(JSON.stringify(p.a.host.history(r.sessionId))).not.toContain("late");
   });
 
-  test("a turn the bot's computer ended at the link's grace never goes on there once the link is back", async () => {
+  test("a turn the bot's environment ended at the link's grace never goes on there once the link is back", async () => {
     const p = make({ graceMs: 300, graceMsB: 60_000, b: { script: [[{ say: "Working." }, { wait: true }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }, { say: "Done." }]] } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -772,7 +772,7 @@ describe("an agent on another computer", () => {
     expect(JSON.stringify(p.a.host.history(r.sessionId))).not.toContain("OLD-LINE");
   });
 
-  test("the other computer ends a turn whose opener stays away past the grace; its end reaches the opener once back", async () => {
+  test("the other environment ends a turn whose opener stays away past the grace; its end reaches the opener once back", async () => {
     const p = make({ graceMs: 60_000, graceMsB: 300, b: { script: [[{ say: "Working." }, { wait: true }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }, { say: "Done." }]] } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
@@ -808,7 +808,7 @@ describe("an agent on another computer", () => {
     expect(JSON.stringify(events)).not.toContain("z".repeat(1000));
   });
 
-  test("streamed lines are taken only for an agent this computer opened there, and within the bounds", async () => {
+  test("streamed lines are taken only for an agent this environment opened there, and within the bounds", async () => {
     const p = make({ b: { script: [[{ say: "Working." }, { wait: true }]] } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");

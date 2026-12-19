@@ -65,7 +65,7 @@ describe("the bots, from the engine", () => {
     expect(v.pieces).toMatchObject({ bots: "ready", summaries: "ready", activity: "ready" });
   });
 
-  test("who runs the bots: here says nothing, another computer is named, unreachable is paused, and a lease moving is followed", async () => {
+  test("who runs the bots: here says nothing, another environment is named, unreachable is paused, and a lease moving is followed", async () => {
     const laptop = { main: "devlaptop000000001", holder: "devlaptop000000001", heldBy: { kind: "computer", computer: "Laptop" }, epoch: 2, expiresAt: null, refresher: "devlaptop000000001", state: "held" };
     const { e, engine } = await setup([], undefined, { lease: laptop });
     // Read at connect (`main.get`): another computer runs the bots.

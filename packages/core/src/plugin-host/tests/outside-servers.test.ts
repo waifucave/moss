@@ -276,7 +276,7 @@ describe("a plugin's own servers (outside.serve)", () => {
     await expect(servers.serve(ctxOf(r), bun, [echo, ...ARGS], { readyLine: "echo listening" })).rejects.toThrow(/answers on another address of this computer/);
     expect(await ended(w.started[0]!)).toBe(true);
     expect(servers.pidOf("editor", "web")).toBeUndefined();
-    expect(lines.some((l) => l.includes("answers on another address of this computer"))).toBe(true);
+    expect(lines.some((l) => l.includes("answers on another address of this environment"))).toBe(true);
     servers.close();
   });
 

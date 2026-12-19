@@ -64,14 +64,14 @@ export interface PeerFolderOptions extends PeerFloorOptions {
 
 /** Why a peer may not write, remove or move `real` here (a real, absolute path), or undefined. */
 export function peerWriteRefusal(real: string, o: PeerFloorOptions): string | undefined {
-  if (runLaterByName(real, o)) return "another computer's call never writes a place that runs later (a .git, a shell's start file, an editor's or agent's settings, a credential file)";
+  if (runLaterByName(real, o)) return "another environment's call never writes a place that runs later (a .git, a shell's start file, an editor's or agent's settings, a credential file)";
   return peerReadRefusal(real, o);
 }
 
 /** Why a peer may not read `real` here, or undefined: the user's secret places. */
 export function peerReadRefusal(real: string, o: PeerFloorOptions): string | undefined {
   const cls = secretPlaceOf(real, { userHome: o.userHome, os: o.os, cwd: o.userHome });
-  return cls === undefined ? undefined : `another computer's call never reaches the user's secret places (${cls})`;
+  return cls === undefined ? undefined : `another environment's call never reaches the user's secret places (${cls})`;
 }
 
 /** How a peer's command was let through here (`judgePeer`): by the level alone (fully automatic), as a read-only
@@ -163,9 +163,9 @@ export function peerFolderFor(o: {
   // never-list refuses (its reason is this computer's own).
   const outside = peerFolderShape(folder, f) === undefined ? peerOutsideVerdict(folder, f) : undefined;
   if (outside !== undefined && "refused" in outside) return { why: `${outside.refused} It ran without access to ${folder}.` };
-  if (refusal !== undefined) return { why: `${refusal}: another computer's command never writes there, ${without}` };
+  if (refusal !== undefined) return { why: `${refusal}: another environment's command never writes there, ${without}` };
   const covered = outside === undefined && levelShellRoots(o.level, f).some((r) => within(folder, r, f.os));
-  const asks = { ask: `${holder} needs the user's answer before a command from another computer writes ${folder}${outside !== undefined && "card" in outside && outside.card !== undefined ? ` (${outside.card})` : ""}` };
+  const asks = { ask: `${holder} needs the user's answer before a command from another environment writes ${folder}${outside !== undefined && "card" in outside && outside.card !== undefined ? ` (${outside.card})` : ""}` };
   switch (o.by) {
     case "answer":
       // The person's yes: a one-call RequestAccess grant.

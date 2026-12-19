@@ -72,7 +72,7 @@ describe("a card about a device", () => {
     await expect(methods["card.get"]!(lost, { id: card.id }) as Promise<unknown>).rejects.toThrow(/no card/);
   });
 
-  test("a card only a computer answers: no phone is sent, listed or shown it (the named one, its other app, another phone), a computer and this computer's app are; the asking phone is", async () => {
+  test("a card only an environment answers: no phone is sent, listed or shown it (the named one, its other app, another phone), an environment and this environment's app are; the asking phone is", async () => {
     const kinds: Record<string, string> = { [LOST]: "phone", [MINE]: "phone", "second-phone-device-01": "phone", "laptop-desktop-device-01": "desktop" };
     const broker = new MossApprovalBroker({ clock: new FakeClock(), verify: () => true, deviceKind: (id) => kinds[id] });
     const methods = cardMethods(() => broker);
@@ -106,7 +106,7 @@ describe("a card about a device", () => {
     expect(((await methods["card.list"]!(second, {})) as { cards: unknown[] }).cards).toEqual([]);
     off();
   });
-  test("a device's add card (this computer only): no phone and no second computer is sent, listed or shown it and none can answer it; this computer's app is and does", async () => {
+  test("a device's add card (this environment only): no phone and no second environment is sent, listed or shown it and none can answer it; this environment's app is and does", async () => {
     const kinds: Record<string, string> = { [LOST]: "phone", [MINE]: "phone", "laptop-desktop-device-01": "desktop" };
     const broker = new MossApprovalBroker({ clock: new FakeClock(), verify: () => true, deviceKind: (id) => kinds[id] });
     const methods = cardMethods(() => broker);

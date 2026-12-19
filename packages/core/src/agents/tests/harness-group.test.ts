@@ -94,7 +94,7 @@ async function started(opts: { mode?: string; judged?: { served: string; input: 
 }
 
 describe("the group a harness is fed", () => {
-  test("seven tools with the same names beside the bridge's own; short descriptions that each say which computer; all preloaded; none when the session is by folder", async () => {
+  test("seven tools with the same names beside the bridge's own; short descriptions that each say which environment; all preloaded; none when the session is by folder", async () => {
     const t = await started();
     const view = await t.h.tools(t.r.sessionId);
     expect(view.tools.map((x) => x.name)).toEqual(["SendMessage", "ListSessions", "Glossary", "list_environments", "attach_environment", "exec_command", "write_stdin", "apply_patch", "view_image", "transfer_files"]);
@@ -116,7 +116,7 @@ describe("the group a harness is fed", () => {
     expect((await by.h.tools(by.r.sessionId)).tools.map((x) => x.name)).toEqual(["SendMessage", "ListSessions", "Glossary"]);
   }, 60_000);
 
-  test("not attached: every tool acts on this computer, in the session's folder; attaching moves them all; attaching back moves them back", async () => {
+  test("not attached: every tool acts on this environment, in the session's folder; attaching moves them all; attaching back moves them back", async () => {
     const t = await started();
     expect(statusOf(t.textOf(await t.call("list_environments")), "Studio")).toEqual({ status: "attached", session_start: true });
     const here = await t.call("exec_command", { cmd: "ls" });
@@ -170,7 +170,7 @@ describe("the group a harness is fed", () => {
     expect(local.content.find((c) => c.type === "image")!.mimeType).toBe("image/png");
   }, 60_000);
 
-  test("a call's own `computer` is for that call alone: the attachment stays; this computer's own name runs it here", async () => {
+  test("a call's own `computer` is for that call alone: the attachment stays; this environment's own name runs it here", async () => {
     const t = await started();
     await t.call("attach_environment", { environment_id: "Beta" });
     expect(t.textOf(await t.call("exec_command", { cmd: "cat proj/who", environment_id: "Gamma" }))).toBe("Gamma");
@@ -215,7 +215,7 @@ describe("the group a harness is fed", () => {
     expect(statusOf(t.textOf(await t.call("list_environments")), "Gamma")).toEqual({ status: "attached", session_start: false });
   }, 60_000);
 
-  test("judged like any MOSS tool in the session: exec_command as the command, view_image of this computer's file as a Read, the others by name; a refusal runs nothing", async () => {
+  test("judged like any MOSS tool in the session: exec_command as the command, view_image of this environment's file as a Read, the others by name; a refusal runs nothing", async () => {
     const judged: { served: string; input: Record<string, unknown> }[] = [];
     // A command here is judged as the shell it runs in: on Windows PowerShell unless bash is named (exec-tools' default), else Bash.
     const here = process.platform === "win32" ? "PowerShell" : "Bash";

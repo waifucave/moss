@@ -81,12 +81,12 @@ describe("bot tasks", () => {
   });
 
   test("an asleep bot: the engine's own refusal reaches the caller", async () => {
-    const e = engine({ sendError: Object.assign(new Error("can't reach Mac2, the computer running Kai; the draft is kept"), { code: -32001 }) });
+    const e = engine({ sendError: Object.assign(new Error("can't reach Mac2, the environment running Kai; the draft is kept"), { code: -32001 }) });
     await expect(startBotTask({ call: e.call }, { bot: "Kai", text: "x" })).rejects.toThrow("can't reach Mac2");
     const lines: string[] = [];
     const code = await runTaskCommand(["start", "--bot", "Kai", "--json", "x"], { call: e.call, log: (l) => lines.push(l), error: () => {} });
     expect(code).toBe(1);
-    expect(JSON.parse(lines[0]!)).toEqual({ ok: false, error: "can't reach Mac2, the computer running Kai; the draft is kept", code: "error" });
+    expect(JSON.parse(lines[0]!)).toEqual({ ok: false, error: "can't reach Mac2, the environment running Kai; the draft is kept", code: "error" });
   });
 });
 
@@ -309,7 +309,7 @@ describe("the command line", () => {
     return { code, out, err, e };
   }
 
-  test("start --agent without --computer: on a home with one environment it runs on this computer", async () => {
+  test("start --agent without --computer: on a home with one environment it runs on this environment", async () => {
     const h = await bare(["start", "--agent", "cursor", "--folder", "proj", "do it"], [{ name: "Studio", link: "self" }]);
     expect(h.code).toBe(0);
     expect(h.out).toEqual(["Started agent:agent_1 (cursor) in home/Studio/proj."]);
@@ -321,7 +321,7 @@ describe("the command line", () => {
     const several = [{ name: "Studio", link: "self" }, { name: "Box", link: "lan" }];
     const h = await bare(["start", "--agent", "cursor", "--folder", "proj", "do it"], several);
     expect(h.code).toBe(1);
-    expect(h.err).toEqual(["moss task: name the environment to run on with --computer <Name>: Studio (this computer), Box"]);
+    expect(h.err).toEqual(["moss task: name the environment to run on with --computer <Name>: Studio (this environment), Box"]);
     expect(h.e.calls.map((c) => c[0])).toEqual(["computer.list"]);
     const tree = await bare(["start", "--agent", "cursor", "--folder", "home/Box/proj", "do it"], several);
     expect(tree.code).toBe(0);

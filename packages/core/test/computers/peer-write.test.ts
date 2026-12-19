@@ -482,7 +482,7 @@ darwinDescribe("a peer's command writing its folder on the real fenced process (
     expect(r.isError).toBe(true);
     expect(existsSync(outside)).toBe(false);
     expect((r.output as { note?: string }).note).toContain(grantedOnlyNote("home/Beta/Projects/app"));
-    expect(grantedOnlyNote("home/Beta/Projects/app")).toBe("This command could write only in home/Beta/Projects/app, the folder it was started in (never a .git or a setting that runs later there); a write anywhere else is refused. To write in another folder, start a command in that folder (cd <that folder> && …): this computer then asks for that folder.");
+    expect(grantedOnlyNote("home/Beta/Projects/app")).toBe("This command could write only in home/Beta/Projects/app, the folder it was started in (never a .git or a setting that runs later there); a write anywhere else is refused. To write in another folder, start a command in that folder (cd <that folder> && …): this environment then asks for that folder.");
     // A write that went through says nothing of it.
     const ok = await e.run("Bash", { command: "echo x > in.txt" }, ctxOf(w.project, { folder: w.project }));
     expect((ok.output as { note?: string }).note ?? "").not.toContain("could write only");
@@ -516,7 +516,7 @@ darwinDescribe("a peer's command writing its folder on the real fenced process (
   });
 });
 
-describe("a folder outside the home's ordinary folders: what a bot's RequestAccess would get, for another computer's command (macOS and Linux)", () => {
+describe("a folder outside the home's ordinary folders: what a bot's RequestAccess would get, for another environment's command (macOS and Linux)", () => {
   const hostPosix = process.platform === "darwin" ? ("macos" as const) : ("linux" as const);
   /** The holder's judgement of a folder outside its home, as `daemon-parts` gives it: the class of paths on this disk (and, in a test, what the disk reads say). */
   const withOutside = (w: ReturnType<typeof world>, disk?: NonNullable<PeerFolderOptions["outside"]>["disk"]): PeerFolderOptions => ({
@@ -554,12 +554,12 @@ describe("a folder outside the home's ordinary folders: what a bot's RequestAcce
     const w = world();
     const folder = srv(w);
     for (const level of ["ask", "ask-risky", "accept-edits"] as const) {
-      expect(decideOutside(w, "reviewer", level, folder)).toEqual({ ask: `Beta needs the user's answer before a command from another computer writes ${folder}` });
+      expect(decideOutside(w, "reviewer", level, folder)).toEqual({ ask: `Beta needs the user's answer before a command from another environment writes ${folder}` });
       expect(decideOutside(w, "answer", level, folder)).toEqual({ folder });
     }
   });
 
-  posixTest("the never-list refuses with this computer's own reason: a system folder, the home, MOSS's own folder", () => {
+  posixTest("the never-list refuses with this environment's own reason: a system folder, the home, MOSS's own folder", () => {
     const w = world();
     for (const folder of ["/etc", w.home, w.moss]) {
       for (const [by, level] of [["level", "automatic"], ["answer", "ask"], ["reviewer", "ask-risky"]] as const) {
@@ -603,7 +603,7 @@ describe("a folder outside the home's ordinary folders: what a bot's RequestAcce
   });
 });
 
-describe("the whole path, as a session attached to another computer takes it: Bash in a folder outside Beta's home", () => {
+describe("the whole path, as a session attached to another environment takes it: Bash in a folder outside Beta's home", () => {
   test("below fully automatic: the command's folder is `disk/Beta/…`, Beta's reviewer passes it, Beta's one card asks for the folder, and the person's yes gives it", async () => {
     if (process.platform === "win32") return;
     const hostPosix = process.platform === "darwin" ? ("macos" as const) : ("linux" as const);

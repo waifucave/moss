@@ -89,7 +89,7 @@ describe("the composer entry", () => {
     const menu = screen.getByRole("menu", { name: "Attached environment" });
     expect(menu.textContent).toContain("Studio");
     expect(menu.textContent).toContain("Laptop");
-    expect(menu.textContent).toContain("This computer");
+    expect(menu.textContent).toContain("This environment");
     expect(menu.textContent).toContain("read-only");
     // A press on an environment changes nothing: the agent attaches, the person watches.
     const before = [...host];
@@ -130,7 +130,7 @@ describe("the composer entry", () => {
 
   test("a refusal the engine gave a sentence for shows that sentence, and the draft stays", async () => {
     const sentences = [
-      "Not delivered: Studio's MOSS is older and can't take a message from another computer; update MOSS on Studio, then send it again",
+      "Not delivered: Studio's MOSS is older and can't take a message from another environment; update MOSS on Studio, then send it again",
       "Not delivered: Studio is off",
     ];
     for (const sentence of sentences) {
@@ -261,7 +261,7 @@ describe("the composer entry", () => {
     expect(screen.getByRole("button", { name: /^Model: Grok 5/ })).toBeTruthy();
   });
 
-  test("the computer's level is a label, not a control: no menu, and computer.setLevel is never called", async () => {
+  test("the environment's level is a label, not a control: no menu, and computer.setLevel is never called", async () => {
     const { core } = await mount();
     const label = screen.getByLabelText("Approval level on Studio: Ask before risky actions");
     expect(label.tagName).not.toBe("BUTTON");

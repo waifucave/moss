@@ -543,7 +543,7 @@ export class TreeRouter {
       if (phone !== undefined) return { kind: "refused", reason: phoneOnlyLine(phone.name, this.#d.directory.self()) };
     }
     if (o.computer !== undefined) {
-      if (this.#shell !== "attached") return { kind: "refused", reason: "a call's own environment_id is for a session attached to an environment; here a command picks where it runs with `cd home/<Computer>/…`" };
+      if (this.#shell !== "attached") return { kind: "refused", reason: "a call's own environment_id is for a session attached to an environment; here a command picks where it runs with `cd home/<Environment>/…`" };
       const c = this.#d.directory.get(o.computer);
       if (c === undefined) return { kind: "refused", reason: `no environment is called ${o.computer} (the environments: ${(this.#d.names?.() ?? [this.#d.directory.self()]).join(", ")})` };
       return this.#attachedRoute(tool, i, c.name);

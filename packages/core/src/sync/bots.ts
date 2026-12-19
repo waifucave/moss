@@ -229,7 +229,7 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
   const log = d.log ?? (() => {});
   const nameOf = (device: string): string => {
     const r = d.devices.get(device);
-    return r?.computer ?? r?.name ?? "another computer";
+    return r?.computer ?? r?.name ?? "another environment";
   };
   // A bot's first meeting that kept replaced instructions has already told the person (once, in its own notice); the
   // clash that comes with that same version says nothing more. Marked when that notice is posted, forgotten once that
@@ -255,7 +255,7 @@ export async function startBotSync(d: BotSyncDeps): Promise<BotSync> {
     const name = textOf(d.records.get(id)?.name ?? id);
     d.notices?.add({
       kind: "bot-instructions-kept",
-      text: `${name} was also set up on another of your computers, and its instructions from there are used now. The instructions this computer had for ${name} are kept in the file shown.`,
+      text: `${name} was also set up on another of your environments, and its instructions from there are used now. The instructions this environment had for ${name} are kept in the file shown.`,
       where: { bot: id, computer: nameOf(writer), file: join(d.home, k.path) },
     });
   };
