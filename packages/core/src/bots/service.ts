@@ -386,8 +386,9 @@ export class BotService {
    *  instead of the bot's own for that run alone. */
   readonly #sideModels = new Map<string, { model: string; effort?: string }>();
   /** The routine results whose notification a turn has yet to answer (by side thread): watched until that turn ends,
-   *  so a failed write-up still shows the raw result once (`#armRoutineWatcher`). */
-  readonly #routineWatchers = new Map<string, { off: () => void }>();
+   *  so a failed write-up still shows the raw result once (`#armRoutineWatcher`). `seqs`: the notification's record
+   *  seqs (its first record, its put-backs), which a `turn_started` names when its turn takes it. */
+  readonly #routineWatchers = new Map<string, { off: () => void; seqs: Set<number> }>();
   /** Each session's merged `event` wakes, waiting for its turn to end. */
   readonly #wakes = new Map<string, PendingWakes>();
   readonly #events = new Listeners<BotServiceEvent>();
@@ -851,13 +852,15 @@ export class BotService {
     }
     const watcher = this.#armRoutineWatcher(mainSession, n);
     try {
-      await host.deliver(mainSession, {
+      const { seq } = await host.deliver(mainSession, {
         from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, failed: n.failed,
         notify: true, ...(n.at === undefined ? {} : { at: n.at }), ...(n.note === undefined ? {} : { note: n.note }),
         deliveryId: routineResultId(n.sideThread),
       } as DeliveredInput);
+      // A deduped retry records nothing new: seed the watch with the first record's seq, which its turn names.
+      watcher?.seed(seq);
     } catch (err) {
-      watcher?.();
+      watcher?.cancel();
       this.#warn(`the side thread ${n.sideThread}'s result didn't reach ${mainSession} as a notification: ${err instanceof Error ? err.message : String(err)}`);
       await this.#showRoutineResult(mainSession, n);
     }
@@ -880,10 +883,15 @@ export class BotService {
    *  (`end_turn`) and it is done; failed, refused or stopped and the raw result is shown instead. Cut off
    *  (`interrupted`/`cancelled`): if the host put the notification back in line it waits for its next turn
    *  (noted, kept watching); if it never went back, the bot never got it, and the raw result is shown.
-   *  Returns a cancel (unsubscribe only); absent when the session can't be watched here (it loads later:
-   *  `#rearmRoutineResults` arms it then). */
-  #armRoutineWatcher(mainSession: string, n: RoutineResultNotice, seedSeqs: Iterable<number> = []): (() => void) | undefined {
-    if (this.#routineWatchers.has(n.sideThread)) return undefined;
+   *  Returns its cancel (unsubscribe only) and `seed` (a deduped delivery's first seq); absent when the session
+   *  can't be watched here (it loads later: `#rearmRoutineResults` arms it then). Already armed: the seeds join
+   *  the existing watch and nothing is returned. */
+  #armRoutineWatcher(mainSession: string, n: RoutineResultNotice, seedSeqs: Iterable<number> = []): { cancel: () => void; seed: (seq: number) => void } | undefined {
+    const existing = this.#routineWatchers.get(n.sideThread);
+    if (existing !== undefined) {
+      for (const s of seedSeqs) existing.seqs.add(s);
+      return undefined;
+    }
     const host = this.#o.host;
     const seqs = new Set<number>(seedSeqs);
     let took = false;
@@ -901,6 +909,7 @@ export class BotService {
         if (settled) return;
         if (r.type === "input" && r.input.from === "routine" && r.input.sideThread === n.sideThread && r.input.notify === true) {
           seqs.add(r.seq);
+          if (r.requeues !== undefined) seqs.add(r.requeues);
           if (r.disposition === "folded") took = true;
           return;
         }
@@ -935,12 +944,15 @@ export class BotService {
     } catch {
       return undefined;
     }
-    this.#routineWatchers.set(n.sideThread, { off });
-    return () => {
-      if (settled) return;
-      settled = true;
-      off();
-      this.#routineWatchers.delete(n.sideThread);
+    this.#routineWatchers.set(n.sideThread, { off, seqs });
+    return {
+      cancel: () => {
+        if (settled) return;
+        settled = true;
+        off();
+        this.#routineWatchers.delete(n.sideThread);
+      },
+      seed: (seq: number) => { seqs.add(seq); },
     };
   }
 
