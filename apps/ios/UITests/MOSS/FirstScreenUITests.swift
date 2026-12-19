@@ -39,7 +39,8 @@ final class FirstScreenUITests: XCTestCase {
         let pin = element(app, "rail-pin-alpha")
         XCTAssertTrue(pin.waitForExistence(timeout: 10))
         XCTAssertEqual(pin.label, "Pin")
-        XCTAssertTrue(pin.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let ready = NSPredicate { _, _ in pin.exists && pin.isHittable }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: pin)], timeout: 10), .completed)
         pin.tap()
         XCTAssertTrue(pin.waitForNonExistence(timeout: 10))
         let pinned = NSPredicate { _, _ in alpha.exists && alpha.isHittable && (alpha.value as? String)?.contains(", pinned") == true }
