@@ -28,7 +28,7 @@ use egui::Color32;
 
 use crate::theme::Tokens;
 
-struct HostTheme {
+pub struct HostTheme {
     light: Vec<(String, Color32)>,
     dark: Vec<(String, Color32)>,
     /// shape.radius: control, surface, window.
@@ -169,10 +169,8 @@ edit("apps/lightcraft-web/src/host.rs", [
     /// lightcraft:theme: light or dark.
     pub appearance: Option<String>,
 }`],
-  [`    /// lightcraft:cmd: run this command (params as JSON text).
-    Cmd { id: String, params: String },`,
-   `    /// lightcraft:cmd: run this command (params as JSON text).
-    Cmd { id: String, params: String },
+  ["    Cmd { id: String, params: String },",
+   `    Cmd { id: String, params: String },
     /// lightcraft:theme: draw with this theme in this appearance until the next one.
     Theme { theme: String, dark: bool },`],
   [`            Some("lightcraft:cmd") => {`,
@@ -197,6 +195,7 @@ edit("apps/lightcraft-web/src/host.rs", [
 ]);
 
 edit("apps/lightcraft-web/src/web.rs", [
+  ["session.open_library_in(stores, true)", "session.open_library_in(stores, !lightcraft_ui_egui::moss::embedded())"],
   ["    let bridge = mode.and_then(|m| crate::host::Bridge::for_mode(m, canvas.as_ref()));",
    `    if let Some(canvas) = canvas.as_ref()
         && canvas.get_attribute("data-host").as_deref() == Some("page")
@@ -222,7 +221,8 @@ edit("apps/lightcraft-web/index.html", [
   ["<title>LightCraft</title>", "<title>Photo library</title>"],
   ["LightCraft: open-source photo library and raw developer, running in your browser (WASM).", "Photo library, running in your browser (WASM)."],
   ["Loading LightCraft…", "Loading Photo library…"],
-  ['content="LightCraft failed to load: " + e', 'content="Photo library failed to load: " + e'],
+  ['"LightCraft failed to load: "', '"Photo library failed to load: "'],
+
 ]);
 
 // --- 0002: no second top bar of its own in the hosted page, and no upstream names anywhere ---
