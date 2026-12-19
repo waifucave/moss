@@ -160,12 +160,14 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         ModalDrawerSheet(Modifier.width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
             drawerContainerColor = panelColor(), windowInsets = WindowInsets(0,0,0,0)) {
-            BotRail(model, cards, current, settings, onSettings, switch, {
-                scope.launch { drawer.close() }
-                onNew()
-            }) { bot ->
-                scope.launch { drawer.close() }
-                pick(bot)
+            CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
+                BotRail(model, cards, current, settings, onSettings, switch, {
+                    scope.launch { drawer.close() }
+                    onNew()
+                }) { bot ->
+                    scope.launch { drawer.close() }
+                    pick(bot)
+                }
             }
         }
     }) { content { scope.launch { drawer.open() } } }
@@ -197,7 +199,7 @@ private fun Hosts(settings: SettingsModel?, vertical: Boolean, profile: () -> Un
     }
 }
 
-/** MOSS's first screen: a top row, three pinned faces, then plain rows. Nothing else. */
+/** Bot search and the empty-host fallback. The face rail remains accessible from both. */
 @Composable
 fun BotsScreen(
     model: BotsListModel, cards: CardsModel, computer: String?,
@@ -211,8 +213,8 @@ fun BotsScreen(
     val now = nowMs()
     val scope = rememberCoroutineScope()
     val large = largeText()
-    var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    val searching = query.isNotBlank()
 
     val waiting = buildSet {
         for (card in cards.cards) if (cards.note(card) == null) {
@@ -237,57 +239,56 @@ fun BotsScreen(
     val reconnecting = LocalReconnecting.current
 
     BotDrawer(model, cards, null, settings, onSettings, switch, onNew, onOpen) { open ->
-    Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding().imePadding()) {
-        ListWithTop(bottom = {
-            BottomSearch(query, "Search bots and what was said") { query = it; searching = it.isNotBlank() }
-
-        }, top = {
-            if (dismiss == null) TopBar(cards.waitingCount, "New bot", open, onBell, onNew)
-            else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Search", style = MossType.title, modifier = Modifier.weight(1f))
-                TextButton(onClick = dismiss) { Text("Done") }
-            }
-        }) { padding, state ->
-        LazyColumn(Modifier.fillMaxSize().testTag("bots-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
-            if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
-            if (model.loadFailed || model.connection != ConnectionState.Connected) {
-                if (reconnecting) item("reconnecting") { ReconnectingLine() }
-                else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
-            }
-            if (!searching && model.pinned.isNotEmpty()) item("pinned") {
-                val perRow = if (large) 1 else 3
-                Column(Modifier.padding(start = SIDE, end = SIDE, top = 18.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    model.pinned.chunked(perRow).forEach { line ->
-                        Row(Modifier.fillMaxWidth()) {
-                            line.forEach { row -> PinnedFace(row, row.id in waiting, { onOpen(row.bot) }, { model.togglePin(row.id) }, Modifier.weight(1f)) }
-                            repeat(perRow - line.size) { Spacer(Modifier.weight(1f)) }
+        Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding().imePadding()) {
+            ListWithTop(bottom = {
+                BottomSearch(query, "Search bots and what was said") { query = it }
+            }, top = {
+                if (dismiss == null) TopBar(cards.waitingCount, "New bot", open, onBell, onNew)
+                else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Search", style = MossType.title, modifier = Modifier.weight(1f))
+                    TextButton(onClick = dismiss) { Text("Done") }
+                }
+            }) { padding, state ->
+                LazyColumn(Modifier.fillMaxSize().testTag("bots-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
+                    if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
+                    if (model.loadFailed || model.connection != ConnectionState.Connected) {
+                        if (reconnecting) item("reconnecting") { ReconnectingLine() }
+                        else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
+                    }
+                    if (!searching && model.pinned.isNotEmpty()) item("pinned") {
+                        val perRow = if (large) 1 else 3
+                        Column(Modifier.padding(start = SIDE, end = SIDE, top = 18.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            model.pinned.chunked(perRow).forEach { line ->
+                                Row(Modifier.fillMaxWidth()) {
+                                    line.forEach { row -> PinnedFace(row, row.id in waiting, { onOpen(row.bot) }, { model.togglePin(row.id) }, Modifier.weight(1f)) }
+                                    repeat(perRow - line.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
                         }
                     }
-                }
-            }
-            items(if (searching) found else model.others, key = { it.id }) { row ->
-                BotListRow(row, now, row.id in waiting, model.isPinned(row.id), { onOpen(row.bot) }, { model.togglePin(row.id) })
-            }
-            if (searching) {
-                items(matches.values.sortedByDescending { it.second.at }, key = { "hit-${it.first.id}-${it.second.id}" }) { (bot, message) ->
-                    Column(Modifier.fillMaxWidth().clickable { onMatch(bot, message.id) }.padding(horizontal = SIDE, vertical = 10.dp)) {
-                        NameText(bot.name, MossType.name, c.text)
-                        FadingText(message.text, MossType.line, c.secondary, maxLines = 3)
+                    items(if (searching) found else model.others, key = { it.id }) { row ->
+                        BotListRow(row, now, row.id in waiting, model.isPinned(row.id), { onOpen(row.bot) }, { model.togglePin(row.id) })
+                    }
+                    if (searching) {
+                        items(matches.values.sortedByDescending { it.second.at }, key = { "hit-${it.first.id}-${it.second.id}" }) { (bot, message) ->
+                            Column(Modifier.fillMaxWidth().clickable { onMatch(bot, message.id) }.padding(horizontal = SIDE, vertical = 10.dp)) {
+                                NameText(bot.name, MossType.name, c.text)
+                                FadingText(message.text, MossType.line, c.secondary, maxLines = 3)
+                            }
+                        }
+                        if (reading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                        if (incomplete) item { Text("Some messages couldn’t be searched.", Modifier.padding(SIDE)) }
                     }
                 }
-                if (reading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                if (incomplete) item { Text("Some messages couldn’t be searched.", Modifier.padding(SIDE)) }
+            }
+            when {
+                !model.loaded -> Loading(Modifier.align(Alignment.Center))
+                model.rows.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.SentimentSatisfied, "No bots yet", "Make a bot on your computer and it shows here.",
+                    modifier = Modifier.align(Alignment.Center))
+                searching && !reading && !incomplete && found.isEmpty() && matches.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
+                    modifier = Modifier.align(Alignment.Center))
             }
         }
-        }
-        when {
-            !model.loaded -> Loading(Modifier.align(Alignment.Center))
-            model.rows.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.SentimentSatisfied, "No bots yet", "Make a bot on your computer and it shows here.",
-                modifier = Modifier.align(Alignment.Center))
-            searching && !reading && !incomplete && found.isEmpty() && matches.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
-                modifier = Modifier.align(Alignment.Center))
-        }
-    }
     }
 }
 
@@ -412,8 +413,8 @@ fun SessionsScreen(
     val c = MossTheme.colors
     val now = nowMs()
     val scope = rememberCoroutineScope()
-    var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    val searching = query.isNotBlank()
     if (bar == null) LaunchedEffect(model) { model.run() }
     val waiting = cards.cards.filter { cards.note(it) == null }.mapNotNull { it.session }.toSet()
     val q = query.trim().lowercase()
@@ -429,33 +430,35 @@ fun SessionsScreen(
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         ModalDrawerSheet(modifier = Modifier.fillMaxWidth(.88f).clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
 
-    Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {
-        ListWithTop(bottom = {
-            BottomSearch(query, "Search sessions") { query = it; searching = it.isNotBlank() }
-            Hosts(settings, false, onSettings, switch)
-        }, top = {
-            TopBar(cards.waitingCount, "New session", null, onBell, onNew, panelColor())
-        }) { padding, state ->
-        LazyColumn(Modifier.fillMaxSize().testTag("sessions-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
-            if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
-            if (model.loadFailed || model.connection != ConnectionState.Connected) {
-                if (reconnecting) item("reconnecting") { ReconnectingLine() }
-                else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
+            CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
+                Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {
+                    ListWithTop(bottom = {
+                        BottomSearch(query, "Search sessions") { query = it }
+                        Hosts(settings, false, onSettings, switch)
+                    }, top = {
+                        TopBar(cards.waitingCount, "New session", null, onBell, onNew, panelColor())
+                    }) { padding, state ->
+                        LazyColumn(Modifier.fillMaxSize().testTag("sessions-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
+                            if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
+                            if (model.loadFailed || model.connection != ConnectionState.Connected) {
+                                if (reconnecting) item("reconnecting") { ReconnectingLine() }
+                                else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
+                            }
+                            for (g in groups) {
+                                item("h-" + g.project) { GroupHeading(g.project, Modifier.padding(start = SIDE + 4.dp, end = SIDE, top = 18.dp, bottom = 2.dp)) }
+                                items(g.sessions, key = { it.id }) { s -> SessionListRow(s, now, s.id in waiting, bar) { scope.launch { drawer.close() }; onOpen(s) } }
+                            }
+                        }
+                    }
+                    when {
+                        !model.loaded -> Loading(Modifier.align(Alignment.Center))
+                        model.groups.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.Terminal, "No sessions", "Start one here, or on your computer.",
+                            "New session" to onNew, Modifier.align(Alignment.Center))
+                        searching && q.isNotEmpty() && groups.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
+                            modifier = Modifier.align(Alignment.Center))
+                    }
+                }
             }
-            for (g in groups) {
-                item("h-" + g.project) { GroupHeading(g.project, Modifier.padding(start = SIDE + 4.dp, end = SIDE, top = 18.dp, bottom = 2.dp)) }
-                items(g.sessions, key = { it.id }) { s -> SessionListRow(s, now, s.id in waiting, bar) { scope.launch { drawer.close() }; onOpen(s) } }
-            }
-        }
-        }
-        when {
-            !model.loaded -> Loading(Modifier.align(Alignment.Center))
-            model.groups.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.Terminal, "No sessions", "Start one here, or on your computer.",
-                "New session" to onNew, Modifier.align(Alignment.Center))
-            searching && q.isNotEmpty() && groups.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
-                modifier = Modifier.align(Alignment.Center))
-        }
-    }
         }
     }) {
         if (conversation != null) conversation { scope.launch { drawer.open() } }

@@ -73,6 +73,15 @@ class BotTopTest {
         }
     }
 
+    @Test fun selectingAFaceReplacesTheOpenConversation() {
+        open()
+        compose.onNode(hasContentDescription("Open the side panel") and hasAnyAncestor(hasTestTag("bot-top"))).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("rail-juniper", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("bot-top-title").assertContentDescriptionEquals("Juniper")
+    }
+
     @Test fun atRestTheFirstMessageStartsBelowTheTop() {
         open()
         val title = compose.onNodeWithTag("bot-top-title").getBoundsInRoot()
