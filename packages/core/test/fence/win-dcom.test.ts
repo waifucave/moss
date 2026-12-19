@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { dcomProbeArgs, reapConfirmed, reapAllConfirmed, settleDcomEdit, dcomEditArgs, registerReapTaskArgs, DCOM_ABSENT_REFUSAL, dcomProblem, denyFirst, parseRegValue, regBinary, sdDacl, type DcomReads, type DcomState } from "../../src/fence/win-dcom";
+import { dcomProbeArgs, reapConfirmed, reapAllConfirmed, settleDcomEdit, dcomEditArgs, registerReapTaskArgs, reapTaskQueryArgs, parseReapTaskQuery, DCOM_ABSENT_REFUSAL, dcomProblem, denyFirst, parseRegValue, regBinary, sdDacl, type DcomReads, type DcomState } from "../../src/fence/win-dcom";
 
 import { ace, sd, GROUP, EVERYONE } from "./dcom-fixtures";
 
@@ -141,6 +141,33 @@ describe("the COM edit and the reap task, as the reviewers asked", () => {
     files.clear();
     const partial = { ...deps, exec: async () => { for (const [k, v] of [...files]) if (k.endsWith("moss-sb-a-1.reap")) files.set(k.replace(/\.reap$/, ".reaped"), v); return { code: 0 }; } };
     expect([...(await reapAllConfirmed(partial, ["moss-sb-a-1", "moss-sb-a-2"], 300))]).toEqual(["moss-sb-a-1"]);
+  });
+});
+
+describe("the reap task's status lookup: missing, disabled and a failed lookup are told apart", () => {
+  const row = (status: string, scheduledState: string) => `"HOST","\\MOSS Sandbox Reap S-1-5-21-1-2-3-1003","N/A","${status}","Interactive/Background","19/12/2026 10:00:00","0","SYSTEM","C:\\Program Files\\MOSS Sandbox\\x\\moss-core.exe sandbox reap","","","${scheduledState}","N/A","","S-1-5-18","N/A","N/A"\r\n`;
+  test("the query names the task for this owner, in the verbose CSV form whose row is parsed positionally", () => {
+    expect(reapTaskQueryArgs("S-1-5-21-1-2-3-1003")).toEqual(["schtasks", "/query", "/tn", "MOSS Sandbox Reap S-1-5-21-1-2-3-1003", "/fo", "csv", "/v", "/nh"]);
+  });
+  test("a task that is there reads as present with its status; a comma inside a quoted field does not shift the row", () => {
+    expect(parseReapTaskQuery(0, row("Ready", "Enabled"))).toEqual({ kind: "present", status: "Ready" });
+    expect(parseReapTaskQuery(0, row("Running", "Enabled"))).toEqual({ kind: "present", status: "Running" });
+    expect(parseReapTaskQuery(0, row("Ready", "Enabled").replace("sandbox reap", "sandbox reap, again")))).toEqual({ kind: "present", status: "Ready" });
+  });
+  test("disabled reads from the status word or the scheduled-task state", () => {
+    expect(parseReapTaskQuery(0, row("Disabled", "Disabled"))).toEqual({ kind: "disabled", status: "Disabled" });
+    expect(parseReapTaskQuery(0, row("Ready", "Disabled")).kind).toBe("disabled");
+  });
+  test("schtasks saying it cannot find the task is missing; any other failed lookup is the lookup failing, with what it said", () => {
+    expect(parseReapTaskQuery(1, "ERROR: The system cannot find the file specified.\r\n")).toEqual({ kind: "missing" });
+    expect(parseReapTaskQuery(124, "schtasks didn't finish in 30 s and was ended")).toEqual({ kind: "failed", detail: "exit 124: schtasks didn't finish in 30 s and was ended" });
+    expect(parseReapTaskQuery(1, "")).toEqual({ kind: "failed", detail: "exit 1" });
+    expect(parseReapTaskQuery(1, "ERROR: The RPC server is unavailable.\r\n").kind).toBe("failed");
+  });
+  test("an answer that does not parse is a failed lookup, never a missing task", () => {
+    expect(parseReapTaskQuery(0, "").kind).toBe("failed");
+    expect(parseReapTaskQuery(0, "garbage\r\n").kind).toBe("failed");
+    expect(parseReapTaskQuery(0, `"HOST","\\MOSS Sandbox Reap S-1-5-21-1-2-3-1003"\r\n`).kind).toBe("failed");
   });
 });
 
