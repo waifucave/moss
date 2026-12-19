@@ -431,21 +431,22 @@ fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, onBack: () -> Unit)
     val scope = rememberCoroutineScope()
     LaunchedEffect(model) { model.run() }
     Scaffold(
-        containerColor = c.grouped,
+        containerColor = c.background,
         topBar = {
             CenterAlignedTopAppBar(
+                modifier = Modifier.softTop(),
                 title = { Text("Needs you", style = MossType.title) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.grouped),
+                navigationIcon = { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
+        Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             when {
                 !model.loaded -> Loading(Modifier.align(Alignment.Center))
                 model.cards.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.CheckCircle, "Nothing needs you",
                     "When a bot or an agent needs your answer, it shows here.", modifier = Modifier.align(Alignment.Center))
-                else -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                else -> LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding() + 12.dp, start = 22.dp, end = 22.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     if (model.loadFailed) item {
                         UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.cardSurface(c).padding(14.dp))
                     }

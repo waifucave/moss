@@ -55,6 +55,8 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    Picture("code-58-selected-session", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "Open the side panel"),
+    code("59-working-dots", FakeLaunch.of(Screen.session, scenario = Scenario.midTurn, openID = "c1")),
     code("55-empty-home", FakeLaunch.of(scenario = Scenario.quiet)),
     Picture("code-56-canvas", true, FakeLaunch.of(scenario = Scenario.quiet).still(), press = "Canvas"),
     Picture("code-57-environments", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments"),

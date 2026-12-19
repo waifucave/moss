@@ -620,6 +620,7 @@ fun MossCodeApp(
                                             onNew = { stack.add(CodeDest.NewSession) },
                                             onOpen = { selectOnBar(stack, it) }, notices = notices,
                                             onNotices = { stack.add(CodeDest.Notices) }, bar = bar,
+                                            selectedSession = shownSession,
                                             startOpen = dest == CodeDest.Home && launch.screen == AppLaunch.Screen.search,
                                             shortcuts = { close ->
                                                 TabBar(bar, shownSession,

@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.waifucave.moss.phone.client.*
 import com.waifucave.moss.phone.model.*
@@ -156,10 +158,28 @@ class ChatInteractionTest {
         }
         compose.onNodeWithTag("composer-input").performTouchInput { click(center) }
         compose.onNodeWithTag("composer-input").assertIsFocused()
+        compose.onNodeWithTag("session-controls").assertIsDisplayed()
         compose.onNodeWithTag("composer-row").performTouchInput { swipeDown() }
         compose.waitForIdle()
         compose.onNodeWithTag("composer-input").assertIsNotFocused()
+        compose.onNodeWithTag("session-controls").assertDoesNotExist()
         compose.onNodeWithText("Continue here").assertIsDisplayed()
+    }
+
+    @Test fun bottomTabsAreCentredNamedAndSelectable() {
+        chat()
+        val row = compose.onNodeWithTag("phone-tabs").getBoundsInRoot()
+        val screen = compose.onRoot().getBoundsInRoot()
+        assertEquals((screen.left + screen.right).value, (row.left + row.right).value, 1f)
+        for (tab in botTabs) {
+            val item = compose.onNodeWithTag("tab-" + tab.name)
+            item.assertContentDescriptionEquals(tab.title)
+            val bounds = item.getBoundsInRoot()
+            assertTrue(bounds.width.value in 80f..90f && bounds.height.value in 44f..48f)
+        }
+        compose.onNodeWithTag("tab-Chat").assertIsSelected()
+        compose.onNodeWithTag("tab-Routines").performClick()
+        compose.onNodeWithTag("tab-Routines").assertIsSelected()
     }
 
     @Test fun botTabsKeepTheChatPositionAndUseTheCurrentBot() {

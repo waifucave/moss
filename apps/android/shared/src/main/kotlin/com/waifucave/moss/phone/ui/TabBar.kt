@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -60,7 +61,7 @@ import com.waifucave.moss.phone.vm.BarItem
 import com.waifucave.moss.phone.vm.TabBarModel
 import kotlinx.coroutines.delay
 
-// MOSS Code's tab bar: Material's own navigation bar, icons only, at most four sessions (TabBarModel.MAX_ITEMS); the selected one
+// MOSS Code's tab bar: A drawer row of pinned shortcuts, icons only, at most four sessions (TabBarModel.MAX_ITEMS); the selected one
 // sits on Material's indicator (neutral). A tap switches to the session; a long press opens a menu.
 
 /** The icon picker's selection pill (the bar's own selection is Material's indicator). */
@@ -94,13 +95,13 @@ fun TabBar(
     val items = model.items
     if (items.isEmpty()) return
     val c = MossTheme.colors
-    Column(Modifier.fillMaxWidth().background(c.background).testTag("tab-bar")) {
+    Column(Modifier.fillMaxWidth().testTag("tab-bar")) {
         model.errorLine?.let { line ->
             Text(line, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("bar-error"),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             LaunchedEffect(line) { delay(4_000); model.dismissError(line) }
         }
-        NavigationBar(containerColor = c.background, tonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
+        Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 8.dp)) {
             items.forEach { item -> BarItemView(item, item.id == selected, model, onSelect, onChangeIcon, onEdit) }
         }
     }
@@ -123,10 +124,15 @@ private fun RowScope.BarItemView(
         add(CustomAccessibilityAction("Remove from bar") { model.remove(item.id); true })
         add(CustomAccessibilityAction("Edit bar") { onEdit(); true })
     }
-    NavigationBarItem(
-        selected = selected,
-        onClick = { onSelect(item.row) },
-        icon = {
+    Box(Modifier.weight(1f).height(48.dp)
+        .combinedClickable(role = Role.Tab, onClick = { onSelect(item.row) }, onLongClick = { menu = true })
+        .semantics {
+            this.selected = selected
+            contentDescription = item.label
+            if (item.needsYou) stateDescription = "Needs you"
+            customActions = actions
+        }.testTag("bar-item-${item.id}"), contentAlignment = Alignment.Center) {
+        if (selected) Box(Modifier.widthIn(max = PILL_WIDTH).fillMaxWidth().height(PILL_HEIGHT).background(c.barPill, CircleShape))
             Box(contentAlignment = Alignment.Center) {
                 SessionIcon(item.icon, 26.dp, if (selected) c.text else c.secondary)
                 if (item.needsYou) {
@@ -142,31 +148,7 @@ private fun RowScope.BarItemView(
                     DropdownMenuItem({ Text("Edit bar…") }, onClick = { menu = false; onEdit() })
                 }
             }
-        },
-        alwaysShowLabel = false,
-        colors = NavigationBarItemDefaults.colors(selectedIconColor = c.text, unselectedIconColor = c.secondary, indicatorColor = c.barPill),
-        modifier = Modifier
-            // A long press opens the menu; its release is kept from the item, so it does not also select it.
-            .pointerInput(item.id) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation(PointerEventPass.Initial) }
-                    if (up == null) {
-                        menu = true
-                        do {
-                            val e = awaitPointerEvent(PointerEventPass.Initial)
-                            e.changes.forEach { it.consume() }
-                        } while (e.changes.any { it.pressed })
-                    }
-                }
-            }
-            .semantics {
-                contentDescription = item.label
-                if (item.needsYou) stateDescription = "Needs you"
-                customActions = actions
-            }
-            .testTag("bar-item-${item.id}"),
-    )
+    }
 }
 
 // Icon picker

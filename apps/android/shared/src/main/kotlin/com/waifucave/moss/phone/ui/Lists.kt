@@ -203,7 +203,7 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
     val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
         modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
-        ModalDrawerSheet(Modifier.width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
+        ModalDrawerSheet(Modifier.padding(bottom = LocalTabSpace.current).width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
             drawerContainerColor = panelColor(), windowInsets = WindowInsets(0,0,0,0)) {
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 BotRail(model, cards, current, botSettings, onSettings, {
@@ -475,6 +475,7 @@ fun SessionsScreen(
     /** MOSS Code's tab bar: a long press on a session offers Add to bar (or Remove from bar). */
     bar: TabBarModel? = null,
     startOpen: Boolean = false,
+    selectedSession: String? = null,
     shortcuts: (@Composable (() -> Unit) -> Unit)? = null,
     conversation: (@Composable (() -> Unit) -> Unit)? = null,
 ) {
@@ -499,7 +500,7 @@ fun SessionsScreen(
     val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
         modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
-        ModalDrawerSheet(modifier = Modifier.fillMaxWidth(.88f).clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
+        ModalDrawerSheet(modifier = Modifier.padding(bottom = LocalTabSpace.current).fillMaxWidth(.88f).clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
 
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {
@@ -518,7 +519,7 @@ fun SessionsScreen(
                             }
                             for (g in groups) {
                                 item("h-" + g.project) { GroupHeading(g.project, Modifier.padding(start = SIDE + 4.dp, end = SIDE, top = 18.dp, bottom = 2.dp)) }
-                                items(g.sessions, key = { it.id }) { s -> SessionListRow(s, now, s.id in waiting, bar) { scope.launch { drawer.close() }; onOpen(s) } }
+                                items(g.sessions, key = { it.id }) { s -> SessionListRow(s, now, s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
                         }
                     }
@@ -545,7 +546,7 @@ fun SessionsScreen(
 }
 
 @Composable
-private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabBarModel?, onOpen: () -> Unit) {
+private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabBarModel?, current: Boolean, onOpen: () -> Unit) {
     val c = MossTheme.colors
     var menu by remember { mutableStateOf(false) }
     val onBar = bar?.isOnBar(s.id) == true
@@ -553,21 +554,24 @@ private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabB
     val barToggle = { if (onBar) bar?.remove(s.id) else bar?.add(s.id); Unit }
     val large = largeText()
     val needs = waiting || s.badge == SessionBadge.needsYou
-    val detail = listOfNotNull(s.model, s.branch).joinToString(" · ")
     val look = AgentLook.of(s.backend)
+    val detail = listOfNotNull(look.name, s.computer, s.model, s.branch).joinToString(" · ")
     Box {
+    if (current) Box(Modifier.align(Alignment.CenterStart).size(4.dp, 30.dp)
+        .background(c.text, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp)).testTag("selected-session-edge"))
     Row(
         Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = if (bar != null) ({ menu = true }) else null)
             .clearAndSetSemantics {
-                contentDescription = "${s.title ?: "Untitled"}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) "Needs you" else s.badge.text}"
+                selected = current
+                contentDescription = "${s.title ?: "Untitled"}. ${s.computer}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) "Needs you" else s.badge.text}"
                 role = Role.Button
                 if (bar != null && (onBar || !bar.isFull)) customActions = listOf(CustomAccessibilityAction(barLabel) { barToggle(); true })
             }
             .padding(horizontal = SIDE, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SessionShard(s, 48.dp)
-        Spacer(Modifier.width(13.dp))
+        StatusDot(if (needs) "Needs you" else s.badge.text.ifEmpty { "Idle" })
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             if (large) {
                 FadingText(s.title ?: "Untitled", style = MossType.name, color = c.text, maxLines = 3)
