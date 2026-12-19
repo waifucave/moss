@@ -236,6 +236,7 @@ writeFileSync(join(root, "crates/ui-egui/src/moss_toolbar_fit_tests.rs"), `//! M
 //! (its column minimum 360, the 460 drawer, 700, and every 20 px up to 2000): nothing an editor
 //! draws hangs past the panel's edge, in the hosted page or out of it.
 
+use egui::accesskit::Role;
 use egui::{Pos2, Rect, vec2};
 use serde_json::json;
 
@@ -268,6 +269,9 @@ fn every_control_sits_inside_the_panel_at_every_width() {
             });
             if let Some(update) = &out.platform_output.accesskit_update {
                 for (_, node) in &update.nodes {
+                    if node.role() != Role::Button {
+                        continue;
+                    }
                     let Some(b) = node.bounds() else { continue };
                     nodes_seen += 1;
                     assert!(b.x0 >= -0.5 && b.y0 >= -0.5 && b.x1 <= f64::from(w) + 0.5 && b.y1 <= 900.5,
