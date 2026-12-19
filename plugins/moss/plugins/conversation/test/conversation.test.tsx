@@ -144,6 +144,13 @@ describe("the view", () => {
     expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")?.textContent).toBe("Line 1");
   });
 
+  test("a pinned card leaves one waiting announcement without a second visible working row", async () => {
+    const { container } = await renderSettled({ items: APPROVAL_PENDING, turn: { running: true, phase: "waiting" } });
+    expect(container.querySelector(".cl-conv__stack")).toBeTruthy();
+    expect(container.querySelector(".cl-conv-working")).toBeNull();
+    expect(container.querySelector(".cl-conv__announce")?.textContent).toBe("Alpha is waiting for you");
+  });
+
   test("Show earlier calls the host", () => {
     const onLoadEarlier = mock(() => undefined);
     renderView({ items: [user(at(0, 1, 0), "x")], hasEarlier: true, onLoadEarlier });
