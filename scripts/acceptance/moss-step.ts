@@ -1095,6 +1095,9 @@ async function routineRunRow(s: UnitState): Promise<string> {
   writeFileSync(quietFile, `---\nid: ${quietId}\nname: "${quietName}"\ntriggers:\n  - schedule: "every 24h"\n---\nACCEPTANCE-TAG-QUIET9 Release watch: if nothing new was found, say nothing.\n`);
   try {
     await s.x.until("the quiet routine listed", 30_000, async () => ((await routineOf(s, quietId))?.state === "active" ? true : undefined), 300);
+    // The panel is still open from the run above with its routines as they stood then; close and reopen it so
+    // the row reads the list again with the quiet routine in it.
+    await s.w.eval(`document.querySelector('button[aria-label="Close the side panel"]')?.click()`);
     const qsel = await routineRowInPanel(s, quietId);
     const bubblesBefore = await s.w.eval<number>("document.querySelectorAll('.messages [data-bubble]').length");
     await s.w.click(`${qsel} [data-routine-run]`, "Run now");
