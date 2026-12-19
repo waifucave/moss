@@ -382,6 +382,18 @@ jobs:
           done
           echo "--remaining-strings"
           grep -rn "ArtCraft Website\|Join Our Discord" .craft-work/vectorcraft/crates .craft-work/vectorcraft/apps --include='*.rs' | cut -c1-300 | head -30 || true
+      - name: Derive VectorCraft's names patch and print it (no cargo)
+        if: inputs.targets == 'b2-inputs-vector-names'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor vectorcraft --into .craft-work
+          git -C .craft-work/vectorcraft add -A && git -C .craft-work/vectorcraft -c user.name=MOSS -c user.email=moss@example.invalid commit -qm pinned
+          bun scripts/craft/vector-diff.ts .craft-work/vectorcraft
+          echo "==PATCH-BEGIN"
+          git -C .craft-work/vectorcraft add -A
+          git -C .craft-work/vectorcraft diff --cached
+          echo "==PATCH-END"
 
   prepare:
     if: ${{ !startsWith(inputs.targets, 'b2-inputs') }}
