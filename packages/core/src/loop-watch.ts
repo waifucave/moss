@@ -8,7 +8,7 @@
 // it"), with the wall time and the CPU it used. Every start also prints one summary line of the start's named steps.
 // Every step also adds to a tally by name, whatever its length (how many times, the wall time, the CPU, the longest), and `count`
 // adds plain events; one line of the totals is said when the engine's watch stops, and again every 30 s from the watch's own
-// tick while something was tallied (a Windows engine is ended without its stop running, so its log had no totals line).
+// 250 ms tick while something was tallied (a Windows engine is ended without its stop running, so its log had no totals line).
 // One line per gap, in the engine's log: "[loop] the event loop was blocked 6.3 s ...". A step of one second or more also
 // says so itself when it ends, so a named step shows even where no timer runs (a worker).
 // A `point` is a fixed name passed on the way (a phase of a command, a stage of a tool call), kept with its time in a small
@@ -26,10 +26,6 @@
 import { FRAMES_SAMPLED, MODULE_SINK, NOTE_SINK, SYNC_SINK, clearFrameSamples, syncClockLine, syncClockState, type ModuleSink, type NoteSink, type SyncSink } from "./sync-clock";
 
 const TICK_MS = 250;
-/** The engine's own watch ticks once a second, not four times: a block still reads by its lateness (a 5 s block is
- *  still a 5 s block in the records the acceptance check reads), and an idle engine's wakeups drop by three a second.
- *  A test's own watch keeps the 250 ms cadence its fake clocks step by. */
-const ENGINE_TICK_MS = 1_000;
 const SAY_MS = 1_000;
 const NOTE_MS = 200;
 const KEEP = 64;
@@ -66,8 +62,6 @@ interface OpenSpan { name: string; from: number; cpu0: number }
 const used = (ms: number): string => `${seconds(Math.max(0, ms))} CPU`;
 
 export interface LoopWatchOptions {
-  /** The tick the lateness is measured against; 250 ms by default (the engine's own watch names its slower one). */
-  tickMs?: number;
   /** Wall-clock milliseconds; a test's own. */
   now?(): number;
   /** This process's CPU time (user + system) in milliseconds; a test's own. */
@@ -154,7 +148,6 @@ export function pathKind(arg: unknown): "live folder" | "home" | "MOSS home" | "
 }
 
 export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
-  const tickMs = o.tickMs ?? TICK_MS;
   const now = o.now ?? (() => Date.now());
   const cpu = o.cpu ?? (() => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; });
   const say = o.say ?? ((line: string) => console.error(line));
@@ -403,7 +396,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     },
     tick() {
       const at = now();
-      const late = at - lastAt - tickMs;
+      const late = at - lastAt - TICK_MS;
       const total = cpu();
       // The union of the named steps' time in the gap (a step nested in another counts once).
       let namedMs = 0;
@@ -439,7 +432,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         ].join("; ");
         const call = syncIn(lastAt, at);
         const mods = modulesIn(lastAt, at);
-        say(`[loop] the event loop was blocked ${seconds(late)} from ${wall(lastAt + tickMs)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}${call === undefined ? "" : `; ${call}`}${mods === undefined ? "" : `; ${mods}`}${sync.length === 0 ? "" : `; unnamed in it: ${seconds(Math.max(0, late - namedMs))}`}`);
+        say(`[loop] the event loop was blocked ${seconds(late)} from ${wall(lastAt + TICK_MS)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}${call === undefined ? "" : `; ${call}`}${mods === undefined ? "" : `; ${mods}`}${sync.length === 0 ? "" : `; unnamed in it: ${seconds(Math.max(0, late - namedMs))}`}`);
         // A second or more the named steps don't account for: where the code was, by the points passed.
         if (late - namedMs >= SAY_MS) {
           const line = pointsLine(lastAt, at);
@@ -486,7 +479,6 @@ const listeners = new Set<(name: string) => void>();
 const countListeners = new Set<(name: string) => void>();
 const sayShared = (line: string): void => console.error(line);
 const shared = createLoopWatch({
-  tickMs: ENGINE_TICK_MS,
   // Fractions of a millisecond, so a step of a few microseconds adds up in its tally.
   now: () => performance.timeOrigin + performance.now(),
   started: (name) => { for (const l of listeners) l(name); },
@@ -518,13 +510,13 @@ export function observeCounts(listener: (name: string) => void): () => void {
 }
 let timer: ReturnType<typeof setInterval> | undefined;
 
-/** The engine's own watch: a tick every second, once per process. It belongs to the call that started it: that call gets
+/** The engine's own watch: a tick every 250 ms, once per process. It belongs to the call that started it: that call gets
  *  its stop, and a call while it runs gets a stop that does nothing, so a test process that started a daemon and stopped it
  *  prints no `[loop]` line for its own waits afterwards. */
 export function startLoopWatch(): () => void {
   if (timer !== undefined) return () => {};
   shared.reset();
-  const mine = setInterval(() => shared.tick(), ENGINE_TICK_MS);
+  const mine = setInterval(() => shared.tick(), TICK_MS);
   mine.unref?.();
   timer = mine;
   // Said at the start too: an engine ended hard (Windows) runs no stop.
