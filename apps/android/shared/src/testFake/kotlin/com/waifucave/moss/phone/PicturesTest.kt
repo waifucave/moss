@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -122,6 +123,8 @@ val PICTURES = listOf(
     moss("56-long-name-conversation", FakeLaunch.of(Screen.conversation, scenario = Scenario.longNames, openID = "longbot")),
     code("30-long-names", FakeLaunch.of(scenario = Scenario.longNames)),
     code("31-long-name-session", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln1")),
+    moss("58-host-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Computers"),
+    code("47-session-panel", FakeLaunch.of(scenario = Scenario.multiHost)),
     code("01-sessions", FakeLaunch.of(scenario = Scenario.quiet)),
     code("02-sessions-waiting", FakeLaunch.of()),
     code("03-session", FakeLaunch.of(Screen.session)),
@@ -220,7 +223,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         }
         compose.waitForIdle()
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
-        picture.press?.let { compose.onNodeWithText(it).performClick(); compose.waitForIdle() }
+        picture.press?.let { (if (it == "Computers") compose.onNodeWithContentDescription(it) else compose.onNodeWithText(it)).performClick(); compose.waitForIdle() }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
