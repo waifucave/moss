@@ -269,6 +269,7 @@ jobs:
         run: |
           set -uo pipefail
           bun scripts/craft/prepare.ts fetch --editor pdfcraft --into .craft-work
+          export CRAFT_FONTS_DIR="$PWD/.craft-work/craft-fonts" CRAFT_FONTS_REQUIRED=1
           echo "--pdf-ui-cargo-theme"; grep -n 'theme' .craft-work/pdfcraft/crates/ui-egui/Cargo.toml | head
           echo "--pdf-fonts-lib"; nl -ba .craft-work/pdfcraft/crates/fonts/src/lib.rs | sed -n '1,90p'
           echo "--pdf-font-build-rest"; nl -ba .craft-work/pdfcraft/crates/fonts/build.rs | sed -n '100,151p'
@@ -293,6 +294,7 @@ jobs:
           set -uo pipefail
           set +e
           bun scripts/craft/prepare.ts fetch --editor vectorcraft --into .craft-work
+          export CRAFT_FONTS_DIR="$PWD/.craft-work/craft-fonts" CRAFT_FONTS_REQUIRED=1
           echo "--vector-web-start"; grep -n 'pub fn start\|fn start\|async fn run\|fn run' .craft-work/vectorcraft/apps/vectorcraft-web/src/web.rs | head
           echo "--vector-web-580"; nl -ba .craft-work/vectorcraft/apps/vectorcraft-web/src/web.rs | sed -n '75,210p'
           echo "--vector-home-showing"; grep -n 'fn home_showing' -A 14 .craft-work/vectorcraft/crates/ui-egui/src/menus/model.rs
@@ -338,6 +340,7 @@ jobs:
           set -uo pipefail
           set +e
           bun scripts/craft/prepare.ts fetch --editor lightcraft --into .craft-work
+          export CRAFT_FONTS_DIR="$PWD/.craft-work/craft-fonts" CRAFT_FONTS_REQUIRED=1
           echo "--light-demo-context"; nl -ba .craft-work/lightcraft/crates/engine/src/library.rs | sed -n '640,675p'
           echo "--light-fonts-fns"; grep -n 'pub fn\|pub struct\|pub const' .craft-work/lightcraft/crates/engine/src/fonts.rs | head -35
           echo "--light-topbar"; grep -n 'pub fn\|pub(crate) fn\|^fn ' .craft-work/lightcraft/crates/ui-egui/src/panels/topbar.rs | head -25; nl -ba .craft-work/lightcraft/crates/ui-egui/src/panels/topbar.rs | sed -n '1,45p'; nl -ba .craft-work/lightcraft/crates/ui-egui/src/panels/topbar.rs | sed -n '180,215p'

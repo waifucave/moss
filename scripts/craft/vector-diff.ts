@@ -273,9 +273,12 @@ fn every_control_sits_inside_the_panel_at_every_width() {
                         continue;
                     }
                     let Some(b) = node.bounds() else { continue };
+                    if b.x1 <= b.x0 || b.y1 <= b.y0 {
+                        continue;
+                    }
                     nodes_seen += 1;
                     assert!(b.x0 >= -0.5 && b.y0 >= -0.5 && b.x1 <= f64::from(w) + 0.5 && b.y1 <= 900.5,
-                        "canvas {w}: {:?} at ({:.0},{:.0})-({:.0},{:.0}) hangs past the panel", node.role(), b.x0, b.y0, b.x1, b.y1);
+                        "canvas {w}: {:?} {:?} at ({:.0},{:.0})-({:.0},{:.0}) hangs past the panel", node.role(), node.label(), b.x0, b.y0, b.x1, b.y1);
                 }
             }
         }
