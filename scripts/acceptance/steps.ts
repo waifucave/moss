@@ -8,6 +8,7 @@ import { CANVAS_APP_STEPS } from "./canvas-app-step";
 import { COMPUTERS_LAST_STEPS, COMPUTERS_STEPS } from "./computers-step";
 import { MOUNT_BASE_STEPS, MOUNT_WRITES_STEPS } from "./mount-step";
 import { KEYS_SYNC_STEPS } from "./keys-sync-step";
+import { ENV_SHELL_STEPS } from "./env-shell-step";
 import { UI_STEPS } from "./ui-steps";
 import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP } from "./example-steps";
 import { BUNDLED_TOOLS_STEP } from "./bundled-tools-step";
@@ -194,6 +195,8 @@ export const FULL_STEPS = [
   ...MOUNT_WRITES_STEPS,
   // Both apps' own scroll bars (scroll-bars-step.ts; the `setup` unit's last row): here so no row before it changes its number.
   SCROLL_BARS_STEP,
+  // The shell-choice rows (env-shell-step.ts; the `computers` unit, run after its restart row): here so no row before them changes its number.
+  ...ENV_SHELL_STEPS,
   // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
   // chain's, recorded "not run" in any run but --keep-state): just before the idle row, which stays last.
   ...KEEP_STEPS,

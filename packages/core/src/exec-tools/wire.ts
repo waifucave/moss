@@ -4,7 +4,7 @@
 // which spawn is used:
 //   * macOS and Linux: the agent runtime's own sandboxed run (`runtimeLocalStarter`);
 //   * Windows: MOSS's fenced spawner (`fencedLocalStarter`), the one a MOSS Code session's Bash uses there.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { access, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -59,7 +59,8 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools {
   })();
   const tools = createMossExecTools({
     local, tasksRoot,
-    // Windows: Git Bash by the fenced spawner's own lookup (the setting `gitBashPath` in the MOSS home included); without it, PowerShell.
+    // Windows: PowerShell by default; a command that names bash finds Git Bash by the fenced spawner's own lookup (the setting
+    // `gitBashPath` in the MOSS home included), and without it is answered in one line.
     ...(w.windows === undefined ? {} : { gitBash: () => gitBashInstalled(w.mossHome) }),
     patch: { sandbox: (session) => { const s = w.sandboxOf(session.id); return s === undefined ? undefined : { filesystem: { allowWrite: [...(s.filesystem?.allowWrite ?? []), tempOf(session.id)], denyWrite: [...(s.filesystem?.denyWrite ?? [])], denyRead: [...(s.filesystem?.denyRead ?? [])] } }; }, tempDir: tempOf, home: w.userHome },
     ...(w.log === undefined ? {} : { log: w.log }),
@@ -72,7 +73,7 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools {
       await tools.close(session);
       const dir = temps.get(session);
       temps.delete(session);
-      if (dir !== undefined) try { rmSync(dir, { recursive: true, force: true }); } catch { /* left for the OS's temp sweep */ }
+      if (dir !== undefined) await rm(dir, { recursive: true, force: true }).catch(() => { /* left for the OS's temp sweep */ });
     },
   };
 }

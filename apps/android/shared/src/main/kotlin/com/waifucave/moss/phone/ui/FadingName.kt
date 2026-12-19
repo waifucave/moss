@@ -31,9 +31,32 @@ object NameFade {
 
 @Composable
 fun NameText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
-    var overflows by remember(text) { mutableStateOf(false) }
+    FadingText(text = text, style = style, color = color, maxLines = 1, softWrap = false, modifier = modifier)
+}
+
+/**
+ * Text drawn whole up to [maxLines] and faded out at its trailing end when it overflows, never ending in an ellipsis.
+ * TalkBack still reads the whole string.
+ */
+@Composable
+fun FadingText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 1,
+    softWrap: Boolean = maxLines > 1,
+    textAlign: androidx.compose.ui.text.style.TextAlign? = null,
+) {
+    var overflows by remember(text, maxLines) { mutableStateOf(false) }
     Text(
-        text, style = style, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+        text = text,
+        style = style,
+        color = color,
+        maxLines = maxLines,
+        softWrap = softWrap,
+        textAlign = textAlign,
+        overflow = TextOverflow.Clip,
         onTextLayout = { overflows = it.hasVisualOverflow },
         modifier = modifier.fadeEnd(overflows),
     )

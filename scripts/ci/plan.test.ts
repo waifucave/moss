@@ -260,6 +260,20 @@ describe("own: a lane's own checks", () => {
     expect(jobIds(own(["packages/core/src/links/tests/pairing.test.ts"]))).toContain("windows-fence");
   });
 
+  test("own: forcing core starts all Linux shards without requesting a platform build", () => {
+    const p = own(["packages/core/src/bots/records.ts", "packages/core/src/contracts/fakes/bot-records.ts", "packages/protocol/src/bots.ts"], {}, { force: ["core"] });
+    expect(p.jobs.find((j) => j.id === "core-linux")?.checks).toBe(3);
+    expect(jobIds(p)).toEqual(expect.arrayContaining(["names", "lockfiles", "protocol-codegen", "typecheck", "workspaces-pr", "cli-linux", "scripts"]));
+    for (const id of [...BUILDS, "link", "macos", "cli-windows"]) expect(p.skipped).toContain(id);
+    const count = (f: string, force: string[] = []) => own([f], {}, { force }).jobs.find((j) => j.id === "windows-fence")?.checks;
+    expect(count("packages/core/src/plugin-host/api/outside-process.ts")).toBe(2);
+    expect(count("packages/core/src/bots/records.ts", ["windows"])).toBe(9);
+    expect(count("scripts/ci/windows-fence/standard-user.ps1")).toBe(9);
+    expect(jobIds(own(["packages/protocol/src/devices.ts"]))).toContain("link");
+    expect(jobIds(own(["packages/core/src/bots/records.ts"], {}, { force: ["link"] }))).toContain("link");
+    expect(jobIds(own(["scripts/acceptance/computers-step.ts"]))).toContain("computers-windows");
+  });
+
   test("own: --areas packages starts the packages job", () => {
     const f = "packages/core/src/sessions/store.ts";
     expect(jobIds(own([f]))).not.toContain("packages");
@@ -433,4 +447,59 @@ describe("own: the core's Linux job for a diff that only feeds its scans", () =>
     }
     expect(asChange("scripts/")).toBe("scripts/__any__");
   }, 120_000);
+});
+
+describe("ios.yml quick mode", () => {
+  type InputDef = { type?: string; default?: unknown; description?: string };
+  type StepDef = { id?: string; name?: string; if?: string; run?: string; env?: Record<string, string> };
+  type IosWorkflow = {
+    on: { workflow_dispatch: { inputs: Record<string, InputDef> } };
+    jobs: {
+      ios: { "timeout-minutes"?: number | string; steps: StepDef[] };
+      "pictures-before": { if?: string };
+      "pictures-after": { if?: string };
+    };
+  };
+  const readIos = (): IosWorkflow =>
+    Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "ios.yml"), "utf8")) as IosWorkflow;
+
+  test("workflow_dispatch declares quick (boolean, default false) and only_tests (string, default empty), and quick gets a shorter timeout", () => {
+    const wf = readIos();
+    expect(wf.on.workflow_dispatch.inputs.quick).toMatchObject({ type: "boolean", default: false });
+    expect(wf.on.workflow_dispatch.inputs.only_tests).toMatchObject({ type: "string", default: "" });
+    const limit = wf.jobs.ios["timeout-minutes"];
+    expect(typeof limit).toBe("string");
+    expect(String(limit)).toContain("inputs.quick");
+    expect(String(limit)).toContain("150");
+  });
+
+  test("quick runs the builds, release check and only_tests UI classes, skips card gate and audits, and leaves the default run and pictures unchanged", () => {
+    const wf = readIos();
+    const steps = wf.jobs.ios.steps;
+    const byId = (id: string): StepDef | undefined => steps.find((s) => s.id === id);
+    const quickUi = byId("quick_ui");
+    expect(quickUi).toBeDefined();
+    expect(quickUi!.if).toContain("inputs.quick");
+    expect(quickUi!.if).toContain("inputs.only_tests != ''");
+    expect(quickUi!.run).toContain("MOSSUITests/*");
+    expect(quickUi!.run).toContain("MOSSCodeUITests/*");
+    expect(quickUi!.run).toContain("Executed [1-9][0-9]* test");
+    // Card gate and audits skip when quick=true and run unchanged when quick is false or unset.
+    for (const id of ["cardgate", "moss_audit", "code_audit"]) {
+      const st = byId(id);
+      expect(st, id).toBeDefined();
+      expect(st!.if, id).toContain("!inputs.quick");
+    }
+    const cardArtifact = steps.find((s) => (s.name ?? "").startsWith("Keep the cards' test results"));
+    const auditArtifact = steps.find((s) => (s.name ?? "").startsWith("Keep the audits' pictures"));
+    expect(cardArtifact?.if).toContain("!inputs.quick");
+    expect(auditArtifact?.if).toContain("!inputs.quick");
+    // Pictures jobs behave as before (independent of quick).
+    expect(wf.jobs["pictures-before"].if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
+    expect(wf.jobs["pictures-after"].if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
+    // The twice-a-day run still dispatches ios.yml and android.yml without quick (full run).
+    const nightly = readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "nightly-lane-int.yml"), "utf8");
+    expect(nightly).toContain('start ios.yml ""');
+    expect(nightly).toContain('start android.yml ""');
+  });
 });

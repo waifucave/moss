@@ -123,7 +123,7 @@ export interface AcpStartSpec extends AgentStartSpec {
   attachedInstruction?: string;
   /** How the session picks its computer, as recorded for it (its meta's `shellMode` and `attachedComputer`), and where an
    *  attach is recorded: for a backend that serves the door to its session (MOSS's coding agent). */
-  sessionRouting?: { computer: string; kind: "coding" | "agent"; shellMode?: string; attachedComputer?: string; attachedChanged?(device: string): void };
+  sessionRouting?: { computer: string; kind: "coding" | "agent"; shellMode?: string; attachedComputer?: string; attachedChanged?(device: string): void; attachedVisited?: readonly string[]; visitedChanged?(visited: readonly string[]): void };
 }
 
 /** One session's hooks into the daemon: its transcript (the wire and stderr), and `launched`, called with the agent's

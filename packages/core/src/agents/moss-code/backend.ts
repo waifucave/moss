@@ -565,6 +565,8 @@ export class MossCodeBackend implements AgentBackend {
       ...(sr.shellMode === undefined ? {} : { shellMode: sr.shellMode }), ...(sr.attachedComputer === undefined ? {} : { attachedComputer: sr.attachedComputer }),
       ...(spec.level === undefined ? {} : { level: spec.level }), gate, hold: (signal) => holdWhilePaused(gate, AbortSignal.any([signal, abort.signal])),
       ...(sr.attachedChanged === undefined ? {} : { attachedChanged: sr.attachedChanged }),
+      ...(sr.attachedVisited === undefined ? {} : { attachedVisited: sr.attachedVisited }),
+      ...(sr.visitedChanged === undefined ? {} : { visitedChanged: sr.visitedChanged }),
     });
     const ownCalls = [...pauseHook, ...(routing?.hooks.route ?? []), ...fenceHook, ...personReadHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, spec.root), ...escapeHook];
     // Windows: the core's background commands answer the runtime's task tools (only the first list: it runs once).
@@ -652,11 +654,11 @@ export class MossCodeBackend implements AgentBackend {
         // A bot's child never writes a run-later place: refused before any card, with the bot's own message.
         const runLater = botChildWriteRefusal(spec as unknown as AcpStartSpec, deps.botChild, name, input as Record<string, unknown>);
         if (runLater !== undefined) return { behavior: "deny", message: runLater };
-        // Windows (lane WS9): a read-only command of MOSS's fenced Bash runs with no ACP request and no card, as the
-        // runtime's own Bash does on macOS and Linux (its default-mode pre-approval, which a host tool of that name no
+        // Windows (lane WS9): a read-only command of MOSS's fenced Bash or PowerShell runs with no ACP request and no card,
+        // as the runtime's own Bash does on macOS and Linux (its default-mode pre-approval, which a host tool of that name no
         // longer gets from agent SDK 0.0.86) — only while the fence is set up (`sandboxReady`, asked now), and judged by the
-        // runtime's own rule (`fencedReadOnlyCommand`). PowerShell keeps asking. This is the one place that tells the two
-        // apart: ACP's request gives both as kind `execute`, titled by the command.
+        // rule of the shell it runs in (`fencedReadOnlyCommand`: the runtime's for Bash, its equal for PowerShell). This is
+        // the one place that tells the two apart: ACP's request gives both as kind `execute`, titled by the command.
         if (shellTools !== undefined && deps.sandboxReady?.() === true && fencedReadOnlyCommand(name, input)) {
           if (!(await holdWhilePaused(gate, AbortSignal.any([opts.signal, abort.signal])))) return { behavior: "deny", message: PAUSED };
           return { behavior: "allow", updatedInput: input as Record<string, unknown> };

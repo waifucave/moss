@@ -1,8 +1,9 @@
 import Foundation
 import Observation
 
-// MOSS Code's tab bar: icons for the sessions the person moves between. Until he first edits it, it shows the running
-// sessions (newest first, four); from his first edit on it is his own list, kept on this phone per computer.
+// MOSS Code's tab bar: icons for at most four sessions the person moves between, on the system's own tab bar. Until he first
+// edits it, it shows the four sessions with the latest activity; from his first edit on it is his own list, kept on this phone
+// per computer, of which the first four are drawn (a longer list kept from before stays as it is; the rest are in the sidebar).
 
 /// Where the person's own bar is kept: session ids in order, per paired computer; `nil` until he first edits it.
 public protocol BarStore: AnyObject {
@@ -17,14 +18,34 @@ public final class MemoryBarStore: BarStore {
 }
 public final class DefaultsBarStore: BarStore {
     static let prefix = "moss.code.bar."
-    /// What an unpair leaves of this app's own settings: nothing (the bar named that computer's sessions).
+    /// Removes one host's saved tab bar lists.
+    public static func clear(hostID: String, defaults: UserDefaults = .standard) {
+        if hostID == "default" {
+            for k in defaults.dictionaryRepresentation().keys where k.hasPrefix(prefix) && !k.hasPrefix(prefix + "host.") {
+                defaults.removeObject(forKey: k)
+            }
+        } else {
+            let scoped = prefix + "host.\(hostID)."
+            for k in defaults.dictionaryRepresentation().keys where k.hasPrefix(scoped) {
+                defaults.removeObject(forKey: k)
+            }
+        }
+    }
+    /// What an unpair of the last host leaves of this app's own settings: nothing (the bar named those computers' sessions).
     public static func clearAll(defaults: UserDefaults = .standard) {
         for k in defaults.dictionaryRepresentation().keys where k.hasPrefix(prefix) { defaults.removeObject(forKey: k) }
     }
+    private let hostID: String
     private let defaults: UserDefaults
-    public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
-    public func ids(computer: String) -> [String]? { defaults.stringArray(forKey: Self.prefix + computer) }
-    public func save(_ ids: [String], computer: String) { defaults.set(ids, forKey: Self.prefix + computer) }
+    public init(hostID: String = "default", defaults: UserDefaults = .standard) {
+        self.hostID = hostID
+        self.defaults = defaults
+    }
+    private func key(for computer: String) -> String {
+        hostID == "default" ? Self.prefix + computer : Self.prefix + "host.\(hostID)." + computer
+    }
+    public func ids(computer: String) -> [String]? { defaults.stringArray(forKey: key(for: computer)) }
+    public func save(_ ids: [String], computer: String) { defaults.set(ids, forKey: key(for: computer)) }
 }
 
 /// One item of the bar: a session, the icon it shows and whether it needs the person.
@@ -46,16 +67,10 @@ public struct BarPickerSection: Identifiable, Equatable, Sendable {
 
 @MainActor @Observable
 public final class TabBarModel {
-    /// The bar holds at most as many as the phone follows live.
-    public static let maxItems = 16
-    /// Four slots share the width; more scroll.
-    public static let visibleSlots = 4
+    /// The bar holds four sessions: the system tab bar does not scroll.
+    public static let maxItems = 4
     public static let iconFailed = "The icon wasn't changed."
-
-    /// The width of one item: a quarter of the bar, and past four a 4.5th, so the fifth peeks and the bar scrolls.
-    public static func slotWidth(count: Int, width: CGFloat) -> CGFloat {
-        count > visibleSlots ? width / (CGFloat(visibleSlots) + 0.5) : width / CGFloat(visibleSlots)
-    }
+    public static let fullLine = "The bar holds 4 sessions. Remove one to add another."
 
     /// The paired computer the bar is kept for.
     @ObservationIgnored public var computer: String { didSet { if computer != oldValue { reloadStored() } } }
@@ -72,6 +87,8 @@ public final class TabBarModel {
     public let sessions: SessionsListModel
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored private let store: BarStore
+    @ObservationIgnored private let hostID: String
+    @ObservationIgnored private let draftStore: HostDraftStore?
     @ObservationIgnored private var models: [String: ConversationModel] = [:]
     @ObservationIgnored private var requested: String?
     @ObservationIgnored private var lastKept: [String] = []
@@ -79,8 +96,9 @@ public final class TabBarModel {
     @ObservationIgnored private var iconConfirmed: Set<String> = []
     @ObservationIgnored private var loop: Task<Void, Never>?
 
-    public init(client: EngineClient, sessions: SessionsListModel, store: BarStore, computer: String) {
+    public init(client: EngineClient, sessions: SessionsListModel, store: BarStore, computer: String, hostID: String = "default", draftStore: HostDraftStore? = nil) {
         self.client = client; self.sessions = sessions; self.store = store; self.computer = computer
+        self.hostID = hostID; self.draftStore = draftStore
         reloadStored()
     }
 
@@ -99,7 +117,7 @@ public final class TabBarModel {
             let byID = Dictionary(eligible.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             return Array(storedIDs.compactMap { byID[$0] }.prefix(Self.maxItems))
         }
-        return Array(eligible.filter { $0.motion == .running }.sorted { ($0.startedAt, $1.id) > ($1.startedAt, $0.id) }.prefix(Self.visibleSlots))
+        return Array(eligible.sorted { ($0.updatedAt, $1.id) > ($1.updatedAt, $0.id) }.prefix(Self.maxItems))
     }
 
     public func shownIcon(_ row: SessionRow) -> String {
@@ -225,7 +243,7 @@ public final class TabBarModel {
         return makeModel(row, autoSend: autoSend)
     }
     private func makeModel(_ row: SessionRow, autoSend: String? = nil) -> ConversationModel {
-        let m = ConversationModel(source: .session(sessions.sessions.first { $0.id == row.id } ?? row), client: client, autoSend: autoSend)
+        let m = ConversationModel(source: .session(sessions.sessions.first { $0.id == row.id } ?? row), client: client, autoSend: autoSend, hostID: hostID, draftStore: draftStore)
         m.ownerDriven = true
         m.link = link
         models[row.id] = m
@@ -233,6 +251,9 @@ public final class TabBarModel {
         return m
     }
     public func hasConversation(_ id: String) -> Bool { models[id] != nil }
+    /// A conversation already open (kept alive behind the one on screen, so its scroll place and draft stay), without making it the
+    /// one asked for.
+    public func keptConversation(_ id: String) -> ConversationModel? { models[id] }
     /// The app's link, handed to each conversation kept here (its quiet line while the link comes back).
     @ObservationIgnored public var link: LinkKeeper? { didSet { for m in models.values { m.link = link } } }
 

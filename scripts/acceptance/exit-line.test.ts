@@ -102,7 +102,7 @@ describe("the owner's side of a unit's own run", () => {
     stop();
     stepDone(7, "a held step");
     expect(lines.length).toBeGreaterThanOrEqual(1);
-    expect(lines[0]).toMatch(/^acceptance: this process's own loop was held \d+\.\d s, in step 7 "a held step"\n$/);
+    expect(lines[0]).toMatch(/^acceptance: this process's own loop was held \d+\.\d s from \d{4}-\d\d-\d\dT[\d:.]+Z, in step 7 "a held step"\n$/);
   });
 
   test("the ring keeps the last lines whole across chunks and cuts a long one", () => {

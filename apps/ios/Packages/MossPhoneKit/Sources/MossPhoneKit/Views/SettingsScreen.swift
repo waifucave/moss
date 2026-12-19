@@ -1,29 +1,69 @@
 import SwiftUI
+import UIKit
 
-/// Settings: the paired computer, Unpair behind a confirmation, and the app's version.
+/// Settings: paired hosts, every environment's settings from the one settings list, plus this phone's pairing, Screen, Unpair, and About rows.
 public struct SettingsScreen: View {
     @Bindable var model: SettingsModel
     let appName: String
+    let simulatedCamera: Bool
+    let onHostChanged: ((PairedComputer?, String?) -> Void)?
     let onUnpaired: () -> Void
     let onDone: () -> Void
     @Environment(\.nowMs) private var nowOverride
+    @State private var helpEntry: SettingsEntry?
+    @State private var showingAddHost = false
+    @State private var addHostModel: PairingModel?
 
-    public init(model: SettingsModel, appName: String, onUnpaired: @escaping () -> Void, onDone: @escaping () -> Void) {
-        self.model = model; self.appName = appName; self.onUnpaired = onUnpaired; self.onDone = onDone
+    public init(
+        model: SettingsModel,
+        appName: String,
+        simulatedCamera: Bool = false,
+        onHostChanged: ((PairedComputer?, String?) -> Void)? = nil,
+        onUnpaired: @escaping () -> Void,
+        onDone: @escaping () -> Void
+    ) {
+        self.model = model
+        self.appName = appName
+        self.simulatedCamera = simulatedCamera
+        self.onHostChanged = onHostChanged
+        self.onUnpaired = onUnpaired
+        self.onDone = onDone
     }
+
+    private var nowMs: Int64 { nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000) }
 
     public var body: some View {
         NavigationStack {
             Form {
+                hostsSection
+
+                if model.olderMoss {
+                    Section {
+                        Text(model.olderMossLine)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.subtle)
+                    }
+                } else if !model.environments.isEmpty {
+                    environmentSection
+                    ForEach(model.sections) { section in
+                        Section {
+                            ForEach(section.entries) { entry in
+                                SettingEntryRow(model: model, entry: entry, onHelp: { helpEntry = entry })
+                            }
+                        } header: { FormHeader(section.title) }
+                    }
+                }
+
                 Section {
                     if let c = model.computer {
-                        LabeledContent("Name", value: c.name)
-                        LabeledContent("This phone", value: c.deviceName)
-                        LabeledContent("Status", value: model.lastSeenText(now: nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000)))
+                        FadingDetailRow(label: "Environment", value: c.name)
+                        FadingDetailRow(label: "This phone", value: c.deviceName)
+                        FadingDetailRow(label: "Status", value: model.lastSeenText(now: nowMs))
                     } else {
                         Text("Not paired").foregroundStyle(Theme.subtle)
                     }
-                } header: { FormHeader("Paired computer") }
+                } header: { FormHeader("This phone") }
+
                 if let c = model.computer {
                     Section {
                         NavigationLink { ScreenDisplaysScreen(model: model.displaysModel(), computerName: c.name) } label: {
@@ -35,12 +75,14 @@ public struct SettingsScreen: View {
                         .accessibilityIdentifier("settings-screen-watch")
                     } footer: { Text("Watch and control \(c.name)'s screen from this phone.").foregroundStyle(Theme.subtle) }
                 }
+
                 Section {
-                    Button("Unpair \(model.computer?.name ?? "computer")", role: .destructive) { model.confirmingUnpair = true }
+                    Button("Unpair \(model.computer?.name ?? "environment")", role: .destructive) { model.confirmingUnpair = true }
                         .disabled(model.computer == nil)
-                } footer: { Text("This phone forgets the computer. To use \(appName) again, pair it once more. To cut off a lost phone, remove it in the computer's Settings; unpairing here only affects this phone.").foregroundStyle(Theme.subtle) }
+                } footer: { Text("This phone forgets the environment. To use \(appName) again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.").foregroundStyle(Theme.subtle) }
+
                 Section {
-                    LabeledContent("Version", value: model.version)
+                    FadingDetailRow(label: "Version", value: model.version)
                 } header: { FormHeader("About") }
             }
             // Room under the bar: the first section's header row sat inside the soft shadow of the bar's glass Done
@@ -49,11 +91,618 @@ public struct SettingsScreen: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
-            .confirmationDialog("Unpair from \(model.computer?.name ?? "this computer")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
-                Button("Unpair", role: .destructive) { Task { await model.unpair(); onUnpaired() } }
+            .confirmationDialog("Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
+                Button("Unpair", role: .destructive) {
+                    let removedID = model.computer?.id
+                    Task {
+                        await model.unpair()
+                        if let next = model.computer {
+                            onHostChanged?(next, removedID)
+                        } else {
+                            onUnpaired()
+                        }
+                    }
+                }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("You will have to scan the code on your computer again.") }
-            .task { await model.load() }
+            } message: { Text("You will have to scan the code on your environment again.") }
+            .confirmationDialog(
+                "Remove \(model.confirmingRemoveHost?.name ?? "this host")?",
+                isPresented: Binding(get: { model.confirmingRemoveHost != nil }, set: { if !$0 { model.cancelRemoveHost() } }),
+                titleVisibility: .visible,
+                presenting: model.confirmingRemoveHost
+            ) { _ in
+                Button("Remove", role: .destructive) {
+                    Task {
+                        guard let res = await model.confirmRemoveHost() else { return }
+                        if res.switched {
+                            if let next = res.nextActive {
+                                onHostChanged?(next, res.removedID)
+                            } else {
+                                onUnpaired()
+                            }
+                        } else {
+                            onHostChanged?(res.nextActive, res.removedID)
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) { model.cancelRemoveHost() }
+            } message: { target in
+                if target.isActive && model.hosts.count > 1 {
+                    Text("This phone will forget \(target.name) and switch to another host. You will have to scan its code again to reconnect.")
+                } else if model.hosts.count <= 1 {
+                    Text("This phone will forget \(target.name). You will have to scan the code on your environment again.")
+                } else {
+                    Text("This phone will forget \(target.name). Your active host will stay connected.")
+                }
+            }
+            .sheet(isPresented: $showingAddHost) {
+                if let addHostModel {
+                    PairingScreen(
+                        model: addHostModel,
+                        appName: appName,
+                        simulatedCamera: simulatedCamera,
+                        onCancel: {
+                            showingAddHost = false
+                            self.addHostModel = nil
+                        },
+                        onPaired: { added in
+                            showingAddHost = false
+                            self.addHostModel = nil
+                            Task {
+                                await model.hostAdded(added)
+                                onHostChanged?(added, nil)
+                            }
+                        }
+                    )
+                }
+            }
+            .alert(
+                helpEntry?.title ?? "",
+                isPresented: Binding(get: { helpEntry != nil }, set: { if !$0 { helpEntry = nil } }),
+                presenting: helpEntry
+            ) { _ in
+                Button("OK", role: .cancel) { helpEntry = nil }
+            } message: { entry in
+                Text(entry.help ?? "")
+            }
+            .alert(
+                model.pendingConfirmation?.entry.title ?? "",
+                isPresented: Binding(get: { model.pendingConfirmation != nil }, set: { if !$0 { model.cancelConfirmation() } }),
+                presenting: model.pendingConfirmation
+            ) { _ in
+                Button("Cancel", role: .cancel) { model.cancelConfirmation() }
+                Button("Confirm") { Task { await model.confirmPending() } }
+            } message: { pending in
+                Text("Change \(pending.entry.title) to \(pending.choice.title)?")
+            }
+            .task { await model.run() }
         }
+        .tint(Theme.accent)
+    }
+
+    @ViewBuilder
+    private var hostsSection: some View {
+        Section {
+            ForEach(model.hosts) { host in
+                Button {
+                    guard !host.isActive else { return }
+                    Task {
+                        if let next = await model.switchHost(id: host.id) {
+                            onHostChanged?(next, nil)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(host.name)
+                            .foregroundStyle(Color.primary)
+                            .fadesWhenLong(wrapLines: 2)
+                        Spacer(minLength: 8)
+                        if host.isActive {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(Color.primary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.switchingHost)
+                .accessibilityLabel(host.name)
+                .accessibilityValue(host.isActive ? "Active" : "")
+                .accessibilityAddTraits(host.isActive ? [.isSelected] : [])
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button("Remove", role: .destructive) {
+                        model.requestRemoveHost(host)
+                    }
+                }
+            }
+            Button {
+                addHostModel = model.pairingModelForAddHost()
+                showingAddHost = true
+            } label: {
+                Text("Add a host")
+                    .foregroundStyle(Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings-add-host-button")
+            if let hostError = model.hostError {
+                Text(hostError)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtle)
+            }
+        } header: { FormHeader("Hosts") }
+    }
+
+    @ViewBuilder
+    private var environmentSection: some View {
+        Section {
+            if model.environments.count > 1 {
+                FadingLabeledControl(label: "Environment") {
+                    FadingMenuPicker(
+                        accessibilityLabel: "Environment",
+                        currentTitle: model.selectedList?.computer ?? "",
+                        options: model.environments.map { env in
+                            MenuOption(
+                                id: env.computer,
+                                title: env.online ? env.computer : "\(env.computer) (Offline)",
+                                selected: env.computer == model.selectedList?.computer
+                            )
+                        },
+                        onSelect: { selected in
+                            model.selectedEnvironment = selected
+                        }
+                    )
+                }
+            } else if let only = model.selectedList {
+                FadingDetailRow(label: "Environment", value: only.computer)
+            }
+            if let offline = model.offlineAsOfText(now: nowMs) {
+                Text(offline)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtle)
+            } else if let older = model.olderEnvironmentText() {
+                Text(older)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtle)
+            }
+        }
+    }
+}
+
+private struct SettingEntryRow: View {
+    @Bindable var model: SettingsModel
+    let entry: SettingsEntry
+    let onHelp: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Ephemeral local input for `secret` entries only: never stored in `SettingsModel`, cleared immediately on submit or disappear.
+    @State private var secretInput = ""
+
+    private var editable: Bool { model.canEdit(entry) }
+    private var hereLine: String? { entry.change == .here ? entry.hereLine : nil }
+    private var errorText: String? { model.error(for: entry) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            switch entry.knownKind {
+            case .toggle:
+                rowLayout {
+                    if editable {
+                        Toggle(entry.title, isOn: Binding(
+                            get: { if case .bool(let b) = entry.value { return b }; return false },
+                            set: { v in Task { await model.setToggle(entry, to: v) } }
+                        ))
+                        .labelsHidden()
+                        .tint(Theme.switchTint)
+                    } else {
+                        Text(entry.value?.displayText ?? "Off")
+                            .foregroundStyle(Theme.subtle)
+                    }
+                }
+
+            case .choice:
+                if entry.choicesFrom != nil {
+                    if editable {
+                        NavigationLink {
+                            SettingsChoicePickerScreen(model: model, entry: entry)
+                        } label: {
+                            rowLayout {
+                                Text(model.displayTitle(forChoice: entry))
+                                    .foregroundStyle(Theme.subtle)
+                                    .fadesWhenLong(wrapLines: 2)
+                                    .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                            }
+                        }
+                    } else {
+                        rowLayout {
+                            Text(model.displayTitle(forChoice: entry))
+                                .foregroundStyle(Theme.subtle)
+                                .fadesWhenLong(wrapLines: 2)
+                                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                        }
+                    }
+                } else {
+                    let options = model.choices(for: entry)
+                    let current = model.displayTitle(forChoice: entry)
+                    rowLayout {
+                        if editable {
+                            FadingMenuPicker(
+                                accessibilityLabel: entry.title,
+                                currentTitle: current,
+                                options: options.map { choice in
+                                    MenuOption(id: choice.id, title: choice.title, selected: choice.value == entry.value)
+                                },
+                                onSelect: { pickedId in
+                                    if let choice = options.first(where: { $0.id == pickedId }) {
+                                        Task { await model.choose(entry, value: choice.value, choice: choice) }
+                                    }
+                                }
+                            )
+                        } else {
+                            Text(current)
+                                .foregroundStyle(Theme.subtle)
+                                .fadesWhenLong(wrapLines: 2)
+                                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                        }
+                    }
+                }
+
+            case .number:
+                let currentDraft = model.draft(for: entry)
+                let storedText = entry.value?.editableText ?? ""
+                let dirty = currentDraft != storedText
+                rowLayout {
+                    if editable {
+                        HStack(spacing: 8) {
+                            TextField(
+                                entry.title,
+                                text: Binding(get: { model.draft(for: entry) }, set: { model.setDraft($0, for: entry) }),
+                                prompt: Text("Number").foregroundStyle(Theme.subtle)
+                            )
+                            .keyboardType(.numbersAndPunctuation)
+                            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                            .submitLabel(.done)
+                            .onSubmit { Task { await model.setNumber(entry, text: model.draft(for: entry)) } }
+                            if dirty {
+                                Button("Save") { Task { await model.setNumber(entry, text: model.draft(for: entry)) } }
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(Color.primary)
+                                    .frame(minWidth: 44, minHeight: 44)
+                            }
+                        }
+                    } else {
+                        Text(entry.value?.displayText ?? "—")
+                            .foregroundStyle(Theme.subtle)
+                            .fadesWhenLong(wrapLines: 2)
+                            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                    }
+                }
+
+            case .text:
+                let currentDraft = model.draft(for: entry)
+                let storedText = entry.value?.editableText ?? ""
+                let dirty = currentDraft != storedText
+                rowLayout {
+                    if editable {
+                        HStack(spacing: 8) {
+                            TextField(
+                                entry.title,
+                                text: Binding(get: { model.draft(for: entry) }, set: { model.setDraft($0, for: entry) }),
+                                prompt: Text("Value").foregroundStyle(Theme.subtle)
+                            )
+                            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                            .submitLabel(.done)
+                            .onSubmit { Task { await model.setText(entry, text: model.draft(for: entry)) } }
+                            if dirty {
+                                Button("Save") { Task { await model.setText(entry, text: model.draft(for: entry)) } }
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(Color.primary)
+                                    .frame(minWidth: 44, minHeight: 44)
+                            }
+                        }
+                    } else {
+                        Text(entry.value?.displayText ?? "—")
+                            .foregroundStyle(Theme.subtle)
+                            .fadesWhenLong(wrapLines: 2)
+                            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                    }
+                }
+
+            case .secret:
+                rowLayout {
+                    Text(entry.set == true ? "Set" : "Not set")
+                        .foregroundStyle(Theme.subtle)
+                }
+                if editable {
+                    HStack(spacing: 8) {
+                        SecureField(
+                            entry.title,
+                            text: $secretInput,
+                            prompt: Text(entry.set == true ? "New key" : "Enter key").foregroundStyle(Theme.subtle)
+                        )
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit { submitSecret() }
+
+                        if !secretInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button("Save") { submitSecret() }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Color.primary)
+                                .frame(minWidth: 44, minHeight: 44)
+                        } else if entry.set == true {
+                            Button("Remove") {
+                                secretInput = ""
+                                Task { await model.setSecret(entry, value: nil) }
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Theme.subtle)
+                            .frame(minWidth: 44, minHeight: 44)
+                        }
+                    }
+                    .onDisappear { secretInput = "" }
+                }
+
+            case .state:
+                rowLayout {
+                    Text(entry.value?.displayText ?? "—")
+                        .foregroundStyle(Theme.subtle)
+                        .fadesWhenLong(wrapLines: 2)
+                        .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                }
+
+            case nil:
+                EmptyView()
+            }
+
+            if let hereLine {
+                Text(hereLine)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtle)
+            }
+            if let errorText {
+                Text(errorText)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtle)
+                    .fadesWhenLong(wrapLines: 2)
+            }
+        }
+    }
+
+    private func submitSecret() {
+        let value = secretInput
+        secretInput = ""
+        Task { await model.setSecret(entry, value: value) }
+    }
+
+    @ViewBuilder
+    private func rowLayout<Control: View>(@ViewBuilder control: () -> Control) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                titleBar
+                control()
+            }
+        } else {
+            HStack(alignment: .center, spacing: 8) {
+                titleBar
+                    .layoutPriority(1)
+                Spacer(minLength: 8)
+                control()
+            }
+        }
+    }
+
+    private var titleBar: some View {
+        HStack(spacing: 0) {
+            Text(entry.title)
+                .foregroundStyle(Color.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            if entry.help != nil {
+                Button(action: onHelp) {
+                    Image(systemName: "questionmark.circle")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.subtle)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("About \(entry.title)")
+            }
+        }
+    }
+}
+
+/// Picker screen for a choice setting whose options come from `settings.choices` (`choicesFrom`), fetched when opened.
+private struct SettingsChoicePickerScreen: View {
+    @Bindable var model: SettingsModel
+    let entry: SettingsEntry
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private var currentEntry: SettingsEntry { model.entry(id: entry.id) ?? entry }
+
+    private var filtered: [SettingChoice] {
+        let all = model.choices(for: currentEntry)
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return all }
+        return all.filter { $0.title.localizedCaseInsensitiveContains(q) }
+    }
+
+    var body: some View {
+        List {
+            if model.isLoadingChoices(for: currentEntry) && filtered.isEmpty {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+            } else if let err = model.choicesError(for: currentEntry), filtered.isEmpty {
+                Text(err)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtle)
+            } else {
+                ForEach(filtered) { choice in
+                    Button {
+                        Task {
+                            await model.choose(currentEntry, value: choice.value, choice: choice)
+                            if model.pendingConfirmation == nil && model.error(for: currentEntry) == nil {
+                                dismiss()
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text(choice.title)
+                                .foregroundStyle(Color.primary)
+                                .fadesWhenLong(wrapLines: 2)
+                            Spacer()
+                            if choice.value == currentEntry.value {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(Color.primary)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(choice.value == currentEntry.value ? [.isSelected] : [])
+                }
+            }
+            if let err = model.error(for: currentEntry) {
+                Section {
+                    Text(err)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.subtle)
+                        .fadesWhenLong(wrapLines: 2)
+                }
+            }
+        }
+        .navigationTitle(currentEntry.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: "Search")
+        .task { await model.loadChoices(for: currentEntry) }
+        .tint(Theme.accent)
+    }
+}
+
+/// A read-only label/value row whose value fades at its trailing end when long instead of showing an ellipsis.
+private struct FadingDetailRow: View {
+    let label: String
+    let value: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        FadingLabeledControl(label: label) {
+            Text(value)
+                .foregroundStyle(Theme.subtle)
+                .fadesWhenLong(wrapLines: 2)
+                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A horizontal label + trailing control row at normal sizes, stacked cleanly at accessibility text sizes.
+private struct FadingLabeledControl<Control: View>: View {
+    let label: String
+    @ViewBuilder let control: () -> Control
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(label).foregroundStyle(Color.primary)
+                control()
+            }
+        } else {
+            HStack(alignment: .center, spacing: 8) {
+                Text(label)
+                    .foregroundStyle(Color.primary)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(1)
+                Spacer(minLength: 8)
+                control()
+            }
+        }
+    }
+}
+
+/// One option in `FadingMenuPicker`.
+private struct MenuOption: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let selected: Bool
+}
+
+/// Draws a fading trailing value (never an ellipsis) backed by a native UIKit system menu button
+/// whose `accessibilityLabel` and `accessibilityValue` are explicitly set.
+private struct FadingMenuPicker: View {
+    let accessibilityLabel: String
+    let currentTitle: String
+    let options: [MenuOption]
+    let onSelect: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(currentTitle)
+                .foregroundStyle(Theme.subtle)
+                .fadesWhenLong(wrapLines: 2)
+                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption2)
+                .foregroundStyle(Theme.subtle)
+                .fixedSize()
+                .accessibilityHidden(true)
+        }
+        .frame(minWidth: 44, minHeight: 44, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+        .accessibilityHidden(true)
+        .overlay {
+            SystemMenuOverlay(
+                accessibilityLabel: accessibilityLabel,
+                accessibilityValue: currentTitle,
+                options: options,
+                onSelect: onSelect
+            )
+        }
+    }
+}
+
+private struct SystemMenuOverlay: UIViewRepresentable {
+    let accessibilityLabel: String
+    let accessibilityValue: String
+    let options: [MenuOption]
+    let onSelect: (String) -> Void
+
+    final class Coordinator {
+        var onSelect: (String) -> Void
+        init(onSelect: @escaping (String) -> Void) { self.onSelect = onSelect }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onSelect: onSelect) }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .custom)
+        button.backgroundColor = .clear
+        button.showsMenuAsPrimaryAction = true
+        button.isAccessibilityElement = true
+        button.accessibilityTraits = .button
+        apply(to: button, coordinator: context.coordinator)
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        context.coordinator.onSelect = onSelect
+        apply(to: button, coordinator: context.coordinator)
+    }
+
+    private func apply(to button: UIButton, coordinator: Coordinator) {
+        button.accessibilityLabel = accessibilityLabel
+        button.accessibilityValue = accessibilityValue
+        let actions = options.map { option in
+            UIAction(title: option.title, state: option.selected ? .on : .off) { _ in
+                coordinator.onSelect(option.id)
+            }
+        }
+        button.menu = UIMenu(children: actions)
     }
 }

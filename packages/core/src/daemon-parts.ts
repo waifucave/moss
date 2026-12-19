@@ -65,6 +65,7 @@ import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
 import { hostOs } from "./tree/names";
 import { AttachmentBook } from "./tree/computer-tools";
+import type { PhoneEnvironment } from "./tree/route";
 import { agentRouting } from "./agents/moss-code/routing";
 import { mossExecToolsFor } from "./exec-tools";
 import { mountSupportHere } from "./mount/engine-wiring";
@@ -110,10 +111,10 @@ import { mountPeerUserMessageDoor, peerSessionMethods } from "./bots/rpc";
 import { hostForSync } from "./daemon-session-sync";
 import { SessionRecordSync } from "./sync/session-records";
 import { watchSleep } from "./lease/boot-clock";
-import { blocking } from "./loop-watch";
+import { blocking, during } from "./loop-watch";
 
 /** One turn of the event loop (its timers and I/O run), no wait: the start's long stretches end there. */
-const nextTurn = (): Promise<void> => new Promise<void>((resolve) => { setImmediate(resolve); });
+const nextTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 
 /** What the bot side needs that the daemon builds: where the bots come from and what drives their sessions. */
 export interface DaemonBotsInput {
@@ -122,7 +123,10 @@ export interface DaemonBotsInput {
   /** Each session's driver, given the bot side (for its core tools, read at each build) and the computer node. */
   /** The bots' drivers, given the daemon's one approval broker (when the node runs): a bot's calls that ask raise a card
    *  on it (lane C's `botApprovalCheck`). */
-  drivers(parts: { side(): BotSide | undefined; node: ComputerNode | undefined; main: MainComputer; broker: MossApprovalBroker | undefined; fence: MossFence; agents(): DaemonAgents | undefined; attachments: AttachmentBook }): DriverFactory;
+  drivers(parts: { side(): BotSide | undefined; node: ComputerNode | undefined; main: MainComputer; broker: MossApprovalBroker | undefined; fence: MossFence; agents(): DaemonAgents | undefined; attachments: AttachmentBook; phones?: () => readonly PhoneEnvironment[] }): DriverFactory;
+  /** The tools only other computers have, for an attached agent session (`PluginMcp.remoteOnly`, read at each call): its attach
+   *  answer counts those on the environment it attached to (`tree/run-tool.ts`). */
+  otherTools?(kind: "agent" | "coding", bot?: string): readonly import("./runtime-sdk/turn-loop/servers").BotMcpServer[];
   /** The bot side is up: what the drivers keep per bot or session hears the bots' removals and the sessions' ends (lane
    *  C's shell grants). Its result is called when the side closes. */
   sideUp?(side: BotSide): () => void;
@@ -397,6 +401,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   const closers: Array<() => void | Promise<void>> = [];
   // The attached computer of each session, shared by the bots' drivers and the agents (a session started from another begins on its parent's).
   const attachments = new AttachmentBook();
+  // The person's phones that serve their browser, as environments a session can attach to (browser-only), once the browser is up.
+  let phoneEnvironments: () => readonly PhoneEnvironment[] = () => [];
+  const phones = (): readonly PhoneEnvironment[] => phoneEnvironments();
   closers.push(() => setPluginFenceReadDenies(undefined));
   const close = async () => {
     for (const c of closers.splice(0).reverse()) {
@@ -687,9 +694,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
                   toTreePath: (computer: string, real: string) => n.tree.toTreePath(computer, real),
                   toDiskPath: (computer: string, real: string) => n.tree.toDiskPath(computer, real),
-                  attachments,
+                  attachments, phones,
                 },
                 home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
+                ...(b.otherTools === undefined ? {} : { otherTools: (kind: "agent" | "coding", bot?: string) => b.otherTools!(kind, bot) }),
                 log: (line) => console.error(`[agents] ${line}`),
           };
           const routingFactory = agentRouting(routingInput);
@@ -763,7 +771,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (outbox) closers.push(() => outbox.close());
       const s = blocking("parts: the bot side made", () => createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
-        drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents, attachments }),
+        drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents, attachments, phones }),
         // Lane XC: the memory block speaks of the live folder only where this computer can have one (as the driver's
         // devices block, from the same reading).
         // The same reading as the manager's (the switch first; with it on, Linux's launcher pair).
@@ -795,6 +803,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (broker) closers.push(broker.setBotNames((id) => (s.bots.has(id) ? s.bots.effective(id).name : undefined)));
       if (b.sideUp !== undefined) closers.push(b.sideUp(s));
       closers.push(s.gate.watch(() => pauseChanged.emit()));
+      await nextTurn();
       blocking("parts: the bot side wired", () => {
         // The server's doors open once the agents are up, and close before the bot side (and the agents with it) stop.
         if (agents && a && a.doors) {
@@ -880,7 +889,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           closers.push(() => sync.close());
         }
       });
-      await s.start();
+      await during("parts: the bot side started", () => s.start());
+      await nextTurn();
       blocking("parts: the bot side's methods and usage", () => {
         Object.assign(input.handlers, laneMethodHandlers(s.methods({ localDevice: links?.key.id ?? "local", ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) })));
         // The session panels' reads: a coding session's or an agent's changes (its folder on this computer, through the
@@ -929,11 +939,28 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     if (browserIn !== false && browserIn !== undefined) blocking("parts: the browser made", () => {
       const o = browserIn;
       const here = o.computer ?? computer ?? "this-computer";
+      // The person's other computers' browsers, over the link (`browser/peers.ts`): a session attached to another computer opens its
+      // tab there, and that computer's browser answers under its own rules and level. Only a paired computer that runs a core calls here.
+      const nd = node;
+      const browserPeers = links && nd ? {
+        transport: links.transport,
+        computer: (name: string) => {
+          const c = nd.registry.get(name);
+          return c === undefined || c.device === undefined ? undefined : { device: c.device, online: c.state === "online" };
+        },
+        mayCall: (device: string) => {
+          const dev = links.registry.get(device);
+          return dev !== undefined && dev.revokedAt === undefined && dev.runsCore && dev.kind !== "phone" && dev.kind !== "browser";
+        },
+        level: () => nd.registry.self().level,
+      } : undefined;
       const br = startBrowser({
         computer: here,
         home: input.mossHome,
         headless: o.headless ?? false,
         ...(o.app ? { app: o.app } : {}),
+        ...(browserPeers ? { peers: browserPeers } : {}),
+        ...(links ? { devices: links.registry } : {}),
         network: { proxy: DEFAULT_PROXY_SETTING, lanBots: [] },
         ...(o.emit ? { emit: o.emit } : {}),
         ...(o.headlessOptions ? { headlessOptions: o.headlessOptions } : {}),
@@ -941,6 +968,16 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       });
       closers.push(() => br.shutdown());
       browser = br;
+      // A session's new tab opens on the environment it is attached to (the sessions' book, by device): a phone's place, another
+      // computer, or this one.
+      br.service.servePlaces((session) => {
+        const at = attachments.get(session);
+        if (at === undefined) return undefined;
+        const phone = br.service.phonePlaces().find((p) => p.device === at);
+        if (phone !== undefined) return phone.name;
+        const c = node?.registry.byDevice(at) ?? node?.registry.get(at);
+        return c === undefined || c.name === here || c.name === node?.registry.self().name ? undefined : c.name;
+      });
       // The person takes a bot's (or a coding session's) tab over and gives it back: the session that owns it is told in its own
       // conversation, a give-back waking it (`browser/handback.ts`, through the session host's own delivery).
       const botSide = side as BotSide | undefined;
@@ -962,7 +999,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (links) {
         br.service.serveStreams({ transport: links.transport, devices: links.registry });
         // The person's paired phones are places for the Browser tool's tabs (`browser.phone`, browser/phone.ts).
-        br.service.servePhones({ transport: links.transport, devices: links.registry, list: () => links.registry.list().filter((d) => d.kind === "phone" && d.revokedAt === undefined).map((d) => ({ device: d.id, name: d.name })), log: (line) => log(line) });
+        // Only a phone that serves its browser (the iPhone app; Android has none) is a place, and an environment agents can attach to.
+        br.service.servePhones({ transport: links.transport, devices: links.registry, list: () => links.registry.list().filter((d) => d.kind === "phone" && d.revokedAt === undefined && d.os !== "android").map((d) => ({ device: d.id, name: d.name, ...(d.os === "ios" ? { os: "ios" as const } : {}) })), log: (line) => log(line) });
+        phoneEnvironments = () => br.service.phoneEnvironments();
         const take = new RemoteTake({ service: br.service, transport: links.transport, ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
         closers.push(() => take.dispose());
         takeHandlers = laneMethodHandlers(browserTakeHandlers({ take }));
@@ -971,6 +1010,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (takeHandlers !== undefined) input.handlers["browser.take"] = takeHandlers["browser.take"]!;
       Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
     });
+    await nextTurn();
     // Remote control of this computer's screen (`screen.displays`, `screen.watch`, `screen.stop`, and the `screen.control`
     // link stream): the person's phones and other computers watch a display and drive it over their link, as they watch a tab.
     // No helper runs until a call needs one, and a computer with none (Windows, Linux, an engine run from source) says so.
@@ -992,6 +1032,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => screen.close());
       Object.assign(input.handlers, laneMethodHandlers(screen.handlers), screen.remoteHandlers ?? {});
     });
+    await nextTurn();
     // The broker closes first at the stop (closers run in reverse): its open cards are cancelled and no new one is
     // raised, so nothing the bot side or the agents wait on is left hanging while they stop.
     if (broker) {

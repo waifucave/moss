@@ -19,6 +19,8 @@ class ConversationModel(
     private val client: EngineClient,
     private val makeID: () -> String = { UUID.randomUUID().toString() },
     private val autoSend: String? = null,
+    private val hostID: String = "default",
+    private val draftStore: HostDraftStore? = null,
 ) {
     sealed class Source {
         data class OfBot(val bot: Bot) : Source()
@@ -43,7 +45,17 @@ class ConversationModel(
     /** A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice). */
     var failedSend by mutableStateOf<Pair<String, String>?>(null)
         private set
-    var draft by mutableStateOf("")
+    private val draftSessionID: String = when (source) {
+        is Source.OfBot -> source.bot.mainSession
+        is Source.OfSession -> source.session.id
+    }
+    private var _draft by mutableStateOf(draftStore?.draft(hostID, draftSessionID) ?: "")
+    var draft: String
+        get() = _draft
+        set(value) {
+            _draft = value
+            draftStore?.setDraft(value, hostID, draftSessionID)
+        }
     /** What the composer's picker may offer here; `null` until read. */
     var offers by mutableStateOf<ComposerOffers?>(null)
         private set
@@ -72,6 +84,9 @@ class ConversationModel(
     /** What a change of model or effort made during a turn says: when it takes effect. Cleared by the next one. */
     var changeNote by mutableStateOf<String?>(null)
         private set
+    /** The bot or conversation was deleted on the computer while open here: nothing more can be sent. */
+    var gone by mutableStateOf(false)
+        private set
     /** A read failed while the link was down: the conversation is read again when it is back. */
     private var readAgain = false
 
@@ -87,7 +102,7 @@ class ConversationModel(
         is Source.OfSession -> source.session.title ?: "Session"
     }
     val isRunning: Boolean get() = turnLine != null
-    val canSend: Boolean get() = draft.isNotBlank()
+    val canSend: Boolean get() = draft.isNotBlank() && !gone
 
     /** What this conversation keeps of its replies' interfaces (the verdict on each block, what was typed in it); in memory only. */
     val blocks = ReplyBlocks()
@@ -95,7 +110,7 @@ class ConversationModel(
     var pressInFlight by mutableStateOf(false)
         private set
     /** A reply's interface may send a press now: the turn is not running, no question waits and no press is on its way. */
-    val canPress: Boolean get() = !isRunning && question == null && !pressInFlight
+    val canPress: Boolean get() = !isRunning && question == null && !pressInFlight && !gone
     val placeholder: String get() = when (source) {
         is Source.OfBot -> "Message ${source.bot.name}"
         is Source.OfSession -> "Message"
@@ -177,7 +192,11 @@ class ConversationModel(
             is EngineEvent.Message -> if (event.subject == sessionID) {
                 val m = event.message
                 val held = messages.firstOrNull { it.id == m.id }
+                val newer = m.thinking
                 when {
+                    // A reasoning block's row, heard again (its title changed, or it closed): updated where it is.
+                    m.role == MessageRole.thinking && newer != null && held != null ->
+                        messages = messages.map { if (it.id == m.id) it.copy(thinking = it.thinking?.merged(newer) ?: newer) else it }
                     // Another record at a place this conversation holds: the computer's log was set back there (what it held was set
                     // aside for the computer running it). The page is read again; what is shown stays until then.
                     held != null -> if (held.at != m.at || held.device != m.device) reread()
@@ -211,12 +230,27 @@ class ConversationModel(
                 val o = offers
                 if (m != null && o != null && m != o.model) offers = o.copy(model = m, efforts = o.models.firstOrNull { it.id == m }?.efforts ?: o.efforts)
             }
+            is EngineEvent.BotRemoved -> if (source is Source.OfBot && event.id == source.bot.id) {
+                markGone("This bot was deleted on your computer.")
+            }
+            is EngineEvent.SessionRemoved -> if (event.id == sessionID) {
+                markGone(if (source is Source.OfBot) "This bot was deleted on your computer." else "This conversation was deleted on your computer.")
+            }
             else -> {}
         }
     }
 
+    private fun markGone(notice: String) {
+        gone = true
+        turnLine = null
+        question = null
+        failedSend = null
+        errorText = notice
+    }
+
     /** Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture). */
     suspend fun send(): Boolean {
+        if (gone) return false
         val text = draft.trim()
         if (text.isEmpty()) return false
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
@@ -240,6 +274,7 @@ class ConversationModel(
      * as they are. Says whether it went; when it didn't, the person is told and may press again.
      */
     suspend fun sendPress(text: String): Boolean {
+        if (gone) return false
         val words = text.trim()
         if (words.isEmpty() || pressInFlight) return false
         pressInFlight = true

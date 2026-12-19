@@ -30,7 +30,7 @@ const until = async (what: () => boolean, ms = 2_000): Promise<void> => {
   }
 };
 
-async function setup(drop: FakePiece[] = [], still?: { frameMs: number; picturePng: Uint8Array }, more: { running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>; models?: readonly unknown[] } = {}): Promise<{ e: FakeEngine; client: DaemonClient; engine: MossEngine; sealed: SealedFrames }> {
+async function setup(drop: FakePiece[] = [], still?: { frameMs: number; picturePng: Uint8Array }, more: { running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>; models?: readonly unknown[]; lease?: Record<string, unknown> } = {}): Promise<{ e: FakeEngine; client: DaemonClient; engine: MossEngine; sealed: SealedFrames }> {
   const h = mkdtempSync(join(tmpdir(), "ma-"));
   homes.push(h);
   const e = await startFakeEngine({ home: h, drop, ...(still ?? {}), ...more });
@@ -56,11 +56,35 @@ describe("the bots, from the engine", () => {
     expect(by.get("juniper")).toMatchObject({ name: "Juniper", mood: "working", tool: "mcp__moss__Browser", unread: false });
     expect(by.get("kite")).toMatchObject({ mood: "asking", unread: true });
     expect(by.get("onyx")?.mood).toBe("asleep");
-    expect(by.get("ada")?.face).toEqual({ shape: "cup", color: "violet" });
+    // Her pinned traits, and the rest her name gives, stored as her own by the engine.
+    expect(by.get("ada")?.face).toMatchObject({ shape: "cup", color: "violet" });
+    expect(Object.keys(by.get("ada")?.face ?? {}).sort()).toEqual(["color", "eyes", "seed", "shape", "temper"]);
     expect(new Set(v.bots.map((b) => b.mood)).size).toBe(8);
     // Newest activity first.
     expect(v.bots[0]?.id).toBe("juniper");
     expect(v.pieces).toMatchObject({ bots: "ready", summaries: "ready", activity: "ready" });
+  });
+
+  test("who runs the bots: here says nothing, another computer is named, unreachable is paused, and a lease moving is followed", async () => {
+    const laptop = { main: "devlaptop000000001", holder: "devlaptop000000001", heldBy: { kind: "computer", computer: "Laptop" }, epoch: 2, expiresAt: null, refresher: "devlaptop000000001", state: "held" };
+    const { e, engine } = await setup([], undefined, { lease: laptop });
+    // Read at connect (`main.get`): another computer runs the bots.
+    expect(engine.view().botsRun).toEqual({ state: "running", name: "Laptop" });
+    let last = engine.view();
+    engine.onView((v) => { last = v; });
+    // That computer can't be reached any more: paused, under its name.
+    e.setLease({ ...laptop, state: "unreachable" });
+    await until(() => last.botsRun?.state === "paused");
+    expect(last.botsRun).toEqual({ state: "paused", name: "Laptop" });
+    // The bots moved here: the line goes.
+    e.setLease({ main: "devstudio0000000001", holder: "devstudio0000000001", heldBy: { kind: "self" }, epoch: 3, expiresAt: null, refresher: "devstudio0000000001", state: "held" });
+    await until(() => last.botsRun === undefined);
+    expect(last.botsRun).toBeUndefined();
+  });
+
+  test("who runs the bots: held here at connect says nothing", async () => {
+    const { engine } = await setup();
+    expect(engine.view().botsRun).toBeUndefined();
   });
 
   test("a piece the engine doesn't serve yet is waiting, and nothing is made up for it", async () => {
@@ -457,7 +481,7 @@ describe("a change the person made themselves (a device added)", () => {
     } as never);
   };
 
-  test("placed in this window's strip, or waiting for a window, it is told to the app (the window comes forward or opens); the notice names the device and never the words; the island's elsewhere notification is not used", async () => {
+  test("placed in this window's strip, or waiting for a window, it is told to the app (the app notifies without raising or opening the window); the notice names the device and never the words; the island's elsewhere notification is not used", async () => {
     const { engine } = await setup();
     const told: { id: string; notice?: { title: string; body: string } }[] = [];
     const elsewhere: string[] = [];
@@ -470,7 +494,7 @@ describe("a change the person made themselves (a device added)", () => {
     expect(told[0]!.notice?.title).toBe("Pixel wants to join");
     expect(JSON.stringify(told)).not.toMatch(/apple|river|lantern|cobalt/);
     expect(elsewhere).toEqual([]);
-    // A strip in the other program's window is that program's to bring forward.
+    // A strip in the other program's window is that program's to handle.
     engine.notification("core.event", { type: "card_placed", card: "card_pair_x", place: { kind: "strip", program: "code", window: "main" } });
     expect(told).toHaveLength(2);
   });

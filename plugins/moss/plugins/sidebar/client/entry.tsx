@@ -5,10 +5,11 @@
 //
 // The shell hands it where `main` is (`route`) and a way to go elsewhere (`navigate`): B's catalog gives `sidebar` no
 // props, so how the sidebar moves the shell is a question for B and E.
-import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
+import type { ActivityView, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
+type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
-import { Spot, useCore, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { sessionShardState, Spot, useCore, useMenu, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
@@ -32,6 +33,11 @@ export interface SidebarEntryProps {
   /** The shell's say over closing a session's tab (it may ask first when a panel holds unsaved work). `false`: the tab is
    *  not closed now (the shell is asking, or kept it). None: the sidebar has no tab-close button. */
   onClose?: (id: string) => Promise<boolean> | boolean;
+  /** The sessions in windows of their own (the shell's, one place at a time): their rows are marked, and a click on one brings its
+   *  window forward (the shell's `navigate` does it). */
+  windows?: readonly string[];
+  /** A session to a window of its own (a shift-click on its row, or its menu's item); none: the rows offer no such thing. */
+  onOpenWindow?: (id: string) => void;
 }
 
 /** The shell's route as the sidebar's, and back. */
@@ -82,11 +88,12 @@ export function agentStatus(s: SessionView): AgentStatus {
 }
 
 /** The link banner from the computers list: the chosen main's mark (`isMain`, the computer that runs the bots: the lease's
- *  holder while it holds, else the chosen main) on a computer that is not this one and is not online means the main can't be
- *  confirmed now. This computer, or an online main, or no main mark (a single computer): no banner. */
+ *  holder while it holds, else the chosen main) on a computer that is not this one: offline or asleep, the bots are paused
+ *  for want of it; online, one quiet line says they run there. This computer (or no main mark, a single computer): no banner. */
 export function linkOf(computers: readonly { name: string; isMain: boolean; state: string; link?: string }[]): LinkState | undefined {
   const main = computers.find((c) => c.isMain && c.link !== "self");
-  return main !== undefined && main.state !== "online" ? { state: "unreachable", main: main.name } : undefined;
+  if (main === undefined) return undefined;
+  return main.state !== "online" ? { state: "unreachable", main: main.name } : { state: "running", main: main.name };
 }
 
 /** A session that has been archived leaves the sidebar's lists (the Archive page is where it lives). One that has stopped or
@@ -120,6 +127,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   };
   const [account, setAccount] = useState<{ name: string; detail?: string }>({ name: "" });
   const [link, setLink] = useState<LinkState | undefined>(undefined);
+  const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
+  const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
   const core = useCore();
 
   useEffect(() => {
@@ -128,7 +137,11 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     // the watch said is newer than the listing, so a listing that lands after it never puts an older view of that computer back.
     const known = new Map<string, ComputerView>();
     const fromWatch = new Set<string>();
-    const showLink = (): void => setLink(linkOf([...known.values()]));
+    const showLink = (): void => {
+      const all = [...known.values()];
+      setLink(linkOf(all));
+      setOfflineComputers(new Set(all.filter((c) => c.link !== "self" && c.state !== "online").map((c) => c.name)));
+    };
     const listed = api.computers?.list?.().catch(() => [] as ComputerView[]);
     void listed?.then((all) => { if (!live) return; for (const c of all) if (!fromWatch.has(c.device)) known.set(c.name, c); showLink(); });
     const stopComputers = api.computers?.watch?.((c: ComputerView) => {
@@ -137,6 +150,28 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       fromWatch.add(c.device);
       showLink();
     });
+    // Live session moods from the activity feed (`activity.read.sessions`): working, thinking, done, idle, asleep.
+    const onActivity = (a: { subject?: { kind?: string; id?: string }; state?: string }) => {
+      if (!live || a.subject?.kind !== "sessions" || typeof a.subject.id !== "string" || typeof a.state !== "string") return;
+      const id = a.subject.id;
+      const st = a.state as ActivityState;
+      setSessionActivity((cur) => (cur.get(id) === st ? cur : new Map(cur).set(id, st)));
+    };
+    const stopActivity = api.activity?.watch?.("sessions", onActivity as never);
+    void Promise.resolve(api.activity?.list?.("sessions")).then((all) => {
+      if (!live || !all || all.length === 0) return;
+      setSessionActivity((cur) => {
+        let next: Map<string, ActivityState> | undefined;
+        for (const a of all as { subject?: { kind?: string; id?: string }; state?: string }[]) {
+          if (a.subject?.kind !== "sessions" || typeof a.subject.id !== "string" || typeof a.state !== "string") continue;
+          const st = a.state as ActivityState;
+          if ((next ?? cur).get(a.subject.id) === st) continue;
+          next ??= new Map(cur);
+          next.set(a.subject.id, st);
+        }
+        return next ?? cur;
+      });
+    }, () => undefined);
     // The account row: who is signed in, and which computer this is.
     void Promise.all([core?.call("account.status", {}).catch(() => undefined), listed]).then(([a, computers]) => {
       if (!live) return;
@@ -178,6 +213,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       if (timer !== undefined) clearTimeout(timer);
       stop?.();
       stopComputers?.();
+      stopActivity?.();
     };
   }, [api, core]);
 
@@ -188,10 +224,18 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     const path = s.root ?? `home/${s.computer}`;
     let project = projects.find((p) => p.path === path);
     if (!project) projects.push((project = { id: path, name: folderName(path), path, sessions: [] }));
+    const { mood } = sessionShardState({
+      status: s.status,
+      failure: s.failure,
+      needsYou: s.needsYou,
+      activity: sessionActivity.get(s.id),
+      environmentOff: offlineComputers.has(s.computer),
+    });
     project.sessions.push({
       id: s.id,
       title: s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
       status: s.status === "idle" && s.failure === undefined ? "idle" : agentStatus(s),
+      mood,
       ...(s.needsYou ? { needsYou: s.needsYou } : {}),
       ...(s.backend ? { backend: s.backend } : {}),
       computer: s.computer,
@@ -200,7 +244,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
 
   // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view) and the link being down.
   const shownId = props.route.route === "agent" ? props.route.params.session : undefined;
-  const notice = projects.reduce((n, p) => n + p.sessions.filter((x) => x.id !== shownId && (needsYouCount(x.needsYou) > 0 || x.status === "needs-you")).length, 0) + (link !== undefined && link.state !== "connected" ? 1 : 0);
+  const notice = projects.reduce((n, p) => n + p.sessions.filter((x) => x.id !== shownId && (needsYouCount(x.needsYou) > 0 || x.status === "needs-you")).length, 0) + (link !== undefined && (link.state === "unreachable" || link.state === "offline") ? 1 : 0);
   const told = props.onNotice;
   useEffect(() => { told?.(notice); }, [notice, told]);
 
@@ -224,6 +268,18 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     props.navigate(app !== undefined ? { ...to, params: { ...to.params, title: app.title } } : to);
   };
 
+  // A row's menu: its session to a window of its own, or (one already there) its window brought forward.
+  const menu = useMenu();
+  const windows = props.windows ?? [];
+  const sessionMenu = props.onOpenWindow === undefined ? undefined : (id: string, at: { x: number; y: number }) => {
+    const own = windows.includes(id);
+    void Promise.resolve(menu([{ id: "window", label: own ? S.showWindow : S.openInWindow }], at)).then((picked) => {
+      if (picked !== "window") return;
+      if (own) go({ kind: "agent", agentId: id });
+      else props.onOpenWindow?.(id);
+    }, () => undefined);
+  };
+
   if (collapsed) return null;
   return (
     <Sidebar
@@ -242,6 +298,9 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       onOpenSettings={() => go({ kind: "settings" })}
       onPlugins={() => go({ kind: "plugins" })}
       onToggleCollapsed={() => setCollapsed((c) => !c)}
+      windows={windows}
+      {...(props.onOpenWindow !== undefined ? { onOpenWindow: props.onOpenWindow } : {})}
+      {...(sessionMenu !== undefined ? { onSessionMenu: sessionMenu } : {})}
     />
   );
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Language
@@ -136,6 +137,15 @@ fun ConversationScreen(
         is ConversationModel.Source.OfBot -> s.bot.name
         is ConversationModel.Source.OfSession -> AgentLook.of(s.session.backend).name
     }
+    // Each question asked in this conversation, by call id: what an answer bubble names.
+    val answeredText = remember(model.messages) {
+        buildMap {
+            for (m in model.messages) {
+                val q = m.question
+                if (q != null && !q.closing && q.text.isNotEmpty()) put(q.callId, q.text)
+            }
+        }
+    }
     val rows = buildList<Item> {
         model.messages.forEachIndexed { i, m ->
             val prev = model.messages.getOrNull(i - 1)
@@ -244,7 +254,7 @@ fun ConversationScreen(
                             is Item.Divider -> Text(item.text, style = MossType.footnote, color = c.secondary,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { heading() })
-                            is Item.Msg -> MessageRow(item.m, speaker, replyStyle, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp))
+                            is Item.Msg -> MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp))
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
                                 onAnswer = { o -> scope.launch { cards.answer(item.card, o) } },
                                 onSettle = { if (cards.note(item.card) == CardNote.failed) cards.clearFailure(item.card) else cards.dismiss(item.card) },
@@ -276,18 +286,22 @@ fun ConversationScreen(
                         }
                     }
                     val q = model.question
-                    // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
-                    // Answers and a skip carry the call the composer drew: the model refuses them for another one.
-                    if (q != null) key(q.callId) {
+                    // Deleted on the computer: nothing to send to.
+                    if (model.gone) {
+                        Spacer(Modifier.height(4.dp))
+                    } else if (q != null) key(q.callId) {
+                        // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
+                        // Answers and a skip carry the call the composer drew: the model refuses them for another one.
                         QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
                             onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
+                    } else {
+                        Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, onControls = { controlsOpen = it })
                     }
-                    else Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, onControls = { controlsOpen = it })
                 }
             },
             overlay = { composerH ->
-                if (model.question == null) ControlsOverlay(model, controlsOpen, onOpen = { controlsOpen = it }, composerHeight = composerH)
-                if (pickerOpen && model.question == null) {
+                if (!model.gone && model.question == null) ControlsOverlay(model, controlsOpen, onOpen = { controlsOpen = it }, composerHeight = composerH)
+                if (!model.gone && pickerOpen && model.question == null) {
                     Box(Modifier.fillMaxSize()) {
                         ComposerPicker(model, onClose = { pickerOpen = false },
                             modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = composerH + 4.dp))
@@ -421,18 +435,37 @@ internal fun DeliveryMark(delivery: Delivery) {
 }
 
 @Composable
-private fun MessageRow(message: ChatMessage, speaker: String, style: ReplyStyle, modifier: Modifier = Modifier) {
+private fun MessageRow(
+    message: ChatMessage,
+    speaker: String,
+    style: ReplyStyle,
+    answered: Map<String, String> = emptyMap(),
+    modifier: Modifier = Modifier,
+) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(18.dp)
     when (message.role) {
         MessageRole.user -> Column(
             modifier.fillMaxWidth().padding(start = 64.dp).semantics(mergeDescendants = true) {
-                contentDescription = "You: ${message.text}" + (message.delivery?.let { ". ${it.label}" } ?: "")
+                val lead = if (message.answersQuestion == null) "You: ${message.text}" else "Your answer: ${message.text}"
+                contentDescription = lead + (message.delivery?.let { ". ${it.label}" } ?: "")
                 // "Not delivered" is a status: announced when it appears.
                 if (message.delivery is Delivery.NotDelivered) liveRegion = LiveRegionMode.Polite
             },
             horizontalAlignment = Alignment.End,
         ) {
+            message.answersQuestion?.let { id ->
+                // The person's answer to (or skip of) a question asked above: said so, never read as a plain message.
+                val label = (answered[id] ?: message.answersQuestionText)?.let { "Answer to: $it" } ?: "Answer to a question"
+                Row(
+                    modifier = Modifier.padding(bottom = 2.dp).testTag("answer-caption"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Reply, null, tint = c.secondary, modifier = Modifier.size(12.dp))
+                    FadingText(label, MossType.small, c.secondary, maxLines = 1, softWrap = false)
+                }
+            }
             Text(message.text, style = MossType.body, color = c.userBubbleText,
                 modifier = Modifier.background(c.userBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp))
             message.delivery?.let { DeliveryMark(it) }
@@ -487,6 +520,7 @@ private fun MessageRow(message: ChatMessage, speaker: String, style: ReplyStyle,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
         }
         MessageRole.question -> message.question?.let { AskedQuestionRow(it, speaker, modifier) }
+        MessageRole.thinking -> message.thinking?.let { ThinkingRow(it, LocalReplyInterface.current?.running ?: false, modifier) }
     }
 }
 
@@ -499,18 +533,24 @@ private fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: M
     val c = MossTheme.colors
     val shape = RoundedCornerShape(14.dp)
     val status = question.state.status
+    val parts = question.parts.ifEmpty { if (question.text.isNotEmpty()) listOf(AskedQuestion.Part(question.header, question.text, question.options)) else emptyList() }
     val said = status?.let { s -> s.detail?.let { "${s.title}: $it" } ?: s.title } ?: "Waiting for your answer"
+    val spokenText = parts.joinToString(" ") { it.text }.ifEmpty { question.text }
     Column(
         modifier.fillMaxWidth().padding(end = 32.dp).clip(shape).border(0.5.dp, c.stroke, shape)
-            .semantics(mergeDescendants = true) { contentDescription = "$asker asked: ${question.text}. $said" },
+            .semantics(mergeDescendants = true) { contentDescription = "$asker asked: $spokenText. $said" },
     ) {
-        if (question.text.isNotEmpty()) {
+        if (parts.isNotEmpty()) {
             // The bot's words, in their own box: nothing in them can pass for the status below.
-            Column(Modifier.fillMaxWidth().background(c.botBubble).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                question.header?.let { Text(it, style = MossType.caption, fontWeight = FontWeight.SemiBold, color = c.secondary) }
-                Text(question.text, style = MossType.body, color = c.text, maxLines = 6, overflow = TextOverflow.Ellipsis)
-                if (question.options.isNotEmpty()) {
-                    Text(question.options.joinToString(" · "), style = MossType.footnote, color = c.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.fillMaxWidth().background(c.botBubble).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                parts.forEach { part ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        part.header?.let { Text(it, style = MossType.caption, fontWeight = FontWeight.SemiBold, color = c.secondary) }
+                        FadingText(part.text, MossType.body, c.text, maxLines = 6)
+                        if (part.options.isNotEmpty()) {
+                            FadingText(part.options.joinToString(" · "), MossType.footnote, c.secondary, maxLines = 3)
+                        }
+                    }
                 }
             }
             HorizontalDivider(color = c.stroke)
@@ -520,7 +560,7 @@ private fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: M
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(status?.title ?: "Waiting for your answer below", style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.secondary)
             // The plugin's id, small and as plain text.
-            status?.detail?.let { Text(it, style = MossType.small, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            status?.detail?.let { FadingText(it, MossType.small, c.secondary, maxLines = 1, softWrap = false) }
         }
     }
 }

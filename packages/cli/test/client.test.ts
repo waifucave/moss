@@ -42,6 +42,8 @@ describe("MossClient", () => {
       home,
       secrets: new FileSecretStore(join(home, "test-secrets")),
       ...(provider !== undefined ? { agentProvider: provider ? { provider, model: "fake-1" } : null } : {}),
+      // The helper the computer tool drives is present (a fake): the tool and its seeded skill are offered only where it is.
+      computerUse: { launcher: { installed: () => true, launch: async () => {} } },
     });
     return home;
   }

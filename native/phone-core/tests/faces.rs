@@ -43,7 +43,7 @@ fn record(face: Option<Value>) -> Value {
 }
 
 fn coral_cup() -> BotFace {
-    BotFace { shape: Some("cup".into()), color: Some("coral".into()), eyes: None, temper: None }
+    BotFace { shape: Some("cup".into()), color: Some("coral".into()), eyes: None, temper: None, seed: None }
 }
 
 fn block<T>(f: impl std::future::Future<Output = T>) -> T {
@@ -76,7 +76,7 @@ fn a_changed_face_shows() {
     block(engine::bots_kept(&c, &faces)).unwrap();
     // The person changes the face on the computer: `bot_record_changed` carries the record.
     let now = faces.lock().unwrap().record(&record(Some(json!({ "shape": "drop", "color": "mint" })))).expect("a changed face is passed on");
-    assert_eq!(now.face, Some(BotFace { shape: Some("drop".into()), color: Some("mint".into()), eyes: None, temper: None }));
+    assert_eq!(now.face, Some(BotFace { shape: Some("drop".into()), color: Some("mint".into()), eyes: None, temper: None, seed: None }));
     assert_eq!(now.state, Some(BotState::Thinking), "the bot's state is kept");
     // The same record again changes nothing.
     assert!(faces.lock().unwrap().record(&record(Some(json!({ "shape": "drop", "color": "mint" })))).is_none());
@@ -116,4 +116,26 @@ fn a_record_for_a_bot_not_shown_waits_for_its_view_and_the_table_is_bounded() {
     }
     assert!(f.face_of(&format!("b{}", engine::FACES_KEPT_MAX + 50)).is_none(), "past the cap a new id is not kept");
     assert_eq!(f.face_of("moss"), Some(coral_cup()), "a known bot keeps its face");
+}
+
+#[test]
+fn face_seed_passes_through_and_survives_state_changes() {
+    let faces = Mutex::new(Faces::default());
+    let c = Canned::new(vec![
+        ("bot.list", vec![Ok(json!({ "bots": [view("idle")] }))]),
+        ("bot.records", vec![Ok(json!({ "bots": [record(Some(json!({ "shape": "cup", "color": "coral", "seed": 3141592653u64 })))] }))]),
+    ]);
+    let (bots, failed) = block(engine::bots_kept(&c, &faces)).unwrap();
+    assert!(!failed);
+    assert_eq!(bots[0].face.as_ref().and_then(|f| f.seed), Some(3_141_592_653));
+    let shown = faces.lock().unwrap().view(engine::bot(&view("thinking")).unwrap());
+    assert_eq!(shown.face.as_ref().and_then(|f| f.seed), Some(3_141_592_653), "seed is preserved across bot_changed");
+    // Out-of-range or non-integer seeds are dropped safely without dropping the rest of the face.
+    let bad = engine::bot(&record(Some(json!({ "shape": "drop", "seed": -1 })))).unwrap();
+    assert_eq!(bad.face.as_ref().and_then(|f| f.shape.as_deref()), Some("drop"));
+    assert_eq!(bad.face.as_ref().and_then(|f| f.seed), None);
+    let huge = engine::bot(&record(Some(json!({ "shape": "drop", "seed": 4_294_967_296u64 })))).unwrap();
+    assert_eq!(huge.face.as_ref().and_then(|f| f.seed), None);
+    let zero = engine::bot(&record(Some(json!({ "seed": 0 })))).unwrap();
+    assert_eq!(zero.face.as_ref().and_then(|f| f.seed), Some(0));
 }

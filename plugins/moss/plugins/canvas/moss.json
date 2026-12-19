@@ -16,6 +16,7 @@
     "conversation.read",
     "bots.read",
     "activity.read.bots",
+    "activity.read.sessions",
     "computers.read",
     "sessions.start",
     "user.send",

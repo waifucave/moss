@@ -24,6 +24,13 @@ export interface BridgeToolDef {
   /** A plugin tool's declared title (its listing's `title`, plain and bounded), for the conversation only: never listed
    *  to the agent (`listedBridgeTool`). */
   displayTitle?: string;
+  /** Agent SDK 0.0.120: a PER-CALL concurrency answer for this tool, as `CoreToolDef.concurrentWhen` is for a core
+   *  tool: a synchronous pure function of one call's input, in memory only, exactly `true` only when THAT call may
+   *  run beside the round's other calls. Only `run_tool` carries one (`agents/plugin-reach.ts`), because whether
+   *  its call may run beside others depends on the inner tool it names. Read only where the bridge runs in-process
+   *  with the runtime (`bridge/in-process.ts`'s server config): the stdio bridge serves an external agent over JSON,
+   *  where a function cannot travel, and `listedBridgeTool` never lists it. */
+  concurrentWhen?: (input: unknown) => boolean;
 }
 
 /** A bridge tool as MCP's `tools/list` gives it. */

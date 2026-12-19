@@ -36,6 +36,17 @@ window.addEventListener("keydown", keepHeld, { capture: true });
 window.addEventListener("keypress", keepHeld, { capture: true });
 
 if (isRoot || isLayer) {
+  const markPaused = (paused: unknown): void => {
+    const on = paused === true;
+    const set = (): void => {
+      const prev = document.documentElement.hasAttribute("data-moss-paused");
+      document.documentElement.toggleAttribute("data-moss-paused", on);
+      if (prev !== on) document.dispatchEvent(new Event("moss:visibilitychange"));
+    };
+    if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
+  };
+  markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
+  ipcRenderer.on("moss:window-paused", (_event, paused: unknown) => markPaused(paused));
   const activated = (): boolean => (navigator as { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
   const token = isLayer ? new URLSearchParams(location.search).get("mount") ?? undefined : undefined;
   const listeners = new Set<(m: LayerMessage) => void>();
@@ -76,6 +87,7 @@ if (isRoot || isLayer) {
     userSend: (mount, to, message) => ipcRenderer.invoke("moss:user-send", { mount, to, message, active: activated() }),
     shell: (mount, method, args) => ipcRenderer.invoke("moss:shell", { mount, method, args, active: activated() }),
     shellReport: (mount, report) => ipcRenderer.send("moss:shell-report", { mount, report }),
+    sessionWindow: (mount, ask) => ipcRenderer.send("moss:session-window", { mount, ask }),
     api: (mount, method, params) => ipcRenderer.invoke("moss:api", { mount, method, params, active: activated() }),
     terminalInput: (mount, terminalId, input) => ipcRenderer.invoke("moss:terminal-input", { mount, terminalId, input }),
     dragOffer: (mount, offer) => ipcRenderer.invoke("moss:drag-offer", { mount, offer }),

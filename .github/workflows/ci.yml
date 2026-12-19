@@ -43,7 +43,7 @@ on:
         type: string
         default: ""
       base:
-        description: "the commit the lane's changes are counted from (its merge-base with the integration branch); `all` with a base still runs the parked areas for their own sources changed since it"
+        description: "own defaults to the merge base with lane-int/moss. Set this to the commit the lane's changes are counted from (its merge-base with the integration branch); `all` with a base still runs the parked areas for their own sources changed since it"
         type: string
         default: ""
       # PARKED areas (scripts/ci-changes.ts PARKED): the old Chrome extension's native host (`swift`) and Cowork's launcher and libkrun queue
@@ -165,6 +165,7 @@ jobs:
       workspaceslinux: ${{ steps.areas.outputs.workspaceslinux }}
       macos_legs: ${{ steps.areas.outputs.macos_legs }}
       windows_legs: ${{ steps.areas.outputs.windows_legs }}
+      windows_suite: ${{ steps.areas.outputs.windows_suite }}
       windows_fence: ${{ steps.areas.outputs.windows_fence }}
       parity_rows: ${{ steps.areas.outputs.parity_rows }}
       corelinux_reads: ${{ steps.areas.outputs.corelinux_reads }}
@@ -172,6 +173,7 @@ jobs:
       # about its own size (printed by `lane gate`, so a green gate is never mistaken for a full run).
       acceptance_units: ${{ steps.areas.outputs.acceptance_units }}
       scope: ${{ steps.areas.outputs.scope }}
+      diff_base: ${{ steps.areas.outputs.diff_base }}
       scope_ran: ${{ steps.areas.outputs.scope_ran }}
       scope_skipped: ${{ steps.areas.outputs.scope_skipped }}
     steps:
@@ -224,12 +226,25 @@ jobs:
                  bun scripts/ci-changes.ts --only-area previewdevice --why "a manual run of only: $ONLY"
                elif [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ] || [ "$ONLY" = acceptance-upgrade ]; then
                  bun scripts/ci-changes.ts --only-acceptance --why "a manual run of only: $ONLY"
-               elif [ "$SCOPE" = own ] && [ -n "$BASE" ]; then
-                 # The lane's own checks for its changes since its merge-base (ci-changes.ts ownAreasFor); a base this runner cannot fetch runs everything.
-                 git fetch --no-tags --depth=1 origin "$BASE" || true
-                 bun scripts/ci-changes.ts --own --refuse-empty --base "$BASE" --areas "$AREAS" --lowered "$lowered" $parked --why "a lane's own run${WHY_IN:+: $WHY_IN}"
                elif [ "$SCOPE" = own ]; then
-                 bun scripts/ci-changes.ts --all --parked --why "an own run with no base commit: fail closed"
+                 # Direct dispatch has no lane helper to supply the merge base. Resolve it once for all consumers.
+                 if [ -z "$BASE" ]; then
+                   if git fetch --no-tags --depth=256 origin "$GITHUB_SHA" refs/heads/lane-int/moss:refs/remotes/origin/lane-int/moss; then
+                     BASE="$(git merge-base HEAD origin/lane-int/moss || true)"
+                   fi
+                 fi
+                 if [ -z "$BASE" ]; then
+                   bun scripts/ci-changes.ts --own --parked --areas "$AREAS" --why "no merge base: fail closed"
+                   exit 0
+                 fi
+                 # The lane's own checks for its changes since its merge-base (ci-changes.ts ownAreasFor); a base this runner cannot fetch runs everything.
+                 if [[ "$BASE" =~ ^[0-9a-fA-F]{40}$ ]] && git fetch --no-tags --depth=1 origin "$BASE"; then
+                   echo "diff_base=$BASE" >> "$GITHUB_OUTPUT"
+                 else
+                   bun scripts/ci-changes.ts --own --parked --areas "$AREAS" --why "unreadable merge base: fail closed"
+                   exit 0
+                 fi
+                 bun scripts/ci-changes.ts --own --refuse-empty --base "$BASE" --areas "$AREAS" --lowered "$lowered" $parked --why "a lane's own run${WHY_IN:+: $WHY_IN}"
                elif [ "$SCOPE" = scoped ] && [ -n "$BASE" ]; then
                  # The lane's own changes since its merge-base with the integration branch; a base this runner cannot fetch runs everything.
                  git fetch --no-tags --depth=1 origin "$BASE" || true
@@ -255,7 +270,7 @@ jobs:
           REF_NAME: ${{ github.head_ref || github.ref_name }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.inputs.base }}
+          BASE: ${{ steps.areas.outputs.diff_base || github.event.inputs.base }}
           ONLY: ${{ github.event.inputs.only }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
@@ -1414,6 +1429,7 @@ jobs:
     if: github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.windows == 'true') && needs.changes.outputs.windows_fence != 'false'
     uses: ./.github/workflows/windows-fence.yml
     with:
+      only: ${{ needs.changes.outputs.windows_suite == 'false' && 'unit' || '' }}
       skip_e2e: ${{ needs.changes.outputs.fenceguard == 'true' }}
 
   # The fence's guard IN the lane gate (lane WS11): for a change to the fence, the approval checks or the Windows launcher's sources,
@@ -1981,15 +1997,35 @@ jobs:
           sudo sysctl -w kernel.yama.ptrace_scope=0 || true
           echo "ptrace_scope=$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo none)"
 
+      # Round-robin shard k/3 is exactly k/6 plus (k+3)/6. Each half has a private bus and temporary home.
+      # Wait for both exit codes even on failure. The known-failure check still runs once on runner 1.
+      - name: Core · test in two processes per own runner
+        if: needs.changes.outputs.own == 'true' && needs.changes.outputs.corelinux_reads != 'true'
+        shell: bash
+        env:
+          K: ${{ matrix.shard }}
+        run: |
+          run_half() {
+            scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --shard "$1/6" --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10 "${@:2}"
+          }
+          flags=()
+          if [ "$K" = 1 ]; then flags+=(--check-known-failures); fi
+          run_half "$K" "${flags[@]}" & first=$!
+          run_half "$((K+3))" & second=$!
+          status=0
+          wait "$first" || status=1
+          wait "$second" || status=1
+          exit "$status"
+
       - name: Core · test
-        if: needs.changes.outputs.corelinux_reads != 'true'
+        if: needs.changes.outputs.own != 'true' && needs.changes.outputs.corelinux_reads != 'true'
         run: scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --shard ${{ matrix.shard }}/3 --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10 ${{ matrix.shard == 1 && '--check-known-failures' || '' }}
 
       # The own run's one leg: the core test files that read the change (the list is printed first; none is a pass that says so).
       - name: Core · test, the files that read the change
         if: needs.changes.outputs.corelinux_reads == 'true'
         env:
-          BASE: ${{ github.event.inputs.base }}
+          BASE: ${{ needs.changes.outputs.diff_base || github.event.inputs.base }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           # (a plain redirect, not a pipe to tee: a plan.ts that fails fails this step, it never leaves an empty list that passes as "nothing to run")
@@ -2316,15 +2352,18 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # A fresh macOS runner spends its first minutes on its own work (Spotlight's indexing, the Shortcuts runner, trustd: the load reads 100 on
-      # 3 CPUs). Spotlight's indexing is turned off first (the runner is thrown away after the job; the script refuses anywhere else), so the
-      # rows' own wait on measured CPU (stall-watch.ts settleLoad) is short: ten fresh jobs started their rows after 7 to 34 s of waiting. It
-      # prints the load and the busiest process names before and after.
+      # A fresh macOS runner spends its first minutes on its own work (Spotlight's indexing, simdiskimaged mounting and walking the simulator
+      # runtimes, the Shortcuts runner, trustd: the load reads 100+ on 3 CPUs). Spotlight's indexing is turned off first (the runner is thrown
+      # away after the job; the script refuses anywhere else), the first simctl listing runs to completion so the disk-image walk finishes in
+      # this step (actions/runner-images issue 15247), and then the step waits up to 600 s until the one-minute load is under 6 (two per CPU)
+      # and the named background services are under 10% CPU summed, three samples running. The rows' own wait before the first row
+      # (stall-watch.ts settleLoad) then re-checks measured CPU and load after the install and builds. It prints the load, the named services
+      # and the busiest process names before, while waiting and after.
       - name: The runner's own start-up work (Spotlight off)
         run: scripts/ci/mac-quiet.sh
         env:
           MOSS_QUIET_MDUTIL: "1"
-          MOSS_QUIET_MAX_S: "0"
+          MOSS_QUIET_MAX_S: "600"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -2801,6 +2840,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # Defender's real-time scanning holds a fresh executable (or a first read of the program file) for seconds at almost no CPU, which
+      # fails only on the main-thread line with every row passing. On this runner only, win-quiet takes scanning off the checkout (the
+      # built engine is dist\daemon\windows-x64 inside it), the temp folder and the packaged engine's folder, turns real-time monitoring
+      # off for the job, and prints the Defender status before and after (scripts/ci/win-quiet.ps1).
+      - name: Windows Defender off the work folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-quiet.ps1
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -3065,6 +3112,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # Defender's real-time scanning holds a fresh executable (or a first read of the program file) for seconds at almost no CPU, which
+      # fails only on the main-thread line with every row passing. On this runner only, win-quiet takes scanning off the checkout (the
+      # built engine is dist\daemon\windows-x64 inside it), the temp folder and the packaged engine's folder, turns real-time monitoring
+      # off for the job, and prints the Defender status before and after (scripts/ci/win-quiet.ps1).
+      - name: Windows Defender off the work folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-quiet.ps1
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -3179,6 +3234,14 @@ jobs:
       MOSS_ACCEPT_MEASURE: "mac-only"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Defender's real-time scanning holds a fresh executable (or a first read of the program file) for seconds at almost no CPU, which
+      # fails only on the main-thread line with every row passing. On this runner only, win-quiet takes scanning off the checkout (the
+      # built engine is dist\daemon\windows-x64 inside it), the temp folder and the packaged engine's folder, turns real-time monitoring
+      # off for the job, and prints the Defender status before and after (scripts/ci/win-quiet.ps1).
+      - name: Windows Defender off the work folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-quiet.ps1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:

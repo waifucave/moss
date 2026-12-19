@@ -26,7 +26,7 @@ With **Speak replies** on, each bot says its replies aloud. It is on by default;
 
 ## Each bot's voice
 
-In a bot's settings, MOSS Voice adds a few settings for that bot: its **Voice provider**, its **Voice** and **Voice model** at that provider, and **No voice**, which keeps that one bot silent whatever the rest do.
+In a bot's settings, MOSS Voice adds a tab of its own, **MOSS Voice**, with a few settings for that bot: its **Voice provider**, its **Voice** and **Voice model** at that provider, and **No voice**, which keeps that one bot silent whatever the rest do.
 
 ## What is sent where
 

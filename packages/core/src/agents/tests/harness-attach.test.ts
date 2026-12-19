@@ -114,6 +114,7 @@ describe("the attach and detach results, for a harness", () => {
     expect(ATTACH_BUILTINS_CLAUSE).toBe("All your own built-in tools (shell, file reading and editing, search, images) still act where you run; this server's tools act in the attached environment, until you call attach_environment again.");
     expect(DETACH_BUILTINS_CLAUSE).toBe("Your own built-in tools act here too.");
     const persists = "The attach lasts across turns until attach_environment is called again, also to come back to this one.";
+    const browser = "The Browser tool opens a new tab on the environment you are attached to; a tab stays where it was opened, and later calls on it still go there.";
     const attach = await t("attach_environment").run({ environment_id: "Beta" });
     expect(attach.text).toContain(
       `Attached to Beta (macOS). exec_command, apply_patch and view_image act on Beta now, starting in home/Beta (its home folder). ${persists}\n`
@@ -132,13 +133,13 @@ describe("the attach and detach results, for a harness", () => {
     const plain = tools(false);
     const plainAttach = (await plain("attach_environment").run({ environment_id: "Beta" })).text;
     expect(plainAttach).toContain(
-      `Attached to Beta (macOS). Your shell commands run there, starting in home/Beta (its home folder), and your file tools act there. ${persists}\n`
+      `Attached to Beta (macOS). Your shell commands run there, starting in home/Beta (its home folder), and your file tools act there. ${browser} ${persists}\n`
       + "A path you give (/…, ~, C:\\… or a relative one) is Beta's; the files of Alpha, where this session runs, are home/Alpha/…, and the places MOSS named to you there (your scratch folder, your memory, saved tool output, what the person sent) still open there. "
       + "Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on Beta too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between environments.",
     );
     expect(plainAttach).not.toContain(ATTACH_BUILTINS_CLAUSE);
     expect((await plain("attach_environment").run({ environment_id: "Alpha" })).text).toContain(
-      `Attached to Alpha (where this session runs, macOS). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this environment's. Beta's files are home/Beta/…, and a path you give is no longer Beta's. ${persists}`,
+      `Attached to Alpha (where this session runs, macOS). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this environment's. Beta's files are home/Beta/…, and a path you give is no longer Beta's. ${browser} ${persists}`,
     );
   });
 });

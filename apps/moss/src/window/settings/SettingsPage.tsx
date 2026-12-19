@@ -9,7 +9,7 @@ import { addedLine, renewedNote, renewsLine } from "../../shared/key-origin-text
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { bridge } from "../bridge";
 import { ScreenCard } from "./ScreenCard";
-import { SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
+import { AttachRow, SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
 import type { ExtraSection, KeyRow, SettingsValues } from "../../../../../plugins/moss/plugins/settings/client/types";
 import type { AccountControls } from "../../../../../plugins/moss/plugins/settings/client/account";
 import { NOTIFICATION_KEYS } from "../../shared/view";
@@ -18,6 +18,7 @@ import type { Level } from "@waifucave/moss-protocol";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
 import { Card, Pending, Waiting } from "./card";
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { BotPanel } from "../bots/BotPanel";
 
 export const LEVELS: readonly { value: Level; label: string }[] = [
@@ -289,6 +290,13 @@ function Devices(props: { s: SettingsView | undefined; pairing: PairingRow | und
   const [deviceNote, setDeviceNote] = useState<string | undefined>(undefined);
   return (
     <div className="ma2-tab" data-settings-tab="devices">
+      {s?.attach !== undefined && s.attach !== "waiting" ? (
+        <AttachRow
+          entry={s.attach}
+          path="computers.mode"
+          onPick={(v) => void bridge().setAttachMode?.(v).then((ok) => { if (ok) props.onChanged(); else setDeviceNote("The setting wasn't saved."); }, () => setDeviceNote("The setting wasn't saved."))}
+        />
+      ) : null}
       <Card title="Devices" id="devices">
         {s === undefined ? <Pending /> : s.devices === "waiting" ? <Waiting what="devices" /> : s.devices.length === 0 ? <p className="muted">Only this computer.</p> : (
           <ul className="kv">
@@ -353,10 +361,9 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
   const lapsed = ticking && p.expiresAt! <= now;
   return (
     <div className="ma2-pair" data-pairing>
-      <h3 className="small">Pair a device</h3>
+      <h3 className="small">Pair a device<HelpMark text="Show a code here and enter it on the other device, or enter the code another device shows. No account needed." /></h3>
       {p === undefined ? (
         <>
-          <p className="muted small">Show a code here and enter it on the other device, or enter the code another device shows. No account needed.</p>
           <div className="ma2-pair__row">
             <button type="button" className="text-button" data-pair-begin onClick={() => run(bridge().pairBegin())}>Show a code</button>
             <form className="ma2-pair__row" onSubmit={(e) => { e.preventDefault(); if (code.trim() !== "") run(bridge().pairJoin(code.trim())); }}>

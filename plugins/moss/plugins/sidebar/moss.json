@@ -14,6 +14,7 @@
   "capabilities": [
     "computers.read",
     "sessions.read",
+    "activity.read.sessions",
     "account.read",
     "sessions.delete"
   ],

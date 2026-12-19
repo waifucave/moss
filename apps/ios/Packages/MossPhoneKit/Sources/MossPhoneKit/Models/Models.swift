@@ -3,14 +3,15 @@ import Foundation
 // Shapes the phone shows, as the engine's own payloads carry them (`packages/protocol/src/bots.ts`, `sessions.ts`,
 // `approvals.ts`). Names and cases follow the protocol; times are epoch milliseconds, as on the wire.
 
-/// A bot's face pins (`BotFace`): a trait left out comes from the bot's name, in the kit.
+/// A bot's face pins (`BotFace`): a trait left out comes from the bot's name (or its stored `seed`), in the kit.
 public struct BotFaceSpec: Codable, Hashable, Sendable {
     public var shape: String?
     public var color: String?
     public var eyes: String?
     public var temper: String?
-    public init(shape: String? = nil, color: String? = nil, eyes: String? = nil, temper: String? = nil) {
-        self.shape = shape; self.color = color; self.eyes = eyes; self.temper = temper
+    public var seed: UInt32?
+    public init(shape: String? = nil, color: String? = nil, eyes: String? = nil, temper: String? = nil, seed: UInt32? = nil) {
+        self.shape = shape; self.color = color; self.eyes = eyes; self.temper = temper; self.seed = seed
     }
 }
 
@@ -48,7 +49,8 @@ public struct BotSummary: Codable, Hashable, Sendable {
     public init(id: String, last: Last? = nil, unread: Bool = false) { self.id = id; self.last = last; self.unread = unread }
 }
 
-public enum MessageRole: String, Codable, Sendable { case user, bot, note, agent, question }
+/// `thinking`: a coding session's reasoning block (`ChatMessage.thinking`), one quiet row per block.
+public enum MessageRole: String, Codable, Sendable { case user, bot, note, agent, question, thinking }
 
 /// A question asked in the conversation, drawn where it was asked, with how it ended. Its answer, when the person's
 /// message carries it, is drawn from this record (the choice), never from that message's words.
@@ -136,13 +138,16 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var approval: CommandApproval?
     /// The person's own message: it waits for the next turn, or it was dropped. `nil`: nothing is drawn.
     public var delivery: Delivery?
+    /// A reasoning block (`role == .thinking`): its row's title, state and text.
+    public var thinking: ThinkingBlock?
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
                 question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil,
-                approval: CommandApproval? = nil, delivery: Delivery? = nil) {
+                approval: CommandApproval? = nil, delivery: Delivery? = nil, thinking: ThinkingBlock? = nil) {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
         self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
         self.approval = approval
         self.delivery = delivery
+        self.thinking = thinking
     }
 }
 
@@ -424,13 +429,28 @@ public struct Card: Identifiable, Codable, Hashable, Sendable {
 
 // MARK: Pairing and events
 
-/// The computer a phone is paired with.
+/// The computer (active host) a phone is paired with.
 public struct PairedComputer: Hashable, Sendable {
+    public var id: String
     public var name: String
     public var deviceName: String
     /// When the link last carried anything (epoch ms), if it ever has.
     public var lastSeen: Int64?
-    public init(name: String, deviceName: String, lastSeen: Int64? = nil) { self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen }
+    public init(id: String = "default", name: String, deviceName: String, lastSeen: Int64? = nil) {
+        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen
+    }
+}
+
+/// One paired MOSS host (home) kept on this phone.
+public struct PairedHost: Identifiable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+    public var deviceName: String
+    public var lastSeen: Int64?
+    public var isActive: Bool
+    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false) {
+        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive
+    }
 }
 
 /// What a scanned code starts: the id of the pairing and the four words both screens show.
@@ -466,6 +486,10 @@ public enum EngineEvent: Hashable, Sendable {
     case sessionRemoved(id: String)
     /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
     case noticesChanged([EngineNotice], gone: Bool)
+    /// Settings of one environment changed (`settings_changed`): re-read `settings.list`.
+    case settingsChanged(computer: String, ids: [String])
+    /// The active host changed (switched, added, removed, or revoked); `nil` when no host remains paired.
+    case hostChanged(PairedComputer?)
     /// Events were dropped before this phone read them (the core's queue overflowed, `Lagged`): an open conversation reads
     /// its page again, so nothing that went past unseen stays missing.
     case eventsMissed

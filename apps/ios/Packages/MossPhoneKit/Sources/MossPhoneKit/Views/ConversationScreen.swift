@@ -347,6 +347,8 @@ struct MessageRow: View {
             }
         case .question:
             if let q = message.question { AskedQuestionRow(question: q, asker: botName) }
+        case .thinking:
+            if let t = message.thinking { ThinkingRow(block: t, turnRunning: visual?.running ?? false) }
         }
     }
 }
@@ -366,7 +368,7 @@ enum Linked {
             // Only the web and mail open: anything else the detector finds (a `file:`, an app's own scheme) stays words.
             if taken || !Markdown.isOpenable(url) { continue }
             a[lo..<hi].link = url
-            a[lo..<hi].underlineStyle = nil
+            a[lo..<hi].underlineStyle = .single
         }
         return a
     }

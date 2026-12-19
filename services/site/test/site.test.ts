@@ -15,6 +15,8 @@ import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
 import { pendingMarks, PENDING_KINDS, renderDoc } from "../src/markdown";
 import { templateFiles } from "../../../packages/plugin-sdk/src/templates/index";
 import { runCodeCommand } from "../../../packages/cli/src/code-cli";
+import { TASK_USAGE } from "../../../packages/cli/src/task/cli";
+import { TASK_LEVELS } from "../../../packages/cli/src/task/core";
 import { parseRoutine } from "../../../packages/core/src/routines/file";
 import { MOSS_PLUGIN_VERBS, runPluginCommand, runPluginDev, runPluginList } from "../../../packages/cli/src/moss-plugin-cli";
 import { loginEnable, loginRemove, loginStatus, type LoginOsDeps } from "../../../packages/core/src/platform/login/manager";
@@ -253,6 +255,25 @@ describe("the commands the docs print", () => {
       if (word === "autostart") expect([c, autostartSubs.has(verb!)]).toEqual([c, true]);
       if (word === "engine") expect([c, engineSubs.has(verb!)]).toEqual([c, true]);
     }
+  });
+
+  test("the tasks section: each `moss task` command, option and level it prints is one `moss task` has, and it names them all", () => {
+    const page = readFileSync(docFile("cli"), "utf8");
+    const section = page.slice(page.indexOf("## Tasks"), page.indexOf("\n## ", page.indexOf("## Tasks") + 1));
+    expect(section.length).toBeGreaterThan(100);
+    // The verbs, from the usage's command lines (`  moss task status <id> | result <id> | cancel <id>`): never from its prose.
+    const usageVerbs = new Set(TASK_USAGE.split("\n").filter((l) => l.startsWith("  moss task ")).flatMap((l) => l.trim().slice("moss task ".length).split(" | ").map((part) => part.split(/\s+/)[0]!)));
+    expect([...usageVerbs].sort()).toEqual(["cancel", "result", "start", "status", "wait"]);
+    const usageFlags = new Set([...TASK_USAGE.matchAll(/--[a-z]+/g)].map((m) => m[0]));
+    const printed = commands.filter((c) => c.startsWith("moss task "));
+    expect(printed.length).toBeGreaterThan(5);
+    for (const c of printed) expect([c, usageVerbs.has(c.split(/\s+/)[2]!)]).toEqual([c, true]);
+    const sectionFlags = new Set([...section.matchAll(/--[a-z]+/g)].map((m) => m[0]));
+    for (const f of sectionFlags) expect([f, usageFlags.has(f)]).toEqual([f, true]);
+    for (const f of usageFlags) expect([f, sectionFlags.has(f)]).toEqual([f, true]);
+    for (const v of usageVerbs) expect([v, printed.some((c) => c.split(/\s+/)[2] === v)]).toEqual([v, true]);
+    // The levels, in the composer's order.
+    expect(section).toContain(TASK_LEVELS.map((l, i) => `${i === TASK_LEVELS.length - 1 ? "or " : ""}\`${l}\``).join(", ").replace(", or", " or"));
   });
 
   test("every printed plugin command runs as printed through the CLI's own code", async () => {
@@ -549,6 +570,16 @@ describe("removing MOSS, as the page says", () => {
     expect(archiving).toContain("Your other computers keep their copies until you delete it there too, and this computer never takes them back.");
     expect(src("packages", "cli", "src", "delete-cli.ts")).toContain('export const DELETE_WORD = "DELETE"');
     expect(archiving).toContain("after you type DELETE");
+  });
+
+  test("a bot's settings by tab, as the first-bot page says them", () => {
+    const panel = readFileSync(join(REPO_ROOT, "apps", "moss", "src", "window", "bots", "BotPanel.tsx"), "utf8");
+    const page = readFileSync(join(SITE_DIR, "content", "docs", "first-bot.md"), "utf8");
+    expect(panel).toContain('export const BOT_TABS = ["face", "model", "visual-answers", "instructions", "memory", "archive"] as const;');
+    expect(panel).toContain('{ face: "Face", model: "Model", "visual-answers": "Visual answers", instructions: "Instructions", memory: "Memory", archive: "Archive and delete" }');
+    expect(page).toContain("Each open starts on **Face**");
+    expect(page).toContain("**Model**, **Visual answers**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own");
+    expect(readFileSync(join(SITE_DIR, "content", "docs", "archiving.md"), "utf8")).toContain("the **Archive and delete** tab");
   });
 
   test("a local model server, as the setup page says it", () => {

@@ -1164,17 +1164,20 @@ describe("the session tabs in the top bar", () => {
     const working = [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The panels", backend: "Codex", startedAt: 5, status: "prompting" })];
     const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], working);
     const line = () => document.querySelector(".cl-agent-tab__status")?.textContent ?? null;
-    const mark = () => document.querySelector('.cl-tab[data-tab="code-1"] .cl-tab__dot')?.getAttribute("data-status") ?? null;
+    const shard = () => document.querySelector('.cl-tab[data-tab="code-1"] [data-shard="code-1"]');
+    const badge = () => shard()?.querySelector("[data-shard-badge]")?.getAttribute("data-status") ?? null;
     await waitFor(() => expect(line()).toBe("Working"));
-    expect(mark()).toBe("running");
+    expect(shard()?.getAttribute("data-mood")).toBe("thinking");
+    expect(badge()).toBeNull();
     act(() => approvals.set([card("c-wait", { session: "code-1" })]));
     await act(() => settle(20));
     expect(line()).toBe("Waiting for you");
-    expect(mark()).toBe("needs-you");
+    expect(badge()).toBe("needs-you");
     act(() => approvals.set([]));
     await act(() => settle(20));
     expect(line()).toBe("Working");
-    expect(mark()).toBe("running");
+    expect(shard()?.getAttribute("data-mood")).toBe("thinking");
+    expect(badge()).toBeNull();
   });
 
   test("a session whose own list says a card or question waits reads Waiting for you; a failure's name still comes first", () => {

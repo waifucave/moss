@@ -5,7 +5,7 @@
 // and the user's press), which chrome parts a bot's plugin provides (`shell-provides`), the window's material behind
 // its sidebar, and its title areas that move it. A command starts the shell again at that place.
 import { useState } from "react";
-import { useLayerMessage, useMountContext, useShellReport, useWindowDrag } from "@waifucave/moss-plugin-sdk/ui";
+import { useLayerMessage, useMountContext, useSessionWindows, useShellReport, useWindowDrag } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
 import { Shell, type ShellProps, type ShellStart } from "./Shell";
 
@@ -43,6 +43,9 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
     }
   });
   const report = useShellReport();
-  const shell: ShellProps = { ...props, ...(escape > 0 ? { panelEscape: escape } : {}), report, provides, translucent: ctx.material !== "none", ...(at.start !== undefined ? { start: at.start } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
+  // Sessions in windows of their own: which are (the app says), and the asks about them. A session window's own session is the
+  // `session` prop the app gives `app.root` in that window.
+  const windows = useSessionWindows();
+  const shell: ShellProps = { ...props, elsewhere: windows.elsewhere, onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), report, provides, translucent: ctx.material !== "none", ...(at.start !== undefined ? { start: at.start } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
   return <Shell key={at.n} props={shell} tokens={tokens} entry={entry} />;
 }

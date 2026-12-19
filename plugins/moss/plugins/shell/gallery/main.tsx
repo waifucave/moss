@@ -32,6 +32,7 @@ import "./page.css";
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
+import { shardMotion } from "@waifucave/moss-plugin-sdk/ui";
 import { stories as composerStories } from "../../composer/gallery/stories";
 import { stories as conversationStories } from "../../conversation/gallery/stories";
 import { diffStories } from "../../panel-diff/gallery/stories";
@@ -51,6 +52,9 @@ import { NOW, whenIdle } from "./world";
 
 // The fixtures' clock (see above).
 Date.now = () => NOW;
+// Still frames for the 280-story gallery page (shoot.mjs captures with animations disabled anyway); avoids injecting
+// `<style>` keyframes on every story scroll.
+shardMotion.calm = true;
 
 // A plugin's own picture (the speak button's) is served from the built page's own files: see plugin-assets.ts.
 installPluginAssetRewrite();

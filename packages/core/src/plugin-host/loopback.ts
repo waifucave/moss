@@ -17,7 +17,7 @@ export class LoopbackPluginHost extends CorePluginHost {
   constructor(opts: { clock: Clock; computer?: string }) {
     const records = new Map<string, HostedRecord>();
     const link: { to?: (process: HostProcess, pluginId: string) => RpcPeer } = {};
-    super({ clock: opts.clock, computer: opts.computer ?? "Studio", record: (id) => records.get(id), connect: (process, pluginId) => link.to!(process, pluginId) });
+    super({ clock: opts.clock, computer: opts.computer ?? "Studio", record: (id) => records.get(id), connect: (process, pluginId) => link.to!(process, pluginId), turn: () => Promise.resolve() });
     this.#records = records;
     this.#modules = new Map();
     link.to = (process, pluginId) => this.#link(process, pluginId).core;

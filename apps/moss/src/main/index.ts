@@ -3,7 +3,7 @@
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, safeStorage, session, shell, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
@@ -17,7 +17,8 @@ import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch"
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyLineScript, devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
-import { needsYouShown } from "./needs-you";
+import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
+import { bringWindowForward, needsYouShown, OwnChangeNotifier } from "./needs-you";
 import { NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
 import { takeEraseResult } from "./erase-outcome";
@@ -34,7 +35,7 @@ import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
-import { fileVault, memoryVault, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
+import { fileVault, isOwnKeyCard, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
 import { PresenceReporter } from "./presence";
 import { answerPress, cardHeight, PressRecord, refusalWords, windowPointOf, writeRefusalWords, type WriteTake } from "./press";
@@ -48,7 +49,7 @@ import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
 import { CLEAR_BACKING, materialOf, materialOptions, type Material } from "./window-plan";
-import { runSmoke, runRender } from "./test-runs";
+import { runSmoke, runRender, runIdleMeasure, renderTheme } from "./test-runs";
 
 declare const __MOSS_TEST_BUILD__: string | false;
 
@@ -144,6 +145,14 @@ const answerKey = new ProgramAnswerKey((() => {
 })(), log);
 let device: string | undefined;
 let mainWindow: BrowserWindow | undefined;
+/** Tracks whether MOSS's window is hidden, minimised, or covered by OS lock/sleep so living faces draw 0 frames when unseen. */
+const windowPause = new WindowPauseTracker();
+function pushWindowPaused(win: BrowserWindow, paused: boolean): void {
+  if (win.isDestroyed()) return;
+  for (const f of win.webContents.mainFrame.framesInSubtree) {
+    if (!f.detached) f.send(WINDOW_PAUSED_CHANNEL, paused);
+  }
+}
 /** Taking a bot's browser tab over from the side panel (take-over.ts): a take needs the person's own press in the window. */
 const takeOver = new BotTabTakeOver({
   request: (method, params, ms) => engine.request(method, params, ms),
@@ -461,6 +470,8 @@ async function hardenSession(ses: Session): Promise<void> {
       ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
       ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
+      // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
+      ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),
     });
     return new Response(html, { headers: { ...COMMON_HEADERS, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SEALED_CSP } });
   });
@@ -472,13 +483,13 @@ let windowMaterial: Material = "none";
 
 async function openWindow(): Promise<BrowserWindow> {
   if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
-    if (!headless) { mainWindow.show(); mainWindow.focus(); }
+    if (!headless) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); }
     return mainWindow;
   }
   windowSession ??= session.fromPartition(WINDOW_PARTITION);
   // A test-marked headless run draws offscreen (a never-shown window paints nothing, and a card's visibility reading would
   // never say it shows); a real headless run is never one a person presses in.
-  const offscreen = args.render !== undefined || args.smoke !== undefined || ((typeof __MOSS_TEST_BUILD__ === "string") && headless);
+  const offscreen = args.render !== undefined || args.smoke !== undefined || args.idleMeasure !== undefined || ((typeof __MOSS_TEST_BUILD__ === "string") && headless);
   // A real visible macOS window has the sidebar material behind its list and bars (the test build's glass seam stands one in, below).
   const material = materialOf({ platform: process.platform, headless, offscreen });
   windowMaterial = material;
@@ -525,7 +536,17 @@ async function openWindow(): Promise<BrowserWindow> {
     if (input.type === "keyDown" && !input.isAutoRepeat) record.keyDown(id, frameKey(win.webContents.focusedFrame));
   });
   for (const e of ["focus", "blur", "show", "hide", "minimize", "restore"] as const) win.on(e as "focus", () => { if (e === "blur" || e === "hide" || e === "minimize") talk.cancel(); pushPresence(); });
+  windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushWindowPaused(win, paused) });
+  win.on("show", () => windowPause.setShown(id, true));
+  win.on("hide", () => windowPause.setShown(id, false));
+  win.on("minimize", () => windowPause.setMinimized(id, true));
+  win.on("restore", () => windowPause.setMinimized(id, false));
+  win.webContents.on("did-frame-finish-load", (_ev, _isMain, pid, rid) => {
+    const f = webFrameMain.fromId(pid, rid);
+    if (f !== undefined && !f.detached) f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id));
+  });
   win.on("closed", () => {
+    windowPause.unregister(id);
     // The person left with a bot's tab in hand: it is given back, so the bot is told and isn't left waiting.
     void takeOver.releaseAll();
     void remoteScreens.stopAll();
@@ -581,7 +602,7 @@ function startGlassSeam(): void {
 /** The person's look on this window: the window's colour scheme (its `prefers-color-scheme`, which window.css follows) and
  *  the backing drawn behind it match. The test build's seam, when it is on, decides instead. */
 function applyTheme(theme: "light" | "dark" | "system"): void {
-  if (appearanceSeamOn()) return;
+  if (appearanceSeamOn() || (typeof __MOSS_TEST_BUILD__ === "string" && renderTheme.held !== undefined)) return;
   nativeTheme.themeSource = theme;
   const w = mainWindow;
   if (w !== undefined && !w.isDestroyed() && windowMaterial !== "vibrancy") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");
@@ -715,11 +736,13 @@ const talk = new Talk(async (held) => {
   const client = connection.client;
   // The active voice plugin's own held command (voice.ts `talkCommandOf`), read from the plugins' declarations.
   const command = engine.talkCommand();
-  if (client === undefined || !("command" in command)) return false;
+  if (client === undefined || !("command" in command)) { engine.setSpeaking(false); return false; }
+  engine.setSpeaking(held === "down");
   try {
     await client.request("command.run", { name: command.command, held }, 10_000);
     return true;
   } catch {
+    engine.setSpeaking(false);
     return false;
   }
 }, log);
@@ -728,6 +751,10 @@ function wireBridge(): void {
   handle("moss:view", () => engine.view());
   // The page's start: what is behind it (sync, so its first paint is the right one). Only MOSS's own page is told.
   ipcMain.on("moss:material", (event) => { event.returnValue = fromPage(event) !== undefined ? windowMaterial : "none"; });
+  ipcMain.on(WINDOW_PAUSED_SYNC_CHANNEL, (event) => {
+    const w = BrowserWindow.fromWebContents(event.sender);
+    event.returnValue = w === null ? false : windowPause.isPaused(w.id);
+  });
   handle("moss:show-pending", () => { const w = pendingShow; pendingShow = undefined; return w; });
   on("moss:showing", (_w, a) => {
     showing = typeof a.bot === "string" ? { bot: a.bot } : { page: typeof a.page === "string" ? a.page : "none" };
@@ -904,6 +931,12 @@ function wireBridge(): void {
     const level = str(a.level, 32);
     if (computer === undefined || level === undefined || !personPressed(w)) return false;
     return engine.setLevel(computer, level);
+  });
+  // How agents reach other environments: the person's own pick in Settings, through the one settings list.
+  handle("moss:set-attach-mode", (w, a) => {
+    const mode = a.mode === "attached" || a.mode === "by-folder" ? a.mode : undefined;
+    if (mode === undefined || !personPressed(w)) return false;
+    return engine.setAttachMode(mode);
   });
 
   // Pairing a device and removing one (spec §8.1): each the person's own press; the engine raises the sealed card for adding
@@ -1115,30 +1148,34 @@ function wireBridge(): void {
     log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" shown`);
     try {
       const n = new Notification({ title: `${who} needs you`, body: "Open MOSS to answer.", silent: true });
-      n.on("click", () => { void openWindow().then((w) => { if (!w.isDestroyed()) { w.show(); w.focus(); } }); });
+      n.on("click", () => { bringWindowForward(() => mainWindow, openWindow); });
       n.show();
     } catch { /* the desktop has no notifications */ }
   };
-  // A change the person made themselves, placed in this window while it is behind: the window comes forward, the card in its strip.
+  // A change the person made themselves (a device added from another computer, say): never raises, restores, shows,
+  // focuses or opens the window by itself; when the window is not in front, one silent notification is shown instead,
+  // whose click brings the window forward (the card keeps waiting in the window's strip).
+  const ownChange = new OwnChangeNotifier({
+    headless,
+    notificationsSupported: () => Notification.isSupported(),
+    needsYouOn: () => needsYouShown(() => engine.notifications()),
+    isFront: () => {
+      const w = mainWindow;
+      if (w === undefined || w.isDestroyed()) return false;
+      const s = standing(w.id);
+      return s !== undefined && s.visible && !s.minimized && s.focused;
+    },
+    bringForward: () => { bringWindowForward(() => mainWindow, openWindow); },
+    showNotification: (payload, onClick) => {
+      const n = new Notification(payload);
+      n.on("click", onClick);
+      n.show();
+    },
+    log,
+    appName: "MOSS",
+  });
   engine.onOwnChange((id, notice) => {
-    const w = mainWindow;
-    if (headless) return;
-    if (w === undefined || w.isDestroyed()) { log(`card: ${id} (a change the person made) opens the window`); void openWindow(); return; }
-    if (w.isFocused()) return;
-    log(`card: ${id} (a change the person made) brought the window forward`);
-    try { if (w.isMinimized()) w.restore(); w.show(); } catch { /* the system may not let it come forward: the card waits in the strip */ }
-    // Another app has the focus and the system kept it: one notification says who wants to join (never the words); its click brings the window.
-    if (notice !== undefined && Notification.isSupported()) {
-      setTimeout(() => {
-        if (w.isDestroyed() || w.isFocused()) return;
-        try {
-          const n = new Notification({ title: notice.title, body: notice.body, silent: true });
-          n.on("click", () => { if (!w.isDestroyed()) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } });
-          n.show();
-          log(`card: ${id} the window did not come forward: a notification says a device wants to join`);
-        } catch { /* the desktop has no notifications */ }
-      }, 1_500).unref?.();
-    }
+    void ownChange.notify({ id, ...(notice !== undefined ? { notice } : {}) });
   });
   engine.onPictureFrame((f) => mainWindow?.webContents.send("moss:picture-frame", f));
 }
@@ -1375,6 +1412,14 @@ if (!app.requestSingleInstanceLock()) {
   });
   void app.whenReady().then(async () => {
     startClock.at("ready");
+    powerMonitor.on("suspend", () => windowPause.setSuspended(true));
+    powerMonitor.on("resume", () => windowPause.setSuspended(false));
+    powerMonitor.on("lock-screen", () => windowPause.setScreenLocked(true));
+    powerMonitor.on("unlock-screen", () => windowPause.setScreenLocked(false));
+    if (process.platform === "darwin") {
+      powerMonitor.on("user-did-resign-active", () => windowPause.setUserInactive(true));
+      powerMonitor.on("user-did-become-active", () => windowPause.setUserInactive(false));
+    }
     // MOSS Dev, unpackaged, would otherwise wear Electron's icon in the Dock.
     if (process.platform === "darwin" && !headless && devIcon.dock !== undefined) app.dock?.setIcon(join(app.getAppPath(), devIcon.dock));
     { const menu = appMenuTemplate({ platform: process.platform, productName: identity.productName, openSettings: showSettings, quit: () => app.quit() }); Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu)); }
@@ -1431,6 +1476,7 @@ if (!app.requestSingleInstanceLock()) {
     void connection.start();
     const win = await opened;
     if ((typeof __MOSS_TEST_BUILD__ === "string") && args.smoke !== undefined) void runSmoke({ win, engine, file: args.smoke, log, logLines, connection });
+    else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.idleMeasure !== undefined) void runIdleMeasure({ win, engine, file: args.idleMeasure, log, logLines });
     else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.render !== undefined) void runRender({ win, engine, dir: args.render, log, logLines });
   });
 }

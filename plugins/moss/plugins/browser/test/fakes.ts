@@ -102,9 +102,13 @@ export class FakeBrowser implements BrowserApi {
       .map((t) => ({ ...t }));
   }
 
+  /** Where the session is attached, as the core keeps it: a new tab opens there (this computer when unset). */
+  place: string | undefined;
+
   async open(opts: { owner: TabOwner; url?: string; show?: { view: string; viewport: Viewport }; computer?: string }): Promise<TabView> {
     this.record("open", [opts]);
-    const t = tabView(`tab_${++this.seq}`, opts.owner, { url: opts.url ?? "about:blank", title: opts.url === undefined ? "" : "Opened", ...(opts.computer !== undefined ? { computer: opts.computer } : {}) });
+    const at = opts.computer ?? this.place;
+    const t = tabView(`tab_${++this.seq}`, opts.owner, { url: opts.url ?? "about:blank", title: opts.url === undefined ? "" : "Opened", ...(at !== undefined ? { computer: at } : {}) });
     this.tabsList.push(t);
     return { ...t };
   }

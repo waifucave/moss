@@ -3,6 +3,7 @@
 // points under the pointer, like every floating island panel.
 
 import type { CSSProperties, ReactElement } from "react";
+import { FaceCanvas } from "@waifucave/moss-plugin-sdk/ui";
 import { waitingLine, type IslandCard } from "../model/cards";
 import type { Rect } from "../model/geometry";
 import { hoverScale } from "../model/hover";
@@ -30,7 +31,13 @@ export function WaitingPill({ card, rect, hovered = false, onClick }: WaitingPil
   if (hovered) style.transform = `scale(${hoverScale(rect.width)})`;
   return (
     <button type="button" className="clv-waiting" style={style} aria-label={t("moss.island.showWaiting", { line })} onClick={onClick}>
-      <Glyph name={kindGlyph(card.kind)} />
+      {card.source !== undefined ? (
+        <span className="clv-bot-face">
+          <FaceCanvas name={card.source.name} {...(card.source.face !== undefined ? { face: card.source.face as never } : {})} mood="asking" size={16} surface="page" dark />
+        </span>
+      ) : (
+        <Glyph name={kindGlyph(card.kind)} />
+      )}
       <span className="clv-waiting-line">{line}</span>
     </button>
   );

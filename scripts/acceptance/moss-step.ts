@@ -367,30 +367,38 @@ class MossWindow {
     // A card grows to its own height once its frame draws, and a list that scrolls may move under it: the person waits
     // for it to settle, scrolls the button into view and presses.
     for (let attempt = 0; attempt < 2; attempt++) {
-      let last = -1;
-      await this.x.until("the card's frame at its own height", 10_000, async () => {
-        const h = await this.eval<number>(`document.querySelector('iframe[data-card-frame=${JSON.stringify(cardId)}]')?.getBoundingClientRect().height ?? -1`);
-        const steady = h > 0 && h === last;
-        last = h;
-        return steady ? true : undefined;
-      }, 300).catch(() => undefined);
-      const inFrame = await this.x.until("the card's Approve button", 15_000, () => this.cdp.centerOf(doc.session, sel), 250);
-      await this.eval(`((id, y) => {
-        const f = document.querySelector('iframe[data-card-frame="' + id + '"]');
-        if (!f) return false;
-        let p = f.parentElement;
-        while (p && !(p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
-        if (!p) return true;
-        const pr = p.getBoundingClientRect(), fr = f.getBoundingClientRect();
-        p.scrollTop += (fr.top + y) - (pr.top + pr.height / 2);
-        return true;
-      })(${JSON.stringify(cardId)}, ${inFrame.y})`);
-      await sleep(400);
-      const btn = await this.x.until("the card's Approve button", 15_000, () => this.cdp.centerOf(doc.session, sel), 250);
+      // The first two height readings can both be the placeholder. A late resize moves the sticky
+      // footer below the strip even though the frame's centre still shows. Recheck after the pointer
+      // enters and the page is ready, before sending any press into the child frame.
+      const btn = await this.x.until("Approve steady and fully visible in MOSS", 20_000, async () => {
+        const at = await this.cdp.centerOf(doc.session, sel);
+        if (!at) return undefined;
+        await this.eval(`((id, y) => {
+          const f = document.querySelector('iframe[data-card-frame="' + id + '"]');
+          if (!f) return;
+          let p = f.parentElement;
+          while (p && !(p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
+          if (!p) return;
+          const pr = p.getBoundingClientRect(), fr = f.getBoundingClientRect();
+          p.scrollTop += fr.top + y - (pr.top + pr.height / 2);
+        })(${JSON.stringify(cardId)}, ${at.y})`);
+        await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, button: "none", buttons: 0 }, doc.session);
+        const visible = await this.cdp.evaluate(doc.session, `new Promise(resolve => {
+          const button = document.querySelector(${JSON.stringify(sel)});
+          if (!button) return resolve(false);
+          const observer = new IntersectionObserver(([entry]) => {
+            observer.disconnect();
+            clearTimeout(timer);
+            const r = button.getBoundingClientRect();
+            resolve(document.body.dataset.ready === "yes" && entry.isVisible && entry.intersectionRatio === 1 &&
+              r.left + r.width / 2 === ${at.x} && r.top + r.height / 2 === ${at.y});
+          }, { trackVisibility: true, delay: 100, threshold: 1 });
+          const timer = setTimeout(() => { observer.disconnect(); resolve(false); }, 1000);
+          observer.observe(button);
+        })`);
+        return visible === true ? at : undefined;
+      }, 250);
       const from = this.x.readLog(this.log).length;
-      await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn.x, y: btn.y, button: "none", buttons: 0 }, doc.session).catch(() => undefined);
-      await this.x.until("the sealed page's ready-to-answer mark", 15_000, async () => ((await this.cdp.evaluate(doc.session, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) === "yes" ? true : undefined), 100);
-      await sleep(200);
       await this.cdp.click(doc.session, btn.x, btn.y);
       const said = await this.x.until(`MOSS's answer for the card ${cardId}`, 15_000, () => {
         const text = this.x.readLog(this.log).slice(from);
@@ -410,12 +418,12 @@ class MossWindow {
         continue;
       }
       if (said === "covered") {
-        // What lay over the button: the main document's topmost element at the frame's centre, the app's own press lines and its latest window moves.
-        const top = await this.eval<string>(`(() => { const f = document.querySelector('iframe[data-card-frame=${JSON.stringify(cardId)}]'); if (!f) return 'no frame'; const r = f.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return (e ? e.tagName + '.' + String(e.className).slice(0, 60) : 'none') + (e === f ? ' (the frame itself)' : ' (not the frame)') + ' window ' + innerWidth + 'x' + innerHeight + ' frame ' + [r.x, r.y, r.width, r.height].map(Math.round).join(','); })()`).catch(() => "unreadable");
+        // What lay over the button: the main document's topmost element at the button's centre, the app's own press lines and its latest window moves.
+        const top = await this.eval<string>(`(() => { const f = document.querySelector('iframe[data-card-frame=${JSON.stringify(cardId)}]'); if (!f) return 'no frame'; const r = f.getBoundingClientRect(); const e = document.elementFromPoint(r.x + ${btn.x}, r.y + ${btn.y}); return (e ? e.tagName + '.' + String(e.className).slice(0, 60) : 'none') + (e === f ? ' (the frame itself)' : ' (not the frame)') + ' window ' + innerWidth + 'x' + innerHeight + ' frame ' + [r.x, r.y, r.width, r.height].map(Math.round).join(','); })()`).catch(() => "unreadable");
         const lines = this.x.readLog(this.log).slice(from).split("\n");
         const press = lines.filter((l) => l.includes(`press on ${cardId}`)).slice(-3).map((l) => l.replace(/^\S+\s+/, "").slice(0, 200)).join(" | ") || "no press line";
         const wins = this.x.readLog(this.log).split("\n").filter((l) => /surface: .*(bounds|sized|summoned|put away|back)|window: .*(bounds|shown|moved)/.test(l)).slice(-6).map((l) => l.replace(/^\S+\s+/, "").slice(0, 120)).join(" | ") || "none";
-        this.x.fail(`the press on the card's Approve in MOSS was read as covered (never pressed again)${tried.length > 0 ? `; the press before it said ${tried.join(", ")}` : ""} [the topmost element at the card's centre: ${top}; the app's press lines: ${press}; its latest window lines: ${wins}]`);
+        this.x.fail(`the press on the card's Approve in MOSS was read as covered (never pressed again)${tried.length > 0 ? `; the press before it said ${tried.join(", ")}` : ""} [the topmost element at Approve's centre: ${top}; the app's press lines: ${press}; its latest window lines: ${wins}]`);
       }
       if (tried.length > 0) this.x.fail(`the card's Approve in MOSS said press again twice (${tried.join(", ")}, then ${said}): ${said}`);
       this.x.fail(`the press on the card's Approve in MOSS: ${said}`);
@@ -470,6 +478,12 @@ async function openBotPanel(s: UnitState, id: string): Promise<void> {
   await s.w.waitFor("the bot's own settings panel", `!!document.querySelector(${JSON.stringify(`[data-bot-panel="${id}"] [data-bot-page="${id}"]`)})`, 20_000);
 }
 
+/** One tab of a bot's open panel (`face`, `model`, `instructions`, `memory`, `archive`, …), as the person opens it: a press on the tab. */
+async function botPanelTab(s: UnitState, id: string, tab: string): Promise<void> {
+  await s.w.click(`[data-bot-panel=${JSON.stringify(id)}] [role=tab][data-section=${JSON.stringify(tab)}]`);
+  await s.w.waitFor(`the panel's ${tab} tab`, `!!document.querySelector(${JSON.stringify(`[data-bot-page="${id}"][data-bot-tab="${tab}"]`)})`, 20_000);
+}
+
 async function openBot(s: UnitState, id: string, name: string): Promise<void> {
   await closeDialogs(s);
   await s.w.click(`[data-bot-row=${JSON.stringify(id)}]`);
@@ -521,8 +535,10 @@ async function listRow(s: UnitState): Promise<string> {
   // The unit's home is its own fresh one (`mossRun(true)`), made by this engine: no plugin bot was ever in it, so
   // Alpha is the default bot (`default`); only a home that had the old plugin Alpha gets her by the move (`move`).
   if (a.madeBy.kind !== "default") s.x.fail(`Alpha's record says it was made by ${JSON.stringify(a.madeBy)}, not by default (a home this engine made, with no plugin bot in it)`);
-  // The default bot's record pins her face: the whole tile, the kit's coral, round eyes (the owner's ruling of 2026-11-20).
-  if (JSON.stringify(a.face) !== JSON.stringify({ shape: "tile", color: "coral", eyes: "round" })) s.x.fail(`MOSS's record pins ${JSON.stringify(a.face)}, not the tile, coral, round eyes`);
+  // The default bot's record pins her face: the whole tile, the kit's coral, round eyes (the owner's ruling of 2026-11-20),
+  // and the temper her name gives, stored as her own (every bot's look is kept in its record).
+  const pins = { shape: a.face?.shape, color: a.face?.color, eyes: a.face?.eyes };
+  if (JSON.stringify(pins) !== JSON.stringify({ shape: "tile", color: "coral", eyes: "round" }) || typeof a.face?.temper !== "string") s.x.fail(`MOSS's record pins ${JSON.stringify(a.face)}, not the tile, coral, round eyes with a temper`);
   if (nameOf(a.name) !== "MOSS") s.x.fail(`the default bot is named "${nameOf(a.name)}", not MOSS`);
   const row = await s.w.waitFor<{ name: string; mood: string; face: boolean; traits: string; n: number }>("MOSS's row in MOSS's list", `(() => {
     const r = document.querySelector('[data-bot-row="alpha"]');
@@ -810,6 +826,7 @@ async function instructionsRow(s: UnitState): Promise<string> {
   if (rule !== "free") s.x.fail(`instructionsEditRule says the person's edit is "${rule}"`);
   const nowText = (await s.c.request<{ text: string }>("bot.instructions.get", { id: "alpha" })).text;
   await openBotPanel(s, "alpha");
+  await botPanelTab(s, "alpha", "instructions");
   const field = "[data-instructions-text]";
   const shown = await s.w.waitFor<string>("her instructions shown in Settings", `(() => { const e = document.querySelector(${JSON.stringify(field)}); return e && !e.disabled ? JSON.stringify(e.value) : null; })()`, 30_000);
   if (JSON.parse(shown) !== nowText) s.x.fail(`Settings shows instructions that aren't the file's (${JSON.parse(shown).length} characters shown, ${nowText.length} in the file)`);
@@ -884,6 +901,7 @@ async function archiveRow(s: UnitState): Promise<string> {
   const name = nameOf(rec!.name);
   const before = (await s.c.request<{ events: { type: string }[] }>("bot.conversation", { id, limit: 200 })).events.length;
   await openBotPanel(s, id!);
+  await botPanelTab(s, id!, "archive");
   await s.w.click(`[data-archive-bot=${JSON.stringify(id)}]`);
   await s.w.waitFor(`${name} gone from MOSS's list`, `!document.querySelector(${JSON.stringify(`[data-bot-row="${id}"]`)})`, 20_000);
   const archived = (await s.c.request<{ bots: { id: string }[] }>("bot.archived", {})).bots;
@@ -1139,6 +1157,7 @@ async function memoryRow(s: UnitState): Promise<string> {
   const served = (await s.c.request<{ entries: { path: string }[] }>("memory.list", { bot: "alpha" })).entries.map((e) => e.path);
   if (!served.includes("MEMORY.md") || !served.includes("acceptance-plans.md")) s.x.fail(`memory.list serves ${served.join(", ") || "nothing"}`);
   await openBotPanel(s, "alpha");
+  await botPanelTab(s, "alpha", "memory");
   const listed = await s.w.waitFor<string[]>("her memory's files on her page", `(() => { const l = [...document.querySelectorAll('[data-memory-file]')].map((e) => e.getAttribute('data-memory-file')); return l.includes('acceptance-plans.md') ? l : null; })()`, 20_000);
   if (listed.join("|") !== served.join("|")) s.x.fail(`the page lists ${listed.join(", ")}, the engine serves ${served.join(", ")}`);
   await s.w.click(`[data-memory-file="MEMORY.md"] button`);
@@ -1158,6 +1177,7 @@ async function routineFailRow(s: UnitState): Promise<string> {
   const fid = randomBytes(3).toString("hex").toUpperCase();
   const rid = `r_fail${randomBytes(4).toString("hex")}`;
   const name = `Acceptance failing ${fid}`;
+  mkdirSync(join(s.x.home, "routines", "alpha"), { recursive: true });
   writeFileSync(join(s.x.home, "routines", "alpha", `acceptance-failing-${fid.toLowerCase()}.md`), `---\nid: ${rid}\nname: "${name}"\ntriggers:\n  - schedule: "every 24h"\n---\nACCEPTANCE-FAIL-${fid}\n`);
   try {
     await s.x.until("the failing routine listed", 30_000, async () => ((await routineOf(s, rid))?.state === "active" ? true : undefined), 300);
@@ -1426,7 +1446,8 @@ async function editorRow(s: UnitState): Promise<string> {
   await s.w.click("[data-settings=name] .text-button--solid", "Save");
   await s.x.until("the record's new name", 15_000, async () => ((await records(s.c)).find((b) => b.id === id) !== undefined && nameOf((await records(s.c)).find((b) => b.id === id)!.name) === name ? true : undefined), 300)
     .catch(async () => s.x.fail(`the name didn't change: ${await s.w.eval<string>("[...document.querySelectorAll('.add__note')].map((n) => n.textContent).join(' | ') || 'nothing said'")}`));
-  // Its instructions.
+  // Its instructions, on their tab.
+  await botPanelTab(s, id!, "instructions");
   const t = tag("EDIT");
   const text = `You are ${name}, edited in MOSS. Say ${t} when asked.`;
   await s.w.waitFor("its instructions field", `(() => { const e = document.querySelector('[data-instructions-text]'); return e && !e.disabled ? true : null; })()`, 20_000);
@@ -1437,15 +1458,19 @@ async function editorRow(s: UnitState): Promise<string> {
   // Left (its conversation) and opened again: all three shown as kept.
   await openBot(s, id!, name);
   await open();
-  const shown = await s.w.waitFor<{ name: string; model: string; instructions: string }>("the page opened again with what was kept", `(() => {
-    const page = document.querySelector(${JSON.stringify(`[data-bot-page="${id}"]`)});
-    const ins = document.querySelector('[data-instructions-text]');
-    // The model picker is drawn only once the page's own read of the models has come back (it is absent, not empty, until then):
-    // waiting for it is the page's shape, not a retry (row 108 read "" off a page whose picker had not arrived on a slow runner).
-    const picker = document.querySelector('[data-model-picker]');
-    if (!page || !ins || ins.disabled || !picker) return null;
-    return { name: page.querySelector('.ma2-name')?.value ?? '', model: picker.value, instructions: ins.value };
+  // Opened again, the panel is on its face (the name); the model and the instructions are each on their own tab.
+  const shownName = await s.w.waitFor<string>("the page opened again with its name", `(() => {
+    const page = document.querySelector(${JSON.stringify(`[data-bot-page="${id}"][data-bot-tab="face"]`)});
+    const field = page?.querySelector('.ma2-name');
+    return field ? JSON.stringify(field.value) : null;
   })()`, 20_000);
+  await botPanelTab(s, id!, "model");
+  // The model picker is drawn only once the page's own read of the models has come back (it is absent, not empty, until then):
+  // waiting for it is the page's shape, not a retry (row 108 read "" off a page whose picker had not arrived on a slow runner).
+  const shownModel = await s.w.waitFor<string>("the Model tab with what was kept", `(() => { const picker = document.querySelector('[data-model-picker]'); return picker ? JSON.stringify(picker.value) : null; })()`, 20_000);
+  await botPanelTab(s, id!, "instructions");
+  const shownInstructions = await s.w.waitFor<string>("the Instructions tab with what was kept", `(() => { const ins = document.querySelector('[data-instructions-text]'); return ins && !ins.disabled ? JSON.stringify(ins.value) : null; })()`, 20_000);
+  const shown = { name: JSON.parse(shownName) as string, model: JSON.parse(shownModel) as string, instructions: JSON.parse(shownInstructions) as string };
   if (shown.name !== name) s.x.fail(`the page opened again shows the name "${shown.name}", not "${name}"`);
   if (shown.instructions !== text) s.x.fail("the page opened again doesn't show the edited instructions");
   if (model !== undefined && shown.model !== model) s.x.fail(`the page opened again shows the model "${shown.model}", not ${model}`);

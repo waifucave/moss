@@ -17,6 +17,7 @@
 import { LINK_FEATURE_SETTINGS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, type SettingChoice } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
+import { blocking, during } from "../loop-watch";
 import type { RecordFrom, RecordSource } from "../sync/record-stream";
 import { buildOwnSettings, checkValue, plainText, type OwnSetting, type SettingsSources } from "./entries";
 import { changeFor, refusalOf, type EntryClass, type SettingsCaller } from "./who";
@@ -122,8 +123,8 @@ export class SettingsList {
         let own: OwnSetting[];
         do {
           this.#again = false;
-          own = await buildOwnSettings(this.#o.sources);
-          this.#take(own);
+          own = await during("settings list: build", () => buildOwnSettings(this.#o.sources));
+          blocking("settings list: publish", () => this.#take(own));
         } while (this.#again);
         return own;
       } finally {

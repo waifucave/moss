@@ -7,10 +7,12 @@ import MossPhoneKit
 // The core's Swift binding behind `CoreLink`: one to one, no logic of its own. Names both modules define
 // (`PairedComputer`, `PhoneApp`, `CardView`, `StagedFile`, `LinkState`) are written with their module.
 
-/// The core's items in the Keychain, as the core's `SecretStorage`.
+/// The core's items in the Keychain, as the core's `SecretStorage`. Each host uses its own prefix (`""` for an
+/// upgraded single pairing, `"host:<id>:"` for added hosts) in the exact same Keychain service and protection class.
 final class KeychainSecretStorage: SecretStorage, @unchecked Sendable {
     let items: KeychainItems
-    init(_ items: KeychainItems) { self.items = items }
+    let prefix: String
+    init(_ items: KeychainItems, prefix: String = "") { self.items = items; self.prefix = prefix }
     private func mapped<T>(_ f: () throws -> T) throws -> T {
         do { return try f() } catch KeychainItems.Failure.notAvailable(let r) {
             throw StorageError.NotAvailable(reason: r)
@@ -18,9 +20,15 @@ final class KeychainSecretStorage: SecretStorage, @unchecked Sendable {
             throw StorageError.Failed(reason: r)
         }
     }
-    func load(name: String) throws -> Data? { try mapped { try items.load(name) } }
-    func save(name: String, value: Data) throws { try mapped { try items.save(name, value) } }
-    func delete(name: String) throws { try mapped { try items.delete(name) } }
+    func load(name: String) throws -> Data? { try mapped { try items.load(prefix + name) } }
+    func save(name: String, value: Data) throws { try mapped { try items.save(prefix + name, value) } }
+    func delete(name: String) throws { try mapped { try items.delete(prefix + name) } }
+}
+
+private func mappedKeychain<T>(_ f: () throws -> T) throws -> T {
+    do { return try f() }
+    catch KeychainItems.Failure.notAvailable(let r) { throw LinkError.storageNotAvailable(r) }
+    catch KeychainItems.Failure.failed(let r) { throw LinkError.storage(r) }
 }
 
 func linkError(_ e: Error) -> Error {
@@ -87,7 +95,7 @@ enum Records {
             case .other: return .idle
             }
         }
-        let face = b.face.map { BotFaceSpec(shape: $0.shape, color: $0.color, eyes: $0.eyes, temper: $0.temper) }
+        let face = b.face.map { BotFaceSpec(shape: $0.shape, color: $0.color, eyes: $0.eyes, temper: $0.temper, seed: $0.seed) }
         return MossPhoneKit.Bot(id: b.id, name: b.name, model: b.model, effort: b.effort, face: face, state: state, computer: b.computer, mainSession: b.mainSession)
     }
     static func summary(_ s: MossPhoneCore.BotSummary) -> MossPhoneKit.BotSummary {
@@ -166,11 +174,78 @@ enum Records {
             case .closed: state = .closed
             }
             return .questionResolved(callId: callId, state: state)
+        // A reasoning block: one row by its block id, live and closed alike (a live event's seq is not its own place).
+        case .thinking(let blockId, let live, let title, let text, let hidden, let truncated, let durationMs):
+            return .message(ChatMessage(id: ThinkingBlock.messageID(session: i.session, block: blockId), role: .thinking, text: "", at: i.at,
+                                        thinking: ThinkingBlock(blockId: blockId, live: live, title: title, text: text, hidden: hidden, truncated: truncated, durationMs: durationMs)))
         case .other: return .other
         }
     }
     static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
         MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
+    }
+    static func settingValue(_ v: MossPhoneCore.SettingValue) -> MossPhoneKit.SettingValue {
+        switch v {
+        case .bool(let value): return .bool(value)
+        case .number(let value): return .number(value)
+        case .text(let value): return .text(value)
+        case .null: return .null
+        }
+    }
+    static func coreSettingValue(_ v: MossPhoneKit.SettingValue) -> MossPhoneCore.SettingValue {
+        switch v {
+        case .bool(let value): return .bool(value: value)
+        case .number(let value): return .number(value: value)
+        case .text(let value): return .text(value: value)
+        case .null: return .null
+        }
+    }
+    static func settingChoice(_ c: MossPhoneCore.SettingChoice) -> MossPhoneKit.SettingChoice {
+        MossPhoneKit.SettingChoice(value: settingValue(c.value), title: c.title, confirm: c.confirm)
+    }
+    static func settingsEntry(_ e: MossPhoneCore.SettingsEntry) -> MossPhoneKit.SettingsEntry {
+        let change: MossPhoneKit.SettingChange
+        switch e.change {
+        case .yes: change = .yes
+        case .confirm: change = .confirm
+        case .here: change = .here
+        case .no: change = .no
+        }
+        let belongs: MossPhoneKit.SettingBelongs
+        switch e.belongs {
+        case .computer: belongs = .computer
+        case .person: belongs = .person
+        case .bot(let id): belongs = .bot(id)
+        }
+        return MossPhoneKit.SettingsEntry(
+            id: e.id,
+            section: e.section,
+            title: e.title,
+            help: e.help,
+            apps: e.apps,
+            kind: e.kind,
+            choices: e.choices?.map(settingChoice),
+            choicesFrom: e.choicesFrom,
+            min: e.min,
+            max: e.max,
+            value: e.value.map(settingValue),
+            set: e.set,
+            belongs: belongs,
+            hereLine: e.hereLine,
+            change: change,
+            asOf: e.asOf
+        )
+    }
+    static func settingsComputer(_ l: MossPhoneCore.SettingsComputerList) -> MossPhoneKit.SettingsComputerList {
+        MossPhoneKit.SettingsComputerList(
+            computer: l.computer,
+            device: l.device,
+            isSelf: l.isSelf,
+            online: l.online,
+            older: l.older,
+            asOf: l.asOf,
+            entries: l.entries.map(settingsEntry)
+        )
     }
     static func page(_ p: MossPhoneCore.MessagePage) -> LinkPage { LinkPage(session: p.session, items: p.items.map { ($0.seq, item($0)) }, hasMore: p.hasMore) }
     static func approval(_ a: MossPhoneCore.CommandApproval) -> MossPhoneKit.CommandApproval {
@@ -270,6 +345,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         case .sessionRemoved(let id): return .sessionRemoved(id: id)
         case .sessionEvent(let item): return .sessionItem(session: item.session, seq: item.seq, item: Records.item(item))
         case .noticeChanged(let notices, let gone): return .noticeChanged(notices.map(Records.notice), gone: gone)
+        case .settingsChanged(let computer, let ids): return .settingsChanged(computer: computer, ids: ids)
         case .tamperedCard: return .tamperedCard
         case .messageDropped: return .messageDropped
         case .notification(let method, let json): return .notification(method: method, paramsJSON: json)
@@ -311,6 +387,16 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func notices() async throws -> [MossPhoneKit.EngineNotice] { try await mapped { try await c.notices().notices.map(Records.notice) } }
     func noticesSeen(id: String?) async throws { try await mapped { _ = try await c.noticesSeen(id: id) } }
     func noticesDismiss(id: String?) async throws { try await mapped { _ = try await c.noticesDismiss(id: id) } }
+    func features() -> [String] { c.features() }
+    func settingsList(computer: String?) async throws -> [MossPhoneKit.SettingsComputerList] {
+        try await mapped { try await c.settingsList(computer: computer).map(Records.settingsComputer) }
+    }
+    func settingsChoices(computer: String, list: String) async throws -> [MossPhoneKit.SettingChoice] {
+        try await mapped { try await c.settingsChoices(computer: computer, list: list).map(Records.settingChoice) }
+    }
+    func settingsSet(computer: String, id: String, value: MossPhoneKit.SettingValue, confirmed: Bool) async throws -> MossPhoneKit.SettingsEntry {
+        try await mapped { Records.settingsEntry(try await c.settingsSet(computer: computer, id: id, value: Records.coreSettingValue(value), confirmed: confirmed)) }
+    }
     func createBot(name: String, model: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model)) } }
     func sessions() async throws -> [MossPhoneKit.SessionRow] { try await mapped { try await c.sessions().map(Records.session) } }
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
@@ -507,13 +593,27 @@ public enum MossEngine {
     public static func client(app: MossPhoneKit.PhoneApp, service: String = MossEngine.service, deviceName: String? = nil, relays: Bool = true, phoneBrowser: PhoneBrowserBackend? = nil) -> CoreEngineClient {
         let items = KeychainItems(service: service)
         let name = deviceName ?? "iPhone"
+        let indexKey = "hosts"
         let factory = CoreFactory(
-            make: {
+            makeForPrefix: { prefix in
                 do {
-                    return CoreLinkImpl(try PhoneCore(storage: KeychainSecretStorage(items), config: CoreConfig(deviceName: name, holder: .keychain, os: .ios, relay: relays ? .default : .disabled, bindAddr: nil)))
+                    return CoreLinkImpl(try PhoneCore(storage: KeychainSecretStorage(items, prefix: prefix), config: CoreConfig(deviceName: name, holder: .keychain, os: .ios, relay: relays ? .default : .disabled, bindAddr: nil)))
                 } catch { throw linkError(error) }
             },
-            wipeStore: { try items.deleteAll() },
+            wipePrefix: { prefix in
+                try mappedKeychain {
+                    try items.deleteMatching { itemName in
+                        if prefix.isEmpty {
+                            return itemName != indexKey && !itemName.hasPrefix("host:")
+                        }
+                        return itemName.hasPrefix(prefix)
+                    }
+                }
+            },
+            wipeStore: { try mappedKeychain { try items.deleteAll() } },
+            loadIndex: { try mappedKeychain { try items.load(indexKey) } },
+            saveIndex: { data in try mappedKeychain { try items.save(indexKey, data) } },
+            deleteIndex: { try mappedKeychain { try items.delete(indexKey) } },
             // The engine's one rule for a computer's text drawn outside a typed field (a card's sealed text).
             visible: { visibleText(text: $0, name: false) },
             visibleName: { visibleText(text: $0, name: true) }

@@ -43,6 +43,17 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   };
   markMaterial(ipcRenderer.sendSync("moss:material"));
   listen<[string]>("moss:material", markMaterial);
+  const markPaused = (paused: unknown): void => {
+    const on = paused === true;
+    const set = (): void => {
+      const prev = document.documentElement.hasAttribute("data-moss-paused");
+      document.documentElement.toggleAttribute("data-moss-paused", on);
+      if (prev !== on) document.dispatchEvent(new Event("moss:visibilitychange"));
+    };
+    if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
+  };
+  markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
+  listen<[boolean]>("moss:window-paused", markPaused);
   const bridge: MossBridge = {
     view: () => ipcRenderer.invoke("moss:view"),
     onView: (fn) => listen<[MossView]>("moss:view", fn),
@@ -79,6 +90,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     botSettings: (bot) => ipcRenderer.invoke("moss:bot-settings", { bot }),
     setBotSetting: (bot, pluginId, key, value) => ipcRenderer.invoke("moss:set-bot-setting", { bot, pluginId, key, value }),
     setLevel: (computer, level) => ipcRenderer.invoke("moss:set-level", { computer, level }),
+    setAttachMode: (mode) => ipcRenderer.invoke("moss:set-attach-mode", { mode }),
     appearance: () => ipcRenderer.invoke("moss:appearance"),
     setAppearance: (theme) => ipcRenderer.invoke("moss:set-appearance", { theme }),
     notifications: () => ipcRenderer.invoke("moss:notifications"),

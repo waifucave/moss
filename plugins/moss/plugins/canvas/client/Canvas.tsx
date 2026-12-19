@@ -32,6 +32,10 @@ export interface CanvasProps {
   botFaces?: ReadonlyMap<string, BotFacePins>;
   /** Each bot's state from the activity feed (its face's expression). */
   botStates?: ReadonlyMap<string, BotState>;
+  /** Each code session's state from the activity feed (its shard's mood). */
+  sessionStates?: ReadonlyMap<string, BotState>;
+  /** Offline computers: their sessions draw asleep. */
+  offlineComputers?: ReadonlySet<string>;
   rows: readonly BackendRow[] | undefined;
   here?: string;
   loaded?: boolean;
@@ -111,7 +115,10 @@ export function curveLength(from: Point, fp: Port, to: Point, tp: Port): number 
 }
 
 export function Canvas(p: CanvasProps) {
-  const model = useMemo<CanvasModel>(() => buildModel(p.sessions, p.backends, p.botNames, p.botStates, p.botFaces), [p.sessions, p.backends, p.botNames, p.botStates, p.botFaces]);
+  const model = useMemo<CanvasModel>(
+    () => buildModel(p.sessions, p.backends, p.botNames, p.botStates, p.botFaces, p.sessionStates, p.offlineComputers),
+    [p.sessions, p.backends, p.botNames, p.botStates, p.botFaces, p.sessionStates, p.offlineComputers],
+  );
 
   // Ended blocks fold into a count, but one that ended while the canvas was open stays until it is opened again: the
   // person sees it end (and its last report arrive). Its slot stays reserved either way, so nothing moves.

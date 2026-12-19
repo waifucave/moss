@@ -52,6 +52,20 @@ shoot() { # appearance, prefix, bundle, name, args...
   [ "$cur" = "$prev" ] || echo "@@UNSETTLED $pre-$name-$ap"
 }
 
+record() { # appearance, name, seconds, args...: a screen recording (no -stillMotion: the motion is what it shows)
+  local ap="$1" name="$2" secs="$3"; shift 3
+  if [ -n "${PICTURES_ONLY:-}" ] && ! echo "code-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
+  xcrun simctl terminate "$SIM" "$CODE" 2>/dev/null || true
+  if ! xcrun simctl launch "$SIM" "$CODE" "$@" >/dev/null; then echo "@@FAIL launch code-$name"; return; fi
+  sleep 8
+  local f="$OUT/code-$name-$ap.mp4"
+  xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$f" >/dev/null 2>&1 &
+  local pid=$!
+  sleep "$secs"
+  kill -INT "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+  [ -s "$f" ] || echo "@@FAIL record code-$name-$ap"
+}
+
 for AP in light dark; do
   xcrun simctl ui "$SIM" appearance "$AP"
   # MOSS
@@ -77,6 +91,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
+  shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
   # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop
@@ -127,6 +142,7 @@ for AP in light dark; do
   shoot $AP code $CODE pair-link -screen pairWords -pairLink
   shoot $AP code $CODE pair-link-other -screen pairWords -pairLinkOther
   shoot $AP code $CODE settings -screen settings
+  shoot $AP code $CODE settings-hosts -screen settings -scenario multiHost
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
@@ -135,20 +151,43 @@ for AP in light dark; do
   shoot $AP code $CODE delivery -screen session -scenario delivery -open c2
   shoot $AP code $CODE notices-row -screen sessions -scenario notices
   shoot $AP code $CODE notices -screen notices -scenario notices
-  # MOSS Code's tab bar (icons only, at the very bottom, under the composer): four sessions running; the list with it; seven
-  # on the bar, shown scrolled to the last; the icon picker; and Edit bar with a search over sixty more sessions on three computers.
+  # MOSS Code's tab bar (the system's own: at most four session tabs and the search tab): four sessions; the list with it; a
+  # session not on the bar (shown in the search tab); the icon picker; and Edit bar with a search over sixty more sessions.
   shoot $AP code $CODE bar-four -screen session -open c2 -scenario tabBar
   shoot $AP code $CODE bar-home -screen sessions -scenario tabBar
   shoot $AP code $CODE bar-seven-scrolled -screen session -open m2 -scenario tabBarMany
   shoot $AP code $CODE bar-icons -screen barIcons -open c2 -scenario tabBar
   shoot $AP code $CODE bar-edit -screen barEdit -scenario tabBarMany
-  # The composer's controls in MOSS Code: the model and effort and the approval level in the composer, the effort slider, the model
-  # sheet, the approval-level sheet (read only) and the confirmation before fully automatic (a mock).
+  # The system's glass selection and the sessions sidebar: the selection on each of the tabs in turn; a session not on the bar
+  # (in the search tab); the app opened plainly (on the latest session); the sidebar slid out over a session; no session at
+  # all (the search tab's list); and a recording of the selection moving from tab to tab.
+  shoot $AP code $CODE gate-bar-c1 -screen session -open c1 -scenario tabBar
+  shoot $AP code $CODE gate-bar-c3 -screen session -open c3 -scenario tabBar
+  shoot $AP code $CODE gate-bar-c4 -screen session -open c4 -scenario tabBar
+  shoot $AP code $CODE gate-off-bar-m2 -screen session -open m2 -scenario tabBarMany
+  shoot $AP code $CODE gate-opens-latest -scenario tabBar
+  shoot $AP code $CODE gate-sidebar -screen session -open c2 -scenario tabBar -sidebar
+  shoot $AP code $CODE gate-sidebar-largest -screen session -open c2 -scenario tabBar -sidebar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE gate-empty -scenario empty
+  record $AP gate-recording 16 -screen session -open c1 -scenario tabBar -cycleTabs
+  # The composer's controls in MOSS Code: the model and effort label and the approval shield in the composer, the effort slider over
+  # the blurred screen (the keyboard up), the model and effort sheet, the approval levels and the confirmation before fully automatic
+  # (a mock). The sheet's three menus open are drawn by the UI test ComposerShapeUITests (a menu opens only on a touch).
   shoot $AP code $CODE controls-resting -screen session -open c2 -scenario composerControls
   shoot $AP code $CODE controls-resting-ask -screen session -open c3 -scenario composerControls
   shoot $AP code $CODE controls-resting-accept-edits -screen session -open c1 -scenario composerControls
   shoot $AP code $CODE controls-focused -screen session -open c2 -scenario composerControls -focus
-  shoot $AP code $CODE controls-slider -screen session -open c2 -scenario composerControls -controls slider
+  # MOSS Code's composer at rest (the bots' compact pill) and opened (its two rows).
+  shoot $AP code $CODE composer-rest -screen session -open c2 -scenario composerControls
+  shoot $AP code $CODE composer-open -screen session -open c2 -scenario composerControls -focus
+  # Opened with text (the send button shows), with a file, the plus menu over the keyboard, the widest level's amber shield, and the
+  # largest accessibility text size opened.
+  shoot $AP code $CODE composer-open-text -screen session -open c2 -scenario composerControls -draft "Run the tests again" -focus
+  shoot $AP code $CODE composer-open-file -screen session -open c2 -scenario composerControls -file -focus
+  shoot $AP code $CODE composer-plus -screen session -open c2 -scenario composerControls -focus -picker
+  shoot $AP code $CODE composer-automatic -screen session -open c2 -scenario composerControls -focus -controls automatic
+  shoot $AP code $CODE composer-open-largest -screen session -open c2 -scenario composerControls -focus -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE controls-slider -screen session -open c2 -scenario composerControls -focus -controls slider
   shoot $AP code $CODE controls-model -screen session -open c2 -scenario composerControls -controls model
   shoot $AP code $CODE controls-permission -screen session -open c2 -scenario composerControls -controls permission
   shoot $AP code $CODE controls-confirm -screen session -open c2 -scenario composerControls -controls confirm
@@ -165,11 +204,17 @@ for AP in light dark; do
   # MOSS Code answers run the reading width with no bubble: a table and chart take it all, a small card is as wide as its content.
   shoot $AP code $CODE fullwidth-tip -screen session -scenario visualReply -scrollTo v4
   shoot $AP code $CODE fullwidth-choice -screen session -scenario visualReply -scrollTo v8
+  # MOSS Code's reasoning rows: titled and done, done with no title, hidden, one still running (a title longer than its row);
+  # then every row that opens, opened; both again at the largest text.
+  shoot $AP code $CODE thinking-rows -screen session -open c1 -scenario thinking
+  shoot $AP code $CODE thinking-open -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop
+  shoot $AP code $CODE thinking-largest -screen session -open c1 -scenario thinking -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE thinking-open-largest -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
 done
 
 # Print every PNG in the log, in the format decode-pictures.py reads.
 N=0
-for F in "$OUT"/*.png; do
+for F in "$OUT"/*.png "$OUT"/*.mp4; do
   [ -f "$F" ] || continue
   NAME="$(basename "$F")"
   echo "@@BEGIN $LABEL $NAME $(stat -f%z "$F") $(shasum -a 256 "$F" | cut -d' ' -f1)"

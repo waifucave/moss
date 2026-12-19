@@ -96,7 +96,7 @@ private const val CANVAS_SCALE = 1.12f
  */
 @Composable
 fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, size: Dp, modifier: Modifier = Modifier) {
-    val bot = remember(name, face) { LivingBots.makeBot(name, face?.shape, face?.color, face?.eyes, face?.temper) }
+    val bot = remember(name, face) { LivingBots.makeBot(name, face?.shape, face?.color, face?.eyes, face?.temper, face?.seed) }
     val life = remember(bot) { LivingBots.wake(bot, mood.name) }
     val fit = remember(bot) { FaceFit() }
     var frame by remember { mutableLongStateOf(0L) }

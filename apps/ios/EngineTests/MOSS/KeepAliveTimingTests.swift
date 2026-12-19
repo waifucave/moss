@@ -79,9 +79,28 @@ final class KeepAliveTimingTests: XCTestCase {
             }
             guard let t0 else { XCTFail("the link was up before the return on every try (sample \(i), \(path))"); return }
             if dials { await link.returnedToFront() }
-            try await until("live again", seconds: 120) { await self.live(client) }
-            let d = ContinuousClock.now - t0
-            let ms = Int(d.components.seconds * 1000 + d.components.attoseconds / 1_000_000_000_000_000)
+            // Where the wait went: each change of the link's state, and each read that failed on a connected link.
+            func since() -> Int {
+                let d = ContinuousClock.now - t0
+                return Int(d.components.seconds * 1000 + d.components.attoseconds / 1_000_000_000_000_000)
+            }
+            var lastState = "\(await client.connectionState())"
+            var failedReads = 0
+            print("IW KEEPALIVE step ms=0 state=\(lastState) path=\(path) sample=\(i)")
+            try await until("live again", seconds: 120) {
+                let state = "\(await client.connectionState())"
+                if state != lastState {
+                    lastState = state
+                    print("IW KEEPALIVE step ms=\(since()) state=\(state) path=\(path) sample=\(i)")
+                }
+                guard await client.connectionState() == .connected else { return false }
+                let started = since()
+                if (try? await client.bots()) != nil { return true }
+                failedReads += 1
+                print("IW KEEPALIVE step ms=\(since()) read failed (asked at \(started)) n=\(failedReads) path=\(path) sample=\(i)")
+                return false
+            }
+            let ms = since()
             if dials { withDial.append(ms) } else { without.append(ms) }
             print(dials ? "IW KEEPALIVE return→live ms=\(ms) path=\(path) phone=ios sample=\(i)" : "IW KEEPALIVE no-dial baseline ms=\(ms) path=\(path) phone=ios sample=\(i - samples)")
         }

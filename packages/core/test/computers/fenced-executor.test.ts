@@ -246,3 +246,44 @@ describe("a command that keeps its input open or runs in the background", () => 
     expect(s.runs[0]!.timeoutMs).toBe(BASH_DEFAULT_TIMEOUT_MS);
   });
 });
+
+describe("a Bash call's per-call shell choice", () => {
+  const ok = (): FencedRunResult => ({ kind: "exited", code: 0, stdout: "hi\n", stderr: "", shell: "sh" });
+
+  test("`shell: \"powershell\"` on a Windows environment reaches the fenced run as its shell", async () => {
+    const s = fake(ok);
+    const r = await fencedExecutor({ spawner: s, home: "C:/Users/me", temp: temp("lane-j-exec-win-"), os: "windows", peerSpawner: () => s }).run("Bash", { command: "Write-Output hi", shell: "powershell" }, ctx({ as: PEER }));
+    expect(r.isError).toBe(false);
+    expect(s.runs[0]!.shell).toBe("powershell");
+  });
+
+  test("`shell: \"bash\"` and no choice at all reach the fenced run as before (bash; the choice only when given)", async () => {
+    const s = fake(ok);
+    const exec = fencedExecutor({ spawner: s, home: "C:/Users/me", temp: temp("lane-j-exec-win2-"), os: "windows", peerSpawner: () => s });
+    await exec.run("Bash", { command: "echo hi", shell: "bash" }, ctx({ as: PEER }));
+    await exec.run("Bash", { command: "echo hi" }, ctx({ as: PEER }));
+    expect(s.runs.map((r) => r.shell)).toEqual(["bash", undefined]);
+  });
+
+  test("`shell: \"powershell\"` on a Mac or Linux environment is refused in one plain line, and nothing runs", async () => {
+    for (const os of ["macos", "linux"] as const) {
+      const s = fake(ok);
+      const exec = fencedExecutor({ spawner: s, home: "/Users/me", temp: temp(`lane-j-exec-${os}-`), os, peerSpawner: () => s });
+      const r = await exec.run("Bash", { command: "Write-Output hi", shell: "powershell" }, ctx({ as: PEER }));
+      expect([os, r.isError]).toEqual([os, true]);
+      const error = (r.output as { error?: string }).error ?? "";
+      expect([os, error]).toEqual([os, expect.stringContaining("PowerShell runs only on a Windows environment")]);
+      expect([os, error.includes("\n")]).toEqual([os, false]);
+      expect(s.runs).toHaveLength(0);
+    }
+  });
+
+  test("a shell that is neither \"bash\" nor \"powershell\" is refused in one plain line, and nothing runs", async () => {
+    const s = fake(ok);
+    const exec = fencedExecutor({ spawner: s, home: "C:/Users/me", temp: temp("lane-j-exec-bad-"), os: "windows", peerSpawner: () => s });
+    const r = await exec.run("Bash", { command: "echo hi", shell: "fish" }, ctx({ as: PEER }));
+    expect(r.isError).toBe(true);
+    expect((r.output as { error?: string }).error).toContain("shell");
+    expect(s.runs).toHaveLength(0);
+  });
+});

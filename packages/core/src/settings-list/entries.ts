@@ -148,15 +148,20 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
   const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"]) =>
     out.push({ entry, ...(set ? { set } : {}) });
 
-  const [ui, pluginUi, plugins, relay, screen, sandbox, models] = await Promise.all([
+  const yieldTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+  const [ui, pluginUi, relay, screen, sandbox] = await Promise.all([
     quiet(() => s.call("ui.settings", {}) as Promise<UiSettings>),
     quiet(() => s.call("plugin.ui", {}) as Promise<{ plugins: { pluginId: string; themes: { id: string }[]; locales: { lang: string }[] }[] }>),
-    quiet(() => s.call("plugin.list", {}) as Promise<{ plugins: { id: string; name: unknown; enabled: boolean }[] }>),
     quiet(() => s.call("device.relay.get", {}) as Promise<RelayView>),
     quiet(() => s.call("screen.permissions", {}) as Promise<{ available: boolean; screenRecording: boolean; accessibility: boolean; os?: string; session?: string }>),
     self.os === "windows" ? quiet(() => s.call("sandbox.state", {}) as Promise<{ supported: boolean; kind: string; say: unknown }>) : Promise.resolve(undefined),
-    quiet(() => s.call("models.list", {}) as Promise<{ default?: string }>),
   ]);
+  // Slice the heavier plugin/model catalog reads onto their own loop turns so a refresh never piles them into one tick.
+  await yieldTurn();
+  const plugins = await quiet(() => s.call("plugin.list", {}) as Promise<{ plugins: { id: string; name: unknown; enabled: boolean }[] }>);
+  await yieldTurn();
+  const models = await quiet(() => s.call("models.list", {}) as Promise<{ default?: string }>);
+  await yieldTurn();
   const pluginName = (id: string): string => (id === "moss/base-theme" ? "Plain" : plainText(plugins?.plugins.find((p) => p.id === id)?.name) || id);
 
   // ---- Account
@@ -197,6 +202,14 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
       : !screen.accessibility ? "Accessibility is off: viewing works, control doesn't" : "Allowed";
     put({ id: "screen.permissions", section: "devices", title: "Screen viewing", help: "Lets your phone and your other environments watch and control this environment's screen.", apps: BOTH, kind: "state", value: state, belongs: "computer", rule: "here", hereLine: hereLine(self.name) });
   }
+  // How an agent's tools reach another environment (the person's one mode, in the environments section).
+  const attach = s.attach() === "by-folder" ? "by-folder" : "attached";
+  put({
+    id: "computers.mode", section: "devices", title: "How agents reach your other environments", help: "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.", apps: BOTH, kind: "choice",
+    choices: [{ value: "attached", title: "Attached" }, { value: "by-folder", title: "By folder (Beta 1)" }], value: attach, belongs: "person", rule: "open",
+  }, async (value) => {
+    await s.setAttach(value as "attached" | "by-folder");
+  });
 
   // ---- Appearance
   put({ id: "ui.appearance", section: "appearance", title: "Light or dark", apps: BOTH, kind: "choice", choices: [{ value: "light", title: "Light" }, { value: "dark", title: "Dark" }, { value: "system", title: "System" }], value: ui?.appearance ?? "system", belongs: "computer", rule: "open" }, async (value) => {
@@ -260,7 +273,7 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
     });
   }
 
-  // ---- Approval level, then how agents pick an environment.
+  // ---- Approval level.
   put({
     id: "computer.level", section: "levels", title: `${self.name}'s level`, help: "What bots and agents on this environment may do without asking you.", apps: BOTH, kind: "choice",
     choices: LEVELS.map((l) => ({ value: l, title: LEVEL_TITLES[l], ...(l === "automatic" ? { confirm: true as const } : {}) })),
@@ -270,13 +283,6 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
     // The list has judged this change for its caller (who.ts: Fully automatic only with `confirmed`, or from the terminal
     // here), so every raise it lets through carries the list's proof; a lowering needs none.
     await s.setLevel(level, how.terminal ? "terminal" : "confirmed");
-  });
-  const attach = s.attach() === "by-folder" ? "by-folder" : "attached";
-  put({
-    id: "computers.mode", section: "levels", title: "Where agents run", help: "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder: each command runs on the environment whose folder it names.", apps: CODE, kind: "choice",
-    choices: [{ value: "attached", title: "One environment at a time" }, { value: "by-folder", title: "By folder" }], value: attach, belongs: "person", rule: "open",
-  }, async (value) => {
-    await s.setAttach(value as "attached" | "by-folder");
   });
 
   // ---- The plugins' own sections, then each bot this environment runs (MOSS's bot pages).
