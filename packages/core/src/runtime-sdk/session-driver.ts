@@ -379,6 +379,11 @@ export interface MossLegDeps {
   hub: SessionHub;
   secrets: SecretStore;
   buildSessionCapabilities: (session: CapabilitySession) => CapabilityServerRecord;
+  /** Is the helper the computer tool drives present on this computer, read live at each incarnation build
+   *  (one stat, never a launch)? `false` when neither computer server was built says dispatch's standing
+   *  text only that no computer tool is here ("unavailable"), never that computer use is turned off.
+   *  Absent reads as present, as at every other door. */
+  computerHelperPresent?: () => boolean;
   approvals: ApprovalBroker;
   questions: QuestionBroker;
   gate: PermissionGate;
@@ -1147,7 +1152,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         // The same rule for the computer tool, read off the record this incarnation just BUILT (not the setting
         // again), so a toggle landing between the two reads can never split the prompt from the tool list —
         // and the prompt names WHICH one was built (`ComputerV2`, or the legacy `Computer` A/B).
-        computerOffered: capabilityKeys.has("computer_v2") ? "ComputerV2" : capabilityKeys.has("computer") ? "Computer" : false,
+        computerOffered: capabilityKeys.has("computer_v2") ? "ComputerV2" : capabilityKeys.has("computer") ? "Computer" : deps.computerHelperPresent?.() === false ? "unavailable" : false,
         // WS-21 (L3.4): the run folder carries the instructions, the output style and the code memory.
         ...(runHomeApplied ? { runHomeApplied: true } : {}),
       });

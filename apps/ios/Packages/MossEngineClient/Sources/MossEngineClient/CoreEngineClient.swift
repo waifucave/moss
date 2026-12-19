@@ -14,6 +14,26 @@ public actor CoreEngineClient: EngineClient {
     private let clientName: String
     private let now: @Sendable () -> Int64
 
+    private struct HostIndex: Codable, Equatable, Sendable {
+        struct Slot: Codable, Equatable, Sendable {
+            var id: String
+            var prefix: String
+            var name: String
+            var deviceName: String
+        }
+        var slots: [Slot]
+        var activeId: String?
+    }
+
+    private struct PendingPairing {
+        let slotId: String
+        let prefix: String
+        let core: CoreLink
+        let link: PairingLink
+    }
+
+    private var hostIndex: HostIndex?
+    private var activePrefix = ""
     private var core: CoreLink?
     private var conn: ConnectionLink?
     private var generation = 0
@@ -24,7 +44,7 @@ public actor CoreEngineClient: EngineClient {
     private var subscribers: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     private var up = false
     private var lastUp: Int64?
-    private var pairings: [String: PairingLink] = [:]
+    private var pairings: [String: PendingPairing] = [:]
     /// Sessions followed live (`session.attach`) and the last event seen in each, re-attached after a reconnect.
     private var attached: [String: UInt64] = [:]
     private var attachOrder: [String] = []
@@ -62,11 +82,9 @@ public actor CoreEngineClient: EngineClient {
 
     // MARK: Core and connection
 
-    private func ensureCore() throws -> CoreLink {
-        if let core { return core }
+    private func openCore(prefix: String) throws -> CoreLink {
         do {
-            let c = try factory.make()
-            core = c
+            let c = try factory.makeForPrefix(prefix)
             storeLocked = false
             return c
         } catch LinkError.storageNotAvailable(let r) {
@@ -75,12 +93,98 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
-    /// Connects to this app's paired computer, if there is one and no link is kept yet. Safe to call often.
+    private func saveHostIndex(_ index: HostIndex) throws {
+        let data = try JSONEncoder().encode(index)
+        try factory.saveIndex(data)
+    }
+
+    /// Reads the host index from the Keychain service; upgrades an existing single pairing seamlessly into the first entry.
+    private func ensureIndex() async throws -> HostIndex {
+        if let cached = hostIndex { return cached }
+        let raw: Data?
+        do {
+            raw = try factory.loadIndex()
+            storeLocked = false
+        } catch LinkError.storageNotAvailable(let r) {
+            storeLocked = true
+            throw LinkError.storageNotAvailable(r)
+        }
+        if let raw, var decoded = try? JSONDecoder().decode(HostIndex.self, from: raw) {
+            if decoded.activeId == nil || !decoded.slots.contains(where: { $0.id == decoded.activeId }) {
+                decoded.activeId = decoded.slots.first?.id
+            }
+            hostIndex = decoded
+            return decoded
+        }
+        // Upgrade path: a phone paired with one host before multi-host support keeps its legacy unprefixed items.
+        let legacyCore = try openCore(prefix: "")
+        if let c = try legacyCore.pairedComputers().last(where: { $0.app == linkApp }) {
+            let slot = HostIndex.Slot(id: "default", prefix: "", name: factory.visibleName(c.name), deviceName: legacyCore.deviceName)
+            let idx = HostIndex(slots: [slot], activeId: slot.id)
+            core = legacyCore
+            activePrefix = ""
+            computer = c
+            hostIndex = idx
+            try? saveHostIndex(idx)
+            return idx
+        }
+        await legacyCore.shutdown()
+        let empty = HostIndex(slots: [], activeId: nil)
+        hostIndex = empty
+        return empty
+    }
+
+    private func ensureActiveCore() async throws -> (HostIndex.Slot, CoreLink)? {
+        let idx = try await ensureIndex()
+        guard let activeId = idx.activeId, let slot = idx.slots.first(where: { $0.id == activeId }) else { return nil }
+        if let core, activePrefix == slot.prefix { return (slot, core) }
+        if core != nil { await disconnectActiveCore() }
+        let opened = try openCore(prefix: slot.prefix)
+        core = opened
+        activePrefix = slot.prefix
+        return (slot, opened)
+    }
+
+    private func disconnectActiveCore() async {
+        conn?.disconnect()
+        conn = nil
+        generation += 1
+        up = false
+        lastUp = nil
+        if let existing = core {
+            await existing.shutdown()
+        }
+        core = nil
+        computer = nil
+    }
+
+    private func clearActiveState() {
+        shelf.clear()
+        attached = [:]
+        attachOrder = []
+        pinned = []
+        oldestSeq = [:]
+        botOfSession = [:]
+        unsureBots = []
+        unsureStarts = []
+        offers = [:]
+        thinkingSaid = [:]
+        thinkingOrder = []
+        trackers = [:]
+        questionStates = [:]
+        questionOrder = []
+        questionTexts = [:]
+        questionTextOrder = []
+        lookedFor = []
+    }
+
+    /// Connects to the active paired host, if there is one and no link is kept yet. Safe to call often.
     public func start() async {
         guard conn == nil else { return }
-        guard let core = try? ensureCore(), let c = try? core.pairedComputers().last(where: { $0.app == linkApp }) else { return }
+        guard let (_, activeCore) = try? await ensureActiveCore(),
+              let c = try? activeCore.pairedComputers().last(where: { $0.app == linkApp }) else { return }
         computer = c
-        await connect(core, c)
+        await connect(activeCore, c)
     }
 
     private func connect(_ core: CoreLink, _ c: LinkComputer) async {
@@ -139,10 +243,15 @@ public actor CoreEngineClient: EngineClient {
         case .connecting, .down, .unpaired:
             if up { up = false; emit(.connection(.unreachable(since: lastUp))) }
         case .revoked:
-            // The computer revoked this phone: nothing is dialled again. What the pairing kept goes; pair again.
+            // The computer revoked this phone: nothing is dialled again. What that host's pairing kept goes; switch to another host or pair again.
             up = false
             emit(.connection(.unreachable(since: lastUp)))
-            await forgetEverything()
+            if let activeId = hostIndex?.activeId {
+                _ = await removeHost(id: activeId)
+            } else {
+                await forgetEverything()
+                emit(.hostChanged(nil))
+            }
         case .pendingCards(let list):
             let (cards, gone) = shelf.replacePending(list)
             for id in gone { emit(.cardResolved(id: id)) }
@@ -379,86 +488,227 @@ public actor CoreEngineClient: EngineClient {
     }
     private func drop(_ id: UUID) { subscribers[id] = nil }
 
-    // MARK: Pairing
+    // MARK: Pairing and Hosts
 
     public var pairedComputer: PairedComputer? {
         get async {
             do {
-                let core = try ensureCore()
-                guard let c = try core.pairedComputers().last(where: { $0.app == linkApp }) else { return nil }
+                guard let (slot, activeCore) = try await ensureActiveCore(),
+                      let c = try activeCore.pairedComputers().last(where: { $0.app == linkApp }) else { return nil }
                 computer = c
-                if conn == nil { await connect(core, c) }
-                return PairedComputer(name: factory.visibleName(c.name), deviceName: core.deviceName, lastSeen: lastUp)
+                if conn == nil { await connect(activeCore, c) }
+                return PairedComputer(id: slot.id, name: factory.visibleName(c.name), deviceName: activeCore.deviceName, lastSeen: lastUp)
             } catch LinkError.storageNotAvailable {
                 // The store can't be read yet: still paired as far as anyone knows; the screens show "can't reach".
-                return PairedComputer(name: computer?.name ?? "your computer", deviceName: "", lastSeen: lastUp)
+                return PairedComputer(id: hostIndex?.activeId ?? "default", name: computer?.name ?? "your computer", deviceName: "", lastSeen: lastUp)
             } catch {
                 return nil
             }
         }
     }
 
+    public func hosts() async -> [PairedHost] {
+        do {
+            let idx = try await ensureIndex()
+            return idx.slots.map { slot in
+                PairedHost(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId)
+            }
+        } catch LinkError.storageNotAvailable {
+            if let idx = hostIndex, !idx.slots.isEmpty {
+                return idx.slots.map { slot in
+                    PairedHost(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId)
+                }
+            }
+            if let c = computer {
+                return [PairedHost(id: "default", name: factory.visibleName(c.name), deviceName: "", lastSeen: lastUp, isActive: true)]
+            }
+            return []
+        } catch {
+            return []
+        }
+    }
+
+    public func selectHost(id: String) async throws -> PairedComputer {
+        var idx = try await ensureIndex()
+        guard let slot = idx.slots.first(where: { $0.id == id }) else { throw PairingError.unreachable }
+        if idx.activeId == id, let activeCore = core, activePrefix == slot.prefix, let c = computer {
+            if conn == nil { await connect(activeCore, c) }
+            return PairedComputer(id: slot.id, name: factory.visibleName(c.name), deviceName: activeCore.deviceName, lastSeen: lastUp)
+        }
+        await disconnectActiveCore()
+        clearActiveState()
+        idx.activeId = slot.id
+        hostIndex = idx
+        try? saveHostIndex(idx)
+        let opened = try openCore(prefix: slot.prefix)
+        guard let c = try opened.pairedComputers().last(where: { $0.app == linkApp }) else {
+            await opened.shutdown()
+            throw PairingError.unreachable
+        }
+        core = opened
+        activePrefix = slot.prefix
+        computer = c
+        await connect(opened, c)
+        let next = PairedComputer(id: slot.id, name: factory.visibleName(c.name), deviceName: opened.deviceName, lastSeen: lastUp)
+        emit(.hostChanged(next))
+        emit(.connection(conn?.state() == .up ? .connected : .unreachable(since: lastUp)))
+        return next
+    }
+
+    public func removeHost(id: String) async -> PairedComputer? {
+        var idx = (try? await ensureIndex()) ?? HostIndex(slots: [], activeId: nil)
+        guard let pos = idx.slots.firstIndex(where: { $0.id == id }) else { return await pairedComputer }
+        let removed = idx.slots.remove(at: pos)
+        let wasActive = idx.activeId == removed.id
+        DefaultsPinStore.clear(hostID: removed.id)
+        DefaultsBarStore.clear(hostID: removed.id)
+
+        if !wasActive {
+            try? factory.wipePrefix(removed.prefix)
+            hostIndex = idx
+            try? saveHostIndex(idx)
+            return await pairedComputer
+        }
+
+        if let activeCore = core {
+            for c in (try? activeCore.pairedComputers()) ?? [] { try? activeCore.forgetComputer(c.id) }
+        }
+        await disconnectActiveCore()
+        clearActiveState()
+
+        if idx.slots.isEmpty {
+            hostIndex = HostIndex(slots: [], activeId: nil)
+            try? factory.wipeStore()
+            DefaultsPinStore.clear()
+            DefaultsBarStore.clearAll()
+            emit(.hostChanged(nil))
+            return nil
+        }
+
+        try? factory.wipePrefix(removed.prefix)
+        let nextSlot = idx.slots[0]
+        idx.activeId = nextSlot.id
+        hostIndex = idx
+        try? saveHostIndex(idx)
+
+        if let opened = try? openCore(prefix: nextSlot.prefix),
+           let c = try? opened.pairedComputers().last(where: { $0.app == linkApp }) {
+            core = opened
+            activePrefix = nextSlot.prefix
+            computer = c
+            await connect(opened, c)
+            let next = PairedComputer(id: nextSlot.id, name: factory.visibleName(c.name), deviceName: opened.deviceName, lastSeen: lastUp)
+            emit(.hostChanged(next))
+            emit(.connection(conn?.state() == .up ? .connected : .unreachable(since: lastUp)))
+            return next
+        }
+        emit(.hostChanged(nil))
+        return nil
+    }
+
     public func beginPairing(code: String) async throws -> PairingProposal {
         let qr = code.trimmingCharacters(in: .whitespacesAndNewlines)
         // Only something shaped like a pairing QR (`<scheme>:<version>:<payload>`) reaches the core, which reads it and
-        // decides; the scheme's name is the engine's to choose (as on Android).
+        // decides; the scheme's name is the engine's to choose (as on Android). The code itself is never logged or echoed.
         guard qr.range(of: #"^[a-z][a-z-]{0,31}:[0-9]{1,3}:[A-Za-z0-9_-]{16,8192}={0,2}$"#, options: .regularExpression) != nil else {
             throw PairingError.unreadableCode
         }
+        let idx = (try? await ensureIndex()) ?? HostIndex(slots: [], activeId: nil)
+        let slotId = idx.slots.isEmpty ? "default" : UUID().uuidString.lowercased()
+        let prefix = idx.slots.isEmpty ? "" : "host:\(slotId):"
+        let pairingCore: CoreLink
         do {
-            let p = try await ensureCore().beginPairing(qr: qr, app: linkApp)
+            pairingCore = try openCore(prefix: prefix)
+        } catch {
+            throw PairingError.unreachable
+        }
+        do {
+            let p = try await pairingCore.beginPairing(qr: qr, app: linkApp)
             let id = UUID().uuidString
-            pairings[id] = p
+            pairings[id] = PendingPairing(slotId: slotId, prefix: prefix, core: pairingCore, link: p)
             return PairingProposal(pairingId: id, computer: factory.visibleName(p.computerName), words: p.words)
         } catch let e as LinkError {
+            await pairingCore.shutdown()
+            if !prefix.isEmpty { try? factory.wipePrefix(prefix) }
             switch e {
             case .invalid(let r): throw r.localizedCaseInsensitiveContains("expire") ? PairingError.expired : PairingError.unreadableCode
             default: throw PairingError.unreachable
             }
+        } catch {
+            await pairingCore.shutdown()
+            if !prefix.isEmpty { try? factory.wipePrefix(prefix) }
+            throw PairingError.unreachable
         }
     }
 
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
-        guard let p = pairings.removeValue(forKey: proposal.pairingId) else { throw PairingError.expired }
+        guard let pending = pairings.removeValue(forKey: proposal.pairingId) else { throw PairingError.expired }
         let c: LinkComputer
-        do { c = try await p.confirm() } catch let e as LinkError {
+        do {
+            c = try await pending.link.confirm()
+        } catch let e as LinkError {
+            await pending.core.shutdown()
+            if !pending.prefix.isEmpty { try? factory.wipePrefix(pending.prefix) }
             if case .refused = e { throw PairingError.wordsDoNotMatch }
             throw PairingError.unreachable
+        } catch {
+            await pending.core.shutdown()
+            if !pending.prefix.isEmpty { try? factory.wipePrefix(pending.prefix) }
+            throw PairingError.unreachable
         }
-        let core = try ensureCore()
-        // One computer per app: an earlier pairing of this app goes with everything it kept.
-        if let old = conn { old.disconnect(); conn = nil; generation += 1; shelf.clear(); attached = [:]; attachOrder = [] }
-        for other in (try? core.pairedComputers()) ?? [] where other.app == linkApp && other.id != c.id { try? core.forgetComputer(other.id) }
+        // Switch cleanly to the newly added host without touching any earlier host's keys in the Keychain.
+        await disconnectActiveCore()
+        clearActiveState()
+        var idx = (try? await ensureIndex()) ?? HostIndex(slots: [], activeId: nil)
+        idx.slots.removeAll { $0.id == pending.slotId }
+        let slot = HostIndex.Slot(id: pending.slotId, prefix: pending.prefix, name: factory.visibleName(c.name), deviceName: pending.core.deviceName)
+        idx.slots.append(slot)
+        idx.activeId = slot.id
+        hostIndex = idx
+        try? saveHostIndex(idx)
+        core = pending.core
+        activePrefix = pending.prefix
         computer = c
-        await connect(core, c)
-        return PairedComputer(name: factory.visibleName(c.name), deviceName: core.deviceName)
+        await connect(pending.core, c)
+        let paired = PairedComputer(id: slot.id, name: slot.name, deviceName: slot.deviceName)
+        emit(.hostChanged(paired))
+        return paired
     }
 
     public func cancelPairing(_ proposal: PairingProposal) async {
-        await pairings.removeValue(forKey: proposal.pairingId)?.reject()
+        guard let pending = pairings.removeValue(forKey: proposal.pairingId) else { return }
+        await pending.link.reject()
+        await pending.core.shutdown()
+        if !pending.prefix.isEmpty {
+            try? factory.wipePrefix(pending.prefix)
+        } else if (hostIndex?.slots.isEmpty ?? true) {
+            try? factory.wipeStore()
+        }
     }
 
-    public func unpair() async { await forgetEverything() }
+    public func unpair() async {
+        if let idx = try? await ensureIndex(), let activeId = idx.activeId {
+            _ = await removeHost(id: activeId)
+        } else {
+            await forgetEverything()
+        }
+    }
 
     /// Unpairing leaves nothing of the pairing in the store, the device's own keys included: pairing again makes a new
     /// device. (The computer keeps its record of this phone until it revokes it there.)
     private func forgetEverything() async {
-        conn?.disconnect()
-        conn = nil
-        generation += 1
-        up = false
-        if let core {
-            for c in (try? core.pairedComputers()) ?? [] { try? core.forgetComputer(c.id) }
-            await core.shutdown()
+        if let activeCore = core {
+            for c in (try? activeCore.pairedComputers()) ?? [] { try? activeCore.forgetComputer(c.id) }
         }
-        core = nil
-        computer = nil
+        await disconnectActiveCore()
+        hostIndex = HostIndex(slots: [], activeId: nil)
+        activePrefix = ""
         try? factory.wipeStore()
         // Nothing of that computer stays in this app's own settings either (the pinned bots were its bots).
         DefaultsPinStore.clear()
         DefaultsBarStore.clearAll()   // the tab bar named that computer's sessions
-        shelf.clear()
-        attached = [:]; attachOrder = []; pinned = []; oldestSeq = [:]; pairings = [:]
+        clearActiveState()
+        pairings = [:]
     }
 
     public func connectionState() async -> ConnectionState {

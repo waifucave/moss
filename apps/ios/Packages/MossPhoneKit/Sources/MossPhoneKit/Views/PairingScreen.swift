@@ -7,10 +7,11 @@ public struct PairingScreen: View {
     @Bindable var model: PairingModel
     let appName: String
     let simulatedCamera: Bool
+    let onCancel: (() -> Void)?
     let onPaired: (PairedComputer) -> Void
 
-    public init(model: PairingModel, appName: String, simulatedCamera: Bool, onPaired: @escaping (PairedComputer) -> Void) {
-        self.model = model; self.appName = appName; self.simulatedCamera = simulatedCamera; self.onPaired = onPaired
+    public init(model: PairingModel, appName: String, simulatedCamera: Bool, onCancel: (() -> Void)? = nil, onPaired: @escaping (PairedComputer) -> Void) {
+        self.model = model; self.appName = appName; self.simulatedCamera = simulatedCamera; self.onCancel = onCancel; self.onPaired = onPaired
     }
 
     public var body: some View {
@@ -26,7 +27,20 @@ public struct PairingScreen: View {
             }
             .navigationTitle("Pair with your computer")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let onCancel {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") {
+                            Task {
+                                await model.cancel()
+                                onCancel()
+                            }
+                        }
+                    }
+                }
+            }
         }
+        .tint(Theme.accent)
     }
 
     private var scanStep: some View {

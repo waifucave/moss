@@ -374,6 +374,7 @@ import { createSinkCallStore, sinksFor } from "./runtime-sdk/sinks";
 import { sessionHooksFor } from "./runtime-sdk/hooks";
 import { buildCapabilitiesFor, type CapabilityDeps, type CapabilityServerRecord, type CapabilitySession } from "./capabilities";
 import { createComputerUseRuntime, type ComputerUseInjection } from "./computer-use/wiring";
+import { helperAppPresent } from "./computer-use/helper-client";
 import { PlanWindowReports } from "./usage/codex-windows";
 import { createUsageService, type UsageInjection, type UsageSources } from "./usage/wiring";
 import type { MossApprovalBroker } from "./approvals/broker";
@@ -1296,7 +1297,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // router applies run homes — on the old layout `sdk/` is not the skill store, and a copy there would only
   // confuse Migration C). Never throws, never overwrites the user's own or edited copy, never re-creates a
   // deleted one (`migration/builtin-skills.ts`).
-  if (linkedRouterSupportsRunHome()) seedBuiltinSkills(home, { log: (line) => console.error(line) });
+  // The `computer-use` skill describes the script computer tool, so it is kept only where that tool's helper is
+  // present (a MOSS that ships none removes its own untouched copy); a daemon with an injected helper asks that one.
+  // The tool itself is re-read live at each session's build, so a helper installed while the engine runs is
+  // offered from the next session; this skill copy is seeded or retired here, at engine start only.
+  if (linkedRouterSupportsRunHome()) {
+    seedBuiltinSkills(home, {
+      ...(helperAppPresent(profile, opts.computerUse?.launcher) ? {} : { retire: ["computer-use"] }),
+      log: (line) => console.error(line),
+    });
+  }
 
   // ── The runtime spine (P8a, WS-16) ────────────────────────────────────────────────────────────
   // Open `runtimes/runtime-state.db`, run §13's twelve recovery steps, catch the §17 backfill up,
@@ -2090,6 +2100,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // picks the old tool for an A/B.
     computerV2: { service: computerUseRuntime.service },
     legacyComputer: () => computerUseLegacyComputerFrom(computerUseRuntime.settings()),
+    // Offered only where its helper is present (a MOSS that ships none offers no computer tool).
+    computerV2Present: () => computerUseRuntime.helper.present(),
     // THE SAME four closures `registerBrowserTool` gets below — `mintPanelTab` and
     // `panelCommands.dispatch` are what emit `panel_tab_opened`/`panel_tab_activated`/
     // `panel_command`, so a capability with its own would open tabs nobody can see and dispatch
@@ -2815,6 +2827,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     checkpoints: runtime?.checkpoints,
     store, hub, secrets,
     buildSessionCapabilities,
+    // Is the computer tool's helper here, read live at each incarnation (one stat): dispatch's standing
+    // text says a tool is unavailable only when this answers false and no computer server was built.
+    computerHelperPresent: () => computerUseRuntime.helper.present(),
     approvals: approvalBroker,
     elicitations: elicitationBroker,
     // SendMessage/ListAgents across sessions (agent SDK 0.0.39 `Options.hostMessaging`), late-bound.
@@ -5400,7 +5415,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         userEndpoint: (provider) => providerBaseUrlFor(settings, provider) !== undefined,
       }),
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
-      drivers: ({ side, node, main, broker, fence, agents, attachments }) => {
+      drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
         sessionsOf = () => side()?.host;
         // The bots' Agent tool (the controller's ruling): lane K's manager, its starts judged by `agentStartPolicy`
         // (MOSS's own sandboxed agents with no card, any other by the level: no card at fully automatic, a card with
@@ -5895,6 +5910,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             toDiskPath: (computer: string, real: string) => node.tree.toDiskPath(computer, real),
             // The attached computer of each session, for a side thread to begin on its bot conversation's.
             attachments,
+            // The person's phones that serve their browser: environments with the Browser only (`tree/route.ts`).
+            ...(phones === undefined ? {} : { phones }),
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).
             mountTreePath: (path: string) => windowsMountTreePath(liveMounts, hostOs(), path),
             // This computer's floor before a call goes to another (lane XC): a file tool's write to a place that runs

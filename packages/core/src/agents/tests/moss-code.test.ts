@@ -307,7 +307,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(JSON.stringify(said)).toContain('"permissionDecision":"deny"');
   });
 
-  test("on Windows a read-only command of its fenced Bash runs with no ACP request, only while the fence is set up; a writing one, PowerShell and a hostile one ask (lane WS9)", async () => {
+  test("on Windows a read-only command of its fenced Bash or PowerShell runs with no ACP request, only while the fence is set up; a writing one and a hostile one ask (lane WS9)", async () => {
     let seen: (Options & { canUseTool?: CanUseTool }) | undefined;
     const fakeQuery = ((args: { prompt: AsyncIterable<string>; options: Options }) => {
       seen = args.options;
@@ -339,10 +339,16 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     // A network path (Windows would resolve the host and connect): no allowance, it asks (the same helper as a bot's).
     expect((await call("Bash", "ls //host/share")).asked).toBe(true);
     expect((await call("Bash", "cat \\\\\\\\host\\\\share\\\\x")).asked).toBe(true);
-    expect((await call("PowerShell", "Get-ChildItem")).asked).toBe(true);
+    // PowerShell's equal rule: a read runs with no request, as Bash's `ls -la` does; a writer, a redirection or a share asks.
+    expect(await call("PowerShell", "Get-ChildItem")).toEqual({ behavior: "allow", asked: false });
+    expect(await call("PowerShell", "gci -Recurse src | Select-String foo")).toEqual({ behavior: "allow", asked: false });
+    expect((await call("PowerShell", "Remove-Item x")).asked).toBe(true);
+    expect((await call("PowerShell", "gci > out.txt")).asked).toBe(true);
+    expect((await call("PowerShell", "gci \\\\host\\share")).asked).toBe(true);
     // The fence removed meanwhile: no allowance, it asks.
     ready = false;
     expect((await call("Bash", "ls -la")).asked).toBe(true);
+    expect((await call("PowerShell", "Get-ChildItem")).asked).toBe(true);
   });
 
   // Windows only, with MOSS_WIN_RUNTIME_E2E=1 (the windows-fence workflow's unit job): a real turn on the embedded runtime,

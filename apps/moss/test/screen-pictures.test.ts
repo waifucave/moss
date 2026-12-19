@@ -38,12 +38,38 @@ describe("the Relay card's scene", () => {
   });
 });
 
+describe("a bot's panel by tabs (its scenes)", () => {
+  test("a plain open is the Face tab's picture; a plugin's tab has its own; each drawn with settings-tab-, light and dark, usual and narrow", () => {
+    const face = SCENES.find((s) => s.name === "settings-tab-bot-panel")!;
+    expect(face.go).toMatchObject({ bot: "juniper", botPanel: "juniper" });
+    expect((face.go as { botTab?: string }).botTab).toBeUndefined();
+    for (const what of ["\"face\"", "[data-settings=name] button", "canvas[data-face]", "1024", "From the name", "[aria-checked=true]"]) expect([what, face.run!.includes(what)]).toEqual([what, true]);
+    const plugin = SCENES.find((s) => s.name === "settings-tab-bot-panel-plugin")!;
+    expect(plugin.go).toMatchObject({ bot: "juniper", botPanel: "juniper", botTab: "plugin:moss/voice" });
+    for (const what of ["data-group-end", "\"archive\"", ".ma2-switch", ".ma2-row__label"]) expect([what, plugin.run!.includes(what)]).toEqual([what, true]);
+    const names = scenesFor("settings-tab-bot-").map((s) => s.name);
+    expect(names).toEqual(["settings-tab-bot-panel", "settings-tab-bot-panel-plugin", "settings-tab-bot-panel-long-model", "settings-tab-bot-menu"]);
+    for (const theme of ["light", "dark"] as const) for (const size of ["usual", "narrow"]) expect(sceneFile("settings-tab-bot-panel-plugin", theme, size)).toBe(`moss-settings-tab-bot-panel-plugin-${theme}-${size}.png`);
+  });
+
+  test("the render holds its own theme: a page that reads the person's look doesn't set the dark pass back to light", async () => {
+    const { renderTheme } = await import("../src/main/test-runs");
+    expect(renderTheme.held).toBeUndefined();
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const main = readFileSync(join(import.meta.dir, "..", "src", "main", "index.ts"), "utf8");
+    expect(main).toContain('if (appearanceSeamOn() || (typeof __MOSS_TEST_BUILD__ === "string" && renderTheme.held !== undefined)) return;');
+    const runs = readFileSync(join(import.meta.dir, "..", "src", "main", "test-runs.ts"), "utf8");
+    expect(runs).toMatch(/renderTheme\.held = theme;\s*nativeTheme\.themeSource = theme;/);
+  });
+});
+
 describe("a bot panel with a very long model name (its scene)", () => {
-  test("drawn in every run and with settings-tab-: Juniper's panel on the long model list, its check naming the three menus, the Save button and the label", () => {
+  test("drawn in every run and with settings-tab-: Juniper's panel on its Model tab with the long model list, its check naming the three menus, the label and Settings' size", () => {
     const scene = SCENES.find((s) => s.name === "settings-tab-bot-panel-long-model")!;
     expect(scene.models).toBe("long");
-    expect(scene.go).toMatchObject({ bot: "juniper", botPanel: "juniper" });
-    for (const what of ["[data-model-picker]", "[data-speed-picker]", "[data-effort-picker]", "[data-settings=name] button", ".ma2-row__label", "720"]) expect([what, scene.run!.includes(what)]).toEqual([what, true]);
+    expect(scene.go).toMatchObject({ bot: "juniper", botPanel: "juniper", botTab: "model" });
+    for (const what of ["[data-model-picker]", "[data-speed-picker]", "[data-effort-picker]", ".ma2-row__label", "1024", "800", "\"model\""]) expect([what, scene.run!.includes(what)]).toEqual([what, true]);
     expect(scenesFor("").some((s) => s.name === scene.name)).toBe(true);
     expect(scenesFor("settings-tab-").some((s) => s.name === scene.name)).toBe(true);
     expect(sceneFile(scene.name, "dark", "usual")).toBe("moss-settings-tab-bot-panel-long-model-dark-usual.png");

@@ -13,7 +13,8 @@ import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import type { NoticeInput } from "../../engine-notices/store";
 import type { MainComputer } from "../../bots/main-computer";
 import { boot, removeTemps, tempDir } from "../../bots/tests/fixtures";
-import { BotRecordStore, instructionsFile } from "../../bots/records";
+import { BotRecordStore, instructionsFile, recordFile } from "../../bots/records";
+import { completeFace } from "../../bots/face";
 import { INSTRUCTIONS_MAX_CHARS } from "../../bots/plugin-bot";
 import { mountPeerUserMessageDoor, peerSessionMethods, sessionsMethods } from "../../bots/rpc";
 import { linkBotRelay, linkDeliverySender, outboxRelay } from "../../links/bot-relay";
@@ -51,37 +52,48 @@ type Name = "Studio" | "Laptop";
 
 /** `defaultBot`: each computer's move offers the default bot, as a fresh home's does. `secrets`: a computer's store for the
  *  stream's key, given with no status events (so an unlock brings no catch-up of its own). */
-async function computers(o: { linked?: boolean; defaultBot?: boolean; secrets?: Partial<Record<Name, MemorySecretStore>>; ahead?: Partial<Record<Name, number>> } = {}) {
+async function computers(o: { linked?: boolean; defaultBot?: boolean; secrets?: Partial<Record<Name, MemorySecretStore>>; ahead?: Partial<Record<Name, number>>; homes?: Partial<Record<Name, string>> } = {}) {
   const names: Name[] = ["Studio", "Laptop"];
   const c = await makeLinkCluster(names, { clock: wall, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
   stops.push(() => c.close());
   const clock = new FakeClock();
   let now = Date.UTC(2026, 11, 12, 9);
   const tick = () => (now += 1_000);
-  const side = async (name: Name) => {
+  // Each computer's own secret store, kept across a restart as its keychain is (the stream's key lives there).
+  const keys: Partial<Record<Name, MemorySecretStore>> = {};
+  /** One computer on `home` (a new one by default); `stop()` shuts it down as a quit does, its link left as it is. */
+  const side = async (name: Name, at?: string) => {
     const dev = c.devices.get(name)!;
-    const home = tempDir();
+    const home = at ?? o.homes?.[name] ?? tempDir();
+    const mine: (() => unknown)[] = [];
+    let stopped = false;
+    const stop = async () => {
+      if (stopped) return;
+      stopped = true;
+      for (const x of mine.reverse()) await x();
+    };
+    stops.push(stop);
     const outbox = new LinkOutbox({
       dir: join(home, "run", "outbox"), now: () => wall.now(), retryFirstMs: 30, retryMaxMs: 100, answerWaitMs: 2_000, offlineWindowMs: 300,
       send: linkDeliverySender({ transport: dev.transport, registry: dev.registry, self: () => name }),
       watchLinks: (fn) => dev.transport.watch((v) => { if (v.up) { const n = dev.registry.get(v.peer)?.computer; if (n) fn(n); } }),
     });
-    stops.push(() => outbox.close());
+    mine.push(() => outbox.close());
     const relay = outboxRelay(linkBotRelay({ transport: dev.transport, registry: dev.registry, self: () => name }), outbox);
     const b = await boot({ home, clock, computer: name, plugins: [], botSource: "records", main: runsOn("Studio")(name), relay, modelOffer: () => "offered", ...(o.defaultBot === true ? { defaultBot: true } : {}) });
-    stops.push(() => b.shutdown());
+    mine.push(() => b.shutdown());
     const methods = sessionsMethods({ home, computer: name, bots: b.bots, host: b.host, clock, localDevice: dev.id });
     const peer = peerSessionMethods({ bots: b.bots, host: b.host, clock: wall, devices: dev.registry });
-    stops.push(mountPeerUserMessageDoor(dev.transport, dev.registry, peer));
+    mine.push(mountPeerUserMessageDoor(dev.transport, dev.registry, peer));
     const notices: NoticeInput[] = [];
     const logs: string[] = [];
     const sync: BotSync = await startBotSync({
-      home, records: b.bots.records!, bots: b.bots, self: dev.id, key: dev.key, secrets: o.secrets?.[name] === undefined ? new MemorySecretStore() : { get: (r) => o.secrets![name]!.get(r), set: (r, v, opts) => o.secrets![name]!.set(r, v, opts) }, transport: dev.transport,
+      home, records: b.bots.records!, bots: b.bots, self: dev.id, key: dev.key, secrets: o.secrets?.[name] === undefined ? (keys[name] ??= new MemorySecretStore()) : { get: (r) => o.secrets![name]!.get(r), set: (r, v, opts) => o.secrets![name]!.set(r, v, opts) }, transport: dev.transport,
       devices: dev.registry, now: () => now + (o.ahead?.[name] ?? 0), notices: { add: (n) => notices.push(n) }, conflictBurstMs: 100, scanEveryMs: 0, log: (l) => logs.push(l),
     });
-    stops.push(() => sync.stop());
+    mine.push(() => sync.stop());
     const call = (method: string, params: unknown) => b.side.methods({ localDevice: dev.id })[method]!(params, { caller: theApp } as never) as Promise<Record<string, unknown>>;
-    return { ...b, name, dev, home, methods, sync, notices, logs, call };
+    return { ...b, name, dev, home, methods, sync, notices, logs, call, stop };
   };
   const studio = await side("Studio");
   const laptop = await side("Laptop");
@@ -95,10 +107,24 @@ async function computers(o: { linked?: boolean; defaultBot?: boolean; secrets?: 
   };
   const link = () => studio.dev.transport.connect(laptop.dev.id);
   if (o.linked !== false) await link();
-  return { c, studio, laptop, link, tick, copyAll };
+  /** `name` quit and started again on its own home (the same link): the new computer's side. */
+  const restart = async (was: Awaited<ReturnType<typeof side>>) => {
+    await was.stop();
+    return side(was.name, was.home);
+  };
+  return { c, studio, laptop, link, tick, copyAll, restart };
 }
 
 const listed = (s: { bots: { list(): { id: string }[] } }, id: string) => s.bots.list().some((v) => v.id === id);
+/** A home as an earlier build left it: a bot's record with no face (its look was its name's, worked out where drawn). */
+function olderHome(id: string, name: string, instructions: string): string {
+  const home = tempDir();
+  mkdirSync(join(home, "bots", id, "instructions"), { recursive: true });
+  mkdirSync(join(home, "bots", id, "memory"), { recursive: true });
+  writeFileSync(instructionsFile(home, id), instructions);
+  writeFileSync(recordFile(home, id), JSON.stringify({ record: 1, id, name, madeBy: { kind: "user" }, createdAt: Date.UTC(2026, 10, 1) }, null, 2));
+  return home;
+}
 /** A bot's instructions file on a computer, or undefined while it isn't there. */
 const instructionsOn = (s: { home: string }, id: string): string | undefined => {
   try { return readFileSync(instructionsFile(s.home, id), "utf8"); } catch { return undefined; }
@@ -162,6 +188,59 @@ describe("a record bot's definition on the person's two computers", () => {
     await w.studio.sync.stream.scan();
     await until("the new instructions on Laptop", () => instructionsOn(w.laptop, made.id) === "Second words.");
     expect(w.laptop.bots.records!.get(made.id)?.id).toBe(made.id);
+  });
+
+  test("a bot's look, stored when it was made, is the same on the other computer, and a rename there keeps it on both", async () => {
+    const w = await computers();
+    const made = (await w.studio.call("bot.create", { name: "Nova" })).bot as { id: string; face: Record<string, string> };
+    expect(Object.keys(made.face).sort()).toEqual(["color", "eyes", "seed", "shape", "temper"]);
+    await until("Nova on Laptop", () => w.laptop.bots.records!.has(made.id));
+    expect(w.laptop.bots.records!.get(made.id)!.face).toEqual(made.face);
+    w.tick();
+    await w.laptop.call("bot.edit", { id: made.id, patch: { name: "Orbit" } });
+    await until("the new name on Studio", () => w.studio.bots.records!.get(made.id)?.name === "Orbit");
+    expect(w.studio.bots.records!.get(made.id)!.face).toEqual(made.face);
+    expect(w.laptop.bots.records!.get(made.id)!.face).toEqual(made.face);
+  });
+
+  test("an earlier build's bot keeps its change time through the first start on this build: its look is shown, never written", async () => {
+    const w = await computers({ homes: { Studio: olderHome("nova", "Nova", "First words.") } });
+    await until("Nova's version on Studio", () => w.studio.sync.stream.meta("nova") !== undefined);
+    const file = readFileSync(recordFile(w.studio.home, "nova"), "utf8");
+    const version = w.studio.sync.stream.meta("nova");
+    expect(w.studio.bots.records!.get("nova")!.face).toEqual(completeFace("Nova"));
+    expect(w.studio.bots.records!.record("nova")!.face).toBeUndefined();
+    w.tick();
+    const again = await w.restart(w.studio);
+    await again.sync.stream.scan();
+    expect(again.sync.stream.meta("nova")).toEqual(version);
+    expect(readFileSync(recordFile(again.home, "nova"), "utf8")).toBe(file);
+    expect(again.bots.records!.get("nova")!.face).toEqual(completeFace("Nova"));
+  });
+
+  test("an earlier build's bot on both computers: an edit made on one while the other was off survives the other's first start on this build, and both show the same look", async () => {
+    const w = await computers({ homes: { Studio: olderHome("nova", "Nova", "First words."), Laptop: olderHome("nova", "Nova", "First words.") } });
+    // In step: both hold the same version of it.
+    await until("one version of Nova on both", () => {
+      const a = w.studio.sync.stream.meta("nova"), b = w.laptop.sync.stream.meta("nova");
+      return a !== undefined && b !== undefined && a.ts === b.ts && a.by === b.by;
+    });
+    await w.studio.stop();
+    w.tick();
+    // Studio is off: the person edits Nova's instructions on Laptop.
+    await w.laptop.call("bot.edit", { id: "nova", patch: { instructions: "Second words." } });
+    await until("Laptop's version", () => w.laptop.sync.stream.meta("nova")?.by === w.laptop.dev.id);
+    w.tick();
+    const studio = await w.restart(w.studio);
+    await until("the edit on Studio", () => instructionsOn(studio, "nova") === "Second words.");
+    await studio.sync.stream.scan();
+    await Bun.sleep(100);
+    expect(instructionsOn(studio, "nova")).toBe("Second words.");
+    expect(instructionsOn(w.laptop, "nova")).toBe("Second words.");
+    expect(studio.sync.stream.meta("nova")?.by).toBe(w.laptop.dev.id);
+    expect(w.laptop.sync.stream.meta("nova")?.by).toBe(w.laptop.dev.id);
+    expect(studio.bots.records!.get("nova")!.face).toEqual(completeFace("Nova"));
+    expect(w.laptop.bots.records!.get("nova")!.face).toEqual(completeFace("Nova"));
   });
 
   test("an archive arrives as an archive (nothing deleted), and bringing it back arrives after it", async () => {
