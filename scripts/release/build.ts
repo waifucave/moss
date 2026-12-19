@@ -99,6 +99,7 @@ import { bundledBinaryProblems, bundledFiles, chmodStaged, requiredScreenProblem
 import { sidecarCopyRequirement } from "../../packages/core/src/update/engine-copy";
 import { sealProblems } from "../seal-bun-doors";
 import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
+import { packageApp, packageLocalApps } from "./local-mac";
 import { runNameScan } from "./name-scan";
 import { builtArtifactProblems } from "./artifacts";
 import { resolveDevSigningIdentity } from "../dev-daemon-lib";
@@ -791,9 +792,18 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       // MOSS's afterPack carries into MOSS.app before MOSS is signed (apps/moss/scripts/host-helper.mjs).
       // On Windows MOSS carries MOSS Code's unpacked app as the host (apps/moss/scripts/host-helper.mjs); macOS's is the stash.
       const withStash = { ...builderEnv(a, process.env), MOSS_HOST_HELPER_STASH: stash, MOSS_HOST_TREE_FROM: join(outDir, "win-unpacked") };
-      must(`${a.os === "mac" ? "the dmg and the zip" : "the installer"} on ${a.channel}`, builder, desktop, withStash);
-      // MOSS, from the very same stage (apps/moss/electron-builder.yml packs apps/desktop/out/daemon and out/plugins).
-      must(`MOSS's ${a.os === "mac" ? "dmg and zip" : "installer"} on ${a.channel}`, mossBuilder, mossDir, withStash);
+      if (a.signOnly) {
+        // The stash was cleared above. afterPack signals only after copying the entire helper.
+        await packageLocalApps(
+          () => packageApp(`the dmg and the zip on ${a.channel}`, builder, desktop, { ...withStash, MOSS_LOCAL_PARALLEL_PACK: "1" }),
+          () => existsSync(join(stash, ".ready")),
+          () => packageApp(`MOSS's dmg and zip on ${a.channel}`, mossBuilder, mossDir, withStash),
+        );
+      } else {
+        must(`${a.os === "mac" ? "the dmg and the zip" : "the installer"} on ${a.channel}`, builder, desktop, withStash);
+        // MOSS, from the very same stage (apps/moss/electron-builder.yml packs apps/desktop/out/daemon and out/plugins).
+        must(`MOSS's ${a.os === "mac" ? "dmg and zip" : "installer"} on ${a.channel}`, mossBuilder, mossDir, withStash);
+      }
       // MOSS's outputs beside MOSS Code's, its update files under MOSS's names; on Windows its unpacked app stays in its folder.
       const moved = moveMossOutputs(mossOut, outDir, a.os);
       console.log(`release/build: MOSS's ${moved.join(", ")} into ${outDir}`);
@@ -878,7 +888,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       for (const p of problems) console.error(`release/build: ${p}`);
       if (problems.length > 0) return 1;
       writeBuildCommit(outDir, a.os, commit, "sign-only");
-      const scan = runNameScan(outDir, { required: true });
+      const scan = runNameScan(outDir, { required: true, localMac: true });
       console.log(scan.ran ? `release/build: identity scan: ${scan.scanned}/${scan.total} files, no hit` : `release/build: identity scan skipped (${scan.reason})`);
       const shipped = [...signOnlyOutputs(version), ...mossInstallers(version, "mac")].filter((n) => /\.(dmg|zip)$/.test(n));
       writeFileSync(join(outDir, `SHA256SUMS-${a.os}.txt`), shipped.map((n) => `${sha256(join(outDir, n))}  ${n}`).join("\n") + "\n");
