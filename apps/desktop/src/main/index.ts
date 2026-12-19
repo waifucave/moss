@@ -3991,7 +3991,7 @@ function watchWindow(win: BrowserWindow): void {
   win.on("restore", () => windowPause.setMinimized(id, false));
   win.webContents.on("did-frame-finish-load", (_ev, _isMain, pid, rid) => {
     const f = webFrameMain.fromId(pid, rid);
-    if (f !== null && !f.detached) f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id));
+    if (f !== undefined && !f.detached) f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id));
   });
   // MOSS Code Dev wears its own icon on Windows and Linux (docs/moss-brand.md); macOS's is the Dock's, set at ready.
   if (devIcon.window !== undefined) win.setIcon(join(here, "icons", devIcon.window));
