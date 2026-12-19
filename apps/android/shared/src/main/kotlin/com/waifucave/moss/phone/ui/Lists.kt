@@ -1,6 +1,11 @@
 package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
@@ -116,39 +121,70 @@ private fun panelColor() = if (MossTheme.colors.dark) Color(0xff171717) else Col
 private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,
                     onSettings: () -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit) {
     val c = MossTheme.colors
+    val rows = model.pinned + model.others
+    val rail = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val still = LocalStill.current || animationsOff()
+    val selectedIndex = rows.indexOfFirst { it.id == current }
+    val marker = remember(current, selectedIndex) { Animatable(selectedIndex.toFloat()) }
+    var selectedId by remember(current) { mutableStateOf(current) }
+    val chosen = rows.firstOrNull { it.id == selectedId }
+    val accent = chosen?.let { CardPalette.botAccent(it.bot.name, it.bot.face) }
+    val color = accent?.let { CardPalette.colour(it, c.dark) } ?: c.text
+    fun select(bot: Bot) {
+        val target = rows.indexOfFirst { it.id == bot.id }
+        if (still || selectedIndex < 0 || target == selectedIndex) { pick(bot); return }
+        selectedId = bot.id
+        scope.launch {
+            marker.animateTo(target.toFloat(), tween(220))
+            pick(bot)
+        }
+    }
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         IconButton(onClick = onNew) { Icon(Icons.Filled.Add, "New bot", tint = c.text) }
-        LazyColumn(Modifier.weight(1f).testTag("bot-rail"), verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 8.dp)) {
-            items(model.pinned + model.others, key = { it.id }) { row ->
-                val waiting = cards.cards.any { (it.bot == row.id || it.session == row.bot.mainSession) && cards.note(it) == null }
-                var menu by remember { mutableStateOf(false) }
-                val active = row.id == current
-                val mood = moodOf(row, waiting)
-                Box(Modifier.size(56.dp).pointerInput(row.id) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, dx ->
-                            if (dx < 0) change.consume()
-                        } ?: return@awaitEachGesture
-                        var end = drag.position.x
-                        if (horizontalDrag(drag.id) { change -> end = change.position.x; change.consume() }
-                            && down.position.x - end >= 24.dp.toPx()) menu = true
-                    }
-                }.clip(CircleShape).then(if (active) Modifier.border(1.5.dp, c.text, CircleShape) else Modifier)
-                    .combinedClickable(onClick = { pick(row.bot) }, onLongClick = { menu = true })
-                    .semantics { contentDescription = row.bot.name + ", " + mood.name; selected = active }
-                    .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
-                    BotFace(row.bot.name, row.bot.face, mood, 40.dp)
-                    if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
-                    if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(7.dp))
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text("Bot settings") }, onClick = { menu = false; botSettings(row.bot) })
-                        DropdownMenuItem({ Text(if (model.isPinned(row.id)) "Unpin" else "Pin") },
-                            onClick = { menu = false; model.togglePin(row.id) })
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            LazyColumn(Modifier.fillMaxSize().testTag("bot-rail"), state = rail, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)) {
+                items(rows, key = { it.id }) { row ->
+                    val waiting = cards.cards.any { (it.bot == row.id || it.session == row.bot.mainSession) && cards.note(it) == null }
+                    var menu by remember { mutableStateOf(false) }
+                    val active = row.id == selectedId
+                    val mood = moodOf(row, waiting)
+                    Box(Modifier.size(56.dp).pointerInput(row.id) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, dx ->
+                                if (dx < 0) change.consume()
+                            } ?: return@awaitEachGesture
+                            var end = drag.position.x
+                            if (horizontalDrag(drag.id) { change -> end = change.position.x; change.consume() }
+                                && down.position.x - end >= 24.dp.toPx()) menu = true
+                        }
+                    }.clip(CircleShape)
+                        .combinedClickable(onClick = { select(row.bot) }, onLongClick = { menu = true })
+                        .semantics { contentDescription = row.bot.name + ", " + mood.name; selected = active }
+                        .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
+                        BotFace(row.bot.name, row.bot.face, mood, 40.dp)
+                        if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
+                        if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(7.dp))
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Bot settings") }, onClick = { menu = false; botSettings(row.bot) })
+                            DropdownMenuItem({ Text(if (model.isPinned(row.id)) "Unpin" else "Pin") },
+                                onClick = { menu = false; model.togglePin(row.id) })
+                        }
                     }
                 }
             }
+            // The marker is a single sibling of the scrolling faces. It follows their measured position.
+            if (chosen != null) Box(Modifier.offset {
+                val info = rail.layoutInfo
+                val first = info.visibleItemsInfo.firstOrNull()
+                val y = if (first == null) -30.dp.roundToPx() else first.offset + info.beforeContentPadding +
+                    ((marker.value - first.index) * (first.size + 8.dp.roundToPx())).roundToInt() +
+                    (first.size - 30.dp.roundToPx()) / 2
+                IntOffset(0, y)
+            }.size(4.dp, 30.dp).background(color, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                .testTag("selected-bot-edge"))
         }
         ProfileButton(onSettings)
     }

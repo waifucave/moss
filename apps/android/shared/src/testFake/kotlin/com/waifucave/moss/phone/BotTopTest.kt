@@ -52,6 +52,17 @@ class BotTopTest {
         compose.waitForIdle()
     }
 
+    @Test fun theBotHeaderHasStandardActionTargetsAndACentredFace() {
+        open()
+        val header = compose.onNodeWithTag("bot-top").getBoundsInRoot()
+        val face = compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue("centred face", kotlin.math.abs((face.left + face.right - header.left - header.right).value) < 2f)
+        for (label in listOf("Open the side panel", "Search bots")) {
+            val control = compose.onNode(hasContentDescription(label) and hasAnyAncestor(hasTestTag("bot-top"))).getBoundsInRoot()
+            assertTrue("$label has a standard touch target: $control", control.width >= 48.dp && control.height >= 48.dp)
+        }
+    }
+
     @Test fun theTopShowsTheFaceAndTheName() {
         open()
         val title = compose.onNodeWithTag("bot-top-title")

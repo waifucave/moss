@@ -107,7 +107,8 @@ private fun hasCamera(context: android.content.Context): Boolean =
  * send was accepted. The microphone and the orb are visual only and hidden from TalkBack until there is voice.
  */
 @Composable
-fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, onControls: (String) -> Unit = {}) {
+fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, onControls: (String) -> Unit = {},
+             closeRequest: Int = 0, onOpened: () -> Unit = {}) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -118,6 +119,14 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     var presetOpen by remember(preset.focus) { mutableStateOf(preset.focus) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val expanded = focused || presetOpen || (twoRow && pickerOpen)
+    LaunchedEffect(closeRequest) {
+        if (closeRequest != 0) {
+            presetOpen = false
+            focusManager.clearFocus()
+            keyboard?.hide()
+        }
+    }
+    LaunchedEffect(focused) { if (focused) onOpened() }
     LaunchedEffect(model.quote) {
         if (model.quote != null) { focus.requestFocus(); keyboard?.show() }
     }
