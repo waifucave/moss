@@ -53,6 +53,7 @@ import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch"
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyLineScript, devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
+import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { LAYER_CALL_MAX, LayerLinks } from "./layer-links";
 import { placeWindow, TitleDrag } from "./ui/window-drag";
 import { KeyLog, PasteModes, keyBytes, preparePaste } from "./terminal-input";
@@ -502,8 +503,16 @@ async function ready(): Promise<void> {
   // A laptop suspends: the lease goes without leaving, so the bots are taken while this computer sleeps (§6.4,
   // lane H's ask). The daemon decides who takes them; on a wake this machine takes them back itself.
   powerMonitor.on("suspend", () => {
+    windowPause.setSuspended(true);
     if (!shuttingDown) void pair?.handOver().then((took) => log(`pair: main.handOver at suspend: ${took ? "ok" : "no"}`));
   });
+  powerMonitor.on("resume", () => windowPause.setSuspended(false));
+  powerMonitor.on("lock-screen", () => windowPause.setScreenLocked(true));
+  powerMonitor.on("unlock-screen", () => windowPause.setScreenLocked(false));
+  if (process.platform === "darwin") {
+    powerMonitor.on("user-did-resign-active", () => windowPause.setUserInactive(true));
+    powerMonitor.on("user-did-become-active", () => windowPause.setUserInactive(false));
+  }
   await hardenSession(session.defaultSession, log);
   const ui = session.fromPartition(UI_PARTITION);
   await hardenSession(ui, log);
@@ -3763,6 +3772,18 @@ ipcMain.on("moss:held-key", (event, a: { key?: unknown; code?: unknown }) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   event.returnValue = win !== null && typeof a?.key === "string" && pluginKeys.swallows(win.id, { key: a.key, ...(typeof a.code === "string" ? { code: a.code } : {}) });
 });
+/** Tracks hidden/minimised/locked/suspended state per UI window so faces and shards draw 0 frames when unseen. */
+const windowPause = new WindowPauseTracker();
+function pushWindowPaused(win: BrowserWindow, paused: boolean): void {
+  if (win.isDestroyed()) return;
+  for (const f of win.webContents.mainFrame.framesInSubtree) {
+    if (!f.detached) f.send(WINDOW_PAUSED_CHANNEL, paused);
+  }
+}
+ipcMain.on(WINDOW_PAUSED_SYNC_CHANNEL, (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  event.returnValue = win === null ? false : windowPause.isPaused(win.id);
+});
 const windowDrags = new TitleDrag();
 /** Where the main process last saw the cursor over a window, on the screen (from its own mouse events). */
 const cursors = new Map<number, { x: number; y: number }>();
@@ -3963,6 +3984,15 @@ async function browserHostMounted(): Promise<BrowserHost> {
  *  placed in it. (The guards come from `web-contents-created`.) */
 function watchWindow(win: BrowserWindow): void {
   const id = win.id;
+  windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushWindowPaused(win, paused) });
+  win.on("show", () => windowPause.setShown(id, true));
+  win.on("hide", () => windowPause.setShown(id, false));
+  win.on("minimize", () => windowPause.setMinimized(id, true));
+  win.on("restore", () => windowPause.setMinimized(id, false));
+  win.webContents.on("did-frame-finish-load", (_ev, _isMain, pid, rid) => {
+    const f = webFrameMain.fromId(pid, rid);
+    if (f !== null && !f.detached) f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id));
+  });
   // MOSS Code Dev wears its own icon on Windows and Linux (docs/moss-brand.md); macOS's is the Dock's, set at ready.
   if (devIcon.window !== undefined) win.setIcon(join(here, "icons", devIcon.window));
   // A part that stopped says why in its layer's console (the SDK's boundary); the app's log keeps the line, so a part that "stopped"
@@ -4053,6 +4083,7 @@ function watchWindow(win: BrowserWindow): void {
     heldKeyLost(id, false);
   });
   win.on("closed", () => {
+    windowPause.unregister(id);
     heldKeyLost(id, true);
     menus.forget(id);
     sends.forget(id);

@@ -36,6 +36,17 @@ window.addEventListener("keydown", keepHeld, { capture: true });
 window.addEventListener("keypress", keepHeld, { capture: true });
 
 if (isRoot || isLayer) {
+  const markPaused = (paused: unknown): void => {
+    const on = paused === true;
+    const set = (): void => {
+      const prev = document.documentElement.hasAttribute("data-moss-paused");
+      document.documentElement.toggleAttribute("data-moss-paused", on);
+      if (prev !== on) document.dispatchEvent(new Event("moss:visibilitychange"));
+    };
+    if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
+  };
+  markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
+  ipcRenderer.on("moss:window-paused", (_event, paused: unknown) => markPaused(paused));
   const activated = (): boolean => (navigator as { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
   const token = isLayer ? new URLSearchParams(location.search).get("mount") ?? undefined : undefined;
   const listeners = new Set<(m: LayerMessage) => void>();

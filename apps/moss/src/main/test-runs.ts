@@ -918,17 +918,36 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   const idle = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   const idleCpu = diffCpu(cpuBefore, cpuAfter);
 
-  // Phase 2: hidden (main-process hide event + document visibilityState === "hidden"), 3 s.
+  // Phase 2a: hidden via main-process `hide` event (`data-moss-paused` / `moss:visibilitychange`), 2 s.
   win.emit("hide");
+  await sleep(400);
+  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+  await sleep(2_000);
+  const hiddenMain = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
+  win.emit("show");
+
+  // Phase 2b: hidden via Page Visibility API (`document.visibilityState === "hidden"`), 2 s.
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.setDocHidden(true)`);
   await sleep(400);
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
-  await sleep(3_000);
-  const hidden = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
-
-  // Restore visible, then Phase 3: switch one bot (Juniper) to working via marker file, 3 s.
+  await sleep(2_000);
+  const hiddenDoc = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.setDocHidden(false)`);
-  win.emit("show");
+
+  const hiddenSeconds = Number(hiddenMain.seconds ?? 0) + Number(hiddenDoc.seconds ?? 0);
+  const hiddenFrames = Number(hiddenMain.frames ?? 0) + Number(hiddenDoc.frames ?? 0);
+  const hiddenDraws = Number(hiddenMain.draws ?? 0) + Number(hiddenDoc.draws ?? 0);
+  const hidden = {
+    seconds: Math.round(hiddenSeconds * 100) / 100,
+    frames: hiddenFrames,
+    framesPerSec: hiddenSeconds > 0 ? Math.round((hiddenFrames / hiddenSeconds) * 100) / 100 : 0,
+    draws: hiddenDraws,
+    drawsPerSec: hiddenSeconds > 0 ? Math.round((hiddenDraws / hiddenSeconds) * 100) / 100 : 0,
+    mainFrames: Number(hiddenMain.frames ?? 0),
+    docFrames: Number(hiddenDoc.frames ?? 0),
+  };
+
+  // Phase 3: switch one bot (Juniper) to working via marker file, 3 s.
   const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
   writeFileSync(workMarker, "working");
   await until(async () => (await win.webContents.executeJavaScript(`document.querySelector('[data-bot-row="juniper"] canvas[data-mood="working"]') !== null`).catch(() => false)) as boolean, 10_000);
@@ -946,7 +965,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
     working,
     log: o.logLines.slice(-80),
   };
-  o.log(`IDLE-MEASURE ${process.platform} idle=${String(idle.framesPerSec)}fps (${String(idle.drawsPerSec)} draws/s, cpu20s=${idleCpu.total}s ${JSON.stringify(idleCpu.byType)}) hidden=${String(hidden.framesPerSec)}fps (${String(hidden.draws)} draws) working=${String(working.framesPerSec)}fps (${String(working.drawsPerSec)} draws/s)`);
+  console.log(`moss: IDLE-MEASURE ${process.platform} idle=${String(idle.framesPerSec)}fps (${String(idle.drawsPerSec)} draws/s, cpu20s=${idleCpu.total}s ${JSON.stringify(idleCpu.byType)}) hidden=${String(hidden.framesPerSec)}fps (${String(hidden.draws)} draws) working=${String(working.framesPerSec)}fps (${String(working.drawsPerSec)} draws/s)`);
   writeFileSync(o.file, JSON.stringify(result, null, 2));
   app.exit(0);
 }

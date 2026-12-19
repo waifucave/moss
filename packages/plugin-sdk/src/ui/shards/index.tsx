@@ -116,7 +116,10 @@ function reducedMotionMatches(): boolean {
 }
 
 function documentVisible(): boolean {
-  return typeof document === "undefined" || document.visibilityState !== "hidden";
+  if (typeof document === "undefined") return true;
+  if (document.visibilityState === "hidden") return false;
+  if (document.documentElement?.hasAttribute("data-moss-paused") === true) return false;
+  return true;
 }
 
 // One shared document visibility and reduced-motion subscription for all shards on the page.
@@ -127,10 +130,12 @@ function subscribeVisibility(cb: (visible: boolean) => void): () => void {
   visibilityListeners.add(cb);
   if (!visibilityHooked) {
     visibilityHooked = true;
-    document.addEventListener("visibilitychange", () => {
+    const notify = () => {
       const visible = documentVisible();
       for (const listener of visibilityListeners) listener(visible);
-    });
+    };
+    document.addEventListener("visibilitychange", notify);
+    document.addEventListener("moss:visibilitychange", notify);
   }
   return () => {
     visibilityListeners.delete(cb);

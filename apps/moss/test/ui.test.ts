@@ -177,21 +177,25 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
         child.on("exit", () => { clearTimeout(t); resolve(); });
       });
       expect(existsSync(out), output.slice(-6000)).toBe(true);
-      interface Phase { seconds: number; frames: number; framesPerSec: number; draws: number; drawsPerSec: number; faces: number; byFace: Record<string, number> }
-      interface IdleResult { ok: boolean; platform: string; visibleWindows: number; idle: Phase & { cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: Phase; working: Phase }
+      interface Phase { seconds: number; frames: number; framesPerSec: number; draws: number; drawsPerSec: number; faces?: number; byFace?: Record<string, number> }
+      interface HiddenPhase extends Phase { mainFrames: number; docFrames: number }
+      interface IdleResult { ok: boolean; platform: string; visibleWindows: number; idle: Phase & { faces: number; cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: HiddenPhase; working: Phase }
       const m = JSON.parse(readFileSync(out, "utf8")) as IdleResult;
-      console.log(`IDLE-MEASURE [${m.platform}] faces=${m.idle.faces} | idle: ${m.idle.framesPerSec} fps (${m.idle.drawsPerSec} draws/s, 20s CPU=${m.idle.cpuSeconds20s}s ${JSON.stringify(m.idle.cpuByType20s)}) | hidden: ${m.hidden.framesPerSec} fps (${m.hidden.draws} draws) | working: ${m.working.framesPerSec} fps (${m.working.drawsPerSec} draws/s)`);
+      console.log(`IDLE-MEASURE [${m.platform}] faces=${m.idle.faces} | idle: ${m.idle.framesPerSec} fps (${m.idle.drawsPerSec} draws/s, 20s CPU=${m.idle.cpuSeconds20s}s ${JSON.stringify(m.idle.cpuByType20s)}) | hidden: ${m.hidden.framesPerSec} fps (main=${m.hidden.mainFrames}, doc=${m.hidden.docFrames}, draws=${m.hidden.draws}) | working: ${m.working.framesPerSec} fps (${m.working.drawsPerSec} draws/s)`);
       expect(m.ok, output.slice(-6000)).toBe(true);
       expect(m.visibleWindows).toBe(0);
       expect(m.idle.faces).toBeGreaterThanOrEqual(9);
-      // Hidden window must draw 0 frames.
+      // Hidden window (both main-process hide/pause and Page Visibility API) must draw 0 frames.
+      expect(m.hidden.mainFrames).toBe(0);
+      expect(m.hidden.docFrames).toBe(0);
       expect(m.hidden.frames).toBe(0);
       expect(m.hidden.draws).toBe(0);
       // Idle bot list must rest at a low frame rate (a few frames/sec at most).
       expect(m.idle.framesPerSec).toBeLessThanOrEqual(5);
-      // Working bot must animate actively (faster than idle).
+      // Working bot must animate actively without dragging all idle siblings up to full rate.
       expect(m.working.framesPerSec).toBeGreaterThan(m.idle.framesPerSec * 2);
       expect(m.working.framesPerSec).toBeGreaterThanOrEqual(10);
+      expect(m.working.drawsPerSec).toBeLessThan(m.working.framesPerSec * 5);
     } finally {
       clearInterval(watchWork);
       await e.close();
