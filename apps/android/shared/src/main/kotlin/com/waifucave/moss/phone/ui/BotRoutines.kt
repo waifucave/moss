@@ -33,7 +33,7 @@ internal fun BotRoutines(bot: Bot, client: EngineClient, openPanel: () -> Unit) 
             navigationIcon = { PanelButton(openPanel) },
             actions = { IconButton(onClick = { revision++ }) { Icon(Icons.Filled.Refresh, "Refresh") } })
     }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(20.dp),
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item { NameText(bot.name, MossType.title, c.text) }
             when {

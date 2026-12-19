@@ -50,7 +50,7 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
             navigationIcon = { PanelButton(open) },
             actions = { IconButton(onClick = options) { Icon(Icons.Outlined.Tune, "Session options") } })
     }, bottomBar = {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 12.dp),
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 22.dp).padding(bottom = LocalTabSpace.current + 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(model.prompt, { model.prompt = it }, modifier = Modifier.fillMaxWidth().onFocusChanged { editing = it.hasFocus }.testTag("new-prompt"),
                 enabled = !starting && !model.starting, shape = RoundedCornerShape(26.dp), maxLines = 5,
@@ -202,7 +202,7 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
                     modifier = Modifier.testTag("environment-" + host.name).semantics { this.selected = chosen }, label = { Text(host.name) }, leadingIcon = { StatusDot(host.state ?: "Unknown") })
             }
         }
-        LazyColumn(Modifier.fillMaxSize().testTag("project-list"), state = list, contentPadding = PaddingValues(18.dp)) {
+        LazyColumn(Modifier.fillMaxSize().testTag("project-list"), state = list, contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = LocalTabSpace.current + 18.dp)) {
             item { Text("Projects", style = MossType.title, modifier = Modifier.padding(vertical = 12.dp)) }
             if (groups.isEmpty()) item { Text("No sessions here yet.", color = c.secondary) }
             groups.forEach { (key, sessions) ->
@@ -320,8 +320,8 @@ private fun SessionCanvas(graph: CanvasGraph, browser: CodeBrowserState, directo
             }
         }
         if (!directory.linksAvailable) Text("Session links unavailable", style = MossType.footnote,
-            color = c.secondary, modifier = Modifier.align(Alignment.BottomStart).background(c.card).padding(10.dp))
+            color = c.secondary, modifier = Modifier.align(Alignment.BottomStart).padding(bottom = LocalTabSpace.current).background(c.card).padding(10.dp))
         FilledTonalIconButton(onClick = { browser.zoom = initialZoom; browser.pan = Offset.Zero },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)) { Icon(Icons.Filled.CenterFocusStrong, "Reset view") }
+            modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = LocalTabSpace.current).padding(12.dp)) { Icon(Icons.Filled.CenterFocusStrong, "Reset view") }
     }
 }

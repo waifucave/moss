@@ -203,7 +203,7 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
     val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
         modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
-        ModalDrawerSheet(Modifier.width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
+        ModalDrawerSheet(Modifier.padding(bottom = LocalTabSpace.current).width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
             drawerContainerColor = panelColor(), windowInsets = WindowInsets(0,0,0,0)) {
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 BotRail(model, cards, current, botSettings, onSettings, {
@@ -499,7 +499,7 @@ fun SessionsScreen(
     val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
         modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
-        ModalDrawerSheet(modifier = Modifier.fillMaxWidth(.88f).clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
+        ModalDrawerSheet(modifier = Modifier.padding(bottom = LocalTabSpace.current).fillMaxWidth(.88f).clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
 
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {

@@ -34,7 +34,7 @@ internal fun BotFiles(model: ConversationModel, open: () -> Unit) {
         TopAppBar(title = { NameText("Files", MossType.title, c.text) }, navigationIcon = { PanelButton(open) },
             actions = { IconButton(onClick = { revision++ }) { Icon(Icons.Filled.Refresh, "Refresh") } })
     }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(20.dp),
+        LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { NameText(model.title, MossType.title, c.text) }
             if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
