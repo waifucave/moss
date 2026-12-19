@@ -105,26 +105,69 @@ const PAIR_DONE = `(async () => {
   await new Promise((r) => setTimeout(r, 300));
 })()`;
 
-/** The long-model scene's check: the menus and the Save button inside the panel's box, the panel 720 px wide where the window has room,
- *  "Runs on" on one line; any miss throws, and the render fails. */
-const LONG_MODEL_CHECK = `(async () => {
-  await new Promise((r) => setTimeout(r, 800));
-  const p = document.querySelector("[data-bot-panel]");
-  if (!p) throw new Error("no bot panel");
+/** A bot's panel is Settings' own frame and size: as wide and as high as Settings' sheet makes its dialog in the same layer (at most
+ *  1024 by 800, less where the window is smaller); and `inside(name, el)`: an element lies within the panel's box, or the render fails. */
+const PANEL_BOX = `
+  const layer = p.parentElement, cs = getComputedStyle(layer);
+  const roomW = layer.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const roomH = layer.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const box = p.getBoundingClientRect();
-  if (window.innerWidth >= 1000 && Math.abs(box.width - 720) > 1) throw new Error("the panel is " + Math.round(box.width) + " px wide, not 720");
-  const model = p.querySelector("[data-model-picker]");
-  if (!model) throw new Error("no Runs on menu");
-  if (![...model.options].some((o) => (o.textContent || "").length >= 130)) throw new Error("the model list holds no title of about 140 characters");
+  const wantW = Math.min(roomW, 1024), wantH = Math.min(roomH, 800);
+  if (Math.abs(box.width - wantW) > 1 || Math.abs(box.height - wantH) > 1) throw new Error("the panel is " + Math.round(box.width) + " by " + Math.round(box.height) + " px, not Settings' " + Math.round(wantW) + " by " + Math.round(wantH));
+  if (!p.classList.contains("cl-settings") || !p.querySelector(".cl-settings__nav [role=tablist].cl-settings__sections")) throw new Error("the panel is not drawn in Settings' frame and list of tabs");
   const inside = (name, el) => {
     if (!el) throw new Error("no " + name);
     const r = el.getBoundingClientRect();
     if (r.left < box.left - 1 || r.right > box.right + 1) throw new Error(name + " lies past the panel's edge (" + Math.round(r.left) + " to " + Math.round(r.right) + " px; the panel " + Math.round(box.left) + " to " + Math.round(box.right) + " px)");
   };
+  const open = p.querySelector("[role=tab][aria-selected=true]");
+`;
+
+/** A plain open of a bot's panel: on its Face tab (never the tab last used), the bot drawn beside its name, the name's Save inside the panel. */
+const FACE_CHECK = `(async () => {
+  await new Promise((r) => setTimeout(r, 600));
+  const p = document.querySelector("[data-bot-panel]");
+  if (!p) throw new Error("no bot panel");
+  ${PANEL_BOX}
+  if (!open || open.getAttribute("data-section") !== "face") throw new Error("a plain open is on " + (open ? open.getAttribute("data-section") : "no tab") + ", not the Face tab");
+  if (!p.querySelector("[data-bot-tab=face] [data-settings=name] canvas[data-face]")) throw new Error("the bot is not drawn on its Face tab");
+  inside("the name's Save button", p.querySelector("[data-settings=name] button"));
+  inside("the colours", p.querySelector("[data-settings=face] [data-color]"));
+  for (const g of ["Shape", "Colour", "Eyes", "Temper"]) { const on = p.querySelectorAll("[data-settings=face] [role=radiogroup][aria-label=" + g + "] [aria-checked=true]").length; if (on !== 1) throw new Error(g + " has " + on + " options selected, not the bot's one"); }
+  if ((p.textContent || "").includes("From the name")) throw new Error("the Face tab still offers From the name");
+})()`;
+
+/** A plugin's tab (MOSS Voice's, the fake engine's one plugin with settings for a bot): under the thin line below MOSS's own tabs, its
+ *  rows in one label style, every switch at its row's right edge, every control inside the panel. */
+const PLUGIN_TAB_CHECK = `(async () => {
+  await new Promise((r) => setTimeout(r, 600));
+  const p = document.querySelector("[data-bot-panel]");
+  if (!p) throw new Error("no bot panel");
+  ${PANEL_BOX}
+  if (!open || open.getAttribute("data-section") !== "plugin:moss/voice") throw new Error("the panel is not on MOSS Voice's tab");
+  const line = [...p.querySelectorAll("[role=tablist] > li")].filter((li) => li.hasAttribute("data-group-end")).map((li) => li.querySelector("[role=tab]").getAttribute("data-section"));
+  if (line.join() !== "archive") throw new Error("the thin line is under " + (line.join() || "no tab") + ", not under Archive and delete");
+  if (!p.querySelector("[data-plugin-settings='moss/voice'] [data-bot-setting]")) throw new Error("no MOSS Voice rows on its tab");
+  const fonts = new Set([...p.querySelectorAll(".ma2-row__label")].map((e) => { const c = getComputedStyle(e); return c.fontSize + " " + c.fontWeight + " " + c.color; }));
+  if (fonts.size !== 1) throw new Error("row labels in " + fonts.size + " styles: " + [...fonts].join(" | "));
+  for (const sw of p.querySelectorAll(".ma2-switch")) { const row = sw.closest(".ma2-row"); if (!row) throw new Error("a switch outside a row"); const a = sw.getBoundingClientRect(), b = row.getBoundingClientRect(); if (Math.abs(a.right - b.right) > 2) throw new Error("a switch not at its row's right (" + Math.round(b.right - a.right) + "px)"); }
+  for (const c of p.querySelectorAll("[data-plugin-settings] select, [data-plugin-settings] .ma2-switch")) inside("a MOSS Voice control", c);
+})()`;
+
+/** The long-model scene's check, on the Model tab: the menus inside the panel's box (Settings' size), "Runs on" on one line; any miss
+ *  throws, and the render fails. */
+const LONG_MODEL_CHECK = `(async () => {
+  await new Promise((r) => setTimeout(r, 800));
+  const p = document.querySelector("[data-bot-panel]");
+  if (!p) throw new Error("no bot panel");
+  ${PANEL_BOX}
+  if (!open || open.getAttribute("data-section") !== "model") throw new Error("the panel is not on its Model tab");
+  const model = p.querySelector("[data-model-picker]");
+  if (!model) throw new Error("no Runs on menu");
+  if (![...model.options].some((o) => (o.textContent || "").length >= 130)) throw new Error("the model list holds no title of about 140 characters");
   inside("the Runs on menu", model);
   inside("the Speed menu", p.querySelector("[data-speed-picker]"));
   inside("the Effort menu", p.querySelector("[data-effort-picker]"));
-  inside("the name's Save button", p.querySelector("[data-settings=name] button"));
   const label = p.querySelector("[data-settings=model] .ma2-row__label");
   if (!label) throw new Error("no Runs on label");
   const range = document.createRange();
@@ -501,12 +544,13 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-tab-levels", go: { page: "settings", section: "levels", strip: false } },
   { name: "settings-tab-archived", go: { page: "settings", section: "archived", strip: false } },
   { name: "settings-tab-help", go: { page: "settings", section: "account", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-help-mark] button"); if (!m) throw new Error("no question mark on Account"); m.focus(); })()` },
-  // One row style in a bot's panel: every row label in one font, every switch at its row's right edge.
-  { name: "settings-tab-bot-panel", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const p = document.querySelector("[data-bot-panel]"); if (!p) throw new Error("no bot panel"); const fonts = new Set([...p.querySelectorAll(".ma2-row__label")].map((e) => { const c = getComputedStyle(e); return c.fontSize + " " + c.fontWeight + " " + c.color; })); if (fonts.size !== 1) throw new Error("row labels in " + fonts.size + " styles: " + [...fonts].join(" | ")); for (const sw of p.querySelectorAll(".ma2-switch")) { const row = sw.closest(".ma2-row"); if (!row) throw new Error("a switch outside a row"); const a = sw.getBoundingClientRect(), b = row.getBoundingClientRect(); if (Math.abs(a.right - b.right) > 2) throw new Error("a switch not at its row's right (" + Math.round(b.right - a.right) + "px)"); } })()` },
-  // A bot's panel whose model has a title of about 140 characters (the fake engine's long model list): Runs on, Speed and Effort and the
-  // name's Save button all lie inside the panel's box (720 px wide at the usual size), and "Runs on" stays on one line. The old grid's
-  // column grew to the long menu and pushed them past the panel's right edge.
-  { name: "settings-tab-bot-panel-long-model", models: "long", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: LONG_MODEL_CHECK },
+  // A bot's panel, drawn as Settings is: a plain open is on its Face tab (the bot, its name, its traits), whatever tab was open last.
+  { name: "settings-tab-bot-panel", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: FACE_CHECK },
+  // A plugin's tab: MOSS Voice's rows for Juniper, under the thin line below MOSS's own tabs, one label style, switches at the right.
+  { name: "settings-tab-bot-panel-plugin", go: { bot: "juniper", botPanel: "juniper", botTab: "plugin:moss/voice", panel: false, strip: false }, run: PLUGIN_TAB_CHECK },
+  // The Model tab with a model title of about 140 characters (the fake engine's long model list): Runs on, Speed and Effort all lie
+  // inside the panel's box, and "Runs on" stays on one line. The old grid's column grew to the long menu and pushed them past its edge.
+  { name: "settings-tab-bot-panel-long-model", models: "long", go: { bot: "juniper", botPanel: "juniper", botTab: "model", panel: false, strip: false }, run: LONG_MODEL_CHECK },
   { name: "settings-tab-bot-menu", go: { bot: "juniper", botPanel: false, panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 400)); const row = document.querySelector('[data-bot-row="juniper"]'); if (!row) throw new Error("no Juniper in the list"); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + 30 })); await new Promise((r2) => setTimeout(r2, 200)); if (!document.querySelector("[data-bot-menu]")) throw new Error("no menu on a secondary click"); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
   // A running turn's one line: thinking, the browser, a file's name, a site's host.
@@ -515,7 +559,7 @@ export const SCENES: readonly Scene[] = [
   { name: "status-web", go: { bot: "ada", panel: false, strip: false } },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   { name: "routine-edit", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-routine-edit]").click()` },
-  { name: "memory", go: { page: "settings", bot: "juniper", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
+  { name: "memory", go: { page: "settings", bot: "juniper", botTab: "memory", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
   { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
   { name: "card-refused", go: { bot: "juniper", panel: false, strip: false }, said: { card: "card_juniper_book", words: "Another window is covering the button: bring MOSS to the front, then press again." } },
   // The owner's points in MOSS (MOSS_RENDER_SCENES=polish-; the render names a long bot then, so a name is cut): 3, one dividing line
@@ -530,7 +574,7 @@ export const SCENES: readonly Scene[] = [
   // The README's pictures (MOSS_RENDER_SCENES=readme-, the fake engine's README world): light, the usual size, `<scene>.png`
   // with the words of every frame beside it in `<scene>.txt`. A run with no prefix leaves them out.
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
-  { name: "readme-bot-settings", go: { page: "settings", bot: "juniper", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-settings=effort]")) throw new Error("no Effort on Juniper's page"); })()` },
+  { name: "readme-bot-settings", go: { page: "settings", bot: "juniper", botTab: "model", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-settings=effort]")) throw new Error("no Effort on Juniper's page"); })()` },
   { name: "readme-plugins", go: { page: "plugins", strip: false } },
   { name: "readme-approval", go: { bot: "juniper", panel: false, strip: false }, run: README_APPROVAL },
 ];
@@ -586,6 +630,9 @@ const MEASURE = `(() => {
   return { over, page: { scrollWidth: Math.max(r.scrollWidth, b.scrollWidth), clientWidth: r.clientWidth }, innerWidth: window.innerWidth };
 })()`;
 
+/** The theme a render is drawing (light, then dark): while it is set, main's applyTheme leaves the window's theme alone. */
+export const renderTheme: { held?: "light" | "dark" } = {};
+
 export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir: string; log: (l: string) => void; logLines: string[] }): Promise<void> {
   const { win, engine } = o;
   mkdirSync(o.dir, { recursive: true });
@@ -628,6 +675,9 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     };
     // Layout does not depend on the colours: the measure looks at the light theme only.
     for (const theme of process.env.MOSS_RENDER_MEASURE === "1" || readme ? ["light" as const] : ["light", "dark"] as const) {
+      // The render's theme holds: a page that reads the person's look (the window at each load, Settings at each open) no longer
+      // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
+      renderTheme.held = theme;
       nativeTheme.themeSource = theme;
       for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : readme ? SIZES.slice(0, 1) : SIZES) {
         win.setContentSize(size.width, size.height);

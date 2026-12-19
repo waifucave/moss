@@ -428,13 +428,28 @@ public struct Card: Identifiable, Codable, Hashable, Sendable {
 
 // MARK: Pairing and events
 
-/// The computer a phone is paired with.
+/// The computer (active host) a phone is paired with.
 public struct PairedComputer: Hashable, Sendable {
+    public var id: String
     public var name: String
     public var deviceName: String
     /// When the link last carried anything (epoch ms), if it ever has.
     public var lastSeen: Int64?
-    public init(name: String, deviceName: String, lastSeen: Int64? = nil) { self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen }
+    public init(id: String = "default", name: String, deviceName: String, lastSeen: Int64? = nil) {
+        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen
+    }
+}
+
+/// One paired MOSS host (home) kept on this phone.
+public struct PairedHost: Identifiable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+    public var deviceName: String
+    public var lastSeen: Int64?
+    public var isActive: Bool
+    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false) {
+        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive
+    }
 }
 
 /// What a scanned code starts: the id of the pairing and the four words both screens show.
@@ -472,6 +487,8 @@ public enum EngineEvent: Hashable, Sendable {
     case noticesChanged([EngineNotice], gone: Bool)
     /// Settings of one environment changed (`settings_changed`): re-read `settings.list`.
     case settingsChanged(computer: String, ids: [String])
+    /// The active host changed (switched, added, removed, or revoked); `nil` when no host remains paired.
+    case hostChanged(PairedComputer?)
     /// Events were dropped before this phone read them (the core's queue overflowed, `Lagged`): an open conversation reads
     /// its page again, so nothing that went past unseen stays missing.
     case eventsMissed

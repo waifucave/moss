@@ -147,6 +147,8 @@ export interface ComputerUseControl {
   /** Wake triggers: how many the session has armed (the session list's mark), and the Mac's [Stop waiting]. */
   wakesArmed?(sessionId: string): number;
   wakesCancel?(sessionId: string, wakeId: string): boolean;
+  /** Is the helper present on this computer (`HelperClient.present`)? The `computer_v2` capability is listed as live only then. */
+  helperPresent?(): boolean;
 }
 
 export interface ComputerUseRuntime {
@@ -548,6 +550,7 @@ export function createComputerUseRuntime(deps: ComputerUseRuntimeDeps): Computer
       // Turned off from the app: the armed triggers end now, not at the next poll.
       if (p.wakes === false || p.enabled === false) wakeRegistry.checkSettings();
     },
+    helperPresent: () => helper.present(),
     wakesArmed: (sessionId) => wakeRegistry.countFor(sessionId),
     wakesCancel: (sessionId, wakeId) => wakeRegistry.cancel(sessionId, wakeId, "user"),
   };

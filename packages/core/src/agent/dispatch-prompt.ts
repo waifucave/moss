@@ -36,9 +36,11 @@
  */
 export type DispatchComputerTool = "ComputerV2" | "Computer";
 
-export function dispatchSystemPrompt(opts: { exaKeyPresent?: boolean; computerOffered?: boolean | DispatchComputerTool } = {}): string {
+export function dispatchSystemPrompt(opts: { exaKeyPresent?: boolean; computerOffered?: boolean | DispatchComputerTool | "unavailable" } = {}): string {
   const search = opts.exaKeyPresent !== false ? "Search" : "WebSearch";
-  const computerTool: DispatchComputerTool | undefined = opts.computerOffered === false ? undefined
+  // `"unavailable"` (the tool's helper is not on this computer, or this computer cannot run it): no tool is
+  // named and no line says it is turned off — it is not off in Settings, it is not here.
+  const computerTool: DispatchComputerTool | undefined = opts.computerOffered === false || opts.computerOffered === "unavailable" ? undefined
     : opts.computerOffered === "Computer" ? "Computer" : "ComputerV2";
   const computer = computerTool !== undefined;
   return [
@@ -66,7 +68,7 @@ export function dispatchSystemPrompt(opts: { exaKeyPresent?: boolean; computerOf
         "Click by the ref that state() or find() gives you — on a browser tab, inspect([x, y]) turns a point in a screenshot into one; a bare point click is the last resort. After a click meant to open or navigate something, check that it did (the page's address — Safari's extras.currentURL(), a tab's url() —, the window title, or state()) before telling the user it happened, or that it didn't.",
       ]
       : []),
-    ...(computer
+    ...(computer || opts.computerOffered === "unavailable"
       ? []
       : ["Computer use is turned off, so you cannot see the screen or use the keyboard and pointer. If the user asks for that, tell them they can turn it on in Settings → Computer Use (`computerUse.enabled` in settings.json); it takes effect the next time this session starts."]),
     "",

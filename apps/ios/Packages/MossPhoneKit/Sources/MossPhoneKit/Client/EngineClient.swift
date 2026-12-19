@@ -109,6 +109,13 @@ public protocol EngineClient: AnyObject, Sendable {
     func connectionState() async -> ConnectionState
     func unpair() async
 
+    /// Every paired host kept by this app, in order, with the active one marked.
+    func hosts() async -> [PairedHost]
+    /// Switches the active host: disconnects the previous host's link and connects only to `id`.
+    func selectHost(id: String) async throws -> PairedComputer
+    /// Removes one host (active or inactive) and wipes its keys. Returns the newly active host, or `nil` when none remain.
+    func removeHost(id: String) async -> PairedComputer?
+
     /// `events.subscribe`: what happens next, until the stream is dropped.
     func events() async -> AsyncStream<EngineEvent>
 
@@ -170,4 +177,17 @@ public extension EngineClient {
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
+    /// Single-host fallback for clients that do not track multiple hosts.
+    func hosts() async -> [PairedHost] {
+        guard let c = await pairedComputer else { return [] }
+        return [PairedHost(id: c.id, name: c.name, deviceName: c.deviceName, lastSeen: c.lastSeen, isActive: true)]
+    }
+    func selectHost(id: String) async throws -> PairedComputer {
+        guard let c = await pairedComputer, c.id == id else { throw PairingError.unreachable }
+        return c
+    }
+    func removeHost(id: String) async -> PairedComputer? {
+        await unpair()
+        return nil
+    }
 }

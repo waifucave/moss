@@ -279,21 +279,48 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         watched.append(id)
         return FakeTabWatch(pieces: [.config(codec: .jpeg, width: 10, height: 10, codecString: "jpeg")])
     }
+    var disconnected = 0
     func state() -> LinkState { .up }
     func networkChanged() {}
-    func disconnect() {}
+    func disconnect() { lock.withLock { disconnected += 1 } }
+}
+
+final class FakePairing: PairingLink, @unchecked Sendable {
+    let words: [String]
+    let computerName: String
+    let onConfirm: @Sendable () -> LinkComputer
+    var rejected = false
+    init(computerName: String, words: [String] = ["oak", "river", "linen", "stone"], onConfirm: @escaping @Sendable () -> LinkComputer) {
+        self.computerName = computerName
+        self.words = words
+        self.onConfirm = onConfirm
+    }
+    func confirm() async throws -> LinkComputer { onConfirm() }
+    func reject() async { rejected = true }
 }
 
 final class FakeCore: CoreLink, @unchecked Sendable {
     let conn: FakeConnection
     var computers: [LinkComputer]
-    init(_ conn: FakeConnection, computers: [LinkComputer]) { self.conn = conn; self.computers = computers }
+    var nextPairingComputer: LinkComputer?
+    var shutdowns = 0
+    init(_ conn: FakeConnection, computers: [LinkComputer], nextPairingComputer: LinkComputer? = nil) {
+        self.conn = conn
+        self.computers = computers
+        self.nextPairingComputer = nextPairingComputer
+    }
     var deviceName: String { "iPhone" }
     func pairedComputers() throws -> [LinkComputer] { computers }
-    func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink { throw LinkError.invalid("not a code") }
+    func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink {
+        guard let next = nextPairingComputer else { throw LinkError.invalid("not a code") }
+        return FakePairing(computerName: next.name) { [weak self] in
+            self?.computers.append(next)
+            return next
+        }
+    }
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink { conn }
     func forgetComputer(_ id: String) throws { computers.removeAll { $0.id == id } }
-    func shutdown() async {}
+    func shutdown() async { shutdowns += 1 }
 }
 
 final class ClientTests: XCTestCase {
@@ -780,5 +807,140 @@ final class ClientTests: XCTestCase {
             ThinkingBlock(blockId: "b2", live: false, title: "Reading the files", text: "All of them.", durationMs: 900),
         ], "an unchanged live title is told once")
         XCTAssertEqual(Set(told.filter { $0.role == .thinking }.map(\.id)), ["c9#thinking:b2"])
+    }
+
+    func testMultiHostUpgradeAddSwitchRemoveAndPrefixIsolation() async throws {
+        final class StoreState: @unchecked Sendable {
+            let lock = NSLock()
+            var indexData: Data?
+            var coresByPrefix: [String: FakeCore] = [:]
+            var wipedPrefixes: [String] = []
+            var fullWipes = 0
+            var studioConn = FakeConnection()
+            var secondConn = FakeConnection()
+        }
+        let store = StoreState()
+        store.studioConn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s_alpha")]
+        store.secondConn.botList = [Bot(id: "cedar", name: "Cedar", mainSession: "s_cedar")]
+        let legacyCore = FakeCore(store.studioConn, computers: [LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 1)])
+        store.coresByPrefix[""] = legacyCore
+
+        let factory = CoreFactory(
+            makeForPrefix: { prefix in
+                store.lock.withLock {
+                    if let existing = store.coresByPrefix[prefix] { return existing }
+                    let created = FakeCore(store.secondConn, computers: [], nextPairingComputer: LinkComputer(id: "c_ws", name: "Workstation", app: .moss, pairedAt: 2))
+                    store.coresByPrefix[prefix] = created
+                    return created
+                }
+            },
+            wipePrefix: { prefix in
+                store.lock.withLock {
+                    store.wipedPrefixes.append(prefix)
+                    store.coresByPrefix[prefix] = nil
+                }
+            },
+            wipeStore: {
+                store.lock.withLock {
+                    store.fullWipes += 1
+                    store.indexData = nil
+                    store.coresByPrefix = [:]
+                }
+            },
+            loadIndex: { store.lock.withLock { store.indexData } },
+            saveIndex: { d in store.lock.withLock { store.indexData = d } },
+            deleteIndex: { store.lock.withLock { store.indexData = nil } }
+        )
+
+        let c = CoreEngineClient(factory: factory, app: .moss)
+
+        // 1. Seamless upgrade from legacy single pairing: Studio appears as the only active host.
+        let initialHosts = await c.hosts()
+        XCTAssertEqual(initialHosts.count, 1)
+        XCTAssertEqual(initialHosts[0].id, "default")
+        XCTAssertEqual(initialHosts[0].name, "Studio")
+        XCTAssertTrue(initialHosts[0].isActive)
+        XCTAssertNotNil(store.lock.withLock { store.indexData }, "upgrade persists host index in the same store")
+
+        let studioBots = try await c.bots()
+        XCTAssertEqual(studioBots.map(\.id), ["alpha"])
+
+        // 2. Add a second host: gets its own isolated prefix; Studio's link disconnects and Workstation connects.
+        let proposal = try await c.beginPairing(code: "moss:1:ABCDEFGHIJKLMNOPQRSTUVWX")
+        XCTAssertEqual(proposal.computer, "Workstation")
+        let added = try await c.confirmPairing(proposal)
+        XCTAssertEqual(added.name, "Workstation")
+        XCTAssertNotEqual(added.id, "default")
+        XCTAssertEqual(store.studioConn.disconnected, 1, "previous host link disconnects when switching to new host")
+
+        let twoHosts = await c.hosts()
+        XCTAssertEqual(twoHosts.map(\.name), ["Studio", "Workstation"])
+        XCTAssertEqual(twoHosts.map(\.isActive), [false, true])
+
+        let wsBots = try await c.bots()
+        XCTAssertEqual(wsBots.map(\.id), ["cedar"], "only active host's bots are returned")
+
+        // 3. Switch back to Studio: Workstation disconnects; Studio reconnects cleanly.
+        let back = try await c.selectHost(id: "default")
+        XCTAssertEqual(back.name, "Studio")
+        XCTAssertEqual(store.secondConn.disconnected, 1, "previous host link disconnects on switch")
+        let studioBotsAgain = try await c.bots()
+        XCTAssertEqual(studioBotsAgain.map(\.id), ["alpha"])
+
+        // 4. Remove inactive host (Workstation): wipes ONLY Workstation's prefix; Studio stays active and untouched.
+        let afterRemoveInactive = await c.removeHost(id: added.id)
+        XCTAssertEqual(afterRemoveInactive?.id, "default")
+        XCTAssertEqual(store.lock.withLock { store.wipedPrefixes }, ["host:\(added.id):"])
+        XCTAssertEqual(store.lock.withLock { store.fullWipes }, 0, "removing one host must not wipe the whole store")
+        let remainingHosts = await c.hosts()
+        XCTAssertEqual(remainingHosts.map(\.name), ["Studio"])
+
+        // 5. Remove the last host (Studio): wipes the whole store and leaves unpaired.
+        let afterRemoveLast = await c.removeHost(id: "default")
+        XCTAssertNil(afterRemoveLast)
+        XCTAssertEqual(store.lock.withLock { store.fullWipes }, 1, "removing the last host wipes the entire Keychain service")
+        let noHosts = await c.hosts()
+        XCTAssertTrue(noHosts.isEmpty)
+    }
+
+    func testKeychainNamesAndDeleteMatchingOnlyRemovesMatchingPrefix() throws {
+        final class MemKeychain: @unchecked Sendable {
+            var items: [String: Data] = [
+                "hosts": Data([1]),
+                "device-key": Data([2]),
+                "host:h2:device-key": Data([3]),
+                "host:h2:pair-key:abc": Data([4]),
+            ]
+        }
+        let mem = MemKeychain()
+        let kc = KeychainItems(service: "t", api: .init(
+            copyMatching: { query, out in
+                let q = query as NSDictionary
+                if (q[kSecReturnAttributes as String] as? Bool) == true {
+                    let arr = mem.items.keys.map { [kSecAttrAccount as String: $0] }
+                    out?.pointee = arr as CFArray
+                    return arr.isEmpty ? errSecItemNotFound : errSecSuccess
+                }
+                if let acct = q[kSecAttrAccount as String] as? String, let d = mem.items[acct] {
+                    out?.pointee = d as CFData
+                    return errSecSuccess
+                }
+                return errSecItemNotFound
+            },
+            add: { _ in errSecSuccess },
+            update: { _, _ in errSecSuccess },
+            delete: { query in
+                let q = query as NSDictionary
+                if let acct = q[kSecAttrAccount as String] as? String {
+                    mem.items[acct] = nil
+                } else {
+                    mem.items = [:]
+                }
+                return errSecSuccess
+            }
+        ))
+
+        try kc.deleteMatching { $0.hasPrefix("host:h2:") }
+        XCTAssertEqual(Set(try kc.names()), ["hosts", "device-key"])
     }
 }

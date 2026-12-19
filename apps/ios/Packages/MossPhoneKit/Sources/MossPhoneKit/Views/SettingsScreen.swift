@@ -1,17 +1,31 @@
 import SwiftUI
+import UIKit
 
-/// Settings: every environment's settings from the one settings list, plus this phone's pairing, Screen, Unpair, and About rows.
+/// Settings: paired hosts, every environment's settings from the one settings list, plus this phone's pairing, Screen, Unpair, and About rows.
 public struct SettingsScreen: View {
     @Bindable var model: SettingsModel
     let appName: String
+    let simulatedCamera: Bool
+    let onHostChanged: ((PairedComputer?, String?) -> Void)?
     let onUnpaired: () -> Void
     let onDone: () -> Void
     @Environment(\.nowMs) private var nowOverride
     @State private var helpEntry: SettingsEntry?
+    @State private var showingAddHost = false
+    @State private var addHostModel: PairingModel?
 
-    public init(model: SettingsModel, appName: String, onUnpaired: @escaping () -> Void, onDone: @escaping () -> Void) {
+    public init(
+        model: SettingsModel,
+        appName: String,
+        simulatedCamera: Bool = false,
+        onHostChanged: ((PairedComputer?, String?) -> Void)? = nil,
+        onUnpaired: @escaping () -> Void,
+        onDone: @escaping () -> Void
+    ) {
         self.model = model
         self.appName = appName
+        self.simulatedCamera = simulatedCamera
+        self.onHostChanged = onHostChanged
         self.onUnpaired = onUnpaired
         self.onDone = onDone
     }
@@ -21,6 +35,8 @@ public struct SettingsScreen: View {
     public var body: some View {
         NavigationStack {
             Form {
+                hostsSection
+
                 if model.olderMoss {
                     Section {
                         Text(model.olderMossLine)
@@ -40,9 +56,9 @@ public struct SettingsScreen: View {
 
                 Section {
                     if let c = model.computer {
-                        LabeledContent("Environment", value: c.name)
-                        LabeledContent("This phone", value: c.deviceName)
-                        LabeledContent("Status", value: model.lastSeenText(now: nowMs))
+                        FadingDetailRow(label: "Environment", value: c.name)
+                        FadingDetailRow(label: "This phone", value: c.deviceName)
+                        FadingDetailRow(label: "Status", value: model.lastSeenText(now: nowMs))
                     } else {
                         Text("Not paired").foregroundStyle(Theme.subtle)
                     }
@@ -66,7 +82,7 @@ public struct SettingsScreen: View {
                 } footer: { Text("This phone forgets the environment. To use \(appName) again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.").foregroundStyle(Theme.subtle) }
 
                 Section {
-                    LabeledContent("Version", value: model.version)
+                    FadingDetailRow(label: "Version", value: model.version)
                 } header: { FormHeader("About") }
             }
             // Room under the bar: the first section's header row sat inside the soft shadow of the bar's glass Done
@@ -76,9 +92,70 @@ public struct SettingsScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
             .confirmationDialog("Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
-                Button("Unpair", role: .destructive) { Task { await model.unpair(); onUnpaired() } }
+                Button("Unpair", role: .destructive) {
+                    let removedID = model.computer?.id
+                    Task {
+                        await model.unpair()
+                        if let next = model.computer {
+                            onHostChanged?(next, removedID)
+                        } else {
+                            onUnpaired()
+                        }
+                    }
+                }
                 Button("Cancel", role: .cancel) {}
             } message: { Text("You will have to scan the code on your environment again.") }
+            .confirmationDialog(
+                "Remove \(model.confirmingRemoveHost?.name ?? "this host")?",
+                isPresented: Binding(get: { model.confirmingRemoveHost != nil }, set: { if !$0 { model.cancelRemoveHost() } }),
+                titleVisibility: .visible,
+                presenting: model.confirmingRemoveHost
+            ) { _ in
+                Button("Remove", role: .destructive) {
+                    Task {
+                        guard let res = await model.confirmRemoveHost() else { return }
+                        if res.switched {
+                            if let next = res.nextActive {
+                                onHostChanged?(next, res.removedID)
+                            } else {
+                                onUnpaired()
+                            }
+                        } else {
+                            onHostChanged?(res.nextActive, res.removedID)
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) { model.cancelRemoveHost() }
+            } message: { target in
+                if target.isActive && model.hosts.count > 1 {
+                    Text("This phone will forget \(target.name) and switch to another host. You will have to scan its code again to reconnect.")
+                } else if model.hosts.count <= 1 {
+                    Text("This phone will forget \(target.name). You will have to scan the code on your environment again.")
+                } else {
+                    Text("This phone will forget \(target.name). Your active host will stay connected.")
+                }
+            }
+            .sheet(isPresented: $showingAddHost) {
+                if let addHostModel {
+                    PairingScreen(
+                        model: addHostModel,
+                        appName: appName,
+                        simulatedCamera: simulatedCamera,
+                        onCancel: {
+                            showingAddHost = false
+                            self.addHostModel = nil
+                        },
+                        onPaired: { added in
+                            showingAddHost = false
+                            self.addHostModel = nil
+                            Task {
+                                await model.hostAdded(added)
+                                onHostChanged?(added, nil)
+                            }
+                        }
+                    )
+                }
+            }
             .alert(
                 helpEntry?.title ?? "",
                 isPresented: Binding(get: { helpEntry != nil }, set: { if !$0 { helpEntry = nil } }),
@@ -104,17 +181,83 @@ public struct SettingsScreen: View {
     }
 
     @ViewBuilder
+    private var hostsSection: some View {
+        Section {
+            ForEach(model.hosts) { host in
+                Button {
+                    guard !host.isActive else { return }
+                    Task {
+                        if let next = await model.switchHost(id: host.id) {
+                            onHostChanged?(next, nil)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(host.name)
+                            .foregroundStyle(Color.primary)
+                            .fadesWhenLong(wrapLines: 2)
+                        Spacer(minLength: 8)
+                        if host.isActive {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(Color.primary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.switchingHost)
+                .accessibilityLabel(host.name)
+                .accessibilityValue(host.isActive ? "Active" : "")
+                .accessibilityAddTraits(host.isActive ? [.isSelected] : [])
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button("Remove", role: .destructive) {
+                        model.requestRemoveHost(host)
+                    }
+                }
+            }
+            Button {
+                addHostModel = model.pairingModelForAddHost()
+                showingAddHost = true
+            } label: {
+                Text("Add a host")
+                    .foregroundStyle(Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings-add-host-button")
+            if let hostError = model.hostError {
+                Text(hostError)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtle)
+            }
+        } header: { FormHeader("Hosts") }
+    }
+
+    @ViewBuilder
     private var environmentSection: some View {
         Section {
             if model.environments.count > 1 {
-                Picker("Environment", selection: $model.selectedEnvironment) {
-                    ForEach(model.environments) { env in
-                        Text(env.online ? env.computer : "\(env.computer) (Offline)")
-                            .tag(env.computer)
-                    }
+                FadingLabeledControl(label: "Environment") {
+                    FadingMenuPicker(
+                        accessibilityLabel: "Environment",
+                        currentTitle: model.selectedList?.computer ?? "",
+                        options: model.environments.map { env in
+                            MenuOption(
+                                id: env.computer,
+                                title: env.online ? env.computer : "\(env.computer) (Offline)",
+                                selected: env.computer == model.selectedList?.computer
+                            )
+                        },
+                        onSelect: { selected in
+                            model.selectedEnvironment = selected
+                        }
+                    )
                 }
             } else if let only = model.selectedList {
-                LabeledContent("Environment", value: only.computer)
+                FadingDetailRow(label: "Environment", value: only.computer)
             }
             if let offline = model.offlineAsOfText(now: nowMs) {
                 Text(offline)
@@ -168,6 +311,7 @@ private struct SettingEntryRow: View {
                             rowLayout {
                                 Text(model.displayTitle(forChoice: entry))
                                     .foregroundStyle(Theme.subtle)
+                                    .fadesWhenLong(wrapLines: 2)
                                     .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                             }
                         }
@@ -175,45 +319,32 @@ private struct SettingEntryRow: View {
                         rowLayout {
                             Text(model.displayTitle(forChoice: entry))
                                 .foregroundStyle(Theme.subtle)
+                                .fadesWhenLong(wrapLines: 2)
+                                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                         }
                     }
                 } else {
                     let options = model.choices(for: entry)
-                    if editable {
-                        let selection = Binding<SettingValue>(
-                            get: { entry.value ?? .null },
-                            set: { newVal in Task { await model.choose(entry, value: newVal) } }
-                        )
-                        if entry.help == nil {
-                            Picker(entry.title, selection: selection) {
-                                if let current = entry.value, !options.contains(where: { $0.value == current }) {
-                                    Text(current.displayText).tag(current)
-                                } else if entry.value == nil {
-                                    Text("None").tag(SettingValue.null)
+                    let current = model.displayTitle(forChoice: entry)
+                    rowLayout {
+                        if editable {
+                            FadingMenuPicker(
+                                accessibilityLabel: entry.title,
+                                currentTitle: current,
+                                options: options.map { choice in
+                                    MenuOption(id: choice.id, title: choice.title, selected: choice.value == entry.value)
+                                },
+                                onSelect: { pickedId in
+                                    if let choice = options.first(where: { $0.id == pickedId }) {
+                                        Task { await model.choose(entry, value: choice.value, choice: choice) }
+                                    }
                                 }
-                                ForEach(options) { choice in
-                                    Text(choice.title).tag(choice.value)
-                                }
-                            }
+                            )
                         } else {
-                            rowLayout {
-                                Picker(entry.title, selection: selection) {
-                                    if let current = entry.value, !options.contains(where: { $0.value == current }) {
-                                        Text(current.displayText).tag(current)
-                                    } else if entry.value == nil {
-                                        Text("None").tag(SettingValue.null)
-                                    }
-                                    ForEach(options) { choice in
-                                        Text(choice.title).tag(choice.value)
-                                    }
-                                }
-                                .labelsHidden()
-                            }
-                        }
-                    } else {
-                        rowLayout {
-                            Text(model.displayTitle(forChoice: entry))
+                            Text(current)
                                 .foregroundStyle(Theme.subtle)
+                                .fadesWhenLong(wrapLines: 2)
+                                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                         }
                     }
                 }
@@ -244,6 +375,8 @@ private struct SettingEntryRow: View {
                     } else {
                         Text(entry.value?.displayText ?? "—")
                             .foregroundStyle(Theme.subtle)
+                            .fadesWhenLong(wrapLines: 2)
+                            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                     }
                 }
 
@@ -272,6 +405,8 @@ private struct SettingEntryRow: View {
                     } else {
                         Text(entry.value?.displayText ?? "—")
                             .foregroundStyle(Theme.subtle)
+                            .fadesWhenLong(wrapLines: 2)
+                            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                     }
                 }
 
@@ -314,6 +449,7 @@ private struct SettingEntryRow: View {
                 rowLayout {
                     Text(entry.value?.displayText ?? "—")
                         .foregroundStyle(Theme.subtle)
+                        .fadesWhenLong(wrapLines: 2)
                         .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                 }
 
@@ -330,7 +466,7 @@ private struct SettingEntryRow: View {
                 Text(errorText)
                     .font(.footnote)
                     .foregroundStyle(Theme.subtle)
-                    .lineLimit(1)
+                    .fadesWhenLong(wrapLines: 2)
             }
         }
     }
@@ -351,6 +487,7 @@ private struct SettingEntryRow: View {
         } else {
             HStack(alignment: .center, spacing: 8) {
                 titleBar
+                    .layoutPriority(1)
                 Spacer(minLength: 8)
                 control()
             }
@@ -415,6 +552,7 @@ private struct SettingsChoicePickerScreen: View {
                         HStack {
                             Text(choice.title)
                                 .foregroundStyle(Color.primary)
+                                .fadesWhenLong(wrapLines: 2)
                             Spacer()
                             if choice.value == currentEntry.value {
                                 Image(systemName: "checkmark")
@@ -434,7 +572,7 @@ private struct SettingsChoicePickerScreen: View {
                     Text(err)
                         .font(.footnote)
                         .foregroundStyle(Theme.subtle)
-                        .lineLimit(1)
+                        .fadesWhenLong(wrapLines: 2)
                 }
             }
         }
@@ -443,5 +581,128 @@ private struct SettingsChoicePickerScreen: View {
         .searchable(text: $query, prompt: "Search")
         .task { await model.loadChoices(for: currentEntry) }
         .tint(Theme.accent)
+    }
+}
+
+/// A read-only label/value row whose value fades at its trailing end when long instead of showing an ellipsis.
+private struct FadingDetailRow: View {
+    let label: String
+    let value: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        FadingLabeledControl(label: label) {
+            Text(value)
+                .foregroundStyle(Theme.subtle)
+                .fadesWhenLong(wrapLines: 2)
+                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A horizontal label + trailing control row at normal sizes, stacked cleanly at accessibility text sizes.
+private struct FadingLabeledControl<Control: View>: View {
+    let label: String
+    @ViewBuilder let control: () -> Control
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(label).foregroundStyle(Color.primary)
+                control()
+            }
+        } else {
+            HStack(alignment: .center, spacing: 8) {
+                Text(label)
+                    .foregroundStyle(Color.primary)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(1)
+                Spacer(minLength: 8)
+                control()
+            }
+        }
+    }
+}
+
+/// One option in `FadingMenuPicker`.
+private struct MenuOption: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let selected: Bool
+}
+
+/// Draws a fading trailing value (never an ellipsis) backed by a native UIKit system menu button
+/// whose `accessibilityLabel` and `accessibilityValue` are explicitly set.
+private struct FadingMenuPicker: View {
+    let accessibilityLabel: String
+    let currentTitle: String
+    let options: [MenuOption]
+    let onSelect: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(currentTitle)
+                .foregroundStyle(Theme.subtle)
+                .fadesWhenLong(wrapLines: 2)
+                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption2)
+                .foregroundStyle(Theme.subtle)
+                .fixedSize()
+                .accessibilityHidden(true)
+        }
+        .frame(minWidth: 44, minHeight: 44, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+        .accessibilityHidden(true)
+        .overlay {
+            SystemMenuOverlay(
+                accessibilityLabel: accessibilityLabel,
+                accessibilityValue: currentTitle,
+                options: options,
+                onSelect: onSelect
+            )
+        }
+    }
+}
+
+private struct SystemMenuOverlay: UIViewRepresentable {
+    let accessibilityLabel: String
+    let accessibilityValue: String
+    let options: [MenuOption]
+    let onSelect: (String) -> Void
+
+    final class Coordinator {
+        var onSelect: (String) -> Void
+        init(onSelect: @escaping (String) -> Void) { self.onSelect = onSelect }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onSelect: onSelect) }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .custom)
+        button.backgroundColor = .clear
+        button.showsMenuAsPrimaryAction = true
+        button.isAccessibilityElement = true
+        button.accessibilityTraits = .button
+        apply(to: button, coordinator: context.coordinator)
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        context.coordinator.onSelect = onSelect
+        apply(to: button, coordinator: context.coordinator)
+    }
+
+    private func apply(to button: UIButton, coordinator: Coordinator) {
+        button.accessibilityLabel = accessibilityLabel
+        button.accessibilityValue = accessibilityValue
+        let actions = options.map { option in
+            UIAction(title: option.title, state: option.selected ? .on : .off) { _ in
+                coordinator.onSelect(option.id)
+            }
+        }
+        button.menu = UIMenu(children: actions)
     }
 }

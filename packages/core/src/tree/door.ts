@@ -12,7 +12,7 @@ import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { HookSession, TurnHooks } from "../runtime-sdk/turn-loop/hooks";
 import { type AttachmentBook, computerTools, environmentIdOf, environmentsOf, matchEnvironment, runtimeComputerHints, type RuntimeComputerHintsSink, withEnvironmentName } from "./computer-tools";
 import type { HereJudge } from "./here-judge";
-import { treeBashFailed, type TreeRoute, type TreeRouteDeps, type TreeRouter } from "./route";
+import { phoneOnlyLine, treeBashFailed, type TreeRoute, type TreeRouteDeps, type TreeRouter } from "./route";
 import { ContractError } from "../contracts/common";
 import type { TreeFiles, TreeToolResult, TreeTools } from "./tools";
 import { TOOL_INPUT_CLOSED } from "./tool-input";
@@ -399,11 +399,23 @@ export class TreeDoor {
    *  it fits two; one it fits none of goes on as it was given, for the router's own refusal that names the environments. */
   environmentNameOf(id: string): { name: string } | { refused: string } {
     const tree = this.#tree;
-    const all = environmentsOf({ directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()] });
+    const all = environmentsOf({ directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()], ...(tree.phones === undefined ? {} : { phones: tree.phones() }) });
     const m = matchEnvironment(all, id, false);
     if ("found" in m) return { name: m.found.entry.name };
     if ("ambiguous" in m) return { refused: `environment_id ${id} fits ${m.ambiguous.length} environments: ${m.ambiguous.map((e) => `${e.entry.name} (${e.device ?? e.entry.environment_id})`).join(", ")}; name one by its full id` };
     return { name: id };
+  }
+
+  /** The one line a shell or file call answers when it would act on a phone (`phoneOnlyLine`): the attached one, or the call's own
+   *  `environment_id` when that names a phone; undefined otherwise. In memory. */
+  phoneLineFor(environmentId?: string): string | undefined {
+    if (this.#router.shell !== "attached") return undefined;
+    let phone: { name: string } | undefined = this.#router.attachedPhone;
+    if (environmentId !== undefined) {
+      const own = this.environmentNameOf(environmentId);
+      phone = "name" in own ? this.#tree.phones?.().find((p) => p.name === own.name) : undefined;
+    }
+    return phone === undefined ? undefined : phoneOnlyLine(phone.name, this.#tree.directory.self());
   }
 
   /** The environment_id of where this session runs. */
@@ -430,6 +442,7 @@ export class TreeDoor {
     if (router === undefined || tree === undefined || router.shell !== "attached") return [];
     return computerTools({
       router, directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()],
+      ...(tree.phones === undefined ? {} : { phones: () => tree.phones!() }),
       transfer: (input, signal) => this.#transferFiles(input, signal),
       attached: async (computer) => {
         // By device id, so a rename or a restart keeps it; by name only where no device is known.

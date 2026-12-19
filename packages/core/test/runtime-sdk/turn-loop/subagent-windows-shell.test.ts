@@ -86,7 +86,7 @@ describe("the moss subagent where the core serves the shell (Windows, the fence 
     }
   });
 
-  test("on Windows its fenced read-only Bash runs with no card while the fence is set up; a writing command, PowerShell and an escape are asked or refused", async () => {
+  test("on Windows its fenced read-only Bash or PowerShell runs with no card while the fence is set up; a writing command and an escape are asked or refused", async () => {
     const home = temp("moss-w8-home-");
     const root = temp("moss-w8-root-");
     const seen: Seen = {};
@@ -105,13 +105,17 @@ describe("the moss subagent where the core serves the shell (Windows, the fence 
       expect(await call("Bash", { command: "ls -la" })).toEqual({ behavior: "allow", asked: false });
       expect((await call("Bash", { command: "npm test" })).asked).toBe(true);
       expect((await call("Bash", { command: "ls > out.txt" })).asked).toBe(true);
-      expect((await call("PowerShell", { command: "Get-ChildItem" })).asked).toBe(true);
+      // PowerShell's equal rule: a read runs with no card, as Bash's `ls -la`; a writer or a redirection asks.
+      expect(await call("PowerShell", { command: "Get-ChildItem" })).toEqual({ behavior: "allow", asked: false });
+      expect((await call("PowerShell", { command: "Remove-Item x" })).asked).toBe(true);
+      expect((await call("PowerShell", { command: "gci > out.txt" })).asked).toBe(true);
       // Outside the sandbox is refused before any card, as for every agent's commands.
       const escape = await call("Bash", { command: "ls", dangerouslyDisableSandbox: true });
       expect(escape).toEqual({ behavior: "deny", asked: false });
       // The fence removed meanwhile: nothing is waved through, it asks.
       ready = false;
       expect((await call("Bash", { command: "ls -la" })).asked).toBe(true);
+      expect((await call("PowerShell", { command: "Get-ChildItem" })).asked).toBe(true);
     } finally {
       await session.stop();
     }
