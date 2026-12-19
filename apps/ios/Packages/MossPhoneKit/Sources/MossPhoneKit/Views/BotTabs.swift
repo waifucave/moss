@@ -35,7 +35,7 @@ struct BotTabs: View {
             } label: { Image(systemName: "calendar").accessibilityLabel("Routines") }
             Tab(value: BotTab.files) {
                 NavigationStack {
-                    BotFiles(model: model)
+                    BotFiles(model: model, client: client, botID: bot.id)
                         .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { controls?.open() } } }
                 }
                 .toolbarVisibility(.hidden, for: .tabBar)
@@ -50,13 +50,49 @@ struct BotTabs: View {
 
 private struct BotFiles: View {
     let model: ConversationModel
+    let client: any EngineClient
+    let botID: String
+    @State private var older = [ChatMessage]()
+    @State private var cursor: Int64?
+    @State private var scanned = false
     @State private var share: ShareFile?
     @State private var failed = false
     @State private var fetching = false
     @State private var paging = false
 
+    private static func carriesFiles(_ message: ChatMessage) -> Bool {
+        (message.role == .bot || message.role == .agent) && !message.files.isEmpty
+    }
+
+    private var replies: [ChatMessage] {
+        let live = model.messages.filter(Self.carriesFiles)
+        let ids = Set(live.map(\.id))
+        return (live + older.filter { !ids.contains($0.id) }).sorted { $0.at > $1.at }
+    }
+
+    /// The search cursor is independent of chat pagination. Keep only the file records here.
+    private func scan() async {
+        guard !paging else { return }
+        paging = true
+        defer { paging = false }
+        do {
+            repeat {
+                let page = try await client.searchPage(bot: botID, cursor: cursor)
+                guard !Task.isCancelled else { return }
+                let seen = Set(older.map(\.id))
+                let files = page.messages.filter { Self.carriesFiles($0) && !seen.contains($0.id) }
+                older.append(contentsOf: files)
+                scanned = true
+                let previous = cursor
+                cursor = page.next
+                if cursor == previous { cursor = nil }
+                if files.contains(where: { item in !model.messages.contains { $0.id == item.id } }) { break }
+            } while cursor != nil && !Task.isCancelled
+        } catch { if !Task.isCancelled { failed = true } }
+    }
+
     var body: some View {
-        let replies = model.messages.reversed().filter { ($0.role == .bot || $0.role == .agent) && !$0.files.isEmpty }
+        let replies = self.replies
         PhoneList {
             ForEach(replies) { message in
                 ReplyFilesRow(message: message) { file in
@@ -71,34 +107,19 @@ private struct BotFiles: View {
                 .buttonStyle(.plain)
                 .disabled(fetching)
             }
-            if model.hasEarlier {
-                Button("Look for older files") {
-                    paging = true
-                    Task {
-                        let first = model.messages.first?.id
-                        await model.loadEarlier()
-                        failed = model.hasEarlier && model.messages.first?.id == first
-                        paging = false
-                    }
-                }.disabled(paging || fetching)
+            if cursor != nil || (!scanned && model.hasEarlier) {
+                Button("Look for older files") { Task { await scan() } }
+                    .disabled(paging || fetching)
             }
         }
         .overlay {
             if !model.loaded || fetching || paging { ProgressView() }
-            else if replies.isEmpty && !model.hasEarlier {
+            else if replies.isEmpty && cursor == nil && (scanned || !model.hasEarlier) {
                 ContentUnavailableView(model.errorText ?? "No files", systemImage: "folder")
             }
         }
         .task(id: model.loaded) {
-            guard model.loaded else { return }
-            // An empty page does not mean an empty file history.
-            while !Task.isCancelled, model.hasEarlier, !model.messages.contains(where: { !$0.files.isEmpty && ($0.role == .bot || $0.role == .agent) }) {
-                paging = true
-                let before = model.messages.first?.id
-                await model.loadEarlier()
-                paging = false
-                if before == model.messages.first?.id { failed = model.hasEarlier; break }
-            }
+            if model.loaded && model.hasEarlier && replies.isEmpty && !scanned { await scan() }
         }
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
