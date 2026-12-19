@@ -690,6 +690,20 @@ export interface ModelCompleteResult {
  *  refusal is a plain error the caller may answer around, never a key, a provider answer or a session's words. */
 export interface ModelApi {
   complete(request: ModelCompleteRequest, opts?: CallOptions): Promise<ModelCompleteResult>;
+  /** Start a background child during a session tool call. Use full MCP tool names.
+   *  Only the engine can choose the report path and notify the calling session. */
+  background(request: BackgroundRequest): Promise<{ taskId: string }>;
+}
+
+export interface BackgroundRequest {
+  prompt: string;
+  tools: string[];
+  /** May only repeat the model named by the originating tool call. */
+  model?: string;
+  /** Defaults 5 minutes, 20 calls and 64 KiB. Ceilings 15 minutes, 60 calls and 256 KiB. */
+  timeoutMs?: number;
+  maxCalls?: number;
+  maxBytes?: number;
 }
 
 /** `tools.currentCaller` (a host half's, no capability): whose tool call it is serving right now, as the core recorded it. */

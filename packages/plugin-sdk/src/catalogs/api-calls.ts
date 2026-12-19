@@ -208,6 +208,7 @@ export const API_CALLS = {
    *  when the session's provider has no small model to run it. Absent a named model tag it runs on the session's
    *  provider's light model (the titles job's choice for that session's model). */
   "model.complete": { where: "host" },
+  "model.background": { where: "host" },
 } as const satisfies Record<ApiCallPath, ApiCallInfo>;
 
 /** Whether a plugin with these capabilities has a call, where it runs (§5.4: without the capability, the call doesn't

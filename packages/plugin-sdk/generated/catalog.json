@@ -3786,6 +3786,9 @@
     },
     "model.complete": {
       "where": "host"
+    },
+    "model.background": {
+      "where": "host"
     }
   },
   "deviceTurns": [

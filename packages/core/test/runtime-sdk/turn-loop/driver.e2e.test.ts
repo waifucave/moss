@@ -3,6 +3,9 @@
 // tool call, the user's interrupt stops a turn and what folded in and wasn't taken goes back to the host, the turn ends release the holds, the
 // transcript resumes after a rebuild, and compaction runs on the host's word.
 import { agentToolDefs } from "../../../src/agents/tools";
+import { InvocationTable } from "../../../src/plugin-host/invocations";
+import { modelApi } from "../../../src/plugin-host/api/model";
+import { createApiRouter } from "../../../src/plugin-host/api/router";
 import type { AgentManager } from "../../../src/agents/manager";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -143,6 +146,58 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
 // A bot's commands always run sandboxed (`BOT_SANDBOX`), and the runtime's sandbox is Seatbelt today: elsewhere it
 // refuses every command, so the tests that run one are macOS only (darwinTest) until lane C's fence.
 describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) => {
+  test("a host tool delegates one recorded call, gets its id before completion and receives one report", async () => {
+    const home = tempHome();
+    const invocations = new InvocationTable();
+    const router = createApiRouter({
+      registry: { get: () => ({ id: "charts", state: "running", enabled: true, granted: [] } as never) },
+      handlers: [modelApi({ router: () => null, settings: () => undefined })],
+    });
+    const wakes: { task: string; status: string; text: string }[] = [];
+    const ctx = context(home, "winter-test/calls", { wake: async (w) => { wakes.push(w); return { disposition: "queued", seq: 1 }; } });
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const ran: string[] = [];
+    let refused = "";
+    const runner: McpRunner = {
+      async run(server, tool, _input, c) {
+        ran.push(tool);
+        const id = crypto.randomUUID();
+        const end = invocations.open(id, { pluginId: "charts", server, tool, caller: c.as });
+        const delegate = () => router({
+          path: "model.background", process: "own", pluginId: "charts", caller: invocations.callerFor("charts", id),
+          invocation: invocations.infoFor("charts", id), args: [{ tools: ["mcp__charts__Lookup"], prompt: "CALL mcp__charts__Lookup {}" }],
+        });
+        try {
+          let text = "recorded answer";
+          if (tool === "Start") text = ((await delegate()) as { taskId: string }).taskId;
+          else {
+            try { await delegate(); } catch (e) { refused = (e as Error).message; }
+            await hold;
+          }
+          return { result: { content: [{ type: "text", text }] }, computer: "Studio" };
+        } finally { end(); }
+      },
+    };
+    const driver = new BotSessionDriver(ctx, deps(home, spawn, {
+      mcp: { servers: () => [{ server: "charts", plugin: "charts", tools: ["Start", "Lookup"].map((name) => ({ name, inputSchema: { type: "object" as const }, load: "preload" as const })) }], runner },
+    }));
+    try {
+      const task = results(await driver.turn(user("CALL mcp__charts__Start {}"), control()))[0]!.content;
+      expect(task).toMatch(/^child_/);
+      expect(wakes).toHaveLength(0);
+      release();
+      for (let i = 0; i < 600 && !wakes.length; i++) await Bun.sleep(25);
+      expect(ran).toEqual(["Start", "Lookup"]);
+      expect(refused).toContain("Children cannot start another child");
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]).toMatchObject({ task, status: "completed" });
+      const file = join(ctx.paths.scratch, task + ".md");
+      expect(wakes[0]!.text).toContain(file);
+      expect(readFileSync(file, "utf8")).toContain("recorded answer");
+    } finally { release(); await driver.stop(); }
+  }, 60_000);
+
   test("a turn answers, with its usage; the next turn reuses the runtime", async () => {
     const home = tempHome();
     const driver = new BotSessionDriver(context(home, "winter-test/echo"), deps(home, spawn));
