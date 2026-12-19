@@ -133,7 +133,8 @@
         "0003-text-ink-tests.patch": "b6d6bc283b241ecce692a0dc883316ed294bad382332c87a5f4e86aa3d2ca864",
         "0004-toolbar-fit-tests.patch": "9a2d39e3ec85e24958ee29f007584a57af4e1f6de65428da59cfc137f6e6c904",
         "0005-names-out.patch": "6ed9f393c23168065424999ca6f63b95492c1afd19ef8fc2e2ffb8538694e92e",
-        "0006-names-out.patch": "49502400472d2cd9c9491deeba9d159d8ec1dc7aef2b12ba9b930dc247228638"
+        "0006-names-out.patch": "49502400472d2cd9c9491deeba9d159d8ec1dc7aef2b12ba9b930dc247228638",
+        "0007-names-out.patch": "7f66bfe68665ac8df47205a16a34249b4b60b964d151bb3c320f9b0ba97cd05e"
       },
       "craftFonts": true
     }
