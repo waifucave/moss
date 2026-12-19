@@ -19,9 +19,9 @@ internal fun visibleActions(messages: List<ChatMessage>, expanded: Set<String>):
     for (message in messages) {
         val action = message.action
         if (action == null) { roots.add(message); continue }
-        if (action.failed != null) { results[action.callId] = action.failed; continue }
+        if (action.failed != null) { calls[action.callId]?.let { results[it.id] = action.failed }; continue }
         // Only a preceding call can be a parent. An older page can supply one later.
-        val parent = calls[action.parentCallId]
+        val parent = action.parentCallId?.let(calls::get)
         if (parent == null) roots.add(message)
         else children.getOrPut(parent.id) { mutableListOf() }.add(message)
         calls[action.callId] = message
@@ -35,7 +35,7 @@ internal fun visibleActions(messages: List<ChatMessage>, expanded: Set<String>):
                 val action = message.action
                 if (action == null) { add(message); continue }
                 val nested = children[message.id].orEmpty()
-                add(message.copy(action = action.copy(depth = depth, childCount = nested.size, failed = results[action.callId])))
+                add(message.copy(action = action.copy(depth = depth, childCount = nested.size, failed = results[message.id])))
                 if (message.id in expanded) nested.asReversed().forEach { stack.addLast(it to depth + 1) }
             }
         }

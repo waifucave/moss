@@ -809,6 +809,12 @@ class CoreEngineClient(
 
     // Bots
 
+    override suspend fun searchPage(bot: String, cursor: Long?): Pair<List<ChatMessage>, Long?> = io {
+        val page = c().conversation(bot, cursor, 60u)
+        val next = page.items.map { it.seq.toLong() }.filter { it >= 0 && !EarlierShown.isShown(it) }.minOrNull()
+        page.items.mapNotNull { Typed.message(it, true, ::deviceName) } to next?.takeIf { page.hasMore }
+    }
+
     override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }

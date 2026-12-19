@@ -2,6 +2,8 @@ package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import com.waifucave.moss.phone.model.ChatMessage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -120,13 +122,23 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, s
                 var menu by remember { mutableStateOf(false) }
                 val active = row.id == current
                 val mood = moodOf(row, waiting)
-                Box(Modifier.size(56.dp).clip(CircleShape).background(if (active) c.card else Color.Transparent)
+                Box(Modifier.size(56.dp).pointerInput(row.id) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, dx ->
+                            if (dx < 0) change.consume()
+                        } ?: return@awaitEachGesture
+                        var end = drag.position.x
+                        if (horizontalDrag(drag.id) { change -> end = change.position.x; change.consume() }
+                            && down.position.x - end >= 24.dp.toPx()) menu = true
+                    }
+                }.clip(CircleShape).background(if (active) c.card else Color.Transparent)
                     .combinedClickable(onClick = { pick(row.bot) }, onLongClick = { menu = true })
                     .semantics { contentDescription = row.bot.name + ", " + mood.name; selected = active }
                     .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
                     BotFace(row.bot.name, row.bot.face, mood, 40.dp)
-                    if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(5.dp))
-                    if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(5.dp))
+                    if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(4.dp))
+                    if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(4.dp))
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text(if (model.isPinned(row.id)) "Unpin" else "Pin") },
                             onClick = { menu = false; model.togglePin(row.id) })
@@ -190,7 +202,8 @@ private fun Hosts(settings: SettingsModel?, vertical: Boolean, profile: () -> Un
 fun BotsScreen(
     model: BotsListModel, cards: CardsModel, computer: String?,
     onSettings: () -> Unit, onBell: () -> Unit, onNew: () -> Unit, onOpen: (Bot) -> Unit,
-    startSearching: Boolean = false,
+    onMatch: (Bot, String) -> Unit = { bot, _ -> onOpen(bot) },
+    dismiss: (() -> Unit)? = null,
     notices: NoticesModel? = null, onNotices: () -> Unit = {},
     settings: SettingsModel? = null, switch: (PairedComputer) -> Unit = {},
 ) {
@@ -208,7 +221,18 @@ fun BotsScreen(
         }
     }
     val q = query.trim().lowercase()
-    val found = model.rows.filter { q.isEmpty() || it.bot.name.lowercase().contains(q) || (it.summary?.last?.text?.lowercase()?.contains(q) ?: false) }
+    val found = model.rows.filter { q.isEmpty() || it.bot.name.contains(q, true) }
+    val matches = remember(q) { mutableStateMapOf<Pair<String, String>, Pair<Bot, ChatMessage>>() }
+    var reading by remember(q) { mutableStateOf(q.isNotEmpty()) }
+    var incomplete by remember(q) { mutableStateOf(false) }
+    LaunchedEffect(q, model.rows.map { it.id }) {
+        if (q.isEmpty()) return@LaunchedEffect
+        reading = true
+        kotlinx.coroutines.delay(300)
+        matches.clear()
+        incomplete = !model.search(q) { bot, message -> matches[bot.id to message.id] = bot to message }
+        reading = false
+    }
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
 
@@ -218,7 +242,11 @@ fun BotsScreen(
             BottomSearch(query, "Search bots and what was said") { query = it; searching = it.isNotBlank() }
 
         }, top = {
-            TopBar(cards.waitingCount, "New bot", open, onBell, onNew)
+            if (dismiss == null) TopBar(cards.waitingCount, "New bot", open, onBell, onNew)
+            else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Search", style = MossType.title, modifier = Modifier.weight(1f))
+                TextButton(onClick = dismiss) { Text("Done") }
+            }
         }) { padding, state ->
         LazyColumn(Modifier.fillMaxSize().testTag("bots-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
             if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
@@ -240,13 +268,23 @@ fun BotsScreen(
             items(if (searching) found else model.others, key = { it.id }) { row ->
                 BotListRow(row, now, row.id in waiting, model.isPinned(row.id), { onOpen(row.bot) }, { model.togglePin(row.id) })
             }
+            if (searching) {
+                items(matches.values.sortedByDescending { it.second.at }, key = { "hit-${it.first.id}-${it.second.id}" }) { (bot, message) ->
+                    Column(Modifier.fillMaxWidth().clickable { onMatch(bot, message.id) }.padding(horizontal = SIDE, vertical = 10.dp)) {
+                        NameText(bot.name, MossType.name, c.text)
+                        FadingText(message.text, MossType.line, c.secondary, maxLines = 3)
+                    }
+                }
+                if (reading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (incomplete) item { Text("Some messages couldn’t be searched.", Modifier.padding(SIDE)) }
+            }
         }
         }
         when {
             !model.loaded -> Loading(Modifier.align(Alignment.Center))
             model.rows.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.SentimentSatisfied, "No bots yet", "Make a bot on your computer and it shows here.",
                 modifier = Modifier.align(Alignment.Center))
-            searching && q.isNotEmpty() && found.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
+            searching && !reading && !incomplete && found.isEmpty() && matches.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
                 modifier = Modifier.align(Alignment.Center))
         }
     }

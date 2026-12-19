@@ -1,6 +1,15 @@
 package com.waifucave.moss.phone
 
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.material3.Text
+import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.ui.BotFace
+import com.waifucave.moss.phone.ui.LocalStill
+import com.waifucave.moss.phone.ui.MossTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -44,6 +53,9 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    moss("64-eight-moods", FakeLaunch.of(scenario = Scenario.multiHost)),
+    code("52-script-closed", FakeLaunch.of(Screen.session, openID = "c1")),
+    Picture("code-53-script-open", true, FakeLaunch.of(Screen.session, openID = "c1").still(), press = "Script"),
     moss("63-stored-seed", FakeLaunch.of(Screen.conversation, scenario = Scenario.multiHost, openID = "alpha")),
     moss("61-first-conversation", FakeLaunch.of(scenario = Scenario.multiHost)),
     code("50-first-session", FakeLaunch.of(scenario = Scenario.multiHost)),
@@ -225,7 +237,33 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 Themed(dark, picture.fontScale) {
-                    val client = remember { picture.launch.client() }
+                    if (picture.name == "moss-64-eight-moods") {
+                        MossTheme(dark) {
+                            CompositionLocalProvider(LocalStill provides true) {
+                                Column(Modifier.fillMaxSize().background(MossTheme.colors.background),
+                                    verticalArrangement = Arrangement.SpaceEvenly) {
+                                    BotMood.entries.forEach { mood ->
+                                        Row(Modifier.padding(horizontal = 32.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            BotFace("Renamed", BotFaceSpec(seed = 3141592653L), mood, 62.dp)
+                                            Text(mood.name, Modifier.padding(start = 24.dp), color = MossTheme.colors.text)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        return@Themed
+                    }
+                    val client = remember {
+                        picture.launch.client().also { fake ->
+                            if ("-script-" in picture.name) {
+                                fun call(seq: Int, id: String, name: String?, parent: String? = null) =
+                                    ChatMessage("c1#$seq", MessageRole.note, "", 1000L + seq,
+                                        action = ToolAction(id, parent, name, if (name == null) false else null))
+                                fake.setConversation("c1", listOf(call(1, "outer", "Script"), call(2, "one", "Read file", "outer"),
+                                    call(3, "one", null), call(4, "two", "List files", "outer"), call(5, "two", null), call(6, "outer", null)))
+                            }
+                        }
+                    }
                     if (picture.code) MossCodeApp(client, picture.launch.launch, dark) else MossApp(client, picture.launch.launch, dark)
                 }
             }

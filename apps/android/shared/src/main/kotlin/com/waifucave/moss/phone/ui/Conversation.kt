@@ -188,7 +188,12 @@ fun ConversationScreen(
         val (count, earlier) = latest.value
         if (count > 0) list.scrollToItem(count - 1 + (if (earlier) 1 else 0))
     }
-    LaunchedEffect(rows.size) {
+    LaunchedEffect(scrollTo, model.messages.firstOrNull()?.id, model.hasEarlier) {
+        if (scrollTo != null && botRow != null && model.hasEarlier && model.messages.none { it.id == scrollTo }) {
+            model.loadEarlier()
+        }
+    }
+    LaunchedEffect(rows.size, scrollTo) {
         if (scrollTo != null) {
             val at = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
             if (at >= 0) {

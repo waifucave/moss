@@ -185,6 +185,19 @@ class ViewModelTest {
         assertTrue(c.sessions().any { it.id == id })
     }
 
+    @Test fun searchFindsOlderMessagesWithoutMarkingTheConversationRead() = runTest {
+        val c = fake()
+        val model = BotsListModel(c, MemoryPinStore())
+        model.load()
+        c.setConversation("s_alpha", List(75) { index ->
+            ChatMessage("s_alpha#$index", MessageRole.user, if (index == 3) "Earlier match" else "Recent", index.toLong())
+        })
+        val hits = mutableListOf<String>()
+        assertTrue(model.search("earlier match") { _, message -> hits.add(message.id) })
+        assertEquals(listOf("s_alpha#3"), hits)
+        assertTrue(c.markedRead.isEmpty())
+    }
+
     @Test fun activityUsesEveryEngineMoodAndIgnoresOlderUpdates() = runTest {
         val model = BotsListModel(fake(), MemoryPinStore())
         model.load()

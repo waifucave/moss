@@ -122,6 +122,27 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
         if (bots.any { it.id == row.id } && (activity[row.id]?.since ?: Long.MIN_VALUE) <= row.since) activity[row.id] = row
     }
 
+    /** Search each bot's newest page before reading the next round of older pages. */
+    suspend fun search(text: String, found: (Bot, ChatMessage) -> Unit): Boolean {
+        var complete = true
+        var pages = rows.map { it.bot to (null as Long?) }
+        while (pages.isNotEmpty()) {
+            val next = mutableListOf<Pair<Bot, Long?>>()
+            for ((bot, before) in pages) {
+                kotlinx.coroutines.yield()
+                try {
+                    val (messages, cursor) = client.searchPage(bot.id, before)
+                    for (m in messages.asReversed()) {
+                        if (m.role != MessageRole.note && m.role != MessageRole.thinking && m.text.contains(text, true)) found(bot, m)
+                    }
+                    if (cursor != null && (before == null || cursor < before)) next.add(bot to cursor)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { complete = false }
+            }
+            pages = next
+        }
+        return complete
+    }
+
     fun togglePin(id: String) {
         pinnedIDs = if (id in pinnedIDs) pinnedIDs - id else pinnedIDs + id
         store.pinned = pinnedIDs
