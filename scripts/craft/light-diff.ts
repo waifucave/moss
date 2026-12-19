@@ -103,7 +103,7 @@ impl HostTheme {
         list.iter().find(|(k, _)| k == key).map(|(_, c)| *c)
     }
 
-    /// Draws the pins over the tokens of `kind`'s appearance: chrome takes this appearance's pins,
+    /// Draws the pins over the tokens of the kind's appearance: chrome takes this appearance's pins,
     /// the photo's surround (canvas, grid and cells) takes the light pins in both, so the document
     /// area stays light in dark mode. A token the theme doesn't pin keeps LightCraft's value.
     pub fn paint(&self, t: &mut Tokens, dark: bool) {
@@ -164,16 +164,16 @@ edit("crates/ui-egui/src/theme.rs", [
 edit("apps/lightcraft-web/src/host.rs", [
   [`    pub oversize: Option<u64>,
 }`, `    pub oversize: Option<u64>,
-    /// `lightcraft:theme`: the theme file as JSON text.
+    /// lightcraft:theme: the theme file as JSON text.
     pub theme: Option<String>,
-    /// `lightcraft:theme`: `light` or `dark`.
+    /// lightcraft:theme: light or dark.
     pub appearance: Option<String>,
 }`],
-  [`    /// `lightcraft:cmd`: run this command (params as JSON text).
+  [`    /// lightcraft:cmd: run this command (params as JSON text).
     Cmd { id: String, params: String },`,
-   `    /// `lightcraft:cmd`: run this command (params as JSON text).
+   `    /// lightcraft:cmd: run this command (params as JSON text).
     Cmd { id: String, params: String },
-    /// `lightcraft:theme`: draw with this theme in this appearance until the next one.
+    /// lightcraft:theme: draw with this theme in this appearance until the next one.
     Theme { theme: String, dark: bool },`],
   [`            Some("lightcraft:cmd") => {`,
    `            Some("lightcraft:theme") => {

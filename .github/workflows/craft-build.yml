@@ -307,7 +307,8 @@ jobs:
           echo "--vector-text-lib"; ls .craft-work/vectorcraft/crates/text/src | head -30; grep -n 'pub fn\|pub struct\|pub static\|pub const' .craft-work/vectorcraft/crates/text/src/lib.rs | head -45
           echo "--vector-render-fns"; grep -rn 'pub fn render' .craft-work/vectorcraft/crates/render/src/lib.rs | head -20 || true
           echo "--vector-testing"; nl -ba .craft-work/vectorcraft/crates/ui-egui/src/testing.rs | sed -n '90,215p'
-          echo "--vector-render-png"; grep -rn 'pub fn.*png\|pub fn render\|Pixmap' .craft-work/vectorcraft/crates/render/src --include='*.rs' | head -25 || true
+          echo "--vector-render-png"; grep -rn 'pub fn' .craft-work/vectorcraft/crates/render/src --include='*.rs' | head -40 || true
+          echo "--vector-engine-lib"; grep -n '^mod \|^pub mod \|cfg(test)' .craft-work/vectorcraft/crates/engine/src/lib.rs | head -30 || true; grep -n 'pub fn new\|pub fn empty\|pub fn execute' .craft-work/vectorcraft/crates/engine/src/lib.rs .craft-work/vectorcraft/crates/engine/src/session.rs 2>/dev/null | head -15 || true
           echo "--vector-export-cmd"; grep -rn 'file\.export\|"export\.' .craft-work/vectorcraft/crates/engine/src/cmd/*.rs | head -15 || true
           echo "--vector-home-test"; nl -ba .craft-work/vectorcraft/crates/ui-egui/src/tests/home.rs | sed -n '1,80p'
           echo "--vector-craft-fonts"; grep -rn 'CRAFT_FONTS\|pub static\|pub const' .craft-work/vectorcraft/crates/text/src/craft_fonts.rs | head -20 || true
