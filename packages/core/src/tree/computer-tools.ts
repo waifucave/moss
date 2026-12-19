@@ -294,7 +294,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
           environment_id: { type: "string", description: "The environment's environment_id from list_environments. Without strict_match, also a longer start of its id or its name." },
           list_index: { type: "integer", minimum: 0, description: "The environment's list_index from list_environments, instead of environment_id." },
           strict_match: { type: "boolean", description: "Match environment_id exactly (the 8-character id or the full id), never a name or a start of an id. False when left out." },
-          folder: { type: "string", description: "Where your commands start there: a folder of that environment, home/<Name>/… or relative to its home folder. Its home folder when left out." },
+          folder: { type: "string", description: "Where your commands start there: a folder of that environment, home/<Name>/… or relative to its home folder. Its home folder when left out. Returning to the session environment keeps the current shell folder." },
         },
         additionalProperties: false,
       },
@@ -335,9 +335,8 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
         if (c.online !== true) return answer({ environment_id: id, status: "unavailable", reason: "offline", message: `${c.name} is offline, so it can't be attached. ${still()}` }, true);
         let folder: string | undefined;
         const folderIn = i.folder;
-        if (folderIn !== undefined && folderIn !== "") {
-          if (typeof folderIn !== "string") return notFound(`folder is a path in that environment. ${still()}`);
-          if (c.name === self()) return notFound(`folder is for another environment: on ${c.name}, where this session runs, your shell stays where it is. ${still()}`);
+        if (folderIn !== undefined && typeof folderIn !== "string") return notFound(`folder is a path in that environment. ${still()}`);
+        if (c.name !== self() && folderIn) {
           const given = folderIn.replace(/\/+$/, "");
           const path = given === `home/${c.name}` || given.startsWith(`home/${c.name}/`) ? given : given.startsWith("home/") ? "" : `home/${c.name}/${given.replace(/^\.?\//, "")}`;
           if (path === "" || path.split("/").some((x) => x === "." || x === "..")) return notFound(`${folderIn} isn't a folder of ${c.name}: name it as home/${c.name}/… or relative to its home folder. ${still()}`);
@@ -352,27 +351,29 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
         await d.attached?.(c.name, folder);
         const system = osName(c.os);
         if (c.name === self()) {
+          const homeNote = folderIn ? " Your shell stays in its current folder. Use the requested path in your command to work there, subject to this session's permissions." : "";
           const was = before === c.name ? "" : fromPhone ? ` New Browser tabs open here again; a tab on ${before} stays there.` : ` ${before}'s files are home/${before}/…, and a path you give is no longer ${before}'s.`;
           const back = { environment_id: id, status: "attached", workspace_roots: [`home/${c.name}`], persists_across_turns: true };
           if (d.builtIns === true) {
-            return answer(back, false, `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's.${c.os === "windows" ? ` ${WINDOWS_SHELL_ATTACHED}` : ""}${was} ${DETACH_BUILTINS_CLAUSE} ${PERSISTS}`);
+            return answer(back, false, `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's.${c.os === "windows" ? ` ${WINDOWS_SHELL_ATTACHED}` : ""}${homeNote}${was} ${DETACH_BUILTINS_CLAUSE} ${PERSISTS}`);
           }
           return answer(back, false,
-            `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this environment's.${was} ${BROWSER_FOLLOWS_ATTACH} ${PERSISTS}`);
+            `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this environment's.${homeNote}${was} ${BROWSER_FOLLOWS_ATTACH} ${PERSISTS}`);
         }
         const start = folder ?? `home/${c.name}`;
         const there = { environment_id: id, status: "attached", workspace_roots: [start], persists_across_turns: true };
+        const folderHint = folder === undefined ? " To work in a project folder, call attach_environment again with folder set to its path under this home folder. Write permissions still apply." : "";
         const winShell = c.os === "windows" ? ` ${WINDOWS_SHELL_ATTACHED}` : "";
         // A coding harness's own tools (shell, file reading and editing, search, images) stay where the session runs: its result names only this server's tools as acting there.
         if (d.builtIns === true) {
           return answer(there, false,
             `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. exec_command, apply_patch and view_image act on ${c.name} now, starting in ${start}${folder === undefined ? " (its home folder)" : ""}.${winShell} ${PERSISTS}\n`
             + `A path you give them (/…, ~, C:\\… or a relative one) is ${c.name}'s, outside its home folder too, judged there as a command there is: its rules and level apply. ${ATTACH_BUILTINS_CLAUSE} `
-            + `To run exec_command, apply_patch or view_image on ${self()} for one call, pass environment_id: "${all.find((x) => x.entry.session_start)?.entry.environment_id ?? self()}"; transfer_files moves files between the two.${toolsLine(c.name)}`);
+            + `To run exec_command, apply_patch or view_image on ${self()} for one call, pass environment_id: "${all.find((x) => x.entry.session_start)?.entry.environment_id ?? self()}"; transfer_files moves files between the two.${folderHint}${toolsLine(c.name)}`);
         }
         return answer(there, false,
           `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. Your shell commands run there, starting in ${start}${folder === undefined ? " (its home folder)" : ""}, and your file tools act there.${winShell} ${BROWSER_FOLLOWS_ATTACH} ${PERSISTS}\n`
-          + `A path you give (/…, ~, C:\\… or a relative one) is ${c.name}'s; the files of ${self()}, where this session runs, are home/${self()}/…, and the places MOSS named to you there (your scratch folder, your memory, saved tool output, what the person sent) still open there. Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on ${c.name} too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between environments.${toolsLine(c.name)}`);
+          + `A path you give (/…, ~, C:\\… or a relative one) is ${c.name}'s; the files of ${self()}, where this session runs, are home/${self()}/…, and the places MOSS named to you there (your scratch folder, your memory, saved tool output, what the person sent) still open there. Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on ${c.name} too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between environments.${folderHint}${toolsLine(c.name)}`);
       },
     },
     {

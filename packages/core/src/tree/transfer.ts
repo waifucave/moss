@@ -804,7 +804,7 @@ async function transferAskingOnce(o: Parameters<typeof transferAsking>[0]): Prom
     }
     if (need) {
       const answer = await askWithNotice(o.ask, need, askCtx);
-      if (!answer) throw new ContractError("refused", "the user didn't approve this");
+      if (!answer) throw new ContractError("refused", "The transfer was refused because the person didn't approve it.");
       await askCtx.afterAnswer?.();
       put(answer);
     }
