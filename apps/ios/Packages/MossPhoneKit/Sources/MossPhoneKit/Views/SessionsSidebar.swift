@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// MOSS Code's sessions, in the list that slides in from the left: grouped by project folder, the top row (Settings, the bell,
-/// plus) fixed at its top, and Apple's search at its bottom (a button that grows into the field). A pick opens the session.
+/// MOSS Code's sessions, in the panel revealed at the left: grouped by project folder, under the system's navigation bar (the
+/// bell, plus), Apple's search at its bottom, and the hosts and the profile (Settings) at its bottom edge. A pick opens the session.
 struct SessionsSidebar: View {
     @Bindable var model: SessionsListModel
     let cards: CardsModel
@@ -20,8 +20,15 @@ struct SessionsSidebar: View {
     var onEditBar: (() -> Void)? = nil
     /// The list as the search tab's own page: the tab's stack holds it and the tab bar holds the search field.
     var inSearchTab = false
+    /// The hosts and the profile at the panel's bottom edge (not in the search tab).
+    var hosts: [PairedHost] = []
+    var onSwitchHost: ((PairedHost) -> Void)? = nil
+    /// The search tab's page opens the panel from its navigation bar.
+    var onDrawer: (() -> Void)? = nil
     @Environment(\.nowMs) private var nowOverride
+    @Environment(\.searchOpensAtLaunch) private var searchOpens
     @State private var query = ""
+    @State private var searching = false
 
     private var now: Int64 { nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000) }
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
@@ -40,7 +47,8 @@ struct SessionsSidebar: View {
 
     var body: some View {
         if inSearchTab {
-            list.searchable(text: $query, prompt: "Search sessions")
+            list.searchable(text: $query, isPresented: $searching, prompt: "Search sessions")
+                .task { if searchOpens { try? await Task.sleep(for: .seconds(1.5)); searching = true } }
         } else {
             NavigationStack {
                 list
@@ -108,9 +116,13 @@ struct SessionsSidebar: View {
                     } description: { Text("Start one here, or on your computer.") }
                 } else if !query.isEmpty, groups.isEmpty { ContentUnavailableView.search(text: query) }
             }
-            .toolbar(.hidden, for: .navigationBar)
-            .listTop {
-                TopBar(waiting: cards.waitingCount, plusLabel: "New session", onSettings: onSettings, onBell: onBell, onSearch: nil, onPlus: onNew)
+            .launchScroll()
+            // The system's navigation bar: the bell while something waits, plus (and in the search tab, the panel's button).
+            .firstScreenBar(waiting: cards.waitingCount, plusLabel: "New session", drawerLabel: "Sessions", onDrawer: inSearchTab ? onDrawer : nil, onBell: onBell, onPlus: onNew)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !inSearchTab, let onSwitchHost {
+                    HostStrip(hosts: hosts, onSwitch: onSwitchHost, onSettings: onSettings).padding(.bottom, 4)
+                }
             }
             .task { model.start() }
     }

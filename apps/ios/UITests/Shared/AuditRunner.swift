@@ -26,12 +26,6 @@ enum AuditRunner {
     /// either size); any other failed contrast fails the audit. The list is to be emptied, never grown without an owner.
     struct KnownContrast { let app: String; let screen: String; let element: String; let reason: String; let owed: String }
     static let knownContrast: [KnownContrast] = [
-        // The sessions screen is the list open over the latest session: the session's title and subtitle sit under the
-        // drawer's dim and stay in the tree, because the system's navigation bar ignores the page's accessibilityHidden.
-        .init(app: "com.waifucave.moss.code.ios", screen: "sessions", element: "Fix the flaky pairing test",
-              reason: "the session's title under the open drawer's dim (system navigation bar keeps it in the tree)", owed: "G3: hide the page under the drawer from the tree"),
-        .init(app: "com.waifucave.moss.code.ios", screen: "sessions", element: "Claude Code · claude-opus",
-              reason: "the session's subtitle under the open drawer's dim (system navigation bar keeps it in the tree)", owed: "G3: hide the page under the drawer from the tree"),
         .init(app: "com.waifucave.moss.ios", screen: "cards", element: "Done",
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.ios", screen: "settings", element: "Done",
