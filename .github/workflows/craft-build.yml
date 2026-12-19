@@ -331,6 +331,8 @@ jobs:
           echo "--light-topbar"; grep -n 'pub fn\|pub(crate) fn\|^fn ' .craft-work/lightcraft/crates/ui-egui/src/panels/topbar.rs | head -25; nl -ba .craft-work/lightcraft/crates/ui-egui/src/panels/topbar.rs | sed -n '1,45p'; nl -ba .craft-work/lightcraft/crates/ui-egui/src/panels/topbar.rs | sed -n '180,215p'
           echo "--light-topbar-call"; grep -rn 'topbar::show' -B6 -A4 .craft-work/lightcraft/crates/ui-egui/src --include='*.rs' | head -30 || true
           echo "--light-seed-demo"; grep -rn 'seed_demo\|fn open_library_in' .craft-work/lightcraft/crates/engine/src --include='*.rs' | head -15 || true
+          echo "--light-headless-use"; grep -rn 'HeadlessView' .craft-work/lightcraft/crates/ui-egui/src/tests/*.rs .craft-work/lightcraft/crates/ui-egui/src/headless.rs | head -20 || true
+          echo "--light-fontdue"; grep -rn 'fontdue\|rasterize' .craft-work/lightcraft/crates/engine/src .craft-work/lightcraft/crates/ui-egui/src --include='*.rs' | grep -vi 'test' | head -20 || true
           echo "--light-bottombar"; grep -n 'pub fn\|pub(crate) fn\|^fn ' .craft-work/lightcraft/crates/ui-egui/src/panels/bottombar.rs | head -25
           echo "--light-draw-window"; grep -rn 'fn draw_window\|fn sync_theme' -A 22 .craft-work/lightcraft/crates/ui-egui/src/app.rs .craft-work/lightcraft/crates/ui-egui/src/app/*.rs 2>/dev/null | head -60 || true
           echo "--light-links"; nl -ba .craft-work/lightcraft/crates/ui-egui/src/links.rs | sed -n '1,40p'

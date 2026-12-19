@@ -239,6 +239,13 @@ edit("crates/ui-egui/src/menus/ui_commands.rs", [
   ['"ArtCraft Website"', '"Website"'],
 ]);
 
+edit("crates/ui-egui/src/app/frame.rs", [
+  ["        panels::topbar::show(self, ui);",
+   `        if !crate::moss::embedded() {
+            panels::topbar::show(self, ui);
+        }`],
+]);
+
 edit("crates/ui-egui/src/panels/topbar.rs", [
   ["Join the ArtCraft community on Discord", "Community"],
 ]);
