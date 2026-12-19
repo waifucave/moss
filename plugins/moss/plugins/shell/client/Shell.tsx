@@ -22,7 +22,7 @@ import { SiteIcon } from "./SiteIcon";
 import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
-import { sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { SessionWindowAsk, ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -156,6 +156,20 @@ function useDeviceWidth(api: ReturnType<typeof usePluginApi>, key: string, valid
 
 export function Shell({ props }: EntryProps<ShellProps>) {
   const api = usePluginApi();
+  const [design, setDesign] = useState(DEFAULT_SHARD);
+  useEffect(() => {
+    let revision = 0;
+    const read = async () => {
+      const current = ++revision;
+      try {
+        const value = await api.settings.get(SHARD_KEY);
+        if (current === revision) setDesign(readShard(value));
+      } catch { /* Keep the last known design while disconnected. */ }
+    };
+    void read();
+    const stop = api.settings.watch(SHARD_KEY, read);
+    return () => { revision++; stop(); };
+  }, [api]);
   // Where the user is (the route, the tab under Settings, each tab's open panels and agent) outlives a reload of this
   // document: installing, turning on or updating a plugin with its own layer loads it again, and the window shows the
   // same place from its first frame (`useKept`, the window's own session storage). A kept route that names a bot (from
@@ -794,7 +808,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [props.panelEscape, panelFull]);
 
   return (
-    <>
+    <ShardProvider value={design}>
     <Window
       translucent={props.translucent}
       panelWidth={panelWidth}
@@ -830,6 +844,6 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         <Spot name="panel" spotKey="browser" props={{ app: "browser", session: tabSession, sessionKind: kind, pages: pages.watchHost }} />
       </div>
     )}
-    </>
+    </ShardProvider>
   );
 }

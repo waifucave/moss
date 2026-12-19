@@ -9,7 +9,7 @@ import type { ActivityView, ComputerView, SessionView } from "@waifucave/moss-pl
 type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
-import { sessionShardState, Spot, useCore, useMenu, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { type AgentMarkProps, sessionShardState, Spot, useCore, useMenu, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
@@ -130,9 +130,14 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
   const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
   const core = useCore();
+  const [looks, setLooks] = useState(new Map<string, AgentMarkProps["backend"]>());
 
   useEffect(() => {
     let live = true;
+    void core?.call("agent.backends", {}).then((result) => {
+      if (!live || !Array.isArray(result?.backends)) return;
+      setLooks(new Map(result.backends.map((b: AgentMarkProps["backend"]) => [b.id, { ...b, name: fieldText(b.name) ?? b.id }] as const)));
+    }, () => undefined);
     // The link to the main computer: its mark on the computers list, read once and kept by the watch (`computers.read`). What
     // the watch said is newer than the listing, so a listing that lands after it never puts an older view of that computer back.
     const known = new Map<string, ComputerView>();
@@ -237,7 +242,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       status: s.status === "idle" && s.failure === undefined ? "idle" : agentStatus(s),
       mood,
       ...(s.needsYou ? { needsYou: s.needsYou } : {}),
-      ...(s.backend ? { backend: s.backend } : {}),
+      ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
       computer: s.computer,
     });
   }

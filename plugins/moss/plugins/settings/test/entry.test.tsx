@@ -53,7 +53,10 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   relaySetFails = false;
   const notices = fakeApi({ settings: { ...extra.seed } });
   const core = fakeCore({
-    "settings.list": () => ({ computers: [] }),
+    "settings.list": () => ({ computers: [{ computer: "Studio", self: true, entries: [
+      { id: "plugin:moss/shell.appearance.shard", change: "yes", value: "session-5" },
+    ] }] }),
+    "settings.set": ({ value }) => ({ applied: true, entry: { value } }),
     "plugin.settings.get": async ({ id }) => {
       if (id !== "moss/notifications") throw new Error("unknown plugin");
       const settings = Array.from(notices.stored, ([key, value]) => ({ key, value }));
@@ -347,6 +350,36 @@ describe("settings on the runtime", () => {
     expect(core.calls.filter((c) => c.method === "main.set").map((c) => c.params)).toEqual([{ device: "d2" }]);
     // Until the card is answered, Studio is still the main one.
     expect(screen.queryByRole("button", { name: "Make Studio the main computer" })).toBeNull();
+  });
+
+  test("the creator previews both themes with real marks, cancels locally and saves one design", async () => {
+    const { core } = await mount({ section: "appearance" });
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Edit shard");
+    click("Thinking");
+    expect(screen.getByRole("img", { name: "Shard, thinking" })).toBeTruthy();
+    for (const tone of ["light", "dark"]) {
+      const column = document.querySelector(`[data-tone="${tone}"]`)!;
+      expect([...column.querySelectorAll("[data-placement] [data-shard] svg")].map((svg) => svg.getAttribute("width"))).toEqual(["32", "20", "20", "18", "26", "22", "40"]);
+      expect(column.querySelectorAll("[data-agent-mark]")).toHaveLength(4);
+      expect(column.querySelector("[data-shard]:not([data-still])")).toBeNull();
+    }
+    click("Shuffle");
+    click("Restore design 1");
+    click("Disc");
+    click("Cancel");
+    expect(core.calls.filter((c) => c.method === "settings.set")).toHaveLength(0);
+    click("Edit shard");
+    expect(screen.getByRole("button", { name: "Tile" }).getAttribute("aria-pressed")).toBe("true");
+    click("Egg");
+    click("3");
+    click("Gold");
+    click("Save");
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{
+      computer: "Studio", id: "plugin:moss/shell.appearance.shard",
+      value: JSON.stringify({ seed: "session-5", shape: "egg", pieces: 3, seam: "#E5A72E" }),
+    }]);
   });
 
   test("appearance: the theme plugin through `ui.set`; light or dark only as the core's `appearance` (the one main applies), the text size as this plugin's setting; the language", async () => {

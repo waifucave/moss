@@ -125,7 +125,7 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
               title={t.title}
               others={titles}
               selected={on}
-              lead={<SessionShard id={t.id} mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />}
+              lead={<SessionShard mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />}
               closeLabel={S.close(t.title)}
               onSelect={() => onSelect(t.id)}
               {...(single ? {} : { onClose: () => onClose(t.id) })}

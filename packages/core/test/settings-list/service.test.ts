@@ -177,6 +177,32 @@ describe("this environment's list", () => {
 });
 
 describe("settings.set on this environment", () => {
+  test("a paired phone can read and set the one personal Code shard and the CLI sees the design", async () => {
+    const w = world();
+    const id = "plugin:moss/shell.appearance.shard";
+    let value = "session-5";
+    const call = w.sources.call;
+    w.sources.pluginsWithSettings = () => ["moss/shell"];
+    w.sources.call = async (method, params) => {
+      if (method === "plugin.settings.get") return { settings: [
+        { key: "appearance.shard", type: "string", title: "Shard", scope: "account", value, set: true },
+      ] };
+      if (method === "plugin.settings.set") {
+        value = (params as { value: string }).value;
+        expect(params).toEqual({ id: "moss/shell", key: "appearance.shard", value });
+        return { applied: true };
+      }
+      return call(method, params);
+    };
+    const read = async (caller: SettingsCaller) => (await w.list.list(caller, "Studio"))[0]!.entries.find((e) => e.id === id);
+    expect(await read(phone)).toMatchObject({ section: "appearance", belongs: "person", apps: ["moss-code"], change: "yes", value });
+    const design = JSON.stringify({ seed: "Garden", shape: "tile", pieces: 4, seam: "#E76F81" });
+    await w.list.set(phone, { computer: "Studio", id, value: design });
+    expect((await read(cli))?.value).toBe(design);
+    await w.list.set(cli, { computer: "Studio", id, value: "Field notes" });
+    expect((await read(phone))?.value).toBe("Field notes");
+  });
+
   test("a change goes to the owning handler, answers with the new entry and is announced", async () => {
     const w = world();
     await w.list.refresh();

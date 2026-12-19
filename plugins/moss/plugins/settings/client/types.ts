@@ -5,6 +5,7 @@
 // elsewhere (asked from another device) shows here as asked for, beside the level that holds.
 // Its sections are MOSS's own (spec §5.8, §12); a page with nothing to set yet says so.
 
+import type { ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import type { ReactNode } from "react";
 import type { AccountControls } from "./account";
 
@@ -133,6 +134,8 @@ export interface OneAtATimeView {
 }
 
 export interface SettingsModalProps {
+  shard?: { value: ShardDesign; save: (design: ShardDesign) => Promise<void> };
+  onEditShard?: () => void;
   /** The sealed cards this page's own changes raised (a device added, a level changed, a plugin removed), placed over the page's body: a person confirms what they started where they started it. */
   cards?: import("react").ReactNode;
   /** A change that didn't take, said at the top of the page (the control has gone back to what is real). */

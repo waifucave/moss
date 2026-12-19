@@ -3,7 +3,7 @@
 // account and devices, appearance and notifications, plugins with their states, OKs and logs, and each
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
-import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
 import { Component, createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
@@ -27,7 +27,7 @@ const INDEX: Record<SettingsSection, string[]> = {
   account: [S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything],
   keys: [S.keysAdd, S.keysFind, "key", "sign in"],
   devices: [S.devices, "attach", "environments"],
-  appearance: [S.theme, S.themePlugin, S.textSize, S.language],
+  appearance: ["Shard", S.theme, S.themePlugin, S.textSize, S.language],
   notifications: [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds],
   plugins: [S.plugins, S.pluginManager, S.pluginLogs],
   tools: [S.toolsTitle, S.toolAllow, S.toolDeny],
@@ -617,6 +617,10 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "appearance":
       return (
         <>
+          {props.shard && <Row label="Shard" help="One design across MOSS Code. Each session keeps its own activity and status." mark={marks(props.item, "appearance.shard")}>
+            <ShardProvider value={props.shard.value}><SessionShard size={32} calm /></ShardProvider>
+            <button type="button" className="cl-settings__button" onClick={props.onEditShard}>Edit shard</button>
+          </Row>}
           <Row label={S.theme}>
             <Choice label={S.theme} value={values.appearance.theme} options={["light", "dark", "system"] as const} labels={S.themes} onChange={(v) => onChange("appearance.theme", v)} />
           </Row>
@@ -781,6 +785,7 @@ export function SettingsModal(props: SettingsModalProps) {
   const among = props.sections ?? SECTIONS.filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
   // The chosen section is kept by its id; one this app does not list (yet) shows the first section meanwhile, never an empty page.
   const section = (among as readonly string[]).includes(asked) || (props.extraSections ?? []).some((x) => x.id === asked) ? asked : (among[0] ?? asked);
+  const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLElement>(null);
@@ -813,6 +818,19 @@ export function SettingsModal(props: SettingsModalProps) {
     }),
     ...extras.map((x) => ({ id: x.id, title: x.title, icon: x.icon ?? <IconPlugin /> })),
   ];
+  if (editing && props.shard) {
+    const { value, save } = props.shard;
+    return <div className="cl-settings" role="dialog" aria-modal="true" aria-label="Your shard"
+      style={{ overflow: "auto", padding: 24 }} onKeyDown={(e) => {
+        if (e.key === "Escape") { e.stopPropagation(); setEditing(false); }
+      }}>
+      <small>Settings　 /　 MOSS Code</small>
+      <ShardCreator value={value} onCancel={() => setEditing(false)} onSave={async (design) => {
+        await save(design);
+        setEditing(false);
+      }} />
+    </div>;
+  }
   return (
     <SettingsFrame
       title={S.title}
@@ -843,7 +861,7 @@ export function SettingsModal(props: SettingsModalProps) {
       {props.failure !== undefined && <p role="alert" className="cl-settings__failure">{props.failure}</p>}
       <Saves.Provider value={props.saves ?? { busy: new Set(), failed: new Set() }}>
         <PageBoundary key={section}>
-          <Page props={section === asked ? props : { ...props, section }} />
+          <Page props={{ ...props, section, onEditShard: () => setEditing(true) }} />
         </PageBoundary>
       </Saves.Provider>
     </SettingsFrame>

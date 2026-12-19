@@ -8,7 +8,7 @@
 // device) comes back as a sealed card, which this page places over its body (`SettingsCards`): Settings stays open while it waits.
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
-import { type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
+import { readShard, SHARD_ID, type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -315,6 +315,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   // stands (title, choices, help, value); a pick goes back through `settings.set` and the entry is read again after it
   // or when the app signals a change or reconnect.
   const [attach, setAttach] = useState<{ computer: string; entry: { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } } | undefined>(undefined);
+  const [shard, setShard] = useState<{ computer: string; value: ReturnType<typeof readShard> }>();
   const [attachRev, setAttachRev] = useState(0);
   useEffect(() => core?.on("moss.settings.invalidate", () => setAttachRev((n) => n + 1)), [core]);
   useEffect(() => {
@@ -324,6 +325,8 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       .then((r) => {
         if (!live) return;
         const mine = (r.computers ?? []).find((c) => c.self);
+        const design = mine?.entries?.find((x) => x.id === SHARD_ID);
+        setShard(mine && design?.change === "yes" ? { computer: mine.computer, value: readShard(design.value) } : undefined);
         const e = mine?.entries?.find((x) => x.id === "computers.mode");
         if (mine === undefined || e === undefined || !Array.isArray(e.choices)) return;
         setAttach({ computer: mine.computer, entry: { title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: typeof e.value === "string" ? e.value : "", choices: e.choices.map((c) => ({ value: String(c.value), title: c.title })), change: e.change } });
@@ -559,6 +562,14 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
           }
         : {})}
       {...(relay ? { relay } : {})}
+      {...(shard && core ? { shard: {
+        value: shard.value,
+        save: async (design: ReturnType<typeof readShard>) => {
+          const result = await pairCall("settings.set", { computer: shard.computer, id: SHARD_ID, value: JSON.stringify(design) });
+          if (!result?.applied) throw new Error("Shard was not saved");
+          setShard({ computer: shard.computer, value: readShard(result.entry.value) });
+        },
+      } } : {})}
       {...(attach ? { attach: attach.entry } : {})}
       {...(core && attach
         ? {
