@@ -846,12 +846,17 @@ struct SessionConversationView: View {
     let session: SessionRow
     var body: some View {
         ConversationScreen(model: model, cards: cards)
-            // The title is the bar's own principal item (not the system's title): a long name fades out at its end like the Mac's,
-            // never ending in "…". The stack still carries the name (the back button's label, VoiceOver's heading).
-            .navigationTitle(session.title ?? "Session")
-            .toolbar {
-                ToolbarItem(placement: .principal) { SessionTitle(title: session.title ?? "Session", subtitle: subtitle) }
-                ToolbarItem(placement: .topBarTrailing) { SessionShard(row: session, waiting: model.question != nil || cards.cards.contains { $0.session == session.id && cards.note(for: $0) == nil }, working: model.turnLine != nil, size: 28) }
+            .safeAreaBar(edge: .top, spacing: 0) {
+                VStack(spacing: -12) {
+                    SessionShard(row: session, waiting: model.question != nil || cards.cards.contains {
+                        $0.session == session.id && cards.note(for: $0) == nil
+                    }, working: model.turnLine != nil, size: BotTopBar.faceSize)
+                    SessionTitle(title: session.title ?? "Session", subtitle: subtitle)
+                        .padding(.horizontal, 16).padding(.vertical, 6)
+                        .glassEffect(.regular, in: .capsule)
+                }
+                .padding(.horizontal, 22).padding(.bottom, 6)
+                .frame(maxWidth: .infinity)
             }
     }
     private var subtitle: String { [AgentLook.of(session.backend).name, session.model].compactMap { $0 }.joined(separator: " · ") }

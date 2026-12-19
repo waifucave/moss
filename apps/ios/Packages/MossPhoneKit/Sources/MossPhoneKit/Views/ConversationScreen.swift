@@ -96,7 +96,7 @@ public struct ConversationScreen: View {
                             .padding(.top, 6)
                             .id(card.id)
                     }
-                    if let bot = topBot, model.turnLine != nil || botMood == .thinking || botMood == .working {
+                    if busy {
                         HStack {
                             ThinkingDots()
                                 .padding(.horizontal, 16).padding(.vertical, 15)
@@ -105,11 +105,9 @@ public struct ConversationScreen: View {
                         }
                         .padding(.top, 4)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(model.turnLine ?? "\(bot.name) is \(botMood.rawValue)")
-                        .accessibilityIdentifier("bot-turn-dots")
+                        .accessibilityLabel(model.turnLine ?? "\(speaker) is \(botMood.rawValue)")
+                        .accessibilityIdentifier(topBot == nil ? "session-turn-dots" : "bot-turn-dots")
                         .id("status")
-                    } else if let line = model.turnLine {
-                        StatusLineView(line).padding(.horizontal, 4).padding(.top, 2).id("status")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
                     Color.clear.frame(height: 10).id("end")
@@ -493,10 +491,12 @@ struct MessageRow: View {
                 VStack(spacing: 2) {
                     Text(said).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     if let line = approval.commandLine {
-                        Text(verbatim: line).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary).lineLimit(2).truncationMode(.tail)
+                        Text(verbatim: line).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 4)
+                .padding(.horizontal, 16).padding(.vertical, 11)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .accessibilityElement(children: .combine)
             } else {
                 Text(message.text).font(.footnote).foregroundStyle(.secondary)
