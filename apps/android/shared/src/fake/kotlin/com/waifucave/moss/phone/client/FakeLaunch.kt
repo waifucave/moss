@@ -19,7 +19,7 @@ data class FakeLaunch(val launch: AppLaunch, val scenario: FakeEngineClient.Scen
     val effectiveScenario: FakeEngineClient.Scenario
         get() = if (launch.screen in UNPAIRED_SCREENS) FakeEngineClient.Scenario.unpaired else scenario
 
-    fun client(): FakeEngineClient = FakeEngineClient(effectiveScenario)
+    fun client(): FakeEngineClient = FakeEngineClient(effectiveScenario).also { it.waitingForComputer = launch.screen == Screen.pairWords }
     fun still(): FakeLaunch = copy(launch = launch.copy(still = true))
 
     companion object {

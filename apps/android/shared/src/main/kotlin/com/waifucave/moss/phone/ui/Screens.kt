@@ -72,6 +72,9 @@ fun PairingScreen(
     onCancel: (() -> Unit)? = null,
     onPaired: (PairedComputer) -> Unit,
 ) {
+    val waiting = model.step is PairingModel.Step.Confirming
+    androidx.activity.compose.BackHandler(enabled = waiting) { /* The computer owns the pending decision. */ }
+    LaunchedEffect(model, waiting) { if (waiting) model.confirm() }
     val codeEntry = sampleCode == null
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
@@ -81,7 +84,7 @@ fun PairingScreen(
             CenterAlignedTopAppBar(
                 title = { Text(if (onCancel != null) "Add a host" else "Pair with your computer", style = MossType.title) },
                 navigationIcon = {
-                    if (onCancel != null) {
+                    if (onCancel != null && !waiting) {
                         IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, "Cancel", tint = c.text) }
                     }
                 },
@@ -90,10 +93,7 @@ fun PairingScreen(
         },
         bottomBar = {
             when (val step = model.step) {
-                is PairingModel.Step.Confirming -> BottomButtons {
-                    PrimaryButton("They match") { scope.launch { model.confirm() } }
-                    OutlinedButton(onClick = { scope.launch { model.cancel() } }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("They don't match", color = c.text) }
-                }
+                is PairingModel.Step.Confirming -> Unit
                 PairingModel.Step.AskingLink -> BottomButtons {
                     PrimaryButton("Go on") { scope.launch { model.goOn() } }
                     OutlinedButton(onClick = { model.declineLink() }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Cancel", color = c.text) }
@@ -171,7 +171,7 @@ private fun PrimaryButton(text: String, onClick: () -> Unit) {
 @Composable
 private fun Words(p: PairingProposal) {
     val c = MossTheme.colors
-    Text("Do these four words match the ones on ${p.computer}?", style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text,
+    Text("Waiting for ${p.computer}", style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text,
         textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() })
     Spacer(Modifier.height(14.dp))
     Column(
@@ -187,7 +187,7 @@ private fun Words(p: PairingProposal) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    Text("Only confirm if all four are the same.", style = MossType.footnote, color = c.secondary)
+    Text("Check these words and confirm on your computer.", style = MossType.footnote, color = c.secondary)
 }
 
 @Composable

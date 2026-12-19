@@ -2,6 +2,10 @@ package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.foundation.clickable
 import com.waifucave.moss.phone.model.ChatMessage
 import androidx.compose.foundation.layout.*
@@ -23,7 +27,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.ui.input.pointer.pointerInput
-import com.waifucave.moss.phone.model.PairedComputer
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material.icons.outlined.Terminal
@@ -110,8 +113,8 @@ private val PanelCorners = RoundedCornerShape(24.dp)
 private fun panelColor() = if (MossTheme.colors.dark) Color(0xff171717) else Color(0xffeeeeee)
 
 @Composable
-private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, settings: SettingsModel?,
-                    onSettings: () -> Unit, switch: (PairedComputer) -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit) {
+private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,
+                    onSettings: () -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         IconButton(onClick = onNew) { Icon(Icons.Filled.Add, "New bot", tint = c.text) }
@@ -132,7 +135,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, s
                         if (horizontalDrag(drag.id) { change -> end = change.position.x; change.consume() }
                             && down.position.x - end >= 24.dp.toPx()) menu = true
                     }
-                }.clip(CircleShape).background(if (active) c.card else Color.Transparent)
+                }.clip(CircleShape).then(if (active) Modifier.border(1.5.dp, c.text, CircleShape) else Modifier)
                     .combinedClickable(onClick = { pick(row.bot) }, onLongClick = { menu = true })
                     .semantics { contentDescription = row.bot.name + ", " + mood.name; selected = active }
                     .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
@@ -140,28 +143,32 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, s
                     if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
                     if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(7.dp))
                     DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text("Bot settings") }, onClick = { menu = false; botSettings(row.bot) })
                         DropdownMenuItem({ Text(if (model.isPinned(row.id)) "Unpin" else "Pin") },
                             onClick = { menu = false; model.togglePin(row.id) })
                     }
                 }
             }
         }
-        Hosts(settings, true, onSettings, switch)
+        ProfileButton(onSettings)
     }
 }
 
 @Composable
-internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?, settings: SettingsModel?,
-                       onSettings: () -> Unit, switch: (PairedComputer) -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit,
+internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,
+                       onSettings: () -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit,
                        content: @Composable (() -> Unit) -> Unit) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     androidx.activity.compose.BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
-    ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+    DrawerFeedback(drawer)
+    val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
+    ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
+        modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
         ModalDrawerSheet(Modifier.width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
             drawerContainerColor = panelColor(), windowInsets = WindowInsets(0,0,0,0)) {
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
-                BotRail(model, cards, current, settings, onSettings, switch, {
+                BotRail(model, cards, current, botSettings, onSettings, {
                     scope.launch { drawer.close() }
                     onNew()
                 }) { bot ->
@@ -170,36 +177,54 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
                 }
             }
         }
-    }) { content { scope.launch { drawer.open() } } }
+    }) {
+        Box(Modifier.fillMaxSize().openPanel(drawer) { scope.launch { drawer.open() } }) {
+            content { scope.launch { drawer.open() } }
+        }
+    }
 }
 
 @Composable
-private fun Hosts(settings: SettingsModel?, vertical: Boolean, profile: () -> Unit, switch: (PairedComputer) -> Unit) {
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(settings) { settings?.loadHosts() }
-    val hosts = settings?.hosts.orEmpty()
-    val buttons: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-        items(hosts, key = { it.id }) { host ->
-            FilledTonalIconToggleButton(checked = host.isActive, enabled = settings?.switchingHost != true,
-                modifier = Modifier.semantics { contentDescription = host.name },
-                onCheckedChange = { if (!host.isActive) scope.launch { settings?.switchHost(host.id)?.let(switch) } }) {
-                Text(host.name.take(1).uppercase())
+private fun ProfileButton(open: () -> Unit) {
+    IconButton(onClick = open) { Icon(Icons.Filled.AccountCircle, "Settings", tint = MossTheme.colors.text) }
+}
+
+@Composable
+private fun DrawerFeedback(drawer: DrawerState) {
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(drawer) {
+        var last = drawer.currentValue
+        snapshotFlow { drawer.currentValue }.collect { next ->
+            if (next != last) {
+                last = next
+                haptic.performHapticFeedback(if (next == DrawerValue.Open) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove)
             }
         }
     }
-    val account: @Composable () -> Unit = {
-        IconButton(onClick = profile) { Icon(Icons.Filled.AccountCircle, "Settings", tint = MossTheme.colors.text) }
-    }
-    if (vertical) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        LazyColumn(Modifier.heightIn(max = 144.dp), content = buttons)
-        account()
-    } else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        LazyRow(Modifier.weight(1f), content = buttons)
-        account()
+}
+
+/** Children see motion first. A horizontal scroller or selection that has claimed it keeps it. */
+private fun Modifier.openPanel(drawer: DrawerState, open: () -> Unit) = pointerInput(drawer) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (!drawer.isClosed) return@awaitEachGesture
+        var horizontal = false
+        val drag = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+            val d = change.position - down.position
+            if (d.x > kotlin.math.abs(d.y) * 1.5f && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
+                horizontal = true
+                change.consume()
+            }
+        } ?: return@awaitEachGesture
+        if (!horizontal) return@awaitEachGesture
+        var x = drag.position.x
+        if (horizontalDrag(drag.id) { change -> x = change.position.x; change.consume() } &&
+            x - down.position.x >= 48.dp.toPx()) open()
     }
 }
 
 /** Bot search and the empty-host fallback. The face rail remains accessible from both. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BotsScreen(
     model: BotsListModel, cards: CardsModel, computer: String?,
@@ -207,7 +232,7 @@ fun BotsScreen(
     onMatch: (Bot, String) -> Unit = { bot, _ -> onOpen(bot) },
     dismiss: (() -> Unit)? = null,
     notices: NoticesModel? = null, onNotices: () -> Unit = {},
-    settings: SettingsModel? = null, switch: (PairedComputer) -> Unit = {},
+    botSettings: (Bot) -> Unit = {},
 ) {
     val c = MossTheme.colors
     val now = nowMs()
@@ -238,16 +263,15 @@ fun BotsScreen(
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
 
-    BotDrawer(model, cards, null, settings, onSettings, switch, onNew, onOpen) { open ->
+    BotDrawer(model, cards, null, botSettings, onSettings, onNew, onOpen) { open ->
         Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding().imePadding()) {
             ListWithTop(bottom = {
                 BottomSearch(query, "Search bots and what was said") { query = it }
             }, top = {
                 if (dismiss == null) TopBar(cards.waitingCount, "New bot", open, onBell, onNew)
-                else Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Search", style = MossType.title, modifier = Modifier.weight(1f))
-                    TextButton(onClick = dismiss) { Text("Done") }
-                }
+                else CenterAlignedTopAppBar(title = { Text("Search", style = MossType.title) },
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    actions = { TextButton(onClick = dismiss) { Text("Done") } })
             }) { padding, state ->
                 LazyColumn(Modifier.fillMaxSize().testTag("bots-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
                     if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
@@ -295,6 +319,7 @@ fun BotsScreen(
 internal fun moodOf(row: BotRow, waiting: Boolean): FaceMood = row.activity ?: when {
     row.bot.state == BotState.asleep || row.bot.state == BotState.paused -> FaceMood.asleep
     waiting -> FaceMood.asking
+    row.bot.state == BotState.thinking -> FaceMood.thinking
     row.statusLine != null -> FaceMood.working
     else -> (row.bot.state ?: BotState.idle).faceMood
 }
@@ -405,7 +430,6 @@ fun SessionsScreen(
     model: SessionsListModel, cards: CardsModel, computer: String?,
     onSettings: () -> Unit, onBell: () -> Unit, onNew: () -> Unit, onOpen: (SessionRow) -> Unit,
     notices: NoticesModel? = null, onNotices: () -> Unit = {},
-    settings: SettingsModel? = null, switch: (PairedComputer) -> Unit = {},
     /** MOSS Code's tab bar: a long press on a session offers Add to bar (or Remove from bar). */
     bar: TabBarModel? = null,
     conversation: (@Composable (() -> Unit) -> Unit)? = null,
@@ -427,14 +451,17 @@ fun SessionsScreen(
 
     val drawer = rememberDrawerState(if (conversation == null) DrawerValue.Open else DrawerValue.Closed)
     androidx.activity.compose.BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
-    ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+    DrawerFeedback(drawer)
+    val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
+    ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
+        modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
         ModalDrawerSheet(modifier = Modifier.fillMaxWidth(.88f).clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
 
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {
                     ListWithTop(bottom = {
                         BottomSearch(query, "Search sessions") { query = it }
-                        Hosts(settings, false, onSettings, switch)
+                        ProfileButton(onSettings)
                     }, top = {
                         TopBar(cards.waitingCount, "New session", null, onBell, onNew, panelColor())
                     }) { padding, state ->
@@ -461,7 +488,9 @@ fun SessionsScreen(
             }
         }
     }) {
-        if (conversation != null) conversation { scope.launch { drawer.open() } }
+        if (conversation != null) Box(Modifier.fillMaxSize().openPanel(drawer) { scope.launch { drawer.open() } }) {
+            conversation { scope.launch { drawer.open() } }
+        }
         else Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
             if (drawer.isClosed) TopBar(cards.waitingCount, "New session", { scope.launch { drawer.open() } }, onBell, onNew)
             EmptyState(Icons.Outlined.Terminal, "No session open", "Start one, or pick one from your sessions.",
