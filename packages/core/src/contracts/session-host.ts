@@ -81,8 +81,11 @@ type DeliveredBody =
   | { from: "session"; session: string; text: string; depth?: number }
   | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number } }
   /** `failed`, on a result posted to the bot's conversation: the run didn't finish well (an error, a timeout, a
-   *  refusal, stopped or cut off). */
-  | { from: "routine"; routine: string; name: string; sideThread: string; text: string; failed?: boolean }
+   *  refusal, stopped or cut off). `notify`, on a result given to the bot's conversation as a notification the person
+   *  does not see: it starts (or folds into) a turn like any other message, and the bot writes it up in its own words;
+   *  without it, the result is posted as a note the person is shown (the fallback when the bot could not write it up,
+   *  and every result written before the flag). `at`: when the run ended, on a notification. */
+  | { from: "routine"; routine: string; name: string; sideThread: string; text: string; failed?: boolean; notify?: boolean; at?: number; note?: string }
   /** A plugin's `conversation.send`, or an MCP Apps page's `ui/message` (`app`), which is never the user's (§5.5). */
   | { from: "plugin"; pluginId: string; text: string; app?: { callId: string } }
   | { from: "note"; label: string; text: string; by: { kind: "plugin"; pluginId: string } | { kind: "hook"; pluginId: string; hook: string } | { kind: "core" } }

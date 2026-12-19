@@ -840,6 +840,9 @@ describe("the new sessions methods", () => {
     const fromBot = { from: "bot", bot: "luna", session: "b_luna", text: "hi Alpha" };
     const fromRoutine = { from: "routine", routine: "r_tick", name: "Tick", sideThread: "t_tick", text: "done on Laptop" };
     expect(await deliver({ id: "b_alpha", computer: "Laptop", input: fromRoutine }, fromLaptop)).toMatchObject({ seq: expect.any(Number) });
+    // A routine report given as a notification crosses the link as one (failed and when it ended included).
+    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromRoutine, sideThread: "t_tick2", failed: true, notify: true, at: 123 } }, fromLaptop)).toMatchObject({ seq: expect.any(Number) });
+    expect(b.host.history("b_alpha").some((r) => r.type === "input" && r.input.from === "routine" && r.input.notify === true && r.input.failed === true && r.input.at === 123)).toBe(true);
     // A routine's message names one of Alpha's synced routines, from the computer it runs on.
     for (const [routine, why] of [["r_unknown", "isn't a routine of alpha's"], ["r_other", "isn't a routine of alpha's"], ["r_home", "runs on Studio, not Laptop"]]) {
       const refused = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromRoutine, routine } }, fromLaptop));

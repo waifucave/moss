@@ -35,7 +35,7 @@ export interface CoreNoticeSink {
 }
 
 /** The origins whose turn's end is a bot's message to the user. */
-const MESSAGE_ORIGINS: ReadonlySet<string> = new Set(["bot", "agent", "plugin", "peer"]);
+const MESSAGE_ORIGINS: ReadonlySet<string> = new Set(["bot", "agent", "plugin", "peer", "routine"]);
 
 /** A coding session's or an agent's turn is announced as finished only when it ran at least this long: a shorter one is
  *  the person's own wait, in front of the app. */
@@ -139,7 +139,9 @@ export class CoreNotices {
         // A bot's conversation hears an agent's report and a routine's result; a coding session or an agent is told neither.
         else if (f.as !== "bot") return;
         else if (input.from === "task-notification") this.o.sink.core({ kind: "agent-finished", ...this.#named(f, id) });
-        else if (input.from === "routine") this.o.sink.core({ kind: "routine-result", ...this.#named(f, id), ...(input.failed === undefined ? {} : { failed: input.failed }) });
+        // A routine report given as a notification is the bot's to write up (its turn's end is the message above);
+        // a posted result — the fallback, or one written before the flag — is the person's in the conversation.
+        else if (input.from === "routine" && input.notify !== true) this.o.sink.core({ kind: "routine-result", ...this.#named(f, id), ...(input.failed === undefined ? {} : { failed: input.failed }) });
         return;
       }
       case "turn_started":

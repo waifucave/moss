@@ -4580,6 +4580,14 @@
                   "type": "string",
                   "maxLength": 300
                 },
+                "model": {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                "effort": {
+                  "type": "string",
+                  "maxLength": 128
+                },
                 "lastRunAt": {
                   "type": "integer",
                   "minimum": 0,
@@ -4853,6 +4861,14 @@
                 "type": "string",
                 "maxLength": 300
               },
+              "model": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "effort": {
+                "type": "string",
+                "maxLength": 128
+              },
               "lastRunAt": {
                 "type": "integer",
                 "minimum": 0,
@@ -4930,6 +4946,30 @@
               },
               "paused": {
                 "type": "boolean"
+              },
+              "model": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "effort": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "additionalProperties": false
@@ -5013,6 +5053,14 @@
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
+              },
+              "model": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "effort": {
+                "type": "string",
+                "maxLength": 128
               },
               "lastRunAt": {
                 "type": "integer",
@@ -6481,7 +6529,7 @@
       }
     },
     "routine_result": {
-      "doc": "A routine run's result in the main conversation.",
+      "doc": "A routine run's result in the main conversation, shown as it is when its bot could not write it up.",
       "owner": "D",
       "scope": "session",
       "roles": [
@@ -6545,6 +6593,101 @@
           },
           "failed": {
             "type": "boolean"
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "turn",
+              "interrupted",
+              "folded",
+              "queued",
+              "note"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "seq",
+          "sessionId",
+          "ts",
+          "routine",
+          "name",
+          "sideThread",
+          "text",
+          "failed"
+        ]
+      }
+    },
+    "routine_notification": {
+      "doc": "A routine run's report to its bot, not drawn: the bot writes it up for the person; a routine_result follows only when it cannot.",
+      "owner": "D",
+      "scope": "session",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "conversation.read",
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "routine_notification"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "late": {
+            "type": "boolean",
+            "const": true
+          },
+          "routine": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "sideThread": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 100000
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           },
           "disposition": {
             "type": "string",

@@ -12,7 +12,10 @@
 // | an agent's message                       | `agent_message`                                                |
 // | another session's message (no bot's)     | `session_message` (§9.5: the sender session and the words)     |
 // | a task notification                      | `agent_finished`                                               |
-// | a routine's input in a bot's conversation| `routine_result` (its short result, §7)                        |
+// | a routine result given as a notification | `routine_notification` (its report for the bot, §7; clients   |
+// |   in a bot's conversation (`notify`)     |   do not draw it: the bot writes it up)                        |
+// | a posted routine result in a bot's       | `routine_result` (its short result, §7: shown as it is when  |
+// |   conversation (no `notify`)             |   the bot could not write it up, and results written before)|
 // | a routine's input in a side thread       | `note` from the core, labelled with the routine's name (the run's instructions) |
 // | a plugin's message                       | `plugin_message`                                               |
 // | a note                                   | `note`                                                         |
@@ -47,7 +50,7 @@ export const WIRE_EVENT_TYPES: ReadonlySet<string> = new Set([
 /** The types the host projects from its own records. A runtime event of one of them is an echo (or a forgery: a
  *  driver's `user_message` would read as the user's) and never reaches clients. */
 export const HOST_EVENT_TYPES: ReadonlySet<string> = new Set([
-  "user_message", "turn_started", "turn_completed", "bot_message", "agent_message", "agent_finished", "routine_result",
+  "user_message", "turn_started", "turn_completed", "bot_message", "agent_message", "agent_finished", "routine_result", "routine_notification",
   "note", "plugin_message", "session_message", "message_delivery",
 ]);
 
@@ -277,6 +280,14 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
     case "routine":
       if (opts.kind === "side-thread") {
         return { type: "note", ...envelope, from: { kind: "core" }, label: input.name.slice(0, 120), text: input.text };
+      }
+      // A notification is the bot's to write up: projected under its own type, which clients do not draw (a client
+      // that doesn't know the type ignores it the same way). A posted result is shown as it is, as before.
+      if (input.notify === true) {
+        return {
+          type: "routine_notification", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread,
+          text: input.text, failed: input.failed ?? false, ...(input.at === undefined ? {} : { at: input.at }),
+        };
       }
       return { type: "routine_result", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text, failed: input.failed ?? false };
     case "plugin":

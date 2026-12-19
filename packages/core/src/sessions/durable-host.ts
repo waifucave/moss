@@ -605,9 +605,10 @@ function startGoesBack(kind: SessionKind): boolean {
   return kind === "bot" || kind === "side-thread";
 }
 
-/** The inputs a note or a posted routine result is: they wait for the next turn instead of starting one. */
+/** The inputs a note or a posted routine result is: they wait for the next turn instead of starting one. A routine
+ *  result given as a notification (`notify`) is not one of them: untaken, it waits in line for a turn of its own. */
 function waitsForTurn(input: TurnInput, kind: SessionKind): boolean {
-  return input.from === "note" || (input.from === "routine" && kind === "bot");
+  return input.from === "note" || (input.from === "routine" && kind === "bot" && input.notify !== true);
 }
 
 /** An `AskUserQuestion` asked and not yet answered: its call, the record that asked it, when, and the questions as the log holds them
@@ -1272,7 +1273,10 @@ export class DurableSessionHost implements SessionHost {
       }
     }
     // A stopped synced copy of a session another computer keeps is that computer's to answer (resume it, or refuse with its reason).
-    const s = known.view.status === "stopped" && this.#elsewhere(known) ? known : this.#live(id);
+    // One exception: a posted routine result (no `notify`) is the person's fallback when its bot could not write it up,
+    // so it is recorded in the conversation's log even once that conversation has stopped or failed, to be shown as it is.
+    const postedResult = input.from === "routine" && input.notify !== true && known.meta.kind === "bot" && isEnded(known.view.status);
+    const s = known.view.status === "stopped" && this.#elsewhere(known) ? known : postedResult ? known : this.#live(id);
     // Sent on as it was sent (no id inside the input, which the link's own form doesn't carry); the id rides beside it.
     const sendOn = () => {
       const { deliveryId: _id, ...bare } = structuredClone(input) as DeliveredInput & { deliveryId?: string };
@@ -1287,7 +1291,10 @@ export class DurableSessionHost implements SessionHost {
       return sendOn();
     }
     const copy = structuredClone(input);
-    const posts = copy.from === "note" || (copy.from === "routine" && s.meta.kind === "bot");
+    // A routine result given as a notification (`notify`) is accepted like any other message: it starts the bot's
+    // turn (or folds into the running one), where the bot writes it up; a posted one (the fallback, and results
+    // written before the flag) waits for a turn and is shown as it is.
+    const posts = copy.from === "note" || (copy.from === "routine" && s.meta.kind === "bot" && copy.notify !== true);
     const accepted = posts ? this.#post(s, copy) : this.#accept(s, copy);
     if (deliveryId !== undefined) rememberDeliveryId(s.deliveryIds, deliveryId, accepted);
     if (posts) return accepted;
@@ -2388,7 +2395,7 @@ export class DurableSessionHost implements SessionHost {
     return { disposition: "folded", seq: record.seq };
   }
 
-  /** A note, or a routine's result in a bot's main conversation: it never starts a turn. */
+  /** A note, or a posted routine result in a bot's main conversation (no `notify`): it never starts a turn. */
   #post(s: Hosted, input: DeliveredInput): { disposition: Disposition; seq: number } {
     const running = s.running;
     if (running && s.driver?.canFold) {

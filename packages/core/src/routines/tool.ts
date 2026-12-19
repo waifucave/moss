@@ -40,7 +40,9 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
       "Create a routine: saved instructions that run in a side thread of yours when a trigger fires, on a schedule",
       "(`every 15m`, or a 5-field cron like `0 8 * * 1-5`, in the routine's time zone) or when its webhook URL is called.",
       "Choose the computer that runs it: a routine that must always run belongs on an always-on computer, such as a",
-      "cloud computer. Its result posts into your conversation. To change or remove a routine later, edit or delete",
+      "cloud computer. Its report comes to you as a notification only you see, and you tell the person about it in",
+      "your own words. You may name a model (and effort) for its runs — a stronger or a weaker one than yours — by",
+      "giving `model`; without one it runs on your own model. To change or remove a routine later, edit or delete",
       "its file with your file tools.",
     ].join(" "),
     inputSchema: {
@@ -54,6 +56,8 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
         timezone: { type: "string", description: "An IANA time zone for the schedule; the user's by default." },
         level: { type: "string", enum: [...LEVELS], description: "Its approval level; the computer's by default. One above the computer's waits for the user's OK." },
         missed: { type: "string", enum: ["run-once", "skip"], description: "Runs missed while the computer was off: run once on wake (default) or skip." },
+        model: { type: "string", description: "The model its runs go on (its full tag, such as `anthropic/claude-sonnet-5-5`), stronger or weaker than yours; yours by default. If it isn't available, the run falls back to yours and says so." },
+        effort: { type: "string", description: "The effort its runs go on at, with `model` (or at your own model when none is named)." },
       },
       required: ["name", "instructions"],
       additionalProperties: false,
@@ -83,6 +87,10 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
       const level = typeof i["level"] === "string" ? (i["level"] as Level) : undefined;
       if (level !== undefined && !(LEVELS as readonly string[]).includes(level)) return fail(`The level is one of ${LEVELS.join(", ")}.`);
       const missed = i["missed"] === "skip" ? "skip" : "run-once";
+      const model = typeof i["model"] === "string" ? i["model"].trim() : undefined;
+      if (model !== undefined && (model === "" || model.length > 256)) return fail("The model is a model tag of at most 256 characters.");
+      const effort = typeof i["effort"] === "string" ? i["effort"].trim() : undefined;
+      if (effort !== undefined && (effort === "" || effort.length > 128)) return fail("The effort is text of at most 128 characters.");
       const computers = deps.computers();
       const computer = typeof i["computer"] === "string" ? i["computer"] : deps.computer;
       const target = computers.find((c) => c.name === computer) ?? (computer === deps.computer ? { name: deps.computer, level: "ask-risky" as Level } : undefined);
@@ -93,6 +101,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
         id, name, missed, body: instructions,
         triggers: [...(schedule === undefined ? [] : [{ type: "schedule" as const, spec: schedule }]), ...(webhook ? [{ type: "webhook" as const }] : [])],
         ...(level === undefined ? {} : { level }), ...(timezone === undefined ? {} : { timezone }),
+        ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }),
       });
       if (!parseRoutine(text, fileName).ok) return fail("The routine couldn't be written as a file.");
       const treePath = `home/${target.name}/.moss/routines/${botSegment(caller.bot)}/${fileName}.md`;

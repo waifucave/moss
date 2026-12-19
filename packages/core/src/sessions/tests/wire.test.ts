@@ -70,6 +70,12 @@ describe("projecting a session's log", () => {
     const record: SessionRecord = { type: "input", disposition: "turn", seq: 0, sessionId: "t_1", ts: 1, input: { from: "routine", routine: "r_1", name: "Nightly backup", sideThread: "t_1", text: "Back up the photos." } };
     expect(projectRecord(record, { kind: "side-thread" })).toEqual({ type: "note", seq: 0, sessionId: "t_1", ts: 1, from: { kind: "core" }, label: "Nightly backup", text: "Back up the photos.", disposition: "turn" });
     expect(projectRecord(record, { kind: "bot" })).toMatchObject({ type: "routine_result", routine: "r_1", sideThread: "t_1" });
+    // A result given as a notification projects under its own type (clients do not draw it), with when it ended;
+    // a posted one (no `notify`) is the shown result, as before.
+    const notice: SessionRecord = { type: "input", disposition: "turn", seq: 2, sessionId: "b_alpha", ts: 3, input: { from: "routine", routine: "r_1", name: "Nightly backup", sideThread: "t_1", text: "Backed up.", failed: false, notify: true, at: 3 } };
+    const projected = projectRecord(notice, { kind: "bot" })!;
+    expect(projected).toMatchObject({ type: "routine_notification", routine: "r_1", name: "Nightly backup", sideThread: "t_1", text: "Backed up.", failed: false, at: 3 });
+    parseWire(projected);
   });
 
   test("a turn's end maps onto the inherited stop reasons", () => {

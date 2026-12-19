@@ -498,6 +498,39 @@ describe("DurableSessionHost on disk", () => {
     expect(d.turns[0]).toMatchObject({ input: { from: "user" }, folded: [{ from: "routine", text: "3 new issues." }] });
   });
 
+  test("a routine result given as a notification starts the bot's turn, and folds into a running one", async () => {
+    const { host } = durable();
+    const d = new FakeSessionDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);
+    const notice: DeliveredInput = { from: "routine", routine: "r_morning", name: "Morning brief", sideThread: "t_1", text: "3 new issues.", failed: false, notify: true, at: 7 };
+    expect(await host.deliver("b_alpha", notice)).toMatchObject({ disposition: "turn" });
+    await flush();
+    expect(d.turns[0]).toMatchObject({ origin: "routine", input: { from: "routine", notify: true, text: "3 new issues." } });
+    // While that turn runs, another notification folds into it.
+    expect(await host.deliver("b_alpha", { ...notice, sideThread: "t_2", routine: "r_evening", text: "1 new issue." })).toMatchObject({ disposition: "folded" });
+    await flush();
+    expect(d.turns).toHaveLength(1);
+    expect(d.turns[0]!.folded).toMatchObject([{ from: "routine", sideThread: "t_2", text: "1 new issue." }]);
+    d.end();
+    await flush();
+    // A posted result (the shown fallback) never starts a turn, as before.
+    expect(await host.deliver("b_alpha", { from: "routine", routine: "r_morning", name: "Morning brief", sideThread: "t_3", text: "shown" })).toMatchObject({ disposition: "note" });
+    await flush();
+    expect(d.turns).toHaveLength(1);
+  });
+
+  test("a posted routine result is recorded in a bot conversation that has stopped, to be shown as it is", async () => {
+    const { host } = durable();
+    const d = new FakeSessionDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);
+    await host.stop("b_alpha", "stopped by the user");
+    expect(await host.deliver("b_alpha", { from: "routine", routine: "r_x", name: "Check", sideThread: "t_9", text: "All deployed.", failed: false })).toMatchObject({ disposition: "note" });
+    const inputs = host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "routine");
+    expect(inputs.map((r) => (r.type === "input" && r.input.from === "routine" ? r.input.text : ""))).toEqual(["All deployed."]);
+    // A notification to the stopped conversation is still refused: no turn can take it.
+    expect(isContractError(await host.deliver("b_alpha", { from: "routine", routine: "r_x", name: "Check", sideThread: "t_10", text: "x", notify: true }).catch((e: unknown) => e), "closed")).toBe(true);
+  });
+
   test("a dormant session takes deliveries, and runs them when its driver is attached", async () => {
     const { home, clock, host } = durable();
     host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
