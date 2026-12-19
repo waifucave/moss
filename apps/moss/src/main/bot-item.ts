@@ -15,14 +15,25 @@ export function botPixels(row: BotRow | undefined, lit: boolean, dark: boolean) 
   const pixels = Buffer.alloc(48 * 36 * 4);
   const ink = lit && dark ? 255 : 0;
   const rgb = parseInt(bot.color.slice(1), 16);
+  const unit = 1000 / 36;
+  const { r, tall, apart, rest } = bot.eye;
+  const eyeX = bot.widthAt(bot.face.y) * Math.sin(apart);
+  const eyeWidth = Math.min(eyeX * .65, r * .8);
+  const eyeHeight = r * tall * rest;
+  const coverage = (distance: number) => Math.min(1, Math.max(0, .5 - distance));
   for (let y = 0; y < 36; y++) {
-    const v = (y + .5) * 1000 / 36;
+    const v = (y + .5) * unit;
+    const half = bot.widthAt(v);
     for (let x = 0; x < 48; x++) {
-      const u = Math.abs(x + .5 - 18) * 1000 / 36;
-      const body = v >= bot.top && v <= bot.foot && u < bot.widthAt(v);
-      const eye = Math.hypot(u - 105, Math.max(0, Math.abs(v - bot.face.y) - 42)) < 46;
-      const dot = lit && Math.hypot(x - 41, y - 17) < 5;
-      if (dot || (body && !eye)) pixels.set(dot ? [rgb & 255, (rgb >> 8) & 255, rgb >> 16, 255] : [ink, ink, ink, 255], (48 * y + x) * 4);
+      const u = Math.abs(x + .5 - 18) * unit;
+      const body = coverage(Math.max(bot.top - v, v - bot.foot, u - half) / unit);
+      const eye = coverage((Math.hypot((u - eyeX) / eyeWidth, (v - bot.face.y) / eyeHeight) - 1) * eyeWidth / unit);
+      const dot = lit ? coverage(Math.hypot(x - 41, y - 17) - 5) : 0;
+      const a = dot || body * (1 - eye);
+      if (!a) continue;
+      const pixel = (48 * y + x) * 4;
+      for (let i = 0; i < 3; i++) pixels[pixel + i] = Math.round(a * (dot ? (rgb >> (8 * i)) & 255 : ink));
+      pixels[pixel + 3] = Math.round(a * 255);
     }
   }
   return pixels;
