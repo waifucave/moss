@@ -7,7 +7,7 @@ struct SessionListRow: View {
     let waiting: Bool
     var body: some View {
         HStack(spacing: 13) {
-            AgentMarkView(backend: session.backend, size: 48)
+            SessionShard(row: session, waiting: waiting, size: 48)
             VStack(alignment: .leading, spacing: 2) {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
                     Text(session.title ?? "Untitled").font(.body.weight(.semibold)).fadesWhenLong()

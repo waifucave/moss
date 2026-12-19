@@ -462,6 +462,8 @@ public struct MossCodeRoot: View {
     @State private var showEditor: Bool
     @State private var keyboardUp = false
     @State private var link: LinkKeeper
+    @Environment(\.accessibilityReduceMotion) private var reduceShardMotion
+    @Environment(\.colorScheme) private var shardScheme
     @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
     private let real: Bool
@@ -574,15 +576,26 @@ public struct MossCodeRoot: View {
     /// The paired app: the system's tab bar with at most four session tabs and the search tab (the sessions list, a picked
     /// session pushed in it), and the sessions list sliding in from the left over all of it.
     private func pairedBody(_ paired: PairedComputer) -> some View {
-        SideDrawer(open: $sidebarOpen, edge: !(tab == Self.searchTab && !searchPath.isEmpty)) {
+        panelEvents(SideDrawer(open: $sidebarOpen, edge: !(tab == Self.searchTab && !searchPath.isEmpty)) {
             sessionsList(paired, inSearchTab: false)
         } content: {
+            let still = reduceShardMotion || Motion.stillForTests
+            TimelineView(.animation(minimumInterval: 0.25, paused: still || scenePhase != .active || keyboardUp || showSettings || showNew || showEditor || sidebarOpen)) { tick in
+                sessionTabs(paired, time: still ? nil : tick.date.timeIntervalSinceReferenceDate)
+            }
+        }
+        .id(paired.id)
+        .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.load() }
+        )
+    }
+
+    private func sessionTabs(_ paired: PairedComputer, time: Double?) -> some View {
             TabView(selection: $tab) {
                 ForEach(bar.items) { item in
                     Tab(value: item.id) {
                         NavigationStack { conversation(item.row) }
                     } label: {
-                        Label { Text(item.row.title ?? "Untitled") } icon: { BarTabImage.image(icon: item.icon, needsYou: item.needsYou) }
+                        Label { Text(item.row.title ?? "Untitled") } icon: { BarTabImage.image(row: item.row, time: time, scheme: shardScheme, working: bar.keptConversation(item.id)?.turnLine != nil) }
                             .labelStyle(.iconOnly)
                             .accessibilityLabel(item.label)
                             .accessibilityIdentifier("bar-item-\(item.id)")
@@ -600,9 +613,10 @@ public struct MossCodeRoot: View {
             // A tab added to a running tab bar came without its label (VoiceOver read nothing): the bar is drawn afresh when the
             // sessions on it change (each conversation is kept by the bar's model, so nothing in it is lost).
             .id(bar.items.map(\.id))
-        }
-        .id(paired.id)
-        .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.load() }
+    }
+
+    private func panelEvents<V: View>(_ view: V) -> some View {
+        view
         // For the recording only (`-cycleDrawer`, Debug): the panel opens and closes in turn.
         .task {
             guard launch.cycleDrawer else { return }
@@ -827,7 +841,7 @@ struct SessionConversationView: View {
             .navigationTitle(session.title ?? "Session")
             .toolbar {
                 ToolbarItem(placement: .principal) { SessionTitle(title: session.title ?? "Session", subtitle: subtitle) }
-                ToolbarItem(placement: .topBarTrailing) { AgentMarkView(backend: session.backend, size: 28) }
+                ToolbarItem(placement: .topBarTrailing) { SessionShard(row: session, waiting: model.question != nil || cards.cards.contains { $0.session == session.id && cards.note(for: $0) == nil }, working: model.turnLine != nil, size: 28) }
             }
     }
     private var subtitle: String { [AgentLook.of(session.backend).name, session.model].compactMap { $0 }.joined(separator: " · ") }

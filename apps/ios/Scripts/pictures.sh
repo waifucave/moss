@@ -79,6 +79,9 @@ for AP in light dark; do
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
   # MOSS
   shoot $AP moss $MOSS home -screen home
+  record $AP moss $MOSS face-motion 8 -screen conversation
+  record $AP code $CODE shard-motion 8 -screen session -open c1 -scenario tabBar
+  shoot $AP code $CODE shard-top -screen session -open c1 -scenario tabBar
   # The opening transcript, the face rail, search, and a switch between bots.
   shoot $AP moss $MOSS first-bar -screen home
   shoot $AP moss $MOSS first-empty -screen home -scenario empty

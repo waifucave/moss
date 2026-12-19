@@ -16,6 +16,29 @@ final class FaceFrameTests: XCTestCase {
         XCTAssertEqual(BotState.idle.mood(waiting: false, working: true), .working)
     }
 
+    func testSessionCutIsCachedAndIndependentOfDisplaySize() throws {
+        let library = ShardLibrary.shared
+        let live = try XCTUnwrap(library.cut("c1", stillSize: nil))
+        XCTAssertTrue(live === library.cut("c1", stillSize: nil))
+        let still = try XCTUnwrap(library.cut("c1", stillSize: 24))
+        XCTAssertEqual(live.recipe.back, still.recipe.back)
+        XCTAssertEqual(live.recipe.seam, still.recipe.seam)
+        XCTAssertNotEqual(live.recipe.back, library.cut("c2", stillSize: nil)?.recipe.back)
+        XCTAssertFalse(live.pieces.isEmpty)
+        XCTAssertFalse(still.pieces.isEmpty)
+    }
+
+    func testCostOfRenderingFourWarmTabImages() {
+        let rows = (1...4).map { SessionRow(id: "c\($0)", computer: "Studio", status: .idle, startedAt: 0, updatedAt: 0) }
+        func paint(_ t: Double) {
+            for row in rows { _ = BarTabImage.image(row: row, time: t, scheme: .dark, working: false) }
+        }
+        paint(0)
+        let start = CACurrentMediaTime()
+        for i in 1...40 { paint(Double(i) / 4) }
+        print(String(format: "SHARD four tab images ms=%.3f", (CACurrentMediaTime() - start) * 1000 / 40))
+    }
+
     func testNoFramesWhileHiddenInTheBackgroundOrUnderReduceMotion() {
         XCTAssertFalse(BotFaceView.paused(reduceMotion: false, onScreen: true, active: true), "a face on screen in front moves")
         XCTAssertTrue(BotFaceView.paused(reduceMotion: false, onScreen: false, active: true), "off screen: no frames")

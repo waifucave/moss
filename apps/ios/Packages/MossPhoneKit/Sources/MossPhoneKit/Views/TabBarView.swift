@@ -1,19 +1,16 @@
 import SwiftUI
 
 /// MOSS Code's tab bar is the system's own (`TabView`, in `MossCodeRoot`): at most four session tabs and the search tab, its
-/// selection Apple's glass lens. A tab's label is an image only, so a session's drawn icon is rendered once into a template
-/// image (the tab bar tints it, neutral); a session that needs the person carries one small dot in the same image.
+/// selection Apple's glass lens. System tabs take images, so all four sample one clock.
 enum BarTabImage {
-    @MainActor static func image(icon: String, needsYou: Bool) -> Image {
-        let content = ZStack(alignment: .topTrailing) {
-            SessionIconView(id: icon, size: 24).foregroundStyle(Color.black).frame(width: 30, height: 30)
-            if needsYou { Circle().fill(Color.black).frame(width: 8, height: 8).offset(x: 1, y: -1) }
-        }
-        .frame(width: 30, height: 30)
+    @MainActor static func image(row: SessionRow, time: Double?, scheme: ColorScheme, working: Bool) -> Image {
+        let content = ShardFrame(row: row, working: working, size: 26, time: time)
+            .frame(width: 30, height: 30)
+            .environment(\.colorScheme, scheme)
         let r = ImageRenderer(content: content)
         r.scale = 3
         guard let ui = r.uiImage else { return Image(systemName: "terminal") }
-        return Image(uiImage: ui.withRenderingMode(.alwaysTemplate))
+        return Image(uiImage: ui.withRenderingMode(.alwaysOriginal))
     }
 }
 
@@ -91,7 +88,7 @@ struct BarEditorSheet: View {
                     if items.isEmpty { Text("Nothing on the bar.").foregroundStyle(Theme.subtle) }
                     ForEach(items) { item in
                         HStack(spacing: 12) {
-                            SessionIconView(id: item.icon, size: 24)
+                            SessionShard(row: item.row, size: 24)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(item.row.title ?? "Untitled").fadesWhenLong(wrapLines: 1)
                                 Text(BarEditorSheet.detail(item.row)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
@@ -113,7 +110,7 @@ struct BarEditorSheet: View {
                         ForEach(section.rows) { row in
                             Button { model.add(row.id) } label: {
                                 HStack(spacing: 12) {
-                                    SessionIconView(id: model.shownIcon(row), size: 24).foregroundStyle(Theme.subtle)
+                                    SessionShard(row: row, size: 24)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(row.title ?? "Untitled").fadesWhenLong(wrapLines: 1).foregroundStyle(.primary)
                                         Text(BarEditorSheet.detail(row, withState: true)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
