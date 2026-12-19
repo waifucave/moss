@@ -70,10 +70,18 @@ struct ComposerView: View {
     /// keyboard-tracking safe-area bar.
     @State private var keyboardUp = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var isExpanded: Bool { focused || keyboardUp }
-    /// A coding session's composer always carries its second row (the model, the approval level): they are seen without the plus.
+    /// A coding session's composer carries a second row (the model and effort, the approval level) once it is opened.
     private var twoRow: Bool { model.kind == .codingSession }
-    private var wide: Bool { isExpanded || twoRow }
+    /// A coding session's composer, once opened, stays open while it holds something or one of its panels shows; it rests as the
+    /// bots' compact pill only when it is empty and unfocused.
+    private var keptOpen: Bool {
+        twoRow && (!model.draft.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty || isPickerPresented
+                   || sliderOpen || showModelSheet || showPermissionSheet || showConfirmMock)
+    }
+    private var wide: Bool { isExpanded || keptOpen }
     private var permission: PermissionLevel? { PermissionLevel.of(level: model.level) }
     private var modelName: String? { ModelGroup.summary(of: offers.model, in: offers.models) }
     private var hasControls: Bool { twoRow && (modelName != nil || !offers.efforts.isEmpty) }
@@ -132,7 +140,8 @@ struct ComposerView: View {
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
         .frame(minHeight: wide ? nil : Self.restingHeight)
         .modifier(ComposerChrome(horizontal: wide ? 12 : 36, bottom: wide ? 12 : 6, radius: wide ? 28 : 999))
-        .animation(.snappy(duration: 0.25), value: isExpanded)
+        // The system's spring as it opens and closes (none with Reduce Motion in a coding session; the bots' composer as before).
+        .animation(twoRow && reduceMotion ? nil : .snappy(duration: 0.25), value: wide)
         .animation(.snappy(duration: 0.2), value: sliderOpen)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }

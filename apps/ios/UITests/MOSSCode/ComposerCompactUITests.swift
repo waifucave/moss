@@ -1,0 +1,78 @@
+import XCTest
+
+/// MOSS Code's composer rests as the bots' compact pill and opens into its two rows (the model and effort, the approval level)
+/// once it is tapped; it stays open while it holds text and closes again when it is empty and loses focus. The heights are
+/// printed with the prefix `IW ` (the one the workflow's log filter keeps).
+final class ComposerCompactUITests: XCTestCase {
+    private var running: XCUIApplication?
+    override func record(_ issue: XCTIssue) {
+        var issue = issue
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "screen at failure"; shot.lifetime = .keepAlways
+        issue.add(shot)
+        if let app = running, app.state == .runningForeground {
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = "view hierarchy at failure"; tree.lifetime = .keepAlways
+            issue.add(tree)
+        }
+        super.record(issue)
+    }
+
+    private func steady(_ e: XCUIElement) -> CGRect {
+        var last = CGRect.zero
+        for _ in 0..<20 { if e.frame == last { break }; last = e.frame; Thread.sleep(forTimeInterval: 0.5) }
+        return e.frame
+    }
+
+    /// The conversation dismisses the keyboard as it is dragged down into it.
+    private func dismissKeyboard(_ app: XCUIApplication) {
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 5)
+        print("IW keyboard after the drag: \(app.keyboards.firstMatch.exists ? "up" : "down")")
+    }
+
+    func testTheComposerRestsCompactAndOpensOnATap() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-open", "c2", "-scenario", "composerControls", "-stillMotion"]
+        app.launch()
+        running = app
+        let bar = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 30), "the composer is drawn")
+        let modelChip = app.buttons["composer-model"]
+        let permission = app.buttons["composer-permission"]
+        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+
+        // At rest: one row, no model on screen.
+        let rest = steady(bar)
+        print("IW composer at rest: \(rest)")
+        XCTAssertFalse(modelChip.exists, "the model is not shown at rest")
+        XCTAssertFalse(permission.exists, "the approval level is not shown at rest")
+
+        // A tap opens it: two rows, the model and effort and the approval level can be pressed.
+        field.tap()
+        XCTAssertTrue(modelChip.waitForExistence(timeout: 10), "the model shows once it is open")
+        let open = steady(bar)
+        print("IW composer open: \(open)")
+        XCTAssertTrue(modelChip.isHittable, "model and effort can be pressed")
+        XCTAssertTrue(permission.isHittable, "the approval level can be pressed")
+        XCTAssertGreaterThan(open.height, rest.height + 30, "open is the two-row shape")
+
+        // Text typed, then focus lost: it stays open.
+        field.typeText("Run the tests again")
+        dismissKeyboard(app)
+        sleep(1)
+        print("IW composer with text, unfocused: \(steady(bar))")
+        XCTAssertTrue(modelChip.exists, "with text it stays open")
+
+        // Cleared, then focus lost: compact again.
+        field.tap()
+        let back = String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30)
+        field.typeText(back)
+        dismissKeyboard(app)
+        XCTAssertTrue(modelChip.waitForNonExistence(timeout: 10), "empty and unfocused, it rests compact again")
+        let again = steady(bar)
+        print("IW composer closed again: \(again)")
+        XCTAssertEqual(again.height, rest.height, accuracy: 1, "the same compact height as at rest")
+    }
+}

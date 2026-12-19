@@ -174,6 +174,9 @@ for AP in light dark; do
   shoot $AP code $CODE controls-resting-ask -screen session -open c3 -scenario composerControls
   shoot $AP code $CODE controls-resting-accept-edits -screen session -open c1 -scenario composerControls
   shoot $AP code $CODE controls-focused -screen session -open c2 -scenario composerControls -focus
+  # MOSS Code's composer at rest (the bots' compact pill) and opened (its two rows).
+  shoot $AP code $CODE composer-rest -screen session -open c2 -scenario composerControls
+  shoot $AP code $CODE composer-open -screen session -open c2 -scenario composerControls -focus
   shoot $AP code $CODE controls-slider -screen session -open c2 -scenario composerControls -controls slider
   shoot $AP code $CODE controls-model -screen session -open c2 -scenario composerControls -controls model
   shoot $AP code $CODE controls-permission -screen session -open c2 -scenario composerControls -controls permission
