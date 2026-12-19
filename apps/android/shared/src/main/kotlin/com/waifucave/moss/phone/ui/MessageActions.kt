@@ -28,7 +28,7 @@ import com.waifucave.moss.phone.model.*
 import kotlin.math.abs
 
 /** Observe vertical drags without consuming the scroll, including a drag at the end of the list. */
-internal fun Modifier.dismissOnDown(taps: Boolean = false, dismiss: () -> Unit): Modifier = pointerInput(taps, dismiss) {
+internal fun Modifier.dismissOnDown(taps: Boolean = false, drags: Boolean = true, dismiss: () -> Unit): Modifier = pointerInput(taps, drags, dismiss) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         var tap = taps
@@ -43,7 +43,7 @@ internal fun Modifier.dismissOnDown(taps: Boolean = false, dismiss: () -> Unit):
                 break
             }
             if (abs(move.x) > 24.dp.toPx() || move.y < -viewConfiguration.touchSlop) break
-            if (move.y > 32.dp.toPx()) { dismiss(); break }
+            if (move.y > 32.dp.toPx()) { if (drags) dismiss(); break }
         }
     }
 }

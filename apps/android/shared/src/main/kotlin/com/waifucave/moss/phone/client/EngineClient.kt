@@ -66,6 +66,7 @@ interface EngineClient {
     suspend fun markRead(bot: String)
 
     /** `session.list`. */
+    suspend fun codeDirectory(): CodeDirectory
     suspend fun sessions(): List<SessionRow>
     /** `session.history`. */
     suspend fun history(session: String, before: Long?, limit: Int): MessagePage

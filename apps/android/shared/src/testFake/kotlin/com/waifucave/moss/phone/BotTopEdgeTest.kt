@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
@@ -104,11 +105,14 @@ class BotTopEdgeTest(private val dark: Boolean) {
     @Test fun atRestAtTheEndTheLastMessageEndsRightAboveTheComposerAndReadsFully() {
         open(top = false)
         val composer = compose.onNodeWithTag("composer-area").fetchSemanticsNode().boundsInRoot
-        val last = rows().filter { it.top < composer.top }.maxBy { it.bottom }
+        // Measure the card surface, not the last text inside its own 14 dp content padding.
+        val last = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("transcript card") {
+            it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith("transcript-card-") == true
+        }, useUnmergedTree = true).fetchSemanticsNodes().maxBy { it.boundsInRoot.bottom }.boundsInRoot
         val gap = (composer.top - last.bottom) / density
         println("EDGES last-above-composer ${if (dark) "dark" else "light"}: composer starts ${composer.top / density} dp, last row ends ${last.bottom / density} dp, gap $gap dp")
         assertTrue("the last message is never under the composer (gap $gap dp)", gap >= -0.5f)
-        assertTrue("nothing is kept clear above the composer (gap $gap dp)", gap <= 16f)
+        assertTrue("the card ends 14 dp above the composer (gap $gap dp)", abs(gap - 14f) < 1f)
         // The last message's last text: its lowest text node that is not a button's label (a card's muted Deny is not its text).
         val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         val text = compose.onAllNodes(

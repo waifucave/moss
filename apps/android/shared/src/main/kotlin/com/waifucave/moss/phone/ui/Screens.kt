@@ -215,7 +215,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                 navigationIcon = { IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, "Cancel") } },
                 actions = {
                     TextButton(onClick = { scope.launch { model.start()?.let(onStarted) } }, enabled = model.canStart) {
-                        Text("Start", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
+                        Text(if (model.prompt.isBlank()) "Start" else "Start and send", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = c.grouped),

@@ -35,6 +35,7 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     var typedFolder by mutableStateOf("")
     var pickedFolder by mutableStateOf<String?>(null)
 
+    var prompt by mutableStateOf("")
     private var recent = RecentStart()
 
     val folder: String get() = typedFolder.trim().ifEmpty { pickedFolder ?: "" }

@@ -94,13 +94,16 @@ class ChatInteractionTest {
         compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
     }
 
-    @Test fun openingTheComposerJumpsAndATapOnTheTranscriptClosesIt() {
+    @Test fun openingTheComposerKeepsTheReadersPlaceAndATapClosesIt() {
         chat()
         compose.onNodeWithTag("jump-to-end").assertIsDisplayed()
+        val start = compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").fetchSemanticsNode().boundsInRoot.top
         compose.onNode(hasSetTextAction()).performTouchInput { click(center) }
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).assertIsFocused()
-        compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
+        compose.onNodeWithTag("jump-to-end").assertIsDisplayed()
+        compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").assertIsDisplayed()
+        assertEquals(start, compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").fetchSemanticsNode().boundsInRoot.top, 1f)
         compose.onNodeWithTag("conversation-list").performTouchInput { click(center) }
         compose.onNode(hasSetTextAction()).assertIsNotFocused()
     }
@@ -151,11 +154,26 @@ class ChatInteractionTest {
                 MossCodeApp(c, l.launch, false)
             }
         }
-        compose.onNodeWithTag("composer-level", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("composer-input").performTouchInput { click(center) }
+        compose.onNodeWithTag("composer-input").assertIsFocused()
         compose.onNodeWithTag("composer-row").performTouchInput { swipeDown() }
         compose.waitForIdle()
-        compose.onNodeWithTag("composer-level", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("composer-input").assertIsNotFocused()
         compose.onNodeWithText("Continue here").assertIsDisplayed()
+    }
+
+    @Test fun botTabsKeepTheChatPositionAndUseTheCurrentBot() {
+        chat()
+        val first = compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?")
+        val y = first.fetchSemanticsNode().boundsInRoot.top
+        compose.onNodeWithContentDescription("Files").performClick()
+        compose.onNodeWithTag("tab-Files").assertIsSelected()
+        compose.onNodeWithContentDescription("Routines").performClick()
+        compose.onNodeWithText("Morning brief").assertIsDisplayed()
+        compose.onNodeWithText("Last run", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Chat").performClick()
+        compose.waitForIdle()
+        assertEquals(y, first.fetchSemanticsNode().boundsInRoot.top, 1f)
     }
 
     @Test fun tappingTheHeaderShowsOnlyThisBotsRoutines() {

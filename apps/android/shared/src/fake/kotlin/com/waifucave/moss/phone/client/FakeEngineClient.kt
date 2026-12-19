@@ -476,7 +476,7 @@ class FakeEngineClient(
     override suspend fun routines(bot: String): List<PhoneRoutine> {
         maybeFail()
         return listOf(
-            PhoneRoutine("morning", bot, "Morning brief", "active", listOf("Every weekday at 9:00"), SampleData.now + 86400000),
+            PhoneRoutine("morning", bot, "Morning brief", "active", listOf("Every weekday at 9:00"), SampleData.now + 23 * 3600000, lastRunAt = SampleData.now - 3600000),
             PhoneRoutine("week", bot, "Weekly review", "paused", listOf("Every Friday at 17:00")),
         )
     }
@@ -582,6 +582,15 @@ class FakeEngineClient(
     }
 
     // Sessions
+
+    override suspend fun codeDirectory(): CodeDirectory {
+        maybeFail()
+        val environments = sessionList.map { it.computer }.distinct().map { CodeEnvironment(it, if (it == SampleData.computerName) "online" else "offline") }
+        return CodeDirectory(environments, mapOf(
+            "c1" to SessionDetail("bot", "alpha", "high", listOf(AgentRow("check", "Check the fixtures", "running"))),
+            "c2" to SessionDetail("session", "c1", "medium", emptyList())),
+            listOf("c2" to "c3", "c4" to "c5"), linksAvailable = true)
+    }
 
     override suspend fun sessions(): List<SessionRow> { maybeFail(); return sessionList.toList() }
     override suspend fun history(session: String, before: Long?, limit: Int): MessagePage {

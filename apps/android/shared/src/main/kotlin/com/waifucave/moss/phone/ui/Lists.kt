@@ -24,7 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.selected
-import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -140,11 +140,10 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
             pick(bot)
         }
     }
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(onClick = onNew) { Icon(Icons.Filled.Add, "New bot", tint = c.text) }
-        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+    Box(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 8.dp).clipToBounds()) {
+        Box(Modifier.fillMaxSize().fadingEdges(rail, top = 60.dp, bottom = 60.dp)) {
             LazyColumn(Modifier.fillMaxSize().testTag("bot-rail"), state = rail, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 8.dp)) {
+                contentPadding = PaddingValues(vertical = 56.dp)) {
                 items(rows, key = { it.id }) { row ->
                     val waiting = cards.cards.any { (it.bot == row.id || it.session == row.bot.mainSession) && cards.note(it) == null }
                     var menu by remember { mutableStateOf(false) }
@@ -186,7 +185,10 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
             }.size(4.dp, 30.dp).background(color, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
                 .testTag("selected-bot-edge"))
         }
-        ProfileButton(onSettings)
+        IconButton(onClick = onNew, modifier = Modifier.align(Alignment.TopCenter).background(panelColor(), CircleShape)) {
+            Icon(Icons.Filled.Add, "New bot", tint = c.text)
+        }
+        Box(Modifier.align(Alignment.BottomCenter)) { ProfileButton(onSettings) }
     }
 }
 
@@ -222,7 +224,11 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
 
 @Composable
 private fun ProfileButton(open: () -> Unit) {
-    IconButton(onClick = open) { Icon(Icons.Filled.AccountCircle, "Settings", tint = MossTheme.colors.text) }
+    val c = MossTheme.colors
+    FilledTonalIconButton(onClick = open, modifier = Modifier.size(48.dp),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = if (c.dark) Color(0xff393939) else Color(0xffd9d9d9))) {
+        Icon(Icons.Outlined.PersonOutline, "Settings", tint = c.text)
+    }
 }
 
 @Composable
@@ -468,6 +474,8 @@ fun SessionsScreen(
     notices: NoticesModel? = null, onNotices: () -> Unit = {},
     /** MOSS Code's tab bar: a long press on a session offers Add to bar (or Remove from bar). */
     bar: TabBarModel? = null,
+    startOpen: Boolean = false,
+    shortcuts: (@Composable (() -> Unit) -> Unit)? = null,
     conversation: (@Composable (() -> Unit) -> Unit)? = null,
 ) {
     val c = MossTheme.colors
@@ -485,7 +493,7 @@ fun SessionsScreen(
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
 
-    val drawer = rememberDrawerState(if (conversation == null) DrawerValue.Open else DrawerValue.Closed)
+    val drawer = rememberDrawerState(if (startOpen || conversation == null) DrawerValue.Open else DrawerValue.Closed)
     androidx.activity.compose.BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     DrawerFeedback(drawer)
     val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
@@ -497,6 +505,7 @@ fun SessionsScreen(
                 Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {
                     ListWithTop(bottom = {
                         BottomSearch(query, "Search sessions") { query = it }
+                        if (drawer.isOpen) shortcuts?.invoke { scope.launch { drawer.close() } }
                         ProfileButton(onSettings)
                     }, top = {
                         TopBar(cards.waitingCount, "New session", null, onBell, onNew, panelColor())
