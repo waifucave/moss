@@ -445,7 +445,7 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
 
 /** The window's content size now, as its main page sees it, and the panel column's width (0 with no panel). */
 async function readLayout(ctx: ExampleCtx): Promise<{ inner: [number, number]; panel: number }> {
-  const v = await inTree<string>(ctx, `(() => { const p = document.querySelector('.cl-window__panel'); return JSON.stringify({ inner: [innerWidth, innerHeight], panel: p ? p.getBoundingClientRect().width : 0 }); })()`);
+  const v = await inTree<string>(ctx, `(() => { if (!document.querySelector('.cl-window')) return ''; const p = document.querySelector('.cl-window__panel'); return JSON.stringify({ inner: [innerWidth, innerHeight], panel: p ? p.getBoundingClientRect().width : 0 }); })()`);
   if (v === undefined) fail("the window's main page didn't answer");
   return JSON.parse(v!) as { inner: [number, number]; panel: number };
 }
@@ -559,9 +559,9 @@ async function pressToolbar(ctx: ExampleCtx, plugin: string): Promise<string[]> 
 }
 
 /** The panel's view in the window (CSS pixels), where the panel stack puts it; undefined when it is not there. */
-async function viewRect(ctx: ExampleCtx, e: EditorSpec): Promise<Rect | undefined> {
-  const v = await inTree<string>(ctx, `(() => { const v = document.querySelector(${JSON.stringify(selectorsOf(e).view)}); if (!v) return ''; const r = v.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, width: r.width, height: r.height }); })()`);
-  return v === undefined ? undefined : (JSON.parse(v) as Rect);
+async function viewRect(ctx: ExampleCtx, e: EditorSpec): Promise<(Rect & { viewportWidth: number }) | undefined> {
+  const v = await inTree<string>(ctx, `(() => { const v = document.querySelector(${JSON.stringify(selectorsOf(e).view)}); if (!v) return ''; const r = v.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, width: r.width, height: r.height, viewportWidth: innerWidth }); })()`);
+  return v === undefined ? undefined : (JSON.parse(v) as Rect & { viewportWidth: number });
 }
 
 /** A frame drawn after the change (an offscreen window with nothing new to paint can hand back its last frame), then the app's own capture of the main window. */
@@ -594,17 +594,18 @@ export async function pictureOpenEditor(ctx: ExampleCtx, key: string): Promise<v
       await setScheme(ctx, scheme, panel.plugin);
       const rect = await viewRect(ctx, panel);
       if (!rect || rect.width <= 0 || rect.height <= 0) return fail(`${key} has no visible panel in ${scheme}`);
-      const layout = await readLayout(ctx);
       const png = await capture(ctx);
       writeFileSync(file(scheme), png);
       const size = pngSize(png) ?? fail(`${key} ${scheme} did not return a PNG`);
       const blank = blankPicture(png);
       if (blank.blank) fail(`${key} ${scheme}: ${blank.reason}`);
       hashes.add(sha(png));
-      const scale = size.width / layout.inner[0];
+      // The tree also has small child frames. Scale from the document that owns this
+      // rectangle, never from whichever frame answered first.
+      const scale = size.width / rect.viewportWidth;
       const body = regionStats(png, bodyOf(rect), scale);
       const strip = regionStats(png, stripOf(rect), scale);
-      if (!body.pixels) fail(`${key} ${scheme} has no editor pixels`);
+      if (!body.pixels) fail(`${key} ${scheme} has no editor pixels: ${JSON.stringify({ rect, size, scale })}`);
       say(`${key} ${scheme}: body lightness ${body.lightness.toFixed(3)}, top strip saturated ${(100 * strip.saturated).toFixed(2)}%`);
     }
     if (hashes.size !== SCHEMES.length) fail(`${key} returned identical light and dark pictures`);

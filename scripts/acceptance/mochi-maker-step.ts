@@ -15,7 +15,7 @@
 //
 // It passes only with the editor's download wired (the plugin's manifest `downloads`, `downloads.read` of its `index.html`,
 // the panel loading from the download's base).
-import { callTurn, clickTree, fail, layerDocs, openOwnPanel, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, clickTree, closeOwnPanel, fail, layerDocs, openOwnPanel, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
 export const MOCHI_MAKER_STEP = "the Mochi Maker panel is drawn in a coding session's tab and boots the editor from the plugin's download; one bot tool call (mochi_run) adds a parameter to the open model and a second (mochi_query) reads it back";
 
@@ -49,7 +49,7 @@ export async function mochiMakerStep(ctx: ExampleCtx): Promise<string> {
   // The panel's button, or its place in the Other panels menu (the bar gives a button of its own to the first three added panels only).
   const pressed = await openOwnPanel(cdp, "Mochi Maker", 60_000).then(() => true);
   if (pressed !== true) fail("the panel's button was not pressed");
-  const layer = await until("the editor booted in the panel (window.mochi in its frame)", 240_000, async () => {
+  const bootedLayer = () => until("the editor booted in the panel (window.mochi in its frame)", 240_000, async () => {
     for (const d of await layerDocs(cdp, PLUGIN)) {
       if ((await cdp.evaluate(d.session, `!!(${EDITOR} && ${EDITOR}.mochi && ${EDITOR}.mochiDesktop)`).catch(() => false)) === true) return d.session;
     }
@@ -59,6 +59,7 @@ export async function mochiMakerStep(ctx: ExampleCtx): Promise<string> {
     const says = await Promise.all(docs.map((d) => cdp.evaluate(d.session, "(document.querySelector('[role=status]') || document.body).innerText.slice(0, 200)").catch(() => "unreadable")));
     return `the plugin's layer documents: ${docs.length}; the panel says: ${says.map(String).join(" | ") || "nothing"}`;
   });
+  const layer = await bootedLayer();
   done.push("the panel drew the editor, which booted from the plugin's download with the plugin's file layer on its window");
 
   // 3. A new model, as the Home dialog's "New model" makes one.
@@ -102,5 +103,10 @@ export async function mochiMakerStep(ctx: ExampleCtx): Promise<string> {
     async () => `the panel's frames: ${(await layerDocs(cdp, PLUGIN)).map((d) => d.url.split("?")[0]).join(", ")}`);
   if ((await asked()) !== undefined) fail("the question is still on screen after Close anyway");
   done.push("closing the panel with unsaved work asked \"Close Mochi Maker? It has changes that aren't saved.\" first; Close anyway closed it and its frames are gone");
+  await openOwnPanel(cdp, "Mochi Maker", 60_000);
+  await bootedLayer();
+  await closeOwnPanel(cdp, "Mochi Maker", 30_000, "mochi-maker#mochi-maker");
+  await until("the reopened editor closed cleanly", 30_000, async () => (await layerDocs(cdp, PLUGIN)).length === 0 ? true : undefined);
+  done.push("the editor booted again in a new frame and closed cleanly");
   return done.join("; ");
 }
