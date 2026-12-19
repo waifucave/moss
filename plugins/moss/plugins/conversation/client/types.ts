@@ -62,6 +62,36 @@ export interface BotItem extends ItemBase {
   interrupted?: boolean;
   /** The `seq` of the `assistant_message` that finished it, in the session's log: how a message action (MOSS Voice's speak, say) names it. */
   seq?: number;
+  /** The pictures its Markdown images named, checked by the engine: drawn under the text. */
+  files?: ReplyFileView[];
+}
+
+/** One file a reply showed the person (`send_file`, or a reply's Markdown picture): the engine checked it as
+ *  that session, and made a small preview for a picture drawn inline. `path` is where a host that knows file
+ *  opens takes it (a folder-tree path); a host with `onReplyFile` names the entry by `seq` and `n` instead. */
+export interface ReplyFileView {
+  n: number;
+  name: string;
+  kind: "picture" | "file";
+  state: "ok" | "missing" | "refused" | "too_large" | "unchecked";
+  size?: number;
+  reason?: string;
+  /** A data URL for the preview picture (`data:image/jpeg;base64,…`), when the engine made one. */
+  previewUrl?: string;
+  /** Folder-tree path (or the path as written) the file was given by. */
+  path?: string;
+  /** The `seq` of the event listing it, in the session's log. */
+  seq?: number;
+}
+
+/** The files one `send_file` call showed, at the call's place. */
+export interface FilesItem extends ItemBase {
+  kind: "files";
+  files: ReplyFileView[];
+  /** The call's one short line, when it gave one. */
+  caption?: string;
+  /** The `seq` of its `reply_files` event. */
+  seq?: number;
 }
 
 /** `summary | update | exposed | hidden`: what kind of reasoning the block carried. */
@@ -283,6 +313,7 @@ export interface ToolRunItem {
 export type ConversationItem =
   | UserItem
   | BotItem
+  | FilesItem
   | ThinkingItem
   | ToolItem
   | ApprovalItem
@@ -294,8 +325,9 @@ export type ConversationItem =
 
 export type ConversationItemKind = ConversationItem["kind"];
 
-/** The `conversation.message` spot's keys (spec §5.5): every kind but `thinking`. */
-export type MessageKind = Exclude<ConversationItemKind, "thinking">;
+/** The `conversation.message` spot's keys (spec §5.5): every kind but `thinking` and `files` (the view draws
+ *  a `send_file` row itself, like `thinking`). */
+export type MessageKind = Exclude<ConversationItemKind, "thinking" | "files">;
 
 export const MESSAGE_KINDS: readonly MessageKind[] = [
   "user", "bot", "tool", "approval", "question", "routine-result", "task-notification", "agent-report", "note",
@@ -344,6 +376,10 @@ export interface ConversationActions {
   /** Open a link in the user's browser; the view never navigates itself. */
   onOpenLink?: (url: string) => void;
   onOpenFile?: (path: string) => void;
+  /** A file a reply listed, by the `seq` of its event and the entry's `n`: open it, show it in its folder, or ask
+   *  whether it is still there (`stat` answers `exists`). The engine checks the entry again; a host without this
+   *  falls back to `onOpenFile(path)`. Resolves false-ish (undefined) when the file is gone or cannot be opened. */
+  onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void> | { exists?: boolean; size?: number } | void;
   onOpenDiff?: (diffId: string) => void;
   /** Open a routine run's side thread. */
   onOpenThread?: (threadId: string) => void;

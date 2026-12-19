@@ -22,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -47,6 +49,14 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.util.Base64
+import android.webkit.MimeTypeMap
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardNote
@@ -216,6 +226,7 @@ fun ConversationScreen(
     DisposableEffect(model) { onDispose { if (!model.ownerDriven) model.blocks.close() } }
     // MOSS Code answers run the reading width with no bubble (as the desktop draws it); MOSS's bots keep their bubbles.
     val replyStyle = ReplyStyle.of(model.kind)
+    val appCtx = LocalContext.current
     CompositionLocalProvider(LocalReplyInterface provides reply) {
     // A bot's conversation has its own top (its face and name) drawn over the list, which passes under it; a session keeps its header row.
     val bot = (model.source as? ConversationModel.Source.OfBot)?.bot
@@ -258,7 +269,19 @@ fun ConversationScreen(
                             is Item.Divider -> Text(item.text, style = MossType.footnote, color = c.secondary,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { heading() })
-                            is Item.Msg -> MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp))
+                            is Item.Msg -> MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.padding(top = if (item.gapAbove) 6.dp else 0.dp), onOpenReplyFile = { f ->
+                                scope.launch {
+                                    val dir = java.io.File(appCtx.cacheDir, "reply-files").apply { mkdirs() }
+                                    val fetched = model.fetchReplyFile(f, item.m, dir) ?: return@launch
+                                    val uri = FileProvider.getUriForFile(appCtx, appCtx.packageName + ".replyfiles", fetched)
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(fetched.extension.lowercase()) ?: "application/octet-stream"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    appCtx.startActivity(Intent.createChooser(send, null))
+                                }
+                            })
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
                                 onAnswer = { o -> scope.launch { cards.answer(item.card, o) } },
                                 onSettle = { if (cards.note(item.card) == CardNote.failed) cards.clearFailure(item.card) else cards.dismiss(item.card) },
@@ -445,6 +468,7 @@ internal fun MessageRow(
     style: ReplyStyle,
     answered: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
+    onOpenReplyFile: ((ChatReplyFile) -> Unit)? = null,
 ) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(18.dp)
@@ -507,6 +531,7 @@ internal fun MessageRow(
                     }
                 }
                 message.file?.let { FileCard(it) }
+                if (message.files.isNotEmpty()) ReplyFilesRow(message, onOpenReplyFile)
             }
         }
         MessageRole.note -> {
@@ -589,6 +614,50 @@ private fun FileCard(file: ChatFile) {
         Spacer(Modifier.width(20.dp))
         Icon(Icons.Outlined.ArrowCircleDown, null, tint = c.secondary, modifier = Modifier.size(24.dp))
     }
+}
+
+/** The files a reply showed, under its words: a picture from its preview inline, any other file as a chip with
+ *  its name (and size, or that it is too large to fetch). A tap fetches the full file through `onOpen`. */
+@Composable
+private fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
+    val c = MossTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        message.replyCaption?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+        message.files.forEach { f ->
+            val bitmap = remember(f.preview) {
+                if (f.picture && f.preview != null) {
+                    try {
+                        val bytes = Base64.decode(f.preview, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    } catch (e: Exception) { null }
+                } else null
+            }
+            if (bitmap != null) {
+                Image(bitmap.asImageBitmap(), contentDescription = "Picture: ${f.name}",
+                    modifier = Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = onOpen != null) { onOpen?.invoke(f) })
+            } else {
+                val detail = if (f.state == "too_large") "Too large to fetch" else f.size?.let { "${f.name} · ${readableBytes(it)}" } ?: f.name
+                Row(
+                    Modifier.cardSurface(c).clickable(enabled = onOpen != null && f.state != "too_large") { onOpen?.invoke(f) }
+                        .padding(12.dp).semantics(mergeDescendants = true) { contentDescription = "File: $detail" },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (f.picture) Icons.Outlined.Image else Icons.Outlined.Description, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(detail, style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(20.dp))
+                    Icon(Icons.Outlined.ArrowCircleDown, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+                }
+            }
+        }
+    }
+}
+
+/** A byte count as the cards say it ("1.2 MB"). */
+private fun readableBytes(size: Long): String = when {
+    size < 1024 -> "$size B"
+    size < 1024 * 1024 -> "${size / 1024} KB"
+    else -> String.format("%.1f MB", size / 1048576.0)
 }
 
 /**

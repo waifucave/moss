@@ -12,7 +12,7 @@
 // A bot's question (`AskUserQuestion`) is drawn in the conversation where it was asked, by MOSS Code's own question card
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
@@ -250,6 +250,83 @@ export function withoutAnsweredCards(messages: readonly Message[]): Message[] {
   });
 }
 
+/** The files a bot's reply showed (`send_file`, or its Markdown pictures): a picture with its preview inline, any
+ *  other file as a chip. A click opens the real file through the engine's door (by entry); a secondary click
+ *  offers "Show in folder". A file that is gone — the door's `stat` says so, or an open found it gone — shows its
+ *  name greyed with "not found". */
+const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files"]; bot: string; seq?: number; caption?: string }) {
+  const files = props.files ?? [];
+  const open = bridge().openReplyFile;
+  const [gone, setGone] = useState<ReadonlySet<number>>(() => new Set());
+  const [menu, setMenu] = useState<{ x: number; y: number; n: number } | undefined>(undefined);
+  const key = files.map((f) => `${f.n ?? ""}:${f.name}`).join("|");
+  useEffect(() => {
+    if (open === undefined || props.seq === undefined) return;
+    let live = true;
+    for (const f of files) {
+      if (f.n === undefined) continue;
+      void open(props.bot, props.seq, f.n, "stat").then((r) => {
+        if (live && r.ok && r.exists === false) setGone((was) => new Set(was).add(f.n!));
+      }).catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, props.bot, props.seq]);
+  const act = (n: number | undefined, action: "open" | "reveal") => {
+    if (open === undefined || props.seq === undefined || n === undefined) return;
+    void open(props.bot, props.seq, n, action).then((r) => {
+      if (!r.ok) setGone((was) => new Set(was).add(n));
+    }).catch(() => setGone((was) => new Set(was).add(n)));
+  };
+  return (
+    <div className="reply-files" data-reply-files>
+      {props.caption !== undefined && <div className="reply-files__caption">{props.caption}</div>}
+      <div className="reply-files__row">
+        {files.map((f) => {
+          const isGone = (f.n !== undefined && gone.has(f.n)) || f.state === "missing" || f.state === "refused";
+          const label = (
+            <>
+              <span className="attachment__icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20"><path d="M5 2.5h6.5L15 6v11.5H5z" /><path d="M11.5 2.5V6H15" /></svg>
+              </span>
+              <span className="attachment__text">
+                <span className="attachment__name">{f.name}</span>
+                <span className="attachment__kind">{isGone ? "not found" : kindOf(f.name)}</span>
+              </span>
+            </>
+          );
+          const common = {
+            onClick: () => act(f.n, "open" as const),
+            onContextMenu: (e: MouseEvent) => {
+              e.preventDefault();
+              if (f.n !== undefined && !isGone) setMenu({ x: e.clientX, y: e.clientY, n: f.n });
+            },
+          };
+          return f.preview !== undefined && f.kind === "image" && !isGone ? (
+            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__picture" title={f.name} aria-label={`Open ${f.name}`} {...common}>
+              <img className="reply-files__img" src={f.preview} alt={f.name} />
+            </button>
+          ) : (
+            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__chip attachment" data-attachment={f.kind} data-gone={isGone || undefined} title={f.name} aria-label={`Open ${f.name}`} disabled={isGone} {...common}>
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      {menu !== undefined && (
+        <>
+          <div className="reply-files__backdrop" onClick={() => setMenu(undefined)} />
+          <div className="reply-files__menu" style={{ left: menu.x, top: menu.y }} role="menu">
+            <button type="button" onClick={() => { act(menu.n, "reveal"); setMenu(undefined); }}>Show in folder</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+});
+
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
 const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ColourName; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   const m = props.m;
@@ -259,7 +336,7 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
   return (
     <div className={`bubble-row bubble-row--${m.from}`}>
-      {m.files?.map((f, i) => (
+      {m.from !== "bot" && m.files?.map((f, i) => (
         <div key={`${f.name}-${i}`} className="attachment" data-attachment={f.kind}>
           <span className="attachment__icon" aria-hidden="true">
             <svg viewBox="0 0 20 20"><path d="M5 2.5h6.5L15 6v11.5H5z" /><path d="M11.5 2.5V6H15" /></svg>
@@ -274,6 +351,7 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
         ? <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><AccentContext.Provider value={props.accent}><MarkdownText text={m.text} onOpenLink={openLink} renderFence={openUIFence} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider></div>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <div className="bubble bubble--user" data-bubble="user" data-answer>{answerLines(m.text)}</div>
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from}>{m.text}</div> : null}
+      {m.from === "bot" && m.files !== undefined && m.files.length > 0 && <BotReplyFiles files={m.files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}
       {props.showTime ? <span className="bubble__time">{shortTime(m.at)}</span> : null}
       <DeliveryMark delivery={m.delivery} />
     </div>
