@@ -1466,6 +1466,7 @@ export class UiRuntime {
   sealed?: SealedFrames;
 
   /** The name a bot goes by on a card ("Alpha"), from its id; the app fills it in. */
+  sessionName?: (id: string) => string | undefined;
   botName?: (id: string) => string | undefined;
 
   /** A part asks for one sealed element's frame: `field:<name>` or `button:<option>` (with the look it asks the button
@@ -1606,8 +1607,8 @@ export class UiRuntime {
 
   /** Whether the card has a field of that name: one the core sealed into it, or the two the app composes from them. */
   /** The card's line and preview: the bot's name from the daemon's list, the places under this user's home. */
-  private summaryOf(card: { kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }) {
-    return summarizeCard(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir());
+  private summaryOf(card: { session?: string; kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }) {
+    return summarizeCard(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir(), card.session ? this.sessionName?.(card.session) : undefined);
   }
 
   /** The sentence for what the card's "always" would store, from the rule the broker wrote into the card. */

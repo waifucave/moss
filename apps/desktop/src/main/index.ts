@@ -555,6 +555,7 @@ async function ready(): Promise<void> {
     ...((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && /^\d+$/.test(process.env.MOSS_TEST_SLEEP_AFTER_MS ?? "")
       ? { sleepAfterMs: Math.min(60_000, Math.max(1_000, Number(process.env.MOSS_TEST_SLEEP_AFTER_MS))) } : {}),
   });
+  runtime.sessionName = (id) => sessionNames.get(id);
   runtime.botName = (id) => botNames.get(id);
   // What came of each part's ask for a card's frames, before the first one was made (the narrow card's diagnosis).
   runtime.onSealedAsk = noteAsk;
@@ -1272,6 +1273,12 @@ sealed.onMinted = (cardId, element, windowId) => {
 /** The bots' names by id, as the daemon lists them (`bot.list`), so a card says "Alpha wants to…" and not an id. Refilled
  *  on each connection and when a card's bot isn't known yet; a name never decides anything, it only fills a sentence. */
 const botNames = new Map<string, string>();
+/** Coding sessions may have no title yet when their first command needs approval. */
+const sessionNames = new Map<string, string>();
+function rememberSession(row: { id?: string; title?: string; backend?: string }): void {
+  const name = row.title?.trim() || row.backend;
+  if (row.id && name) sessionNames.set(row.id, name.slice(0, 100));
+}
 /** What each window's shell last said of its place (`app.open` waits on it). */
 const shellStates = new Map<number, ShellState>();
 /** What each window's shell could close now (its panel's tabs and its session strip's), for the close chord. */
@@ -1847,6 +1854,11 @@ function makePair(): Pair {
       // The pending cards, and their outcomes as they come: subscribed first, then listed (`subscribeThenListCards`: listed
       // first, a card raised the moment the core's parts came up was told to no connection, the upgrade pair's step 2).
       void refreshBotNames(client);
+      sessionNames.clear();
+      void client.request<{ sessions: { id: string; title?: string; backend?: string }[] }>("session.list", { kinds: ["coding", "agent"] })
+        .then(({ sessions }) => {
+          if (pair.client === client) for (const row of sessions) if (!sessionNames.has(row.id)) rememberSession(row);
+        }).catch(() => undefined);
       // The session windows kept from the last run open again (once; a list that can't be read yet is tried on the next connection).
       void restoreSessionWindows(client);
       // The engine's placements are this connection's from its first subscription (it tells each card's place then, lane RT).
@@ -2027,6 +2039,10 @@ function makePair(): Pair {
         surfaceSettings.delete(id);
         readSurfaceSettings(id);
       }
+    }
+    if (type === "session_changed") {
+      const row = (params as { session?: { id: string; title?: string; backend?: string } }).session;
+      if (row) rememberSession(row);
     }
     if (type === "card_requested") {
       const parsed = CardRequestedEvent.safeParse(params);
