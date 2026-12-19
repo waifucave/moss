@@ -99,10 +99,15 @@ describe("the composer entry", () => {
     expect(sends).toEqual([]);
   });
 
-  test("a coding session attached here, or by folder, shows no attached pill", async () => {
+  test("the local attachment appears only with several environments, never in folder mode", async () => {
     const laptop = computerView("Laptop", { device: "d2", level: "ask", link: "lan" });
+    const local = session({ kind: "coding", bot: undefined, shellMode: "attached", attachedComputer: "d1" });
+    await mount(local, { computers: [STUDIO] });
+    expect(screen.queryByRole("button", { name: /Attached to/ })).toBeNull();
+    cleanup();
+    await mount(local, { computers: [STUDIO, laptop] });
+    expect(screen.getByRole("button", { name: "Attached to Studio" })).toBeTruthy();
     for (const s of [
-      session({ kind: "coding", bot: undefined, shellMode: "attached", attachedComputer: "d1" }),
       session({ kind: "coding", bot: undefined, shellMode: "by-folder", attachedComputer: "d2" }),
       session({ kind: "coding", bot: undefined }),
     ]) {

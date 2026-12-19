@@ -190,6 +190,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const listed = useLiveList<SessionView>(() => api.sessions?.list?.() ?? Promise.resolve([] as SessionView[]), api.sessions?.watch ? (l) => api.sessions!.watch(l) : undefined, (a, b) => a.id === b.id, [api]);
   // Live session moods (`activity.read.sessions`) and computer online state (`computers.read`) drive each tab's shard.
   const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
+  const [environments, setEnvironments] = useState<ComputerView[]>([]);
   const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     let live = true;
@@ -215,7 +216,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       });
     }, () => undefined);
     const known = new Map<string, ComputerView>();
-    const syncComputers = () => setOfflineComputers(new Set([...known.values()].filter((c) => c.link !== "self" && c.state !== "online").map((c) => c.name)));
+    const syncComputers = () => {
+      setEnvironments([...known.values()]);
+      setOfflineComputers(new Set([...known.values()].filter((c) => c.link !== "self" && c.state !== "online").map((c) => c.name)));
+    };
     void api.computers?.list?.().then((all) => { if (!live) return; for (const c of all) known.set(c.name, c); syncComputers(); }, () => undefined);
     const stopComputers = api.computers?.watch?.((c: ComputerView) => {
       for (const [k, v] of known) if (v.device === c.device && k !== c.name) known.delete(k);
@@ -393,7 +397,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       // A card waiting in a session marks its tab as the sidebar's row does (the engine keeps such a turn at "prompting"), unless the session ended badly.
       const mark = x !== undefined ? (cardSessions.has(id) && (markOf(x) === undefined || markOf(x) === "running") ? "needs-you" as const : markOf(x)) : undefined;
       const shard = x !== undefined ? sessionShardState({ status: x.status, failure: x.failure, needsYou: x.needsYou, activity: sessionActivity.get(id), environmentOff: offlineComputers.has(x.computer), hasCard: cardSessions.has(id) }) : undefined;
-      return { id, title: x?.title?.trim() ? x.title : S.untitled, ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
+      const environment = environments.length > 1 && x?.shellMode === "attached" && x.attachedComputer && (x.kind === "coding" || x.kind === "agent")
+        ? environments.find((c) => c.device === x.attachedComputer)?.name : undefined;
+      return { id, title: x?.title?.trim() ? x.title : S.untitled, ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
     });
   // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),
   // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.

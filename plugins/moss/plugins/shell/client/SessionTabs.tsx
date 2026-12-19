@@ -43,6 +43,7 @@ export function dropEndedOutside(end: { x: number; y: number; screenX: number; s
 export interface OpenTab {
   id: string;
   title: string;
+  environment?: string;
   mark?: TabMark | undefined;
   mood?: ShardMood | undefined;
 }
@@ -125,7 +126,7 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
               title={t.title}
               others={titles}
               selected={on}
-              lead={<SessionShard id={t.id} mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />}
+              lead={<><SessionShard id={t.id} mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />{t.environment && <small className="cl-tab__environment" title={t.environment}>{t.environment}</small>}</>}
               closeLabel={S.close(t.title)}
               onSelect={() => onSelect(t.id)}
               {...(single ? {} : { onClose: () => onClose(t.id) })}
