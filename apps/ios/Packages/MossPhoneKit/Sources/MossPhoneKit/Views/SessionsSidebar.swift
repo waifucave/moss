@@ -60,14 +60,6 @@ struct SessionsSidebar: View {
                     .searchable(text: $query, isPresented: $searching, prompt: "Search sessions")
                     .task { if searchOpens { try? await Task.sleep(for: .seconds(1.5)); searching = true } }
                     .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            if let host = hosts.first(where: { $0.isActive }) {
-                                Button { onSwitchHost?(host) } label: { HostMark(host: host, size: 44) }
-                                    .buttonStyle(.plain)
-                                    .railButton("\(host.name), in use", id: "rail-host-\(host.id)", selected: true)
-                                    .accessibilityValue(host.reachable == false ? "Can't be reached" : "")
-                            }
-                        }
                         ToolbarItem(placement: .bottomBar) {
                             Button(action: onSettings) { ProfileMark(size: 44) }
                                 .buttonStyle(.plain)
@@ -99,10 +91,6 @@ struct SessionsSidebar: View {
     private var list: some View {
         let waiting = waiting
         return List {
-                if !inSearchTab, let onSwitchHost, hosts.contains(where: { !$0.isActive }) {
-                    HostStrip(hosts: hosts.filter { !$0.isActive }, onSwitch: onSwitchHost)
-                        .listRow()
-                }
                 if let notices, !notices.notices.isEmpty, query.isEmpty { NoticesRow(model: notices, onOpen: onNotices).listRow() }
                 if model.loadFailed || model.connection != .connected {
                     UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
@@ -159,6 +147,11 @@ struct SessionsSidebar: View {
             .launchScroll()
             // The system's navigation bar: the bell while something waits, plus (and in the search tab, the panel's button).
             .firstScreenBar(waiting: cards.waitingCount, plusLabel: "New session", drawerLabel: "Sessions", onDrawer: inSearchTab ? onDrawer : nil, onBell: onBell, onPlus: onNew)
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                if !inSearchTab, let onSwitchHost {
+                    HostStrip(hosts: hosts, onSwitch: onSwitchHost)
+                }
+            }
             .task { model.start() }
     }
 }

@@ -14,15 +14,17 @@ public final class DefaultsPinStore: PinStore {
     public static func key(forHost hostID: String) -> String {
         hostID == "default" ? defaultKey : "\(defaultKey).\(hostID)"
     }
+    public static func lastBotKey(_ host: String) -> String { "moss.lastBot." + host }
     /// Removes one host's pinned bots from this app's settings.
     public static func clear(hostID: String, defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: key(forHost: hostID))
+        defaults.removeObject(forKey: lastBotKey(hostID))
     }
     /// What an unpair of the last host leaves of this app's own settings: nothing (the pins named those hosts' bots).
     public static func clear(defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: defaultKey)
         let prefix = "\(defaultKey)."
-        for k in defaults.dictionaryRepresentation().keys where k.hasPrefix(prefix) {
+        for k in defaults.dictionaryRepresentation().keys where k.hasPrefix(prefix) || k.hasPrefix("moss.lastBot.") {
             defaults.removeObject(forKey: k)
         }
     }

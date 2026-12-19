@@ -2,15 +2,18 @@ import QuartzCore
 import XCTest
 @testable import MossPhoneKit
 
-/// A bot's living face (`BotFaceView`, `FaceEngine`): every face moves at 60 frames a second and asks for none while hidden, in
+/// A bot's living face (`BotFaceView`, `FaceEngine`): settled faces rest between paints and asks for none while hidden, in
 /// the background or under Reduce Motion; a changed face is made again in place; and what one frame costs, printed
 /// (`MASCOT frame ms=…`).
 @MainActor
 final class FaceFrameTests: XCTestCase {
-    func testEveryFaceSizeAsksForSixtyFramesASecond() {
-        for size in [40, 48, 64, 76, 96, 120] as [CGFloat] {
-            XCTAssertEqual(BotFaceView.frameInterval(size: size), 1.0 / 60, accuracy: 1e-9, "a \(Int(size)) pt face asks for 60 frames a second")
-        }
+    func testSettledFacesRestAndActiveFacesMoveAtFullRate() {
+        XCTAssertEqual(BotFaceView.frameInterval(mood: .idle), 0.5)
+        XCTAssertEqual(BotFaceView.frameInterval(mood: .asleep), 1)
+        XCTAssertEqual(BotFaceView.frameInterval(mood: .working), 1.0 / 60, accuracy: 1e-9)
+        XCTAssertEqual(BotState.paused.mood(waiting: true, working: true), .asleep)
+        XCTAssertEqual(BotState.idle.mood(waiting: true, working: true), .asking)
+        XCTAssertEqual(BotState.idle.mood(waiting: false, working: true), .working)
     }
 
     func testNoFramesWhileHiddenInTheBackgroundOrUnderReduceMotion() {

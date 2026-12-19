@@ -31,9 +31,9 @@ public struct BotFaceView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private var reduceMotion: Bool { systemReduceMotion || Motion.stillForTests }
 
-    /// The time asked between frames: every face moves at 60 a second, as on the Mac (a frame costs well under a
-    /// millisecond: no JSON, the outline path built once).
-    static func frameInterval(size: CGFloat) -> Double { 1.0 / 60 }
+    static func frameInterval(mood: Mood) -> Double {
+        switch mood { case .asleep: return 1; case .idle: return 0.5; default: return 1.0 / 60 }
+    }
     /// No frames are asked for while the face is off screen, the app is not in front, or Reduce Motion is on.
     static func paused(reduceMotion: Bool, onScreen: Bool, active: Bool) -> Bool { reduceMotion || !onScreen || !active }
     /// The look a face is made for: its name and its pins. A change to either remakes the bot in place.
@@ -47,12 +47,12 @@ public struct BotFaceView: View {
     }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: Self.frameInterval(size: size),
+        TimelineView(.animation(minimumInterval: Self.frameInterval(mood: mood),
                                 paused: Self.paused(reduceMotion: reduceMotion, onScreen: onScreen, active: scenePhase == .active))) { timeline in
             Canvas { ctx, canvasSize in
                 let dt: Double = {
                     guard let last = clock.last else { return 0 }
-                    return min(max(timeline.date.timeIntervalSince(last), 0), 0.1)
+                    return min(max(timeline.date.timeIntervalSince(last), 0), 1.5)
                 }()
                 clock.last = timeline.date
                 let engine = FaceEngine.shared
@@ -90,6 +90,8 @@ public struct BotFaceView: View {
         .frame(width: size * Self.canvasScale, height: size * Self.canvasScale)
         .frame(width: size, height: size)
         .onAppear { onScreen = true }
+        .onScrollVisibilityChange(threshold: 0.01) { visible in onScreen = visible; clock.last = nil }
+        .onChange(of: scenePhase) { _, _ in clock.last = nil }
         .onDisappear { onScreen = false; FaceEngine.shared.drop(key: key); clock.dropped() }
         .onChange(of: mood) { _, m in if clock.made { FaceEngine.shared.setMood(key: key, mood: m.rawValue) } }
         .accessibilityHidden(true)
@@ -121,6 +123,11 @@ public struct BotFaceView: View {
 }
 
 public extension BotState {
+    func mood(waiting: Bool, working: Bool) -> BotFaceView.Mood {
+        if self == .paused || self == .asleep { return .asleep }
+        if waiting { return .asking }
+        return working ? .working : faceMood
+    }
     var faceMood: BotFaceView.Mood {
         switch self { case .idle: return .idle; case .thinking: return .thinking; case .asleep, .paused: return .asleep }
     }

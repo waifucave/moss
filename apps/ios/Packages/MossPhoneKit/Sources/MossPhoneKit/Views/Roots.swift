@@ -165,13 +165,17 @@ public struct MossRoot: View {
     @State private var settings: SettingsModel
     @State private var paired: PairedComputer?
     @State private var showSettings: Bool
-    @State private var path: [Bot] = []
+    @State private var selectedID: String?
+    @State private var searchTarget: String?
+    @State private var showSearch = false
+    @State private var metrics: [String: CGFloat] = [:]
+    @State private var recent: [String: String] = [:]
     @State private var showCards = false
     @State private var showNewBot = false
     @State private var newBot: NewBotModel
     @State private var drafts = HostDraftStore()
     @State private var checked: Bool
-    /// The host rail (the hosts, the profile), revealed behind the bot list.
+    /// The face rail behind the open transcript.
     @State private var railOpen: Bool
     @State private var hostsRail: HostsRailModel
     /// The link as the person sees it when the app is put away and comes back: the time the system grants, a dial at once on
@@ -217,7 +221,8 @@ public struct MossRoot: View {
         _paired = State(initialValue: real || launch.unpaired ? nil : PairedComputer(name: Fake.computerName, deviceName: Fake.phoneName))
         _showCards = State(initialValue: launch.screen == .cards)
         _showSettings = State(initialValue: launch.screen == .settings)
-        if launch.screen == .conversation, let alpha = Fake.bots.first(where: { $0.id == (launch.openID ?? "alpha") }) { _path = State(initialValue: [alpha]) }
+        _selectedID = State(initialValue: launch.screen == .conversation ? (launch.openID ?? "alpha") : launch.openID)
+        _showSearch = State(initialValue: launch.searchOpen)
     }
 
     private func switchToHost(_ next: PairedComputer?, removedHostID: String? = nil) {
@@ -227,7 +232,10 @@ public struct MossRoot: View {
         cards.stopListening()
         notices.stopListening()
         link.stop()
-        path = []
+        selectedID = nil
+        searchTarget = nil
+        railOpen = false
+        showSearch = false
         showCards = false
         showNotices = false
         showNewBot = false
@@ -253,34 +261,88 @@ public struct MossRoot: View {
         }
     }
 
+    private func select(_ bot: Bot, on host: PairedComputer, target: String? = nil, closeRail: Bool = true) {
+        selectedID = bot.id
+        searchTarget = target
+        if closeRail { railOpen = false }
+        recent[host.id] = bot.id
+        if real { UserDefaults.standard.set(bot.id, forKey: DefaultsPinStore.lastBotKey(host.id)) }
+    }
+
+    private func botPage(_ host: PairedComputer) -> some View {
+        SideDrawer(open: $railOpen, width: HostRail.width) {
+            HostRail(model: bots, cards: cards, current: selectedID, metrics: metrics, hosts: hostsRail.hosts,
+                     onPick: { select($0, on: host) },
+                     onNew: { railOpen = false; showNewBot = true },
+                     onSwitch: { item in
+                         railOpen = false
+                         Task { if let next = await hostsRail.switchTo(item) { switchToHost(next) } }
+                     }, onSettings: { railOpen = false; showSettings = true })
+        } content: {
+            NavigationStack {
+                if let bot = bots.rows.first(where: { $0.id == selectedID })?.bot {
+                    BotConversationView(bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts)
+                        .id("\(host.id)::\(bot.id)")
+                        .environment(\.conversationScrollTo, searchTarget ?? launch.scrollTo)
+                        .environment(\.botControls, BotControls(open: { railOpen = true }, search: { showSearch = true },
+                            bell: { if cards.waitingCount > 0 { showCards = true } else { showNotices = true } },
+                            notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty))
+                } else if !bots.loaded || !bots.rows.isEmpty {
+                    ProgressView("Loading")
+                } else {
+                    Group {
+                        if bots.loadFailed {
+                            UnreachableNotice(computer: host.name, since: host.lastSeen, onRetry: { Task { await bots.load() } })
+                        } else {
+                            ContentUnavailableView {
+                                Label("No bots yet", systemImage: "face.smiling")
+                            } actions: {
+                                Button("New bot") { showNewBot = true }.buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            SidebarButton { railOpen = true }
+                        }
+                    }
+                }
+            }.id(host.id)
+        }
+    }
+
     public var body: some View {
         Group {
             if let paired {
-                SideDrawer(open: $railOpen, width: HostRail.width, edge: path.isEmpty) {
-                    HostRail(hosts: hostsRail.hosts, onSwitch: { host in
-                        railOpen = false
-                        Task { if let next = await hostsRail.switchTo(host) { switchToHost(next) } }
-                    }, onSettings: { railOpen = false; showSettings = true })
-                } content: {
-                    NavigationStack(path: $path) {
-                        BotsScreen(model: bots, cards: cards, computer: paired.name, onSettings: { showSettings = true }, onBell: { showCards = true },
-                                   onNew: { showNewBot = true }, onOpen: { path.append($0) },
-                                   notices: notices, onNotices: { showNotices = true }, onDrawer: { railOpen = true })
-                            .navigationDestination(for: Bot.self) { bot in
-                                BotConversationView(bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: paired.id, draftStore: drafts)
-                                    .id("\(paired.id)::\(bot.id)")
-                            }
-                    }
-                    .id(paired.id)
-                }
+                botPage(paired)
+                .task(id: paired.id) { bots.start() }
                 .task(id: "\(railOpen)\(paired.id)") { await hostsRail.load() }
-                // For the recording only (`-cycleDrawer`, Debug): the rail opens and closes in turn.
+                .onChange(of: bots.rows.map(\.id), initial: true) { _, ids in
+                    guard !ids.isEmpty, !ids.contains(selectedID ?? "") else { return }
+                    let last = real ? UserDefaults.standard.string(forKey: DefaultsPinStore.lastBotKey(paired.id)) : recent[paired.id]
+                    if let row = bots.rows.first(where: { $0.id == last }) ?? (bots.pinned + bots.others).first {
+                        select(row.bot, on: paired, closeRail: false)
+                    }
+                }
+                .onPreferenceChange(RailMetrics.self) { if !$0.isEmpty { metrics = $0 } }
                 .task {
                     guard launch.cycleDrawer else { return }
-                    while !Task.isCancelled { try? await Task.sleep(for: .seconds(2)); railOpen.toggle() }
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                        if railOpen, let next = (bots.pinned + bots.others).first(where: { $0.id != selectedID }) {
+                            select(next.bot, on: paired)
+                        } else { railOpen.toggle() }
+                    }
+                }
+                .sheet(isPresented: $showSearch) {
+                    BotSearch(rows: bots.pinned + bots.others, client: client) { bot, target in
+                        select(bot, on: paired, target: target)
+                        showSearch = false
+                    }
                 }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, showSettings || showCards || showNewBot || showNotices)
+                .environment(\.cardsCovered, railOpen || showSearch || showSettings || showCards || showNewBot || showNotices)
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
@@ -298,7 +360,7 @@ public struct MossRoot: View {
                 .sheet(isPresented: $showNewBot) {
                     NewBotSheet(model: newBot, computer: paired.name, onCreated: { bot in
                         showNewBot = false
-                        Task { await bots.load(); path.append(bot) }
+                        Task { await bots.load(); if self.paired?.id == paired.id { select(bot, on: paired) } }
                     }, onCancel: { showNewBot = false })
                 }
             } else if !checked {

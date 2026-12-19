@@ -79,10 +79,9 @@ for AP in light dark; do
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
   # MOSS
   shoot $AP moss $MOSS home -screen home
-  # The first screen on the system's own bar, the host rail revealed behind it (one host, three), search at the bottom with the
-  # keyboard, and a recording of the rail opening and closing.
+  # The opening transcript, the face rail, search, and a switch between bots.
   shoot $AP moss $MOSS first-bar -screen home
-  shoot $AP moss $MOSS first-bar-scrolled -screen home -scrollTo pip
+  shoot $AP moss $MOSS first-empty -screen home -scenario empty
   shoot $AP moss $MOSS first-rail-one -screen home -rail
   shoot $AP moss $MOSS first-rail-three -screen home -scenario threeHosts -rail
   shoot $AP moss $MOSS first-search -screen home -searchOpen

@@ -108,7 +108,19 @@ public struct ConversationScreen: View {
             // Only where it opens: growth (a card's opened list) is not pinned to the bottom, so it grows downward from where it was.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
             .cardViewport(cards, covered: composerCovering)
-            .task(id: scrollTarget) { if let t = scrollTarget { try? await Task.sleep(for: .seconds(1)); proxy.scrollTo(t, anchor: .top) } }
+            .task(id: model.loaded && cards.loaded ? scrollTarget : nil) {
+                guard model.loaded, cards.loaded, let target = scrollTarget else { return }
+                while !Task.isCancelled, model.hasEarlier, !model.messages.contains(where: { $0.id == target }) {
+                    let before = model.messages.first?.id
+                    await model.loadEarlier()
+                    if before == model.messages.first?.id { break }
+                }
+                await FrameClock.presented()
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo(target, anchor: .top)
+                await FrameClock.presented()
+                if !Task.isCancelled { proxy.scrollTo(target, anchor: .top) }
+            }
             // Never scrolled by itself while a card's buttons are on screen: nothing moves under the person's finger.
             .onChange(of: model.messages.count) { _, _ in if !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { withAnimation { proxy.scrollTo("end") } } }
             .onChange(of: model.turnLine) { _, _ in if !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { withAnimation { proxy.scrollTo("end") } } }
@@ -157,11 +169,14 @@ public struct ConversationScreen: View {
             // design (its own elements are audited like any other).
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chrome-composer")
+            .railBaseline("bottom")
         }
         // The link coming back: one quiet line in a fixed place under the top (the bot's top or the bar), wherever the person is
         // in the conversation; the conversation is inset below it, so it never covers a message.
         .safeAreaBar(edge: .top, spacing: 0) { if model.reconnecting { ReconnectingBar() } }
-        .modifier(BotTopChrome(bot: topBot, onBack: { dismiss() }, onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil))
+        .modifier(BotTopChrome(bot: topBot, mood: (topBot?.state ?? .idle).mood(
+            waiting: model.question != nil || waitingCards.contains { cards.note(for: $0) == nil },
+            working: model.turnLine != nil), onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Only while the bot or session has a tab open that the computer lets this phone watch (a bot's has it in its own top).

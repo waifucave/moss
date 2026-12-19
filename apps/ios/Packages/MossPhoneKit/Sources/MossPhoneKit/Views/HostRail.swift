@@ -64,44 +64,102 @@ extension View {
     }
 }
 
-/// MOSS's thin side panel, on the ground behind the page: one mark per host from the top (a tap switches and closes it), the
-/// profile (Settings) at the bottom.
-struct HostRail: View {
-    let hosts: [PairedHost]
-    let onSwitch: (PairedHost) -> Void
-    let onSettings: () -> Void
-    static let width: CGFloat = 72
-    private func mark(_ host: PairedHost) -> some View {
-        Button { onSwitch(host) } label: { HostMark(host: host, size: 44) }
-            .buttonStyle(.plain)
-            .railButton(host.isActive ? "\(host.name), in use" : "Switch to \(host.name)", id: "rail-host-\(host.id)", selected: host.isActive)
-            .accessibilityValue(host.reachable == false ? "Can't be reached" : "")
+/// Match the visible page's controls, even when larger text changes the composer.
+struct RailMetrics: PreferenceKey {
+    static let defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
     }
+}
 
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    ForEach(hosts.filter { !$0.isActive }) { host in mark(host) }
-                }.padding(.vertical)
-            }
-            .containerBackground(Theme.panel, for: .navigation)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    if let current = hosts.first(where: { $0.isActive }) { mark(current) }
-                }
-                ToolbarItem(placement: .bottomBar) {
-                    Button(action: onSettings) { ProfileMark(size: 44) }
-                        .buttonStyle(.plain)
-                        .railButton("Settings", id: "rail-settings")
-                }
+extension View {
+    func railBaseline(_ name: String) -> some View {
+        background {
+            GeometryReader { geo in
+                Color.clear.preference(key: RailMetrics.self, value: [name: geo.frame(in: .global).midY])
             }
         }
     }
 }
 
-/// Other hosts scroll with the session list. The active one stays in the navigation bar.
+struct HostRail: View {
+    let model: BotsListModel
+    let cards: CardsModel
+    let current: String?
+    let metrics: [String: CGFloat]
+    let hosts: [PairedHost]
+    let onPick: (Bot) -> Void
+    let onNew: () -> Void
+    let onSwitch: (PairedHost) -> Void
+    let onSettings: () -> Void
+    static let width: CGFloat = 76
+
+    private func face(_ row: BotRow) -> some View {
+        let waiting = cards.cards.contains { ($0.bot == row.id || $0.session == row.bot.mainSession) && cards.note(for: $0) == nil }
+        let state = row.bot.state ?? .idle
+        let mood = state.mood(waiting: waiting, working: row.statusLine != nil)
+        let selected = current == row.id
+        return Button { onPick(row.bot) } label: {
+            BotFaceView(name: row.bot.name, face: row.bot.face, mood: mood, size: 40)
+                .frame(width: 56, height: 56)
+                .background(selected ? Theme.barPill : Color.clear, in: .circle)
+                .overlay { if selected { Circle().strokeBorder(.primary, lineWidth: 1.5) } }
+                .overlay(alignment: .topTrailing) {
+                    if waiting { Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.panel, lineWidth: 2)) }
+                }
+                .overlay(alignment: .bottomTrailing) { if row.unread { UnreadDot(size: 10) } }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(row.bot.name)
+        .accessibilityValue((waiting ? "Needs you" : row.statusLine ?? state.rawValue) + (row.unread ? ", unread" : ""))
+        .accessibilityIdentifier("rail-bot-" + row.id)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .contextMenu {
+            Button(model.isPinned(row.id) ? "Unpin" : "Pin", systemImage: model.isPinned(row.id) ? "pin.slash" : "pin") { model.togglePin(row.id) }
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let frame = geo.frame(in: .global)
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(model.pinned + model.others) { row in face(row) }
+                }.padding(.vertical, 8)
+            }
+            .scrollIndicators(.hidden)
+            .safeAreaBar(edge: .top, spacing: 0) {
+                RoundButton(symbol: "plus", label: "New bot", action: onNew)
+                    .accessibilityIdentifier("new")
+                    .padding(.top, max(0, (metrics["top"] ?? frame.minY + 22) - frame.minY - 22))
+                    .padding(.bottom, 8)
+            }
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                VStack(spacing: 8) {
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach(hosts) { host in
+                                Button { onSwitch(host) } label: { HostMark(host: host) }
+                                    .buttonStyle(.plain)
+                                    .railButton(host.isActive ? "\(host.name), in use" : "Switch to \(host.name)", id: "rail-host-\(host.id)", selected: host.isActive)
+                                    .accessibilityValue(host.reachable == false ? "Can't be reached" : "")
+                            }
+                        }.frame(maxWidth: .infinity)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: min(CGFloat(hosts.count) * 52, frame.height * 0.26))
+                    Button(action: onSettings) { ProfileMark() }
+                        .buttonStyle(.plain)
+                        .railButton("Settings", id: "rail-settings")
+                }
+                .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["bottom"] ?? frame.maxY - 22) - 22)))
+            }
+        }
+    }
+}
+
+/// Computers at the foot of the sessions panel.
 struct HostStrip: View {
     let hosts: [PairedHost]
     let onSwitch: (PairedHost) -> Void

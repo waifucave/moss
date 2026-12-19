@@ -1,7 +1,7 @@
 import XCTest
 
 /// The top of a bot's conversation: the bot's live face large and centred, its name on a glass capsule under it, a round
-/// Back button at the left. The conversation passes under it. Each test prints `BOTTOP …` lines.
+/// drawer button at the left. The conversation passes under it. Each test prints `BOTTOP …` lines.
 @MainActor
 final class BotTopUITests: XCTestCase {
     private func launch(_ extra: [String] = []) -> XCUIApplication {
@@ -28,23 +28,6 @@ final class BotTopUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(f.width, 64, "wide enough for the face")
         let centre = f.midX
         XCTAssertEqual(centre, app.windows.firstMatch.frame.midX, accuracy: 2, "centred at the top")
-    }
-
-    /// Back is the round button in the top; it returns to the list of bots.
-    func testBackReturnsToTheList() {
-        let app = launch()
-        let top = element(app, "bot-top")
-        XCTAssertTrue(top.waitForExistence(timeout: 20), "the bot's top is drawn")
-        let back = top.buttons["Back"]
-        XCTAssertTrue(back.waitForExistence(timeout: 5), "a Back button in the top")
-        print("BOTTOP back frame \(back.frame), hittable \(back.isHittable)")
-        back.tap()
-        let gone = top.waitForNonExistence(timeout: 10)
-        if !gone { print("BOTTOP back: still there; the tree:\n\(app.debugDescription.prefix(6000))") }
-        XCTAssertTrue(gone, "the conversation is gone")
-        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Alpha")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "the list of bots shows Alpha")
-        print("BOTTOP back: the list shows Alpha, the top is gone")
     }
 
     /// Opened at its top, the conversation's first row (the time divider) and its first message sit wholly below the

@@ -45,7 +45,16 @@ final class FaceEngine {
         var __out = new Float64Array(1024);
         function __frame(key, dt, px, dark) {
           var B = __bots[key], S = __lives[key]; if (!B) return '';
-          step(B, S, dt, false);
+          // The kit caps a physics step at 50 ms. Advance elapsed time between
+          // idle paints, stopping on a blink so the closed eyes reach the screen.
+          var closed = S.blink >= 0.36 && S.blink <= 0.55;
+          var left = Math.min(dt, 1.5);
+          do {
+            var seconds = Math.min(left, 0.05);
+            step(B, S, seconds, false);
+            left -= seconds;
+            if (S.mood === 'idle' && !closed && S.blink >= 0.36 && S.blink <= 0.55) break;
+          } while (left > 0.000001);
           var p = poseOf(B, S, px, { dark: dark }), need = 7;
           for (var e = 0; e < p.eyes.length; e++) need += 1 + p.eyes[e].length;
           if (need > __out.length) __out = new Float64Array(need * 2);

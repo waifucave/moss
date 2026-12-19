@@ -1,14 +1,28 @@
 import SwiftUI
 
+struct BotControls {
+    let open: () -> Void
+    let search: () -> Void
+    let bell: () -> Void
+    let notices: () -> Void
+    let count: Int
+    let hasNotices: Bool
+}
+
+extension EnvironmentValues {
+    @Entry var botControls: BotControls? = nil
+}
+
 /// The top of a bot's conversation, in the spirit of a call screen's: the bot's own live face large and centred, its name
-/// on a glass capsule that overlaps the face's foot, a round glass Back at the left and, only while the bot has a tab
+/// on a glass capsule that overlaps the face's foot, a round panel button at the left and, only while the bot has a tab
 /// open that the phone may watch, a round Browser button at the right. The conversation scrolls under it (it is a
 /// `safeAreaBar`, so the system's soft scroll edge effect softens what passes beneath, as in Messages: no band or fade of
 /// our own, so text stays fully readable right up to the face and the capsule). The face is the bot's, drawn from its own
 /// record, in the plain theme; it holds still under Reduce Motion (`BotFaceView`).
 struct BotTopBar: View {
     let bot: Bot
-    let onBack: () -> Void
+    let mood: BotFaceView.Mood
+    @Environment(\.botControls) private var controls
     let onBrowser: (() -> Void)?
 
     static let faceSize: CGFloat = 64
@@ -16,9 +30,19 @@ struct BotTopBar: View {
     var body: some View {
         ZStack(alignment: .top) {
             HStack(spacing: 0) {
-                RoundButton(symbol: "chevron.left", label: "Back", action: onBack)
-                    .accessibilityIdentifier("bot-top-back")
+                if let controls {
+                    RoundButton(symbol: "chevron.backward.2", label: "Open the side panel", action: controls.open)
+                        .accessibilityIdentifier("drawer-open")
+                        .railBaseline("top")
+                    RoundButton(symbol: "magnifyingglass", label: "Search bots and what was said", action: controls.search)
+                        .accessibilityIdentifier("bot-search")
+                }
                 Spacer(minLength: 0)
+                if let controls {
+                    RoundButton(symbol: "bell", label: controls.count > 0 ? "\(controls.count) need you" : "Notices", badge: controls.count, action: controls.bell)
+                        .accessibilityIdentifier("bell")
+                        .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
+                }
                 if let onBrowser {
                     RoundButton(symbol: "safari", label: "Browser", action: onBrowser)
                         .accessibilityIdentifier("browser-button")
@@ -26,7 +50,7 @@ struct BotTopBar: View {
             }
             .frame(height: Self.faceSize)
             VStack(spacing: -16) {
-                BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: Self.faceSize)
+                BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize)
                 Text(bot.name)
                     .font(.headline)
                     .foregroundStyle(.primary)
@@ -51,14 +75,14 @@ struct BotTopBar: View {
 /// A bot's conversation hides the system bar and draws `BotTopBar` in its place; any other conversation is unchanged.
 struct BotTopChrome: ViewModifier {
     let bot: Bot?
-    let onBack: () -> Void
+    let mood: BotFaceView.Mood
     let onBrowser: (() -> Void)?
 
     func body(content: Content) -> some View {
         if let bot {
             content
                 .toolbar(.hidden, for: .navigationBar)
-                .safeAreaBar(edge: .top, spacing: 0) { BotTopBar(bot: bot, onBack: onBack, onBrowser: onBrowser) }
+                .safeAreaBar(edge: .top, spacing: 0) { BotTopBar(bot: bot, mood: mood, onBrowser: onBrowser) }
         } else {
             content
         }
