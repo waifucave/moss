@@ -662,7 +662,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
           stop = "tool_use";
           record.toolUse = tool;
         }
-      } else if (said.includes("ACCEPTANCE-TAG-QUIET") && record.lastUserText.includes("<routine-result")) {
+      } else if (record.lastUserText.slice(record.lastUserText.lastIndexOf("<routine-result")).includes("ACCEPTANCE-TAG-QUIET")) {
         // The routine's report held nothing for the person: the bot ends its turn with no message at all
         // (an empty text block, as a model that says nothing answers).
         content = [{ type: "text", text: "" }];
