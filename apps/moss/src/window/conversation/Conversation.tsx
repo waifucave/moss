@@ -176,12 +176,17 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
     if (showing) end.current?.scrollIntoView({ block: "end" });
   }, [showing]);
   const cardIds = props.cards.map((c) => c.id).join(",");
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (cardIds === "") return;
-    return bridge().onCardHeight((id) => {
-      if (!cardIds.split(",").includes(id)) return;
-      requestAnimationFrame(() => end.current?.scrollIntoView({ block: "end" }));
+    // The initial frame replaces a short loading line. A card that fits its default
+    // height never sends a growth event, so follow the rendered box as it mounts too.
+    const follow = () => end.current?.scrollIntoView({ block: "end" });
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(follow) : undefined;
+    scroller.current?.querySelectorAll(":scope > [data-card]").forEach((card) => observer?.observe(card));
+    const off = bridge().onCardHeight((id) => {
+      if (cardIds.split(",").includes(id)) requestAnimationFrame(follow);
     });
+    return () => { observer?.disconnect(); off(); };
   }, [cardIds]);
   // The settled card of a question is not drawn once the person's answer bubble (Q and A) is there.
   const shown = withoutAnsweredCards(messages);
