@@ -7,7 +7,6 @@ index 0b25088..b4198a6 100644
  mod tests;
  #[cfg(test)]
 +mod moss_text_ink_tests;
- #[cfg(test)]
  use tests::panels as tests_panels;
  #[cfg(test)]
  use tests::{fixtures as tests_fixtures, render_fixtures as tests_render_fixtures};

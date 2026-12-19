@@ -130,8 +130,8 @@
       "patches": {
         "0001-page-palette.patch": "c528c44eb879201222af4f6177cbc173767102901c122bd52e42bba78157772e",
         "0002-host-and-chrome.patch": "e1a701abcb2de9fae05989e07e2d08cc2b859cca4857ee5cabd9f100ff0e9f31",
-        "0003-text-ink-tests.patch": "bccb3adcc1732c28b42fb8e8d4510142697f0c555032b985fc3a50d063622bbd",
-        "0004-toolbar-fit-tests.patch": "9a2d39e3ec85e24958ee29f007584a57af4e1f6de65428da59cfc137f6e6c904"
+        "0003-text-ink-tests.patch": "75828e95988a562b494004169cfa52c724c6aa33b870bc02683aafe5f3e25f8b",
+        "0004-toolbar-fit-tests.patch": "4d13de4b3d8774a95722e372a505535ff91e470e18f24aaadab646a6c6dc8efc"
       },
       "craftFonts": true
     }
