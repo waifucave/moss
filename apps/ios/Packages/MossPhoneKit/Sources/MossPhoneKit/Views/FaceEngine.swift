@@ -29,9 +29,11 @@ final class FaceEngine {
         context.evaluateScript(source)
         context.evaluateScript("""
         var __bots = {}, __lives = {};
-        function __make(key, name, shape, color, eyes, temper, seed, mood) {
+        function __make(key, name, shape, color, eyes, temper, seed, mood, material) {
           var o = {}; if (shape) o.shape = shape; if (color) o.color = color; if (eyes) o.eyes = eyes; if (temper) o.temper = temper; if (seed >= 0) o.seed = seed;
-          __bots[key] = makeBot(name, o); __lives[key] = wake(__bots[key], mood);
+          __bots[key] = makeBot(name, o);
+          if (material === 'glow' && __bots[key].colorName === 'gold') __bots[key].color = '#F6A217';
+          __lives[key] = wake(__bots[key], mood);
         }
         function __mood(key, mood) { setMood(__lives[key], mood); }
         function __pose(key, dt, px, dark) {
@@ -69,7 +71,7 @@ final class FaceEngine {
     func make(key: String, name: String, face: BotFaceSpec?, mood: String) {
         guard ready else { return }
         let seedArg: NSNumber = NSNumber(value: face?.seed.map { Int64($0) } ?? -1)
-        context.objectForKeyedSubscript("__make").call(withArguments: [key, name, face?.shape ?? "", face?.color ?? "", face?.eyes ?? "", face?.temper ?? "", seedArg, mood])
+        context.objectForKeyedSubscript("__make").call(withArguments: [key, name, face?.shape ?? "", face?.color ?? "", face?.eyes ?? "", face?.temper ?? "", seedArg, mood, face?.material ?? ""])
         if let s = context.objectForKeyedSubscript("__shape").call(withArguments: [key])?.toString(), let d = s.data(using: .utf8),
            let shape = try? JSONDecoder().decode(FaceShape.self, from: d) {
             shapes[key] = shape
