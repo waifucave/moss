@@ -7,10 +7,12 @@ import MossPhoneKit
 // The core's Swift binding behind `CoreLink`: one to one, no logic of its own. Names both modules define
 // (`PairedComputer`, `PhoneApp`, `CardView`, `StagedFile`, `LinkState`) are written with their module.
 
-/// The core's items in the Keychain, as the core's `SecretStorage`.
+/// The core's items in the Keychain, as the core's `SecretStorage`. Each host uses its own prefix (`""` for an
+/// upgraded single pairing, `"host:<id>:"` for added hosts) in the exact same Keychain service and protection class.
 final class KeychainSecretStorage: SecretStorage, @unchecked Sendable {
     let items: KeychainItems
-    init(_ items: KeychainItems) { self.items = items }
+    let prefix: String
+    init(_ items: KeychainItems, prefix: String = "") { self.items = items; self.prefix = prefix }
     private func mapped<T>(_ f: () throws -> T) throws -> T {
         do { return try f() } catch KeychainItems.Failure.notAvailable(let r) {
             throw StorageError.NotAvailable(reason: r)
@@ -18,9 +20,15 @@ final class KeychainSecretStorage: SecretStorage, @unchecked Sendable {
             throw StorageError.Failed(reason: r)
         }
     }
-    func load(name: String) throws -> Data? { try mapped { try items.load(name) } }
-    func save(name: String, value: Data) throws { try mapped { try items.save(name, value) } }
-    func delete(name: String) throws { try mapped { try items.delete(name) } }
+    func load(name: String) throws -> Data? { try mapped { try items.load(prefix + name) } }
+    func save(name: String, value: Data) throws { try mapped { try items.save(prefix + name, value) } }
+    func delete(name: String) throws { try mapped { try items.delete(prefix + name) } }
+}
+
+private func mappedKeychain<T>(_ f: () throws -> T) throws -> T {
+    do { return try f() }
+    catch KeychainItems.Failure.notAvailable(let r) { throw LinkError.storageNotAvailable(r) }
+    catch KeychainItems.Failure.failed(let r) { throw LinkError.storage(r) }
 }
 
 func linkError(_ e: Error) -> Error {
@@ -585,13 +593,27 @@ public enum MossEngine {
     public static func client(app: MossPhoneKit.PhoneApp, service: String = MossEngine.service, deviceName: String? = nil, relays: Bool = true, phoneBrowser: PhoneBrowserBackend? = nil) -> CoreEngineClient {
         let items = KeychainItems(service: service)
         let name = deviceName ?? "iPhone"
+        let indexKey = "hosts"
         let factory = CoreFactory(
-            make: {
+            makeForPrefix: { prefix in
                 do {
-                    return CoreLinkImpl(try PhoneCore(storage: KeychainSecretStorage(items), config: CoreConfig(deviceName: name, holder: .keychain, os: .ios, relay: relays ? .default : .disabled, bindAddr: nil)))
+                    return CoreLinkImpl(try PhoneCore(storage: KeychainSecretStorage(items, prefix: prefix), config: CoreConfig(deviceName: name, holder: .keychain, os: .ios, relay: relays ? .default : .disabled, bindAddr: nil)))
                 } catch { throw linkError(error) }
             },
-            wipeStore: { try items.deleteAll() },
+            wipePrefix: { prefix in
+                try mappedKeychain {
+                    try items.deleteMatching { itemName in
+                        if prefix.isEmpty {
+                            return itemName != indexKey && !itemName.hasPrefix("host:")
+                        }
+                        return itemName.hasPrefix(prefix)
+                    }
+                }
+            },
+            wipeStore: { try mappedKeychain { try items.deleteAll() } },
+            loadIndex: { try mappedKeychain { try items.load(indexKey) } },
+            saveIndex: { data in try mappedKeychain { try items.save(indexKey, data) } },
+            deleteIndex: { try mappedKeychain { try items.delete(indexKey) } },
             // The engine's one rule for a computer's text drawn outside a typed field (a card's sealed text).
             visible: { visibleText(text: $0, name: false) },
             visibleName: { visibleText(text: $0, name: true) }

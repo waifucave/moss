@@ -1885,19 +1885,19 @@ function makePair(): Pair {
   // its `plugin` field, as the browser host's own contract does (lane L's `contract.ts`), so it passes through as is.
   p.handle("app.tab.open", async (params) => {
     const a = BROWSER_METHODS.appTabOpen.params.parse(params);
-    return { tab: await browserHost().open({ id: a.id, owner: a.owner, ...(a.url !== undefined ? { url: a.url } : {}), place: a.place }) };
+    return { tab: await (await browserHostMounted()).open({ id: a.id, owner: a.owner, ...(a.url !== undefined ? { url: a.url } : {}), place: a.place }) };
   });
   p.handle("app.tab.command", async (params) => {
     // lane HS: the engine's stream commands (a tab's pictures for the windows and the live picture), checked here.
     const stream = streamCommandOf(params);
     if (stream !== undefined) {
       if (stream.command.kind === "stream") log(`browser: the engine ${stream.command.on ? "starts" : "stops"} a tab's stream ${stream.command.stream} (${stream.command.codecs?.join(",") ?? "video"})`);
-      return { result: await browserHost().command(stream.id, stream.command) };
+      return { result: await (await browserHostMounted()).command(stream.id, stream.command) };
     }
     const a = BROWSER_METHODS.appTabCommand.params.parse(params);
-    return { result: await browserHost().command(a.id, a.command) };
+    return { result: await (await browserHostMounted()).command(a.id, a.command) };
   });
-  p.handle("app.tab.list", () => ({ tabs: browserHost().list() }));
+  p.handle("app.tab.list", async () => ({ tabs: (await browserHostMounted()).list() }));
   // The heartbeat (ruling R9): answered at once, from the main process, so a hung app goes unanswered.
   p.handle("app.ping", () => ({ ok: true }));
   // lane HS: the engine's requests to the host (host-runtime.ts).
@@ -2132,6 +2132,8 @@ async function mounted(client: DaemonClient, hello: { mount?: MountList }): Prom
     hostStatusHeard(await client.request("host.status", {}, 5_000).catch(() => undefined));
   }
   applyMount();
+  helloMountApplied = true;
+  for (const done of [...helloMountWaiters]) done();
   if (program === "host") await sayHostReady(client, hostDeps());
 }
 
@@ -3936,6 +3938,25 @@ function startBrowser(): void {
 function browserHost(): BrowserHost {
   if (browser === undefined) throw new Error("the browser isn't started");
   return browser;
+}
+
+/** Whether the mount the engine's hello brings has been applied: until then this process doesn't know whether it runs the
+ *  browser's pages (MOSS Code starts them only once its hello says so), and a tab the engine asks for in that gap waits for
+ *  it rather than being refused. */
+let helloMountApplied = false;
+const helloMountWaiters = new Set<() => void>();
+
+/** The browser, once the hello's mount is applied (at most 20 s): a session's first tab asked for while the app is still
+ *  pairing opens when the pages start, as it did when the mount came first. */
+async function browserHostMounted(): Promise<BrowserHost> {
+  if (browser === undefined && !helloMountApplied && !preview) {
+    await new Promise<void>((resolve) => {
+      const done = (): void => { clearTimeout(timer); helloMountWaiters.delete(done); resolve(); };
+      const timer = setTimeout(done, 20_000);
+      helloMountWaiters.add(done);
+    });
+  }
+  return browserHost();
 }
 
 /** What the app watches in each of its own windows: the input the menu gate counts, hangs (R9), and the native views

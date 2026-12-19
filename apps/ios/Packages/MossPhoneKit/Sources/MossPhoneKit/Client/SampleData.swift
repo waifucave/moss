@@ -622,5 +622,102 @@ public enum SampleData {
             ),
         ]
     }
+
+    // MARK: Second paired host (`-scenario multiHost`)
+
+    public static let secondHostID = "workstation"
+    public static let secondHostName = "Workstation"
+
+    public static let secondHostBots: [Bot] = [
+        Bot(id: "cedar", name: "Cedar", model: "anthropic/claude-sonnet", face: BotFaceSpec(color: "sage"), state: .idle, computer: secondHostName, mainSession: "s_cedar"),
+        Bot(id: "rowan", name: "Rowan", model: "openai/gpt-5", face: nil, state: .idle, computer: secondHostName, mainSession: "s_rowan"),
+    ]
+
+    public static let secondHostSummaries: [BotSummary] = [
+        BotSummary(id: "cedar", last: .init(text: "The nightly index finished on Workstation.", from: .bot, at: ago(180)), unread: true),
+        BotSummary(id: "rowan", last: .init(text: "Ready on Workstation.", from: .bot, at: ago(4200)), unread: false),
+    ]
+
+    public static func secondHostConversation(for bot: String) -> [ChatMessage] {
+        switch bot {
+        case "cedar":
+            return [
+                ChatMessage(id: "cedar-1", role: .user, text: "How did the nightly index go?", at: ago(240)),
+                ChatMessage(id: "cedar-2", role: .bot, text: "The nightly index finished on Workstation.", at: ago(180)),
+            ]
+        default:
+            return [
+                ChatMessage(id: "\(bot)-1", role: .bot, text: "Ready on Workstation.", at: ago(4200)),
+            ]
+        }
+    }
+
+    public static let secondHostSessions: [SessionRow] = [
+        SessionRow(id: "w1", computer: secondHostName, title: "Bench the new index", status: .idle, startedAt: ago(3600), updatedAt: ago(120),
+                   backend: "claude-code", model: "claude-sonnet", root: "home/Workstation/search", branch: "bench-index", changes: 2, level: "ask-risky"),
+        SessionRow(id: "w2", computer: secondHostName, title: "Audit key rotation", status: .idle, startedAt: ago(14400), updatedAt: ago(1800),
+                   backend: "codex", model: "gpt-5-codex", root: "home/Workstation/vault", level: "ask"),
+    ]
+
+    public static let secondHostNotices: [EngineNotice] = [
+        EngineNotice(id: "wn1", text: "Workstation refreshed its relay list.", first: ago(900), at: ago(300)),
+    ]
+
+    public static let secondHostCards: [Card] = [
+        Card(id: "card_work0001", kind: "tool", computer: secondHostName, session: "s_cedar", bot: "cedar", origin: "bot",
+             issuedAt: ago(100), expiresAt: now + 500_000, hash: String(repeating: "f", count: 64),
+             fields: [
+                "title": .text("Restart the index on Workstation?"),
+                "what": .text("Cedar wants to restart the search index service."),
+                "computer": .text(secondHostName),
+             ],
+             options: [
+                CardOption(id: "allow_once", kind: .approve, label: "Allow"),
+                CardOption(id: "deny", kind: .deny, label: "Deny"),
+             ]),
+    ]
+
+    public static var secondHostSettingsEnvironments: [SettingsComputerList] {
+        let wsAt = ago(45)
+        return [
+            SettingsComputerList(
+                computer: secondHostName,
+                device: "workstation00001",
+                isSelf: true,
+                online: true,
+                asOf: wsAt,
+                entries: [
+                    SettingsEntry(
+                        id: "devices.main", section: "account", title: "Main environment",
+                        help: "The environment that runs your bots when it's on.",
+                        apps: ["moss", "moss-code"], kind: "state", value: .text(secondHostName),
+                        belongs: .person, change: .no, asOf: wsAt),
+                    SettingsEntry(
+                        id: "model.default", section: "keys", title: "Default model",
+                        help: "What a bot or a session with no model of its own runs on.",
+                        apps: ["moss", "moss-code"], kind: "choice", choicesFrom: "models",
+                        value: .text("anthropic/claude-sonnet"), belongs: .person, change: .yes, asOf: wsAt),
+                    SettingsEntry(
+                        id: "ui.appearance", section: "appearance", title: "Light or dark",
+                        apps: ["moss", "moss-code"], kind: "choice",
+                        choices: [
+                            SettingChoice(value: .text("light"), title: "Light"),
+                            SettingChoice(value: .text("dark"), title: "Dark"),
+                            SettingChoice(value: .text("system"), title: "System"),
+                        ],
+                        value: .text("dark"), belongs: .computer, change: .yes, asOf: wsAt),
+                    SettingsEntry(
+                        id: "computer.level", section: "levels", title: "Workstation's level",
+                        help: "What bots and agents on this environment may do without asking you.",
+                        apps: ["moss", "moss-code"], kind: "choice", choices: settingsLevelChoices,
+                        value: .text("ask"), belongs: .computer, change: .confirm, asOf: wsAt),
+                    SettingsEntry(
+                        id: "bot:cedar.name", section: "bot:cedar", title: "Cedar: name",
+                        apps: ["moss"], kind: "text", value: .text("Cedar"),
+                        belongs: .bot("cedar"), change: .yes, asOf: wsAt),
+                ]
+            ),
+        ]
+    }
 }
 #endif
