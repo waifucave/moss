@@ -11,6 +11,7 @@
 // and Keys pages keep their own calls); a bot's instructions, effort, speed and face (the bot's page keeps them).
 import type { BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
 import { LEVELS } from "@waifucave/moss-protocol";
+import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
@@ -26,7 +27,12 @@ export interface OwnSetting {
 }
 
 /** What the list reads and calls, all of it this engine's own handlers (the daemon gives them; a test gives fakes). */
+type AppearancePlugin = { pluginId: string; name?: unknown; themes: { id: string }[]; locales: { lang: string }[] };
+
 export interface SettingsSources {
+  appearance?(): AppearancePlugin[];
+  defaultModel?(): string | undefined;
+  toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
   /** This environment. */
   self(): { name: string; device: string; os: Os; level: Level };
   /** The main environment's name, when there is one. */
@@ -149,20 +155,21 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
     out.push({ entry, ...(set ? { set } : {}) });
 
   const yieldTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
-  const [ui, pluginUi, relay, screen, sandbox] = await Promise.all([
+  point("settings list: reading environment settings");
+  const [ui, relay, screen, sandbox] = await Promise.all([
     quiet(() => s.call("ui.settings", {}) as Promise<UiSettings>),
-    quiet(() => s.call("plugin.ui", {}) as Promise<{ plugins: { pluginId: string; themes: { id: string }[]; locales: { lang: string }[] }[] }>),
     quiet(() => s.call("device.relay.get", {}) as Promise<RelayView>),
     quiet(() => s.call("screen.permissions", {}) as Promise<{ available: boolean; screenRecording: boolean; accessibility: boolean; os?: string; session?: string }>),
     self.os === "windows" ? quiet(() => s.call("sandbox.state", {}) as Promise<{ supported: boolean; kind: string; say: unknown }>) : Promise.resolve(undefined),
   ]);
-  // Slice the heavier plugin/model catalog reads onto their own loop turns so a refresh never piles them into one tick.
   await yieldTurn();
-  const plugins = await quiet(() => s.call("plugin.list", {}) as Promise<{ plugins: { id: string; name: unknown; enabled: boolean }[] }>);
-  await yieldTurn();
-  const models = await quiet(() => s.call("models.list", {}) as Promise<{ default?: string }>);
-  await yieldTurn();
-  const pluginName = (id: string): string => (id === "moss/base-theme" ? "Plain" : plainText(plugins?.plugins.find((p) => p.id === id)?.name) || id);
+  const pluginUi = await quiet(async () => s.appearance
+    ? { plugins: blocking("settings list: themes and languages", s.appearance) }
+    : s.call("plugin.ui", {}) as Promise<{ plugins: AppearancePlugin[] }>);
+  const model = await quiet(async () => s.defaultModel
+    ? blocking("settings list: default model", s.defaultModel)
+    : (await s.call("models.list", {}) as { default?: string }).default);
+  const pluginName = (id: string): string => (id === "moss/base-theme" ? "Plain" : plainText(pluginUi?.plugins.find((p) => p.pluginId === id)?.name) || id);
 
   // ---- Account
   const main = s.mainName();
@@ -172,7 +179,7 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
   }
 
   // ---- Keys
-  put({ id: "model.default", section: "keys", title: "Default model", help: "What a bot or a session with no model of its own runs on.", apps: BOTH, kind: "choice", choicesFrom: "models", value: models?.default ?? null, belongs: "person", rule: "open" }, async (value) => {
+  put({ id: "model.default", section: "keys", title: "Default model", help: "What a bot or a session with no model of its own runs on.", apps: BOTH, kind: "choice", choicesFrom: "models", value: model && model.length <= 200 ? model : null, belongs: "person", rule: "open" }, async (value) => {
     if (typeof value !== "string" || value === "") throw new ContractError("invalid", "Default model takes one of its choices");
     await s.call("models.setDefault", { model: value });
   });
@@ -231,6 +238,8 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
   const later: OwnSetting[] = [];
   const botFields = new Map<string, PluginSettingView[]>();
   for (const pluginId of s.pluginsWithSettings()) {
+    await yieldTurn();
+    point("settings list: reading plugin fields");
     const views = (await quiet(() => s.call("plugin.settings.get", { id: pluginId }) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
     for (const v of views) {
       if (v.hidden === true) continue;
@@ -260,7 +269,10 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
   }
 
   // ---- Tools: one entry per plugin, for all of its tools (each tool's own value stays on the Tools page).
-  const tools = await quiet(() => s.call("tool.permissions", {}) as Promise<{ plugins: { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[] }>);
+  await yieldTurn();
+  const tools = await quiet(async () => s.toolRows
+    ? { plugins: blocking("settings list: tool permissions", s.toolRows) }
+    : during("settings list: tool permissions", () => s.call("tool.permissions", {})) as Promise<{ plugins: ReturnType<NonNullable<SettingsSources["toolRows"]>> }>);
   for (const p of (tools?.plugins ?? []).slice(0, 64)) {
     const values = new Set(p.tools.map((t) => t.permission));
     put({
@@ -287,7 +299,9 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
 
   // ---- The plugins' own sections, then each bot this environment runs (MOSS's bot pages).
   out.push(...later);
+  await yieldTurn();
   for (const bot of (await quiet(() => s.botsHere())) ?? []) {
+    await yieldTurn();
     const section = `bot:${bot.id}`;
     const belongs = { bot: bot.id };
     const name = cut(plainText(bot.name) || bot.id, 200);
@@ -302,6 +316,8 @@ export async function buildOwnSettings(s: SettingsSources): Promise<OwnSetting[]
       await s.call("bot.edit", { id: bot.id, patch: { visualAnswers: value } });
     });
     for (const [pluginId, fields] of botFields) {
+      await yieldTurn();
+      point("settings list: reading bot fields");
       const views = (await quiet(() => s.call("plugin.settings.get", { id: pluginId, bot: bot.id }) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
       for (const v of views) {
         if (v.scope !== "bot" || v.hidden === true || !fields.some((f) => f.key === v.key) || v.asks === true) continue;

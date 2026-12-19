@@ -45,6 +45,7 @@ import { createCoworkNativeWiring, type CoworkNativeWiring, type CoworkNativeWir
 import { CoworkRepository } from "./cowork/repository";
 import { CoworkWorkspaceService, type CoworkHostPorts } from "./cowork/service";
 import { dirname, isAbsolute, join } from "node:path";
+import { readFile as readSettingsFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
@@ -163,7 +164,7 @@ import { readCloudJoinFiles } from "./computers/image";
 import { clearPluginTemp } from "./plugin-host/plugin-tmp-clear";
 import { startPluginHost, type DaemonPluginHost, type MainHere } from "./plugin-host/daemon-host";
 import { pluginBotSettings } from "./bots/plugin-bot-settings";
-import { pluginUi } from "./plugin-host/ui";
+import { appearancePlugins, pluginUi } from "./plugin-host/ui";
 import { registryEvents } from "./plugin-host/registry-events";
 import { uiSettingsMethods } from "./plugin-host/ui-settings";
 import { CoreNotices } from "./notify/core-updates";
@@ -308,7 +309,7 @@ import { PluginSupervisor } from "./plugins/supervisor";
 import { PluginContribRegistry } from "./plugins/contrib";
 import { HookRegistry, HookFacade } from "./plugins/hook-registry";
 import { HookRunner } from "./plugins/hook-runner";
-import { ensurePluginRunFiles, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
+import { ensurePluginRunFiles, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
 import { wrapperOpensNetwork } from "./registry/wrap";
 import { wrapperReads } from "./registry/wrap-reads";
 import { BashReviewer } from "./agent/reviewer";
@@ -1838,8 +1839,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let grantRegistry: { get(id: string): unknown } | undefined;
   try {
     // 2g: a hook or MCP server of a plugin reaches the network only through its tree's proxy (none before the host starts).
+    const files = ensurePluginRunFiles(dirs.runDir, { mossHome, verifyAtLaunch: process.platform === "win32" });
+    // Finish the streamed check before any hook or server can see the run folder.
+    if (process.platform === "win32") await during("plugins: verify the startup Bun", () => verifyPluginBun(files));
     pluginRun = {
-      files: ensurePluginRunFiles(dirs.runDir, { mossHome }), proxyFor: (id) => pluginHostForProxy()?.proxyFor(id),
+      files, proxyFor: (id) => pluginHostForProxy()?.proxyFor(id),
       openNetwork: (id) => wrapperOpen(id),
       reads: (id) => wrapperRead(id),
       picked: (id) => pluginGrants.fencePaths(id),
@@ -4015,6 +4019,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // G1: the one settings list. Its reads and changes call this engine's own handlers as the person's app here; its record
   // stream and link methods come up with the links and this environment's node (`linksUp` below).
   const settingsListWire = settingsListWiring({
+    appearance: () => partsRegistry === undefined ? [] : appearancePlugins(partsRegistry.registry),
+    defaultModel: () => modelsDeps.defaultModel?.(),
+    toolRows: () => {
+      // The list shows only the stored permission. No card rules or per-tool availability are needed.
+      const table = connectorPermissions.table();
+      return (pluginMcp?.toolListing() ?? []).filter((l) => l.tools.length > 0).slice(0, 64).map((l) => {
+        const name = partsRegistry?.registry.get(l.plugin)?.name;
+        return { pluginId: l.plugin, name: typeof name === "string" ? name : l.plugin, server: l.server,
+          tools: l.tools.map((t) => ({ permission: table[l.server]?.[t.name] ?? "ask" })) };
+      });
+    },
     home: mossHome,
     node: () => daemonParts?.node,
     dispatch: (method, params) => {
@@ -5196,15 +5211,30 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     // A-M3: the plugins' host MCP servers, for the bots (`daemonBots`).
     point("plugins: plugin MCP made next");
+    const pruneListed = () => {
+      try {
+        const next = pruneDroppedTools(loadSettings(dirs.settingsPath), pluginMcp?.toolListing() ?? []);
+        if (next !== undefined) { saveSettings(dirs.settingsPath, next); connectorPermissions.noteWritten(next); toolSettings.noteWritten(next); }
+      } catch (err) { console.error(`tool permissions: couldn't drop values for tools no longer listed: ${(err as Error).message}`); }
+    };
     pluginMcp = new PluginMcp({
       // The user's tool setting: the one input to what a model is offered and to whether a call to a tool runs.
       availability: (server, tool) => toolSettings.availabilityOf(server, tool),
       // A listing that no longer names a tool drops the user's value and "seen" mark for it, so the tool, listed again, is new at Ask.
-      onListed: () => {
-        try {
-          const next = pruneDroppedTools(loadSettings(dirs.settingsPath), pluginMcp?.toolListing() ?? []);
-          if (next !== undefined) { saveSettings(dirs.settingsPath, next); connectorPermissions.noteWritten(next); toolSettings.noteWritten(next); }
-        } catch (err) { console.error(`tool permissions: couldn't drop values for tools no longer listed: ${(err as Error).message}`); }
+      onListed: pruneListed,
+      prepareListed: async () => {
+        // Only a possible deletion needs the validated, uninterrupted read-modify-write. Never save the async snapshot.
+        const revision = authorityRevision(dirs.settingsPath);
+        const homeRevision = authorityRevision(mossHome);
+        const text = await readSettingsFile(dirs.settingsPath, "utf8");
+        const snapshot = JSON.parse(text.replace(/^\uFEFF/, "")) as Settings;
+        return () => {
+          if (snapshot?.schemaVersion !== 3 || revision !== authorityRevision(dirs.settingsPath) || homeRevision !== authorityRevision(mossHome)) return pruneListed();
+          try {
+            if (pruneDroppedTools(snapshot, pluginMcp?.toolListing() ?? []) === undefined) return;
+          } catch { /* malformed input goes through the normal settings reader */ }
+          pruneListed();
+        };
       },
       ...(stdioMcp !== undefined ? { stdio: stdioMcp } : {}),
       http: httpMcp,
