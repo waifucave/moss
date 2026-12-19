@@ -1124,9 +1124,12 @@ describe("the side panel's routines", () => {
     await until(() => row("juniper-inbox").querySelector("[data-routine-effort]") !== null);
     await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-effort]")!, { target: { value: "high" } }); });
     await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-instructions]")!, { target: { value: "Sort it, then file it." } }); });
+    const listsBefore = callsOf(e, "routine.list").length;
     await click(row("juniper-inbox").querySelector("[data-routine-save]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-form]") === null);
     expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox", patch: { model: "anthropic/claude-sonnet", effort: "high" } });
+    // The panel reads its routines again after the save; reopening Edit before that would show the stale row.
+    await until(() => callsOf(e, "routine.list").length > listsBefore);
     // And taking the model out again sends nulls.
     await click(row("juniper-inbox").querySelector("[data-routine-edit]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-model]") !== null && (row("juniper-inbox").querySelector("[data-routine-model]") as HTMLSelectElement).value === "anthropic/claude-sonnet");
