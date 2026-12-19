@@ -10,7 +10,7 @@ public struct ConversationScreen: View {
     @Environment(\.conversationStartsAtTop) private var startsAtTop
     @Environment(\.conversationScrollTo) private var scrollTarget
     @Environment(\.conversationScrollBy) private var scrollBy
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.botControls) private var botControls
     /// The composer's camera, photo or file picker is over the conversation: its cards are not being looked at.
     @State private var composerCovering = false
     /// The Browser screen over the conversation: the tab the bot or session has open on the computer, watched live.
@@ -22,7 +22,7 @@ public struct ConversationScreen: View {
 
     /// The bot, in a bot's conversation: it has its own top (its face and name), and the system bar is hidden there.
     private var topBot: Bot? {
-        if case .bot(let b) = model.source { return b }
+        if case .bot(let b) = model.source { return botControls?.bot ?? b }
         return nil
     }
     /// A bot's top is soft where the messages pass under it; a session's system bar keeps its hard edge.
@@ -176,13 +176,14 @@ public struct ConversationScreen: View {
         .safeAreaBar(edge: .top, spacing: 0) { if model.reconnecting { ReconnectingBar() } }
         .modifier(BotTopChrome(bot: topBot, mood: (topBot?.state ?? .idle).mood(
             waiting: model.question != nil || waitingCards.contains { cards.note(for: $0) == nil },
-            working: model.turnLine != nil), onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil))
+            working: model.turnLine != nil), onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil, siteIcon: model.browserTab?.icon))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Only while the bot or session has a tab open that the computer lets this phone watch (a bot's has it in its own top).
             if model.browserTab != nil, topBot == nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { watching = model.watchModel() } label: { Label("Browser", systemImage: "safari") }
+                    Button { watching = model.watchModel() } label: { SiteMark(icon: model.browserTab?.icon) }
+                        .accessibilityLabel("Browser")
                         .accessibilityIdentifier("browser-button")
                 }
             }
@@ -392,15 +393,15 @@ enum Linked {
 /// A file a message carries, as its own card: a tile for its kind, its name and what the engine says about it.
 struct FileCard: View {
     let file: ChatFile
-    private var isPDF: Bool { file.name.lowercased().hasSuffix(".pdf") }
     var body: some View {
         HStack(spacing: 12) {
-            Text(isPDF ? "PDF" : String(file.name.split(separator: ".").last ?? "FILE").uppercased().prefix(4))
-                .font(.caption.weight(.bold)).foregroundStyle(.white)
+            Image(systemName: AttachmentSymbol.forName(file.name))
+                .font(.title2).foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
-                .background(isPDF ? Color(red: 0.86, green: 0.2, blue: 0.2) : Color.gray, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Theme.softButton, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(file.name).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(file.name).font(.subheadline.weight(.semibold)).fadesWhenLong(wrapLines: 2)
                 Text(file.detail).font(.footnote).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)

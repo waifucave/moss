@@ -502,7 +502,7 @@ extension Records {
         case .session(let id): owner = .session(id)
         case .plugin, .user, .other: owner = .other
         }
-        return MossPhoneKit.ViewableTab(id: t.id, computer: t.computer, owner: owner, title: t.title, url: t.url, width: Int(t.width), height: Int(t.height), heldByUser: t.heldByUser)
+        return MossPhoneKit.ViewableTab(id: t.id, computer: t.computer, owner: owner, title: t.title, url: t.url, width: Int(t.width), height: Int(t.height), heldByUser: t.heldByUser, icon: t.icon)
     }
 }
 

@@ -11,6 +11,16 @@ final class HostsRailModel {
 
     func load() async { hosts = await client.hosts() }
 
+    func follow(whileOpen open: Bool) async {
+        guard open else { return }
+        let events = await client.events()
+        await load()
+        for await event in events {
+            if Task.isCancelled { break }
+            if case .connection = event { await load() }
+        }
+    }
+
     /// Switches to the host; the computer now active, or nil when it did not switch (or it already was the one).
     func switchTo(_ host: PairedHost) async -> PairedComputer? {
         guard !host.isActive, !switching else { return nil }

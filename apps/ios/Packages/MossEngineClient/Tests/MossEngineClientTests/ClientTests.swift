@@ -457,6 +457,24 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.pagesRead, [nil, 9, nil], "known now: nothing read back again")
     }
 
+    func testSearchingDoesNotFollowOrAdvanceAConversation() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        conn.pages = [
+            nil: LinkPage(session: "s1", items: [(10, .message(ChatMessage(id: "s1#10", role: .agent, text: "Now", at: 9)))], hasMore: true),
+            10: LinkPage(session: "s1", items: [(5, .message(ChatMessage(id: "s1#5", role: .agent, text: "Earlier", at: 1)))], hasMore: true)
+        ]
+        let (reader, _) = client(conn)
+        let first = try await reader.searchPage(bot: "alpha", cursor: nil)
+        XCTAssertEqual(first.next, 10)
+        XCTAssertTrue(conn.attachSince.isEmpty)
+        _ = try await reader.conversation(bot: "alpha", before: nil, limit: 60)
+        let older = try await reader.searchPage(bot: "alpha", cursor: first.next)
+        XCTAssertEqual(older.messages.first?.text, "Earlier")
+        _ = try await reader.conversation(bot: "alpha", before: 9, limit: 60)
+        XCTAssertEqual(conn.pagesRead, [nil, nil, 10, 10])
+    }
+
     func testPagesByPlaceForTheScreensTime() async throws {
         let conn = FakeConnection()
         conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
@@ -877,6 +895,7 @@ final class ClientTests: XCTestCase {
         let twoHosts = await c.hosts()
         XCTAssertEqual(twoHosts.map(\.name), ["Studio", "Workstation"])
         XCTAssertEqual(twoHosts.map(\.isActive), [false, true])
+        XCTAssertEqual(twoHosts.map(\.reachable), [nil, true])
 
         let wsBots = try await c.bots()
         XCTAssertEqual(wsBots.map(\.id), ["cedar"], "only active host's bots are returned")

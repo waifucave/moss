@@ -284,7 +284,7 @@ public struct MossRoot: View {
                     BotConversationView(bot: bot, client: client, cards: cards, link: link, autoSend: launch.sendsOnOpen, hostID: host.id, draftStore: drafts)
                         .id("\(host.id)::\(bot.id)")
                         .environment(\.conversationScrollTo, searchTarget ?? launch.scrollTo)
-                        .environment(\.botControls, BotControls(open: { railOpen = true }, search: { showSearch = true },
+                        .environment(\.botControls, BotControls(bot: bot, open: { railOpen = true }, search: { showSearch = true },
                             bell: { if cards.waitingCount > 0 { showCards = true } else { showNotices = true } },
                             notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty))
                 } else if !bots.loaded || !bots.rows.isEmpty {
@@ -317,7 +317,7 @@ public struct MossRoot: View {
             if let paired {
                 botPage(paired)
                 .task(id: paired.id) { bots.start() }
-                .task(id: "\(railOpen)\(paired.id)") { await hostsRail.load() }
+                .task(id: "\(railOpen)\(paired.id)") { await hostsRail.follow(whileOpen: railOpen) }
                 .onChange(of: bots.rows.map(\.id), initial: true) { _, ids in
                     guard !ids.isEmpty, !ids.contains(selectedID ?? "") else { return }
                     let last = real ? UserDefaults.standard.string(forKey: DefaultsPinStore.lastBotKey(paired.id)) : recent[paired.id]
@@ -585,7 +585,7 @@ public struct MossCodeRoot: View {
             }
         }
         .id(paired.id)
-        .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.load() }
+        .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.follow(whileOpen: sidebarOpen) }
         )
     }
 
@@ -667,7 +667,7 @@ public struct MossCodeRoot: View {
     private func sessionsList(_ paired: PairedComputer, inSearchTab: Bool) -> some View {
         SessionsSidebar(model: sessions, cards: cards, computer: paired.name, notices: notices, bar: bar, current: path.last?.id,
                         onPick: { row in path = [row]; sidebarOpen = false },
-                        onSettings: { showSettings = true }, onBell: { showCards = true },
+                        onSettings: { sidebarOpen = false; showSettings = true }, onBell: { showCards = true },
                         onNew: { sidebarOpen = false; showNew = true }, onNotices: { showNotices = true },
                         onChangeIcon: { iconRow = $0 }, onEditBar: { showEditor = true }, inSearchTab: inSearchTab,
                         hosts: hostsRail.hosts,

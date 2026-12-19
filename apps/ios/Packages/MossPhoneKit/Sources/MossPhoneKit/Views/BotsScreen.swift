@@ -69,13 +69,13 @@ struct BotSearch: View {
             for (bot, before) in pages {
                 guard !Task.isCancelled else { return }
                 do {
-                    let page = try await client.conversation(bot: bot.id, before: before, limit: 60)
+                    let page = try await client.searchPage(bot: bot.id, cursor: before)
                     guard !Task.isCancelled else { return }
                     hits += page.messages.reversed().compactMap { message in
                         guard message.role != .note, message.text.localizedCaseInsensitiveContains(text) else { return nil }
                         return Hit(bot: bot, message: message)
                     }
-                    if page.hasMore, let at = page.messages.first?.at, at < (before ?? Int64.max) { next.append((bot, at)) }
+                    if let at = page.next, at < (before ?? Int64.max) { next.append((bot, at)) }
                 } catch { if !Task.isCancelled { failed = true } }
             }
             pages = next

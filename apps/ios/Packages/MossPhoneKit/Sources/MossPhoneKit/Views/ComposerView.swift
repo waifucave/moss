@@ -467,9 +467,9 @@ struct ComposerView: View {
 
     private func fileChip(_ file: StagedFile) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "doc").font(.body).foregroundStyle(.secondary).accessibilityHidden(true)
+            Image(systemName: AttachmentSymbol.forName(file.name)).font(.body).foregroundStyle(Theme.subtle).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text(file.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(file.name).font(.subheadline.weight(.semibold)).fadesWhenLong(wrapLines: 1)
                 Text(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file)).font(.caption).foregroundStyle(.secondary)
             }
             Button { model.unstageFile(file) } label: {

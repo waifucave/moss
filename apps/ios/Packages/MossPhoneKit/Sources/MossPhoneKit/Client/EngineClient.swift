@@ -31,6 +31,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func botSummaries() async throws -> [BotSummary]
     /// `bot.conversation`: a page of the bot's one conversation, newest last.
     func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage
+    /// Read history for search without changing a transcript's live subscription or position.
+    func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?)
     /// `bot.markRead`.
     func markRead(bot: String) async throws
 
@@ -156,6 +158,10 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 }
 
 public extension EngineClient {
+    func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
+        let page = try await conversation(bot: bot, before: cursor, limit: 60)
+        return (page.messages, page.hasMore ? page.messages.first?.at : nil)
+    }
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange { throw LevelNotOffered() }
     func networkChanged() async {}

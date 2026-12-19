@@ -60,6 +60,14 @@ final class FirstScreenCodeUITests: XCTestCase {
         XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 10))
     }
 
+    func testProfileOpensSettings() {
+        let app = launch(["-screen", "sessions"])
+        let profile = app.buttons["rail-settings"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 30))
+        profile.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+    }
+
     func testASessionRowHasNoLeftToRightSwipe() {
         let app = launch(["-screen", "sessions", "-scenario", "tabBar"])
         let r = row(app, "Fix the flaky pairing test")

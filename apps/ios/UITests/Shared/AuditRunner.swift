@@ -6,7 +6,7 @@ import XCTest
 enum AuditRunner {
     static let screensByApp: [String: [(String, [String])]] = [
         "com.waifucave.moss.ios": [
-            ("home", ["-screen", "home"]), ("conversation", ["-screen", "conversation", "-scenario", "midTurn"]),
+            ("home", ["-screen", "home"]), ("rail", ["-screen", "home", "-rail", "-scenario", "threeHosts"]), ("composer", ["-screen", "conversation", "-draft", "A short note"]), ("conversation", ["-screen", "conversation", "-scenario", "midTurn"]),
             ("cards", ["-screen", "cards"]), ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]),
             ("settings", ["-screen", "settings"]), ("settingsPhone", ["-screen", "settings", "-settingsTab", "phone"]), ("settingsDevices", ["-screen", "settings", "-settingsTab", "devices"]), ("unreachable", ["-screen", "home", "-scenario", "unreachable"]),
             ("empty", ["-screen", "home", "-scenario", "empty"]), ("cardStates", ["-screen", "cards", "-scenario", "cardStates"]), ("providerConsent", ["-screen", "cards", "-scenario", "providerConsent"]), ("manyPaths", ["-screen", "cards", "-scenario", "manyPaths"]),
@@ -14,7 +14,7 @@ enum AuditRunner {
             ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
         ],
         "com.waifucave.moss.code.ios": [
-            ("sessions", ["-screen", "sessions"]), ("session", ["-screen", "session"]), ("cards", ["-screen", "cards"]),
+            ("sessions", ["-screen", "sessions"]), ("composer", ["-screen", "session", "-draft", "A short note"]), ("session", ["-screen", "session"]), ("cards", ["-screen", "cards"]),
             ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]), ("settings", ["-screen", "settings"]), ("settingsPhone", ["-screen", "settings", "-settingsTab", "phone"]), ("settingsDevices", ["-screen", "settings", "-settingsTab", "devices"]),
             ("newSession", ["-screen", "newSession"]), ("longQuestion", ["-screen", "session", "-open", "c5"]), ("unreachable", ["-screen", "sessions", "-scenario", "unreachable"]),
             ("empty", ["-screen", "sessions", "-scenario", "empty"]),
@@ -102,6 +102,16 @@ enum AuditRunner {
         }
     }
 
+    static func descendants(_ root: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+        var stack = root.children
+        var nodes: [XCUIElementSnapshot] = []
+        while let node = stack.popLast() {
+            nodes.append(node)
+            stack.append(contentsOf: node.children)
+        }
+        return nodes
+    }
+
     /// Conversation text scrolled under a bar is half-covered by design. On a conversation screen (it has the composer's
     /// bar, `chrome-composer`), a failed contrast is report-only when the element is the conversation's CONTENT and its
     /// frame overlaps the header's (the system navigation bar, which SwiftUI can't name) or the composer bar's frame by a
@@ -109,20 +119,22 @@ enum AuditRunner {
     /// the bar it is under, or nil.
     static func underChrome(_ element: XCUIElement?, in app: XCUIApplication) -> String? {
         guard let e = element, e.exists else { return nil }
-        let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
-        guard composer.exists else { return nil }
-        // A bot's conversation hides the system's navigation bar and draws its own top (`bot-top`): that is its header.
-        let ownTop = app.descendants(matching: .any).matching(identifier: "bot-top").firstMatch
-        let header = ownTop.exists ? ownTop : app.navigationBars.firstMatch
-        let frame = e.frame
-        func isOwn(_ bar: XCUIElement) -> Bool {
-            bar.descendants(matching: e.elementType).allElementsBoundByIndex.contains { $0.frame == frame && $0.label == e.label }
+        // Read a single hierarchy. Nested live queries inside the audit callback
+        // used to wait for the UI to idle again for every descendant.
+        guard let root = try? app.snapshot() else { return nil }
+        let nodes = descendants(root)
+        guard let composer = nodes.first(where: { $0.identifier == "chrome-composer" }) else { return nil }
+        let header = nodes.first { $0.identifier == "bot-top" } ?? nodes.first { $0.elementType == .navigationBar }
+        let frame = e.frame, label = e.label, type = e.elementType
+        func isOwn(_ bar: XCUIElementSnapshot) -> Bool {
+            descendants(bar).contains { $0.elementType == type && $0.frame == frame && $0.label == label }
         }
         func overlaps(_ r: CGRect) -> Bool {
             let o = frame.intersection(r)
             return !o.isNull && o.width > 0 && o.height > 0
         }
-        for (name, bar) in [("header", header), ("composer", composer)] where bar.exists {
+        for (name, candidate) in [("header", header), ("composer", Optional(composer))] {
+            guard let bar = candidate else { continue }
             // The composer's chrome is its bar's frame plus the system's fade above it (across the screen's width);
             // the header gets no band.
             var fade = name == "composer" ? composerFadeBand(above: bar.frame) : CGRect.null
@@ -196,11 +208,9 @@ enum AuditRunner {
                 XCTAssertTrue(up, "\(name): the app did not come to the foreground after two launches")
             }
             settle(app, name: name, size: size)
-            var labels: [String] = []
-            for q in [app.buttons, app.staticTexts, app.textFields, app.switches] {
-                for e in q.allElementsBoundByIndex where e.exists && !e.label.isEmpty { labels.append(e.label) }
-            }
-            let unlabelledButtons = app.buttons.allElementsBoundByIndex.filter { $0.exists && $0.label.isEmpty }
+            let elements = descendants(try app.snapshot())
+            let labels = elements.filter { [.button, .staticText, .textField, .switch, .searchField].contains($0.elementType) && !$0.label.isEmpty }.map(\.label)
+            let unlabelledButtons = elements.filter { $0.elementType == .button && $0.label.isEmpty }
             let unlabelled = unlabelledButtons.count
             // Where each one is, so a red names the control to label.
             for b in unlabelledButtons {
@@ -233,7 +243,7 @@ enum AuditRunner {
             // element fails again on the settled screen.
             var failedOnce: Set<String> = []
             try app.performAccessibilityAudit(for: types) { issue in
-                print("AUDIT ISSUE \(name) \(size ?? "default"): \(issue.compactDescription) :: \(issue.element?.label ?? "-")")
+                print("IW AUDIT ISSUE \(name) \(size ?? "default"): \(issue.compactDescription) :: \(issue.element?.label ?? "-")")
                 // Missing descriptions, wrong traits, small hit regions and FAILED contrast (twice) fail the test. A contrast
                 // that nearly passed, clipped text and Dynamic Type are reported only (the audit flags the system's own bars
                 // and scrolled-away labels with those as well).
@@ -252,7 +262,7 @@ enum AuditRunner {
                 settle(app, name: name, size: size)
                 try app.performAccessibilityAudit(for: .contrast) { issue in
                     guard let element = unknownFailedContrast(issue) else { return true }
-                    print("AUDIT ISSUE (second pass) \(name) \(size ?? "default"): \(issue.compactDescription) :: \(issue.element?.label ?? "-")")
+                    print("IW AUDIT ISSUE (second pass) \(name) \(size ?? "default"): \(issue.compactDescription) :: \(issue.element?.label ?? "-")")
                     guard failedOnce.contains(element) else {
                         print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the second pass only)")
                         return true

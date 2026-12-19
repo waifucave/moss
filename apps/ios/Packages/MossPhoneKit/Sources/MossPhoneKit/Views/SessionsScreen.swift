@@ -12,12 +12,12 @@ struct SessionListRow: View {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
                     Text(session.title ?? "Untitled").font(.body.weight(.semibold)).fadesWhenLong()
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                    Text(TimeText.stamp(at: session.updatedAt, now: now)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(TimeText.stamp(at: session.updatedAt, now: now)).font(.subheadline).foregroundStyle(Theme.subtle)
                 }
                 HStack(spacing: 6) {
                     if waiting || session.badge == .needsYou { NeedsYouTag() }
                     else if session.badge != .none { Text(session.badge.rawValue).font(.subheadline.weight(.medium)).foregroundStyle(.primary) }
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary).fadesWhenLong()
+                    Text(detail).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong()
                 }
             }
         }

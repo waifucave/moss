@@ -123,13 +123,24 @@ final class BotTopEdgeUITests: XCTestCase {
         let app = launch(["-scenario", "visualReply", "-scrollTo", "v3"], dark: dark)
         let bar = element(app, "bot-top")
         XCTAssertTrue(bar.waitForExistence(timeout: 30), "the bot's top is drawn")
-        sleep(5)
+        // Wait for v3 itself, including the final scroll offset after chart layout.
+        let target = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: And split the dinner bill?'")).firstMatch
+        let deadline = Date().addingTimeInterval(30)
+        var settled: CGRect?
+        var previous: CGRect?
+        while Date() < deadline {
+            if target.exists {
+                let frame = target.frame
+                let edge = bar.frame.maxY
+                if frame.maxY > edge + 14 && frame.minY < edge + 40 && frame.minY >= edge - 4 {
+                    if previous == frame { settled = frame; break }
+                    previous = frame
+                } else { previous = nil }
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
         let edge = bar.frame.maxY
-        // Any element of the window (a reply's chart or table is a scroll view of its own, so the conversation is not always the
-        // first one).
-        let bubbles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You:'"))
-            .allElementsBoundByIndex.map(\.frame).filter { $0.maxY > edge + 14 && $0.minY < edge + 40 }
-        guard let b = bubbles.min(by: { abs($0.minY - edge) < abs($1.minY - edge) }) else {
+        guard let b = settled else {
             let all = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You:'")).allElementsBoundByIndex.map(\.frame)
             print("IW EDGES bubble-below-top \(dark ? "dark" : "light"): top ends \(edge), the person's bubbles \(all.map { "\(Int($0.minY))-\(Int($0.maxY))" })")
             return XCTFail("a bubble sits right below the top")

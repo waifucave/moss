@@ -507,16 +507,27 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
+    // Only the active slot owns a link. A disconnected inactive slot says nothing
+    // about whether that computer is reachable.
+    private var activeReachability: Bool? {
+        guard let conn, !storeLocked else { return nil }
+        switch conn.state() {
+        case .connecting: return nil
+        case .up: return true
+        case .down, .closed, .revoked, .unpaired: return false
+        }
+    }
+
     public func hosts() async -> [PairedHost] {
         do {
             let idx = try await ensureIndex()
             return idx.slots.map { slot in
-                PairedHost(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId)
+                PairedHost(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil)
             }
         } catch LinkError.storageNotAvailable {
             if let idx = hostIndex, !idx.slots.isEmpty {
                 return idx.slots.map { slot in
-                    PairedHost(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId)
+                    PairedHost(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil)
                 }
             }
             if let c = computer {
@@ -732,6 +743,17 @@ public actor CoreEngineClient: EngineClient {
         return try await page(c, bot: bot, session: main ?? bot, before: before, limit: limit, botSession: true)
     }
 
+    public func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
+        let c = try await link()
+        let page = try await c.conversation(bot: bot, beforeSeq: cursor, limit: 60)
+        let next = page.items.map(\.seq).filter { !EarlierShown.isShown($0) }.min().flatMap { Int64(exactly: $0) }
+        let messages = page.items.compactMap { item -> ChatMessage? in
+            guard case .message(let message) = item.item, message.role != .thinking, message.role != .note else { return nil }
+            return role(message, botSession: true)
+        }
+        return (messages, page.hasMore ? next : nil)
+    }
+
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
         try await page(try await link(), bot: nil, session: session, before: before, limit: limit, botSession: botOfSession[session] != nil)
     }
@@ -750,7 +772,9 @@ public actor CoreEngineClient: EngineClient {
         if bot != nil, sid != session { await follow(c, sid) }
         // The page goes on before the oldest place in the log (a record shown as set aside has none).
         let placed = p.items.map(\.seq).filter { !EarlierShown.isShown($0) }
-        if let low = placed.min() { oldestSeq[sid] = min(oldestSeq[sid] ?? Int64(low), Int64(low)) }
+        if let low = placed.min() {
+            oldestSeq[sid] = before == nil ? Int64(low) : min(oldestSeq[sid] ?? Int64(low), Int64(low))
+        }
         var messages = messages(of: p, botSession: botSession)
         // An answer whose question is in a page not read yet: the log is read back a little (at most two pages, once per
         // call) for the question's words, so the answer's caption can name it.

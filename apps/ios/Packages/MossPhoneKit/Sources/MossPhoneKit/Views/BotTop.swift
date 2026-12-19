@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct BotControls {
+    let bot: Bot
     let open: () -> Void
     let search: () -> Void
     let bell: () -> Void
@@ -24,6 +25,7 @@ struct BotTopBar: View {
     let mood: BotFaceView.Mood
     @Environment(\.botControls) private var controls
     let onBrowser: (() -> Void)?
+    let siteIcon: String?
 
     static let faceSize: CGFloat = 64
 
@@ -44,8 +46,14 @@ struct BotTopBar: View {
                         .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
                 }
                 if let onBrowser {
-                    RoundButton(symbol: "safari", label: "Browser", action: onBrowser)
-                        .accessibilityIdentifier("browser-button")
+                    Button(action: onBrowser) {
+                        SiteMark(icon: siteIcon).frame(width: 40, height: 40)
+                            .glassEffect(.regular.interactive(), in: .circle)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Browser")
+                    .accessibilityIdentifier("browser-button")
                 }
             }
             .frame(height: Self.faceSize)
@@ -77,12 +85,13 @@ struct BotTopChrome: ViewModifier {
     let bot: Bot?
     let mood: BotFaceView.Mood
     let onBrowser: (() -> Void)?
+    let siteIcon: String?
 
     func body(content: Content) -> some View {
         if let bot {
             content
                 .toolbar(.hidden, for: .navigationBar)
-                .safeAreaBar(edge: .top, spacing: 0) { BotTopBar(bot: bot, mood: mood, onBrowser: onBrowser) }
+                .safeAreaBar(edge: .top, spacing: 0) { BotTopBar(bot: bot, mood: mood, onBrowser: onBrowser, siteIcon: siteIcon) }
         } else {
             content
         }
