@@ -35,7 +35,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { topPluginIdOf, type Caller } from "@waifucave/moss-protocol";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
-import type { McpChannel, PluginHost } from "../../contracts/plugin-host";
+import { isCrashStop, type McpChannel, type PluginHost } from "../../contracts/plugin-host";
 import type { Contribution, PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { NAMESPACE_RE, parseInterpolation } from "@waifucave/moss-plugin-sdk";
 import { handedFile, mcpToolName, parseMcpToolName, placementFields, saveHandedFiles, type McpCaller, type McpFields, type McpResult, type McpServerPlacement, type McpToolDef, type ToolUi } from "../../computers/mcp";
@@ -780,6 +780,15 @@ export class PluginMcp {
     try { return this.#o.host.status?.(pluginId)?.state === "stopped"; } catch { return false; }
   }
 
+  /** Whether a stopped plugin was stopped by the crash rules (as against a removal or switch-off). */
+  #isCrashStopped(pluginId: string): boolean {
+    try {
+      const s = this.#o.host.status?.(pluginId);
+      if (s?.state !== "stopped") return false;
+      return isCrashStop(s.reason?.replace(/^plugin stopped:\s*/, ""));
+    } catch { return false; }
+  }
+
   /** Gives the host the instant it needs to say what happened to a plugin whose channel just closed: until its state changes (a stop
    *  marks "stopped", a crash "restarting") or `HOST_STATE_WAIT_MS` passes. */
   async #hostStateSettled(pluginId: string): Promise<void> {
@@ -870,7 +879,7 @@ export class PluginMcp {
           try {
             listed = await this.#onStartTurn(() => {
               const latest = this.#want.get(key);
-              if (latest === undefined || this.#closed) return Promise.resolve(undefined);
+              if (latest === undefined || this.#closed || (this.#stoppedOnPurpose(latest.pluginId) && !this.#isCrashStopped(latest.pluginId))) return Promise.resolve(undefined);
               return this.#list(key, latest);
             });
           } catch (err) {
@@ -922,8 +931,8 @@ export class PluginMcp {
           // isn't wanted any more, so nothing failed and there is nothing to say (refresh already dropped what it had).
           if (this.#want.get(key) === undefined) return;
           // Stopped on purpose (being removed, switched off) while the listing was queued or opening: end quietly with no
-          // failure log (a crash-stop throws `plugin_stopped` and keeps its listing below).
-          if ((err as { code?: unknown } | null)?.code !== "plugin_stopped" && this.#stoppedOnPurpose(c.pluginId)) return;
+          // failure log (a crash-stop keeps its listing marked stopped below).
+          if (this.#stoppedOnPurpose(c.pluginId) && !this.#isCrashStopped(c.pluginId)) return;
           const said = err instanceof Error ? err.message : String(err);
           // A server whose command, arguments or environment name a key or setting the user hasn't set yet isn't broken:
           // it waits for the user (the re-list starts it once they set it, `relist`).

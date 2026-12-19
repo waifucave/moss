@@ -1879,3 +1879,21 @@ test("refreshing 10 servers slices starts and listing answers across loop turns 
     mcp.close();
   }
 }, 20_000);
+
+test("a plugin stopped on purpose (being removed) before or during a queued listing ends quietly with no failure log", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "moss-rm-pmcp-"));
+  temps.push(folder);
+  const registry = fakeRegistry([entry("acc-juniper", "stage", { type: "host" })], { "acc-juniper": folder });
+  const logs: string[] = [];
+  const host = {
+    openMcp: async () => { throw new ContractError("plugin_stopped", "plugin stopped: being removed"); },
+    status: () => ({ pluginId: "acc-juniper", crashes: 0, state: "stopped", reason: "being removed" }) as never,
+  };
+  const mcp = new PluginMcp({ registry, host, self: () => "Studio", log: (l) => logs.push(l) });
+  try {
+    await mcp.refresh();
+    expect(logs.some((l) => l.includes("couldn't be listed"))).toBe(false);
+  } finally {
+    mcp.close();
+  }
+});
