@@ -544,7 +544,7 @@ export function ConversationView(props: ConversationViewProps) {
               {S.showLater}
             </button>
           )}
-          {status && (
+          {status && !(turn?.phase === "waiting" && stacked.length > 0) && (
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <span className="cl-conv-working__glyph" aria-hidden="true">
                 {props.session !== undefined && props.session !== "" ? (
