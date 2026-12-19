@@ -42,6 +42,7 @@ function fakes(status: StatusAnswer, open: OpenAnswer): { api: any } & Fakes {
       call: async (name: string, args: any) => {
         calls.push({ name, args });
         if (name === "status") return { ...status };
+        if (name === "boot" && !args.poll && replies.crash) throw new Error("the plugin crashed: no answer to the heartbeat");
         if (name === "boot" && !args.poll && replies.cold) return { pending: true };
         if (name === "open") {
           if (open.kind === "streaming") {
@@ -154,6 +155,22 @@ describe("the panel's states", () => {
       await act(async () => { jest.advanceTimersByTime(2501); });
       expect(screen.getByText(text("preview.boot"))).toBeDefined();
       expect(f.calls.filter((c) => c.name === "open")).toHaveLength(2);
+    } finally { jest.useRealTimers(); }
+  });
+
+  test("a missed heartbeat while booting rechecks the device after restart without a second boot", async () => {
+    jest.useFakeTimers();
+    try {
+      const current = structuredClone(READY_STATUS);
+      current.devices[0]!.state = "Shutdown";
+      const f = fakes(current, STREAMING);
+      f.replies.crash = true;
+      await act(async () => { mount(f); });
+      await act(async () => { fireEvent.click(screen.getByText(text("preview.boot"))); });
+      current.devices[0]!.state = "Booted";
+      await act(async () => { jest.advanceTimersByTime(1501); });
+      expect(f.calls.filter((c) => c.name === "boot").map((c) => !!c.args.poll)).toEqual([false, true]);
+      expect(document.querySelector("canvas")).not.toBeNull();
     } finally { jest.useRealTimers(); }
   });
 

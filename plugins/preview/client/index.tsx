@@ -145,7 +145,14 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
     setBusy(true);
     let result = await call("boot", { udid, owner });
     const deadline = Date.now() + 6 * 60_000;
-    while (mounted.current && Date.now() < deadline && (result?.pending || /took longer than|timed out/i.test(result?.message ?? ""))) {
+    // A cold runtime can suspend the whole machine long enough for the engine to
+    // replace the host. A progress request only observes state, never replays boot.
+    while (mounted.current && Date.now() < deadline) {
+      if (!result?.pending) {
+        if (!/took longer than|timed out|heartbeat|plugin crashed|restarting|isn't running here|host half isn't started/i.test(result?.message ?? "")) break;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (!mounted.current) return;
+      }
       result = await call("boot", { udid, owner, poll: true });
     }
     if (result?.pending) result = { ok: false, message: "The simulator is still starting. Refresh to check it again." };

@@ -9,6 +9,8 @@
 // builds a client load-time and cannot reach the SDK's screen viewer from outside the checkout), with only its id changed.
 //
 // On runners with an available iOS device, exercise the same panel through its first decoded picture and shutdown.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { OUTSIDE_PROGRAM_LINE, downloadSizeWords } from "../../packages/plugin-sdk/src/manifest/validate";
@@ -31,6 +33,35 @@ const NOT_MAC = "the Simulator's tool is a macOS program, and the download is fo
 /** A hosted runner, and only one: nothing of this unit runs on a person's own computer. */
 export function onRunner(env: Record<string, string | undefined> = process.env): boolean {
   return env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "github-hosted";
+}
+
+// A fresh iOS runtime on a hosted Mac can suspend the entire VM for over a minute.
+// Boot before starting either app process so this row measures opening the panel
+// with an already-running simulator. Only shut down the device this unit started.
+export function previewPhone(devices: Record<string, { udid: string; name: string; state: string }[]>) {
+  const phones = Object.entries(devices)
+    .filter(([runtime]) => runtime.includes(".SimRuntime.iOS-"))
+    .sort(([a], [b]) => Number(b.endsWith("iOS-26-5")) - Number(a.endsWith("iOS-26-5")))
+    .flatMap(([, list]) => list.filter((d) => d.name.startsWith("iPhone") && /^[0-9a-f-]{36}$/i.test(d.udid)));
+  return phones.find((d) => d.state === "Booted") ?? phones.find((d) => d.state === "Shutdown" && d.name === "iPhone 17e") ?? phones.find((d) => d.state === "Shutdown");
+}
+
+export async function withPreviewDeviceUnit(run: () => Promise<void>): Promise<void> {
+  if (!onRunner() || process.platform !== "darwin") return run();
+  const simctl = (...args: string[]) => promisify(execFile)("/usr/bin/xcrun", ["simctl", ...args], { timeout: 420_000, maxBuffer: 8 * 1024 * 1024 });
+  const result = await simctl("list", "devices", "available", "-j");
+  const phone = previewPhone(JSON.parse(result.stdout).devices);
+  if (!phone || phone.state === "Booted") return run();
+  const started = Date.now();
+  await simctl("boot", phone.udid);
+  try {
+    await simctl("bootstatus", phone.udid);
+    row("runtime ready=" + phone.name + " cold_boot_ms=" + (Date.now() - started));
+    await run();
+  } finally {
+    await simctl("shutdown", phone.udid);
+    row("runtime shutdown=confirmed");
+  }
 }
 
 // ---- what the plugin's manifest says, read from the tree ----
@@ -329,7 +360,7 @@ async function firstPicture(ctx: ExampleCtx) {
   const boot = !!await inLayer(ctx, "!!document.querySelector('[data-preview=boot]')");
   row("devices count=" + count + " boot_needed=" + boot);
   const started = Date.now();
-  if (boot) await pressInLayer(ctx, "Start this device", "[data-preview=boot]");
+  if (boot) await pressInLayer(ctx, "Start this device", "[data-preview=boot]:not(:disabled)");
   try {
     const picture = await until("first decoded Simulator picture", 150_000, async () => {
       const state = await panelState(ctx);

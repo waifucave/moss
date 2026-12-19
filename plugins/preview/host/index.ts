@@ -282,8 +282,14 @@ export class PreviewHost {
       // The layer may have missed the completion or the host may have restarted.
       // Observe the actual device instead of booting it twice or claiming ownership.
       if (a.poll) {
-        const d = (await this.#devices(id)).devices.find((v) => v.udid === id);
-        return d?.state === "Booted" ? ok : d?.state === "Booting" ? { pending: true } : refuse("The simulator did not finish starting. Try starting it again.");
+        const { devices, problem } = await this.#devices(id);
+        const d = devices.find((v) => v.udid === id);
+        if (d?.state === "Booted") return ok;
+        if (d?.state === "Booting" || problem) {
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+          return { pending: true };
+        }
+        return refuse("The simulator did not finish starting. Try starting it again.");
       }
       request = { owner, job: this.boot(a) };
       this.#boots.set(id, request);

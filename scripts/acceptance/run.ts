@@ -141,7 +141,7 @@ import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
 import { EDITOR_LOOK_STEP, editorLookStep } from "./editor-look-step";
 import { MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
-import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep } from "./preview-device-step";
+import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep, withPreviewDeviceUnit } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
 import { SECOND_PROVIDER, SETUP_STEPS, setupUnit } from "./setup-step";
@@ -6660,6 +6660,7 @@ async function keyedSession(c: MossClient): Promise<string> {
 async function unitsRun(app: { exe: string; args: string[] }, allIds: readonly UnitId[]): Promise<void> {
   // The moss unit alone: its daemon is the home's first, with the records as the bots' source. Beside other units it is a
   // run of its own after them (shards.ts `homePlan`, `ownHome`): its own temp home, never the one they used.
+  if (allIds.length === 1 && allIds[0] === "preview-device") return withPreviewDeviceUnit(() => otherUnitsRun(app, allIds));
   if (allIds.length === 1 && allIds[0] === "moss") return mossRun(true);
   // The setup unit alone: a fresh home with no provider and no default model, both apps over it.
   if (allIds.length === 1 && allIds[0] === "setup") return setupRun(app);
