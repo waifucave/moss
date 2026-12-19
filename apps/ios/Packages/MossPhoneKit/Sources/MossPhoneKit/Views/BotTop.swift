@@ -69,9 +69,26 @@ struct BotTopChrome: ViewModifier {
 
     @Environment(\.botControls) private var controls
 
+    @State private var headerBottom: CGFloat = 0
+
     func body(content: Content) -> some View {
         if let bot {
             content
+                // Fade the moving transcript only. The buttons, face and name
+                // have no backdrop, and the first pixel below them is opaque.
+                .mask {
+                    GeometryReader { geo in
+                        let edge = min(geo.size.height, max(0, headerBottom - geo.frame(in: .global).minY))
+                        let fade = min(edge, 44)
+                        VStack(spacing: 0) {
+                            Color.clear.frame(height: edge - fade)
+                            LinearGradient(colors: [.clear, .black.opacity(0.15), .black],
+                                           startPoint: .top, endPoint: .bottom)
+                                .frame(height: fade)
+                            Color.black
+                        }
+                    }
+                }
                 .toolbar {
                     if let controls {
                         ToolbarItem(placement: .topBarLeading) {
@@ -97,7 +114,10 @@ struct BotTopChrome: ViewModifier {
                         }
                     }
                 }
-                .safeAreaBar(edge: .top, spacing: 0) { BotTopBar(bot: bot, mood: mood) }
+                .safeAreaBar(edge: .top, spacing: 0) {
+                    BotTopBar(bot: bot, mood: mood)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { headerBottom = $0 }
+                }
         } else {
             content
         }
