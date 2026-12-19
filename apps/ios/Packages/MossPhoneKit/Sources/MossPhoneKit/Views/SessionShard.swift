@@ -45,9 +45,9 @@ final class ShardLibrary {
             "\nfunction cutForPhone(id) { return JSON.stringify(makeBot(id)); }")
     }
 
-    /// The generator needs a seed. Use one stable default until the paired computer supplies the person's selection.
+    /// Mirrors the desktop kit’s DEFAULT_SHARD until the phone reads the account design.
     func personalCut(stillSize: CGFloat?) -> Cut? {
-        cut("moss-code", stillSize: stillSize)
+        cut("session-5", stillSize: stillSize)
     }
 
     private func cut(_ id: String, stillSize: CGFloat?) -> Cut? {

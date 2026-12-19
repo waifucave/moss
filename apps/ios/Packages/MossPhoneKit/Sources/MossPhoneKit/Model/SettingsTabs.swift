@@ -76,7 +76,11 @@ extension SettingsModel {
     public var appSections: [SettingsSectionGroup] {
         sections.filter { !$0.id.hasPrefix("bot:") }.compactMap { section in
             var copy = section
-            copy.entries.removeAll { if case .bot = $0.belongs { return true }; return false }
+            copy.entries.removeAll {
+                if case .bot = $0.belongs { return true }
+                // Shard has a dedicated preview. Never offer the design JSON in a generic text editor.
+                return $0.id == "plugin:moss/shell.appearance.shard"
+            }
             return copy.entries.isEmpty ? nil : copy
         }
     }
