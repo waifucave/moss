@@ -502,6 +502,9 @@ public struct MossCodeRoot: View {
             }
             .tint(Color.primary)
             .accessibilityIdentifier("tab-bar")
+            // A tab added to a running tab bar came without its label (VoiceOver read nothing): the bar is drawn afresh when the
+            // sessions on it change (each conversation is kept by the bar's model, so nothing in it is lost).
+            .id(bar.items.map(\.id))
         }
         .id(paired.id)
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
