@@ -16,3 +16,6 @@ export const LONG_MODELS_FILE = ".long-models";
 
 /** The marker the idle-draw measure writes in the run's folder when switching one bot to `working` (test-runs.ts / ui.test.ts). */
 export const IDLE_WORK_FILE = ".idle-work";
+
+/** The fake engine changes Maple's turn after the reader scrolls up. */
+export const TURN_FILE = ".conversation-turn";

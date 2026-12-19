@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE } from "./render-marker";
+import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -179,6 +179,7 @@ const LONG_MODEL_CHECK = `(async () => {
 export interface Scene {
   name: string;
   go: Record<string, unknown>;
+  jump?: "end" | "busy" | "answer";
   /** Page script run once the scene has loaded (a press on Edit, a folder opened), then a beat for it to draw. */
   run?: string;
   /** A real press (the window's own input events, as a person's click) on this element once `run` has run, then `after` runs: a page that only a person's own press may act on. */
@@ -584,6 +585,9 @@ export const SCENES: readonly Scene[] = [
   { name: "status-asking", go: { bot: "kite", panel: false, strip: false, calm: false }, run: turnMotion("Kite", "asking") },
   { name: "status-file", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnMotion("Brook", "working") },
   { name: "status-web", go: { bot: "ada", panel: false, strip: false, calm: false }, run: turnMotion("Ada", "working") },
+  { name: "status-return-end", go: { bot: "maple", panel: false, strip: false, calm: false }, jump: "end" },
+  { name: "status-return-busy", go: { bot: "maple", panel: false, strip: false, calm: false }, jump: "busy" },
+  { name: "status-return-answer", go: { bot: "maple", panel: false, strip: false, calm: false }, jump: "answer" },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   { name: "routine-edit", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-routine-edit]").click()` },
   { name: "memory", go: { page: "settings", bot: "juniper", botTab: "memory", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
@@ -738,6 +742,26 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})`).catch(() => undefined);
           // Let the conversation load, the sealed card frames draw and the faces settle.
           await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
+          if (scene.jump) {
+            // The fake engine sends a real activity change or reply after we leave the end.
+            const top = await win.webContents.executeJavaScript(`(() => {
+              const m = document.querySelector(".messages");
+              m.scrollTop = Math.round((m.scrollHeight - m.clientHeight) / 2);
+              return m.scrollTop;
+            })()`) as number;
+            if (!top || !await until(() => win.webContents.executeJavaScript('!!document.querySelector("[data-jump]")'), 5_000))
+              { scriptFailed = true; console.error("No return control in the scrolled conversation", scene.name); }
+            writeFileSync(join(o.dir, TURN_FILE), `${scene.jump} ${theme} ${size.name}`);
+            const ready = await until(() => win.webContents.executeJavaScript(`(() => {
+              const b = document.querySelector('[data-jump="${scene.jump}"]');
+              if (!b || !b.querySelector("svg")) return false;
+              if ("${scene.jump}" === "answer") return b.textContent === "Answer";
+              return !!b.querySelector("[data-turn-dots]") === ("${scene.jump}" === "busy");
+            })()`), 5_000);
+            await sleep(350);
+            const stayed = await win.webContents.executeJavaScript(`Math.abs(document.querySelector(".messages").scrollTop - ${top}) <= 1`);
+            if (!ready || !stayed) { scriptFailed = true; console.error("Return state mismatch", scene.name, { ready, stayed, top }); }
+          }
           // A pairing the last scene left (its line, its card, its OK) is put away first, by a real press as a person's.
           if (scene.clear !== undefined && (await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(scene.clear)}) !== null`).catch(() => false))) { await pressOn(scene.clear); await sleep(600); }
           if (scene.run !== undefined) { await win.webContents.executeJavaScript(scene.run).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); }); await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 500 : 900); }
@@ -791,6 +815,13 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           const file = join(o.dir, sceneFile(scene.name, theme, size.name));
           writeFileSync(file, image.toPNG());
           written.push(file);
+          if (scene.jump) {
+            if (!await pressOn("[data-jump]") || !await win.webContents.executeJavaScript(`(() => {
+              const m = document.querySelector(".messages");
+              return !document.querySelector("[data-jump]") && m.scrollHeight - m.clientHeight - m.scrollTop <= 1;
+            })()`)) { scriptFailed = true; console.error("The return button did not reach the end in " + scene.name); }
+            if (scene.jump === "answer") writeFileSync(join(o.dir, TURN_FILE), `reset ${theme} ${size.name}`);
+          }
           o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})`);
           if (held !== undefined && scene.pointer !== undefined) {
             // The drag ends; a double click puts the default back (the check reads it), and the pointer leaves for the next scene.
