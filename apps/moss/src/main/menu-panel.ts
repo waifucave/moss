@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MenuPreferences, MossView } from "../shared/view";
 import { botPixels, currentBot, needsAttention } from "./bot-item";
-import { panelFrame, panelTarget, PanelMotion } from "./menu-motion";
+import { panelFrame, panelTarget, PanelMotion } from "../../../../packages/app-release/src/menu-motion";
 
 const shortcutPattern = /^Command\+Option\+Shift\+[A-Z]$/;
 

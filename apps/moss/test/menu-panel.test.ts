@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { botPixels, currentBot, needsAttention } from "../src/main/bot-item";
-import { panelFrame, panelTarget } from "../src/main/menu-motion";
+import { panelFrame, panelTarget } from "../../../packages/app-release/src/menu-motion";
 
 const bots = ["A", "B"].map(name => ({ name, id: name, mood: "idle" as const, unread: false }));
 const item = { x: 440, y: 0, width: 24, height: 24 };
@@ -46,7 +46,7 @@ test("closing the panel retires its card frame and leaves the full window's fram
 });
 
 test("the shortcut can reverse an opening and the closed panel draws no more frames", async () => {
-  const { PanelMotion } = await import("../src/main/menu-motion");
+  const { PanelMotion } = await import("../../../packages/app-release/src/menu-motion");
   let time = 0, frames = 0, closed = 0;
   const ticks = new Set<() => void>();
   const motion = new PanelMotion(() => time, tick => {

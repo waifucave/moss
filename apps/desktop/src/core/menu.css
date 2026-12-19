@@ -1,0 +1,17 @@
+body { background: transparent; }
+#panel { transform: scale(calc(100vw / 340px)); font-family: system-ui, sans-serif; }
+.menu-name { display: inline-flex; align-items: center; }
+.menu-face { padding-top: 5px; }
+.menu-face[data-asking]::after { content: ""; display: block; position: absolute; bottom: 4px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--tint); border: 2px solid var(--surface); }
+.options, .session { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px; }
+.options { background: var(--menu-note); border-radius: 15px; }
+.options > *, .session { border: none; background: transparent; min-width: 0; font-size: 13px; }
+#folder, .session span { overflow: hidden; white-space: nowrap; padding-right: 10px; mask-image: linear-gradient(to left, transparent, black 10px); }
+#folder { max-width: 52%; }
+#agent { max-width: 47%; }
+#running { overflow-y: auto; max-height: 236px; }
+.session { width: 100%; text-align: left; border-radius: 12px; }
+.session:hover, #folder:hover { background: var(--hover); }
+.session small, #notice { color: var(--muted); font-size: 12px; }
+.session small { flex: none; }
+#notice:not(:empty) { padding: 6px; }

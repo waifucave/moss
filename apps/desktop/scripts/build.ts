@@ -100,8 +100,11 @@ await build({ entrypoints: [join(root, "src", "main", "preload.ts")], outdir: jo
 cpSync(join(root, "resources", "icons"), join(out, "main", "icons"), { recursive: true });
 
 // ---- The core root ----
-for (const f of ["index.html", "root.css"]) cpSync(join(root, "src", "core", f), join(coreOut, f));
+for (const f of ["index.html", "root.css", "menu.html", "menu.css"]) cpSync(join(root, "src", "core", f), join(coreOut, f));
 await build({ ...browser, entrypoints: [join(root, "src", "core", "root.ts")], outdir: coreOut }, "the core root");
+
+cpSync(join(root, "..", "moss", "src", "window", "window.css"), join(coreOut, "panel.css"));
+await build({ ...browser, entrypoints: [join(root, "src", "core", "menu.ts")], outdir: coreOut }, "the Code menu");
 
 // ---- React, once per layer: one bundle, and a module per specifier with React's own export names ----
 const vendorTmp = join(out, "vendor-src");

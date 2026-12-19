@@ -4,6 +4,8 @@
 //
 // Its image is the moss (docs/moss-brand.md): macOS's menu-bar template, which the bar tints itself; on Windows
 // and Linux the shape in white on a dark taskbar and in dark on a light one, swapped when the theme changes.
+import { shardPixels } from "../code-menu";
+import type { CodePanel } from "./code-panel";
 import { join } from "node:path";
 import { Menu, Tray, nativeImage, nativeTheme } from "electron";
 import { trayIconFile } from "./icons";
@@ -21,6 +23,13 @@ export type TrayMenuBuilder<A> = (state: TrayState, actions: A) => MenuItemConst
 
 export class AppTray<A extends { open?(): void } = TrayActions> {
   private tray: Tray | undefined;
+  private panel?: CodePanel;
+  private context?: Menu;
+
+  withPanel(panel: CodePanel) {
+    this.panel = panel;
+    return this;
+  }
 
   private readonly retint = () => this.tray?.setImage(this.image());
 
@@ -34,9 +43,13 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
         this.tray = new Tray(this.image());
         if (process.platform !== "darwin") nativeTheme.on("updated", this.retint);
         this.tray.setToolTip(this.tooltip);
-        if (process.platform !== "darwin") this.tray.on("click", () => this.actions.open?.());
+        if (this.panel) {
+          this.tray.on("click", () => { if (this.tray) this.panel?.toggle(this.tray.getBounds()); });
+          this.tray.on("right-click", () => this.tray?.popUpContextMenu(this.context));
+        } else if (process.platform !== "darwin") this.tray.on("click", () => this.actions.open?.());
       }
-      this.tray.setContextMenu(Menu.buildFromTemplate(this.menu(state, this.actions)));
+      this.context = Menu.buildFromTemplate(this.menu(state, this.actions));
+      if (!this.panel) this.tray.setContextMenu(this.context);
     } catch (err) {
       // No tray on this desktop: the launcher's actions and the window's menu stand in.
       this.log(`tray: none here (${err instanceof Error ? err.message : String(err)})`);
@@ -44,6 +57,12 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
   }
 
   private image(): Electron.NativeImage {
+    if (this.panel) {
+      const mac = process.platform === "darwin";
+      const shard = nativeImage.createFromBitmap(Buffer.from(shardPixels(!mac && darkTaskbar())), { width: 36, height: 36, scaleFactor: 2 });
+      shard.setTemplateImage(mac);
+      return shard;
+    }
     const image = nativeImage.createFromPath(join(this.icons, trayIconFile(process.platform, darkTaskbar())));
     // The name ends in "Template" already; said again so a renamed file can't lose it.
     if (process.platform === "darwin") image.setTemplateImage(true);
@@ -52,6 +71,7 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
 
   destroy(): void {
     nativeTheme.off("updated", this.retint);
+    this.panel?.destroy();
     this.tray?.destroy();
     this.tray = undefined;
   }
