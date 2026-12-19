@@ -33,9 +33,6 @@ public struct ConversationScreen: View {
         if case .bot(let b) = model.source { return botControls?.bot ?? b }
         return nil
     }
-    /// A bot's top is soft where the messages pass under it; a session's system bar keeps its hard edge.
-    private var topEdgeStyle: ScrollEdgeEffectStyle { topBot == nil ? .hard : .soft }
-
     /// A turn is running: the bot thinks or works (a coding session: its status line is up).
     private var busy: Bool { model.turnLine != nil || (topBot != nil && (botMood == .thinking || botMood == .working)) }
     private var jumpKind: JumpToEnd.Kind { busy ? .thinking : unseenAnswer ? .answer : .arrow }
@@ -146,7 +143,7 @@ public struct ConversationScreen: View {
                 }
             }
             // Messages pass under the bars as the system does it: the top and bottom scroll edge effects blur what is beneath the title and the composer.
-            .scrollEdgeEffectStyle(topEdgeStyle, for: .top)
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             // Let the scroll view resize in the keyboard transaction. Expanding cards keep their top.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
@@ -253,6 +250,7 @@ public struct ConversationScreen: View {
         // in the conversation; the conversation is inset below it, so it never covers a message.
         .safeAreaBar(edge: .top, spacing: 0) { if model.reconnecting { ReconnectingBar() } }
         .modifier(BotTopChrome(bot: topBot, mood: botMood, onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil, siteIcon: model.browserTab?.icon))
+        .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Only while the bot or session has a tab open that the computer lets this phone watch (a bot's has it in its own top).

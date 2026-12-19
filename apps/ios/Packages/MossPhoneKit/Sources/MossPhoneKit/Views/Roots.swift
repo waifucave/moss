@@ -779,6 +779,8 @@ public struct MossCodeRoot: View {
             }
         }
         .tint(Theme.accent)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
         .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
