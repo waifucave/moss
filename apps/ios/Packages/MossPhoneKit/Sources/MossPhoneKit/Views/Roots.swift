@@ -3,7 +3,7 @@ import SwiftUI
 /// What the process was asked to show, for pictures and tests of the apps (`-screen`, `-scenario`). Real runs pass none.
 /// The launch arguments are read in a Debug build only: a Release build ignores every one of them, so there is no debugging door in it.
 public struct AppLaunch {
-    public enum Screen: String { case home, conversation, cards, pairScan, pairWords, sessions, session, settings, newSession, notices, barIcons, barEdit }
+    public enum Screen: String { case home, canvas, environments, conversation, cards, pairScan, pairWords, sessions, session, settings, newSession, notices, barIcons, barEdit }
     public var screen: Screen = .home
     #if DEBUG
     public var scenario: FakeEngineClient.Scenario = .idle
@@ -525,6 +525,7 @@ public struct MossCodeRoot: View {
         _showSettings = State(initialValue: launch.screen == .settings)
         _showNew = State(initialValue: launch.screen == .newSession)
         _showEditor = State(initialValue: launch.screen == .barEdit)
+        if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
         _hostsRail = State(initialValue: HostsRailModel(client: c))
         if [.session, .barIcons, .barEdit].contains(launch.screen), let s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
@@ -586,7 +587,23 @@ public struct MossCodeRoot: View {
         SideDrawer(open: $sidebarOpen) {
             sessionsList(paired, inSearchTab: false)
         } content: {
-            home(paired)
+            TabView(selection: $tab) {
+                Tab(value: CodeTab.home) {
+                    home(paired).toolbarVisibility(.hidden, for: .tabBar)
+                } label: { Image(systemName: "house").accessibilityLabel("Home") }
+                Tab(value: CodeTab.canvas) {
+                    NavigationStack {
+                        SessionMap(sessions: sessions, client: client, open: openRow)
+                            .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
+                    }
+                    .toolbarVisibility(.hidden, for: .tabBar)
+                } label: { Image(systemName: "square.grid.2x2").accessibilityLabel("Canvas") }
+                Tab(value: CodeTab.environments) {
+                    NavigationStack { sessionsList(paired, inSearchTab: true) }
+                        .toolbarVisibility(.hidden, for: .tabBar)
+                } label: { Image(systemName: "desktopcomputer").accessibilityLabel("Environments") }
+            }
+            .phoneTabs($tab, items: [(.home, "Home", "house"), (.canvas, "Canvas", "square.grid.2x2"), (.environments, "Environments", "desktopcomputer")])
         }
         .id(paired.id)
         .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.follow(whileOpen: sidebarOpen) }
@@ -597,6 +614,12 @@ public struct MossCodeRoot: View {
                 sidebarOpen.toggle()
             }
         }
+    }
+
+    private func openRow(_ row: SessionRow) {
+        path = [row]
+        tab = .home
+        sidebarOpen = false
     }
 
     private func home(_ paired: PairedComputer) -> some View {
@@ -628,7 +651,7 @@ public struct MossCodeRoot: View {
 
     private func sessionsList(_ paired: PairedComputer, inSearchTab: Bool) -> some View {
         SessionsSidebar(model: sessions, cards: cards, computer: paired.name, notices: notices, bar: bar, current: path.last?.id,
-                        onPick: { row in path = [row]; tab = .home; sidebarOpen = false },
+                        onPick: openRow,
                         onSettings: { sidebarOpen = false; showSettings = true }, onBell: { showCards = true },
                         onNew: { sidebarOpen = false; path = []; tab = .home }, onNotices: { showNotices = true },
                         onChangeIcon: { iconRow = $0 }, onEditBar: { showEditor = true }, inSearchTab: inSearchTab,
