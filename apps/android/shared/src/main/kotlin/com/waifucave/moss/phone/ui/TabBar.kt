@@ -34,6 +34,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -55,10 +60,10 @@ import com.waifucave.moss.phone.vm.BarItem
 import com.waifucave.moss.phone.vm.TabBarModel
 import kotlinx.coroutines.delay
 
-// MOSS Code's tab bar: icons only, at the very bottom, four slots across; past four it scrolls (the fifth peeks). The selected
-// item sits on a rounded neutral pill. A tap switches to the session; a long press opens a menu. The look is the iPhone's.
+// MOSS Code's tab bar: Material's own navigation bar, icons only, at most four sessions (TabBarModel.MAX_ITEMS); the selected one
+// sits on Material's indicator (neutral). A tap switches to the session; a long press opens a menu.
 
-private val BAR_HEIGHT = 56.dp
+/** The icon picker's selection pill (the bar's own selection is Material's indicator). */
 private val PILL_WIDTH = 68.dp
 private val PILL_HEIGHT = 44.dp
 
@@ -95,26 +100,15 @@ fun TabBar(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             LaunchedEffect(line) { delay(4_000); model.dismissError(line) }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().height(BAR_HEIGHT)) {
-            val slot = TabBarModel.slotWidth(items.size, maxWidth.value).dp
-            val scroll = rememberScrollState()
-            val density = LocalDensity.current
-            // The selected item scrolls to the middle when it is switched to.
-            LaunchedEffect(selected, items.size) {
-                val at = items.indexOfFirst { it.id == selected }
-                if (at >= 0) with(density) { scroll.animateScrollTo((slot * at - (maxWidth - slot) / 2).roundToPx().coerceAtLeast(0)) }
-            }
-            // Fewer than four sit together in the middle.
-            Row(Modifier.horizontalScroll(scroll).widthIn(min = maxWidth), horizontalArrangement = Arrangement.Center) {
-                items.forEach { item -> BarItemView(item, item.id == selected, slot, model, onSelect, onChangeIcon, onEdit) }
-            }
+        NavigationBar(containerColor = c.background, tonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
+            items.forEach { item -> BarItemView(item, item.id == selected, model, onSelect, onChangeIcon, onEdit) }
         }
     }
 }
 
 @Composable
-private fun BarItemView(
-    item: BarItem, selected: Boolean, slot: Dp, model: TabBarModel,
+private fun RowScope.BarItemView(
+    item: BarItem, selected: Boolean, model: TabBarModel,
     onSelect: (SessionRow) -> Unit, onChangeIcon: (SessionRow) -> Unit, onEdit: () -> Unit,
 ) {
     val c = MossTheme.colors
@@ -129,33 +123,50 @@ private fun BarItemView(
         add(CustomAccessibilityAction("Remove from bar") { model.remove(item.id); true })
         add(CustomAccessibilityAction("Edit bar") { onEdit(); true })
     }
-    Box(
-        Modifier.width(slot).height(BAR_HEIGHT)
-            .combinedClickable(role = Role.Tab, onLongClickLabel = "Bar options", onLongClick = { menu = true }, onClick = { onSelect(item.row) })
-            .semantics(mergeDescendants = true) {
+    NavigationBarItem(
+        selected = selected,
+        onClick = { onSelect(item.row) },
+        icon = {
+            Box(contentAlignment = Alignment.Center) {
+                SessionIcon(item.icon, 26.dp, if (selected) c.text else c.secondary)
+                if (item.needsYou) {
+                    // The session needs the person: one small neutral dot, nothing else.
+                    Box(Modifier.offset(14.dp, (-11).dp).size(9.dp).border(1.5.dp, if (selected) c.barPill else c.background, CircleShape).padding(1.5.dp).background(c.text, CircleShape))
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Change icon") }, onClick = { menu = false; onChangeIcon(item.row) })
+                    if (canLeft) DropdownMenuItem({ Text("Move left") }, onClick = { menu = false; model.move(item.id, -1) })
+                    if (canRight) DropdownMenuItem({ Text("Move right") }, onClick = { menu = false; model.move(item.id, 1) })
+                    DropdownMenuItem({ Text("Remove from bar") }, onClick = { menu = false; model.remove(item.id) })
+                    HorizontalDivider()
+                    DropdownMenuItem({ Text("Edit bar…") }, onClick = { menu = false; onEdit() })
+                }
+            }
+        },
+        alwaysShowLabel = false,
+        colors = NavigationBarItemDefaults.colors(selectedIconColor = c.text, unselectedIconColor = c.secondary, indicatorColor = c.barPill),
+        modifier = Modifier
+            // A long press opens the menu; its release is kept from the item, so it does not also select it.
+            .pointerInput(item.id) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation(PointerEventPass.Initial) }
+                    if (up == null) {
+                        menu = true
+                        do {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            e.changes.forEach { it.consume() }
+                        } while (e.changes.any { it.pressed })
+                    }
+                }
+            }
+            .semantics {
                 contentDescription = item.label
-                this.selected = selected
                 if (item.needsYou) stateDescription = "Needs you"
                 customActions = actions
             }
             .testTag("bar-item-${item.id}"),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (selected) Box(Modifier.size(PILL_WIDTH, PILL_HEIGHT).background(c.barPill, CircleShape))
-        SessionIcon(item.icon, 26.dp, if (selected) c.text else c.secondary)
-        if (item.needsYou) {
-            // The session needs the person: one small neutral dot, nothing else.
-            Box(Modifier.offset(17.dp, (-14).dp).size(9.dp).border(1.5.dp, if (selected) c.barPill else c.background, CircleShape).padding(1.5.dp).background(c.text, CircleShape))
-        }
-        DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text("Change icon") }, onClick = { menu = false; onChangeIcon(item.row) })
-            if (canLeft) DropdownMenuItem({ Text("Move left") }, onClick = { menu = false; model.move(item.id, -1) })
-            if (canRight) DropdownMenuItem({ Text("Move right") }, onClick = { menu = false; model.move(item.id, 1) })
-            DropdownMenuItem({ Text("Remove from bar") }, onClick = { menu = false; model.remove(item.id) })
-            HorizontalDivider()
-            DropdownMenuItem({ Text("Edit bar…") }, onClick = { menu = false; onEdit() })
-        }
-    }
+    )
 }
 
 // Icon picker
@@ -249,7 +260,7 @@ fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -
                     item("on-bar") { GroupHeading("On the bar", Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
                     if (barItems.isEmpty()) item("nothing") { Text("Nothing on the bar.", style = MossType.line, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
                     items(barItems, key = { "bar-" + it.id }) { item -> BarEditRow(item, model) }
-                    if (model.isFull) item("full") { Text("The bar holds ${TabBarModel.MAX_ITEMS} sessions.", style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
+                    if (model.isFull) item("full") { Text(TabBarModel.FULL_LINE, style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
                 }
                 if (sections.isEmpty()) {
                     item("none") {

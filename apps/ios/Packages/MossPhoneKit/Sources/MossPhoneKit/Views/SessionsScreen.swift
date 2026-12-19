@@ -114,7 +114,7 @@ struct SessionListRow: View {
                 HStack(spacing: 6) {
                     if waiting || session.badge == .needsYou { NeedsYouTag() }
                     else if session.badge != .none { Text(session.badge.rawValue).font(.subheadline.weight(.medium)).foregroundStyle(.primary) }
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary).fadesWhenLong()
                 }
             }
         }
