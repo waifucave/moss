@@ -71,6 +71,8 @@ export interface ExampleCtx {
   inspectTurn?: (session: string, text: string, ms: number, inspect: () => Promise<void>) => Promise<{ events: Ev[]; cards: string[]; changes: string[] }>;
   /** Answers a pending card no over RPC, as the app's sealed frame does (a step's clean-up of a card it left waiting). */
   denyCard(id: string): Promise<void>;
+  /** Pictures the active editor once per appearance with the document the row just opened. */
+  pictureOpenEditor?(key: string): Promise<void>;
   /** Sets the app's dark or light for a render (the run's appearance file); only a run that renders gives one. */
   setAppearance?(scheme: "dark" | "light" | "system"): void;
   /** Main presses a key chord in the window (`webContents.sendInputEvent`, from a file the build watches): down and up, or
@@ -181,7 +183,8 @@ export const openOwnPanel = (cdp: Cdp, title: string, ms?: number, o?: { aim?: A
 export const closeOwnPanel = (cdp: Cdp, title: string, ms?: number, panelId?: string) => setOwnPanel(cdp, title, false, ms, panelId === undefined ? {} : { panelId });
 
 /** Read the shell's tab separately from the editor header. A fallback glyph has no data-own-icon. */
-export async function checkEditorTab(cdp: Cdp, plugin: string, key: string, file: string): Promise<void> {
+export async function checkEditorTab(ctx: ExampleCtx, plugin: string, key: string, file: string): Promise<void> {
+  const { cdp } = ctx;
   const selector = `[data-panel-tab="${plugin}#${key}"] [role=tab]`;
   const icon = `/_t/${plugin}/assets/${key}.svg`;
   await until(`${file} on the ${key} tab with ${icon}`, 10_000, async () => {
@@ -195,6 +198,7 @@ export async function checkEditorTab(cdp: Cdp, plugin: string, key: string, file
     return undefined;
   });
   console.error(`acceptance: ${plugin}#${key} tab shows ${file} with ${icon}`);
+  await ctx.pictureOpenEditor?.(key);
 }
 
 /** The window's own sidebar's items: the stock sidebar is beside every tab, Alpha's too (Bots doesn't offer a bot the sidebar). */

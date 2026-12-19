@@ -80,6 +80,8 @@ export async function mochiMakerStep(ctx: ExampleCtx): Promise<string> {
   if (read.result.isError || !read.result.text.includes(PARAMETER)) fail(`${read.called} did not read ${PARAMETER} back: ${read.result.text.slice(0, 300)}`);
   done.push(`${read.called} read it back (${read.result.text.replace(/\s+/g, " ").slice(0, 80)}…)`);
 
+  await ctx.pictureOpenEditor?.("mochi");
+
   // 6. Closing the panel with unsaved work asks first; Close anyway closes it.
   const question = "Close Mochi Maker? It has changes that aren't saved.";
   const asked = async (): Promise<string | undefined> => {

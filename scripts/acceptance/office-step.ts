@@ -536,7 +536,7 @@ async function openFromPreview(ctx: ExampleCtx): Promise<void> {
   out(`sheets_open_after_preview=${opened}`);
   if (!opened) fail(`the preview's press didn't open the Sheets panel (it said: ${said})`);
   await until(`${WORKBOOK} in the Sheets panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${SHEETS.root} .office__name') || {}).textContent === ${JSON.stringify(WORKBOOK)}`))?.value === true ? true : undefined));
-  await checkEditorTab(ctx.cdp, PLUGIN_ID, SHEETS.key, WORKBOOK);
+  await checkEditorTab(ctx, PLUGIN_ID, SHEETS.key, WORKBOOK);
   out(`opened_from_preview=${WORKBOOK}`);
 }
 
@@ -973,7 +973,7 @@ async function cross(ctx: ExampleCtx, c: Crossing, notes: string[]): Promise<voi
   const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, c.a.file), app, discard: true });
   if (!opened.text.startsWith("Opened")) fail(`${c.label}: OfficeOpen of A: ${opened.text.slice(0, 200)}`);
   await until(`${c.a.file} in the ${p.title} panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${p.root} .office__name') || {}).textContent === ${JSON.stringify(c.a.file)}`))?.value === true ? true : undefined));
-  await checkEditorTab(ctx.cdp, PLUGIN_ID, p.key, c.a.file);
+  await checkEditorTab(ctx, PLUGIN_ID, p.key, c.a.file);
   out(`${c.label} documents_after_open_A=${await editorList(ctx, p)}`);
   await tool(ctx, "OfficeExecute", { app, command: c.edit.command, params: c.edit.params });
   await sleep(500);

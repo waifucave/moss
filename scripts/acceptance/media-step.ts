@@ -373,7 +373,7 @@ const guard = <T>(row: string, f: () => Promise<T>) => async (): Promise<T> => {
 /** Waits until the panel's header names `name` (the panel's name moves only when the editor confirmed the open). */
 const named = async (ctx: ExampleCtx, p: PanelSel, name: string) => {
   await until(`${name} in the ${p.title} panel`, 120_000, async () => ((await nameIn(ctx, p)) === name ? true : undefined));
-  await checkEditorTab(ctx.cdp, PLUGIN_ID, p.key, name);
+  await checkEditorTab(ctx, PLUGIN_ID, p.key, name);
 };
 
 /** The Files panel with the file selected in its tree (a real press). */

@@ -329,7 +329,7 @@ const guard = <T>(row: string, f: () => Promise<T>) => async (): Promise<T> => {
 /** Waits until the panel's header names `name` (the panel's name moves only when the editor confirmed the open). */
 const named = async (ctx: ExampleCtx, p: PanelSel, name: string) => {
   await until(`${name} in the ${p.title} panel`, 90_000, async () => ((await nameIn(ctx, p)) === name ? true : undefined));
-  await checkEditorTab(ctx.cdp, PLUGIN_ID, p.key, name);
+  await checkEditorTab(ctx, PLUGIN_ID, p.key, name);
 };
 
 /** The Files panel with the file selected in its tree (a real press). */
@@ -1095,6 +1095,7 @@ export async function creativeLibraryAddStep(ctx: ExampleCtx): Promise<string> {
     if (grew !== 2) fail(`the library grew by ${grew}, not 2 (before ${lib.before}, after ${photoCount(status1)})`);
     if (!same(bytesOf(jpgFile), sent.jpg) || !same(bytesOf(pngFile), sent.png)) fail("a photo on disk changed");
     out(`library originals_unchanged=true jpg_sha=${sha(sent.jpg)} png_sha=${sha(sent.png)}`);
+    await ctx.pictureOpenEditor?.("photos");
     return `creative ${osName()}: the Photo library's editor was fetched by the engine and started (${Math.round(ms / 1000)} s); the sentence "${lib.notice.slice(0, 60)}…" was shown; ${LIB_JPG} and ${LIB_PNG} were added (the library grew by ${grew}: ${lib.before} to ${photoCount(status1)}), the exposure edit reads 0.8, and both originals on disk are byte-identical`;
   })();
 }

@@ -578,6 +578,41 @@ async function capture(ctx: ExampleCtx): Promise<Uint8Array> {
 
 const sha = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex").slice(0, 16);
 
+/** Keep the acceptance fixture as it stands. Do not select another tab or edit the document
+ *  for the picture: some rows deliberately open a second file in a background editor. */
+export async function pictureOpenEditor(ctx: ExampleCtx, key: string): Promise<void> {
+  const out = process.env.MOSS_ACCEPT_RENDERS;
+  if (!out) return;
+  const panel = ALL_PANELS.find((e) => e.key === key) ?? fail(`unknown editor ${key}`);
+  const file = (scheme: Scheme) => join(out, `editor-${key}-${scheme}.png`);
+  if (SCHEMES.every((scheme) => existsSync(file(scheme)))) return;
+  if (!(await inTreeHas(ctx, `[data-panel-tab="${panel.plugin}#${panel.panelKey}"] [role=tab][aria-selected=true]`))) return;
+  mkdirSync(out, { recursive: true });
+  const hashes = new Set<string>();
+  try {
+    for (const scheme of SCHEMES) {
+      await setScheme(ctx, scheme, panel.plugin);
+      const rect = await viewRect(ctx, panel);
+      if (!rect || rect.width <= 0 || rect.height <= 0) return fail(`${key} has no visible panel in ${scheme}`);
+      const layout = await readLayout(ctx);
+      const png = await capture(ctx);
+      writeFileSync(file(scheme), png);
+      const size = pngSize(png) ?? fail(`${key} ${scheme} did not return a PNG`);
+      const blank = blankPicture(png);
+      if (blank.blank) fail(`${key} ${scheme}: ${blank.reason}`);
+      hashes.add(sha(png));
+      const scale = size.width / layout.inner[0];
+      const body = regionStats(png, bodyOf(rect), scale);
+      const strip = regionStats(png, stripOf(rect), scale);
+      if (!body.pixels) fail(`${key} ${scheme} has no editor pixels`);
+      say(`${key} ${scheme}: body lightness ${body.lightness.toFixed(3)}, top strip saturated ${(100 * strip.saturated).toFixed(2)}%`);
+    }
+    if (hashes.size !== SCHEMES.length) fail(`${key} returned identical light and dark pictures`);
+  } finally {
+    ctx.setAppearance?.("system");
+  }
+}
+
 // ---- the job ----
 
 interface Taken { lines: PictureLine[]; problems: string[] }
