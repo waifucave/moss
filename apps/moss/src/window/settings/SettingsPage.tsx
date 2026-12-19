@@ -7,6 +7,8 @@
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { addedLine, renewedNote, renewsLine } from "../../shared/key-origin-text";
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { MenuSettings } from "../MenuPanel";
+import type { MenuPreferences } from "../../shared/view";
 import { bridge } from "../bridge";
 import { ScreenCard } from "./ScreenCard";
 import { AttachRow, SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
@@ -41,7 +43,7 @@ export function settingsPlace(where: string | undefined): { section: string; ite
   const cut = where.indexOf("/");
   const id = cut < 0 ? where : where.slice(0, cut);
   const item = cut < 0 ? undefined : where.slice(cut + 1);
-  const section = ({ general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived" } as Record<string, string>)[id] ?? "account";
+  const section = ({ "menu-bar": "menu-bar", general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived" } as Record<string, string>)[id] ?? "account";
   return { section, ...(item !== undefined && item !== "" ? { item } : {}) };
 }
 
@@ -161,7 +163,10 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system", appIcon: appIcon as SettingsValues["appearance"]["appIcon"] },
     ...(notices !== undefined ? { notifications: notices } : {}),
   };
+  const [menu, setMenu] = useState<MenuPreferences>();
+  useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, []);
   const extraSections: ExtraSection[] = [
+    ...(menu ? [{ id: "menu-bar", title: "Menu bar", index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
     { id: "devices", title: "Devices", index: ["Pair a device", "Relay", "Screen viewing"], render: () => <Devices s={s} botsRun={props.botsRun} pairing={props.pairing} onChanged={load} watch={props.onWatchScreen} /> },
     { id: "archived", title: "Archived bots", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
     ...(notices === undefined ? [{ id: "notifications", title: "Notifications", render: () => <Pending /> }] : []),

@@ -1,0 +1,83 @@
+import { expect, test } from "bun:test";
+import { botPixels, currentBot, needsAttention } from "../src/main/bot-item";
+import { panelFrame, panelTarget } from "../../../packages/app-release/src/menu-motion";
+
+const bots = ["A", "B"].map(name => ({ name, id: name, mood: "idle" as const, unread: false }));
+const item = { x: 440, y: 0, width: 24, height: 24 };
+const area = { x: 0, y: 24, width: 900, height: 600 };
+
+test("the item shows the current bot and falls back when it goes away", () => {
+  expect(currentBot(bots, "B")).toBe(bots[1]);
+  expect(currentBot(bots, "missing")).toBe(bots[0]);
+  expect(botPixels({ ...bots[0]!, face: { shape: "ball" } }, false, false))
+    .not.toEqual(botPixels({ ...bots[0]!, face: { shape: "tile" } }, false, false));
+});
+
+test("an unread reply or a waiting card lights the dot", () => {
+  expect(needsAttention(bots, false)).toBe(false);
+  expect(needsAttention([{ ...bots[0]!, unread: true }], false)).toBe(true);
+  expect(needsAttention(bots, true)).toBe(true);
+  expect(botPixels(bots[0], true, false)[(48 * 17 + 41) * 4 + 3]).toBe(255);
+});
+
+test("the panel moves, grows and appears together, or just fades", () => {
+  const end = panelTarget(item, area, 185);
+  expect(end).toEqual({ x: 282, y: 29, width: 340, height: 185 });
+  expect(panelFrame(item, end, 0, false)).toEqual({ bounds: item, alpha: 0 });
+  expect(panelFrame(item, end, 1, false)).toEqual({ bounds: end, alpha: 1 });
+  expect(panelFrame(item, end, .3, true)).toEqual({ bounds: end, alpha: .3 });
+  const mid = panelFrame(item, end, .25, false);
+  expect(mid.bounds.width).toBe(Math.round(24 + 316 * mid.alpha));
+  expect(mid.bounds.y).toBe(Math.round(29 * mid.alpha));
+  expect(panelTarget({ ...item, x: 880 }, area, 900)).toEqual({ ...end, x: 560, height: 587 });
+});
+
+test("closing the panel retires its card frame and leaves the full window's frame alone", async () => {
+  const { SealedFrames, OWN_ELEMENT } = await import("../src/main/sealed");
+  const frames = new SealedFrames();
+  frames.fromCore({ id: "waiting", hash: "test", options: [] });
+  const token = (id: number) => frames.mint("waiting", OWN_ELEMENT, { parent: { processId: id, routingId: 1 } }, id)!.token;
+  const full = token(1);
+  const panel = token(2);
+  frames.forgetWindow(2);
+  expect(frames.serve(panel)).toBeUndefined();
+  expect(frames.serve(full)?.windowId).toBe(1);
+  expect(frames.serve(token(3))?.windowId).toBe(3);
+});
+
+test("the shortcut can reverse an opening and the closed panel draws no more frames", async () => {
+  const { PanelMotion } = await import("../../../packages/app-release/src/menu-motion");
+  let time = 0, frames = 0, closed = 0;
+  const ticks = new Set<() => void>();
+  const motion = new PanelMotion(() => time, tick => {
+    ticks.add(tick);
+    return () => { ticks.delete(tick); };
+  });
+  const toggle = (close: boolean) => motion.move(close, false, () => { frames++; }, () => { closed++; });
+  const advance = (ms: number) => {
+    time += ms;
+    for (const tick of [...ticks]) { ticks.delete(tick); tick(); }
+  };
+  toggle(false);
+  advance(180);
+  expect(motion.progress).toBe(.5);
+  toggle(true);
+  advance(135);
+  expect(closed).toBe(1);
+  expect(ticks.size).toBe(0);
+  advance(1000);
+  expect(frames).toBe(2);
+  toggle(false);
+  advance(360);
+  expect(motion.progress).toBe(1);
+  expect(ticks.size).toBe(0);
+});
+
+test("the panel grows up from a bottom tray and stays on its display", async () => {
+  const { panelMaterial } = await import("../../../packages/app-release/src/menu-motion");
+  expect(panelTarget({ ...item, x: -40, y: 625 }, { ...area, x: -900 }, 300)).toEqual({ x: -340, y: 319, width: 340, height: 300 });
+  expect(panelMaterial("win32", "10.0.22621")).toHaveProperty("backgroundMaterial", "acrylic");
+  expect(panelMaterial("win32", "10.0.19045")).not.toHaveProperty("backgroundMaterial");
+  expect(panelMaterial("linux", "6.1")).not.toHaveProperty("vibrancy");
+  expect(panelMaterial("darwin", "25")).toHaveProperty("vibrancy", "hud");
+});

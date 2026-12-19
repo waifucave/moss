@@ -1,6 +1,7 @@
 // MOSS's window (spec §6.10, the owner's picture of 2026-11-16): the bots on the left, the selected bot's one
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
+import { MenuPanel } from "./MenuPanel";
 import { autoOpenBot } from "./auto-open";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -73,6 +74,7 @@ export function App() {
     if (guide === "auto" && view.setup !== undefined && !view.setup.ready && !view.setup.dismissed) setGuide("open");
   }, [guide, view.setup?.ready, view.setup?.dismissed]);
   /** The test build's renders may draw a page without the strip, so the page itself shows whole. */
+  const [menuScene, setMenuScene] = useState<string>();
   const [stripShown, setStripShown] = useState(true);
   const edges = useEdges();
   const [, setTick] = useState(0);
@@ -82,7 +84,15 @@ export function App() {
   }, []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.
   useEffect(() => {
-    const show = (w: ShowWhat) => { if ("page" in w) openPage({ page: w.page }); else setPage({ bot: w.bot }); };
+    const show = (w: ShowWhat) => {
+      setBotPanel(undefined);
+      if ("page" in w) setSettings(w.section ? { section: w.section } : {});
+      else {
+        setSettings(undefined);
+        setWatching(undefined);
+        setPage({ bot: w.bot });
+      }
+    };
     void bridge().pendingShow().then((w) => { if (w !== undefined) show(w); });
     return bridge().onShow(show);
   }, []);
@@ -101,7 +111,8 @@ export function App() {
   if (typeof __MOSS_TEST_BUILD__ === "string") {
     // The test build's hook for the UI test and the renders: open a bot, its panel or a page, and hold the faces still.
     (window as unknown as { __mossTest: unknown }).__mossTest = {
-      go: (g: { bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false }) => {
+      go: (g: { menu?: string; bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false }) => {
+        setMenuScene(g.menu);
         setBotTab(g.botTab);
         if (typeof g.botPanel === "string" || (g.page === "settings" && g.bot !== undefined && g.bot !== "")) setBotOpens((n) => n + 1);
         if (g.calm !== undefined) faceMotion.calm = g.calm;
@@ -147,6 +158,9 @@ export function App() {
   const onListening = useCallback((on: boolean) => {
     setListeningBot((cur) => (on ? botId : cur === botId ? undefined : cur));
   }, [botId]);
+  if (typeof __MOSS_TEST_BUILD__ === "string" && menuScene) {
+    return <div style={{ background: "#393735", width: 340, height: 620 }}><MenuPanel key={menuScene} preview={menuScene} /></div>;
+  }
   return (
     <div className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
@@ -202,4 +216,8 @@ export function App() {
 const root = document.getElementById("moss");
 // MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows; window.css holds the rule): every list, page and panel here.
 markThinBars(document.documentElement, navigator.platform);
-if (root !== null) createRoot(root).render(<App />);
+if (root !== null) {
+  const menu = window.location.hash === "#menu";
+  if (menu) document.documentElement.classList.add("menu-window");
+  createRoot(root).render(menu ? <MenuPanel /> : <App />);
+}

@@ -34,7 +34,7 @@ const OLDER_AT = 600;
 /** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
 const EMPTY_PAGES_MAX = 20;
 
-export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -137,7 +137,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   /** Reads the page before the oldest message shown and puts it in above, keeping the scroll where it was. */
   const loadOlder = async (): Promise<void> => {
     const m = more.current;
-    if (m.loading || !m.hasMore || m.before === undefined) return;
+    if (props.compact || m.loading || !m.hasMore || m.before === undefined) return;
     const gen = m.gen;
     m.loading = true;
     setOlder("loading");
@@ -226,7 +226,8 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
     return () => { observer?.disconnect(); off(); };
   }, [cardIds, followEnd]);
   // The settled card of a question is not drawn once the person's answer bubble (Q and A) is there.
-  const shown = withoutAnsweredCards(messages);
+  const all = withoutAnsweredCards(messages);
+  const shown = props.compact ? all.slice(-6) : all;
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
   // A card in this bot's reply wears the bot's face colour: the faces kit's own bot for its name and pinned traits (the
   // colour the face shows). A colour pinned as a hex is none of the ten names, so its cards stay neutral.
@@ -236,7 +237,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   useEffect(() => () => clearTimeout(pressTimer.current), []);
   return (
     <main className="conversation" data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
-      <header className="conversation__head">
+      {!props.compact && <header className="conversation__head">
         <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={36} surface="header" />
         <div className="conversation__who">
           <h1>{props.bot.name}</h1>
@@ -250,27 +251,27 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
         <button type="button" className={`icon-button${props.panelOpen ? " is-on" : ""}`} aria-label={props.panelOpen ? "Close the side panel" : `Open ${props.bot.name}'s screen and routines`} aria-pressed={props.panelOpen} onClick={props.onPanel}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M10 3v10" /></svg>
         </button>
-      </header>
+      </header>}
       {props.strip}
       <div className="messages" role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length}>
         {older === "loading" ? <p className="messages__note" data-older-loading>Reading earlier messages…</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
-        {state === "waiting" ? <p className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
+        {state === "waiting" ? <p role="status" className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
         {state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
         {shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />)}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map((c) => <CardFrame key={c.id} card={c} />)}
-        {phrase !== undefined ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
+        {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}>•••</div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
         <div />
       </div>
-      {jump && <div className="conversation__return">
+      {jump && !props.compact && <div className="conversation__return">
         <button type="button" className="jump-end" data-jump={busy ? "busy" : jump} onClick={jumpToEnd}
           aria-label={busy ? "Jump to latest activity" : jump === "answer" ? "Jump to answer" : "Jump to latest message"}>
           {busy ? <TurnDots /> : jump === "answer" ? "Answer" : null}
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11m-5-5 5 5 5-5" /></svg>
         </button>
       </div>}
-      <Composer bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      <Composer compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
 }
@@ -589,8 +590,20 @@ export function kindOf(name: string): string {
   return ext.toUpperCase();
 }
 
-function Composer(props: { bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
+function Composer(props: { compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
+  const typed = useRef(false);
+  useEffect(() => {
+    if (!props.compact) return;
+    let live = true;
+    void bridge().menuDraft?.(props.bot.id).then(value => { if (live && !typed.current) setText(value); });
+    return () => { live = false; };
+  }, [props.compact, props.bot.id]);
+  const edit = (value: string) => {
+    typed.current = true;
+    setText(value);
+    if (props.compact) bridge().menuAction?.({ bot: props.bot.id, draft: value });
+  };
   const [images, setImages] = useState<{ id: string; name: string }[]>([]);
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
   const [why, setWhy] = useState<string | undefined>(undefined);
@@ -688,14 +701,14 @@ function Composer(props: { bot: BotRow; waitsOnCard: boolean; talk?: MossView["t
         <button type="button" className="icon-button" aria-label="Attach files" title="Attach files" onClick={() => void attach()}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
         </button>
-        <textarea rows={1} placeholder={`Message ${props.bot.name}`} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} aria-label={`Message ${props.bot.name}`} />
+        <textarea autoFocus={props.compact} rows={1} placeholder={`Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} aria-label={`Message ${props.bot.name}`} />
         {turnLive ? (
           <button type="button" className="icon-button stop" aria-label="Stop" title={`Stop ${props.bot.name}'s turn`} data-stop onClick={() => void stop()}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" /></svg>
           </button>
         ) : null}
         {/* One round black button at the right: the mic while there is nothing to send, Send once there is (a held mic stays). */}
-        {text.trim() === "" && images.length === 0 && files.length === 0 || holding ? (
+        {(props.compact || (text.trim() === "" && images.length === 0 && files.length === 0) || holding) && (
         <button
           type="button" className={`icon-button mic${holding ? " is-on" : ""}`} aria-label="Hold to talk" aria-pressed={holding}
           // Without a voice plugin's talk command the button stays, dimmed, and says why (voice.ts talkCommandOf).
@@ -704,8 +717,9 @@ function Composer(props: { bot: BotRow; waitsOnCard: boolean; talk?: MossView["t
         >
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5" /><path d="M3.2 7.5a4.8 4.8 0 0 0 9.6 0M8 12.3v2" /></svg>
         </button>
-        ) : (
-        <button type="button" className="send" aria-label="Send" onClick={() => void send()}>
+        )}
+        {(props.compact || (!holding && (text.trim() !== "" || images.length > 0 || files.length > 0))) && (
+        <button type="button" disabled={holding || (!text.trim() && !images.length && !files.length)} className="send" aria-label="Send" onClick={() => void send()}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>
         </button>
         )}

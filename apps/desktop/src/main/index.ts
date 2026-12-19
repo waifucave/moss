@@ -70,6 +70,7 @@ import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Upda
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
 import { devAppIcon } from "./icons";
+import { CodePanel } from "./code-panel";
 import { AppTray } from "./tray";
 // lane HS: start
 import { spawnSync as xvfbSpawn } from "node:child_process";
@@ -1222,7 +1223,7 @@ async function ready(): Promise<void> {
   // A test-marked build never updates itself: a real release in its place would reach the login keychain.
   // lane HS: start. The host's own menu-bar icon (item 112); it never updates itself (its app does, and stops it first).
   if (program === "host" && !headless && typeof __MOSS_TEST_BUILD__ !== "string") {
-    tray = new AppTray<HostTrayActions>(join(here, "icons"), hostTrayActions(), log, hostTrayMenu, identity.productName);
+    tray = withCodePanel(new AppTray<HostTrayActions>(join(here, "icons"), hostTrayActions(), log, hostTrayMenu, identity.productName));
     trayState = { safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
     syncFourFingerTap();
     refreshTray();
@@ -1240,7 +1241,7 @@ async function ready(): Promise<void> {
         void installs.downloaded(version);
       },
     }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
-    tray = new AppTray(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted) }, log);
+    tray = withCodePanel(new AppTray<import("./tray-menu").TrayActions>(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted) }, log));
     trayState = { safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
     syncFourFingerTap();
     refreshTray();
@@ -2147,6 +2148,16 @@ function hostDeps(): HostRuntimeDeps {
     front: (front) => { if (front === engineFront) return; engineFront = front; log(`host: a window ${front ? "is" : "is no longer"} in front`); tellSurfaces(); },
     log,
   };
+}
+
+function withCodePanel<A extends { open?(): void }>(item: AppTray<A>) {
+  if (runtime.safeMode) return item;
+  return item.withPanel(new CodePanel(here, () => pair?.client, sends, session => {
+    if (program === "host") { hostTrayActions().openCode(); return; }
+    const own = session ? sessionWindows.windowOf(session) : undefined;
+    if (liveWin(own)) { bringSessionWindow(own); return; }
+    void openMainWindow().then(win => { if (win && session) runtime.command(win.id, "open-session", { session }); });
+  }));
 }
 
 function hostTrayActions(): HostTrayActions {

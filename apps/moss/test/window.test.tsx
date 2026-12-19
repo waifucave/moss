@@ -1050,3 +1050,24 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     asleep.unmount();
   });
 });
+
+test("the menu composer sends to the selected bot through the conversation bridge", async () => {
+  const { MenuPanel } = await import("../src/window/MenuPanel");
+  const api = stub(view(), { bot: "kite", hasMore: false, messages: [] });
+  const calls: string[] = [];
+  api.menuPreferences = async () => ({ enabled: true, shortcut: "Command+Option+Shift+M", tip: true, selected: "juniper" });
+  api.send = async (id, text) => { calls.push(id, text); return { ok: true }; };
+  window.moss = api;
+  const r = render(h(MenuPanel, {}));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+  const find = (selector: string) => r.container.querySelector<HTMLElement>(selector)!;
+  try {
+    expect(find(".menu-name").textContent).toBe("Juniper");
+    await act(async () => { fireEvent.click(find(".menu-name")); });
+    await act(async () => { fireEvent.click(find(".menu-bots button:last-child")); });
+    expect(find(".menu-name").textContent).toBe("Kite");
+    await act(async () => { fireEvent.change(find("textarea"), { target: { value: "Hello" } }); });
+    await act(async () => { fireEvent.click(find("button.send")); });
+    expect(calls).toEqual(["kite", "Hello"]);
+  } finally { r.unmount(); }
+});

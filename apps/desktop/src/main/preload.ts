@@ -35,7 +35,27 @@ const keepHeld = (event: KeyboardEvent): void => {
 window.addEventListener("keydown", keepHeld, { capture: true });
 window.addEventListener("keypress", keepHeld, { capture: true });
 
-if (isRoot || isLayer) {
+if (isRoot && location.pathname === "/menu.html") {
+  document.addEventListener("DOMContentLoaded", () => {
+    if (process.argv.includes("--moss-solid-panel")) document.documentElement.classList.add("solid-panel");
+    if (process.platform === "linux") document.documentElement.style.opacity = "0";
+  }, { once: true });
+  if (process.platform === "linux") ipcRenderer.on("moss:panel-alpha", (_, alpha: number) => {
+    document.documentElement.style.opacity = String(alpha);
+  });
+}
+
+if (isRoot && location.pathname === "/menu.html") {
+  const active = () => (navigator as { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
+  const menu: import("../code-menu").CodeMenuBridge = {
+    read: () => ipcRenderer.invoke("moss:code-menu", { action: "read" }),
+    resize: (height, reduced) => { void ipcRenderer.invoke("moss:code-menu", { action: "resize", height, reduced }); },
+    pick: () => ipcRenderer.invoke("moss:code-menu", { action: "pick", active: active() }),
+    open: id => ipcRenderer.invoke("moss:code-menu", { action: "open", active: active(), id }),
+    start: (backend, prompt) => ipcRenderer.invoke("moss:code-menu", { action: "start", active: active(), backend, prompt }),
+  };
+  contextBridge.exposeInMainWorld("codeMenu", menu);
+} else if (isRoot || isLayer) {
   const markPaused = (paused: unknown): void => {
     const on = paused === true;
     const set = (): void => {

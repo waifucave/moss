@@ -399,7 +399,7 @@ export interface ModelRow {
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string }
 
 /** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
-export type ShowWhat = { bot: string } | { page: "settings" };
+export type ShowWhat = { bot: string } | { page: "settings"; section?: "menu-bar" };
 
 /** The notifier's switches, by its own field names. */
 export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sounds"] as const;
@@ -410,6 +410,9 @@ export type NotificationSwitches = Record<NotificationKey, boolean>;
 export type Theme = "light" | "dark" | "system";
 
 export interface MossBridge {
+  menuDraft?(bot: string): Promise<string>;
+  menuPreferences?(change?: { enabled: boolean; shortcut: string }): Promise<MenuPreferences | undefined>;
+  menuAction?(action: MenuAction): void;
   view(): Promise<MossView>;
   onView(fn: (view: MossView) => void): () => void;
   /** What the window shows now: a bot's conversation, or a page with none (presence's `showing`). */
@@ -609,3 +612,6 @@ export const MOOD_WORDS: Readonly<Record<ActivityState, string>> = {
   done: "Done",
   asleep: "Asleep",
 };
+
+export interface MenuPreferences { enabled: boolean; shortcut: string; tip: boolean; selected?: string; unavailable?: boolean }
+export type MenuAction = { bot: string; draft: string } | { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true };
