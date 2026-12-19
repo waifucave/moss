@@ -497,13 +497,22 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     // The person trusts the folder: first the panel fills the window (its own button), since the trust page's Trust button and
     // the modal its settings files open in sit past the 398 px panel's right edge; the split goes back below, after both files.
     await fillPanel(ctx, s, true);
-    // The trust page's own "Trust" button (never "Trust Parent").
-    const button = await until("the trust page's Trust button", 15_000, () => ctx.cdp.centerOf(s, ".workspace-trust-editor .workspace-trust-buttons-row .monaco-button", "=Trust"));
-    await ctx.cdp.click(s, button.x, button.y);
-    const header1 = await until("the trust page saying the folder is trusted", 20_000, async () => {
+    // The trust page's own "Trust" button (never "Trust Parent"), pressed again while the page still says Restricted: a press
+    // that lands while the workbench is still laying out after the fill takes no effect (windows, run 50415067068: filled
+    // 398->758, pressed, the page still Restricted 60 s later), and a person presses it again. The page saying trusted is the
+    // only pass.
+    const trustedHeader = async (): Promise<string | undefined> => {
       const t = await ctx.cdp.evaluate(s, "(() => { const h = document.querySelector('.workspace-trust-editor .workspace-trust-header'); return h ? (h.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 200) : ''; })()").catch(() => "");
       return typeof t === "string" && trustPageSays(t) === "trusted" ? t : undefined;
-    });
+    };
+    let header1: string | undefined;
+    for (let press = 1; press <= 6 && header1 === undefined; press++) {
+      const button = await until("the trust page's Trust button", 15_000, () => ctx.cdp.centerOf(s, ".workspace-trust-editor .workspace-trust-buttons-row .monaco-button", "=Trust"));
+      await ctx.cdp.click(s, button.x, button.y);
+      header1 = await until("the trust page saying the folder is trusted", 5_000, trustedHeader).catch(() => undefined);
+      out(`state_trust_press n=${press} at=${Math.round(button.x)},${Math.round(button.y)} trusted=${header1 !== undefined}`);
+    }
+    if (header1 === undefined) fail("the trust page doesn't say the folder is trusted after presses on its Trust button");
     out(`state_trust_page_after_press=${JSON.stringify(header1)}`);
     // The person clicks back into the editor, on its active tab, before the next command: the press left the key focus on the trust
     // page's button, which keeps F1 (run 50283161501).
