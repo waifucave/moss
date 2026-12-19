@@ -43,7 +43,8 @@ import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatc
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { NetworkLease, SessionNetworkFacts } from "../../fence/session-network";
 import type { EmbeddedPerCommand } from "../embedded";
-import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
+import type { Caller, Level, Os, ReplyFile, TurnOrigin } from "@waifucave/moss-protocol";
+import type { ReplyFilesDeps } from "../../sessions/reply-files";
 import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
 import { liveFolderOf } from "../../fence/live-mounts";
@@ -318,6 +319,12 @@ export interface BotDriverDeps {
   pluginDrops?: { folder: string; dropped(name: string, bot: string): void };
   /** The approval check for a session's tool calls (lanes B and C's broker, through the approval bridge). */
   canUseTool(ctx: BotSessionContext, origin: () => TurnOrigin | undefined): CanUseTool;
+  /** The device line due before a user's message (`sessions/device-line.ts`); undefined when none is due. */
+  deviceLine?(ctx: BotSessionContext, input: TurnInput): string | undefined;
+  /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
+  replyFiles?(ctx: BotSessionContext): ReplyFilesDeps | undefined;
+  /** Records the files one `send_file` call showed, in that session's conversation. */
+  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean;
   /** What the conversation saw, for the approvals (lane C's `SeenUrls`: a page whose address came from the user or a
    *  search hit runs without asking, a few a user's turn): each new turn's start (never a fold) with the origin the
    *  host gave it, each input as it arrived (folds too), and each tool's result as the tool returned it, before any
@@ -1019,6 +1026,9 @@ export class BotSessionDriver implements SessionDriver {
       elsewhereHint: (input, ranOn) => this.#elsewhereHint(input, ranOn),
       hereHint: (path) => this.#hereHint(path),
       ...(ctx.attachedChanged === undefined ? {} : { attachedChanged: (device) => ctx.attachedChanged!(device) }),
+      folder: ctx.paths.root,
+      replyFiles: () => this.#d.replyFiles?.(ctx),
+      recordReplyFiles: (entries, caption) => this.#d.recordReplyFiles?.(ctx.sessionId, entries, caption) ?? false,
       ...(ctx.visitedChanged === undefined ? {} : { visitedChanged: (visited) => ctx.visitedChanged!(visited) }),
     }, this.#router, deps.tree);
     this.#log = deps.log ?? (() => {});
@@ -2821,11 +2831,11 @@ export class BotSessionDriver implements SessionDriver {
     // The turn's own input first through the hooks, then each fold behind it (`#inChain`). Subscribed for the whole host
     // turn, its runtime turns and the gaps between and after them: a fold that comes while no runtime turn runs is never
     // lost to an empty channel; it waits for the next runtime turn, or goes back to the host's line when none comes.
-    const firstIn = this.#messageIn(formatTurnInput(input, this.#ctx.kind), ctl.signal);
+    const firstIn = this.#messageIn(formatTurnInput(input, this.#ctx.kind, this.#deviceLine(input)), ctl.signal);
     const offFold = ctl.onFold((folded) => {
       try { this.#d.observe?.input?.(this.#ctx, folded); } catch { /* an observer never fails the turn */ }
       const index = ++book.given;
-      this.#messageIn(formatTurnInput(folded, this.#ctx.kind), ctl.signal, (text) => this.#foldIn(book, { text, index }), () => book.closed);
+      this.#messageIn(formatTurnInput(folded, this.#ctx.kind, this.#deviceLine(folded)), ctl.signal, (text) => this.#foldIn(book, { text, index }), () => book.closed);
     });
     try {
       return await this.#hostTurn(ctl, inc, book, notes, await firstIn, loading);
@@ -3000,6 +3010,11 @@ export class BotSessionDriver implements SessionDriver {
 
   /** An input through the `message.in` hooks, behind every input that arrived before it (`#inChain`): what the hooks
    *  made of it, or the input as it was when a hook fails. */
+  /** The device line due before this input, or none; a failing lookup says nothing. */
+  #deviceLine(input: TurnInput): string | undefined {
+    try { return this.#d.deviceLine?.(this.#ctx, input); } catch { return undefined; }
+  }
+
   #messageIn(raw: string, signal: AbortSignal, use?: (text: string) => void, skip?: () => boolean): Promise<string> {
     const hs = this.#hookSession;
     // An input whose host turn ended before its hooks' turn came (`skip`) isn't run through them: the host has it back.

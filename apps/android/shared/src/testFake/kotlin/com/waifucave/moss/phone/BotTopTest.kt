@@ -52,6 +52,17 @@ class BotTopTest {
         compose.waitForIdle()
     }
 
+    @Test fun theBotHeaderHasStandardActionTargetsAndACentredFace() {
+        open()
+        val header = compose.onNodeWithTag("bot-top").getBoundsInRoot()
+        val face = compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue("centred face", kotlin.math.abs((face.left + face.right - header.left - header.right).value) < 2f)
+        for (label in listOf("Open the side panel", "Search bots")) {
+            val control = compose.onNode(hasContentDescription(label) and hasAnyAncestor(hasTestTag("bot-top"))).getBoundsInRoot()
+            assertTrue("$label has a standard touch target: $control", control.width >= 48.dp && control.height >= 48.dp)
+        }
+    }
+
     @Test fun theTopShowsTheFaceAndTheName() {
         open()
         val title = compose.onNodeWithTag("bot-top-title")
@@ -64,13 +75,22 @@ class BotTopTest {
         assertTrue("the title holds the face and the capsule: ${t.height}", t.height >= 76.dp)
     }
 
-    @Test fun backReturnsToTheList() {
+    @Test fun theDoubleChevronOpensTheFaceRailOverTheConversation() {
         open()
-        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("bot-top"))).performClick()
+        compose.onNode(hasContentDescription("Open the side panel") and hasAnyAncestor(hasTestTag("bot-top"))).performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("bot-top").fetchSemanticsNodes().isEmpty() &&
-                compose.onAllNodes(hasContentDescription("Alpha", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("bot-top").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onNodeWithTag("bot-rail").fetchSemanticsNode().boundsInRoot.width > 0f
         }
+    }
+
+    @Test fun selectingAFaceReplacesTheOpenConversation() {
+        open()
+        compose.onNode(hasContentDescription("Open the side panel") and hasAnyAncestor(hasTestTag("bot-top"))).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("rail-juniper", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("bot-top-title").assertContentDescriptionEquals("Juniper")
     }
 
     @Test fun atRestTheFirstMessageStartsBelowTheTop() {

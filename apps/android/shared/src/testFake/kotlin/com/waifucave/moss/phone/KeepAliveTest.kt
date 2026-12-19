@@ -83,7 +83,7 @@ class KeepAliveTest {
     }
 
     @Test fun mossBotsListBackFromTheBackgroundDialsAtOnceAndKeepsTheBots() {
-        val fake = awayAndBack(false, FakeLaunch.of(Screen.home).still()) { showsText("Juniper") }
+        val fake = awayAndBack(false, FakeLaunch.of(Screen.search).still()) { showsText("Juniper") }
         assertReconnectingThenLive(fake) { showsText("Juniper") }
     }
 
@@ -94,7 +94,7 @@ class KeepAliveTest {
     }
 
     @Test fun codeSessionsListBackFromTheBackgroundDialsAtOnceAndKeepsTheSessions() {
-        val fake = awayAndBack(true, FakeLaunch.of(Screen.home).still()) { showsText("Fix the flaky pairing test") }
+        val fake = awayAndBack(true, FakeLaunch.of(Screen.search).still()) { showsText("Fix the flaky pairing test") }
         assertReconnectingThenLive(fake) { showsText("Fix the flaky pairing test") }
     }
 

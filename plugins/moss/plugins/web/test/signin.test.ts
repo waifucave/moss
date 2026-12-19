@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ytDlpStaged } from "../src/programs";
-import { pointSignIn, SIGN_IN_JAR_MAX, SIGN_IN_POINT } from "../src/signin";
+import { guardedCookieFetch, pointSignIn, SIGN_IN_JAR_MAX, SIGN_IN_POINT } from "../src/signin";
 
 const YT = "https://www.youtube.com/watch?v=abc123";
 type Call = { point: string; entry: { pluginId: string; entryId: string }; field: string; args: unknown };
@@ -27,6 +27,35 @@ describe("the sign-in point", () => {
     const { points, calls } = pointsOf(() => ({ jar: "# Netscape HTTP Cookie File\n" }));
     expect(await pointSignIn(points).cookies!(YT)).toEqual({ kind: "jar", jar: "# Netscape HTTP Cookie File\n" });
     expect(calls).toEqual([{ point: SIGN_IN_POINT, entry: { pluginId: "moss/sign-in", entryId: "browser" }, field: "cookies", args: { url: YT } }]);
+  });
+
+  test("cookies forwards what it is fetching (video, post, page) with the address", async () => {
+    const { points, calls } = pointsOf(() => ({ jar: "# Netscape HTTP Cookie File\n" }));
+    await pointSignIn(points).cookies!("https://www.reddit.com/r/example/comments/abc123/a_title/", "post");
+    expect(calls).toEqual([{ point: SIGN_IN_POINT, entry: { pluginId: "moss/sign-in", entryId: "browser" }, field: "cookies", args: { url: "https://www.reddit.com/r/example/comments/abc123/a_title/", what: "post" } }]);
+  });
+
+  test("the seam carries a cookie fetch when the host hands one, and none when it doesn't", () => {
+    const { points } = pointsOf(() => ({}));
+    const fetchFn = async () => new Response("ok");
+    const cf = guardedCookieFetch(fetchFn, () => []);
+    expect(pointSignIn(points, cf).cookieFetch).toBe(cf);
+    expect(pointSignIn(points).cookieFetch).toBeUndefined();
+  });
+
+  test("the guarded cookie fetch refuses blocked and unfetchable addresses before any request, and sends the Cookie it is given", async () => {
+    const seen: { url: string; cookie: string | null }[] = [];
+    const fetchFn = async (url: string, init?: RequestInit) => {
+      seen.push({ url, cookie: new Headers(init?.headers).get("cookie") });
+      return new Response("ok");
+    };
+    const cf = guardedCookieFetch(fetchFn, () => ["evil.example"]);
+    const res = await cf("https://www.reddit.com/comments/abc123.json?raw_json=1", { headers: { cookie: "session=dummy" } });
+    expect(res.status).toBe(200);
+    expect(seen).toEqual([{ url: "https://www.reddit.com/comments/abc123.json?raw_json=1", cookie: "session=dummy" }]);
+    await expect(cf("https://evil.example/x.json", { headers: { cookie: "session=dummy" } })).rejects.toThrow("never fetches");
+    await expect(cf("http://127.0.0.1/x.json")).rejects.toThrow();
+    expect(seen).toHaveLength(1);
   });
 
   test("its plain line is passed on; no entry, an error or an oversized jar give MOSS's own line, never the error's words", async () => {

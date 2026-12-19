@@ -141,6 +141,10 @@ export interface BotSideOptions {
   approvals?: DurableSessionHostOptions["approvals"] & Partial<Pick<ApprovalBroker, "request">>;
   /** The engine's titles of code sessions (§9.5 "Titles"): the session host titles one after a turn of it ends. */
   titles?: DurableSessionHostOptions["titles"];
+  /** A session's reply-file checks (`sessions/reply-files.ts`), for its pictures and `send_file` entries. */
+  replyFiles?: DurableSessionHostOptions["replyFiles"];
+  /** The reply-file door's re-check (`session.replyFile`): why THIS session may not read a listed file now. */
+  replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
   /** The person's session icons, the one store the daemon also gives the settings sync. */
   icons?: DurableSessionHostOptions["icons"];
   /** The provider check for bots' plugin-chosen models (provider-consent.ts); by default one over this side's grants,
@@ -365,6 +369,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     // Archived or removed, not only switched off (bots/service.ts `letGo`): before the service exists, as before it.
     botLetGo: (bot) => letGo === undefined || letGo(bot),
     ...(o.titles === undefined ? {} : { titles: o.titles }),
+    ...(o.replyFiles === undefined ? {} : { replyFiles: o.replyFiles }),
     ...(o.icons === undefined ? {} : { icons: o.icons }),
     // An update's restart holds every turn (lane M's gate); what waits starts on its reopen, below.
     mayStart: (view) => gate.mayStart(view) && turnMayStart(updates),
@@ -576,6 +581,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         // Only what the folder tree calls `home/<Computer>/` (to name a file). Nothing is written there: the folder a phone's files for a
         // coding session go in is beside MOSS's own home (`receivedRootOf`), so a throwaway home never writes the person's real one.
         userHome: o.userHome ?? homedir(),
+        ...(o.replyRefusal === undefined ? {} : { replyRefusal: o.replyRefusal }),
         onClose: (stop) => void closers.push(stop),
       });
       return {

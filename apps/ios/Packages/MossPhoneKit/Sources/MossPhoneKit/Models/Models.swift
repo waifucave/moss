@@ -112,6 +112,22 @@ public struct ChatFile: Hashable, Sendable {
     public init(name: String, detail: String) { self.name = name; self.detail = detail }
 }
 
+/// One file a reply showed the person (`send_file`, or a reply's Markdown picture): its name, kind, state and
+/// size, and a picture's small preview (base64 JPEG) — never a path. The full file is fetched on a tap
+/// (`session.replyFile`, by the message's `seq` and this entry's `n`).
+public struct ChatReplyFile: Hashable, Sendable {
+    public var n: Int
+    public var name: String
+    public var picture: Bool
+    /// `ok`, `too_large` or `unchecked`, as the engine recorded it.
+    public var state: String
+    public var size: Int64?
+    public var preview: String?
+    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil) {
+        self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
+    }
+}
+
 public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var id: String
     public var role: MessageRole
@@ -138,6 +154,10 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var approval: CommandApproval?
     /// The person's own message: it waits for the next turn, or it was dropped. `nil`: nothing is drawn.
     public var delivery: Delivery?
+    /// The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words.
+    public var files: [ChatReplyFile] = []
+    /// The one short line a `send_file` call gave over its files, when it gave one.
+    public var replyCaption: String?
     /// A reasoning block (`role == .thinking`): its row's title, state and text.
     public var thinking: ThinkingBlock?
     public var markdownOnly = false
@@ -156,11 +176,13 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
 
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
                 question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil,
-                approval: CommandApproval? = nil, delivery: Delivery? = nil, thinking: ThinkingBlock? = nil) {
+                approval: CommandApproval? = nil, delivery: Delivery? = nil, files: [ChatReplyFile] = [], replyCaption: String? = nil, thinking: ThinkingBlock? = nil) {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
         self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
         self.approval = approval
         self.delivery = delivery
+        self.files = files
+        self.replyCaption = replyCaption
         self.thinking = thinking
     }
 }

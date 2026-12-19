@@ -67,6 +67,16 @@ class LivingBotsTest {
         nums(want.getJSONArray("eye0")).forEachIndexed { k, v -> near("$what eye0[$k]", v, got.eyes[0][k]) }
     }
 
+    @Test fun aTapMakesTheAwakeFaceJumpAndTheSleepingFacePeek() {
+        val bot = LivingBots.makeBot("Juniper", seed = 3141592653L)
+        val awake = LivingBots.wake(bot, "listening")
+        LivingBots.poke(awake)
+        org.junit.Assert.assertTrue(awake.joy > 0 && awake.crouch > 0)
+        val asleep = LivingBots.wake(bot, "asleep")
+        LivingBots.poke(asleep)
+        org.junit.Assert.assertTrue(asleep.peek > 0 && asleep.crouch == 0.0)
+    }
+
     @Test fun storedSeedDrawsTheSameFaceBeforeAndAfterRename() {
         val original = LivingBots.makeBot("Juniper")
         val renamed = LivingBots.makeBot("Totally Different Name", seed = original.hash)

@@ -200,6 +200,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws -> UInt64 { sent.append((session, text, images)); return 1 }
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) { (name, "bots/a/\(name)") }
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String { "staged/1.png" }
+    func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data { Data("bytes".utf8) }
     func bots() async throws -> [Bot] { botList }
     func botSummaries() async throws -> [BotSummary] { [] }
     /// When set, the conversation's pages by where they start (nil: the newest): an answer in the newest, its question

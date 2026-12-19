@@ -531,7 +531,7 @@ export function webTools(o: WebToolsOptions) {
     if (isPostAddress(url)) {
       let doc: WebDocument | undefined;
       try {
-        doc = await readPost({ fetch: o.fetch, signal: ctx.signal, blocked, words: MEDIA_WORDS }, url);
+        doc = await readPost({ fetch: o.fetch, signal: ctx.signal, blocked, words: MEDIA_WORDS, ...(o.video?.signIn === undefined ? {} : { signIn: o.video.signIn }) }, url);
       } catch (err) {
         if (ctx.signal.aborted) throw err;
         return failed(defusePage(oneLine(err instanceof Error ? err.message : String(err))));

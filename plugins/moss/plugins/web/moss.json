@@ -15,7 +15,7 @@
         "shape": "list",
         "private": true,
         "title": "Sign-in for video sites",
-        "doc": "MOSS's own sign-in part: after a video site refused WebFetch without the person's sign-in, `cookies` answers `{ url }` with `{ jar }` (that one site's cookies from the person's browser, as a Netscape cookie file) or `{ text }` (what to tell the model); `signIn` answers `{ url }` with `{ text }` after it opened the site's sign-in page in the person's browser.",
+        "doc": "MOSS's own sign-in part: after a video site refused WebFetch without the person's sign-in, `cookies` answers `{ url, what? }` (`what` is video, post or page, for the first line the person is told) with `{ jar }` (that one site's cookies from the person's browser, as a Netscape cookie file) or `{ text }` (what to tell the model); `signIn` answers `{ url }` with `{ text }` after it opened the site's sign-in page in the person's browser.",
         "fields": {
           "type": "object",
           "required": [
@@ -42,6 +42,7 @@
   },
   "capabilities": [
     "network:mcp.exa.ai",
+    "network:*.reddit.com",
     "network:public"
   ],
   "settings": {

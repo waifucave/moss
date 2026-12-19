@@ -18,6 +18,16 @@ class ThinkingMappingTest {
     private fun thinking(live: Boolean, title: String?, text: String = "", hidden: Boolean = false, truncated: Boolean = false, durationMs: Long? = null) =
         ItemKind.Thinking("acp-th-1", live, title, text, hidden, truncated, durationMs)
 
+    @Test fun hiddenRoutineNotificationsHaveNoRowAndReportsKeepTheirTitle() {
+        for (bot in listOf(true, false)) {
+            assertNull(Typed.message(item(20, ItemKind.Other("routine_notification")), bot) { null })
+            val report = Typed.message(item(21, ItemKind.Routine("Morning brief", "**Ready**", false)), bot) { null }!!
+            assertEquals("Morning brief", report.title)
+            assertEquals("**Ready**", report.text)
+            assertEquals(true, report.markdownOnly)
+        }
+    }
+
     @Test fun aLiveBlockAndItsCloseAreOneRow() {
         val live = Typed.message(item(7, thinking(true, "Reading the files")), false) { null }!!
         val closed = Typed.message(item(9, thinking(false, "Reading the files", "Let me read them.", truncated = true, durationMs = 6_200)), false) { null }!!
