@@ -282,7 +282,8 @@ fn a_persons_text_draws_ink_without_system_fonts() {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
     // This egui has no fonts until the first frame has run.
-    let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+    let mut first = ctx.run_ui(egui::RawInput::default(), |_| {});
+    first.textures_delta.clear();
     let mut glyphs = 0usize;
     ctx.fonts_mut(|fonts| {
         for ch in ['A', 'g'] {
