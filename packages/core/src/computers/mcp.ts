@@ -59,6 +59,12 @@ export interface McpToolDef {
   /** The tool's `_meta["moss/descriptionByLevel"]` once checked (`runtime-sdk/turn-loop/description-by-level.ts`), from a
    *  local listing only: the text a session at each level is offered, `*` for the rest. Never sent to another computer. */
   descriptionByLevel?: Readonly<Record<string, string>>;
+  /** The tool's MCP `annotations`, reduced to the one word a listing keeps: `readOnlyHint`, as the owning
+   *  computer's listing gave it (`runtime-sdk/turn-loop/plugin-mcp.ts` reads it from `tools/list`; every other
+   *  annotation is never read). Sent to another computer in its `mcp.list` listing, where it decides only
+   *  whether a `run_tool` call of this tool may run beside a round's other calls (`tree/run-tool.ts`): never
+   *  what the tool may do, and never a permission. */
+  annotations?: { readOnlyHint?: boolean };
 }
 
 /** `_meta.ui` of a tool, reduced: the page's address when it names one, and who may call the tool (default both). */

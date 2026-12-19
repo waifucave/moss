@@ -5,9 +5,53 @@
 // the kit and this component, not the plugin runtime.
 import { useEffect, useRef } from "react";
 import type { BotFace as FacePins } from "@waifucave/moss-protocol";
-import { mount, type Handle, type Mood } from "./living-bots";
+import type { Handle, Mood } from "./living-bots";
+import { mount } from "./ticker";
 
-export * from "./living-bots";
+export {
+  COLORS,
+  EYES,
+  FRAME,
+  MOODS,
+  PALETTE,
+  SHAPES,
+  TEMPERS,
+  botSVG,
+  eyeOf,
+  lookAt,
+  makeBot,
+  poke,
+  poseOf,
+  render,
+  setMood,
+  step,
+  wake,
+  type Bot,
+  type BotOptions,
+  type ColorName,
+  type EyePlace,
+  type Eyes,
+  type Handle,
+  type Life,
+  type Mood,
+  type MountOptions,
+  type Pose,
+  type Shape,
+  type StillOptions,
+  type Temper,
+  type View,
+} from "./living-bots";
+export {
+  ASLEEP_INTERVAL_MS,
+  BLINK_HOLD_MS,
+  IDLE_INTERVAL_MS,
+  POKE_ACTIVE_MS,
+  TRANSITION_MS,
+  createFaceTicker,
+  mount,
+  type FaceTicker,
+  type TickerClock,
+} from "./ticker";
 
 /** Whether faces hold still (the renders; the system's reduced-motion setting is the kit's own default otherwise). */
 export const faceMotion = { calm: undefined as boolean | undefined };

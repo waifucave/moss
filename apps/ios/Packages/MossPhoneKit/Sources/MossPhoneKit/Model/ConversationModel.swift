@@ -363,6 +363,13 @@ public final class ConversationModel {
         do { try await client.setModel(session: sessionID, model: nil, effort: effort); offers?.effort = effort; noteChange(running) }
         catch { errorText = "That didn't work." }
     }
+    public func setMode(_ mode: ComposerMode) async {
+        guard !mode.selected, offers?.modes.contains(mode) == true else { return }
+        do {
+            try await client.setMode(session: sessionID, option: mode.option, mode: mode.id)
+            offers = try await client.composerOffers(session: sessionID, kind: kind)
+        } catch { errorText = "Couldn't change the mode." }
+    }
     public func setModel(_ choice: ModelChoice) async {
         let running = isRunning
         do {

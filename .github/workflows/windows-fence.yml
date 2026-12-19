@@ -27,7 +27,7 @@ jobs:
   # (packages/core/test/fence/win-fenced.e2e.test.ts), then `sandbox remove` (twice) and a check that nothing is left.
   e2e:
     name: windows fence · setup, Bash and PowerShell, remove · part ${{ matrix.part }}
-    if: ${{ inputs.skip_e2e != true }}
+    if: ${{ inputs.skip_e2e != true && inputs.only != 'unit' }}
     runs-on: windows-latest
     timeout-minutes: 180
     # Two runners share the end-to-end rows (each row is in exactly one part: win-fenced.e2e.test.ts says which, and each part prints the rows it ran): the whole file took 60 to 80 minutes on a slow runner, next to the 4800 s cap.
@@ -53,8 +53,7 @@ jobs:
         name: Where the job runs
         run: scripts/ci/windows-fence/probe-env.ps1
 
-      - &launcher
-        name: Build srt-win from the pinned source and compare its digest with the pin
+      - name: Build srt-win from the pinned source and compare its digest with the pin
         run: scripts/ci/windows-fence/build-launcher.ps1
 
       - &install
@@ -128,7 +127,7 @@ jobs:
   # made here: the runner's account is an administrator without the consent screen.
   first-run:
     name: windows fence · first-run setup from the installed layout
-    if: ${{ inputs.only != 'e2e' }}
+    if: ${{ inputs.only != 'e2e' && inputs.only != 'unit' }}
     runs-on: windows-latest
     timeout-minutes: 150
     defaults:
@@ -138,7 +137,19 @@ jobs:
       - *checkout
       - *bun
       - *where
-      - *launcher
+      # Only consumers of the executable can reuse it. The ACL tests need the fresh patched source tree.
+      - &launcher-cache
+        name: Restore the pinned x64 launcher
+        id: launcher-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: vendor/srt-win/srt-win.exe
+          key: srt-win-x64-v1-${{ hashFiles('packages/core/src/fence/windows-launcher.ts', 'scripts/build-srt-win.ps1', 'scripts/ci/windows-fence/build-launcher.ps1', 'scripts/ci/windows-fence/pinned-msvc.ps1', 'vendor/srt-win/patches/**') }}
+      - &checked-launcher
+        name: Build on a miss and check the launcher digest against the pin
+        env:
+          LAUNCHER_CACHE_HIT: ${{ steps.launcher-cache.outputs.cache-hit }}
+        run: scripts/ci/windows-fence/build-launcher.ps1
       - *install
       - *daemon
       - name: The product's own first-run step, then a bot's Bash and PowerShell
@@ -162,7 +173,7 @@ jobs:
   # "[part]" line with its total: about 1,500, 2,200 and 2,500 s.
   standard-user:
     name: windows fence · a standard user's startup task (Session 0) · ${{ matrix.part }}
-    if: ${{ inputs.only != 'e2e' }}
+    if: ${{ inputs.only != 'e2e' && inputs.only != 'unit' }}
     runs-on: windows-latest
     timeout-minutes: 150
     strategy:
@@ -176,7 +187,8 @@ jobs:
       - *checkout
       - *bun
       - *where
-      - *launcher
+      - *launcher-cache
+      - *checked-launcher
       - *install
       - *daemon
       - name: Set up, run the fenced suite as the user's task, remove
@@ -186,7 +198,7 @@ jobs:
 
   standard-user-interactive:
     name: windows fence · a standard user's own session (fails closed)
-    if: ${{ inputs.only != 'e2e' }}
+    if: ${{ inputs.only != 'e2e' && inputs.only != 'unit' }}
     runs-on: windows-latest
     timeout-minutes: 150
     defaults:
@@ -196,7 +208,8 @@ jobs:
       - *checkout
       - *bun
       - *where
-      - *launcher
+      - *launcher-cache
+      - *checked-launcher
       - *install
       - *daemon
       - name: Set up, run the fenced suite as the user's task, remove
@@ -275,7 +288,7 @@ jobs:
         # own rename and flush; pairing: a device removed while its pairing is being written down.
         run: bun test --timeout 60000 src/plugin-host/tests/process.test.ts src/plugin-host/tests/windows-link.test.ts src/registry/tests/plugin-guard-windows.test.ts src/registry/tests/remove-busy.test.ts src/secrets/tests/windows-store.test.ts test/platform/win-acl.test.ts test/platform/caller-probe.test.ts test/platform/one-shot-pipes-windows.test.ts test/secrets/private-file-flush.test.ts src/links/tests/pairing.test.ts
 
-      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.119)
+      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.121)
         working-directory: packages/core
         run: |
           $env:MOSS_WIN_RUNTIME_E2E = "1"
@@ -287,7 +300,7 @@ jobs:
           # Lane WS8: MOSS's coding agent's real turn on Windows, its Bash MOSS's.
           bun test --timeout 300000 src/agents/tests/moss-code.test.ts -t "a real agent turn on Windows"
 
-      - name: Core · exec_command's shells and the runtime's path keys against real git on Windows (agent SDK 0.0.119)
+      - name: Core · exec_command's shells and the runtime's path keys against real git on Windows (agent SDK 0.0.121)
         # Read whatever the steps before it gave: the real-git rows are the pin's condition.
         if: ${{ !cancelled() }}
         working-directory: packages/core

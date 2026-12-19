@@ -1,0 +1,73 @@
+import XCTest
+@testable import MossPhoneKit
+
+/// Settings on the phone as a first page of tabs: the engine's sections in its order under the desktop's names, each setting
+/// under exactly one tab, a search that names each setting's tab, and a change from a tab's page that reaches the engine.
+@MainActor
+final class SettingsTabsTests: XCTestCase {
+    private func make(app: PhoneApp) async -> (FakeEngineClient, SettingsModel) {
+        let client = FakeEngineClient(scenario: .idle)
+        let model = SettingsModel(client: client, app: app, version: "1.0 (1)")
+        await model.load()
+        return (client, model)
+    }
+
+    func testEveryTabIsInTheEnginesOrderUnderTheDesktopsName() async {
+        let (_, moss) = await make(app: .moss)
+        XCTAssertEqual(moss.sections.map(\.title), ["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Approval level", "Alpha"])
+        let (_, code) = await make(app: .code)
+        XCTAssertEqual(code.sections.map(\.title), ["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Approval level"])
+        XCTAssertEqual(code.sections.map { SettingsModel.tabSymbol(for: $0.id) },
+                       ["person", "key", "laptopcomputer.and.iphone", "paintpalette", "bell", "checkmark.shield"])
+    }
+
+    func testEachSettingIsUnderExactlyOneTabTheSectionItNames() async {
+        for app in [PhoneApp.moss, .code] {
+            let (_, model) = await make(app: app)
+            let ids = model.sections.flatMap(\.entries).map(\.id)
+            XCTAssertEqual(ids.count, Set(ids).count, "no setting is in two tabs")
+            for section in model.sections {
+                XCTAssertTrue(section.entries.allSatisfy { $0.section == section.id }, "\(section.id) holds only its own entries")
+            }
+            let shown = model.selectedList!.entries.filter { $0.shown(in: app) && $0.knownKind != nil }.map(\.id)
+            XCTAssertEqual(Set(ids), Set(shown), "every setting the app shows has a tab")
+        }
+    }
+
+    func testATabsLineShowsItsValueOrWhatIsInIt() async {
+        let (_, moss) = await make(app: .moss)
+        let account = moss.sections.first { $0.id == "account" }!
+        XCTAssertTrue(moss.tabLine(account).hasPrefix("Main environment: "), moss.tabLine(account))
+        let keys = moss.sections.first { $0.id == "keys" }!
+        XCTAssertEqual(moss.tabLine(keys), "Default model, Fireworks, Anthropic")
+        let bot = moss.sections.first { $0.id == "bot:alpha" }!
+        XCTAssertEqual(moss.tabLine(bot), "Name, Visual answers", "a bot's tab doesn't repeat the bot's name")
+        XCTAssertEqual(moss.phoneLine, moss.computer?.name)
+    }
+
+    func testASearchFindsASettingAndNamesItsTab() async {
+        let (_, code) = await make(app: .code)
+        let hits = code.search("relay")
+        XCTAssertEqual(hits.map(\.title), ["Relay"])
+        XCTAssertEqual(hits.first?.tabTitle, "Devices")
+        XCTAssertEqual(hits.first?.page, .tab("devices", focus: "links.relay"), "the hit opens its tab at the setting")
+        let sound = code.search("SOUND")
+        XCTAssertEqual(sound.first?.tabTitle, "Notifications", "case does not matter")
+        let byTab = code.search("Appearance").map(\.tabID)
+        XCTAssertTrue(byTab.allSatisfy { $0 == "appearance" } && !byTab.isEmpty, "a tab's name finds everything in it")
+        let host = code.search("host")
+        XCTAssertTrue(host.contains { $0.page == .phone && $0.title == "Add a host" }, "this phone's own rows are found too")
+        XCTAssertTrue(code.search("zzzz").isEmpty)
+        XCTAssertTrue(code.search("  ").isEmpty)
+    }
+
+    func testAChangeOnATabsPageReachesTheEngine() async throws {
+        let (client, code) = await make(app: .code)
+        let entry = code.sections.first { $0.id == "appearance" }!.entries.first { $0.id == "ui.appearance" }!
+        let dark = code.choices(for: entry).first { $0.value == .text("dark") }!
+        await code.choose(entry, value: dark.value, choice: dark)
+        let sets = await client.settingsSetCalls
+        XCTAssertEqual(sets.last?.id, "ui.appearance")
+        XCTAssertEqual(sets.last?.value, .text("dark"))
+    }
+}

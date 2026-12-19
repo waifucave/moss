@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone
 
+import androidx.compose.ui.graphics.toArgb
+import com.waifucave.moss.phone.ui.ShardGeometry
 import androidx.compose.ui.graphics.vector.PathParser
 import com.waifucave.moss.phone.model.SessionIcons
 import org.json.JSONObject
@@ -16,6 +18,29 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
 class SessionIconsTest {
+    @Test fun everyShardVertexAndSeamMatchesTheDesktopFixtures() {
+        val file = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "packages/plugin-sdk/test/fixtures/shard-bots-golden.json") }.first { it.isFile }
+        val fixtures = JSONObject(file.readText()).getJSONObject("svgs")
+        for (seed in fixtures.keys()) {
+            for ((size, cut) in mapOf("16" to "tiny", "24" to "small", "40" to "mid", "64" to "full")) {
+                val svg = fixtures.getJSONObject(seed).getString(size)
+                val shard = ShardGeometry(seed, cut)
+                val label = "$seed at $size"
+                val seam = svg.substringAfter("fill=\"#").take(6).toInt(16)
+                assertEquals(label, seam, shard.color.toArgb() and 0xffffff)
+                val expected = Regex("""[ML]([0-9.]+) ([0-9.]+)""").findAll(svg).toList()
+                val vertices = shard.back + shard.parts.flatMap { it.first }
+                assertEquals(label, expected.size, vertices.size)
+                vertices.forEachIndexed { index, p ->
+                    val (_, x, y) = expected[index].groupValues
+                    assertEquals("$label x $index", x.toDouble(), p.x + 500, .050001)
+                    assertEquals("$label y $index", y.toDouble(), p.y + 500, .050001)
+                }
+            }
+        }
+    }
+
     @Test fun fnv1aOfTheEmptyTextAndOfAAreTheKnownValues() {
         assertEquals(0x811c9dc5L, SessionIcons.fnv1a32(""))
         assertEquals(0xe40c292cL, SessionIcons.fnv1a32("a"))

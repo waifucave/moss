@@ -717,6 +717,7 @@
       "session.outputs",
       "session.replyFile",
       "session.send",
+      "session.setConfig",
       "session.setIcon",
       "session.setLevel",
       "session.setModel",

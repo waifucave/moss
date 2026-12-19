@@ -40,7 +40,7 @@ import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement"
 import { followPlace, type PhoneEnvironment } from "../tree/route";
 import type { TreeDirectory } from "../tree/tree";
 import {
-  RUN_TOOL_DESCRIPTION, RUN_TOOL_NAME, RUN_TOOL_SCHEMA, environmentNameIn, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, prepareRunTool,
+  RUN_TOOL_DESCRIPTION, RUN_TOOL_NAME, RUN_TOOL_SCHEMA, environmentNameIn, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, prepareRunTool, runToolConcurrent,
   type OtherTool,
 } from "../tree/run-tool";
 
@@ -371,17 +371,22 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
     if (found.tool.followsAttach !== true) return found.server.computers.includes(self) ? { at: self } : undefined;
     return followPlace({ self, ...(where.phone === undefined ? {} : { phone: where.phone }), attached: where.attached, computers: found.server.computers, directory: env.tree.directory });
   };
-  /** `run_tool` on the bridge: the inner tool goes through the same pipeline as a plugin tool's call (the plugins' hooks and the judge
-   *  see the INNER tool and its arguments), and runs on the environment named, judged there. */
-  const runToolBody = async (s: AgentSessionFacts, c: CallArgs[1], ctx: CallArgs[2], at: (stage: string) => void) => {
+  /** The deps a `run_tool` call is checked with, and its per-call concurrency answer is asked with: the same ones,
+   *  read live at each call (in memory: this session's servers, the other environments' tools, the tree). */
+  const runToolDeps = (s: AgentSessionFacts) => {
     const env = d.environments!;
     const self = env.tree.directory.self();
-    const p = prepareRunTool({
+    return {
       self: () => self,
       home: () => new Set(sessionServers(d, s, { keepOff: true }).flatMap((sv) => sv.tools.map((t) => `mcp__${sv.server}__${t.name}`))),
       others: () => sessionOthers(d, s),
-      environment: (named) => namedEnvironment({ nameOf: (id) => environmentNameIn({ directory: env.tree.directory, names: () => env.tree.names(), ...(env.tree.phones === undefined ? {} : { phones: () => env.tree.phones!() }) }, id), ...(env.tree.phones === undefined ? {} : { phones: () => env.tree.phones!() }), directory: env.tree.directory }, named),
-    }, c.input);
+      environment: (named: string) => namedEnvironment({ nameOf: (id) => environmentNameIn({ directory: env.tree.directory, names: () => env.tree.names(), ...(env.tree.phones === undefined ? {} : { phones: () => env.tree.phones!() }) }, id), ...(env.tree.phones === undefined ? {} : { phones: () => env.tree.phones!() }), directory: env.tree.directory }, named),
+    };
+  };
+  /** `run_tool` on the bridge: the inner tool goes through the same pipeline as a plugin tool's call (the plugins' hooks and the judge
+   *  see the INNER tool and its arguments), and runs on the environment named, judged there. */
+  const runToolBody = async (s: AgentSessionFacts, c: CallArgs[1], ctx: CallArgs[2], at: (stage: string) => void) => {
+    const p = prepareRunTool(runToolDeps(s), c.input);
     if ("error" in p) return text(p.error);
     const found: FoundTool = {
       server: { server: p.tool.server, plugin: p.tool.plugin, tools: [], computers: p.tool.computers, reachable: true } as unknown as BotMcpServer,
@@ -448,7 +453,9 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
         ...(t.tool.title === undefined ? {} : { displayTitle: t.tool.title }),
       }));
       // `run_tool`: one constant schema, offered to an attached session when another environment runs the engine.
-      if (offersRunTool(d, session) && !tools.has(RUN_TOOL_NAME)) out.push({ name: RUN_TOOL_NAME, description: RUN_TOOL_DESCRIPTION, inputSchema: RUN_TOOL_SCHEMA as unknown as Record<string, unknown>, preload: true });
+      // Its per-call concurrency answer (agent SDK 0.0.120) rides the def for the in-process bridge only: the
+      // stdio bridge's listing never carries it, and an external agent schedules its own calls.
+      if (offersRunTool(d, session) && !tools.has(RUN_TOOL_NAME)) out.push({ name: RUN_TOOL_NAME, description: RUN_TOOL_DESCRIPTION, inputSchema: RUN_TOOL_SCHEMA as unknown as Record<string, unknown>, preload: true, concurrentWhen: (input) => (session === undefined ? false : runToolConcurrent(runToolDeps(session), input)) });
       return out;
     },
     ...(d.settled === undefined ? {} : { settled: (ms: number) => d.settled!(ms) }),

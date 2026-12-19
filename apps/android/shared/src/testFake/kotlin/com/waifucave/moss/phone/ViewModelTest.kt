@@ -185,6 +185,27 @@ class ViewModelTest {
         assertTrue(c.sessions().any { it.id == id })
     }
 
+    @Test fun retryKeepsStartChoices() = runTest {
+        val c = fake()
+        val m = NewSessionModel(c, "Studio")
+        m.load()
+        m.chooseModel("claude-opus")
+        m.effort = "low"
+        m.pickedFolder = m.folders.last()
+        val folder = m.folder
+        c.failNext = FakeEngineClient.Failure("down")
+        m.load()
+        assertTrue(m.loadFailed)
+        m.load()
+        assertFalse(m.loadFailed)
+        assertEquals("claude-opus", m.model)
+        assertEquals("low", m.effort)
+        assertEquals(folder, m.folder)
+        m.chooseBackend("moss-code")
+        m.load()
+        assertEquals("moss-code", m.backend)
+    }
+
     @Test fun newSessionDefaultsFollowTheAgentChosen() = runTest {
         val m = NewSessionModel(fake(), "Studio")
         m.load()

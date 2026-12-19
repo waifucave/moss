@@ -68,7 +68,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } 
     emit: (e) => events.push({ computer: e.computer, ids: e.ids }),
     now: () => 1_000,
   });
-  return { list, calls, events, requests, levelProofs, registry, get level(): Level { return registry.self().level; }, get records() { return records; }, set records(r) { records = r; } };
+  return { list, sources, calls, events, requests, levelProofs, registry, get level(): Level { return registry.self().level; }, get records() { return records; }, set records(r) { records = r; } };
 }
 
 const app: SettingsCaller = { kind: "app" };
@@ -82,6 +82,19 @@ const refusal = async (p: Promise<unknown>): Promise<{ code: string; message: st
 };
 
 describe("this environment's list", () => {
+  test("a refresh needs only appearance choices, the default model and stored permissions", async () => {
+    const w = world();
+    w.sources.appearance = () => [{ pluginId: "test/theme", name: "Dusk", themes: [{ id: "dark" }], locales: [] }];
+    w.sources.defaultModel = () => "test/model";
+    w.sources.toolRows = () => [{ pluginId: "test/tools", name: "Tools", server: "tools", tools: [{ permission: "deny" }] }];
+    const [here] = await w.list.list(app, "Studio");
+    const entry = (id: string) => here!.entries.find((e) => e.id === id);
+    expect(entry("ui.theme")?.choices?.[0]?.title).toBe("Dusk");
+    expect(entry("model.default")?.value).toBe("test/model");
+    expect(entry("tools:test/tools")?.value).toBe("deny");
+    expect(w.calls.filter((c) => ["plugin.ui", "plugin.list", "models.list", "tool.permissions"].includes(c.method))).toEqual([]);
+  });
+
   test("is in the pages' order, says each entry's change for the caller, and holds no secret", async () => {
     const w = world();
     const [here] = await w.list.list(app, "Studio");

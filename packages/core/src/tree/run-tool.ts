@@ -12,6 +12,9 @@
 //   cards and the person's choice for that tool there apply, and its result comes back as the tool's ordinary result.
 // * Everywhere this engine looks at the call (the approval check and its card, the Tools tab's rule, the read-only class, the
 //   plugins' hooks, the logs) it sees the INNER tool (`innerOfRunTool`), never `run_tool` itself.
+// * Agent SDK 0.0.120's per-call concurrency answer (`runToolConcurrent` below): a call whose inner tool the owning
+//   environment's listing marks read-only may run beside a round's other calls, on the in-process servers that carry
+//   `run_tool`; every other call runs alone, as before. Scheduling only, never a permission.
 //
 // Everything here reads memory only.
 import type { BotMcpServer, CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
@@ -20,7 +23,7 @@ import type { PhoneEnvironment } from "./route";
 import { environmentsOf, matchEnvironment } from "./computer-tools";
 
 export { RUN_TOOL_NAME, innerOfRunTool, isRunTool, otherToolsLine, withInnerArguments } from "./run-tool-call";
-import { RUN_TOOL_NAME } from "./run-tool-call";
+import { RUN_TOOL_NAME, innerOfRunTool } from "./run-tool-call";
 
 /** Its schema: the same for every session, whatever it is attached to. */
 export const RUN_TOOL_SCHEMA = {
@@ -54,6 +57,10 @@ export interface OtherTool {
   description?: string;
   inputSchema: Record<string, unknown>;
   computers: readonly string[];
+  /** The owning environment's listing marks this tool read-only (`annotations.readOnlyHint`, as `botServer`
+   *  carried it from that listing). It decides only whether a `run_tool` call of this tool may run beside a
+   *  round's other calls (`runToolConcurrent` below): never what the tool may do there, where its own rules judge it. */
+  readOnlyHint?: boolean;
 }
 
 /** The tools of other computers' servers (`PluginMcp.remoteOnly`), one entry a tool. */
@@ -65,6 +72,7 @@ export function otherToolsOf(servers: readonly BotMcpServer[]): OtherTool[] {
         full: `mcp__${s.server}__${t.name}`, server: s.server, tool: t.name, plugin: s.plugin,
         ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema as Record<string, unknown>,
         computers: s.computers ?? [],
+        ...(t.annotations?.readOnlyHint === undefined ? {} : { readOnlyHint: t.annotations.readOnlyHint }),
       });
     }
   }
@@ -262,12 +270,37 @@ export function prepareRunTool(d: Omit<RunToolDeps, "run">, input: unknown): Run
   return { tool, at: env.computer, arguments: args };
 }
 
+/** Whether one `run_tool` call may run beside a round's other calls: agent SDK 0.0.120's per-call answer
+ *  (`McpSdkServerConfig.concurrentCalls`), declared for `run_tool` on the in-process servers that carry it
+ *  (`runtime-sdk/turn-loop/servers.ts`'s `coreToolsServer` and the agents' in-process bridge). True only when
+ *  the call names an inner tool the environment it names lists read-only (`readOnlyHint` in that environment's
+ *  listing, as the tools above carry it): an inner tool not so marked, an unknown tool, a tool this environment
+ *  has (never among the others), an unknown or phone environment, an offline one, or a listing not loaded yet
+ *  (no such tool among the others) is serial, exactly as every `run_tool` call ran before. A scheduling
+ *  statement only: the call itself is still checked and judged on its environment exactly as before.
+ *
+ *  Synchronous and pure: it reads only the call's input and what the engine already holds in memory (the
+ *  listing and the tree, through the same deps a call is checked with), asking for no network and no disk, and
+ *  it never throws out: anything it cannot read is serial. */
+export function runToolConcurrent(d: Pick<RunToolDeps, "self" | "others" | "environment">, input: unknown): boolean {
+  try {
+    const inner = innerOfRunTool(input);
+    if (inner === undefined) return false;
+    const env = d.environment(inner.environment);
+    if ("refused" in env || "phone" in env || env.computer === d.self() || !env.online) return false;
+    return d.others().find((t) => t.full === inner.tool && t.computers.includes(env.computer))?.readOnlyHint === true;
+  } catch {
+    return false;
+  }
+}
+
 /** The `run_tool` core tool. */
 export function runToolDef(d: RunToolDeps): CoreToolDef {
   return {
     name: RUN_TOOL_NAME,
     description: RUN_TOOL_DESCRIPTION,
     inputSchema: RUN_TOOL_SCHEMA as unknown as Record<string, unknown>,
+    concurrentWhen: (input) => runToolConcurrent(d, input),
     async run(input, extra) {
       const p = prepareRunTool(d, input);
       if ("error" in p) return { text: p.error, isError: true };

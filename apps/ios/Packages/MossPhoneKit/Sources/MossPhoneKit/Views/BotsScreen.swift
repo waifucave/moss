@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// MOSS's first screen: a top row, three pinned faces, then plain rows. Nothing else.
+/// MOSS's first screen: the system's navigation bar, three pinned faces, then plain rows; search at the bottom.
 public struct BotsScreen: View {
     @Bindable var model: BotsListModel
     let cards: CardsModel
     @Environment(\.nowMs) private var nowOverride
     @Environment(\.linkReconnecting) private var reconnecting
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.searchOpensAtLaunch) private var searchOpens
     @State private var searching = false
     @State private var query = ""
     let computer: String?
@@ -16,11 +17,14 @@ public struct BotsScreen: View {
     let onOpen: (Bot) -> Void
     let notices: NoticesModel?
     let onNotices: () -> Void
+    /// Opens the host rail (hosts, and the profile for Settings).
+    let onDrawer: () -> Void
 
     public init(model: BotsListModel, cards: CardsModel, computer: String?, onSettings: @escaping () -> Void = {}, onBell: @escaping () -> Void = {},
-                onNew: @escaping () -> Void = {}, onOpen: @escaping (Bot) -> Void = { _ in }, notices: NoticesModel? = nil, onNotices: @escaping () -> Void = {}) {
+                onNew: @escaping () -> Void = {}, onOpen: @escaping (Bot) -> Void = { _ in }, notices: NoticesModel? = nil, onNotices: @escaping () -> Void = {},
+                onDrawer: @escaping () -> Void = {}) {
         self.model = model; self.cards = cards; self.computer = computer; self.onSettings = onSettings; self.onBell = onBell; self.onNew = onNew; self.onOpen = onOpen
-        self.notices = notices; self.onNotices = onNotices
+        self.notices = notices; self.onNotices = onNotices; self.onDrawer = onDrawer
     }
 
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
@@ -38,7 +42,7 @@ public struct BotsScreen: View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return model.rows.filter { r in q.isEmpty || r.bot.name.lowercased().contains(q) || (r.summary?.last?.text.lowercased().contains(q) ?? false) }
     }
-    private var searchingNow: Bool { searching }
+    private var searchingNow: Bool { searching || !query.isEmpty }
 
     public var body: some View {
         let waiting = waitingBots
@@ -67,7 +71,8 @@ public struct BotsScreen: View {
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
-                    .swipeActions(edge: .leading) {
+                    // From right to left: a swipe the other way opens the host rail.
+                    .swipeActions(edge: .trailing) {
                         Button { model.togglePin(row.id) } label: { Label(model.pinnedIDs.contains(row.id) ? "Unpin" : "Pin", systemImage: model.pinnedIDs.contains(row.id) ? "pin.slash" : "pin") }.tint(.gray)
                     }
                     .contextMenu { Button(model.pinnedIDs.contains(row.id) ? "Unpin" : "Pin to the top", systemImage: "pin") { model.togglePin(row.id) } }
@@ -81,17 +86,15 @@ public struct BotsScreen: View {
             else if model.rows.isEmpty, !model.loadFailed { ContentUnavailableView("No bots yet", systemImage: "face.smiling", description: Text("Make a bot on your computer and it shows here.")).padding(.top, 80) }
             else if searchingNow, found.isEmpty { ContentUnavailableView.search(text: query).padding(.top, 80) }
         }
-        .toolbar(.hidden, for: .navigationBar)
-        // The top row stays in place while the list scrolls under it (and the search field with it while searching).
-        .listTop {
-            TopBar(waiting: cards.waitingCount, plusLabel: "New bot", onSettings: onSettings, onBell: onBell,
-                   onSearch: { searching = true }, onPlus: onNew)
-            if searchingNow {
-                SearchField(text: $query, prompt: "Search bots and what was said", onCancel: { searching = false; query = "" })
-                    .padding(.vertical, 8)
-            }
-        }
+        .launchScroll()
+        // The system's navigation bar: the rail button, the bell while something waits, plus.
+        .firstScreenBar(waiting: cards.waitingCount, plusLabel: "New bot", onDrawer: onDrawer, onBell: onBell, onPlus: onNew)
+        // Search sits at the bottom: Apple's search button, which grows into the field when tapped.
+        .searchable(text: $query, isPresented: $searching, prompt: "Search bots and what was said")
+        .searchToolbarBehavior(.minimize)
+        .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
         .task { model.start() }
+        .task { if searchOpens { try? await Task.sleep(for: .seconds(1.5)); searching = true } }
     }
 }
 
@@ -139,7 +142,7 @@ struct BotListRow: View {
                 }
                 HStack(spacing: 6) {
                     if waiting { NeedsYouTag() }
-                    Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    Text(line).font(.subheadline).foregroundStyle(.secondary).fadesWhenLong(wrapLines: typeSize.isAccessibilitySize ? 3 : 1)
                 }
             }
         }

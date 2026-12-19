@@ -95,7 +95,7 @@ enum Records {
             case .other: return .idle
             }
         }
-        let face = b.face.map { BotFaceSpec(shape: $0.shape, color: $0.color, eyes: $0.eyes, temper: $0.temper) }
+        let face = b.face.map { BotFaceSpec(shape: $0.shape, color: $0.color, eyes: $0.eyes, temper: $0.temper, seed: $0.seed) }
         return MossPhoneKit.Bot(id: b.id, name: b.name, model: b.model, effort: b.effort, face: face, state: state, computer: b.computer, mainSession: b.mainSession)
     }
     static func summary(_ s: MossPhoneCore.BotSummary) -> MossPhoneKit.BotSummary {
@@ -146,7 +146,13 @@ enum Records {
         // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
         case .agent(let agent, let text): return AgentReport.message(id: i.id, backend: nil, text: text, at: i.at, agent: agent).map { .message($0) } ?? .other
         case .agentFinished(let agent, let backend, let end, let text): return .message(AgentReport.finished(id: i.id, backend: backend, end: agentEnd(end), text: text, at: i.at, agent: agent))
-        case .fromBot(_, let text), .fromSession(let text), .fromPlugin(let text), .routine(_, let text), .turnError(let text): return m(.note, text)
+        case .fromBot(let bot, let text):
+            return .message(.report(id: i.id, title: bot.map { "From bot \($0)" } ?? "From another bot", text: text, at: i.at))
+        case .fromSession(let session, let text):
+            return .message(.report(id: i.id, title: session.map { "From session \($0)" } ?? "From another session", text: text, at: i.at))
+        case .routine(let name, let text, let failed):
+            return .message(.routine(id: i.id, name: name, text: text, failed: failed, at: i.at))
+        case .fromPlugin(let text), .turnError(let text): return m(.note, text)
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
         case .note(_, let text, let approval):
             guard let a = approval else { return m(.note, text) }
@@ -288,11 +294,12 @@ enum Records {
         }
     }
     static func variant(_ v: MossPhoneCore.VariantOf?) -> ModelVariant? { v.map { ModelVariant(model: $0.model, label: $0.label) } }
-    static func choice(_ m: MossPhoneCore.ModelOption) -> ModelChoice { ModelChoice(id: m.id, name: m.name, efforts: m.efforts, variantOf: variant(m.variantOf)) }
+    static func choice(_ m: MossPhoneCore.ModelOption) -> ModelChoice { ModelChoice(id: m.id, name: m.name, efforts: m.efforts, variantOf: variant(m.variantOf), shortName: m.shortName, usual: m.usual) }
     static func offers(_ o: MossPhoneCore.ComposerOffers) -> MossPhoneKit.ComposerOffers {
         MossPhoneKit.ComposerOffers(pictures: o.pictures, commands: o.commands.map { MossPhoneKit.PluginCommand(id: $0.name, title: $0.description) },
                                     efforts: o.efforts, effort: o.effort, models: o.models.map(choice), model: o.model,
-                                    files: o.files != nil, fileLimit: o.files?.maxBytes, maxFiles: o.files.map { Int($0.perMessage) })
+                                    files: o.files != nil, fileLimit: o.files?.maxBytes, maxFiles: o.files.map { Int($0.perMessage) },
+                                    modes: o.modes.map { MossPhoneKit.ComposerMode(option: $0.option, id: $0.id, name: $0.name, selected: $0.selected) })
     }
     /// A card as the screens draw it, typed by the core (every string already through its visible-text rule), or nil
     /// when the core couldn't read all of it: the screen then draws "answer this one on your computer".
@@ -417,6 +424,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { Records.page(try await c.history(session: session, before: beforeSeq, limit: limit)) }
     }
     func stop(session: String) async throws { try await mapped { try await c.stop(session: session) } }
+    func setMode(session: String, option: String, mode: String) async throws { try await mapped { try await c.setMode(session: session, option: option, mode: mode) } }
     func setModel(session: String, model: String, effort: String?) async throws { try await mapped { try await c.setModel(session: session, model: model, effort: effort) } }
     func setSessionIcon(session: String, icon: String?) async throws { try await mapped { try await c.setSessionIcon(session: session, icon: icon) } }
     func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool {

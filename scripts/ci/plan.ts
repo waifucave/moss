@@ -125,8 +125,10 @@ export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, 
     if (job.uses !== undefined) {
       // A workflow this one calls: its jobs are this job's checks (all Windows today).
       const called = readWorkflow(job.uses.replace(/^\.\/\.github\/workflows\//, ""), root);
-      const n = Object.values(called.jobs).reduce((sum, j) => sum + legs(j, units).length, 0);
-      const win = Object.values(called.jobs).flatMap((j) => legs(j, units)).filter((r) => r.startsWith("windows")).length;
+      // In an own run the Windows consumers can request just the two unit runners.
+      const rows = Object.values(called.jobs).filter((j) => id !== "windows-fence" || areas.windows_suite !== false || !j.if?.includes("inputs.only != 'unit'"));
+      const n = rows.reduce((sum, j) => sum + legs(j, units).length, 0);
+      const win = rows.flatMap((j) => legs(j, units)).filter((r) => r.startsWith("windows")).length;
       jobs.push({ id, checks: n, macos: 0, windows: win || Object.values(called.jobs).filter((j) => (j["runs-on"] ?? "").startsWith("windows")).length });
       continue;
     }

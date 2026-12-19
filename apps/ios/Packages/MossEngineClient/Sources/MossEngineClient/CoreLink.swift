@@ -164,6 +164,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func sessions() async throws -> [SessionRow]
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
     func stop(session: String) async throws
+    func setMode(session: String, option: String, mode: String) async throws
     func setModel(session: String, model: String, effort: String?) async throws
     /// `session.setIcon`: the person's icon for a session (an id of the icon set); `nil` clears it.
     func setSessionIcon(session: String, icon: String?) async throws

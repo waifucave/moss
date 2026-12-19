@@ -127,12 +127,12 @@ export function installExitLine(o: InstallOptions = {}): void {
  *  with the step the run was in and the seconds the loop was held. A held loop answers nothing, the engine's app.ping included. Returns the stop. */
 export function watchLoop(o: { prefix?: string; lateMs?: number; everyMs?: number; write?: (text: string) => void } = {}): () => void {
   const every = o.everyMs ?? 500;
-  const late = o.lateMs ?? 5_000;
+  const late = o.lateMs ?? 2_000;
   const write = o.write ?? ((text: string): void => writeSyncAll(2, text));
   let last = Date.now();
   const timer = setInterval(() => {
     const now = Date.now();
-    if (now - last - every > late) write(`${o.prefix ?? "acceptance"}: this process's own loop was held ${((now - last) / 1000).toFixed(1)} s, in ${whereWords()}\n`);
+    if (now - last - every > late) write(`${o.prefix ?? "acceptance"}: this process's own loop was held ${((now - last) / 1000).toFixed(1)} s from ${new Date(last).toISOString()}, in ${whereWords()}\n`);
     last = now;
   }, every);
   timer.unref();

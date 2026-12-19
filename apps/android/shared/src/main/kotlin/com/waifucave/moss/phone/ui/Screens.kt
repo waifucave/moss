@@ -44,18 +44,8 @@ import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.vm.NewBotModel
 import com.waifucave.moss.phone.vm.NewSessionModel
 import com.waifucave.moss.phone.vm.PairingModel
-import com.waifucave.moss.phone.vm.SettingsModel
 import com.waifucave.moss.phone.vm.message
 import kotlinx.coroutines.launch
-
-@Composable
-private fun BackBar(title: String, onBack: () -> Unit, container: androidx.compose.ui.graphics.Color) {
-    CenterAlignedTopAppBar(
-        title = { Text(title, style = MossType.title) },
-        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = container),
-    )
-}
 
 @Composable
 private fun SectionTitle(text: String) {
@@ -69,90 +59,35 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(c.card, RoundedCornerShape(20.dp)).padding(vertical = 4.dp), content = content)
 }
 
-@Composable
-private fun ValueRow(label: String, value: String) {
-    val c = MossTheme.colors
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MossType.body, color = c.text, modifier = Modifier.weight(1f))
-        Text(value, style = MossType.body, color = c.secondary)
-    }
-}
-
-/** Settings: the paired computer, Unpair behind a confirmation, and the app's version. */
-@Composable
-fun SettingsScreen(model: SettingsModel, appName: String, onUnpaired: () -> Unit, onBack: () -> Unit, onScreen: (() -> Unit)? = null) {
-    val c = MossTheme.colors
-    val scope = rememberCoroutineScope()
-    val now = nowMs()
-    LaunchedEffect(model) { model.load() }
-    Scaffold(containerColor = c.grouped, topBar = { BackBar("Settings", onBack, c.grouped) }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
-            SectionTitle("Paired computer")
-            Group {
-                val pc = model.computer
-                if (pc != null) {
-                    ValueRow("Name", pc.name)
-                    HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
-                    ValueRow("This phone", pc.deviceName)
-                    HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
-                    ValueRow("Status", model.lastSeenText(now))
-                } else Text("Not paired", style = MossType.body, color = c.secondary, modifier = Modifier.padding(16.dp))
-            }
-            val computerName = model.computer?.name
-            if (onScreen != null && computerName != null) {
-                Spacer(Modifier.height(22.dp))
-                Group {
-                    Text(
-                        "Screen", style = MossType.body, color = c.text,
-                        modifier = Modifier.fillMaxWidth().testTag("settings-screen-watch").clickable(role = Role.Button, onClick = onScreen)
-                            .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 15.dp),
-                    )
-                }
-                Text("Watch and control $computerName's screen from this phone.", style = MossType.footnote, color = c.secondary,
-                    modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
-            }
-            Spacer(Modifier.height(22.dp))
-            Group {
-                Text(
-                    "Unpair ${model.computer?.name ?: "computer"}", style = MossType.body, color = if (model.computer != null) c.destructive else c.secondary,
-                    modifier = Modifier.fillMaxWidth().clickable(enabled = model.computer != null, role = Role.Button) { model.confirmingUnpair = true }
-                        .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 15.dp),
-                )
-            }
-            Text("This phone forgets the computer. To use $appName again, pair it once more.", style = MossType.footnote, color = c.secondary,
-                modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
-            SectionTitle("About")
-            Group { ValueRow("Version", model.version) }
-        }
-    }
-    if (model.confirmingUnpair) {
-        AlertDialog(
-            onDismissRequest = { model.confirmingUnpair = false },
-            title = { Text("Unpair from ${model.computer?.name ?: "this computer"}?") },
-            text = { Text("You will have to scan the code on your computer again.") },
-            confirmButton = {
-                TextButton(onClick = { scope.launch { model.unpair(); onUnpaired() } }) { Text("Unpair", color = c.destructive) }
-            },
-            dismissButton = { TextButton(onClick = { model.confirmingUnpair = false }) { Text("Cancel", color = c.text) } },
-            containerColor = c.card,
-        )
-    }
-}
-
 /**
- * First run: scan the code shown on the computer, check the four words, confirm. The same screen in both apps. The real build
- * reads the code with the camera ([PairingCamera]) and always keeps a field to paste it into; the fake build's pictures pass
- * a `sampleCode` and show the sample code's button instead, and never open the camera.
+ * First run (and adding another host from Settings): scan the code shown on the computer, check the four words, confirm.
+ * The same screen in both apps. The real build reads the code with the camera ([PairingCamera]) and always keeps a field to
+ * paste it into; the fake build's pictures pass a `sampleCode` and show the sample code's button instead, and never open the camera.
  */
 @Composable
-fun PairingScreen(model: PairingModel, appName: String, sampleCode: String? = null, onPaired: (PairedComputer) -> Unit) {
+fun PairingScreen(
+    model: PairingModel,
+    appName: String,
+    sampleCode: String? = null,
+    onCancel: (() -> Unit)? = null,
+    onPaired: (PairedComputer) -> Unit,
+) {
     val codeEntry = sampleCode == null
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     Scaffold(
         containerColor = c.background,
-        topBar = { CenterAlignedTopAppBar(title = { Text("Pair with your computer", style = MossType.title) },
-            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.background)) },
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text(if (onCancel != null) "Add a host" else "Pair with your computer", style = MossType.title) },
+                navigationIcon = {
+                    if (onCancel != null) {
+                        IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, "Cancel", tint = c.text) }
+                    }
+                },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.background),
+            )
+        },
         bottomBar = {
             when (val step = model.step) {
                 is PairingModel.Step.Confirming -> BottomButtons {

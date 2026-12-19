@@ -254,12 +254,12 @@ struct MessageRow: View {
 
     /// The reply cut at its top-level `openui-lang` blocks (nil outside a conversation that draws them).
     private var visualSegments: [MarkdownSegment]? {
-        visual == nil ? nil : Markdown.segments(Markdown.cachedBlocks(message.text))
+        visual == nil || message.markdownOnly ? nil : Markdown.segments(Markdown.cachedBlocks(message.text))
     }
 
     /// A conversation's `openui-lang` fence inside a quote or a list, drawn in place (nil outside a conversation).
     private var nestedFence: ((MarkdownBlock) -> AnyView?)? {
-        guard let visual else { return nil }
+        guard !message.markdownOnly, let visual else { return nil }
         let id = message.id
         return { b in AnyView(visualSlot(code: String(b.text.characters), block: b, messageID: id, context: visual)) }
     }
@@ -377,7 +377,7 @@ enum Linked {
             // Only the web and mail open: anything else the detector finds (a `file:`, an app's own scheme) stays words.
             if taken || !Markdown.isOpenable(url) { continue }
             a[lo..<hi].link = url
-            a[lo..<hi].underlineStyle = nil
+            a[lo..<hi].underlineStyle = .single
         }
         return a
     }

@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -43,6 +44,8 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    moss("60-living-faces", FakeLaunch.of(scenario = Scenario.multiHost)),
+    code("49-session-shards", FakeLaunch.of(scenario = Scenario.composerControls)),
     moss("01-list", FakeLaunch.of(scenario = Scenario.quiet)),
     moss("02-list-waiting", FakeLaunch.of()),
     moss("03-search", FakeLaunch.of(Screen.search)),
@@ -56,6 +59,7 @@ val PICTURES = listOf(
     moss("10-needs-you", FakeLaunch.of(Screen.cards)),
     moss("11-card-states", FakeLaunch.of(Screen.cards, scenario = Scenario.cardStates)),
     moss("12-send-failed", FakeLaunch.of(Screen.conversation, scenario = Scenario.sendFails)),
+    moss("59-settings-account", FakeLaunch.of(Screen.settings), press = "Account"),
     moss("13-settings", FakeLaunch.of(Screen.settings)),
     moss("14-unpair-confirm", FakeLaunch.of(Screen.settings, confirmUnpair = true)),
     moss("15-new-bot", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Hazel")),
@@ -122,6 +126,8 @@ val PICTURES = listOf(
     moss("56-long-name-conversation", FakeLaunch.of(Screen.conversation, scenario = Scenario.longNames, openID = "longbot")),
     code("30-long-names", FakeLaunch.of(scenario = Scenario.longNames)),
     code("31-long-name-session", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln1")),
+    moss("58-host-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Computers"),
+    code("47-session-panel", FakeLaunch.of(scenario = Scenario.multiHost)),
     code("01-sessions", FakeLaunch.of(scenario = Scenario.quiet)),
     code("02-sessions-waiting", FakeLaunch.of()),
     code("03-session", FakeLaunch.of(Screen.session)),
@@ -162,6 +168,7 @@ val PICTURES = listOf(
     code("36-bar-home-largest", FakeLaunch.of(scenario = Scenario.tabBar), fontScale = 2f),
     // The composer's controls in MOSS Code: the model with its effort and the approval level in the composer (at two levels), the effort
     // slider, the model sheet, the level sheet, the confirmation before fully automatic, the largest text; and a session with no level.
+    code("48-controls-open", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2", composer = FakeComposer(focus = true))),
     code("38-controls-resting", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2")),
     code("39-controls-resting-ask", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c3")),
     code("40-controls-slider", FakeLaunch.of(Screen.session, scenario = Scenario.composerControls, openID = "c2", composer = FakeComposer(controls = "slider"))),
@@ -180,6 +187,9 @@ val PICTURES = listOf(
     // Both first screens scrolled: the top row stays at the top and the list passes under its fade.
     Picture("moss-53-list-scrolled", false, FakeLaunch.of().still(), scroll = "bots-list"),
     Picture("code-37-sessions-scrolled", true, FakeLaunch.of().still(), scroll = "sessions-list"),
+    // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
+    moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
+    code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
 )
 
 /**
@@ -217,7 +227,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         }
         compose.waitForIdle()
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
-        picture.press?.let { compose.onNodeWithText(it).performClick(); compose.waitForIdle() }
+        picture.press?.let { (if (it == "Computers") compose.onNodeWithContentDescription(it) else compose.onNodeWithText(it)).performClick(); compose.waitForIdle() }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()

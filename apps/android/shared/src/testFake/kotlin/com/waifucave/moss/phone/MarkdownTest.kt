@@ -232,6 +232,22 @@ class MarkdownTest {
         assertEquals(listOf(said, other), ChatMessage.named(listOf(said, other)))
     }
 
+    @Test fun routineResultReadsAsOneNamedReply() {
+        val result = com.waifucave.moss.phone.client.SampleData.conversation("wren").single()
+        assertEquals("Morning brief", result.title)
+        assertEquals("Morning brief failed", ChatMessage.routine("failed", result.title, "", true, 0).title)
+        compose.setContent {
+            MossTheme(false) {
+                com.waifucave.moss.phone.ui.MessageRow(result, "Wren", com.waifucave.moss.phone.ui.ReplyStyle.Bubbles)
+            }
+        }
+        val words = "Morning brief: Two updates before the team meeting.\n• The release checks passed.\n• Three new issues need review.\nRead the weekly report (example.com)."
+        assertEquals(1, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(words)).fetchSemanticsNodes().size)
+        for (mark in listOf("**", "](")) {
+            assertTrue(compose.onAllNodes(hasText(mark, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        }
+    }
+
     @Test fun theReportRowsOfTheSampleDataDrawTheirTitles() {
         val rows = ChatMessage.named(com.waifucave.moss.phone.client.SampleData.conversation("alpha")).filter { it.id in setOf("m10", "m11", "m12", "m13", "m14", "m15", "m16") }
         assertEquals(

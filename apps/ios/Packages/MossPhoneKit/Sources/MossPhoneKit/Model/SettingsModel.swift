@@ -384,7 +384,7 @@ public final class SettingsModel {
     public static func sectionTitle(for sectionId: String, entries: [SettingsEntry] = []) -> String {
         switch sectionId {
         case "account": return "Account"
-        case "keys": return "Keys"
+        case "keys": return "Keys and sign-ins"
         case "devices": return "Devices"
         case "appearance": return "Appearance"
         case "notifications": return "Notifications"

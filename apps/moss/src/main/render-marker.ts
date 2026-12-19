@@ -13,3 +13,6 @@ export const CARD_SET_FILE = ".card-set";
 /** The marker the long-model scene writes in the render folder while it is drawn: the fake engine's `models.list` then names Juniper's
  *  model with a title of about 140 characters (scripts/render.ts passes its path). */
 export const LONG_MODELS_FILE = ".long-models";
+
+/** The marker the idle-draw measure writes in the run's folder when switching one bot to `working` (test-runs.ts / ui.test.ts). */
+export const IDLE_WORK_FILE = ".idle-work";

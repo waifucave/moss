@@ -8,14 +8,14 @@ enum AuditRunner {
         "com.waifucave.moss.ios": [
             ("home", ["-screen", "home"]), ("conversation", ["-screen", "conversation", "-scenario", "midTurn"]),
             ("cards", ["-screen", "cards"]), ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]),
-            ("settings", ["-screen", "settings"]), ("unreachable", ["-screen", "home", "-scenario", "unreachable"]),
+            ("settings", ["-screen", "settings"]), ("settingsPhone", ["-screen", "settings", "-settingsTab", "phone"]), ("settingsDevices", ["-screen", "settings", "-settingsTab", "devices"]), ("unreachable", ["-screen", "home", "-scenario", "unreachable"]),
             ("empty", ["-screen", "home", "-scenario", "empty"]), ("cardStates", ["-screen", "cards", "-scenario", "cardStates"]), ("providerConsent", ["-screen", "cards", "-scenario", "providerConsent"]), ("manyPaths", ["-screen", "cards", "-scenario", "manyPaths"]),
             ("sendFails", ["-screen", "conversation", "-scenario", "sendFails"]),
             ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
         ],
         "com.waifucave.moss.code.ios": [
             ("sessions", ["-screen", "sessions"]), ("session", ["-screen", "session"]), ("cards", ["-screen", "cards"]),
-            ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]), ("settings", ["-screen", "settings"]),
+            ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]), ("settings", ["-screen", "settings"]), ("settingsPhone", ["-screen", "settings", "-settingsTab", "phone"]), ("settingsDevices", ["-screen", "settings", "-settingsTab", "devices"]),
             ("newSession", ["-screen", "newSession"]), ("longQuestion", ["-screen", "session", "-open", "c5"]), ("unreachable", ["-screen", "sessions", "-scenario", "unreachable"]),
             ("empty", ["-screen", "sessions", "-scenario", "empty"]),
             ("visualReply", ["-screen", "session", "-scenario", "visualReply"]),
@@ -26,9 +26,6 @@ enum AuditRunner {
     /// either size); any other failed contrast fails the audit. The list is to be emptied, never grown without an owner.
     struct KnownContrast { let app: String; let screen: String; let element: String; let reason: String; let owed: String }
     static let knownContrast: [KnownContrast] = [
-        .init(app: "com.waifucave.moss.code.ios", screen: "sessions", element: "moss",
-              reason: "pinned section header on the list's material; the screenshot shows clean grey on white; cause not found (room under the bar and an opaque ground didn't clear it; the same headers further down pass)",
-              owed: "a real iPhone look"),
         .init(app: "com.waifucave.moss.ios", screen: "cards", element: "Done",
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.ios", screen: "settings", element: "Done",

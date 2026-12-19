@@ -40,6 +40,7 @@ import { refuseWhileUpdating, type UpdateGateLike } from "./update-gate";
 import type { BotService } from "./service";
 import { ANSWER_MESSAGE_ID_PREFIX, reservedMessageIdWords, type BotQuestions } from "./questions";
 import { fromPeer } from "../sessions/exchange-depth";
+import { composerModes, type ComposerOffersDeps } from "../sessions/composer-offers";
 import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
 
 // The handler helpers are shared with every lane's methods (rpc/handler.ts, H-M1's ask).
@@ -72,6 +73,7 @@ export interface SessionsMethodsDeps {
   /** Whether the paired phone `device` may act on this computer now (`mayStartSessions` over the device registry's record of
    *  it): `session.stageFile` and `session.composerOffers` from a phone's connection are refused unless this says yes. */
   phoneMay?: PhoneMay;
+  composerModels?: ComposerOffersDeps["models"];
   /** The user's home folder, which the tree's `home/<Computer>/` is: where a coding session's folder is on disk, and what a staged file's tree path is counted from. */
   userHome?: string;
   /** Where the file door's sweep timer registers its stop, so the bot side's close ends it. */
@@ -543,7 +545,18 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     }),
 
     [M.sessionSetConfig.name]: handler(M.sessionSetConfig, async ({ id, option, value }, ctx) => {
-      requireUser(ctx, "change a session's option");
+      const caller = requireUser(ctx, "change a session's option");
+      if (isPhoneCaller(caller)) {
+        requirePairedPhone(caller, deps.phoneMay, "change a session's mode");
+        const local = () => {
+          const session = view(id);
+          return session.kind === "coding" && "target" in stageTargetOf(session, bots, deps.computer);
+        };
+        if (!local() || !deps.composerModels) throw new ContractError("refused", "no local coding session");
+        const modes = composerModes((await deps.composerModels(id)).options);
+        requirePairedPhone(caller, deps.phoneMay, "change a session's mode");
+        if (!local() || !modes.some(m => m.option === option && m.id === value)) throw new ContractError("refused", "this mode isn't offered");
+      }
       const v = view(id);
       if (v.kind === "bot" || v.kind === "side-thread") throw new ContractError("refused", "a bot's conversation and side threads have no agent options");
       if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);

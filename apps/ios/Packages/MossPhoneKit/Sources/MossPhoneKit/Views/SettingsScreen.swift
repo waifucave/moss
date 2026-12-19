@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Settings: paired hosts, every environment's settings from the one settings list, plus this phone's pairing, Screen, Unpair, and About rows.
+/// Settings, as on the desktop: a first page of tabs (this phone's own at the top, then one per section of the environment's
+/// settings list, in its order), each pushing its own page; a search over every setting names the tab each is in.
 public struct SettingsScreen: View {
     @Bindable var model: SettingsModel
     let appName: String
@@ -13,6 +14,9 @@ public struct SettingsScreen: View {
     @State private var helpEntry: SettingsEntry?
     @State private var showingAddHost = false
     @State private var addHostModel: PairingModel?
+    @State private var path: [SettingsPage] = []
+    @State private var query = ""
+    @Environment(\.settingsOpensAt) private var opensAt
 
     public init(
         model: SettingsModel,
@@ -33,10 +37,114 @@ public struct SettingsScreen: View {
     private var nowMs: Int64 { nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000) }
 
     public var body: some View {
-        NavigationStack {
-            Form {
-                hostsSection
+        NavigationStack(path: $path) {
+            firstPage
+                .navigationDestination(for: SettingsPage.self) { page in
+                    switch page {
+                    case .phone: phonePage
+                    case .tab(let id, let focus): tabPage(id, focus: focus)
+                    }
+                }
+        }
+        .onAppear {
+            // For pictures and tests (Debug): open at one tab.
+            if let opensAt, path.isEmpty { path = [opensAt == "phone" ? SettingsPage.phone : SettingsPage.tab(opensAt, focus: nil)] }
+        }
+        .confirmationDialog("Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
+            Button("Unpair", role: .destructive) {
+                let removedID = model.computer?.id
+                Task {
+                    await model.unpair()
+                    if let next = model.computer {
+                        onHostChanged?(next, removedID)
+                    } else {
+                        onUnpaired()
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("You will have to scan the code on your environment again.") }
+        .confirmationDialog(
+            "Remove \(model.confirmingRemoveHost?.name ?? "this host")?",
+            isPresented: Binding(get: { model.confirmingRemoveHost != nil }, set: { if !$0 { model.cancelRemoveHost() } }),
+            titleVisibility: .visible,
+            presenting: model.confirmingRemoveHost
+        ) { _ in
+            Button("Remove", role: .destructive) {
+                Task {
+                    guard let res = await model.confirmRemoveHost() else { return }
+                    if res.switched {
+                        if let next = res.nextActive {
+                            onHostChanged?(next, res.removedID)
+                        } else {
+                            onUnpaired()
+                        }
+                    } else {
+                        onHostChanged?(res.nextActive, res.removedID)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { model.cancelRemoveHost() }
+        } message: { target in
+            if target.isActive && model.hosts.count > 1 {
+                Text("This phone will forget \(target.name) and switch to another host. You will have to scan its code again to reconnect.")
+            } else if model.hosts.count <= 1 {
+                Text("This phone will forget \(target.name). You will have to scan the code on your environment again.")
+            } else {
+                Text("This phone will forget \(target.name). Your active host will stay connected.")
+            }
+        }
+        .sheet(isPresented: $showingAddHost) {
+            if let addHostModel {
+                PairingScreen(
+                    model: addHostModel,
+                    appName: appName,
+                    simulatedCamera: simulatedCamera,
+                    onCancel: {
+                        showingAddHost = false
+                        self.addHostModel = nil
+                    },
+                    onPaired: { added in
+                        showingAddHost = false
+                        self.addHostModel = nil
+                        Task {
+                            await model.hostAdded(added)
+                            onHostChanged?(added, nil)
+                        }
+                    }
+                )
+            }
+        }
+        .alert(
+            helpEntry?.title ?? "",
+            isPresented: Binding(get: { helpEntry != nil }, set: { if !$0 { helpEntry = nil } }),
+            presenting: helpEntry
+        ) { _ in
+            Button("OK", role: .cancel) { helpEntry = nil }
+        } message: { entry in
+            Text(entry.help ?? "")
+        }
+        .alert(
+            model.pendingConfirmation?.entry.title ?? "",
+            isPresented: Binding(get: { model.pendingConfirmation != nil }, set: { if !$0 { model.cancelConfirmation() } }),
+            presenting: model.pendingConfirmation
+        ) { _ in
+            Button("Cancel", role: .cancel) { model.cancelConfirmation() }
+            Button("Confirm") { Task { await model.confirmPending() } }
+        } message: { pending in
+            Text("Change \(pending.entry.title) to \(pending.choice.title)?")
+        }
+        .task { await model.run() }
+        .tint(Theme.accent)
+    }
 
+    /// The first page: this phone's tab, then the engine's tabs in its list's order; the search covers every setting.
+    private var firstPage: some View {
+        List {
+            if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                Section {
+                    tabLink(.phone, symbol: "iphone", title: SettingsModel.phoneTabTitle, line: model.phoneLine, id: "settings-tab-phone")
+                }
                 if model.olderMoss {
                     Section {
                         Text(model.olderMossLine)
@@ -44,140 +152,138 @@ public struct SettingsScreen: View {
                             .foregroundStyle(Theme.subtle)
                     }
                 } else if !model.environments.isEmpty {
-                    environmentSection
-                    ForEach(model.sections) { section in
-                        Section {
-                            ForEach(section.entries) { entry in
-                                SettingEntryRow(model: model, entry: entry, onHelp: { helpEntry = entry })
-                            }
-                        } header: { FormHeader(section.title) }
+                    if model.environments.count > 1 || model.offlineAsOfText(now: nowMs) != nil || model.olderEnvironmentText() != nil {
+                        environmentSection
                     }
-                }
-
-                Section {
-                    if let c = model.computer {
-                        FadingDetailRow(label: "Environment", value: c.name)
-                        FadingDetailRow(label: "This phone", value: c.deviceName)
-                        FadingDetailRow(label: "Status", value: model.lastSeenText(now: nowMs))
-                    } else {
-                        Text("Not paired").foregroundStyle(Theme.subtle)
-                    }
-                } header: { FormHeader("This phone") }
-
-                if let c = model.computer {
                     Section {
-                        NavigationLink { ScreenDisplaysScreen(model: model.displaysModel(), computerName: c.name) } label: {
-                            // Plain text like the other rows: the tinted icon of a Label failed the contrast audit (and clipped).
-                            Text("Screen")
-                        }
-                        // Longer than 15 bytes on purpose: a shorter literal is stored inline in the x86_64 code, where its last
-                        // eight bytes ("-screen") read as the launch argument the Release check looks for.
-                        .accessibilityIdentifier("settings-screen-watch")
-                    } footer: { Text("Watch and control \(c.name)'s screen from this phone.").foregroundStyle(Theme.subtle) }
-                }
-
-                Section {
-                    Button("Unpair \(model.computer?.name ?? "environment")", role: .destructive) { model.confirmingUnpair = true }
-                        .disabled(model.computer == nil)
-                } footer: { Text("This phone forgets the environment. To use \(appName) again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.").foregroundStyle(Theme.subtle) }
-
-                Section {
-                    FadingDetailRow(label: "Version", value: model.version)
-                } header: { FormHeader("About") }
-            }
-            // Room under the bar: the first section's header row sat inside the soft shadow of the bar's glass Done
-            // button, and the contrast audit read its grey against that shadow (the header's element is the whole row).
-            .contentMargins(.top, 20, for: .scrollContent)
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
-            .confirmationDialog("Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
-                Button("Unpair", role: .destructive) {
-                    let removedID = model.computer?.id
-                    Task {
-                        await model.unpair()
-                        if let next = model.computer {
-                            onHostChanged?(next, removedID)
-                        } else {
-                            onUnpaired()
+                        ForEach(model.sections) { section in
+                            tabLink(.tab(section.id, focus: nil), symbol: SettingsModel.tabSymbol(for: section.id), title: section.title,
+                                    line: model.tabLine(section), id: "settings-tab-\(section.id)")
                         }
                     }
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: { Text("You will have to scan the code on your environment again.") }
-            .confirmationDialog(
-                "Remove \(model.confirmingRemoveHost?.name ?? "this host")?",
-                isPresented: Binding(get: { model.confirmingRemoveHost != nil }, set: { if !$0 { model.cancelRemoveHost() } }),
-                titleVisibility: .visible,
-                presenting: model.confirmingRemoveHost
-            ) { _ in
-                Button("Remove", role: .destructive) {
-                    Task {
-                        guard let res = await model.confirmRemoveHost() else { return }
-                        if res.switched {
-                            if let next = res.nextActive {
-                                onHostChanged?(next, res.removedID)
-                            } else {
-                                onUnpaired()
-                            }
-                        } else {
-                            onHostChanged?(res.nextActive, res.removedID)
-                        }
-                    }
-                }
-                Button("Cancel", role: .cancel) { model.cancelRemoveHost() }
-            } message: { target in
-                if target.isActive && model.hosts.count > 1 {
-                    Text("This phone will forget \(target.name) and switch to another host. You will have to scan its code again to reconnect.")
-                } else if model.hosts.count <= 1 {
-                    Text("This phone will forget \(target.name). You will have to scan the code on your environment again.")
+            } else {
+                let hits = model.search(query)
+                if hits.isEmpty {
+                    ContentUnavailableView.search(text: query)
                 } else {
-                    Text("This phone will forget \(target.name). Your active host will stay connected.")
-                }
-            }
-            .sheet(isPresented: $showingAddHost) {
-                if let addHostModel {
-                    PairingScreen(
-                        model: addHostModel,
-                        appName: appName,
-                        simulatedCamera: simulatedCamera,
-                        onCancel: {
-                            showingAddHost = false
-                            self.addHostModel = nil
-                        },
-                        onPaired: { added in
-                            showingAddHost = false
-                            self.addHostModel = nil
-                            Task {
-                                await model.hostAdded(added)
-                                onHostChanged?(added, nil)
+                    ForEach(hits) { hit in
+                        NavigationLink(value: hit.page) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(hit.title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                                Text(hit.tabTitle).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
                             }
                         }
-                    )
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(hit.title)
+                        .accessibilityValue("in \(hit.tabTitle)")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityIdentifier("settings-hit-\(hit.entryID ?? hit.title)")
+                    }
                 }
             }
-            .alert(
-                helpEntry?.title ?? "",
-                isPresented: Binding(get: { helpEntry != nil }, set: { if !$0 { helpEntry = nil } }),
-                presenting: helpEntry
-            ) { _ in
-                Button("OK", role: .cancel) { helpEntry = nil }
-            } message: { entry in
-                Text(entry.help ?? "")
-            }
-            .alert(
-                model.pendingConfirmation?.entry.title ?? "",
-                isPresented: Binding(get: { model.pendingConfirmation != nil }, set: { if !$0 { model.cancelConfirmation() } }),
-                presenting: model.pendingConfirmation
-            ) { _ in
-                Button("Cancel", role: .cancel) { model.cancelConfirmation() }
-                Button("Confirm") { Task { await model.confirmPending() } }
-            } message: { pending in
-                Text("Change \(pending.entry.title) to \(pending.choice.title)?")
-            }
-            .task { await model.run() }
         }
-        .tint(Theme.accent)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a setting")
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
+    }
+
+    /// A tab's row on the first page: its symbol, its name and one quiet line, read by VoiceOver as the name and that line.
+    private func tabLink(_ page: SettingsPage, symbol: String, title: String, line: String, id: String) -> some View {
+        NavigationLink(value: page) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.body)
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                    if !line.isEmpty {
+                        Text(line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
+                    }
+                }
+            }
+            .frame(minHeight: 44)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(line)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(id)
+    }
+
+    /// This phone's tab: the hosts, this phone's pairing, Screen, Unpair and About.
+    private var phonePage: some View {
+        Form {
+            hostsSection
+
+            Section {
+                if let c = model.computer {
+                    FadingDetailRow(label: "Environment", value: c.name)
+                    FadingDetailRow(label: "This phone", value: c.deviceName)
+                    FadingDetailRow(label: "Status", value: model.lastSeenText(now: nowMs))
+                } else {
+                    Text("Not paired").foregroundStyle(Theme.subtle)
+                }
+            } header: { FormHeader("This phone") }
+
+            if let c = model.computer {
+                Section {
+                    NavigationLink { ScreenDisplaysScreen(model: model.displaysModel(), computerName: c.name) } label: {
+                        // Plain text like the other rows: the tinted icon of a Label failed the contrast audit (and clipped).
+                        Text("Screen")
+                    }
+                    // Longer than 15 bytes on purpose: a shorter literal is stored inline in the x86_64 code, where its last
+                    // eight bytes ("-screen") read as the launch argument the Release check looks for.
+                    .accessibilityIdentifier("settings-screen-watch")
+                } footer: { Text("Watch and control \(c.name)'s screen from this phone.").foregroundStyle(Theme.subtle) }
+            }
+
+            Section {
+                Button("Unpair \(model.computer?.name ?? "environment")", role: .destructive) { model.confirmingUnpair = true }
+                    .disabled(model.computer == nil)
+            } footer: { Text("This phone forgets the environment. To use \(appName) again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.").foregroundStyle(Theme.subtle) }
+
+            Section {
+                FadingDetailRow(label: "Version", value: model.version)
+            } header: { FormHeader("About") }
+        }
+        .contentMargins(.top, 8, for: .scrollContent)
+        .navigationTitle(SettingsModel.phoneTabTitle)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// One of the engine's tabs: its settings, each changed on the environment as before; opened from a search, at that setting.
+    private func tabPage(_ id: String, focus: String?) -> some View {
+        let section = model.sections.first { $0.id == id }
+        return ScrollViewReader { proxy in
+            Form {
+                if let section {
+                    Section {
+                        ForEach(section.entries) { entry in
+                            SettingEntryRow(model: model, entry: entry, onHelp: { helpEntry = entry })
+                                .id(entry.id)
+                        }
+                    } footer: {
+                        if model.environments.count > 1, let env = model.selectedList?.computer {
+                            Text("On \(env)").foregroundStyle(Theme.subtle)
+                        }
+                    }
+                } else {
+                    Text("Nothing to set here.").foregroundStyle(Theme.subtle)
+                }
+            }
+            .contentMargins(.top, 8, for: .scrollContent)
+            .task(id: focus) {
+                guard let focus else { return }
+                try? await Task.sleep(for: .milliseconds(350))
+                withAnimation { proxy.scrollTo(focus, anchor: .center) }
+            }
+        }
+        .navigationTitle(section?.title ?? SettingsModel.sectionTitle(for: id))
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder
@@ -496,7 +602,8 @@ private struct SettingEntryRow: View {
 
     private var titleBar: some View {
         HStack(spacing: 0) {
-            Text(entry.title)
+            // In a bot's tab, the bot's name is the page's title: the row names only the setting.
+            Text(SettingsModel.nameInTab(entry))
                 .foregroundStyle(Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
             if entry.help != nil {
@@ -704,5 +811,14 @@ private struct SystemMenuOverlay: UIViewRepresentable {
             }
         }
         button.menu = UIMenu(children: actions)
+    }
+}
+
+/// For pictures and tests (Debug, `-settingsTab <id>`): the tab Settings opens at ("phone" or a section's id).
+struct SettingsOpensAtKey: EnvironmentKey { static let defaultValue: String? = nil }
+extension EnvironmentValues {
+    var settingsOpensAt: String? {
+        get { self[SettingsOpensAtKey.self] }
+        set { self[SettingsOpensAtKey.self] = newValue }
     }
 }

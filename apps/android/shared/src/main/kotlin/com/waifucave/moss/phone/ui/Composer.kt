@@ -114,15 +114,16 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    // A coding session's composer always carries its second row (the model with its effort, the approval level): seen without the plus.
     val twoRow = model.kind == ConversationKind.codingSession
-    val expanded = focused || preset.focus || twoRow
-    val modelName = ModelGroup.summary((model.offers ?: ComposerOffers()).model, (model.offers ?: ComposerOffers()).models)
+    val expanded = focused || preset.focus || (twoRow && pickerOpen)
     val offers = model.offers ?: ComposerOffers()
-    val hasRows = ComposerRules.rows(offers, true).isNotEmpty()
+    val modelName = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))?.base?.shortName
+        ?: ModelGroup.summary(offers.model, offers.models)
+        ?: if (offers.models.isNotEmpty() || offers.efforts.isNotEmpty() || offers.modes.isNotEmpty()) "Model and effort" else null
+    val hasRows = if (twoRow) offers.pictures || offers.files || offers.commands.isNotEmpty() || offers.modes.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft)
 
-    LaunchedEffect(preset.focus) { if (preset.focus) runCatching { focus.requestFocus() } }
+    LaunchedEffect(expanded) { if (expanded && (focused || preset.focus)) runCatching { focus.requestFocus() } }
 
     val plus: @Composable () -> Unit = {
         Box(
@@ -131,9 +132,9 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.Add, null, tint = c.text, modifier = Modifier.size(24.dp).alpha(if (pickerOpen) 0f else 1f)) }
     }
-    val field: @Composable (Modifier) -> Unit = { m ->
+    val field = remember(model, c) { movableContentOf { m: Modifier ->
         Box(m, contentAlignment = Alignment.CenterStart) {
-            if (model.draft.isEmpty()) Text(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("composer-hint"))
+            if (model.draft.isEmpty()) FadingText(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 2, modifier = Modifier.testTag("composer-hint"))
             BasicTextField(
                 model.draft, { model.draft = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
@@ -141,7 +142,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                     .semantics { contentDescription = model.placeholder },
             )
         }
-    }
+    } }
     val trailing: @Composable () -> Unit = {
         Row(Modifier.testTag("composer-trailing"), verticalAlignment = Alignment.CenterVertically) {
             if (ComposerRules.showsMic(model.isRunning, model.draft)) {
@@ -182,7 +183,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                     if (hasRows) plus()
                     if (twoRow) {
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            if (modelName != null) ModelEffortChip(modelName, offers.effort, onClick = { onControls(Controls.SLIDER) }, modifier = Modifier.weight(1f, fill = false))
+                            if (modelName != null) ModelEffortChip(modelName, offers.effort, onClick = { onControls(Controls.MODEL) }, modifier = Modifier.weight(1f, fill = false))
                             LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { onControls(Controls.LEVEL) })
                         }
                     } else Spacer(Modifier.weight(1f))
@@ -314,14 +315,19 @@ fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modi
     ) {
         when (page) {
             Page.rows -> {
+                offers.modes.forEach { mode ->
+                    PickerRow(mode.name, Icons.Outlined.Bolt, selected = mode.selected) {
+                        scope.launch { model.setMode(mode) }
+                    }
+                }
                 if (offers.pictures && camera) PickerRow("Camera", Icons.Outlined.PhotoCamera) { onClose(); takePhoto() }
                 if (offers.pictures) PickerRow("Photos", Icons.Outlined.Image) {
                     onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
                 if (offers.files) PickerRow("Files", Icons.Outlined.AttachFile) { onClose(); pickFile.launch(arrayOf("*/*")) }
                 if (offers.commands.isNotEmpty()) PickerRow("Plugins", Icons.Outlined.Extension, chevron = true) { page = Page.plugins }
-                if (offers.efforts.isNotEmpty()) PickerRow("Effort", Icons.Outlined.Speed, value = offers.effort?.replaceFirstChar { it.uppercase() }, chevron = true) { page = Page.effort }
-                if (offers.models.isNotEmpty()) PickerRow("Model", Icons.Outlined.Memory, value = ModelGroup.summary(offers.model, offers.models), chevron = true) { page = Page.model }
+                if (model.kind == ConversationKind.bot && offers.efforts.isNotEmpty()) PickerRow("Effort", Icons.Outlined.Speed, value = offers.effort?.replaceFirstChar { it.uppercase() }, chevron = true) { page = Page.effort }
+                if (model.kind == ConversationKind.bot && offers.models.isNotEmpty()) PickerRow("Model", Icons.Outlined.Memory, value = ModelGroup.summary(offers.model, offers.models), chevron = true) { page = Page.model }
             }
             Page.effort -> {
                 PickerBack("Effort") { page = Page.rows }

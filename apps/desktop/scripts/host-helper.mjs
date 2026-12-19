@@ -160,5 +160,8 @@ export default async function afterPack(context) {
   }
   console.log(`  • host helper  ${host}`);
   const stash = process.env[HOST_HELPER_STASH_ENV];
-  if (stash) console.log(`  • host helper stashed for MOSS  ${stashHostHelper(host, stash)}`);
+  if (stash) {
+    console.log(`  • host helper stashed for MOSS  ${stashHostHelper(host, stash)}`);
+    if (process.env.MOSS_LOCAL_PARALLEL_PACK === "1") writeFileSync(join(stash, ".ready"), "");
+  }
 }

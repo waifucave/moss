@@ -1493,6 +1493,9 @@ impl Connection {
     pub async fn set_session_level(&self, session: String, level: String, confirmed: bool) -> Result<crate::engine::LevelOutcome, CoreError> {
         typed!(self, |i| crate::engine::set_session_level(&*i, &session, &level, confirmed))
     }
+    pub async fn set_mode(&self, session: String, option: String, mode: String) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::set_mode(&*i, &session, &option, &mode))
+    }
     /// `session.composerOffers`.
     pub async fn composer_offers(&self, session: String) -> Result<crate::engine::ComposerOffers, CoreError> {
         typed!(self, |i| crate::engine::composer(&*i, &session))
