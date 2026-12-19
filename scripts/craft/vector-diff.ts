@@ -62,7 +62,7 @@ pub fn receive(json: &str, dark: bool) -> Option<()> {
 }
 `);
 
-edit("crates/ui-egui/src/lib.rs", [["\npub mod theme;\n", "\npub mod moss;\npub mod theme;\n"]]);
+edit("crates/ui-egui/src/lib.rs", [["\npub mod moss;\npub mod theme;\n", "\npub mod moss;\npub mod theme;\n"]]);
 
 edit("crates/ui-egui/src/theme.rs", [
   [`pub fn root_theme(prefs: &Prefs) -> (ThemeId, ModeChoice, Option<Rgba>) {
@@ -221,14 +221,18 @@ fn a_persons_text_draws_ink_without_system_fonts() {
         .iter()
         .find(|f| f.family == "BIZ UDPGothic" && f.style == "Regular")
         .expect("the built-in face");
-    assert!(vectorcraft_text::FontDb::global().add_font(face.bytes) > 0, "the built-in face loads into the font database");
+    assert!(vectorcraft_text::FontDb::global().add_font(face.bytes.to_vec()) > 0, "the built-in face loads into the font database");
     let mut s = Session::new();
+    s.execute("file.new", &json!({"width": 200, "height": 100})).expect("file.new");
     let made = s.execute("text.create", &json!({"x": 10, "y": 40, "text": "Hello"})).expect("text.create");
     let id = made["id"].clone();
     let doc = s.doc().expect("a document");
-    let pix = vectorcraft_render::render_node(&doc, id.as_str().and_then(|v| v.parse().ok()).expect("the text id"), 4.0).expect("a render of the text");
-    let ink = pix.pixels().filter(|p| p[3] > 0).count();
+    let mut renderer = vectorcraft_render::Renderer::new();
+    let region = vectorcraft_geom::Rect::new(0.0, 0.0, 200.0, 100.0);
+    let rendered = renderer.render_region(&doc, region, 4.0, true);
+    let ink = rendered.pixels.chunks_exact(4).filter(|p| p[0] < 250 || p[1] < 250 || p[2] < 250).count();
     assert!(ink > 20, "the text drew {ink} pixels of ink");
+    let _ = id;
 }
 `);
 
@@ -259,7 +263,7 @@ fn widths() -> Vec<f32> {
 fn every_control_sits_inside_the_panel_at_every_width() {
     for w in widths() {
         let mut app = app_with_doc();
-        let ctx = egui::Context::default();
+        let ctx = testing::ui_context();
         ctx.enable_accesskit();
         let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w, 900.0))), ..Default::default() };
         let mut nodes_seen = 0usize;
