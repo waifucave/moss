@@ -277,6 +277,25 @@ export function withoutFileLinks(result: McpResult): McpResult {
   return { ...result, content: result.content.map((c) => (isFileLink(c) ? notSaved("the computer that ran the tool didn't save it") : c)) };
 }
 
+/** Another computer's answer: its pictures as pictures only within the bounds this computer keeps them to here (an image type,
+ *  base64 data, `INLINE_IMAGES_MAX_CHARS` in all); a picture past them is left out with one line (its file line stays). */
+export function boundedImages(result: McpResult): McpResult {
+  const content = result.content ?? [];
+  if (!content.some((c) => c.type === "image")) return result;
+  let left = INLINE_IMAGES_MAX_CHARS;
+  return {
+    ...result,
+    content: content.map((c) => {
+      if (c.type !== "image") return c;
+      const { data, mimeType } = c as { data?: unknown; mimeType?: unknown };
+      const ok = typeof data === "string" && typeof mimeType === "string" && /^image\/[a-z0-9.+-]+$/i.test(mimeType) && /^[A-Za-z0-9+/=\r\n]*$/.test(data) && data.length <= left;
+      if (!ok) return { type: "text" as const, text: "(a picture in this result wasn't shown: it isn't one this computer shows, or the result's pictures are too large)" };
+      left -= (data as string).length;
+      return c;
+    }),
+  };
+}
+
 /** Where there is no computer node (no links, so no router and no holder: `localMcpRunner`): a result's handed files moved
  *  into `folder` (`real`, a real folder on this disk, a session's scratch folder; `tree` the name the result gives it), with no
  *  judgement of a destination, as the rest of that runner saves nothing elsewhere. With no folder, a handed file isn't saved and the result says so. */
@@ -531,7 +550,7 @@ export class McpRouter {
         ...(ctx.inlineImages === true ? { images: "inline" } : {}),
         ...((answer ?? ctx.answer) ? { answer: answer ?? ctx.answer } : {}),
       }, { priority: "control" }));
-      return { result: withoutFileLinks(r.output), computer: c.name };
+      return { result: boundedImages(withoutFileLinks(r.output)), computer: c.name };
     } catch (e) {
       throw offlineAs(c.name, e);
     }

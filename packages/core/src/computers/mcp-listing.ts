@@ -110,8 +110,7 @@ export function serveMcpList(o: { transport: LinkTransport; mayCall: (device: st
   });
 }
 
-/** Parses one computer's answer: the servers its hello names, each within bounds; anything else left out. */
-/** `foreign`: the servers of plugins this computer's registry does NOT know, instead of the ones it does: another of the person's
+/** Parses one computer's answer: the servers its hello names, each within bounds; anything else left out. `foreign`: the servers of plugins this computer's registry does NOT know, instead of the ones it does: another of the person's
  *  computers' own plugins, which this computer never loads, registers or runs, and which an attached session reaches only
  *  through the tool search's text and `run_tool` (`tree/run-tool.ts`), run there. The same bounds apply to both. */
 export function parseMcpList(raw: unknown, named: readonly string[], known: KnownMcpPlugin, log?: (line: string) => void, o?: { foreign?: boolean }): McpListing[] {
