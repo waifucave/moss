@@ -137,8 +137,8 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, s
                     .semantics { contentDescription = row.bot.name + ", " + mood.name; selected = active }
                     .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
                     BotFace(row.bot.name, row.bot.face, mood, 40.dp)
-                    if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(4.dp))
-                    if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(4.dp))
+                    if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
+                    if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(7.dp))
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text(if (model.isPinned(row.id)) "Unpin" else "Pin") },
                             onClick = { menu = false; model.togglePin(row.id) })
