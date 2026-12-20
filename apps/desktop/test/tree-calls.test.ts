@@ -136,6 +136,9 @@ describe("the door for parts: by capability, never by id (F2)", () => {
     const inHome = tokens.issue(THIRD, join(homedir(), "projects", "moss"), "agent.start");
     expect(await go({ backend: "codex", root: inHome })).toEqual({ session: "s_new" });
     expect(sent.at(-1)).toEqual(["agent.start", { backend: "codex", computer: "Studio", root: "home/Studio/projects/moss" }]);
+    const projectRoot = tokens.issue(THIRD, join(homedir(), "projects", "store"), "agent.start");
+    expect(await go({ backend: "codex", root: projectRoot, projectName: " Store " })).toEqual({ session: "s_new" });
+    expect(sent.at(-1)).toEqual(["agent.start", { backend: "codex", computer: "Studio", root: "home/Studio/projects/store", projectName: "Store" }]);
     // Spent: a second use is refused.
     expect(await go({ backend: "codex", root: inHome })).toBe("pick the session's folder first");
     // A path from the page, another part's token, a token for another use: refused, nothing started.

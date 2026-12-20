@@ -1572,3 +1572,24 @@ test("the first project offers installed agents and starts only with a picked fo
   expect(calls.calls.filter(c => c.method === "agent.start").map(c => c.params)).toEqual([{ backend: "moss-code", root: "fixture-folder", model: "studio/text", effort: "high" }]);
   expect(starts).toEqual(["new"]);
 });
+
+test("the project tab shows live member work and opens the member's conversation and back", async () => {
+  const project = { id: "store", name: "Store" };
+  const lead = s("store", { kind: "coding", title: "Store", project });
+  const ui = s("ui", { kind: "coding", title: "Design", project, status: "prompting" });
+  const listeners: ((s: SessionView) => void)[] = [];
+  await mount({ route: { route: "agent", params: { session: lead.id } } }, [], [lead, ui, ...SESSIONS], (l) => listeners.push(l), {}, {}, {
+    history: async () => ({ events: [{ type: "session_message", text: "Check layout" }], hasMore: false }),
+  });
+  const members = screen.getByRole("navigation", { name: "Project members" });
+  expect(members.textContent).toContain("DesignWorkingCheck layout");
+  expect(members.querySelectorAll("button")).toHaveLength(1);
+  await act(async () => { for (const l of listeners) l({ ...ui, status: "idle" }); await settle(); });
+  expect(members.textContent).toContain("Done");
+  fireEvent.click(members.querySelector("button")!);
+  await act(() => settle(20));
+  expect(stubText("sidebar")).toContain('"session":"ui"');
+  fireEvent.click(screen.getByRole("button", { name: "← Store" }));
+  await act(() => settle(20));
+  expect(stubText("sidebar")).toContain('"session":"store"');
+});

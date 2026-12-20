@@ -239,3 +239,21 @@ describe("a round's repeated input (ACCEPTANCE-REPEAT)", () => {
     expect(repeatsExpanded({ content: `ACCEPTANCE-REPEAT:${32 * 1024 * 1024 + 1}:x` }).content).toBe(`ACCEPTANCE-REPEAT:${32 * 1024 * 1024 + 1}:x`);
   });
 });
+
+test("the project provider uses both reports from this conversation before summarizing", async () => {
+  const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/store", writeContent: "" });
+  try {
+    const tool = "mcp__lead__ProjectCreate";
+    const send = async (...messages: unknown[]) => (await (await fetch(`${fake.url}/v1/messages`, {
+      method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json" },
+      body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 100, messages, tools: [{ name: tool, input_schema: { type: "object" } }] }),
+    })).json()) as { content: { name?: string; text?: string }[] };
+    const calls = ["STORE-CHECK-LAYOUT", "STORE-CHECK-CATALOG"].map((brief) => ({ tool: "ProjectCreate", input: { role: brief, brief } }));
+    const first = await send(u(`ACCEPTANCE-CALLS ${JSON.stringify(calls)}`));
+    expect(first.content.map((c) => c.name)).toEqual([tool, tool]);
+    const one = (await send(u("STORE-CHECK-LAYOUT"))).content[0]!.text!;
+    const two = (await send(u("STORE-CHECK-CATALOG"))).content[0]!.text!;
+    expect((await send(u(two))).content[0]!.text).toBe("One check is still running.");
+    expect((await send(u(two), a(), u(one))).content[0]!.text).toBe("Both checks passed. The layout fits and the catalog loads.");
+  } finally { fake.close(); }
+});

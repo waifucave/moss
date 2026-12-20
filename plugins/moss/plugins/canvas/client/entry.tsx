@@ -179,7 +179,8 @@ export function CanvasBar({ props }: { props: CanvasBarProps }) {
           {bar.showEnded ? S.hideEnded : S.endedCount(bar.folded)}
         </button>
       )}
-      <button type="button" className="cv-plus" title={S.newSession} aria-label={S.newSession} aria-expanded={bar.panel} aria-haspopup="dialog" onClick={() => link.plus()}>
+      <button type="button" className="cv-folded" aria-haspopup="dialog" aria-expanded={bar.project} onClick={() => link.plus(true)}>Projects</button>
+      <button type="button" className="cv-plus" title={S.newSession} aria-label={S.newSession} aria-expanded={bar.panel && !bar.project} aria-haspopup="dialog" onClick={() => link.plus()}>
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
           <path d="M8 3v10M3 8h10" />
         </svg>

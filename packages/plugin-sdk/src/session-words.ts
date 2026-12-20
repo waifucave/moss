@@ -2,6 +2,13 @@
 // the conversation all read them from here. Pure: no React, nothing imported but a type.
 import type { SessionView } from "./views";
 
+/** The role is an instruction for every backend. Only MOSS can trim the native coding tools. */
+export function projectLeadHint(backend: string): string {
+  return backend === "moss-code"
+    ? "MOSS limits built-in tools to coordination and checks. Plugins stay available."
+    : "This agent keeps its own tools and delegates by instruction.";
+}
+
 /** How an agent ended: the protocol's `agent_finished.stopReason` kept apart so each reads as what happened. */
 export type AgentEnd = "finished" | "stopped" | "declined" | "stalled" | "sign-in" | "crashed" | "failed" | "ended";
 

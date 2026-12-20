@@ -102,6 +102,7 @@ type UsesResult = { ok: true; env: Record<string, string> } | { ok: false; found
 /** `AgentStartSpec`, plus what lane K's own backends read. */
 export interface AcpStartSpec extends AgentStartSpec {
   background?: import("./background").AgentBackground;
+  coordinating?: boolean;
   /** The session runs at read-only: an agent that acts without asking must start in its read-only mode. */
   readOnly?: boolean;
   /** The session's level, for its sandbox writer (which modes it may run in). */

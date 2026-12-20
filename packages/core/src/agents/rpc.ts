@@ -12,6 +12,7 @@ import type { PluginRegistry } from "../contracts/plugin-registry";
 import { ContractError } from "../contracts/common";
 import { MethodError, toMethodError } from "../rpc/handler";
 import { isPhoneCaller } from "../rpc/phone-door";
+import { canOrchestrate } from "./projects";
 import type { AgentManager } from "./manager";
 import { agentTaskText, type AgentDefinitionView } from "./tools";
 import type { BackendLook } from "./backend-look";
@@ -105,6 +106,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
           protocol: b.quirks.placement === "cloud" && Object.keys(b.quirks.launch.command).length === 0 ? "cloud" : "acp",
           placement: b.quirks.placement,
           userStartable: b.userStartable !== false,
+          canOrchestrate: canOrchestrate(b),
           ...(looks?.get(b.id)?.icon === undefined ? {} : { icon: looks.get(b.id)!.icon! }),
           ...(looks?.get(b.id)?.iconDark === undefined ? {} : { iconDark: looks.get(b.id)!.iconDark! }),
           ...(looks?.get(b.id)?.color === undefined ? {} : { color: looks.get(b.id)!.color! }),
@@ -135,6 +137,9 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       // is still a paired phone with an answer key (read from the registry now, so a revocation ends it), and it names this
       // computer, the one its link reaches: starting on another computer through this one is the desktop's door, not a phone's.
       const fromPhone = isPhoneCaller(ctx.caller);
+      if (p.projectName !== undefined && (fromPhone || ctx.caller.client !== "app" || p.definition !== undefined || !p.projectName.trim())) {
+        throw new ContractError("refused", "Start a named project in MOSS Code with a coding agent.");
+      }
       if (fromPhone) {
         if (ctx.caller.device === undefined || o.phoneMayStart?.(ctx.caller.device) !== true) throw new ContractError("refused", "this phone isn't paired with an answer key any more, so it can't start a session here");
         if (p.computer !== o.computer) throw new ContractError("refused", `a phone starts a session on the environment it is linked to (${o.computer}), not on ${p.computer.slice(0, 80)}`);
@@ -148,6 +153,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       const r = await o.manager.start({
         caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() },
         backend: p.backend, computer: p.computer, root: p.root, prompt,
+        ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim() }),
         ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
         ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
         // MOSS's own window draws a reply's OpenUI Lang blocks; a phone and the terminal do not.

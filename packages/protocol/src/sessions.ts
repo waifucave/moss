@@ -130,6 +130,8 @@ export const SessionIcon = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 export type SessionIcon = z.infer<typeof SessionIcon>;
 
 export const SessionView = z.object({
+  /** A coding project's id is its lead session's id. Members are independent coding sessions. */
+  project: z.object({ id: SessionId, name: utf16(120, 1) }).optional(),
   id: SessionId,
   kind: SessionKind,
   bot: BotId.optional(),
