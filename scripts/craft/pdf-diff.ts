@@ -411,7 +411,7 @@ pub fn neutral_visuals(ctx: &egui::Context) {
         let text = pins.get(craft::theme::ColorToken::TextNormal);
         Some((fill, text))
     });
-    let Some((fill, text)) = picked.flatten() else { return };
+    let Some((fill, text)) = picked else { return };
     let fill = fill.map(|c| egui::Color32::from_rgba_unmultiplied(c.0[0], c.0[1], c.0[2], c.0[3]));
     let text = text.map(|c| egui::Color32::from_rgba_unmultiplied(c.0[0], c.0[1], c.0[2], c.0[3]));
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
