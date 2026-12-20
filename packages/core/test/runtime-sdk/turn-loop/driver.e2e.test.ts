@@ -146,6 +146,25 @@ const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { na
 // A bot's commands always run sandboxed (`BOT_SANDBOX`), and the runtime's sandbox is Seatbelt today: elsewhere it
 // refuses every command, so the tests that run one are macOS only (darwinTest) until lane C's fence.
 describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) => {
+  test("a tool type change reaches the next turn once and leaves the attachment mode alone", async () => {
+    const home = tempHome();
+    let script = false;
+    const opened: boolean[] = [];
+    const ctx = context(home, "winter-test/echo", { shellMode: "attached" });
+    const driver = new BotSessionDriver(ctx, deps(home, spawn, {
+      execTool: (bot) => bot === "luna" && script,
+      query: (args) => { opened.push(args.options.execTool === true); return sdkQuery(args); },
+    }));
+    try {
+      for (const value of [false, true, true, false]) {
+        script = value;
+        expect((await driver.turn(user("hello"), control())).reason).toBe("end_turn");
+      }
+      expect(opened).toEqual([false, true, false]);
+      expect(ctx.shellMode).toBe("attached");
+    } finally { await driver.stop(); }
+  }, 60_000);
+
   test("a host tool delegates one recorded call, gets its id before completion and receives one report", async () => {
     const home = tempHome();
     const invocations = new InvocationTable();

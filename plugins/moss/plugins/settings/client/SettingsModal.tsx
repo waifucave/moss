@@ -451,7 +451,7 @@ export function AttachRow({ entry, onPick, path }: { entry: NonNullable<Settings
   const current = entry.choices.find((c) => c.value === entry.value);
   const canPick = entry.change === "yes" || entry.change === "confirm";
   return (
-    <Row label={entry.title} {...(entry.help !== undefined ? { help: entry.help } : {})} mark={marks(undefined, "computers.mode")}>
+    <Row label={entry.title} {...(entry.help !== undefined ? { help: entry.help } : {})} mark={marks(undefined, path ?? "computers.mode")}>
       {canPick && onPick !== undefined ? (
         <Choice
           label={entry.title}
@@ -770,6 +770,7 @@ function Page({ props }: { props: SettingsModalProps }) {
           {props.onSetRelay && <Relay props={props} />}
           {props.screenCall ? <ScreenRow call={props.screenCall} /> : null}
           {props.attach ? <AttachRow entry={props.attach} {...(props.onSetAttach ? { onPick: props.onSetAttach } : {})} path="computers.mode" /> : null}
+          {props.toolType ? <AttachRow entry={props.toolType} onPick={props.onSetToolType} path="coding.toolType" /> : null}
         </>
       );
     default:

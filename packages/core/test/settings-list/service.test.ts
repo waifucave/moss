@@ -8,6 +8,7 @@ import { isContractError } from "../../src/contracts/common";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
 import type { SettingsSources } from "../../src/settings-list/entries";
+import { Settings, toolTypeFrom } from "../../src/settings";
 import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 import type { SettingsCaller } from "../../src/settings-list/who";
@@ -275,6 +276,34 @@ describe("settings.set on this environment", () => {
     expect((await read(cli))?.value).toBe(design);
     await w.list.set(cli, { computer: "Studio", id, value: "Field notes" });
     expect((await read(phone))?.value).toBe("Field notes");
+  });
+
+  test("phone and desktop share independent choices for two bots and coding sessions", async () => {
+    const w = world();
+    const settings = Settings.parse({ schemaVersion: 3 });
+    w.sources.botsHere = async () => ["alpha", "juniper"].map((id) => ({ id, name: id } as never));
+    w.sources.toolType = (bot) => toolTypeFrom(settings, bot);
+    w.sources.setToolType = async (value, bot) => {
+      const types: NonNullable<Settings["toolTypes"]> = settings.toolTypes ??= {};
+      if (bot === undefined) types.coding = value;
+      else (types.bots ??= {})[bot] = value;
+    };
+    const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.filter((e) => e.id.endsWith(".toolType"));
+    const rows = await read();
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.title).toBe("Tool type");
+      expect(row.choices?.map((c) => c.title)).toEqual(["Normal tools", "Script tool"]);
+      expect(row.value).toBe("normal");
+      expect(row.change).toBe("yes");
+    }
+    await w.list.set(phone, { computer: "Studio", id: "bot:alpha.toolType", value: "script" });
+    await w.list.set(app, { computer: "Studio", id: "coding.toolType", value: "script" });
+    expect(Object.fromEntries((await read()).map((e) => [e.id, e.value]))).toEqual({
+      "bot:alpha.toolType": "script", "bot:juniper.toolType": "normal", "coding.toolType": "script",
+    });
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:alpha.toolType", value: "attached" }))).code).toBe("invalid");
+    expect(w.sources.attach()).toBeUndefined();
   });
 
   test("a change goes to the owning handler, answers with the new entry and is announced", async () => {

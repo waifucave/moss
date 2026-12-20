@@ -3,7 +3,7 @@
 // thread with its routine's level), and an in-process agent. (MOSS's coding agent as a bot's Agent child: its own
 // test, `src/agents/tests/moss-code.test.ts`, holds the same three fields.) Each prints its row of the table.
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { query as sdkQuery, type SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -19,7 +19,7 @@ import { describeWithEmbeddedRuntime } from "../../helpers/embedded-runtime";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
-const temp = (p: string) => { const d = mkdtempSync(join(tmpdir(), p)); temps.push(d); return d; };
+const temp = (p: string) => { const d = realpathSync(mkdtempSync(join(tmpdir(), p))); temps.push(d); return d; };
 
 /** A row of the table: the three fields this bump is about. */
 function row(kind: string, s: SandboxSettingsConfig | undefined): { enforce: unknown; hardLinks: unknown; unsandboxed: unknown } {

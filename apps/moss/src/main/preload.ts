@@ -107,6 +107,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     setLevel: (computer, level) => ipcRenderer.invoke("moss:set-level", { computer, level }),
     setAttachMode: (mode) => ipcRenderer.invoke("moss:set-attach-mode", { mode }),
     retryEngine: () => ipcRenderer.invoke("moss:retry-engine"),
+    setBotToolType: (bot, value) => ipcRenderer.invoke("moss:set-bot-tool-type", { bot, value }),
     appearance: () => ipcRenderer.invoke("moss:appearance"),
     appIcon: () => ipcRenderer.invoke("moss:app-icon"),
     setAppIcon: (choice) => ipcRenderer.invoke("moss:set-app-icon", { choice }),

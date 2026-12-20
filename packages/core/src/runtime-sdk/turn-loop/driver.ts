@@ -281,6 +281,7 @@ export function botFileFence(fence: Pick<Fence, "forCaller">, home: string, os?:
 }
 
 export interface BotDriverDeps {
+  execTool?(bot: string): boolean;
   /** The MOSS home: this driver's state; the runtime's own home (`MOSS_HOME`) and its transcripts are its store home under it (`storeHomeFor`). */
   home: string;
   profile?: string;
@@ -931,6 +932,7 @@ export class BotSessionDriver implements SessionDriver {
   /** The model and effort the open runtime was given: the runtime takes both, and the provider fill computes the bot's
    *  credential allowlist from the model (#350's ruling), only when it opens, so a switch reopens it (`#ensureOpen`). */
   #builtModel: string | undefined;
+  #builtExec = false;
   /** The bot's provider and what the model plugins gave the open runtime for it (`modelCatalogKey`): a change for that
    *  provider since (the model plugins coming up after this runtime opened, its plugin installed, updated, turned on
    *  or off) reopens it at the next turn, so a provider the plugins bring is never missing from a runtime that opened
@@ -2220,6 +2222,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#sandboxHeldSaid = undefined;
     try { this.#d.shellGrants?.drawn(ctx); } catch { /* the watch never fails an open */ }
     this.#builtModel = modelKey(bot);
+    this.#builtExec = this.#d.execTool?.(ctx.botId) === true;
     this.#builtCatalog = { provider: providerOfModel(bot.model), key: this.#catalogKey(providerOfModel(bot.model)) };
     this.#catalogHeldSaid = undefined;
     this.#builtInstructions = bot.instructions;
@@ -2265,9 +2268,11 @@ export class BotSessionDriver implements SessionDriver {
       tools: [...BOT_BUILTIN_TOOLS],
       // `Glossary` finds and loads what isn't loaded (the agent SDK's `hostToolSearch`); `Glob` and `Grep` start
       // on-demand (§6.7 [D]), as do plugin tools their manifest doesn't preload.
-      hostToolSearch: GLOSSARY_TOOL_NAME,
-      toolSearchEnabled: true,
-      deferTools: ON_DEMAND_BUILTINS.map((t) => t.name),
+      ...(this.#builtExec ? { execTool: true, toolSearchEnabled: false } : {
+        hostToolSearch: GLOSSARY_TOOL_NAME,
+        toolSearchEnabled: true,
+        deferTools: ON_DEMAND_BUILTINS.map((t) => t.name),
+      }),
       mcpServers,
       canUseTool: this.#gatedCanUseTool(this.#d.canUseTool(ctx, origin)),
       // The driver's hooks first, the base's kept but never allowing, and the pause and the lease again last, behind any
@@ -2632,7 +2637,8 @@ export class BotSessionDriver implements SessionDriver {
         }
       }
     }
-    if (open && !this.#rebuild && !coldCache && !sandboxChanged && !personChanged && !modelChanged && !serversChanged && !catalogChanged && !instructionsChanged) return this.#inc!;
+    const toolsChanged = open && this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true);
+    if (open && !this.#rebuild && !coldCache && !sandboxChanged && !personChanged && !modelChanged && !serversChanged && !catalogChanged && !instructionsChanged && !toolsChanged) return this.#inc!;
     // How many reopens a turn pays for, and why (the engine's totals line): one count each, fixed names, never a path or a key.
     const first = !open && this.#generation === 0;
     count(first ? "bot runtime opened" : "bot runtime reopened");
