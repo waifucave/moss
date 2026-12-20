@@ -162,6 +162,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     devices: [],
     appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system", appIcon: appIcon as SettingsValues["appearance"]["appIcon"] },
     ...(notices !== undefined ? { notifications: notices } : {}),
+    phoneAlerts: s?.phoneAlerts,
   };
   const [menu, setMenu] = useState<MenuPreferences>();
   useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, []);
@@ -184,6 +185,13 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       onChange={(path, v) => {
         if (path === "appearance.theme" && (v === "light" || v === "dark" || v === "system")) { setFailure(undefined); pickTheme(v); }
         if (path === "appearance.appIcon" && typeof v === "string") { setFailure(undefined); pickAppIcon(v); }
+        if (path.startsWith("push.") && typeof v === "boolean" && s?.phoneAlerts?.some(e => e.id === path)) {
+          setFailure(undefined);
+          void bridge().setNotification(path as `push.${string}`, v).then(r => {
+            if (!r.ok) setFailure(r.why);
+            load();
+          }, () => setFailure("The setting wasn't saved."));
+        }
         const key = path.startsWith("notifications.") ? path.slice("notifications.".length) : "";
         if ((NOTIFICATION_KEYS as readonly string[]).includes(key) && typeof v === "boolean") { setFailure(undefined); flip(key as NotificationKey, v); }
       }}

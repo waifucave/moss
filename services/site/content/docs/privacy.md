@@ -61,7 +61,7 @@ When you pair your environments and phones:
 - **n0's address lookup** helps devices without an account find each other.
 - **A relay** carries the traffic of two devices that can't connect directly: n0's public relays unless you choose a relay server of your own, or none, in Settings under **Relay** ([Relays](/docs/relays/)). What your devices say to each other is encrypted end to end, so a relay can't read it. It does see their IP addresses, which of them are online, which talk to each other, and how much they send.
 - **Public time servers** at Cloudflare and Google keep your devices' clocks in step while they are linked.
-- The [phone apps](/docs/phones/) connect to your environments to get your conversations and files.
+- The [phone apps](/docs/phones/) connect to your environments to get your conversations and files. For [phone notifications](/docs/phone-notifications/), the service sees the target and time. Only your paired devices can read the preview.
 
 If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys, your environments' webhook keys and the webhooks waiting for them. Your other environments and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your environment.
 

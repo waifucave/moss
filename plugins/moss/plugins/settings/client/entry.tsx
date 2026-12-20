@@ -318,6 +318,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const [attach, setAttach] = useState<{ computer: string; entry: { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } } | undefined>(undefined);
   const [botsRun, setBotsRun] = useState<string>();
   const [shard, setShard] = useState<{ computer: string; value: ReturnType<typeof readShard> }>();
+  const [phoneAlerts, setPhoneAlerts] = useState<{ computer: string; rows: SettingsValues["phoneAlerts"] }>();
   const [attachRev, setAttachRev] = useState(0);
   const [toolType, setToolType] = useState<typeof attach>();
   useEffect(() => core?.on("moss.settings.invalidate", () => setAttachRev((n) => n + 1)), [core]);
@@ -328,6 +329,9 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       .then((r) => {
         if (!live) return;
         const mine = (r.computers ?? []).find((c) => c.self);
+        setPhoneAlerts(mine && { computer: mine.computer, rows: mine.entries?.flatMap(e =>
+          e.id.startsWith("push.") && !e.id.startsWith("push.bot.") && e.change === "yes" && typeof e.value === "boolean"
+            ? [{ id: e.id, title: e.title, help: e.help, value: e.value }] : []) });
         const holder = r.botsRun?.heldBy;
         const name = holder?.kind === "self" ? mine?.computer ?? "this environment" : holder?.computer;
         setBotsRun(r.botsRun?.paused ? `Bots paused. Can't reach ${name ?? "the other environment"}`
@@ -411,6 +415,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     appearance: { ...(own.appearance ?? DEFAULT_APPEARANCE), theme: themePick ?? loaded?.appearance ?? "system" } as SettingsValues["appearance"],
     language: { id: loaded?.language ?? "en-US", name: languageOf(loaded?.language ?? "en-US").native },
     notifications: own.notifications ?? DEFAULT_NOTIFICATIONS,
+    phoneAlerts: phoneAlerts?.rows,
     plugins: (loaded?.plugins ?? []).map((p) => ({
       id: p.id,
       name: plain(p.name),
@@ -435,6 +440,14 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   };
 
   const onChange = (path: string, value: unknown) => {
+    if (phoneAlerts?.rows?.some(e => e.id === path) && typeof value === "boolean") {
+      if (!beginSave(path)) return;
+      void pairCall("settings.set", { computer: phoneAlerts.computer, id: path, value }).then(
+        r => { endSave(path, r?.applied === true); setAttachRev(n => n + 1); },
+        () => endSave(path, false),
+      );
+      return;
+    }
     const [head, key, field] = path.split(".");
     if (head === "appearance" && key === "theme") {
       if ((value === "light" || value === "dark" || value === "system") && core) {

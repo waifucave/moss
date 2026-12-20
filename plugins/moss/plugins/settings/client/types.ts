@@ -98,6 +98,7 @@ export interface SettingsComputerLevel {
 }
 
 export interface SettingsValues {
+  phoneAlerts?: { id: string; title: string; help?: string; value: boolean }[];
   account: { name: string; main: string };
   appearance: { theme: "light" | "dark" | "system"; textSize: "small" | "default" | "large"; appIcon: "auto" | "1" | "2" | "3" | "4" | "5" | "6" };
   language: { id: string; name: string };

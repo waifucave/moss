@@ -195,6 +195,18 @@ export function createPushFakes(config: { apnsKeyId: string; apnsTeamId: string;
         return json({ ok: true }, 200);
       }
     }
+    if (url.href === "https://oauth2.googleapis.com/token") {
+      const fields = new URLSearchParams(await request.text());
+      if (fields.get("assertion")?.split(".").length !== 3) return json({}, 400);
+      return json({ access_token: "fixture", expires_in: 3600 }, 200);
+    }
+    if (url.href === "https://fcm.googleapis.com/v1/projects/demo-app/messages:send") {
+      const { message } = await request.json() as { message: Record<string, unknown> };
+      if (request.headers.get("authorization") !== "Bearer fixture") return json({}, 401);
+      const { token: _token, ...payload } = message;
+      log.push({ service: "fcm", url: url.href, status: 200, payload });
+      return json({}, 200);
+    }
     if (url.hostname === "api.push.apple.com" || url.hostname === "api.sandbox.push.apple.com") return apns(request, url);
     const subscription = subscriptions.get(url.href);
     if (subscription) return webpush(request, url, subscription);
