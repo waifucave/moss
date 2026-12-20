@@ -241,7 +241,6 @@ private struct ShardPlacements: View {
                     Image(systemName: "desktopcomputer")
                 }
                 .padding(.horizontal, 16).frame(height: 44)
-                .background(Color.primary.opacity(0.08), in: Capsule())
             }
             HStack {
                 ShardFrame(size: 28, time: nil)

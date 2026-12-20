@@ -44,11 +44,9 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
         let control = UISegmentedControl(items: items.indices.map { icon(at: $0) })
         control.accessibilityIdentifier = "phone-tabs"
         control.tintColor = .label
-        if shardChoice != nil {
-            // Three 84 pt slots approximate the 86 pt icon spacing. UIKit
-            // owns the selection shape, its insets and tracking animation.
-            control.selectedSegmentTintColor = .tertiarySystemFill
-        }
+        // A custom normal image also replaces UIKit's sliding selection.
+        control.backgroundColor = .clear
+        control.selectedSegmentTintColor = .tertiarySystemFill
         control.apportionsSegmentWidthsByContent = false
         control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
         context.coordinator.renderedScheme = scheme
@@ -84,13 +82,14 @@ struct PhoneBar<Accessory: View>: View {
     @Environment(\.phoneTabRow) private var tabs
     @Environment(\.pageBounds) private var bounds
     @State private var extra: CGFloat = 0
+    var compactBottom = false
     @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
         let safe = bounds
         VStack(spacing: 0) {
             accessory()
-            if let tabs { tabs.padding(.bottom, extra) }
+            if let tabs { tabs.padding(.bottom, compactBottom ? min(extra, 24) : extra) }
         }
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self, of: { geo in

@@ -19,7 +19,9 @@ final class PhoneTabRowUITests: XCTestCase {
         print("IW safe edges \(edges) controls \(leading.frame) \(trailing.frame) tab \(tab.frame)")
         XCTAssertEqual(leading.frame.minY, CGFloat(edges[0]) + 4, accuracy: 3)
         XCTAssertEqual(leading.frame.midY, trailing.frame.midY, accuracy: 1)
-        XCTAssertEqual(tab.frame.maxY, CGFloat(edges[1]), accuracy: 3)
+        let safeBottom = CGFloat(edges[1])
+        let target = code ? safeBottom : max(safeBottom, app.windows.firstMatch.frame.maxY - 24)
+        XCTAssertEqual(tab.frame.maxY, target, accuracy: 3)
         let title = app.descendants(matching: .any)[code ? "session-title" : "bot-top-name"]
         XCTAssertTrue(title.exists)
         if code {

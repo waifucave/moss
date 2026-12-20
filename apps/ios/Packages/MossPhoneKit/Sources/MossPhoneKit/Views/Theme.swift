@@ -23,7 +23,7 @@ public enum Theme {
     /// The person's bubble: black with white text (white with black text in dark mode), as the desktop draws it.
     public static let userBubble = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.93, alpha: 1) : UIColor(white: 0.07, alpha: 1) })
     public static let userBubbleText = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.07, alpha: 1) : .white })
-    public static let botBubble = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(red: 0xF0 / 255, green: 0xF0 / 255, blue: 0xF0 / 255, alpha: 1) })
+    public static let botBubble = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 33.0 / 255, alpha: 1) : UIColor(red: 0xF0 / 255, green: 0xF0 / 255, blue: 0xF0 / 255, alpha: 1) })
     /// Buttons and marks: the text colour itself (ink on light, paper on dark).
     static let drawerRim = Color.primary.opacity(0.16)
     static let panel = Color(uiColor: .systemBackground)
@@ -79,6 +79,18 @@ public enum TimeText {
         if now - at < 6 * 86_400_000 { return date.formatted(.dateTime.weekday(.wide)) }
         return date.formatted(.dateTime.day().month(.abbreviated))
     }
+    static func chatDivider(at: Int64, now: Int64, calendar: Calendar = .current) -> String {
+        let date = Date(timeIntervalSince1970: Double(at) / 1000)
+        let today = Date(timeIntervalSince1970: Double(now) / 1000)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: today), to: calendar.startOfDay(for: date))
+        guard days.day == 0 || days.day == -1 else { return divider(at: at, now: now, calendar: calendar) }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        formatter.dateTimeStyle = .named
+        formatter.formattingContext = .beginningOfSentence
+        return formatter.localizedString(from: days) + " " + date.formatted(.dateTime.hour().minute())
+    }
+
     /// The centred time above a run of messages: the time, with "Yesterday" or the date before it when not today.
     public static func divider(at: Int64, now: Int64, calendar: Calendar = .current) -> String {
         let date = Date(timeIntervalSince1970: Double(at) / 1000), today = Date(timeIntervalSince1970: Double(now) / 1000)
