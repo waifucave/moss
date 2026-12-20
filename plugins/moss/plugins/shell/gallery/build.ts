@@ -4,6 +4,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { BunPlugin } from "bun";
+import { devCopyLineScript } from "../../../../../packages/app-release/src/dev-copy";
 import { bundledPanels } from "./bundled-icons";
 
 const here = import.meta.dir;
@@ -69,9 +70,10 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
       "apps/moss/src/window/window.css", "apps/moss/src/window/parts.css"] : [];
     const chrome = app === "bot" ? `<style>${sheets.map(file => readFileSync(join(repo, file), "utf8")).join("\n")}</style>`
       : '<link rel="stylesheet" href="main.css">';
+    const mark = devCopyLineScript(`MOSS${app === "code" ? " Code" : ""} Dev · lane/gallery · abc1234`);
     writeFileSync(join(outdir, `chrome-${app}.html`), `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
       ${chrome}<style>html,body,#root {height:100%;margin:0;overflow:hidden} * {animation:none!important;transition:none!important}</style>
-      <div id="root"></div><script src="plugin-icons.js"></script><script src="chrome-preview.js"></script>`);
+      <div id="root"></div><script src="plugin-icons.js"></script><script src="chrome-preview.js"></script><script>${mark}</script>`);
     const styles = app === "bot" ? ["apps/moss/src/window/window.css", "apps/moss/src/window/pages.css"] :
       ["plugins/moss/plugins/shell/gallery/theme.css", "plugins/moss/plugins/shell/client/styles.css",
         "plugins/moss/plugins/settings/client/styles.css", "apps/desktop/src/core/root.css"];

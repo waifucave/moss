@@ -75,7 +75,17 @@ export async function chromePictures(browser, site, out, shard) {
     await log.evaluate(el => { el.scrollTop = 850; });
     await page.waitForTimeout(300);
     await measure(page, session, name + " after");
-    await log.evaluate(el => { el.scrollTop = 1620; });
+    // Centre an actual message on the input lip at either font size.
+    await log.evaluate(el => {
+      el.scrollTop = 1620;
+      const lip = document.querySelector(".composer__box, .cl-composer__box").getBoundingClientRect().top;
+      const rows = [...el.querySelectorAll(".bubble--bot, .cl-conv-user__bubble")];
+      const row = rows.find(node => node.getBoundingClientRect().top > lip - 240);
+      if (!row) throw new Error("Missing message near the composer");
+      const box = row.getBoundingClientRect();
+      el.scrollTop += box.top + box.height / 2 - lip;
+      row.dataset.crossing = "";
+    });
     mkdirSync(join(out, theme), { recursive: true });
     for (const weight of ["thin", "ultra-thin"]) {
       await page.evaluate(value => document.dispatchEvent(new CustomEvent("bar-weight", { detail: value })), weight);
@@ -93,6 +103,12 @@ export async function chromePictures(browser, site, out, shard) {
       const jump = document.querySelector(".jump-end, .cl-conv__jump");
       const top = document.querySelector(".conversation__head, .cl-window__bar");
       const rect = el => el.getBoundingClientRect();
+      const bubble = rect(document.querySelector("[data-crossing]"));
+      const mark = rect(document.getElementById("moss-dev-copy-line"));
+      const edge = getComputedStyle(document.querySelector(".cl-conversation-edge"));
+      if (bubble.top >= rect(input).top || bubble.bottom <= rect(input).top) throw new Error("Message missed the composer");
+      if (mark.top <= rect(input).bottom || mark.right >= innerWidth || mark.bottom >= innerHeight) throw new Error("Dev line out of bounds");
+      if (!edge.backdropFilter.includes("blur") || edge.backgroundImage !== "none") throw new Error("Expected a blurred transcript edge");
       return { input: rect(input).width, top: rect(top).bottom - rect(log).top,
         under: rect(log).bottom - rect(input).bottom, gap: rect(input).top - rect(jump).bottom };
     });

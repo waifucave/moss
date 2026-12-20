@@ -36,5 +36,23 @@ export const DEV_COPY_LINE_ID = "moss-dev-copy-line";
 /** The page script that puts the title in one small plain line at the window's bottom right (the title bar draws no title on
  *  macOS): on top of the page and deaf to the mouse, put once. */
 export function devCopyLineScript(text: string): string {
-  return `(() => { if (document.getElementById(${JSON.stringify(DEV_COPY_LINE_ID)})) return; const e = document.createElement("div"); e.id = ${JSON.stringify(DEV_COPY_LINE_ID)}; e.textContent = ${JSON.stringify(text)}; const s = e.style; s.position = "fixed"; s.right = "10px"; s.bottom = "6px"; s.zIndex = "2147483647"; s.font = "11px -apple-system, system-ui, sans-serif"; s.color = "rgba(128,128,128,0.95)"; s.pointerEvents = "none"; s.userSelect = "none"; document.body.appendChild(e); })()`;
+  return `(() => {
+    if (document.getElementById(${JSON.stringify(DEV_COPY_LINE_ID)})) return;
+    const e = document.createElement("div");
+    e.id = ${JSON.stringify(DEV_COPY_LINE_ID)};
+    e.textContent = ${JSON.stringify(text)};
+    // Reserve a row outside the app, including Code's stage iframe.
+    Object.assign(document.body.style, { boxSizing: "border-box", paddingBottom: "22px" });
+    Object.assign(e.style, {
+      position: "fixed", right: "16px", bottom: "5px", maxWidth: "calc(100% - 32px)",
+      font: "11px/14px -apple-system, system-ui, sans-serif", color: "rgb(128 128 128)",
+      whiteSpace: "nowrap", overflow: "hidden", pointerEvents: "none", userSelect: "none"
+    });
+    document.body.appendChild(e);
+    const fit = () => {
+      e.style.maskImage = e.scrollWidth > e.clientWidth ? "linear-gradient(to right, black calc(100% - 24px), transparent)" : "";
+    };
+    fit();
+    new ResizeObserver(fit).observe(e);
+  })()`;
 }

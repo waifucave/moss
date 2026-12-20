@@ -33,7 +33,7 @@
   flex-direction: column;
   gap: var(--moss-space-s);
   padding: 7px 6px 7px 5px;
-  border: 1px solid var(--moss-composer-rim);
+  border: 1px solid var(--cl-control-rim, var(--moss-composer-rim));
   border-radius: var(--moss-composer-radius);
   z-index: 0;
 }

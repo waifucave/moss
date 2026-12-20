@@ -10,7 +10,7 @@ export function conversationChrome(weight: "thin" | "ultra-thin" = conversationB
     "--cl-bar-cover": weight === "thin" ? "97%" : "92%",
     "--cl-bar-softness": weight === "thin" ? "20px" : "26px",
     "--cl-bar-edge": weight === "thin" ? "16px" : "9px",
-    "--cl-control-weight": "72%",
+    "--cl-control-weight": weight === "thin" ? "74%" : "52%",
   } as CSSProperties;
 }
 
@@ -41,14 +41,13 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
   return ref;
 }
 
-/** Paint a fade, not a second backdrop over the entire dock. When the jump button
- * appears the fade starts one button earlier and reaches the surface before its text. */
+/** Soften the transcript itself at the dock. The mask varies the blur only,
+ * leaving the message colours intact and the jump button clear of the edge. */
 export function ConversationEdge() {
-  const rise = "var(--cl-edge-rise, 22px)";
   return <div aria-hidden="true" className="cl-conversation-edge" style={{
     display: "var(--cl-edge-display, none)", flex: "none", pointerEvents: "none", position: "relative",
-    height: `calc(var(--cl-underlap) + ${rise})`, marginTop: `calc(0px - ${rise})`, marginBottom: "calc(0px - var(--cl-underlap))",
-    background: `linear-gradient(transparent, var(--cl-ground) var(--cl-edge-stop, 22px),
-      var(--cl-ground) ${rise}, color-mix(in srgb, var(--cl-ground) 96%, transparent) calc(${rise} + 32px), var(--cl-ground))`,
+    height: "calc(var(--cl-underlap) + 8px)", marginTop: "-8px", marginBottom: "calc(0px - var(--cl-underlap))",
+    backdropFilter: "blur(14px)",
+    maskImage: "linear-gradient(transparent, black 18px)",
   }} />;
 }
