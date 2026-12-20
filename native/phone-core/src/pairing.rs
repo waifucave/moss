@@ -318,7 +318,10 @@ fn reason_of(m: &Cbor) -> String {
 
 /// Dials the computer the QR names and runs the exchange up to the words.
 pub async fn begin(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, qr: &str, app: PhoneApp, open: OpenPairing) -> Result<Pairing, CoreError> {
-    let offer = parse_qr(qr)?;
+    begin_offer(ep, identity, storage, parse_qr(qr)?, app, open).await
+}
+
+pub(crate) async fn begin_offer(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, offer: Offer, app: PhoneApp, open: OpenPairing) -> Result<Pairing, CoreError> {
     if !(offer.expires_at > now_ms()) {
         return Err(CoreError::refused("the pairing has expired"));
     }
