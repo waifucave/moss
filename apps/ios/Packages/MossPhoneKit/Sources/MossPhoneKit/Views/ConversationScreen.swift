@@ -13,6 +13,12 @@ public struct ConversationScreen: View {
     @Environment(\.botControls) private var botControls
     @Environment(\.sessionControls) private var sessionControls
     @State private var headerEdge = TranscriptHeaderEdge()
+    @Environment(\.colorScheme) private var scheme
+    private struct Portrait: Equatable {
+        let look: String
+        let dark: Bool
+    }
+    @State private var headerPose: (Portrait, FaceAnimator.Frame)?
     /// The composer's camera, photo or file picker is over the conversation: its cards are not being looked at.
     @State private var composerCovering = false
     /// The Browser screen over the conversation: the tab the bot or session has open on the computer, watched live.
@@ -67,6 +73,7 @@ public struct ConversationScreen: View {
     public var body: some View {
         let lastAnswer = model.kind == .codingSession ? model.messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
         let seenID = model.seenMessageID
+        let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
         ScrollViewReader { proxy in
           VStack(spacing: 0) {
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
@@ -164,7 +171,8 @@ public struct ConversationScreen: View {
             }
             .accessibilityIdentifier("conversation-transcript")
             .safeAreaBar(edge: .top, spacing: 0) {
-                ChatHeader(bar: BotTopBar(bot: topBot, session: sessionControls,
+                ChatHeader(bar: BotTopBar(bot: topBot,
+                    portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
                     waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
                     working: model.turnLine != nil, edge: headerEdge, mood: botMood,
                     onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
@@ -267,7 +275,7 @@ public struct ConversationScreen: View {
                 .padding(.bottom, 8)
                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
-            PhoneBar(compactBottom: model.kind == .bot) {
+            PhoneBar(compactBottom: true) {
                 VStack(spacing: 6) {
                     if let e = model.errorText {
                         HStack(spacing: 8) {
@@ -309,6 +317,15 @@ public struct ConversationScreen: View {
           // ChatHeader and PhoneBar measure the window insets. Keep keyboard avoidance active.
           .ignoresSafeArea(.container, edges: .vertical)
           .animation(movement, value: atEnd)
+        }
+        // The scroll edge may recreate its content as the keyboard or reading position changes.
+        // Keep a first pose on the conversation so the replacement face can paint immediately.
+        .task(id: portrait) {
+            guard let portrait, let bot = topBot, headerPose?.0 != portrait else { return }
+            if let pose = await FaceAnimator.shared.portrait(name: bot.name, face: bot.face, look: portrait.look,
+                    mood: botMood.rawValue, dark: portrait.dark, size: BotTopBar.faceSize), !Task.isCancelled {
+                headerPose = (portrait, pose)
+            }
         }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }

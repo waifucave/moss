@@ -36,6 +36,7 @@ enum ComposerMetrics {
     static let primarySlot: CGFloat = 44
     static let side: CGFloat = 22
     static let chatSide: CGFloat = 24
+    static let tabGap: CGFloat = 8
     static let lift: CGFloat = 12
     static let restingRadius: CGFloat = 999
 }
@@ -164,6 +165,7 @@ struct ComposerView: View {
         // height comes from 18 + 22 + 12 + 44 + 4 pt, growing with the field.
         let resting: CGFloat = 46
         return fieldBody
+        .padding(.vertical, textSize.isAccessibilitySize && !tall ? 6 : 0)
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
         .frame(minHeight: tall ? nil : resting,
                maxHeight: tall || textSize.isAccessibilitySize ? nil : resting)
@@ -172,7 +174,7 @@ struct ComposerView: View {
         // question box does; at rest it is the bots' pill.
         .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.chatSide, bottom: twoRow ? ComposerMetrics.lift : 8, radius: tall ? 28 : ComposerMetrics.restingRadius))
+        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.chatSide, bottom: tall ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : ComposerMetrics.restingRadius))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).

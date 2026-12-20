@@ -34,6 +34,9 @@ struct CodeSessionHeader: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
+            // The unfaded label has its full intrinsic width. Keep its accessibility
+            // bounds inside the same column as the visible text.
+            .contentShape(.accessibility, Rectangle())
             .accessibilityLabel(row.title ?? "Session")
             .accessibilityValue([row.computer, row.project].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityAddTraits(.isHeader)
