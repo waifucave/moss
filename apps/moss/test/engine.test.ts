@@ -483,6 +483,16 @@ describe("a change the person made themselves (a device added)", () => {
     } as never);
   };
 
+  test("a device placement that precedes the card still reaches the background notifier", async () => {
+    const { engine } = await setup();
+    const seen: string[] = [];
+    engine.onOwnChange(id => seen.push(id));
+    const card = await addCard();
+    engine.notification("core.event", { type: "card_placed", card: card.id, place: { kind: "strip", program: "moss", window: "main" } });
+    engine.notification("core.event", { type: "card_requested", card });
+    expect(seen).toEqual([card.id]);
+  });
+
   test("placed in this window's strip, or waiting for a window, it is told to the app (the app notifies without raising or opening the window); the notice names the device and never the words; the island's elsewhere notification is not used", async () => {
     const { engine } = await setup();
     const told: { id: string; notice?: { title: string; body: string } }[] = [];

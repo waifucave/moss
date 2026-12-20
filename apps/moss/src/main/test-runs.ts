@@ -8,7 +8,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
+import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -587,6 +587,8 @@ export const SCENES: readonly Scene[] = [
   { name: "pair-card-short", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(false) },
   { name: "pair-card-long", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(false) },
   { name: "pair-settings-line", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(true) },
+  { name: "pair-chat-start", go: { bot: "fern", panel: false } },
+  { name: "pair-chat-words", go: { bot: "fern", panel: false } },
   { name: "pair-paired", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
   // The Relay card in view (its radios, the native controls the no-blue sweep draws in the neutral accent).
   { name: "settings-relay", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=relay]"); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
@@ -799,6 +801,50 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             // Sample once after a full opening interval. A blank card fails the picture.
             await sleep(360);
           } else await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
+          if (scene.name.startsWith("pair-chat-")) {
+            const scan = scene.name === "pair-chat-start";
+            const top = () => win.webContents.executeJavaScript('document.querySelector(".conversation__head")?.getBoundingClientRect().top') as Promise<number>;
+            const before = await top();
+            const marker = join(o.dir, PAIR_SCAN_FILE);
+            if (scan) writeFileSync(marker, "scan");
+            let opened = 0;
+            const onWindow = () => { opened++; };
+            app.on("browser-window-created", onWindow);
+            const response = await engine.pairBegin("fern");
+            if (scan) rmSync(marker, { force: true });
+            const selector = scan ? ".messages [data-chat-pair] [data-pair-qr]" : ".messages .card[data-card-painted] iframe[data-card-frame]";
+            if (!response.ok || !await until(() => win.webContents.executeJavaScript(`!!document.querySelector("${selector}")`), 10000)) {
+              scriptFailed = true;
+              console.error("Pairing did not appear in the conversation");
+            }
+            await sleep(600);
+            if (!scan && size.name === "usual") {
+              // No click here. The fake host's sealed page must remain the same
+              // document and reach its normal ready state across two refreshes.
+              const sealed = () => win.webContents.mainFrame.framesInSubtree.find(f => !f.detached && f.url.startsWith("moss-sealed://card/"));
+              const first = sealed();
+              const point = await win.webContents.executeJavaScript(`(() => {
+                const r = document.querySelector(".messages iframe[data-card-frame]")?.getBoundingClientRect();
+                return r && { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+              })()`) as { x: number; y: number } | undefined;
+              win.webContents.sendInputEvent({ type: "mouseMove", x: 2, y: 2 });
+              if (point) win.webContents.sendInputEvent({ type: "mouseMove", ...point });
+              await sleep(6300);
+              if (!first || first.detached || first !== sealed() || !await first.executeJavaScript(
+                'document.body.dataset.ready === "yes" && document.querySelectorAll(".pair-w").length === 4'
+              ).catch(() => false)) {
+                scriptFailed = true;
+                console.error("The device confirmation did not stay ready in its original frame");
+              }
+            }
+            app.removeListener("browser-window-created", onWindow);
+            if (opened) { scriptFailed = true; console.error("Pairing created another window"); }
+            const after = await top();
+            if (!Number.isFinite(before) || before !== after) {
+              scriptFailed = true;
+              console.error("Pairing moved the conversation header");
+            }
+          }
           if (scene.jump) {
             // The fake engine sends a real activity change or reply after we leave the end.
             const top = await win.webContents.executeJavaScript(`(() => {
@@ -983,6 +1029,10 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               console.error(line);
               writeFileSync(join(o.dir, file), `${line}\n`, { flag: "a" });
             }
+          }
+          if (scene.name.startsWith("pair-chat-")) {
+            await engine.pairCancel();
+            await sleep(300);
           }
           await reset(scene);
         }
