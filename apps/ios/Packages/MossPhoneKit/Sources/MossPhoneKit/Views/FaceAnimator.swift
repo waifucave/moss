@@ -17,6 +17,13 @@ actor FaceAnimator {
         let transform: CGAffineTransform
     }
 
+    /// Warm a drawer portrait without keeping an animation, clock or JS object alive.
+    func portrait(name: String, face: BotFaceSpec?, look: String, mood: String, dark: Bool) -> Frame? {
+        let key = UUID().uuidString
+        defer { drop(key) }
+        return frame(key: key, look: look, name: name, face: face, mood: mood, size: 40, dark: dark, dt: 0)
+    }
+
     func drop(_ key: String) {
         engine.drop(key: key)
         clocks[key] = nil
@@ -148,6 +155,7 @@ final class FaceProbe {
     static let shared = FaceProbe()
     let enabled = ProcessInfo.processInfo.arguments.contains("-measureFaces")
     private(set) var report = "Starting"
+    @ObservationIgnored var railReady = ""
     @ObservationIgnored private var start = CACurrentMediaTime()
     @ObservationIgnored private var counts: [String: Int] = [:]
     @ObservationIgnored private var samples = 0
@@ -165,7 +173,7 @@ final class FaceProbe {
         let now = CACurrentMediaTime()
         guard now - start >= 2 else { return }
         let rates = counts.values.map { Int((Double($0) / (now - start)).rounded()) }.sorted()
-        report = "faces=\(counts.count) fps=\(rates) slow=\(late)/\(samples) maxMs=\(Int(longest * 1000))"
+        report = "\(railReady) faces=\(counts.count) fps=\(rates) slow=\(late)/\(samples) maxMs=\(Int(longest * 1000))"
         start = now; counts = [:]; samples = 0; late = 0; longest = 0
     }
 }

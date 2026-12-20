@@ -26,6 +26,13 @@ public struct BotFaceView: View {
     let size: CGFloat
     @State private var key = UUID().uuidString
     @State private var frame: FaceAnimator.Frame?
+    private var firstFrame: FaceAnimator.Frame?
+
+    func prepared(_ pose: FaceAnimator.Frame?) -> Self {
+        var copy = self
+        copy.firstFrame = pose
+        return copy
+    }
     let tracksScroll: Bool
     @State private var onScreen = false
     @Environment(\.colorScheme) private var scheme
@@ -67,7 +74,7 @@ public struct BotFaceView: View {
                                 playing: !Self.paused(reduceMotion: reduceMotion, onScreen: onScreen && !drawerPaused, active: scenePhase == .active),
                                 active: scenePhase == .active)
         Canvas { context, bounds in
-            guard let frame else { return }
+            guard let frame = frame ?? firstFrame else { return }
             let scale = min(bounds.width, bounds.height) / 1000
             context.scaleBy(x: scale, y: scale)
             context.concatenate(frame.transform)
@@ -112,7 +119,7 @@ public struct BotFaceView: View {
             #endif
         }
 
-        // A still frame also warms the rail before its first reveal.
+        // Draw once even when motion is reduced.
         await draw(CACurrentMediaTime())
         guard playback.playing, !Task.isCancelled else { return }
         let subscription = UUID()

@@ -227,5 +227,10 @@ final class FacePacingUITests: XCTestCase {
         XCTAssertTrue(report.waitForExistence(timeout: 10))
         print("IW FACE rail \(report.label)")
         XCTAssertTrue(report.label.contains("fps="))
+        let count = report.label.split(separator: " ").first { $0.hasPrefix("prepared=") }
+        let parts = count?.dropFirst("prepared=".count).split(separator: "/").compactMap { Int($0) } ?? []
+        XCTAssertEqual(parts.count, 2)
+        XCTAssertGreaterThan(parts.first ?? 0, 0)
+        XCTAssertEqual(parts.first, parts.last, "The first viewport has a drawing before the drawer opens")
     }
 }
