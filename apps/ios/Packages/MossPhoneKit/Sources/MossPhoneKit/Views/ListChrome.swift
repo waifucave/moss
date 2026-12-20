@@ -112,7 +112,7 @@ struct NewBotSheet: View {
                     TextField("Name", text: $model.name).focused($nameFocused).textInputAutocapitalization(.words).submitLabel(.done)
                 } footer: { Text("The bot is made on \(computer ?? "your computer") and its conversation opens here.") }
                 Section("Model") {
-                    if model.loading { ProgressView() }
+                    if model.loading { DaybreakConnecting(loading: "Loading models", compact: true, retry: { await model.load() }) }
                     else if let o = model.options, !o.models.isEmpty {
                         // Each model once; a model with faster modes offers them in a Speed choice under it.
                         let groups = ModelGroup.groups(o.models)

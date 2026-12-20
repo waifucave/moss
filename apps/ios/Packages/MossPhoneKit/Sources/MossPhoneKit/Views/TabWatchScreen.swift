@@ -78,7 +78,7 @@ public struct TabWatchScreen: View {
                 Text(words).font(.callout).multilineTextAlignment(.center).foregroundStyle(Theme.subtle).padding(24)
             }
         case .starting where model.framesShown == 0:
-            ProgressView().controlSize(.large)
+            DaybreakConnecting(loading: "Opening the tab", compact: true, retry: { model.retry() })
         default:
             picture
         }

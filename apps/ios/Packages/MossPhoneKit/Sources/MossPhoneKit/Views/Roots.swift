@@ -306,12 +306,12 @@ public struct MossRoot: View {
                             bell: { if cards.waitingCount > 0 { showCards = true } else { showNotices = true } },
                             notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty))
                 } else if !bots.loaded || !bots.rows.isEmpty {
-                    ProgressView("Loading")
+                    DaybreakConnecting(loading: "Opening your bots", retry: { await bots.load() })
                 } else {
                     NavigationStack {
                         Group {
                             if bots.loadFailed {
-                                UnreachableNotice(computer: host.name, since: host.lastSeen, onRetry: { Task { await bots.load() } })
+                                DaybreakConnecting(failed: true, retry: { await bots.load() })
                             } else {
                                 ContentUnavailableView {
                                     Label("No bots yet", systemImage: "face.smiling")
@@ -400,11 +400,17 @@ public struct MossRoot: View {
                     }, onCancel: { showNewBot = false })
                 }
             } else if !checked {
-                ProgressView()
+                DaybreakConnecting(retry: {
+                    if let active = await client.pairedComputer { switchToHost(active) }
+                    checked = true
+                })
             } else {
-                PairingScreen(model: pairing, appName: "MOSS", simulatedCamera: !real) { switchToHost($0) }
+                PairingScreen(model: pairing, appName: "MOSS", simulatedCamera: !real, welcome: launch.screen != .pairScan) { switchToHost($0) }
             }
         }
+        .modifier(DaybreakArrival(destination: PhoneDestination(app: .moss, client: client, host: paired, simulated: !real,
+                                                                change: { switchToHost($0) }),
+                                  preview: launch.daybreakPreview))
         .tint(Theme.accent)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
@@ -429,12 +435,8 @@ public struct MossRoot: View {
         .task {
             if real {
                 let p = await client.pairedComputer
+                if let p { switchToHost(p) }
                 checked = true
-                if let p {
-                    switchToHost(p)
-                } else {
-                    paired = nil
-                }
             } else {
                 link.start()
                 #if DEBUG
@@ -797,11 +799,17 @@ public struct MossCodeRoot: View {
                     }, onCancel: { showNew = false })
                 }
             } else if !checked {
-                ProgressView()
+                DaybreakConnecting(retry: {
+                    if let active = await client.pairedComputer { switchToHost(active) }
+                    checked = true
+                })
             } else {
-                PairingScreen(model: pairing, appName: "MOSS Code", simulatedCamera: !real) { switchToHost($0) }
+                PairingScreen(model: pairing, appName: "MOSS Code", simulatedCamera: !real, welcome: launch.screen != .pairScan) { switchToHost($0) }
             }
         }
+        .modifier(DaybreakArrival(destination: PhoneDestination(app: .code, client: client, host: paired, simulated: !real,
+                                                                change: { switchToHost($0) }),
+                                  preview: launch.daybreakPreview))
         .tint(Theme.accent)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
@@ -817,12 +825,8 @@ public struct MossCodeRoot: View {
         .task {
             if real {
                 let p = await client.pairedComputer
+                if let p { switchToHost(p) }
                 checked = true
-                if let p {
-                    switchToHost(p)
-                } else {
-                    paired = nil
-                }
             } else {
                 link.start()
                 #if DEBUG

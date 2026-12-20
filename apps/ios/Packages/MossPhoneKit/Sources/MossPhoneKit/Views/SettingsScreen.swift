@@ -687,7 +687,7 @@ private struct SettingsChoicePickerScreen: View {
     var body: some View {
         PhoneList {
             if model.isLoadingChoices(for: currentEntry) && filtered.isEmpty {
-                ProgressView()
+                DaybreakConnecting(loading: "Loading choices", compact: true, retry: { await model.loadChoices(for: currentEntry) })
                     .frame(maxWidth: .infinity)
             } else if let err = model.choicesError(for: currentEntry), filtered.isEmpty {
                 Text(err)

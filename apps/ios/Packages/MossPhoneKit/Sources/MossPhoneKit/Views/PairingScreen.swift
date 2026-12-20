@@ -9,8 +9,11 @@ public struct PairingScreen: View {
     let simulatedCamera: Bool
     let onCancel: (() -> Void)?
     let onPaired: (PairedComputer) -> Void
+    @State private var welcome: Bool
+    @State private var scanning = false
 
-    public init(model: PairingModel, appName: String, simulatedCamera: Bool, onCancel: (() -> Void)? = nil, onPaired: @escaping (PairedComputer) -> Void) {
+    public init(model: PairingModel, appName: String, simulatedCamera: Bool, welcome: Bool = false, onCancel: (() -> Void)? = nil, onPaired: @escaping (PairedComputer) -> Void) {
+        _welcome = State(initialValue: welcome)
         self.model = model; self.appName = appName; self.simulatedCamera = simulatedCamera; self.onCancel = onCancel; self.onPaired = onPaired
     }
 
@@ -18,14 +21,25 @@ public struct PairingScreen: View {
         NavigationStack {
             Group {
                 switch model.step {
-                case .scanning, .checking: scanStep
+                case .scanning:
+                    if welcome {
+                        DaybreakWelcome(app: model.app) { welcome = false }
+                    } else if scanning {
+                        scanStep.safeAreaInset(edge: .bottom) {
+                            Button("Enter a code instead") { scanning = false }.padding()
+                        }
+                    } else {
+                        DaybreakPairing(model: model, simulated: simulatedCamera) { scanning = true }
+                    }
+                case .checking:
+                    DaybreakPage(app: model.app, phase: .reaching, title: "Checking the code", detail: "Waiting for your environment.") { EmptyView() }
                 case .askingLink: linkStep
                 case .confirming(let p): wordsStep(p)
                 case .paired(let c): pairedStep(c)
                 case .failed(let e): failedStep(e)
                 }
             }
-            .navigationTitle("Pair with your computer")
+            .navigationTitle(appName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let onCancel, model.canDismiss {
@@ -43,13 +57,14 @@ public struct PairingScreen: View {
         .tint(Theme.accent)
         .interactiveDismissDisabled(!model.canDismiss)
         .onChange(of: model.step) { _, step in
+            if step != .scanning { scanning = false; welcome = false }
             if case .paired(let computer) = step { onPaired(computer) }
         }
     }
 
     private var scanStep: some View {
         VStack(spacing: 20) {
-            Text("On your computer, open \(appName) and choose Pair a phone. Then point this camera at the code.")
+            Text("Point the camera at the code in Devices on your environment.")
                 .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 24)
             ZStack {
                 RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.background.secondary)
@@ -66,7 +81,6 @@ public struct PairingScreen: View {
                     CameraScanner { code in Task { await model.scanned(code) } }
                         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 }
-                if model.step == .checking { ProgressView().controlSize(.large).padding(24).glassEffect(.regular, in: .circle) }
             }
             .aspectRatio(1, contentMode: .fit)
             .padding(.horizontal, 32)
@@ -82,8 +96,8 @@ public struct PairingScreen: View {
         VStack(spacing: 16) {
             Spacer(minLength: 40)
             Image(systemName: "qrcode.viewfinder").font(.system(size: 56, weight: .thin)).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
-            Text("Pair this phone with a computer?").font(.title2.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
-            Text("Go on only if this code is on your own computer's screen.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
+            Text("Pair this phone with an environment?").font(.title2.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
+            Text("Go on only if this code is on your own environment’s screen.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
         }
         .scrollable()
         .safeAreaInset(edge: .bottom) {
@@ -105,12 +119,12 @@ public struct PairingScreen: View {
     private func wordsStep(_ p: PairingProposal) -> some View {
         VStack(spacing: 20) {
             Text("Waiting for \(p.computer)").font(.title2.weight(.semibold))
-            Text("Check these four words and confirm on your computer.")
+            Text("Compare all four words. Only the other environment can confirm.")
                 .foregroundStyle(Theme.subtle)
             Text(p.words.joined(separator: "  "))
                 .font(.system(.title2, design: .rounded, weight: .medium))
                 .accessibilityLabel("The four words: \(p.words.joined(separator: ", "))")
-            ProgressView().accessibilityLabel("Waiting for confirmation")
+            DaybreakScene(app: model.app, phase: .waiting, compact: true)
         }
         .multilineTextAlignment(.center)
         .padding(24)

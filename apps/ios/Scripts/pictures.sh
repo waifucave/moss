@@ -123,6 +123,18 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
 for AP in light dark; do
   picture_tests=(); picture_names=()
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
+  shoot $AP moss $MOSS daybreak-welcome -screen home -scenario unpaired
+  shoot $AP moss $MOSS daybreak-pair -screen pairScan
+  shoot $AP moss $MOSS daybreak-reaching -screen home -scenario threeHosts -settingsTab daybreak-reaching
+  shoot $AP moss $MOSS daybreak-waiting -screen home -scenario threeHosts -settingsTab daybreak-waiting
+  shoot $AP moss $MOSS daybreak-unavailable -screen home -scenario threeHosts -settingsTab daybreak-unavailable
+  shoot $AP moss $MOSS daybreak-offline -screen home -scenario threeHosts -settingsTab daybreak-offline
+  shoot $AP code $CODE daybreak-welcome -screen home -scenario unpaired
+  shoot $AP code $CODE daybreak-pair -screen pairScan
+  shoot $AP code $CODE daybreak-reaching -screen home -scenario threeHosts -settingsTab daybreak-reaching
+  shoot $AP code $CODE daybreak-waiting -screen home -scenario threeHosts -settingsTab daybreak-waiting
+  shoot $AP code $CODE daybreak-unavailable -screen home -scenario threeHosts -settingsTab daybreak-unavailable
+  shoot $AP code $CODE daybreak-offline -screen home -scenario threeHosts -settingsTab daybreak-offline
   # MOSS
   shoot $AP moss $MOSS home -screen home
   shoot $AP moss $MOSS native-row -screen conversation -scenario quiet -open wren -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL

@@ -80,7 +80,7 @@ struct BotLookEditor: View {
                 Text(failure).font(.footnote).foregroundStyle(Theme.subtle)
                     .padding(.horizontal).accessibilityIdentifier("look-error")
             }
-            if !model.loadedSettings { Spacer(); ProgressView("Loading"); Spacer() }
+            if !model.loadedSettings { Spacer(); DaybreakConnecting(loading: "Opening the bot’s look", compact: true, retry: { await model.reloadSettings() }); Spacer() }
             else if tab == "look" {
                 #if DEBUG
                 if let sample = UserDefaults.standard.string(forKey: "materialSheet"),
