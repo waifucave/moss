@@ -1,5 +1,7 @@
 // Every conversation state the gallery shows. Each story is plain data rendered through the real
 // components, with the mock runtime drawing what the core would (sealed frames, MCP Apps views).
+import { botFaceLook } from "@waifucave/moss-plugin-sdk/ui";
+import { faceAccent } from "../client/openui/palette";
 import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ReactNode } from "react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
@@ -48,6 +50,7 @@ import {
   VISUAL_STREAMING,
   VISUAL_WIDE,
   VISUAL_TEXT,
+  REPLY_REPORT, REPLY_CHARTS, REPLY_CHOICES,
   at,
   longConversation,
   openuiBlock,
@@ -263,6 +266,29 @@ export const stories: Story[] = [
     height: 420,
     render: () => <View items={longConversation()} hasEarlier onLoadEarlier={noop} initialFollow={false} />,
   },
+  ...(["coral", "custom"] as const).flatMap((pin) => (["before", "after"] as const).map((version): Story => {
+    const name = pin === "coral" ? "Juniper" : "Clover";
+    const look = botFaceLook(name, { color: pin === "coral" ? "coral" : "#22765B" });
+    const accent = version === "before" && pin === "custom" ? undefined : faceAccent(look);
+    return {
+      id: `conversation/reply-${pin}-${version}`,
+      title: `${name} · visual replies · ${version}`,
+      width: 1320,
+      render: () => (
+        <TestLayer runtime={runtime}>
+          <div className="cl-conv" data-reply-baseline={version === "before" ? "" : undefined} style={{ height: "auto", padding: 24 }}>
+            <AccentContext.Provider value={accent}>
+              <div className="cl-conv-md" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 20 }}>
+                <MarkdownText text={openuiBlock(REPLY_REPORT)} renderFence={openUIFence} onOpenLink={noop} onAction={noop} />
+                <MarkdownText text={openuiBlock(REPLY_CHOICES)} renderFence={openUIFence} onAction={noop} />
+                <MarkdownText text={openuiBlock(REPLY_CHARTS)} renderFence={openUIFence} onAction={noop} />
+              </div>
+            </AccentContext.Provider>
+          </div>
+        </TestLayer>
+      ),
+    };
+  })),
   {
     id: "conversation/visual-answer",
     title: "A reply that carries interface",

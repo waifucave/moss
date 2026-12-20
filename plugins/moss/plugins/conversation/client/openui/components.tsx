@@ -442,7 +442,7 @@ const Slider: Renderer = ({ props }) => {
   const naming = useNaming(name);
   return (
     <div className="cl-conv-ui__slider">
-      <input {...naming} type="range" className="cl-conv-ui__range" name={name} min={min} max={max} step={step} value={value} disabled={block.live} onChange={(e) => (field.setValue as (v: unknown) => void)(Number(e.target.value))} />
+      <input {...naming} type="range" className="cl-conv-ui__range" data-fill={max > min ? Math.max(0, Math.min(100, 100 * (value - min) / (max - min))) : 0} name={name} min={min} max={max} step={step} value={value} disabled={block.live} onChange={(e) => (field.setValue as (v: unknown) => void)(Number(e.target.value))} />
       <output className="cl-conv-ui__slider-value" htmlFor={naming.id}>{words(value)}</output>
     </div>
   );

@@ -16,7 +16,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
-import { colourName, type ColourName } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
+import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
@@ -236,9 +236,9 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
   const shown = props.compact ? [] : all;
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
   // A card in this bot's reply wears the bot's face colour: the faces kit's own bot for its name and pinned traits (the
-  // colour the face shows). A colour pinned as a hex is none of the ten names, so its cards stay neutral.
+  // colour the face shows), including a custom pin.
   const face = props.bot.face;
-  const accent = useMemo<ColourName | undefined>(() => colourName(makeBot(props.bot.name, (face ?? {}) as Parameters<typeof makeBot>[1]).colorName), [props.bot.name, face?.shape, face?.color, face?.eyes, face?.temper]);
+  const accent = useMemo<ReplyAccent | undefined>(() => faceAccent(makeBot(props.bot.name, (face ?? {}) as Parameters<typeof makeBot>[1])), [props.bot.name, face?.shape, face?.color, face?.eyes, face?.temper, face?.seed]);
   useEffect(() => { if (turnLive) { clearTimeout(pressTimer.current); pressing.current = false; } }, [turnLive]);
   useEffect(() => () => clearTimeout(pressTimer.current), []);
   return (
@@ -387,7 +387,7 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
 });
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
-const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ColourName; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
+const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   const m = props.m;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
   if (m.from === "report" && m.report !== undefined) return <ReportCard m={m} />;

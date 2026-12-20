@@ -1361,6 +1361,135 @@
   overflow: visible;
 }
 
+/* A reply shares the kit's control heights, surfaces and spacing. The gallery
+   can show the original renderer side by side using the same program. */
+@scope (.cl-conv-ui:not([data-reply-baseline] *)) {
+  :scope, [data-accent] {
+    --cl-conv-ui-tone: color-mix(in srgb, var(--cl-conv-ui-accent) 56%, var(--moss-color-text));
+    --cl-conv-ui-wash: color-mix(in srgb, var(--cl-conv-ui-accent) 9%, var(--moss-color-surface));
+    --cl-conv-ui-edge: color-mix(in srgb, var(--cl-conv-ui-accent) 52%, var(--moss-color-hairline-raised));
+  }
+
+  /* Only the host's validated face can set these attributes. An authored
+     card or series can still choose a catalogue name, never a CSS value. */
+  :scope[data-ink] {
+    --cl-conv-ui-accent: attr(data-accent type(<color>), var(--moss-color-text));
+    --cl-conv-ui-ink: attr(data-ink type(<color>), var(--moss-color-surface));
+    --cl-conv-ui-tone: light-dark(attr(data-light type(<color>)), attr(data-dark type(<color>)));
+  }
+
+  :scope .cl-conv-ui__card {
+    box-sizing: border-box;
+    min-width: 0;
+    gap: var(--moss-space-l);
+    padding: var(--moss-space-l);
+    border: var(--moss-line-width) solid var(--moss-color-hairline);
+    background: var(--moss-color-surface);
+    font-family: var(--moss-font-sans);
+    font-size: var(--moss-font-size-body);
+    line-height: var(--moss-font-line-body);
+    color: var(--moss-color-text);
+    overflow-wrap: anywhere;
+  }
+
+  .cl-conv-ui__card > *, .cl-conv-ui__stack > * { min-width: 0; }
+  .cl-conv-ui__header, .cl-conv-ui__stat { display: grid; gap: var(--moss-space-xs); }
+  .cl-conv-ui__title { font-size: var(--moss-font-size-title); line-height: var(--moss-font-line-tight); }
+  .cl-conv-ui__chart-title, .cl-conv-ui__label, .cl-conv-ui__row-title { font-weight: 550; }
+  .cl-conv-ui__subtitle, .cl-conv-ui__row-subtitle, .cl-conv-ui__hint, .cl-conv-ui__stat-label {
+    color: var(--moss-color-text-secondary);
+    font-size: var(--moss-font-size-control);
+  }
+  .cl-conv-ui__text { line-height: var(--moss-font-line-body); }
+  :scope .cl-conv-md__link, :scope a, .cl-conv-ui__stat-value, .cl-conv-ui__slider-value {
+    color: var(--cl-conv-ui-tone);
+  }
+  .cl-conv-ui__stat-value { font-size: var(--moss-font-size-title); line-height: var(--moss-font-line-tight); }
+  .cl-conv-ui__stack[data-direction="row"] > .cl-conv-ui__stat { flex: 1 1 8em; }
+  .cl-conv-ui__stat, .cl-conv-ui__callout {
+    padding: var(--moss-space-m);
+    border-radius: var(--moss-radius-medium);
+    background: var(--moss-color-control);
+  }
+  .cl-conv-ui__callout { font-size: var(--moss-font-size-control); }
+  .cl-conv-ui__callout[data-variant="info"] { border-left-color: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__callout-text { margin-top: var(--moss-space-xs); }
+  :scope .cl-conv-ui__list, .cl-conv-ui__table {
+    border: var(--moss-line-width) solid var(--moss-color-hairline);
+    border-radius: var(--moss-radius-medium);
+  }
+  :scope .cl-conv-ui__table table { margin: 0; font-size: var(--moss-font-size-control); }
+  :scope .cl-conv-ui__table th, :scope .cl-conv-ui__table td { padding: var(--moss-space-s) var(--moss-space-m); }
+  :scope .cl-conv-ui__table th { background: var(--moss-color-control); font-weight: 550; }
+  :scope .cl-conv-ui__table tbody tr:last-child td { border-bottom: 0; }
+  .cl-conv-ui__row, .cl-conv-ui__row-button { gap: var(--moss-space-xs); font-size: var(--moss-font-size-control); }
+  .cl-conv-ui__row-button:not(:disabled) .cl-conv-ui__row-title { color: var(--cl-conv-ui-tone); }
+  .cl-conv-ui__chart { gap: var(--moss-space-s); }
+  .cl-conv-ui__bar { rx: var(--moss-space-xs); }
+  :scope .cl-conv-ui__legend { gap: var(--moss-space-m); font-size: var(--moss-font-size-caption); }
+  .cl-conv-ui__swatch { border-radius: var(--moss-radius-round); }
+  .cl-conv-ui__buttons { align-items: center; gap: var(--moss-space-s); }
+  .cl-conv-ui__button, .cl-conv-ui__input, .cl-conv-ui__choice {
+    box-sizing: border-box;
+    max-width: 100%;
+    min-height: calc(var(--moss-space-l) * 2 + var(--moss-space-xs));
+    font-size: var(--moss-font-size-control);
+    border-radius: var(--moss-radius-medium);
+    padding: var(--moss-space-s) var(--moss-space-m);
+  }
+  .cl-conv-ui__button, .cl-conv-ui__choice {
+    border-radius: var(--moss-radius-round);
+    cursor: pointer;
+    font-weight: 500;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cl-conv-ui__button { padding-inline: var(--moss-space-l); }
+  :scope .cl-conv-ui__button[data-variant="primary"]:enabled:hover:not(:disabled) {
+    background: var(--cl-conv-ui-accent);
+    border-color: var(--cl-conv-ui-accent);
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
+  .cl-conv-ui__form, .cl-conv-ui__fields { gap: var(--moss-space-l); }
+  .cl-conv-ui__field { gap: var(--moss-space-s); }
+  .cl-conv-ui__input {
+    min-width: 0;
+    border: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+    caret-color: var(--cl-conv-ui-tone);
+  }
+  textarea.cl-conv-ui__input { resize: vertical; }
+  select.cl-conv-ui__input:has(option:checked:not(:disabled)) { border-color: var(--cl-conv-ui-edge); }
+  select.cl-conv-ui__input option:checked { background: var(--cl-conv-ui-accent); color: var(--cl-conv-ui-ink); }
+  .cl-conv-ui__input:focus { border-color: var(--cl-conv-ui-tone); }
+  .cl-conv-ui__choices { gap: var(--moss-space-s); }
+  .cl-conv-ui__choice { gap: var(--moss-space-s); border: var(--moss-line-width) solid var(--moss-color-hairline); }
+  .cl-conv-ui__choice input { margin: 0; accent-color: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__choice:has(:checked) { background: var(--cl-conv-ui-wash); border-color: var(--cl-conv-ui-edge); }
+  .cl-conv-ui__choice:has(:disabled) { cursor: default; }
+  .cl-conv-ui__slider { gap: var(--moss-space-m); }
+  .cl-conv-ui__slider-value { font-size: var(--moss-font-size-control); font-weight: 600; }
+  .cl-conv-ui__range {
+    min-width: 0;
+    --cl-conv-ui-stop: calc(attr(data-fill type(<number>), 0) * 1%);
+    --cl-conv-ui-track: linear-gradient(to right, var(--cl-conv-ui-accent) var(--cl-conv-ui-stop), var(--moss-color-hairline-raised) var(--cl-conv-ui-stop));
+  }
+  .cl-conv-ui__range:enabled::-webkit-slider-runnable-track { background: var(--cl-conv-ui-track); }
+  .cl-conv-ui__range:enabled::-webkit-slider-thumb { border-color: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__range:enabled::-moz-range-progress { background: var(--cl-conv-ui-accent); }
+  .cl-conv-ui__range:enabled::-moz-range-thumb { border-color: var(--cl-conv-ui-accent); }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  .cl-conv-ui.cl-conv-ui[data-accent], .cl-conv-ui.cl-conv-ui [data-accent] {
+    --cl-conv-ui-accent: var(--moss-color-text);
+    --cl-conv-ui-ink: var(--moss-color-surface);
+    --cl-conv-ui-tone: var(--moss-color-text);
+    --cl-conv-ui-edge: var(--moss-color-text);
+    --cl-conv-ui-wash: var(--moss-color-control);
+  }
+}
+
 /* The streaming caret: a leaf at the end of the last line of text, inside a list's last item or a
    code block's last line rather than below them. */
 .cl-conv-bot[data-streaming] .cl-conv-md > :last-child:not(ul):not(ol):not(.cl-conv-code):not(.cl-conv-md__table)::after,

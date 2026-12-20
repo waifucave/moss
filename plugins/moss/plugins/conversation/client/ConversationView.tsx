@@ -29,7 +29,7 @@ import { ThinkingRow } from "./messages/ThinkingRow";
 import { ToolRun, type ToolRunProps } from "./messages/ToolRun";
 import { UserMessage } from "./messages/UserMessage";
 import { AccentContext } from "./openui/block-context";
-import type { ColourName } from "./openui/palette";
+import type { ReplyAccent } from "./openui/palette";
 import { VisualPressContext } from "./openui/press";
 import { S } from "./strings";
 import { buildTimeline, keepUnchanged, sameData, streamingText, type MessageItem, type Unit } from "./timeline";
@@ -126,7 +126,7 @@ export interface ConversationViewProps extends ConversationActions {
   onVisualPress?: (text: string) => void;
   /** The colour a card in a reply wears by default: the face colour of the bot whose conversation this is. Left out
    *  (an agent's session has no bot face), the cards stay neutral. */
-  accent?: ColourName;
+  accent?: ReplyAccent;
 }
 
 /** The turn's status line, or nothing when the turn is idle or its last unit already shows that it
