@@ -6,7 +6,7 @@ import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CanUseTool, Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
+import { query as sdkQuery, type CanUseTool, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { BOT_SANDBOX } from "../../runtime-sdk/turn-loop/driver";
 import { testProviderNameFor } from "../../runtime-sdk/provider-selection";
@@ -46,7 +46,7 @@ function baseOptionsFor(home: string, spawn: SpawnClaudeCodeProcess) {
   };
 }
 
-function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
+function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
   let w!: World;
   w = new World({
     ...o,
@@ -60,6 +60,7 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
       // The core always hands a gate (an open one without a switch); with none the backend fails closed.
       pause: o.pause ?? { mayAct: () => true },
       ...(o.query ? { query: o.query } : {}),
+      ...(o.execTool ? { execTool: o.execTool } : {}),
       ...(o.windowsShell ? { windowsShell: o.windowsShell } : {}),
     })],
   });
@@ -70,6 +71,26 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
 const notification = (w: World) => w.parentInputs("task-notification")[0]?.input as { stopReason?: string; text?: string } | undefined;
 
 describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
+  test("the same coding session resumes on the chosen tool type at the next prompt", async () => {
+    let script = false;
+    const opened: boolean[] = [];
+    const w = make(spawn, {
+      execTool: (bot) => bot === undefined && script,
+      query: (args) => { opened.push(args.options.execTool === true); return sdkQuery(args); },
+    });
+    const { sessionId } = await w.manager.start({
+      caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL,
+    });
+    const ended = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended");
+    await waitFor(() => ended().length === 1, "first turn");
+    script = true;
+    await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => ended().length === 2, "second turn");
+    expect(ended().map((r) => r.end.reason)).toEqual(["end_turn", "end_turn"]);
+    expect(opened).toEqual([false, true]);
+  });
+
   test("a coding session's plugin child uses the bridge judge and reports to that session", async () => {
     const judged: string[] = [];
     const table = new InvocationTable();

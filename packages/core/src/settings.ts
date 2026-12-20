@@ -653,6 +653,10 @@ export const Settings = z.object({
   computers: z.object({
     mode: z.string().max(32).optional(),
   }).optional(),
+  toolTypes: z.object({
+    coding: z.enum(["normal", "script"]).optional(),
+    bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
+  }).optional(),
   /** Runtime-state housekeeping (P8a, WS-16 §16). Hot like every other key here: the retention
    *  sweep re-reads this through a live getter on each pass, so widening or narrowing a window
    *  takes effect at the very next sweep with no daemon restart (the project's standing rule).
@@ -928,6 +932,7 @@ export const SYNCED_SETTINGS_KEYS = [
   "cleaner.enabled",
   "setup.dismissed",
   "computers.mode",
+  "toolTypes",
 ] as const;
 
 /** The top-level keys that never sync (see `SYNCED_SETTINGS_KEYS`). */
@@ -1503,6 +1508,12 @@ export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !
 /** The stored `computers.mode`, as written (undefined: not set). The ONE reader; `newSessionShellMode` (tree/route.ts) turns it into
  *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
 export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
+
+/** The tool surface is independent of the recorded environment routing mode. */
+export function toolTypeFrom(s: Settings | null | undefined, bot?: string): "normal" | "script" {
+  const value = bot === undefined ? s?.toolTypes?.coding : s?.toolTypes?.bots?.[bot];
+  return value === "normal" ? "normal" : "script";
+}
 
 /** Minor 5e (fix wave, pre-merge review): computer use (Phase 5 CU) gate — the ONE place
  *  `settings.computerUse.enabled` is decided, replacing THREE independently hand-spelled copies

@@ -14,6 +14,7 @@ import { Face } from "../faces/Face";
 import { EYES, makeBot, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { SettingsFrame, type SettingsTab } from "../../../../../plugins/moss/plugins/settings/client/SettingsFrame";
+import { AttachRow } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
 import { BOT_TAB_ICONS, IconPlugin } from "../../../../../plugins/moss/plugins/settings/client/icons";
 import { Card, Pending, Waiting } from "../settings/card";
 import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting, MemoryFileRow, ModelRow } from "../../shared/view";
@@ -118,6 +119,12 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string }) 
     >
       {rec === undefined ? <Pending /> : rec === "waiting" ? <Waiting what="bots" /> : (
         <div className="ma2-bot" data-bot-page={id} data-bot-tab={current}>
+          {current === "model" && rec.toolType && <AttachRow entry={rec.toolType} path={`bot:${id}.toolType`} onPick={(value) => {
+            void bridge().setBotToolType?.(id, value).then((ok) => {
+              if (ok) load();
+              setNote(ok ? "Tool type saved for the next turn." : "The tool type wasn't saved.");
+            });
+          }} />}
           {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
           {group !== undefined ? <PluginTab pluginId={group.pluginId} rows={group.rows} onSet={(r, v) => void setSetting(r, v)} />
             : current.startsWith("plugin:") ? <Pending />

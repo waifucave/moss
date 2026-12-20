@@ -88,6 +88,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l), setAttachMode: (m) => engine.setAttachMode(m),
     retryEngine: async () => {}, appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
+    setBotToolType: (bot, value) => engine.setBotToolType(bot, value),
     notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
     pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),
@@ -387,6 +388,19 @@ describe("Settings", () => {
     engine.notification("core.event", { type: "settings_changed", ids: ["computers.mode"] });
     await act(async () => { r.rerender(draw()); });
     await until(() => callsOf(e, "settings.list").length === 2);
+    r.unmount();
+  });
+
+  test("a bot's model tab reads and writes its Tool type through the settings list", async () => {
+    const { e, engine } = await setup();
+    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
+    const r = render(h(BotPanel, { bot, onClose: () => {} }));
+    await botTab(r, "model");
+    const group = () => r.container.querySelector('[role=radiogroup][aria-label="Tool type"]');
+    expect(group()?.querySelector("[aria-checked=true]")?.textContent).toBe("Script tool");
+    await act(async () => { fireEvent.click([...group()!.querySelectorAll("button")].find((b) => b.textContent === "Normal tools")!); });
+    await until(() => group()?.querySelector("[aria-checked=true]")?.textContent === "Normal tools");
+    expect(callsOf(e, "settings.set")).toEqual([{ computer: "Studio", id: "bot:juniper.toolType", value: "normal" }]);
     r.unmount();
   });
 

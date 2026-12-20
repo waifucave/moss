@@ -371,6 +371,7 @@ export interface BotSetting {
 /** A bot's own record for its Edit view (the person's: name, model, effort, face pins). The instructions' text is read on
  *  its own (`botInstructions`). */
 export interface BotRecordRow {
+  toolType?: Exclude<SettingsView["attach"], "waiting" | undefined>;
   id: string;
   name: string;
   model?: string;
@@ -507,6 +508,7 @@ export interface MossBridge {
   /** How agents reach other environments (`computers.mode`, through the one settings list): the person's own pick in
    *  Settings. Absent on an older main process. */
   setAttachMode?(mode: string): Promise<boolean>;
+  setBotToolType?(bot: string, value: string): Promise<boolean>;
   /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. Only the host approves.
    *  The joining window shows the words for comparison. The engine's why on a refusal. */
   pairBegin(): Promise<{ ok: true } | { ok: false; why: string }>;
