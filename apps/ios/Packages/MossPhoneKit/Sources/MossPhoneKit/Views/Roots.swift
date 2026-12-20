@@ -462,6 +462,22 @@ public struct MossRoot: View {
                 }
             }
         }
+        .task(id: checked ? AlertDestination.shared.route?.id : nil) {
+            guard real, checked, let route = AlertDestination.shared.route,
+                  let host = try? await client.selectHost(id: route.host), !Task.isCancelled else { return }
+            switchToHost(host)
+            showSettings = false
+            showCards = false
+            showNotices = false
+            if let id = route.bot, let bot = try? await client.bots().first(where: { $0.id == id }), !Task.isCancelled {
+                botTab = .chat
+                showSearch = false
+                settingsBot = nil
+                showNewBot = false
+                select(bot, on: host)
+            }
+            if AlertDestination.shared.route?.id == route.id { AlertDestination.shared.route = nil }
+        }
         .task(id: launch.screen) {
             #if DEBUG
             if launch.screen == .pairWords {
@@ -858,6 +874,19 @@ public struct MossCodeRoot: View {
                 default: break
                 }
             }
+        }
+        .task(id: checked ? AlertDestination.shared.route?.id : nil) {
+            guard real, checked, let route = AlertDestination.shared.route,
+                  let host = try? await client.selectHost(id: route.host), !Task.isCancelled else { return }
+            switchToHost(host)
+            showSettings = false
+            showCards = false
+            showNotices = false
+            if let id = route.session, let row = try? await client.sessions().first(where: { $0.id == id }), !Task.isCancelled {
+                showNew = false
+                openRow(row)
+            }
+            if AlertDestination.shared.route?.id == route.id { AlertDestination.shared.route = nil }
         }
         .task(id: launch.screen) {
             #if DEBUG

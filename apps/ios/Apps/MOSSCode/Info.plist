@@ -20,12 +20,16 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>MossPairingGroup</key>
+	<string>$(AppIdentifierPrefix)com.waifucave.moss.pairing</string>
+	<key>MossPushEnvironment</key>
+	<string>$(MOSS_PUSH_ENV)</string>
+	<key>MossPushGroup</key>
+	<string>$(AppIdentifierPrefix)com.waifucave.moss.code.ios.push</string>
 	<key>NSCameraUsageDescription</key>
 	<string>MOSS Code uses the camera to read the pairing code shown on your computer, and to take a picture you choose to send. Nothing is recorded otherwise.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MOSS Code finds your own computers on your local network.</string>
-	<key>MossPairingGroup</key>
-	<string>$(AppIdentifierPrefix)com.waifucave.moss.pairing</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

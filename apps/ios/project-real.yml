@@ -6,14 +6,91 @@
 #
 # A FREE personal team can't sign Associated Domains: generate from project-real-free-team.yml instead.
 include: [project-real-core.yml]
+targetTemplates:
+  Notify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Notifications/NotificationService.swift
+      - Packages/MossEngineCore/Sources/MossEngineCore/AlertEnvelope.swift
+    settings:
+      base:
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        SWIFT_VERSION: "5.0"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
 targets:
   MOSS:
+    dependencies:
+      - target: MOSSNotify
+        embed: true
+    settings:
+      base:
+        MOSS_PUSH_ENV: ""
+        MOSS_APS_ENV: development
+    info:
+      properties:
+        MossPushGroup: $(AppIdentifierPrefix)com.waifucave.moss.ios.push
+        MossPushEnvironment: $(MOSS_PUSH_ENV)
     entitlements:
       properties:
+        aps-environment: $(MOSS_APS_ENV)
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.waifucave.moss.ios.push
         com.apple.developer.associated-domains:
           - applinks:moss.waifucave.com
   MOSSCode:
+    dependencies:
+      - target: MOSSCodeNotify
+        embed: true
+    settings:
+      base:
+        MOSS_PUSH_ENV: ""
+        MOSS_APS_ENV: development
+    info:
+      properties:
+        MossPushGroup: $(AppIdentifierPrefix)com.waifucave.moss.code.ios.push
+        MossPushEnvironment: $(MOSS_PUSH_ENV)
     entitlements:
       properties:
+        aps-environment: $(MOSS_APS_ENV)
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.waifucave.moss.code.ios.push
         com.apple.developer.associated-domains:
           - applinks:moss.waifucave.com
+  MOSSNotify:
+    templates: [Notify]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.waifucave.moss.ios.notify
+    info:
+      path: Notifications/MOSSNotify-Info.plist
+      properties:
+        MossPushGroup: $(AppIdentifierPrefix)com.waifucave.moss.ios.push
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: Notifications/MOSSNotify.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.waifucave.moss.ios.push
+  MOSSCodeNotify:
+    templates: [Notify]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.waifucave.moss.code.ios.notify
+    info:
+      path: Notifications/MOSSCodeNotify-Info.plist
+      properties:
+        MossPushGroup: $(AppIdentifierPrefix)com.waifucave.moss.code.ios.push
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: Notifications/MOSSCodeNotify.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.waifucave.moss.code.ios.push
