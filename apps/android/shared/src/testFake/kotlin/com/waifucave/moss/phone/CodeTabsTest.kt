@@ -21,6 +21,22 @@ class CanvasGraphTest {
         assertEquals("session-5", personalShardSeed())
     }
 
+    @Test fun theShardFollowsThePairedAccountAndNeverShowsItsRawText() = runTest {
+        val fake = FakeEngineClient()
+        val entry = SettingsEntry("plugin:moss/shell.appearance.shard", "appearance", "Shard",
+            apps = listOf("moss-code"), kind = "text", belongs = SettingBelongs.Person, value = SettingValue.Text("Garden"))
+        val client = object : EngineClient by fake {
+            override suspend fun settingsList(computer: String?) = listOf(
+                SettingsComputerList("Other", "remote", false, true, entries = listOf(entry.copy(value = SettingValue.Text("Other")))),
+                SettingsComputerList("Studio", "self", true, true, entries = listOf(entry)))
+        }
+        val model = com.waifucave.moss.phone.vm.SettingsModel(client, "1", PhoneApp.code)
+        model.reloadSettings()
+        model.selectedEnvironment = "Other"
+        assertEquals("Garden", model.shardText)
+        assertTrue(model.appSections.none { group -> group.entries.any { it.id == entry.id } })
+    }
+
     @Test fun onlyKnownConnectionsAreDrawnAndSlotsDoNotShift() = runTest {
         val c = FakeEngineClient()
         val directory = c.codeDirectory()
@@ -52,6 +68,18 @@ class CodeTabsTest {
         }
         compose.waitForIdle()
         return c
+    }
+
+    @Test fun creatorDesignUsesValidatedShapePiecesAndSeam() {
+        val design = readShard("""{"seed":"mine","shape":"egg","pieces":4,"seam":"#ff8a10"}""")
+        assertEquals(ShardDesign("mine", "egg", 4, "#ff8a10"), design)
+        val geometry = ShardGeometry(design.seed, "full", design)
+        assertEquals(4, geometry.parts.size)
+        assertEquals(androidx.compose.ui.graphics.Color(0xffff8a10L), geometry.color)
+        assertEquals(ShardDesign("mine"), readShard("""{"seed":"mine","shape":"unknown","pieces":8,"seam":"other"}"""))
+        assertEquals(ShardDesign("mine"), readShard("mine"))
+        assertEquals(ShardDesign(), readShard("{"))
+        assertEquals(ShardDesign(), readShard("z".repeat(8193)))
     }
 
     @Test fun homeStartsEmptyAndSendsExactlyOnceOnRequest() {
@@ -98,12 +126,14 @@ class CodeTabsTest {
         val c = open()
         compose.onNodeWithTag("tab-Canvas").performClick()
         compose.onNodeWithTag("session-canvas").assertIsDisplayed()
-        compose.onNodeWithTag("tab-Environments").performClick()
+        compose.onNodeWithTag("tab-Environments").performClick().assertIsSelected()
+        compose.onNodeWithTag("tab-Canvas").assertIsNotSelected()
         compose.onNodeWithTag("environment-Mac mini").performClick()
         compose.onNodeWithTag("project-list").assertIsDisplayed()
         compose.onNodeWithTag("tab-Home").performClick()
         compose.onNodeWithTag("new-prompt").assertIsDisplayed()
-        compose.onNodeWithTag("tab-Environments").performClick()
+        compose.onNodeWithTag("tab-Environments").performClick().assertIsSelected()
+        compose.onNodeWithTag("tab-Canvas").assertIsNotSelected()
         compose.onNodeWithTag("environment-Mac mini").assertIsSelected()
         compose.onNodeWithTag("project-session-c1").assertDoesNotExist()
         compose.onNodeWithTag("project-session-ln3").assertIsDisplayed().performClick()

@@ -97,12 +97,8 @@ enum class ReplyStyle {
     Bubbles, FullWidth;
 
     val hasBubble: Boolean get() = true
-    /** What is kept free at the right of an answer. A bubble leaves room for the person's side; blocks leave a little. */
-    fun trailingInset(hasBlocks: Boolean): Dp = when {
-        this == FullWidth -> 0.dp
-        hasBlocks -> 16.dp
-        else -> 64.dp
-    }
+    fun proseWidth(page: Dp, wide: Boolean): Dp =
+        if (this == FullWidth || wide) page - 44.dp else minOf(page - 44.dp, page * .68f)
 
     companion object {
         /** MOSS Code's sessions run full width; a bot's conversation keeps its bubbles. */
@@ -112,7 +108,7 @@ enum class ReplyStyle {
 
 private sealed class Item {
     data class Divider(val key: String, val text: String) : Item()
-    data class Msg(val m: ChatMessage, val gapAbove: Boolean) : Item()
+    data class Msg(val m: ChatMessage, val gapAbove: Dp) : Item()
     data class CardItem(val card: Card) : Item()
     data object Status : Item()
 }
@@ -187,11 +183,19 @@ fun ConversationScreen(
         else -> (bot?.state ?: BotState.idle).faceMood
     }
     val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
+    val newestUser = model.messages.lastOrNull { it.role == MessageRole.user }?.id
     val rows = buildList<Item> {
         visible.forEachIndexed { i, m ->
             val prev = visible.getOrNull(i - 1)
             if (prev == null || m.at - prev.at > 30 * 60_000) add(Item.Divider("d-" + m.id, TimeText.divider(m.at, now)))
-            add(Item.Msg(m, prev != null && prev.role != m.role))
+            val gap = when {
+                prev == null -> 0.dp
+                prev.role == MessageRole.note || m.role == MessageRole.note -> 4.dp
+                (prev.role == MessageRole.user) != (m.role == MessageRole.user) -> 12.dp
+                else -> 0.dp
+            }
+            val mark = m.delivery?.visible(model.kind, m.id == newestUser)
+            add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gap))
         }
         waitingCards.forEach { add(Item.CardItem(it)) }
         if (busy) add(Item.Status)
@@ -316,7 +320,7 @@ fun ConversationScreen(
                         closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
                     }
                         .fadingEdges(list, top = headerHeight, bottom = composerH).testTag("conversation-list"),
-                    contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 14.dp),
+                    contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 16.dp),
                     // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
                 ) {
@@ -341,7 +345,7 @@ fun ConversationScreen(
                             is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                             } else MessageActions(item.m, model::replyTo) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = if (item.gapAbove) 6.dp else 0.dp), accent = botAccent, onOpenReplyFile = { f ->
+                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
@@ -352,7 +356,8 @@ fun ConversationScreen(
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) },
                                 modifier = Modifier.testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
-                            Item.Status -> TurnBubble(model.turnLine ?: "${bot?.name ?: "Session"} is ${mood.name}")
+                            Item.Status -> TurnBubble(model.turnLine ?: "${bot?.name ?: "Session"} is ${mood.name}",
+                                afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user)
                         }
                     }
                 }
@@ -390,7 +395,12 @@ fun ConversationScreen(
                 }
             },
             overlay = { composerH ->
-                if (positioned && list.canScrollForward && !pickerOpen && controlsOpen == null && !model.gone) {
+                val endHidden by remember(list, composerH, density) { derivedStateOf {
+                    val layout = list.layoutInfo
+                    val last = layout.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf false
+                    last.index < layout.totalItemsCount - 1 || last.offset + last.size > layout.viewportEndOffset - with(density) { composerH.roundToPx() }
+                } }
+                if (positioned && endHidden && list.canScrollForward && !pickerOpen && controlsOpen == null && !model.gone) {
                     val kind = when {
                         busy -> JumpKind.Thinking
                         model.answerRevision > seenAnswer -> JumpKind.Answer
@@ -560,11 +570,15 @@ internal fun MessageRow(
     val tint = accent?.takeIf { style.hasBubble }?.let { CardPalette.colour(it, c.dark) }
     when (message.role) {
         MessageRole.user -> Column(
-            modifier.fillMaxWidth().padding(start = 64.dp).semantics(mergeDescendants = true) {
+            modifier.fillMaxWidth().layout { measurable, bounds ->
+                val width = minOf(bounds.maxWidth, ((bounds.maxWidth + 44.dp.roundToPx()) * .71f).toInt())
+                val child = measurable.measure(bounds.copy(minWidth = width, maxWidth = width))
+                layout(bounds.maxWidth, child.height) { child.placeRelative(bounds.maxWidth - width, 0) }
+            }.semantics(mergeDescendants = true) {
                 val lead = (quote?.let { "Reply to $it. " } ?: "") + if (message.answersQuestion == null) "You: $body" else "Your answer: $body"
                 contentDescription = lead + (message.delivery?.let { ". ${it.label}" } ?: "")
                 // "Not delivered" is a status: announced when it appears.
-                if (message.delivery is Delivery.NotDelivered) liveRegion = LiveRegionMode.Polite
+                if (message.delivery is Delivery.NotDelivered || message.delivery == Delivery.Taken) liveRegion = LiveRegionMode.Polite
             },
             horizontalAlignment = Alignment.End,
         ) {
@@ -582,7 +596,7 @@ internal fun MessageRow(
             }
             if (quote != null) QuoteStrip(quote)
             Text(body, style = MossType.body, color = if (tint == null) c.userBubbleText else Color.Black,
-                modifier = Modifier.background(tint ?: c.userBubble, shape).padding(horizontal = 16.dp, vertical = 11.dp))
+                modifier = Modifier.background(tint ?: c.userBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp))
             message.delivery?.let { DeliveryMark(it) }
         }
         MessageRole.bot, MessageRole.agent -> {
@@ -591,7 +605,7 @@ internal fun MessageRow(
             val segments = remember(body, reply != null) {
                 if (reply == null) listOf(MarkdownParser.Segment.Prose(body)) else MarkdownParser.segments(body)
             }
-            Column(modifier.fillMaxWidth().padding(end = style.trailingInset(segments.any { it is MarkdownParser.Segment.Visual })), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (quote != null) QuoteStrip(quote)
                 var named = false
                 segments.forEachIndexed { n, segment ->
@@ -599,7 +613,16 @@ internal fun MessageRow(
                         is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
                             val first = !named
                             named = true
-                            Column((if (style == ReplyStyle.FullWidth) Modifier.fillMaxWidth() else Modifier).background(c.botBubble, shape).padding(horizontal = 16.dp, vertical = 11.dp),
+                            val wide = remember(segment.text) {
+                                MarkdownParser.parse(segment.text).any { it is MdBlock.ListBlock || it is MdBlock.Code || it == MdBlock.Rule } ||
+                                    segment.text.lineSequence().any { it.trim().startsWith('|') && it.count { ch -> ch == '|' } >= 2 }
+                            }
+                            val bubble = if (style == ReplyStyle.FullWidth || wide) Modifier.fillMaxWidth() else Modifier.layout { measurable, bounds ->
+                                val cap = style.proseWidth(bounds.maxWidth.toDp() + 44.dp, false).roundToPx().coerceIn(0, bounds.maxWidth)
+                                val child = measurable.measure(bounds.copy(minWidth = 0, maxWidth = cap))
+                                layout(child.width, child.height) { child.placeRelative(0, 0) }
+                            }
+                            Column(bubble.background(c.botBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
                                 if (first) message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }

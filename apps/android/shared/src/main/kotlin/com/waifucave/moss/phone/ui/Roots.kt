@@ -362,7 +362,7 @@ fun MossApp(
                                 stack.removeAt(stack.lastIndex)
                             }
                             is MossDest.Preferences -> SettingsScreen(
-                                model = remember(dest.bot.id) { SettingsModel(client, appVersion(context), PhoneApp.moss) },
+                                model = remember(dest.bot.id) { SettingsModel(client, appVersion(context), PhoneApp.moss, dest.bot, bots::savedLook) },
                                 appName = "MOSS", bot = bots.rows.firstOrNull { it.id == dest.bot.id }?.bot ?: dest.bot,
                                 onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) })
                             MossDest.Settings -> SettingsScreen(
@@ -608,7 +608,10 @@ fun MossCodeApp(
                     }
                 }
 
-                CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
+                LaunchedEffect(settings) { settings.run() }
+                val shardText = settings.shardText
+                val design = remember(shardText) { readShard(shardText) }
+                CompositionLocalProvider(LocalShard provides design, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
                     PhoneTabs(codeTabs, page, ::changeTab, enabled = top == CodeDest.Home || top is CodeDest.Session) {
                             BackStack(stack) { dest ->
                                 when (dest) {
@@ -647,7 +650,7 @@ fun MossCodeApp(
                                     }
                                     CodeDest.Settings -> SettingsScreen(
                                         model = settings,
-                                        appName = "MOSS Code",
+                                        appName = "MOSS Code", settingsFollowed = true,
                                         onUnpaired = {
                                             bar.forgetAll()
                                             applyHostChange(null, hostID, keepSettings = false)
@@ -696,7 +699,7 @@ class CardOwners(private val bots: Map<String, String>, private val sessions: Ma
     fun of(card: Card): String {
         card.bot?.let { id -> return bots[id] ?: "A bot" }
         card.session?.let { id -> return sessions[id]?.takeIf { it.isNotBlank() } ?: if (id in sessions) "A coding session" else "A session" }
-        return "Your computer"
+        return "Your environment"
     }
 }
 

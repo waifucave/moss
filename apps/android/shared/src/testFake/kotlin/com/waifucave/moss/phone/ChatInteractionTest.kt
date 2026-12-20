@@ -38,12 +38,29 @@ class QuoteModelTest {
         assertEquals(null to "> a\n> b", MessageQuote.split("> a\n> b"))
     }
 
+    @Test fun onlyConfirmedLooksReachTheBotList() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.quiet)
+        val bots = BotsListModel(client, MemoryPinStore())
+        bots.load()
+        fun alpha() = bots.rows.first { it.id == "alpha" }.bot
+        val before = alpha()
+        val model = SettingsModel(client, "1", PhoneApp.moss, before, bots::savedLook)
+        model.load()
+        val entry = requireNotNull(model.entry("bot:alpha.material"))
+        client.refuseNextSetting = "Try again"
+        model.choose(entry, SettingValue.Text("glow"))
+        assertEquals(before, alpha())
+        model.choose(entry, SettingValue.Text("glow"))
+        assertEquals(before.face?.copy(material = "glow"), alpha().face)
+        assertEquals(alpha().face, client.bots().first { it.id == "alpha" }.face)
+    }
+
     @Test fun appSearchExcludesBotRowsAndLookIsFirst() = runTest {
         val model = SettingsModel(FakeEngineClient(FakeEngineClient.Scenario.quiet), "1", PhoneApp.moss)
         model.load()
         assertTrue(model.appSections.flatMap { it.entries }.none { it.belongs is SettingBelongs.Bot })
         assertEquals(listOf("look", "conversation"), model.botTabs("alpha").map { it.id })
-        assertEquals(listOf("bot:alpha.name", "bot:alpha.color", "bot:alpha.material"), model.botTabs("alpha").first().entries.map { it.id })
+        assertEquals(listOf("bot:alpha.name", "bot:alpha.shape", "bot:alpha.color", "bot:alpha.material", "bot:alpha.eyes", "bot:alpha.temper"), model.botTabs("alpha").first().entries.map { it.id })
         val material = requireNotNull(model.entry("bot:alpha.material"))
         assertEquals(listOf("Flat", "Glow"), model.choices(material).map { it.title })
         model.choose(material, SettingValue.Text("glow"))
@@ -66,6 +83,15 @@ class ChatInteractionTest {
         }
         compose.waitForIdle()
         return c
+    }
+
+    @Test fun onlyTheLatestAcknowledgedMessageIsReadAsSeen() {
+        val c = chat(top = false)
+        compose.runOnIdle { c.hear("s_alpha", ChatMessage("seen-a", MessageRole.user, "First", SampleData.now + 1, delivery = Delivery.Taken)) }
+        compose.onNodeWithContentDescription("You: First. Seen").assertIsDisplayed()
+        compose.runOnIdle { c.hear("s_alpha", ChatMessage("seen-b", MessageRole.user, "Second", SampleData.now + 2)) }
+        compose.onNodeWithContentDescription("You: First. Seen").assertDoesNotExist()
+        compose.onNodeWithContentDescription("You: Second").assertIsDisplayed()
     }
 
     @Test fun incomingActivityKeepsTheReadersPlaceUntilTheyJump() {
@@ -192,10 +218,11 @@ class ChatInteractionTest {
         val y = first.fetchSemanticsNode().boundsInRoot.top
         compose.onNodeWithContentDescription("Files").performClick()
         compose.onNodeWithTag("tab-Files").assertIsSelected()
-        compose.onNodeWithContentDescription("Routines").performClick()
+        compose.onNodeWithTag("tab-Chat").assertIsNotSelected()
+        compose.onNodeWithContentDescription("Routines").performClick().assertIsSelected()
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
         compose.onNodeWithText("Last run", substring = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Chat").performClick()
+        compose.onNodeWithContentDescription("Chat").performClick().assertIsSelected()
         compose.waitForIdle()
         assertEquals(y, first.fetchSemanticsNode().boundsInRoot.top, 1f)
     }
@@ -207,10 +234,28 @@ class ChatInteractionTest {
         compose.onNodeWithText("Weekly review").assertIsDisplayed()
     }
 
+    @Test fun materialSwatchesFollowAllSixOfferedChoices() {
+        val choices = (1..6).map { SettingChoice(SettingValue.Text("finish-$it"), "Finish $it") }
+        var chosen: SettingChoice? = null
+        compose.setContent {
+            MossTheme(false) {
+                CompositionLocalProvider(LocalStill provides true) {
+                    MaterialSwatches(SampleData.bots.first(), choices, choices.first().value, true) { chosen = it }
+                }
+            }
+        }
+        compose.onNodeWithTag("material-finish-1").assertIsSelected()
+        choices.forEach { choice ->
+            compose.onNodeWithTag("material-" + choice.value.editableText).assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals(choice, chosen) }
+        }
+    }
+
     @Test fun holdingTheHeaderOpensLook() {
         chat()
         compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
         compose.onNodeWithText("Look").assertIsSelected()
+        compose.onNodeWithTag("look-preview").assertIsDisplayed()
         compose.onNodeWithText("This phone").assertDoesNotExist()
     }
 

@@ -50,7 +50,7 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
     var showLevel by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     if (showLevel) AlertDialog(onDismissRequest = { showLevel = false }, title = { Text("Approval level") },
-        text = { Text("The new session follows your computer’s level. You can change it once the session starts.") },
+        text = { Text("The new session follows your environment’s level. You can change it once the session starts.") },
         confirmButton = { TextButton(onClick = { showLevel = false }) { Text("Done") } })
     LaunchedEffect(model) { if (model.backends.isEmpty()) model.load() }
     Scaffold(containerColor = c.background, topBar = {

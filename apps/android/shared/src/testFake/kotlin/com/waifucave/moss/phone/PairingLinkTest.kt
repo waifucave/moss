@@ -157,7 +157,7 @@ class PairingLinkTest {
             scanned.scanned(text)
             assertEquals(text, PairingModel.Step.Failed(PairingError.unreadableCode), scanned.step)
         }
-        assertEquals("That isn't a MOSS pairing code. Scan the code your computer shows.", PairingError.unreadableCode.message)
+        assertEquals("That isn't a MOSS pairing code. Scan the code your environment shows.", PairingError.unreadableCode.message)
         assertEquals(0, c.pairingDials)
     }
 
@@ -185,7 +185,7 @@ class PairingLinkTest {
         opened.opened("https://moss.waifucave.com/pair/moss#moss-pair:expired")
         opened.goOn()
         assertEquals(PairingModel.Step.Failed(PairingError.expired), opened.step)
-        assertEquals("That code has expired. Show a new one on your computer.", PairingError.expired.message)
+        assertEquals("That code has expired. Show a new one on your environment.", PairingError.expired.message)
     }
 
     @Test fun aLinkDoesNotInterruptWordsOnScreenButReplacesAFailedTry() = runTest {

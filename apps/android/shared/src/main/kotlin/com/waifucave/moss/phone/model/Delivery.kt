@@ -5,6 +5,7 @@ package com.waifucave.moss.phone.model
  * `conversation/client/project.ts`, `messages/DeliveryMark.tsx`). The four words live here, in one place.
  */
 object DeliveryWords {
+    const val seen = "Seen"
     const val queued = "Queued"
     const val notDelivered = "Not delivered"
     const val notRun = "Not run"
@@ -21,6 +22,10 @@ object DeliveryWords {
 
 /** A mark on the person's own message: it waits for the next turn, or it was dropped. No mark: nothing is drawn. */
 sealed class Delivery {
+    data object Taken : Delivery()
+    fun visible(kind: ConversationKind, newest: Boolean): Delivery? =
+        takeUnless { it == Taken && (kind != ConversationKind.bot || !newest) }
+
     data object Queued : Delivery()
     data class NotDelivered(val why: String? = null) : Delivery()
 
@@ -31,14 +36,14 @@ sealed class Delivery {
     /** The leading words: "Not delivered", or "Not run" for a Stop; `null` for Queued. Only "Not delivered" is in danger tone ([danger]). */
     val word: String?
         get() = when (this) {
-            Queued -> null
+            Queued, Taken -> null
             is NotDelivered -> if (stopped) DeliveryWords.notRun else DeliveryWords.notDelivered
         }
 
     /** What follows the word, after ": ". */
     val detail: String?
         get() = when (this) {
-            Queued -> null
+            Queued, Taken -> null
             is NotDelivered -> if (stopped) DeliveryWords.stoppedBeforeRunText else why?.takeIf { it.isNotBlank() }
         }
 
@@ -49,6 +54,7 @@ sealed class Delivery {
     /** The whole line, as it is read aloud. */
     val label: String
         get() = when (this) {
+            Taken -> DeliveryWords.seen
             Queued -> DeliveryWords.queued
             is NotDelivered -> listOfNotNull(word, detail).joinToString(": ")
         }
@@ -62,12 +68,13 @@ data class MarkChange(val seq: Long, val mark: Delivery?)
 
 /**
  * The marks of one conversation's messages over the log's events, in the desktop's rules (`DeliveryLog`, `apps/moss/src/main/engine.ts`):
- * a message that arrived `queued` is Queued; `taken` and a `turn_started` naming it clear any earlier mark; `waiting` makes it Queued;
+ * a message that arrived `queued` is Queued; `taken` and a `turn_started` naming it replace earlier marks; `waiting` makes it Queued;
  * `not_delivered` drops it with the engine's why. Messages are named by the seq of the event they were first shown as. What each event
  * said is kept, by message (`said`), whether or not the message is shown: the latest event by its own seq wins, whichever page of the log
  * it was read with, and a message read again from an older page never gets back a mark a newer event settled.
  */
-class DeliveryTracker(private val cap: Int = 4000) {
+class DeliveryTracker(private val cap: Int = 4000, recordTaken: Boolean = false) {
+    private val acknowledged = if (recordTaken) Delivery.Taken else null
     private class Said(val at: Long, val mark: Delivery?)
 
     /** Each shown message's mark as it arrived. */
@@ -84,12 +91,12 @@ class DeliveryTracker(private val cap: Int = 4000) {
 
     fun mark(seq: Long): Delivery? = said[seq]?.mark ?: if (said.containsKey(seq)) null else shown[seq]
 
-    /** A turn started (event [at]) with these messages: no mark stays on them. */
-    fun turnStarted(seqs: List<Long>, at: Long): List<MarkChange> = seqs.mapNotNull { apply(it, at, null) }
+    /** A turn started (event [at]) with these messages: only MOSS keeps the acknowledgement. */
+    fun turnStarted(seqs: List<Long>, at: Long): List<MarkChange> = seqs.mapNotNull { apply(it, at, acknowledged) }
 
     fun delivery(seqs: List<Long>, change: DeliveryChange, why: String?, at: Long): List<MarkChange> = seqs.mapNotNull {
         apply(it, at, when (change) {
-            DeliveryChange.taken -> null
+            DeliveryChange.taken -> acknowledged
             DeliveryChange.waiting -> Delivery.Queued
             DeliveryChange.notDelivered -> Delivery.NotDelivered(why?.trim()?.takeIf { w -> w.isNotEmpty() })
         })

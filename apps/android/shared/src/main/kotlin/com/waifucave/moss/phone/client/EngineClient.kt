@@ -195,4 +195,4 @@ data class LevelChange(val appliesWhenTurnEnds: Boolean = false)
 class LevelNotOffered : Exception(com.waifucave.moss.phone.model.PermissionLevel.UPDATE_LINE)
 
 /** A client that cannot keep session icons. */
-class IconsNotKept : Exception("This computer's MOSS can't keep icons yet.")
+class IconsNotKept : Exception("MOSS on this environment can't keep icons yet.")

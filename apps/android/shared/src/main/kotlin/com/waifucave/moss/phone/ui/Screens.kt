@@ -83,7 +83,7 @@ fun PairingScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { Text(if (onCancel != null) "Add a host" else "Pair with your computer", style = MossType.title) },
+                title = { Text(if (onCancel != null) "Add a host" else "Pair with your environment", style = MossType.title) },
                 navigationIcon = {
                     if (onCancel != null && !waiting) {
                         RoundButton(Icons.Filled.Close, "Cancel", onClick = onCancel)
@@ -111,7 +111,7 @@ fun PairingScreen(
         ) {
             when (val step = model.step) {
                 PairingModel.Step.Scanning, PairingModel.Step.Checking -> {
-                    Text("On your computer, open $appName and choose Pair a phone. Then point this camera at the code.",
+                    Text("On your environment, open $appName and choose Pair a phone. Then point this camera at the code.",
                         style = MossType.body, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                     Spacer(Modifier.height(20.dp))
                     Box(
@@ -148,7 +148,7 @@ fun PairingScreen(
                     }
                 }
                 is PairingModel.Step.Confirming -> Words(step.proposal)
-                PairingModel.Step.AskingLink -> Done(Icons.Outlined.QrCodeScanner, "Pair this phone with a computer?", "Go on only if this code is on your own computer's screen.")
+                PairingModel.Step.AskingLink -> Done(Icons.Outlined.QrCodeScanner, "Pair this phone with an environment?", "Go on only if this code is on your own environment's screen.")
                 is PairingModel.Step.Paired -> Done(Icons.Outlined.CheckCircle, "Paired with ${step.computer.name}", "This phone can now see $appName and answer cards from it.")
                 is PairingModel.Step.Failed -> Done(Icons.Outlined.ErrorOutline, null, step.error.message)
             }
@@ -188,7 +188,7 @@ private fun Words(p: PairingProposal) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    Text("Check these words and confirm on your computer.", style = MossType.footnote, color = c.secondary)
+    Text("Check these words and confirm on your environment.", style = MossType.footnote, color = c.secondary)
 }
 
 @Composable
@@ -286,7 +286,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text),
                         )
                     }
-                    Text("Folders of your existing sessions come first. A path is the folder's place on your computer.", style = MossType.footnote,
+                    Text("Folders of your existing sessions come first. A path is the folder's place on your environment.", style = MossType.footnote,
                         color = c.secondary, modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
                     model.errorText?.let { e ->
                         Row(Modifier.padding(horizontal = 32.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -332,7 +332,7 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text, focusedLabelColor = c.text),
             )
-            Text("The bot is made on ${computer ?: "your computer"} and its conversation opens here.", style = MossType.footnote, color = c.secondary,
+            Text("The bot is made on ${computer ?: "your environment"} and its conversation opens here.", style = MossType.footnote, color = c.secondary,
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp))
             Spacer(Modifier.height(16.dp))
             val o = model.options

@@ -91,7 +91,7 @@ class ComposerControlsLogicTest {
         val unknown = model(c) { it.copy(level = "from-a-newer-engine") }
         assertNull(unknown.level)
         assertEquals("Follows Studio's level", PermissionLevel.followsLine(absent.computerName))
-        assertEquals("Follows your computer's level", PermissionLevel.followsLine(null))
+        assertEquals("Follows your environment's level", PermissionLevel.followsLine(null))
         assertEquals("ask-risky", model(c).level)
     }
 
@@ -136,7 +136,7 @@ class ComposerControlsLogicTest {
         val m = model(c)
         val before = m.level
         m.setPermission(PermissionLevel.ReadOnly)
-        assertEquals("Update MOSS on the computer to change this here.", m.permissionNote)
+        assertEquals("Update MOSS on the environment to change this here.", m.permissionNote)
         assertEquals(before, m.level)
     }
 

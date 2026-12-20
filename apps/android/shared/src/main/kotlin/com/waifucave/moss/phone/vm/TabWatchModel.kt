@@ -143,7 +143,7 @@ class TabWatchModel(
         if (!held) return
         held = false
         try { w.giveBack() } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            controlNote = "Your computer didn't hear that the tab was given back."
+            controlNote = "Your environment didn't hear that the tab was given back."
         }
     }
 
@@ -353,9 +353,9 @@ class TabWatchModel(
         fun words(reason: TabEndReason): String = when (reason) {
             TabEndReason.stopped -> "The tab stopped being shared."
             TabEndReason.closed -> "The tab was closed."
-            TabEndReason.failed -> "Your computer couldn't keep showing this tab."
-            TabEndReason.linkLost -> "The connection to your computer was lost."
-            TabEndReason.broken -> "Your computer sent something this phone couldn't show."
+            TabEndReason.failed -> "Your environment couldn't keep showing this tab."
+            TabEndReason.linkLost -> "The connection to your environment was lost."
+            TabEndReason.broken -> "Your environment sent something this phone couldn't show."
         }
     }
 }

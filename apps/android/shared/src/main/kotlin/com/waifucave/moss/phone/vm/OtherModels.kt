@@ -108,11 +108,11 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
             return id
         } catch (e: StartException) {
             errorText = when (e.error) {
-                StartError.folderRefused -> "That folder can't be used. Pick a folder of your computer's, not MOSS's own."
+                StartError.folderRefused -> "That folder can't be used. Choose a folder outside the MOSS directory on your environment."
                 StartError.notInstalled -> "That agent isn't installed on $computer."
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            errorText = "Can't reach your computer. Nothing was started."
+            errorText = "Can't reach your environment. Nothing was started."
         } finally { starting = false }
         return null
     }
@@ -210,10 +210,10 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
 
 val PairingError.message: String
     get() = when (this) {
-        PairingError.unreadableCode -> "That isn't a MOSS pairing code. Scan the code your computer shows."
-        PairingError.expired -> "That code has expired. Show a new one on your computer."
-        PairingError.wordsDoNotMatch -> "The computer declined or cancelled pairing. This phone wasn’t added."
-        PairingError.unreachable -> "Can't reach your computer. Is it on and nearby?"
+        PairingError.unreadableCode -> "That isn't a MOSS pairing code. Scan the code your environment shows."
+        PairingError.expired -> "That code has expired. Show a new one on your environment."
+        PairingError.wordsDoNotMatch -> "The environment declined or cancelled pairing. This phone wasn’t added."
+        PairingError.unreachable -> "Can't reach your environment. Is it on and nearby?"
         PairingError.openInMoss -> "That code is for MOSS. Open MOSS on this phone to pair it."
         PairingError.openInMossCode -> "That code is for MOSS Code. Open MOSS Code on this phone to pair it."
     }
@@ -247,6 +247,8 @@ class SettingsModel(
     private val client: EngineClient,
     val version: String,
     val app: PhoneApp = PhoneApp.moss,
+    private val editingBot: Bot? = null,
+    private val savedLook: (SettingsEntry) -> Unit = {},
 ) {
     val olderMossLine = "Update MOSS on this environment to view and change its settings here."
 
@@ -286,7 +288,10 @@ class SettingsModel(
     private val listener = Listener()
 
     val selectedList: SettingsComputerList?
-        get() = environments.firstOrNull { it.computer == selectedEnvironment }
+        get() = if (editingBot != null) environments.firstOrNull { env ->
+            (editingBot.computer.isNullOrEmpty() || env.computer == editingBot.computer) &&
+                env.entries.any { it.belongs == SettingBelongs.Bot(editingBot.id) && it.section == "bot:${editingBot.id}" }
+        } else environments.firstOrNull { it.computer == selectedEnvironment }
             ?: environments.firstOrNull { it.isSelf }
             ?: environments.firstOrNull()
 
@@ -312,9 +317,15 @@ class SettingsModel(
             }
         }
 
+    private val shardId = "plugin:moss/shell.appearance.shard"
+    val shardText: String?
+        get() = environments.firstOrNull { it.isSelf }?.entries?.firstOrNull {
+            it.id == shardId && it.shown(PhoneApp.code) && it.belongs == SettingBelongs.Person
+        }?.let { (it.value as? SettingValue.Text)?.value }
+
     val appSections: List<SettingsSectionGroup>
         get() = sections.filterNot { it.id.startsWith("bot:") }.mapNotNull { section ->
-            val rows = section.entries.filterNot { it.belongs is SettingBelongs.Bot }
+            val rows = section.entries.filterNot { it.belongs is SettingBelongs.Bot || it.id == shardId }
             if (rows.isEmpty()) null else section.copy(entries = rows)
         }
 
@@ -334,7 +345,7 @@ class SettingsModel(
         return groups.mapNotNull { (key, rows) ->
             if (rows.isEmpty() && key != "look") return@mapNotNull null
             val title = when (key) { "look" -> "Look"; "conversation" -> "Conversation"; else -> sectionTitle(key, rows) }
-            SettingsSectionGroup(key, title, rows)
+            SettingsSectionGroup(key, title, if (key == "look") rows.sortedBy { lookFields.indexOf(it.id.removePrefix(prefix)).let { n -> if (n < 0) Int.MAX_VALUE else n } } else rows)
         }
     }
 
@@ -597,6 +608,8 @@ class SettingsModel(
         try {
             val updated = client.settingsSet(env, entry.id, value, confirmed)
             replace(updated, env)
+            if (editingBot != null && updated.id == entry.id && env == selectedList?.computer &&
+                updated.belongs == SettingBelongs.Bot(editingBot.id)) savedLook(updated)
             if (entry.knownKind != SettingKind.secret) {
                 drafts = drafts - key
             }
@@ -710,7 +723,7 @@ class NewBotModel(private val client: EngineClient) {
         creating = true
         return try { client.createBot(name.trim(), model).also { errorText = null } }
         catch (e: EngineRefusal) { errorText = e.message; null }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "The bot wasn't made. Check that your computer is on and try again."; null }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "The bot wasn't made. Check that your environment is on and try again."; null }
         finally { creating = false }
     }
 }

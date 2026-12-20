@@ -349,7 +349,7 @@ fun BotsScreen(
             }
             when {
                 !model.loaded -> Loading(Modifier.align(Alignment.Center))
-                model.rows.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.SentimentSatisfied, "No bots yet", "Make a bot on your computer and it shows here.",
+                model.rows.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.SentimentSatisfied, "No bots yet", "Make a bot on your environment and it shows here.",
                     modifier = Modifier.align(Alignment.Center))
                 searching && !reading && !incomplete && found.isEmpty() && matches.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
                     modifier = Modifier.align(Alignment.Center))
@@ -398,7 +398,7 @@ private fun BotListRow(row: BotRow, now: Long, waiting: Boolean, pinned: Boolean
     val large = largeText()
     var menu by remember { mutableStateOf(false) }
     val line = row.statusLine ?: when (row.bot.state) {
-        BotState.asleep -> row.summary?.last?.text ?: "Asleep: no computer that can run it is on."
+        BotState.asleep -> row.summary?.last?.text ?: "Asleep: no environment is available to run it."
         BotState.paused -> "Paused"
         else -> row.summary?.last?.text ?: "No messages yet"
     }
@@ -525,7 +525,7 @@ fun SessionsScreen(
                     }
                     when {
                         !model.loaded -> Loading(Modifier.align(Alignment.Center))
-                        model.groups.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.Terminal, "No sessions", "Start one here, or on your computer.",
+                        model.groups.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.Terminal, "No sessions", "Start one here, or on your environment.",
                             "New session" to onNew, Modifier.align(Alignment.Center))
                         searching && q.isNotEmpty() && groups.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
                             modifier = Modifier.align(Alignment.Center))

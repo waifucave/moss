@@ -71,7 +71,7 @@ class ScreenWatchTest {
     @Test fun aComputerWithNoScreenSaysWhy() = runTest {
         val m = ScreenDisplaysModel(FakeEngineClient(Scenario.idle))
         m.load()
-        assertEquals(ScreenDisplaysModel.State.Empty("Your computer can't share its screen: screen control is not on this computer yet"), m.state)
+        assertEquals(ScreenDisplaysModel.State.Empty("Your environment can't share its screen: screen control is not on this environment yet"), m.state)
         val bare = ScreenDisplaysModel(FakeEngineClient(Scenario.screenShare).also { it.screens.displays = emptyList() })
         bare.load()
         assertEquals("a list that is empty for no reason", ScreenDisplaysModel.State.Empty(ScreenDisplaysModel.noDisplayWords), bare.state)
@@ -85,7 +85,7 @@ class ScreenWatchTest {
         val down = FakeEngineClient(Scenario.screenShare).also { it.failNext = Exception("down") }
         val u = ScreenDisplaysModel(down)
         u.load()
-        assertEquals(ScreenDisplaysModel.State.Failed("Your computer can't be reached right now."), u.state)
+        assertEquals(ScreenDisplaysModel.State.Failed("Your environment can't be reached right now."), u.state)
     }
 
     @Test fun aComputerThatSharesNothingRefusesAWatch() = runTest {
@@ -121,17 +121,17 @@ class ScreenWatchTest {
     }
 
     @Test fun theEndIsSaidInPlainWords() = runTest {
-        assertEquals("Your computer stopped sharing its screen.", ScreenWatchModel.words(TabEndReason.stopped, null))
-        assertEquals("Your computer stopped sharing its screen.", ScreenWatchModel.words(TabEndReason.closed, null))
-        assertEquals("Your computer couldn't keep sharing its screen.", ScreenWatchModel.words(TabEndReason.failed, null))
-        assertEquals("The connection to your computer was lost.", ScreenWatchModel.words(TabEndReason.linkLost, null))
-        assertEquals("Your computer sent something this phone couldn't show.", ScreenWatchModel.words(TabEndReason.broken, null))
-        assertEquals("a message of a stopped screen is not added", "Your computer stopped sharing its screen.", ScreenWatchModel.words(TabEndReason.stopped, "x"))
+        assertEquals("Your environment stopped sharing its screen.", ScreenWatchModel.words(TabEndReason.stopped, null))
+        assertEquals("Your environment stopped sharing its screen.", ScreenWatchModel.words(TabEndReason.closed, null))
+        assertEquals("Your environment couldn't keep sharing its screen.", ScreenWatchModel.words(TabEndReason.failed, null))
+        assertEquals("The connection to your environment was lost.", ScreenWatchModel.words(TabEndReason.linkLost, null))
+        assertEquals("Your environment sent something this phone couldn't show.", ScreenWatchModel.words(TabEndReason.broken, null))
+        assertEquals("a message of a stopped screen is not added", "Your environment stopped sharing its screen.", ScreenWatchModel.words(TabEndReason.stopped, "x"))
         val r = ScreenRig(backgroundScope)
         r.model.start(); testScheduler.runCurrent()
         r.watch.end(TabEndReason.failed, "the screen helper stopped"); testScheduler.runCurrent()
         assertEquals(
-            ScreenWatchModel.State.Ended("Your computer couldn't keep sharing its screen. It said: the screen helper stopped"), r.model.state,
+            ScreenWatchModel.State.Ended("Your environment couldn't keep sharing its screen. It said: the screen helper stopped"), r.model.state,
         )
         assertFalse("an ended watch takes no input", r.model.canControl)
         assertEquals("the last picture stays on screen", 2, r.model.framesShown)
@@ -141,7 +141,7 @@ class ScreenWatchTest {
         val r = ScreenRig(backgroundScope)
         r.model.start(); testScheduler.runCurrent()
         r.watch.linkDrops(); testScheduler.runCurrent()
-        assertEquals(ScreenWatchModel.State.Ended("The connection to your computer was lost."), r.model.state)
+        assertEquals(ScreenWatchModel.State.Ended("The connection to your environment was lost."), r.model.state)
     }
 
     @Test fun aWatchThatCannotStartSaysSo() = runTest {
@@ -195,7 +195,7 @@ class ScreenWatchTest {
         val r = ScreenRig(backgroundScope)
         r.client.screens.gateWatch()
         r.model.start(); testScheduler.runCurrent()
-        assertTrue("no watch yet: the computer hasn't answered", r.client.screens.watches.isEmpty())
+        assertTrue("no watch yet: the environment hasn't answered", r.client.screens.watches.isEmpty())
         r.model.stop(); testScheduler.runCurrent()
         r.client.screens.releaseWatch(); testScheduler.runCurrent()
         assertTrue("the late answer started nothing", r.client.screens.watches.isEmpty())
@@ -225,7 +225,7 @@ class ScreenWatchTest {
         val words = "Screen viewing isn't allowed on this Mac yet: allow Screen Recording for MOSS Screen in MOSS's Settings"
         val refused = ScreenRig(backgroundScope) { failNext = ScreenRefused(words) }
         refused.model.start(); testScheduler.runCurrent()
-        assertEquals("the computer's sentence", ScreenWatchModel.State.Failed(words), refused.model.state)
+        assertEquals("the environment's sentence", ScreenWatchModel.State.Failed(words), refused.model.state)
         val empty = ScreenRig(backgroundScope) { failNext = ScreenRefused("") }
         empty.model.start(); testScheduler.runCurrent()
         assertEquals("an empty refusal", ScreenWatchModel.State.Failed(ScreenWatchModel.notWatchableWords), empty.model.state)
@@ -235,7 +235,7 @@ class ScreenWatchTest {
         assertEquals("the list shows the sentence too", ScreenDisplaysModel.State.Failed(words), list.state)
         val blank = ScreenDisplaysModel(FakeEngineClient(Scenario.screenShare).also { it.failNext = ScreenRefused("") })
         blank.load()
-        assertEquals(ScreenDisplaysModel.State.Failed("Your computer can't be reached right now."), blank.state)
+        assertEquals(ScreenDisplaysModel.State.Failed("Your environment can't be reached right now."), blank.state)
     }
 
     @Test fun watchAgainStartsASecondWatch() = runTest {
@@ -296,7 +296,7 @@ class ScreenWatchTest {
         testScheduler.runCurrent()
         assertEquals(Pt(100.0, 40.0), r.model.cursor)
         assertEquals(Place(24.0, 8.0, 3.0, 4.5), r.model.cursorFrame(SURFACE))
-        assertEquals("the phone's pointer follows the computer's", Pt(100.0, 40.0), r.model.pointer.position)
+        assertEquals("the phone's pointer follows the environment's", Pt(100.0, 40.0), r.model.pointer.position)
     }
 
     @Test fun aCursorNamingAShapeNotSentYetIsNotDrawnUntilItArrives() = runTest {
@@ -340,7 +340,7 @@ class ScreenWatchTest {
         assertEquals(emptyList<ScreenInput>(), p.handle(ScreenGesture.Pan(GesturePhase.ended, at, Pt.zero), SURFACE, 10.0))
         assertEquals("a two-finger tap is a right click", listOf(down(ScreenButton.right, 1440.0, 0.0), up(ScreenButton.right, 1440.0, 0.0)),
             p.handle(ScreenGesture.TwoFingerTap(at), SURFACE, 20.0))
-        assertEquals("two fingers dragged down scroll the computer's view up: a positive wheel, in display points",
+        assertEquals("two fingers dragged down scroll the environment's view up: a positive wheel, in display points",
             listOf<ScreenInput>(ScreenInput.Wheel(0.0, 40.0)), p.handle(ScreenGesture.Scroll(at, 0.0, 10.0), SURFACE, 30.0))
         assertEquals(emptyList<ScreenInput>(), p.handle(ScreenGesture.Scroll(at, 0.0, 0.0), SURFACE, 30.0))
         // Held, then dragged: the button goes down, the pointer moves with it, and it comes up at the end.
@@ -412,7 +412,7 @@ class ScreenWatchTest {
         assertEquals("a pointer on another display is brought to this one's edge", Pt(0.0, 900.0), p.position)
         p.handle(ScreenGesture.Press(GesturePhase.began, Pt.zero, Pt.zero), SURFACE, 0.0)
         p.follow(Pt(5.0, 5.0))
-        assertEquals("the computer's late reports don't pull a drag back", Pt(0.0, 900.0), p.position)
+        assertEquals("the environment's late reports don't pull a drag back", Pt(0.0, 900.0), p.position)
     }
 
     @Test fun theDirectTouchSwitchChangesWhatATapDoes() = runTest {
@@ -436,7 +436,7 @@ class ScreenWatchTest {
         code(KeyEvent.KEYCODE_ENTER, 36, "return")
         code(KeyEvent.KEYCODE_NUMPAD_ENTER, 76, "keypad enter")
         code(KeyEvent.KEYCODE_ESCAPE, 53, "escape")
-        code(KeyEvent.KEYCODE_DEL, 51, "backspace is the computer's delete")
+        code(KeyEvent.KEYCODE_DEL, 51, "backspace is the environment's delete")
         code(KeyEvent.KEYCODE_FORWARD_DEL, 117, "forward delete")
         code(KeyEvent.KEYCODE_TAB, 48, "tab")
         code(KeyEvent.KEYCODE_SPACE, 49, "space")
@@ -467,7 +467,7 @@ class ScreenWatchTest {
     @Test fun modifiersAreNamedInAFixedOrderAndCapsLockIsNone() {
         assertEquals(listOf(ScreenModifier.shift, ScreenModifier.command), ScreenKeys.flags(KeyEvent.META_META_ON or KeyEvent.META_SHIFT_ON))
         assertEquals(listOf(ScreenModifier.control, ScreenModifier.option), ScreenKeys.flags(KeyEvent.META_ALT_ON or KeyEvent.META_CTRL_ON))
-        assertEquals("caps lock is not a modifier the computer takes", emptyList<ScreenModifier>(), ScreenKeys.flags(KeyEvent.META_CAPS_LOCK_ON))
+        assertEquals("caps lock is not a modifier the environment takes", emptyList<ScreenModifier>(), ScreenKeys.flags(KeyEvent.META_CAPS_LOCK_ON))
         assertEquals(emptyList<ScreenModifier>(), ScreenKeys.flags(0))
         assertEquals(listOf(53, 48, 123, 126, 125, 124), ScreenKeys.Soft.entries.map { it.code })
     }

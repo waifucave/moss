@@ -92,7 +92,7 @@ object Sealed {
  */
 val CARD_FIELDS = listOf("title", "what", "command", "computer", "risk", "reason", "source", "host", "paths", "detail", "expires", "rule")
 val CARD_FIELD_LABELS = mapOf(
-    "title" to "What", "what" to "Tool", "command" to "Command", "computer" to "Computer", "risk" to "Risk", "reason" to "Why",
+    "title" to "What", "what" to "Tool", "command" to "Command", "computer" to "Environment", "risk" to "Risk", "reason" to "Why",
     "source" to "From", "host" to "Site", "paths" to "Files", "detail" to "Everything it sends", "expires" to "Expires", "rule" to "What \"Always allow\" covers",
 )
 
@@ -347,8 +347,8 @@ fun CardView(
         if (changed) Text("This card changed while it was shown. Read it again before you answer.", style = MossType.footnote, color = c.secondary)
         if (!card.drawable()) {
             // A field this build can't draw: the person would approve less than what they were asked. No buttons.
-            Text("Answer this one on your computer: it holds something this phone can't show.", style = MossType.footnote, color = c.secondary,
-                modifier = Modifier.semantics { contentDescription = "Answer this one on your computer" })
+            Text("Answer this one on your environment: it holds something this phone can't show.", style = MossType.footnote, color = c.secondary,
+                modifier = Modifier.semantics { contentDescription = "Answer this one on your environment" })
         } else if (note == null && unopened.isNotEmpty()) {
             Text("Some of this card is cut short. Open each \"Show all\" above to allow.", style = MossType.footnote, color = c.secondary,
                 modifier = Modifier.semantics { contentDescription = "Open each cut part to allow" })

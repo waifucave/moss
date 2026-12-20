@@ -59,7 +59,7 @@ class KeyboardMotionTest {
         for ((px, last, top) in samples) {
             assertEquals("composer moved with inset $px", start.third - px, top, 1f)
             assertEquals("last message moved with inset $px", start.second - px, last, 1f)
-            assertEquals("message gap at $px", 14 * scale, top - last, 1f)
+            assertEquals("message gap at $px", 16 * scale, top - last, 1f)
         }
         compose.mainClock.autoAdvance = true
     }

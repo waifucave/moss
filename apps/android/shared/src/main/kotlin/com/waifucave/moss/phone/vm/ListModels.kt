@@ -68,9 +68,9 @@ internal class Listener {
     }
 }
 
-const val UNREACHABLE_TEXT = "Can't reach your computer."
+const val UNREACHABLE_TEXT = "Can't reach your environment."
 /** A question call two of whose questions read the same: one answer would stand for both, so it is answered on the computer. */
-const val SAME_TEXT = "Answer this one on your computer: two of its questions read the same."
+const val SAME_TEXT = "Answer this one on your environment: two of its questions read the same."
 
 class BotsListModel(private val client: EngineClient, private val store: PinStore) {
     var rows by mutableStateOf<List<BotRow>>(emptyList())
@@ -120,6 +120,11 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
     }
 
     suspend fun run() = listener.run(client, ::load) { apply(it) }
+
+    fun savedLook(entry: SettingsEntry) {
+        bots = bots.map { it.withLook(entry) }
+        rebuild()
+    }
 
     private fun updateActivity(row: BotActivity) {
         if (bots.any { it.id == row.id } && (activity[row.id]?.since ?: Long.MIN_VALUE) <= row.since) activity[row.id] = row

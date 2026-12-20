@@ -57,7 +57,7 @@ data class ComputerDisplays(val displays: List<ComputerDisplay>, val reason: Str
 class ScreenRefused(val words: String) : Exception(words)
 
 /** The computer's engine doesn't offer its screen to this phone (an older engine). */
-class ScreenNotOffered : Exception("the computer doesn't offer its screen to this phone")
+class ScreenNotOffered : Exception("the environment doesn't offer its screen to this phone")
 
 enum class ScreenButton { left, right, middle }
 enum class ScreenModifier { shift, control, option, command }

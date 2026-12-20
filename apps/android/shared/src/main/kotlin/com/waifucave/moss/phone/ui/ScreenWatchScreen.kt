@@ -281,7 +281,7 @@ private fun ScreenCursor(model: ScreenWatchModel) {
 private fun ScreenStatus(model: ScreenWatchModel) {
     val c = MossTheme.colors
     when (val s = model.state) {
-        ScreenWatchModel.State.Starting -> Text("Connecting to your computer…", style = MossType.footnote, color = c.secondary)
+        ScreenWatchModel.State.Starting -> Text("Connecting to your environment…", style = MossType.footnote, color = c.secondary)
         ScreenWatchModel.State.Live -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(c.secondary, CircleShape))
             Spacer(Modifier.width(6.dp))
