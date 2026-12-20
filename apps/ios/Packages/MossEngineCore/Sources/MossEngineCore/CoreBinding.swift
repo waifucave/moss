@@ -452,6 +452,17 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         let json = try await mapped { try await c.call(method: "computer.list", paramsJson: "{}") }
         return try JSONDecoder().decode(Computers.self, from: Data(json.utf8)).computers
     }
+    func changes(session: String) async throws -> SessionChanges {
+        let params = String(decoding: try JSONEncoder().encode(["id": session]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "session.diff", paramsJson: params) }
+        return try JSONDecoder().decode(SessionChanges.self, from: Data(json.utf8))
+    }
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
+        struct Request: Encodable { let id: String; let path: String; let offset: Int }
+        let params = String(decoding: try JSONEncoder().encode(Request(id: session, path: path, offset: offset)), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "session.files", paramsJson: params) }
+        return try JSONDecoder().decode(SessionFilePage.self, from: Data(json.utf8))
+    }
     func organize(session: String, edit: SessionEdit) async throws {
         struct Request: Encodable { let id: String; let edit: SessionEdit }
         let params = String(decoding: try JSONEncoder().encode(Request(id: session, edit: edit)), as: UTF8.self)

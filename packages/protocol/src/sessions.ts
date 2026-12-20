@@ -495,6 +495,18 @@ export const SESSIONS_METHODS = {
     result: SessionDiff,
     doc: "A coding session's or an agent's changes in its folder, read only: the working tree against HEAD (untracked files as added), per file with its hunks, bounded per file and in total. A folder that isn't a git repository, or isn't on this computer, answers no files and a notice. A plugin's own connection (a layer) also needs the capability files, since the diff carries file contents.",
   }),
+  sessionFiles: defineMethod({
+    name: "session.files", owner: "D", roles: ["remote"], userOnly: true,
+    params: z.object({ id: SessionId, path: utf16(4096), offset: z.number().int().nonnegative() }),
+    result: z.object({
+      entries: z.array(z.object({ name: utf16(255, 1), folder: z.boolean() })).max(500).optional(),
+      data: utf16(700000).optional(),
+      next: z.number().int().nonnegative().optional(),
+      size: z.number().int().nonnegative().optional(),
+      modified: z.number().int().nonnegative().optional(),
+    }),
+    doc: "Lists one folder or reads one bounded part of a file under a coding session root for a paired phone. Paths are relative to the session. No links are followed.",
+  }),
   sessionOutputs: defineMethod({
     name: "session.outputs", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     params: z.object({ id: SessionId, limit: z.number().int().min(1).max(100).optional() }),

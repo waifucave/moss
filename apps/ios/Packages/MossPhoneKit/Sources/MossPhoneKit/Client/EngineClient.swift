@@ -42,6 +42,8 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `session.list`.
     func sessionConnections() async throws -> [SessionConnection]
     func environmentStates() async throws -> [CodeEnvironment]
+    func changes(session: String) async throws -> SessionChanges
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
     func organize(session: String, edit: SessionEdit) async throws
     func sessions() async throws -> [SessionRow]
     /// `session.history`.
@@ -186,6 +188,8 @@ public extension EngineClient {
     func botMoods() async -> [String: String] { [:] }
     func sessionConnections() async throws -> [SessionConnection] { [] }
     func environmentStates() async throws -> [CodeEnvironment] { [] }
+    func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CodeSessionHeader: View {
     @Environment(SessionsListModel.self) private var sessions
+    @State private var panel: CodePanel?
     @State private var renaming = false
     @State private var title = ""
     @State private var failed = false
@@ -57,11 +58,18 @@ struct CodeSessionHeader: View {
                     Button("Copy session ID", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.id }
                     Button("Archive", systemImage: "archivebox", role: .destructive) { change(.archived(true)) }
                 }
+                Section {
+                    Button("Changes", systemImage: "arrow.triangle.branch") { panel = .changes }
+                    Button("Files", systemImage: "folder") { panel = .files }
+                }
             } label: {
                 Image(systemName: "ellipsis").font(.body.bold()).frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: .circle)
             }
             .menuOrder(.fixed).buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
+        }
+        .sheet(item: $panel) { item in
+            CodePanelSheet(panel: item, session: row.id).environment(sessions)
         }
         .alert("Rename session", isPresented: $renaming) {
             TextField("Title", text: $title)

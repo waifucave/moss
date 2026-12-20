@@ -921,6 +921,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           awaiting: (id) => s.bots.awaitingConversation(id),
           history: (id, o) => s.host.history(id, o),
           length: (id) => s.host.length(id),
+          ...(treeOf && replyWiring ? { access: {
+            tree: treeOf, self: runner.self,
+            refused: (v, path) => replyRefusal(replyWiring, replyCallerOf(v.id, v.kind, v.bot), v.bot, path),
+          } } : {}),
           localFolder: (root) => {
             if (treeOf === undefined) return { reason: "This environment has no folder tree, so the session's folder can't be read." };
             let at: { computer: string; path: string };

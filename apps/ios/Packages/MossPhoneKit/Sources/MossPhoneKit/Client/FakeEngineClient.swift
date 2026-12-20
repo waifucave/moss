@@ -633,6 +633,21 @@ public actor FakeEngineClient: EngineClient {
         return [CodeEnvironment(name: paired.name, state: connection == .connected ? "online" : "offline")]
     }
 
+    public func changes(session: String) async throws -> SessionChanges {
+        try await maybeFail()
+        let lines = [SessionChanges.Line(kind: "del", text: "let delay = 2"), SessionChanges.Line(kind: "add", text: "let delay = 4")]
+        return SessionChanges(files: [.init(path: "Sources/Retry.swift", status: "modified", from: nil, added: 1, removed: 1,
+                                             hunks: [.init(header: "@@ -1 +1 @@", lines: lines)], tooLarge: nil, binary: nil)], notice: nil)
+    }
+    public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
+        try await maybeFail()
+        if path == "Sources/Retry.swift" {
+            let bytes = Data("let delay = 4".utf8)
+            return SessionFilePage(entries: nil, data: bytes, size: bytes.count, modified: 1, next: nil)
+        }
+        let entry = SessionFilePage.Entry(name: path.isEmpty ? "Sources" : "Retry.swift", folder: path.isEmpty)
+        return SessionFilePage(entries: [entry], data: nil, size: nil, modified: nil, next: nil)
+    }
     public func organize(session: String, edit: SessionEdit) async throws {
         try await maybeFail()
         guard let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionEditUnavailable() }

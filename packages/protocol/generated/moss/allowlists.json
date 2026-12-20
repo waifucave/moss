@@ -712,6 +712,7 @@
       "session.context",
       "session.detach",
       "session.diff",
+      "session.files",
       "session.get",
       "session.history",
       "session.interrupt",

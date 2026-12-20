@@ -62,6 +62,28 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("layout-session-menu", when: item("Copy session ID"))
     }
 
+    func testChanges() throws {
+        try launch("session")
+        app.buttons["session-more"].tap()
+        item("Changes").tap()
+        let file = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Sources/Retry.swift")).firstMatch
+        try ready(file)
+        file.tap()
+        try capture("layout-changes", when: item("+ let delay = 4"))
+        XCTAssertTrue(item("− let delay = 2").exists)
+    }
+
+    func testFiles() throws {
+        try launch("session")
+        app.buttons["session-more"].tap()
+        item("Files").tap()
+        try ready(item("Sources"))
+        item("Sources").tap()
+        try capture("layout-files", when: item("Retry.swift"))
+        item("Retry.swift").tap()
+        try ready(app.navigationBars.matching(NSPredicate(format: "identifier BEGINSWITH %@", "Retry.swift")).firstMatch)
+    }
+
     func testProjects() throws {
         try launch("sessions")
         try capture("layout-projects", when: app.buttons["New session in moss"])

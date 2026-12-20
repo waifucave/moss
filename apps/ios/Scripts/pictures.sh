@@ -74,6 +74,8 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-projects|layout-list-menu) test=testProjects ;;
       layout-effort|layout-advanced) test=testEffort ;;
       layout-plus) test=testPlus ;;
+      layout-changes) test=testChanges ;;
+      layout-files) test=testFiles ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
     esac
@@ -148,6 +150,8 @@ for AP in light dark; do
     shoot $AP code $CODE layout-advanced
     shoot $AP code $CODE layout-session-menu
     shoot $AP code $CODE layout-list-menu
+    shoot $AP code $CODE layout-changes
+    shoot $AP code $CODE layout-files
   fi
   shoot $AP code $CODE chat-home -screen home
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar

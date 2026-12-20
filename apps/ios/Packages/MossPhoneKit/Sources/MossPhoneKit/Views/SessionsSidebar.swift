@@ -96,11 +96,6 @@ struct SessionsSidebar: View {
                                 Button("New session", systemImage: "square.and.pencil", action: onNew)
                             }
                             Button("Search", systemImage: "magnifyingglass") { searching = true }
-                            Button(archived ? "Sessions" : "Archived", systemImage: "archivebox") {
-                                archived.toggle()
-                                selected = nil
-                                query = ""
-                            }
                             CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
                             if cards.waitingCount > 0 {
                                 Button("Needs you (\(cards.waitingCount))", systemImage: "bell", action: onBell)
@@ -117,6 +112,11 @@ struct SessionsSidebar: View {
                                 }
                             }
                             Section("Manage") {
+                                Button(archived ? "Sessions" : "Archived", systemImage: "archivebox") {
+                                    archived.toggle()
+                                    selected = nil
+                                    query = ""
+                                }
                                 Button("Add an environment", systemImage: "link.badge.plus", action: onAddEnvironment)
                                 Button("Settings", systemImage: "gearshape", action: onSettings)
                                     .accessibilityIdentifier("rail-settings")
