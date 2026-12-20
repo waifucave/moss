@@ -310,6 +310,6 @@ test("two files get independent views of the same editor and keep their routing 
     expect(both.tabs).toHaveLength(2);
     expect(frontTab(both)?.documentId).toBe("b");
     expect(frontTab(front(both, first.front!))?.documentId).toBe("a");
-    expect(sanitize(both).tabs.every(t => !t.documentId)).toBe(true);
+    expect(sanitize(both).tabs.map(t => t.documentId)).toEqual(["a", "b"]);
   }
 });

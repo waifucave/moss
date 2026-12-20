@@ -14,7 +14,7 @@ export interface PanelTab {
   /** The view id: a stock panel's key (`terminal`, `diff`, `files`, `browser`, `agent`) or `<plugin id>#<key>`. */
   kind: string;
   page?: string;
-  /** Transient correlation with the file waiting in the plugin host. */
+  /** Opaque request id for the file waiting in the plugin host. */
   documentId?: string;
   /** A browser tab the person just opened: its address line takes the focus once (never kept, so a restored or a bot's tab has none). */
   ask?: true;
@@ -241,10 +241,13 @@ export function sanitize(raw: unknown): PanelTabs {
   const tabs: PanelTab[] = [];
   for (const t of r.tabs.slice(0, 64)) {
     if (typeof t !== "object" || t === null) continue;
-    const { id, kind, page } = t as Record<string, unknown>;
+    const { id, kind, page, documentId } = t as Record<string, unknown>;
     if (typeof id !== "string" || typeof kind !== "string" || id === "" || kind === "" || id.length > 200 || kind.length > 200 || seen.has(id)) continue;
     seen.add(id);
-    tabs.push({ id, kind, ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : {}) });
+    // Every render and every tab change reads the kept model through this
+    // path, including the first render before the editor connects.
+    const request = DOCUMENT_KINDS.includes(kind) && typeof documentId === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(documentId) ? { documentId } : {};
+    tabs.push({ id, kind, ...request, ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : {}) });
   }
   const front = typeof r.front === "string" && seen.has(r.front) ? r.front : null;
   const anchor = front === null && typeof r.anchor === "string" && seen.has(r.anchor) ? r.anchor : undefined;

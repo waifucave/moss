@@ -38,7 +38,7 @@ test("copying math gives the original delimiters and TeX", () => {
 });
 
 test("typeset replies beside a sealed frame leave it visible", async () => {
-  const { sealedProblems } = await import("../../../../../packages/plugin-sdk/src/ui/theme-lint/sealed");
+  const { sealedProblems } = await import("@waifucave/moss-plugin-sdk/ui/testing");
   const css = await Bun.file(new URL("../client/styles.css", import.meta.url)).text();
   const { container } = render(<div className="cl-conv">
     <MarkdownText text={"$x^2$"} />
