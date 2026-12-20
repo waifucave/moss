@@ -454,6 +454,27 @@ export class MossEngine {
   /** The highest event seq heard (or read) on the attached session: a reconnect attaches again from there. */
   private attachedSeq: number | undefined;
   /** The pairing the person started in Settings (the engine's steps fill it in), and how often the devices changed. */
+  private secretPrompts: NonNullable<MossView["secretPrompts"]> = [];
+  private promptVersion = 0;
+  private async refreshPrompts() {
+    const client = this.client;
+    const version = ++this.promptVersion;
+    const r = await client?.request<{ prompts: NonNullable<MossView["secretPrompts"]> }>("secret.pending", {}, 5000).catch(() => undefined);
+    if (client === this.client && version === this.promptVersion) {
+      this.secretPrompts = r?.prompts ?? [];
+      this.changed();
+    }
+  }
+
+  async submitSecret(request: string, value: string | null) {
+    if (!this.secretPrompts.some(p => p.request === request)) return false;
+    try {
+      const r = await this.client?.request<{ saved: boolean }>("secret.submit", { request, value }, 15000);
+      return !!r && (value === null || r.saved);
+    } catch { return false; }
+    finally { void this.refreshPrompts(); }
+  }
+
   private pairingNow: { id: string; row: PairingRow } | undefined;
   private devicesRev = 0;
   private readonly deviceRows = new Map<string, string>();
@@ -529,7 +550,7 @@ export class MossEngine {
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
-    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
@@ -681,6 +702,7 @@ export class MossEngine {
     if (kind !== "connected") {
       const had = this.client !== undefined;
       this.client = undefined;
+      this.secretPrompts = [];
       this.stopSetupTries();
       if (had) for (const l of [...this.connectionLostListeners]) l();
     }
@@ -750,6 +772,7 @@ export class MossEngine {
     this.rereadToken = undefined;
     this.stopSetupTries();
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
+    void this.refreshPrompts();
     this.deviceRows.clear();
     if (this.connectedOnce) this.devicesRev++;
     this.connectedOnce = true;
@@ -1029,6 +1052,7 @@ export class MossEngine {
           MossEngine.remember(this.resolvedCards, e.id);
         }
         break;
+      case "secret_prompts_changed": void this.refreshPrompts(); break;
       case "pairing_changed":
         this.pairingStep(e);
         break;
@@ -1442,10 +1466,10 @@ export class MossEngine {
   // Pairing (spec §8.1). The engine owns the pairing; this keeps the steps it sends for the page. Adding the device is the engine's
   // sealed card, raised by the engine itself once the other device is in (the join result carries the comparison words, and
   // there is no call that confirms), and so is removing one: the router places each in this window.
-  async pairBegin(): Promise<{ ok: true } | { ok: false; why: string }> {
+  async pairBegin(bot?: string): Promise<{ ok: true } | { ok: false; why: string }> {
     const r = await this.act<{ pairingId: string; code?: string; qr?: string; expiresAt?: number }>("device.pair.begin", {}, "Pairing", 15_000);
     if (!r.ok) return r;
-    this.pairingNow = { id: r.value.pairingId, row: { ...(r.value.code !== undefined ? { code: r.value.code } : {}), ...(r.value.qr !== undefined ? { qr: r.value.qr } : {}), ...(typeof r.value.expiresAt === "number" ? { expiresAt: r.value.expiresAt } : {}) } };
+    this.pairingNow = { id: r.value.pairingId, row: { ...(bot ? { bot } : {}), ...(r.value.code !== undefined ? { code: r.value.code } : {}), ...(r.value.qr !== undefined ? { qr: r.value.qr } : {}), ...(typeof r.value.expiresAt === "number" ? { expiresAt: r.value.expiresAt } : {}) } };
     this.changed();
     return { ok: true };
   }
@@ -1602,7 +1626,8 @@ export class MossEngine {
     // record the events keep is there (the editor row's flake).
     const b = r?.bots.find((x) => x.id === id) ?? (this.records.get(id) as BotRecordView | undefined);
     if (b === undefined || (r !== undefined && !this.records.has(id) && this.removedBots.has(id))) return { waiting: true };
-    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
+    const isDefault = b.madeBy?.kind === "default" || (b.madeBy?.kind === "move" && b.madeBy.plugin === "alpha");
+    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), isDefault, manageSettings: isDefault || b.manageSettings === true, ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
   }
 
   async botInstructions(id: string): Promise<{ text: string } | { waiting: true }> {

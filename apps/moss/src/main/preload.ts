@@ -114,6 +114,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     setAppearance: (theme) => ipcRenderer.invoke("moss:set-appearance", { theme }),
     notifications: () => ipcRenderer.invoke("moss:notifications"),
     setNotification: (key, on) => ipcRenderer.invoke("moss:set-notification", { key, on }),
+    submitSecret: (request, value) => ipcRenderer.invoke("moss:secret-submit", { request, value }),
     pairBegin: () => ipcRenderer.invoke("moss:pair-begin"),
     pairJoin: (code) => ipcRenderer.invoke("moss:pair-join", { code }),
     pairCancel: () => ipcRenderer.invoke("moss:pair-cancel"),

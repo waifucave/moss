@@ -81,6 +81,8 @@ export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Ma
   ["AgentModels", "read"],
   // Asking itself costs nothing: the tool raises its own card for what it asks (`request-access.ts`).
   ["RequestAccess", "read"],
+  // These core tools own their change cards. Their names are reserved only for a granted conversation.
+  ["SettingsSearch", "read"], ["SettingsGet", "read"], ["SettingsSet", "read"], ["SettingsAction", "read"], ["Secrets", "read"],
   // Lane B's plugin workshop (registry/workshop.ts): checking a folder and reading the bot's own plugin's state are
   // reads; an install stays inside MOSS and lands found, its sealed OK card the user's gate, nothing of it running
   // before the yes (an update of the bot's own plugin is judged by the workshop rule, asking on a card when it adds).

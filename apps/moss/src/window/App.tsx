@@ -8,13 +8,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { bridge } from "./bridge";
 import { BotList, type Page } from "./list/BotList";
+import { SecretEntry } from "./conversation/SecretEntry";
 import { Conversation } from "./conversation/Conversation";
 import { Strip } from "./cards/CardFrame";
 import { RemoteScreen } from "./panel/RemoteScreen";
 import type { PanelTabs } from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { SidePanel } from "./panel/SidePanel";
 import { PluginsPage } from "./plugins/PluginsPage";
-import { SettingsPage } from "./settings/SettingsPage";
+import { PairDevice, SettingsPage } from "./settings/SettingsPage";
 import { BotPanel } from "./bots/BotPanel";
 import { SetupGuide, SignedOutLine, type SetupStep } from "./setup/SetupGuide";
 import { faceMotion } from "./faces/Face";
@@ -208,6 +209,8 @@ export function App() {
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
+        {bot && !dialogOpen && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
+        {bot && view.pairing?.bot === bot.id && !dialogOpen && <div className="banner"><PairDevice pairing={view.pairing} /></div>}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
           : bot !== undefined ? <Conversation onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?

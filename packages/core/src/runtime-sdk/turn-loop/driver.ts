@@ -340,6 +340,7 @@ export interface BotDriverDeps {
   };
   /** The core tools the session gets: lane D's `SendMessage` and `ListAgents` (`BotSide.tools`), lane K's `Agent` and
    *  `TaskStop` (`agentToolDefs`), and `Glossary`. Read at each build. */
+  settingsGranted?(ctx: BotSessionContext): boolean;
   coreTools?(ctx: BotSessionContext, origin: () => TurnOrigin | undefined): readonly CoreToolDef[];
   /** The plugins' MCP servers for this session (lanes B and D's host, J's placement), and lane J's router
    *  (`ComputerNode.mcp`), which runs each call where its server is. */
@@ -928,6 +929,7 @@ export class BotSessionDriver implements SessionDriver {
   /** The MCP servers the open runtime was given, by name: the agent SDK takes `mcpServers` only when a runtime opens,
    *  so a server a plugin adds (an install, an enable) or takes away since reopens it at the next turn start
    *  (`#serversChanged`). A server whose tools change keeps the runtime and is told in the turn (`mcpChangesSince`). */
+  #settingsGranted = false;
   #builtServers: string | undefined;
   /** The model and effort the open runtime was given: the runtime takes both, and the provider fill computes the bot's
    *  credential allowlist from the model (#350's ruling), only when it opens, so a switch reopens it (`#ensureOpen`). */
@@ -2208,6 +2210,7 @@ export class BotSessionDriver implements SessionDriver {
         mcpServers[server.server] = route(server, parent, origin);
       }
     }
+    this.#settingsGranted = this.#d.settingsGranted?.(ctx) ?? false;
     this.#builtServers = serversSignature(this.#d.mcp === undefined ? [] : merged);
     const cwd = ctx.paths.scratch;
     mkdirSync(cwd, { recursive: true });
@@ -2679,6 +2682,7 @@ export class BotSessionDriver implements SessionDriver {
    *  the agent SDK takes `mcpServers` only when a runtime opens, so it then reopens before the turn. A set that can't be
    *  read throws (`#ensureOpen` fails the turn), never "unchanged". */
   #serversChanged(): boolean {
+    if (this.#settingsGranted !== (this.#d.settingsGranted?.(this.#ctx) ?? false)) return true;
     if (this.#d.mcp === undefined || this.#builtServers === undefined) return false;
     const now = serversSignature(mergedServers(this.#mcpServers(), undefined, this.#reservedNames()));
     if (now === this.#builtServers) return false;

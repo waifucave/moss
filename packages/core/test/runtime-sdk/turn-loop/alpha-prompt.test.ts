@@ -30,3 +30,15 @@ test("her instructions sit inside the harness's own block, after its safety rule
   expect(DEFAULT_BOT_GREETING).not.toContain("stage");
   expect(DEFAULT_BOT_GREETING).toContain("coding agents");
 });
+
+test("the first conversation finishes setup one offer at a time", () => {
+  expect(DEFAULT_BOT_GREETING).toContain("pair your phone or another environment");
+  expect(DEFAULT_BOT_GREETING.match(/\?/g)).toHaveLength(1);
+  expect(bot).toContain("one short offer at a time");
+  expect(bot).toContain("how much you may do without asking");
+  expect(bot).toContain("browser, files or plugins");
+  expect(bot).toContain("suggest a useful routine");
+  expect(bot).toContain("SettingsAction");
+  expect(bot).toContain("use Secrets with a name and purpose");
+  expect(bot).toContain("Never ask for a value in chat");
+});

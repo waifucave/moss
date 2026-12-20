@@ -487,3 +487,61 @@ describe("the record stream's source", () => {
     expect(w.events.at(-1)).toEqual({ computer: "Beta", ids: ["ui.appearance"] });
   });
 });
+
+import { managesSettings, settingsTools } from "../../src/settings-list/bot-tools";
+import type { ApprovalRequest } from "../../src/contracts/approval-broker";
+
+function conversation() {
+  const w = world();
+  const cards: ApprovalRequest[] = [];
+  let approved = false;
+  const defs = settingsTools({
+    home: mkdtempSync(join(tmpdir(), "settings-chat-")), bot: "alpha", session: "s_alpha", origin: () => "user",
+    granted: () => true, list: w.list, routines: () => undefined,
+    request: async req => { cards.push(req); return approved; },
+    dispatch: async (method, params) => { w.calls.push({ method, params }); return { ok: true }; },
+    step: async () => ({ ok: true }),
+  });
+  const call = (name: string, input: unknown) => defs.find(d => d.name === name)!.run(input);
+  const act = (action: string, params = {}) => call("SettingsAction", { action, params });
+  const set = (id: string, value: unknown) => call("SettingsSet", { id, value });
+  return { w, cards, call, act, set, approve: () => { approved = true; } };
+}
+
+describe("Settings from the conversation", () => {
+  test("only the default record or a grant offers settings", () => {
+    expect(managesSettings({ madeBy: { kind: "default" } })).toBe(true);
+    expect(managesSettings({ madeBy: { kind: "user" } })).toBe(false);
+    expect(managesSettings({ madeBy: { kind: "user" }, manageSettings: true })).toBe(true);
+  });
+  test("discovery follows plugin entries, plain changes and lowering need no card", async () => {
+    const { call, set, cards } = conversation();
+    expect((await call("SettingsSearch", { query: "speak replies" })).text).toContain("plugin:moss/voice.speakReplies");
+    expect((await call("SettingsGet", { id: "model.default" })).text).toContain("Claude X");
+    expect((await set("ui.appearance", "dark")).text).toContain("system");
+    expect((await set("computer.level", "ask")).isError).toBe(false);
+    expect(cards).toHaveLength(0);
+  });
+  test("raises and always allow wait for a change card, a bot cannot answer its own card", async () => {
+    const { w, cards, set, act, approve } = conversation();
+    expect((await set("computer.level", "accept-edits")).isError).toBe(true);
+    expect(w.level).toBe("ask-risky");
+    expect((await act("card.answer")).isError).toBe(true);
+    expect(w.calls.some(c => c.method === "card.answer")).toBe(false);
+    expect((await act("tool.setPermission", { server: "example", permission: "allow" })).isError).toBe(true);
+    expect(cards.map(c => c.kind)).toEqual(["change", "change"]);
+    approve();
+    await set("computer.level", "automatic");
+    expect(w.level).toBe("automatic");
+  });
+  test("deletion and relaxing a read rule wait for the person, owner cards stay with their handlers", async () => {
+    const { cards, set, act, w } = conversation();
+    expect((await set("key:moss/model-anthropic#0", null)).isError).toBe(true);
+    expect((await act("reads.deny", { rule: "Read(~/Private/**)" })).isError).toBe(false);
+    expect((await act("reads.remove", { rule: "Read(~/Private/**)" })).isError).toBe(true);
+    expect((await act("reads.list")).text).toContain("Private");
+    await act("plugin.auth.signOut", { id: "moss/example", index: 0 });
+    expect(w.calls.at(-1)?.params).toEqual({ id: "moss/example", index: 0, card: true });
+    expect(cards).toHaveLength(2);
+  });
+});
