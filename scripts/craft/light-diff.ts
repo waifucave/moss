@@ -407,6 +407,11 @@ edit("crates/ui-egui/src/widgets/button.rs", [
   ["(the welcome, About's Discord link)", "(the welcome, About's community link)"],
 ]);
 
+// --- 0008: hear the theme event (the bridge listened only for open and cmd) ---
+edit("apps/lightcraft-web/src/host.rs", [
+  ['for kind in ["lightcraft:open", "lightcraft:cmd"] {', 'for kind in ["lightcraft:open", "lightcraft:cmd", "lightcraft:theme"] {'],
+]);
+
 if (misses.length > 0) {
   console.log("[light-diff] MISSES:");
   for (const m of misses) console.log(`[light-diff] ${m}`);
