@@ -86,7 +86,7 @@ export const ui = {
   /** `{ path, mediaType?, app?, discard? }` from the preview's press: the file goes to its editor's panel (now, or when
    *  it's up). A panel with unsaved work refuses it unless `discard` (the person said yes on the preview's question). */
   async open(args: unknown): Promise<{ delivered: boolean; app: string; unsaved?: string; failed?: string; session?: string }> {
-    const a = (args ?? {}) as { path?: unknown; mediaType?: unknown; app?: unknown; discard?: unknown };
+    const a = (args ?? {}) as { path?: unknown; mediaType?: unknown; app?: unknown; documentId?: unknown; discard?: unknown };
     if (typeof a.path !== "string" || a.path === "") throw new Error("open needs a path");
     const app = (typeof a.app === "string" ? appById(a.app) : undefined) ?? (typeof a.mediaType === "string" ? appForMediaType(a.mediaType) : undefined) ?? appForFile(a.path);
     if (app === undefined) throw new Error(`${baseName(a.path)}: no Office editor opens it`);
@@ -94,7 +94,7 @@ export const ui = {
     // Kept as the document's baseline only once the panel has taken the open.
     const prep = await guards.prepare(a.path, bytes);
     const { notes, blocked } = prep.opened;
-    const r = await ready().open(app, { name: baseName(a.path), path: a.path, bytes, ...(notes.length > 0 ? { notes } : {}), ...(blocked !== undefined ? { blocked } : {}), guard: { id: prep.id, accept: prep.accept } }, undefined, a.discard === true);
+    const r = await ready().open(app, { name: baseName(a.path), path: a.path, bytes, ...(notes.length > 0 ? { notes } : {}), ...(blocked !== undefined ? { blocked } : {}), guard: { id: prep.id, accept: prep.accept } }, undefined, a.discard === true, typeof a.documentId === "string" ? a.documentId : undefined);
     if ("refused" in r) return { delivered: false, app: app.id, unsaved: r.refused };
     if ("failed" in r) return { delivered: false, app: app.id, failed: r.failed };
     // Where it went: the session whose tab holds the panel that took it, for the preview to say.

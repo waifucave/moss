@@ -36,6 +36,7 @@ export interface PanelView {
 type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
 
 export interface ControllerOptions {
+  documentId?: string;
   api: Api;
   app: CreativeApp;
   session?: string;
@@ -187,7 +188,7 @@ export class PanelController {
     while (!this.#disposed && this.#channel === undefined) {
       try {
         await this.#o.api.host.call("hello", {});
-        const ch = await openChannel(this.#o.api, CHANNEL, { app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}) });
+        const ch = await openChannel(this.#o.api, CHANNEL, { app: this.#o.app.id, ...(this.#o.documentId ? { documentId: this.#o.documentId } : {}), ...(this.#session !== undefined ? { session: this.#session } : {}) });
         if (this.#disposed) {
           void ch.close("the panel closed");
           return;

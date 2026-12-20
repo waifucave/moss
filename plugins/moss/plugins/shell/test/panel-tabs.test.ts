@@ -302,3 +302,14 @@ describe("the panel filling the area", () => {
     expect(sanitize({ ...JSON.parse(JSON.stringify(full)), full: "yes" }).full).toBeUndefined();
   });
 });
+
+test("two files get independent views of the same editor and keep their routing on a switch", () => {
+  for (const kind of ["office#sheets", "office#documents", "office#slides", "creative#design", "creative#vector", "creative#pdf", "media#motion", "media#video"]) {
+    const first = openTab(EMPTY_TABS, kind, { fresh: true, documentId: "a" });
+    const both = openTab(first, kind, { fresh: true, documentId: "b" });
+    expect(both.tabs).toHaveLength(2);
+    expect(frontTab(both)?.documentId).toBe("b");
+    expect(frontTab(front(both, first.front!))?.documentId).toBe("a");
+    expect(sanitize(both).tabs.every(t => !t.documentId)).toBe(true);
+  }
+});

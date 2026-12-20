@@ -2,21 +2,21 @@
 // Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
 // in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useHoldAwake, useTabTitle, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import type { EditorLike } from "./editor";
 import { editorFor } from "./editors";
 
-type PanelProps = { props?: { app?: string; session?: string; bot?: string } };
+type PanelProps = { props?: { app?: string; documentId?: string; session?: string; bot?: string } };
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
-export function MediaPanel({ app, session, editor }: { app: MediaApp; session?: string; editor?: EditorLike }) {
+export function MediaPanel({ app, documentId, session, editor }: { app: MediaApp; documentId?: string; session?: string; editor?: EditorLike }) {
   const api = usePluginApi();
   const ed = useMemo(() => editor ?? editorFor(app), [editor, app]);
-  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
+  const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -34,6 +34,7 @@ export function MediaPanel({ app, session, editor }: { app: MediaApp; session?: 
     if (stage.current !== null) ed.attach(stage.current);
   }, [ed]);
   // The shell's "Close X? It has changes that aren't saved" follows the shown project's own report.
+  useTabTitle(view.name ?? (view.editor === "ready" ? `Untitled ${app.untitled.toLowerCase()}` : undefined));
   useHoldAwake(view.dirty);
 
   const started = view.fetched === "ready" && view.editor !== "idle";
@@ -112,7 +113,7 @@ function Header({ app, view, ctl }: { app: MediaApp; view: PanelView; ctl: Panel
 const panelFor = (id: AppId) => {
   const app = appById(id)!;
   return function Panel({ props }: PanelProps) {
-    return <MediaPanel app={app} {...(props?.session !== undefined ? { session: props.session } : {})} />;
+    return <MediaPanel app={app} documentId={props?.documentId} {...(props?.session !== undefined ? { session: props.session } : {})} />;
   };
 };
 
@@ -131,17 +132,19 @@ export function MediaOpen({ props }: { props: { path: string; extension?: string
   const press = () => {
     // The panel first, inside the press (the window takes it only from the person's own press), then the file. A refusal is said,
     // never swallowed: the person then opens the panel from the bar, and the file waits for it there.
-    const opening = api.shell?.openPanel?.(app.panel);
+    const documentId = crypto.randomUUID();
+    const opening = api.shell?.openPanel?.(app.panel, { documentId });
     const panelRefused = (e: unknown) => `Open the ${app.title} panel from the bar (${e instanceof Error ? e.message : String(e)}).`;
     let refusedPanel: string | undefined = opening === undefined ? `Open the ${app.title} panel from the bar.` : undefined;
     const panel = (opening ?? Promise.resolve()).then(() => undefined, (e: unknown) => {
       refusedPanel = panelRefused(e);
       setSaid({ text: refusedPanel, error: true });
     });
-    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; failed?: string; session?: string; note?: string }>("open", { path: props.path, ...(discard ? { discard: true } : {}) }, { timeoutMs: 160_000 });
+    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; failed?: string; session?: string; note?: string }>("open", { ...(refusedPanel === undefined ? { documentId } : {}), path: props.path, ...(discard ? { discard: true } : {}) }, { timeoutMs: 160_000 });
     setSaid({ text: `${kind === "media" ? "Importing" : "Opening"} in ${app.title}…` });
     void (async () => {
       try {
+        await panel;
         let r = await send(false);
         if (r.unsaved !== undefined) {
           // Unsaved work is replaced only on the person's own yes.
@@ -150,7 +153,6 @@ export function MediaOpen({ props }: { props: { path: string; extension?: string
           r = await send(true);
         }
         if (r.failed !== undefined) return setSaid({ text: `${baseName(props.path)} wasn't opened: ${r.failed}.`, error: true });
-        await panel;
         const where = r.delivered ? `${kind === "media" ? "Imported" : "Opened"} in ${app.title}.${r.note !== undefined ? ` ${r.note}` : ""}` : `It ${kind === "media" ? "imports" : "opens"} in ${app.title} once its editor is there.`;
         if (refusedPanel === undefined) return setSaid({ text: `${where}` });
         // The panel didn't open here: say where the file went. A panel already open (on this tab or another) took it, or it waits for the panel to open.

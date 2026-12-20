@@ -922,7 +922,7 @@ export interface ShellApi {
   /** The bot's editor (the pencil): this tab's bot by default. */
   openBotEditor(bot?: string): Promise<void>;
   /** A panel view of this tab (`session`, `browser`, ...): open it, close it, or whichever the other. */
-  openPanel(view: string): Promise<void>;
+  openPanel(view: string, options?: { documentId?: string }): Promise<void>;
   closePanel(view: string): Promise<void>;
   togglePanel(view: string): Promise<void>;
   /** Rest the sidebar as a rail of icons (`true`) or open it (`false`); `toggleSidebar` is the other of the two. */
