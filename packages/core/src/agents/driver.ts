@@ -122,8 +122,8 @@ export type AgentLogEvent =
   /** The live half of a thought (TRANSIENT: the host broadcasts it and never stores it); the wire shows the stored
    *  `agent_thought` as the block's `thinking_block`. */
   | { type: "thinking_delta"; [key: string]: unknown }
-  | { type: "agent_tool_call"; id: string; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
-  | { type: "agent_tool_call_update"; id: string; status: string; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp }
+  | { type: "agent_tool_call"; id: string; parentCallId?: string; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
+  | { type: "agent_tool_call_update"; id: string; parentCallId?: string; status: string; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp }
   | { type: "agent_usage"; inputTokens: number; outputTokens: number }
   /** The call `id` started a subagent of the agent's own (§9.5): the session's view lists it as a row (the host's
    *  graph); never sent to clients as an event of its own. */
@@ -580,10 +580,10 @@ class TextRuns {
     if (e.type === "tool_call" || e.type === "tool_call_update" || e.type === "subagent") this.flush();
     switch (e.type) {
       case "tool_call":
-        this.record({ type: "agent_tool_call", id: e.id, kind: e.kind, title: e.title, status: e.status, ...(e.rawInput === undefined ? {} : { rawInput: e.rawInput }) });
+        this.record({ type: "agent_tool_call", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), kind: e.kind, title: e.title, status: e.status, ...(e.rawInput === undefined ? {} : { rawInput: e.rawInput }) });
         return;
       case "tool_call_update":
-        this.record({ type: "agent_tool_call_update", id: e.id, status: e.status, ...(e.refused ? { refused: true } : {}), ...(e.closedByMoss ? { closedByMoss: true } : {}), ...(e.output !== undefined ? { output: e.output } : {}) });
+        this.record({ type: "agent_tool_call_update", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), status: e.status, ...(e.refused ? { refused: true } : {}), ...(e.closedByMoss ? { closedByMoss: true } : {}), ...(e.output !== undefined ? { output: e.output } : {}) });
         return;
       case "usage":
         this.record({ type: "agent_usage", inputTokens: e.inputTokens, outputTokens: e.outputTokens });

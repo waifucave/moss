@@ -6,6 +6,33 @@ import {
 } from "./harness";
 
 describe("projector: conversation fold (MOSS 8b Task 10)", () => {
+  test("normal tools retain the exact event bytes and subagent threads stay separate", () => {
+    const { projector } = makeProjector();
+    const frames = [assistantToolUse("ordinary", "Read", {}), toolResult("ordinary", "one")];
+    const ts = Date.parse("2026-09-11T00:00:00.000Z");
+    expect(JSON.stringify(frames.flatMap((f) => accept(projector, f)))).toBe(JSON.stringify([
+      { type: "tool_call", sessionId: "s_test", threadId: "main", callId: "ordinary", name: "read", argsJson: "{}", seq: 1, ts },
+      { type: "tool_result", sessionId: "s_test", threadId: "main", callId: "ordinary", output: "one", isError: false, seq: 2, ts },
+    ]));
+    const child = accept(projector, assistantToolUse("child__n1", "Read", {}, "child"))[0]!;
+    expect(child).toMatchObject({ threadId: "child" });
+    expect(child).not.toHaveProperty("parentCallId");
+  });
+
+  test("a script's actions stay in call order and out-of-order results keep their own parent", () => {
+    const { projector } = makeProjector();
+    const events = [
+      assistantToolUse("s1", "exec", {}), assistantToolUse("s2", "exec", {}),
+      assistantToolUse("a", "Read", {}, "s1"), assistantToolUse("b", "Write", {}, "s2"),
+      toolResult("b", "no", { is_error: true }, "s2"), toolResult("a", "yes", {}, "s1"),
+      toolResult("s2", "done"), toolResult("s1", "done"),
+    ].flatMap((f) => accept(projector, f));
+    expect(events.flatMap((e) => e.type === "tool_call" || e.type === "tool_result" ? [[e.callId, e.parentCallId ?? "-", e.threadId]] : [])).toEqual(
+      [["s1", "-"], ["s2", "-"], ["a", "s1"], ["b", "s2"], ["b", "s2"], ["a", "s1"], ["s2", "-"], ["s1", "-"]].map((r) => [...r, "main"]),
+    );
+    expect(events[4]).toMatchObject({ type: "tool_result", isError: true });
+  });
+
   test("system/init persists nothing and starts no turn", () => {
     const { projector } = makeProjector();
     expect(accept(projector, init())).toEqual([]);

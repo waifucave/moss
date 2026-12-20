@@ -39,6 +39,7 @@ import { agentPolicyOf, fileToolDenials, homeReach } from "../memory";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere } from "../sandbox/in-process";
 import { GLOSSARY } from "../bridge/tools";
+import { ScriptCalls } from "../../projector/script-calls";
 import { botSandbox, isUnknownTask } from "../../runtime-sdk/turn-loop/driver";
 import { ownSocketSandbox } from "../../fence/runtime-sockets";
 import { hostOsOf } from "../../runtime-sdk/turn-loop/home-deny";
@@ -400,12 +401,15 @@ export class MossCodeBackend implements AgentBackend {
     // ACP client as ACP's `usage_update` (`used`) before the turn's end, as any agent that reports it does.
     const usage = contextUpdates();
     const tasks = deps.tasks;
+    // ACP forwards the calls and their results, but drops parent_tool_use_id.
+    // Read it before conversion, then join by the same toolCallId, never by order.
+    const scripts = new ScriptCalls();
     let activeSession: AcpAgentSession | undefined;
     const { query, options, abort, bridgeCalls, asking, routing } = await this.#agentParts({ ...spec, shellSession: spec.sessionId, session: () => activeSession }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, tasks === undefined ? undefined : {
       started: (task) => tasks.started(spec.sessionId, task),
       ended: (task) => tasks.ended(spec.sessionId, task),
       gone: () => tasks.gone(spec.sessionId),
-    });
+    }, scripts);
     const wire = deps.wire?.(spec.sessionId) ?? {};
     const proc = inMemoryAgent((write) => serveAcpAgent({
       query,
@@ -424,6 +428,7 @@ export class MossCodeBackend implements AgentBackend {
       cwd: spec.root,
       // No stdio bridge on the wire: the agent's query serves the in-process one under the session's bridge name.
       mcpServers: [],
+      ...(options.execTool === true ? { scripts } : {}),
       // The bridge's essentials, and for an attached session how its computers work (and where it starts, when that isn't where it was).
       ...((instructions) => (instructions === "" ? {} : { instructions }))([spec.instructions, routing?.instructions].filter((x): x is string => x !== undefined && x !== "").join("\n\n")),
       ...(spec.reattach === undefined ? {} : { reattach: spec.reattach }),
@@ -487,7 +492,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -720,7 +725,7 @@ export class MossCodeBackend implements AgentBackend {
       const q = run({ prompt: args.prompt, options: { ...o, ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
-      return onContext === undefined ? told : reportingContext(told, onContext);
+      return onContext === undefined ? told : reportingContext(told, onContext, options.execTool === true ? scripts : undefined);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };
   }
@@ -904,12 +909,13 @@ export function contextUpdates(): { report: (tokens: number) => void; writer: (w
 
 /** The query, with each `result`'s `context_tokens` (the runtime's count of the last main-loop request's whole prompt,
  *  cache included: what a bot's turn reports as its context) handed to `report` before the result goes on. */
-export function reportingContext(q: AcpQuery, report: (tokens: number) => void): AcpQuery {
+export function reportingContext(q: AcpQuery, report: (tokens: number) => void, scripts?: ScriptCalls): AcpQuery {
   return new Proxy(q, {
     get(target, prop, recv) {
       if (prop === Symbol.asyncIterator) {
         return () => (async function* () {
           for await (const m of target) {
+            scripts?.observe(m);
             const msg = m as { type?: unknown; context_tokens?: unknown };
             if (msg?.type === "result" && typeof msg.context_tokens === "number") {
               try { report(msg.context_tokens); } catch { /* a report never stops the agent */ }

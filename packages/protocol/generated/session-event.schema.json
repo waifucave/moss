@@ -1060,6 +1060,11 @@
         "argsJson": {
           "type": "string"
         },
+        "parentCallId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
         "displayTitle": {
           "type": "string",
           "minLength": 1,
@@ -1116,6 +1121,11 @@
         },
         "isError": {
           "type": "boolean"
+        },
+        "parentCallId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
         },
         "fileDiff": {
           "type": "object",
