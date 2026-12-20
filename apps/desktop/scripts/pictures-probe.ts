@@ -523,6 +523,22 @@ export async function run(ctx: Ctx): Promise<void> {
   mkdirSync(join(userHome, ".acceptance"), { recursive: true });
   writeFileSync(join(userHome, ".acceptance", "story_of_egypt.md"), "# Notes\n\nThe river rose each year.\nThe farmers waited.\nThen the fields were green.\n");
   const table = scripts({ web, api, mobile });
+  const sizes: Script = {
+    phrase: "Which bundles grew the most in the last release?",
+    title: "Compare bundle sizes",
+    reply: [
+      "The editor accounts for 42 of the 50 KB increase. I’d start with its syntax highlighter.",
+      "",
+      "```openui-lang",
+      'root = Card([title, totals, files, actions])',
+      'title = CardHeader("Bundle sizes", "Production build · compressed")',
+      'totals = Stack([Stat("Previous", "280 KB"), Stat("Current", "330 KB"), Stat("Change", "+18%")], "row")',
+      'files = Table(["Bundle", "Previous", "Current", "Change"], [["Editor", "120 KB", "162 KB", "+42 KB"], ["Dashboard", "96 KB", "106 KB", "+10 KB"], ["Shared", "64 KB", "62 KB", "−2 KB"]])',
+      'actions = Buttons([Button("Inspect editor imports", null, "primary"), Button("Show all bundles")])',
+      "```",
+    ].join("\n"),
+  };
+  table.push(sizes);
 
   // The relay takes the fake's own port (the engine's settings already name it): a fake of this run's own answers behind it.
   const upstream = startFakeAnthropic({ key: ctx.dummyKey, writePath: join(userHome, ".acceptance", "w.txt"), writeContent: "x\n", slowHoldMs: 15 * 60_000 });
@@ -562,6 +578,10 @@ export async function run(ctx: Ctx): Promise<void> {
     await until("the window's shell", 120_000, () => docWith(cdp, ".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
     const guide = await until("the setup guide", 60_000, () => docWith(cdp, "[data-moss-welcome-step]")).catch(() => undefined);
     if (guide === undefined) { say("01: no setup guide showed on the fresh home"); await shoot(cdp, "01", "first-open"); return; }
+    if (README && await docWith(cdp, "[data-moss-welcome=begin]")) {
+      await press(cdp, "Skip for now", "[data-moss-welcome=skip]");
+      return;
+    }
     await until("the guide's provider list", 60_000, () => docWith(cdp, "[data-moss-provider]")).catch(() => say("01: the guide listed no provider within 60 s"));
     await sleep(1_500);
     await shoot(cdp, "01", "first-open-guide");
@@ -738,6 +758,15 @@ export async function run(ctx: Ctx): Promise<void> {
   });
 
   if (README) {
+    await escape(cdp);
+    const id = await start(web, sizes.phrase);
+    await turnEnded(id, 1);
+    await openSession(id);
+    const answer = await until("the visual reply in the coding transcript", 30_000, () => docWith(cdp, ".cl-conv-ui__table", "Editor"));
+    await shootReadme(cdp, "readme-openui-transcript", async () => {
+      await cdp.evaluate(answer.session, "document.querySelector('.cl-conv-ui__card').scrollIntoView({block:'nearest'})");
+      await sleep(350);
+    });
     say(`README pictures (${shots.length}): ${shots.join(" ")}`);
     relay.stop();
     upstream.close();
