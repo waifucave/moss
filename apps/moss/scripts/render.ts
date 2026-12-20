@@ -45,12 +45,27 @@ if (built.status !== 0) {
 const home = mkdtempSync(join(tmpdir(), "mr-"));
 let pid: number | undefined;
 // MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).
+const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
+const meals = [
+  "Can you plan three quick dinners for two? I have about $40 for groceries.",
+  [
+    "You can make all three in under 30 minutes. I’d use the fresh herbs twice and save the curry for Friday.",
+    "",
+    "```openui-lang",
+    'root = Card([title, amounts, meals, buttons])',
+    'title = CardHeader("Three weeknight dinners", "Two servings each")',
+    'amounts = Stack([Stat("Groceries", "$34"), Stat("Left over", "$6")], "row")',
+    'meals = Table(["Day", "Dinner", "Time"], [["Wed", "Lemon basil pasta", "20 min"], ["Thu", "Tomato and basil flatbreads", "15 min"], ["Fri", "Coconut chickpea curry", "25 min"]])',
+    'buttons = Buttons([Button("Make a shopping list", null, "primary"), Button("Swap a meal")])',
+    "```",
+  ].join("\n"),
+];
 const readme = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
 const engine = readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
-  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: visual || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
   // Two more working faces, reading a file and a site.
   running: {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },
@@ -59,6 +74,7 @@ const engine = readme
   },
 });
 // Show an already saved look. A scripted click in an offscreen render cannot authorise an edit.
+if (visual) await engine.bots.edit("maple", { face: { shape: "tile", color: "coral", eyes: "round" } });
 if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
   await engine.bots.edit("juniper", { face: { shape: "ball", color: "gold", eyes: "capsule" } });
 }
