@@ -1,5 +1,5 @@
 // A reply's interface: `openui-lang` blocks drawn live through OpenUI's Renderer with MOSS's library (client/openui/).
-import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui";
 import { fakeApi, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { useState } from "react";
@@ -996,6 +996,15 @@ describe("the whole visual reply", () => {
     expect(screen.getByRole("slider").getAttribute("data-fill")).toBe("25");
     expect(screen.getByRole("button", { name: "Update plan" }).getAttribute("data-variant")).toBe("primary");
     expect(document.querySelector(".cl-conv-ui__chart-svg g[data-accent]")?.getAttribute("data-accent")).toBe("#22765B");
+  });
+
+  test("long axis labels fade at a whole character and keep the accessible name", () => {
+    const name = "Weekend".repeat(24);
+    draw(`root = Card([LineChart(["${name}", "Tue"], [Series("Days", [2, 4])])])`);
+    const axis = document.querySelector(".cl-conv-ui__chart-svg")!;
+    expect(axis.querySelectorAll("tspan[fill-opacity]").length).toBe(2);
+    expect(axis.textContent).not.toContain("…");
+    expect(axis.getAttribute("aria-label")).toContain(name);
   });
 
   test("a custom pin is face-only, with contrasting fill ink and readable text on each surface", () => {

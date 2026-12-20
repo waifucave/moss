@@ -10,7 +10,7 @@
 //   that would go to the assistant becomes the person's next message through `onAction`, as plain words (the button's
 //   label, or a form's "Label: value" lines). `@OpenUrl` opens only what `links.ts` allows, through `onOpenLink`.
 import "./no-devtools";
-import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui";
 import { createParser, Renderer, type ActionEvent } from "@openuidev/react-lang";
 import { Component, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { safeLink } from "../links";

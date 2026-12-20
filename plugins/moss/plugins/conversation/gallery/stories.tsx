@@ -267,7 +267,7 @@ export const stories: Story[] = [
     render: () => <View items={longConversation()} hasEarlier onLoadEarlier={noop} initialFollow={false} />,
   },
   ...(["coral", "custom"] as const).flatMap((pin) => (["before", "after"] as const).map((version): Story => {
-    const name = pin === "coral" ? "Juniper" : "Clover";
+    const name = pin === "coral" ? "Juniper" : "Fern";
     const look = botFaceLook(name, { color: pin === "coral" ? "coral" : "#22765B" });
     const accent = version === "before" && pin === "custom" ? undefined : faceAccent(look);
     return {
