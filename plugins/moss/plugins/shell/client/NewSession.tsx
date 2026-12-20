@@ -62,7 +62,7 @@ export function startChoice(agent: string, options: StartOptions | undefined, re
 }
 
 /** `layout`: "page" fills the window's main column under the title bar and scrolls; "panel" lays out in whatever container it is put in (a panel or a dialog about 420 to 560 px wide), assuming nothing about the window. */
-export function NewSession({ onStarted, firstProject, layout = "page" }: { firstProject?: boolean; onStarted: (session: string) => void; layout?: "page" | "panel" }) {
+export function NewSession({ onStarted, firstProject, initialChoice, layout = "page" }: { initialChoice?: { model?: string; effort?: string }; firstProject?: boolean; onStarted: (session: string) => void; layout?: "page" | "panel" }) {
   const core = useCore();
   const [agents, setAgents] = useState<NewSessionAgent[] | undefined>();
   const [agent, setAgent] = useState<string | undefined>();
@@ -111,8 +111,8 @@ export function NewSession({ onStarted, firstProject, layout = "page" }: { first
   }, [core, agent]); // eslint-disable-line react-hooks/exhaustive-deps
   // The pick follows the agent (and what is known of it), preselected as `startChoice` says.
   useEffect(() => {
-    if (agent !== undefined && Object.hasOwn(options, agent)) setMade({ agent, ...startChoice(agent, options[agent], last) });
-  }, [agent, options, last]);
+    if (agent !== undefined && Object.hasOwn(options, agent)) setMade({ agent, ...startChoice(agent, options[agent], agent === "moss-code" && initialChoice?.model ? { backend: agent, ...initialChoice } : last) });
+  }, [agent, options, last, initialChoice]);
 
   const pickFolder = async () => {
     setError(undefined);

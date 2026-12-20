@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { SessionIdentity } from "../SessionIdentity";
 import { COLORS, MOODS, SHAPES, SessionShard, ShardProvider, shardBot, type ShardDesign, type ShardMood } from "./index";
 
@@ -66,8 +66,9 @@ function Places({ dark, mood }: { dark: boolean; mood: ShardMood }) {
 }
 
 /** A local draft. Hosts decide when to close and how to persist a successful edit. */
-export function ShardCreator({ value, onSave, onCancel, saveLabel }: {
+export function ShardCreator({ value, onSave, onCancel, saveLabel, guide }: {
   value: ShardDesign; onSave: (design: ShardDesign) => Promise<void>; onCancel: () => void; saveLabel?: string;
+  guide?: { preview(design: ShardDesign, mood: ShardMood): void; actions(save: ReactNode): ReactNode };
 }) {
   const [initial] = useState(value);
   const [draft, setDraft] = useState(value);
@@ -75,6 +76,7 @@ export function ShardCreator({ value, onSave, onCancel, saveLabel }: {
   const [mood, setMood] = useState<ShardMood>("idle");
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  useLayoutEffect(() => { guide?.preview(draft, mood); }, [guide, draft, mood]);
   const bot = shardBot(draft);
   const shapes = useMemo(() => SHAPES.map((shape) => ({ ...draft, shape })), [draft]);
   const choose = (next: ShardDesign) => {
@@ -89,19 +91,21 @@ export function ShardCreator({ value, onSave, onCancel, saveLabel }: {
     catch { setFailed(true); }
     finally { setSaving(false); }
   };
-  return <ShardProvider value={draft}>
+  const submit = <button type="button" disabled={saving} style={action} onClick={save}
+    {...(guide ? { className: "moss-page__primary", "data-moss-welcome": "start" } : {})}>{saveLabel ?? (draft === initial ? "Done" : "Save")}</button>;
+  return <ShardProvider value={draft} paused={!!guide}>
     <fieldset disabled={saving} aria-label="Shard creator" style={{ margin: 0, border: 0, padding: 0, minWidth: 0 }}>
-      <div style={{ ...row, marginBottom: 16 }}>
+      {guide ? guide.actions(submit) : <div style={{ ...row, marginBottom: 16 }}>
         <h2 style={{ margin: "0 auto 0 0", fontSize: 24 }}>Your shard</h2>
         <button type="button" style={{ ...control, paddingInline: 14, background: "transparent" }} onClick={onCancel}>Cancel</button>
-        <button type="button" style={action} onClick={save}>{saveLabel ?? (draft === initial ? "Done" : "Save")}</button>
-      </div>
+        {submit}
+      </div>}
       {failed && <p role="alert">Couldn’t save the shard. Try again.</p>}
       <div style={{ ...row, gap: 24, alignItems: "start" }}>
         <div style={{ flex: "2 1 340px", minWidth: 0, display: "grid", gap: 12 }}>
-          <div style={{ display: "grid", placeItems: "center", minHeight: 156 }}>
+          {!guide && <div style={{ display: "grid", placeItems: "center", minHeight: 156 }}>
             <SessionShard size={132} mood={mood} label={`Shard, ${mood}`} />
-          </div>
+          </div>}
           <div style={row}>{MOODS.map((m) =>
             <Choice key={m} label={name(m)} selected={mood === m} pick={() => setMood(m)}>{name(m)}</Choice>)}</div>
           <div style={{ ...row, marginBlock: 5 }}>
@@ -126,9 +130,14 @@ export function ShardCreator({ value, onSave, onCancel, saveLabel }: {
               <span style={{ background: seam, width: 22, height: 22, borderRadius: "50%" }} />
             </Choice>)}</div>
         </div>
-        <div style={{ ...row, alignItems: "stretch", flex: "3 1 430px", gap: 10 }}>
+        {guide ? <details style={{ width: "100%" }}>
+          <summary>Preview in the app</summary>
+          <div style={{ ...row, alignItems: "stretch", gap: 10 }}>
+            <Places dark={false} mood={mood} /><Places dark mood={mood} />
+          </div>
+        </details> : <div style={{ ...row, alignItems: "stretch", flex: "3 1 430px", gap: 10 }}>
           <Places dark={false} mood={mood} /><Places dark mood={mood} />
-        </div>
+        </div>}
       </div>
     </fieldset>
   </ShardProvider>;

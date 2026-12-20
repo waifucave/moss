@@ -261,3 +261,16 @@ test("the guide reads the local level and leaves higher levels in Settings", asy
   expect(c.calls.filter(x => x.method === "computer.setLevel").map(x => x.params)).toEqual([{ name: "Here", level: "read-only" }]);
   expect(c.calls.some(x => x.method.startsWith("card."))).toBe(false);
 });
+
+test("the guide reads and writes only the editable shard on this computer", async () => {
+  const id = "plugin:moss/shell.appearance.shard";
+  const value = JSON.stringify({ seed: "Garden", shape: "egg" });
+  const c = client({
+    "settings.list": () => ({ computers: [{ computer: "Away", self: false, entries: [] }, { computer: "Here", self: true, entries: [{ id, change: "yes", value }] }] }),
+    "settings.set": () => ({ applied: true }),
+  });
+  const d = deps(c);
+  expect(await pageCall("welcome.shard", {}, d)).toBe(value);
+  await pageCall("welcome.shard", { computer: "Away", id: "wrong", value }, d);
+  expect(c.calls.filter(x => x.method === "settings.set").map(x => x.params)).toEqual([{ computer: "Here", id, value }]);
+});

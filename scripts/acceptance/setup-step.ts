@@ -334,9 +334,10 @@ async function oneRow(s: Ctx): Promise<string> {
   pictures.push(...await codePicture(s, "2-level"));
   await s.code.click("[data-moss-welcome=level]");
   await s.code.waitFor("the guide's done step", `!!document.querySelector('${CODE_STEP("done")}')`);
-  // The done step names the model as step 2 did: name · effort (provider).
-  const codeDone = await s.code.eval<string>(`document.querySelector('${CODE_STEP("done")} [data-moss-done-model]')?.getAttribute('data-moss-done-model') ?? ''`);
-  if (codeDone === "" || !words.includes(codeDone)) s.x.fail(`MOSS Code's done step names "${codeDone}", not the model step 2 showed ("${words}")`);
+  await s.code.waitFor("the shard creator and its controls", `!!document.querySelector('[aria-label="Shard creator"] [aria-label="Egg"]')`);
+  if (await s.code.eval("!!document.querySelector('[data-moss-done-model]')")) s.x.fail("model text on the shard step");
+  const keptModel = await setupState(s.c);
+  if (keptModel.default?.model !== rec || keptModel.default.effort !== "medium") s.x.fail("the shard step changed the chosen model or effort");
   pictures.push(...await codePicture(s, "3-done"));
   await s.code.click("[data-moss-welcome=start]");
   await s.code.waitFor("the guide closed", `!document.querySelector('[data-moss-welcome-step]')`);
@@ -410,7 +411,7 @@ async function pickRow(s: Ctx): Promise<string> {
   pictures.push(...await mossPicture(s, "3-done"));
   await s.moss.click("[data-setup=back]");
   await s.moss.waitFor("MOSS's model step again", `!!document.querySelector('${MOSS_STEP("model")} [data-setup-default]')`);
-  await s.moss.click("[data-setup=change]");
+  if (await s.moss.eval("!!document.querySelector('[data-setup=change]')")) s.x.fail("the model picker still needs a link");
   await s.moss.waitFor("the guide's picker", "!!document.querySelector('[data-setup-model-picker]')");
   pictures.push(...await mossPicture(s, "2-model-picker"));
   const offered = await s.moss.eval<string[]>("[...document.querySelectorAll('[data-setup-model-picker] option')].map((o) => o.value)");
