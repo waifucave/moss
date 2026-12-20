@@ -331,6 +331,16 @@ jobs:
           grep -n 'radius\|shape' .craft-work/libs/crates/theme/src/format/parse.rs | head -25
           echo "--deny-unknown"
           grep -rn 'deny_unknown_fields' .craft-work/libs/crates/theme/src --include='*.rs' | head -10
+      - name: PdfCraft radius_set requirements (follow-up 17)
+        if: inputs.targets == 'b2-look-pdf17'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor pdfcraft --into .craft-work
+          echo "--radius-set"
+          nl -ba .craft-work/libs/crates/theme/src/format/parse.rs | sed -n '285,330p'
+          echo "--required-top"
+          nl -ba .craft-work/libs/crates/theme/src/format/parse.rs | sed -n '120,200p'
       - name: VectorCraft alt hint
         if: inputs.targets == 'b2-look-vector'
         run: |
