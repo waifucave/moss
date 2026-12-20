@@ -121,6 +121,11 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
 
     suspend fun run() = listener.run(client, ::load) { apply(it) }
 
+    fun savedLook(entry: SettingsEntry) {
+        bots = bots.map { it.withLook(entry) }
+        rebuild()
+    }
+
     private fun updateActivity(row: BotActivity) {
         if (bots.any { it.id == row.id } && (activity[row.id]?.since ?: Long.MIN_VALUE) <= row.since) activity[row.id] = row
     }

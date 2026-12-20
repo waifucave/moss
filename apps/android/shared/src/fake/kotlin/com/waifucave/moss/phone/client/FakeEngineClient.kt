@@ -121,12 +121,17 @@ class FakeEngineClient(
     private val sessionList = SampleData.sessions.toMutableList()
     private var cardList = SampleData.cards.toMutableList()
     private var noticeList = emptyList<EngineNotice>()
+    private fun trait(key: String, vararg choices: String) = SettingsEntry("bot:alpha.$key", "bot:alpha", "Alpha: $key",
+        apps = listOf("moss"), kind = "choice", choices = choices.map { SettingChoice(SettingValue.Text(it), it.replaceFirstChar { c -> c.uppercase() }) },
+        value = SettingValue.Text(choices.first()), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes)
     private var settingsEnvironments = SampleData.settingsEnvironments.map { env ->
         if (scenario != Scenario.quiet || !env.isSelf) env else env.copy(entries = env.entries + listOf(
             SettingsEntry("bot:alpha.name", "bot:alpha", "Alpha: name", apps = listOf("moss"), kind = "text",
                 value = SettingValue.Text("Alpha"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
-            SettingsEntry("bot:alpha.color", "bot:alpha", "Alpha: color", apps = listOf("moss"), kind = "state",
-                value = SettingValue.Text("Coral"), belongs = SettingBelongs.Bot("alpha")),
+            trait("shape", "drop", "ball", "dome", "tile"),
+            trait("color", "coral", "mint", "gold", "violet"),
+            trait("eyes", "round", "tall", "dot", "calm"),
+            trait("temper", "steady", "restless", "slow", "bright"),
             SettingsEntry("bot:alpha.material", "bot:alpha", "Alpha: material", apps = listOf("moss"), kind = "choice",
                 choices = listOf(SettingChoice(SettingValue.Text("flat"), "Flat"), SettingChoice(SettingValue.Text("glow"), "Glow")),
                 value = SettingValue.Text("flat"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
@@ -569,6 +574,7 @@ class FakeEngineClient(
         }
         val nextEntries = list.entries.toMutableList()
         nextEntries[ei] = updated
+        if (entry.belongs is SettingBelongs.Bot) botList = botList.map { it.withLook(updated) }.toMutableList()
         settingsEnvironments[ci] = list.copy(entries = nextEntries, asOf = clock())
         emit(EngineEvent.SettingsChanged(computer, listOf(id)))
         return updated

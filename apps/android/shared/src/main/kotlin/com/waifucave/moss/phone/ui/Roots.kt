@@ -362,7 +362,7 @@ fun MossApp(
                                 stack.removeAt(stack.lastIndex)
                             }
                             is MossDest.Preferences -> SettingsScreen(
-                                model = remember(dest.bot.id) { SettingsModel(client, appVersion(context), PhoneApp.moss) },
+                                model = remember(dest.bot.id) { SettingsModel(client, appVersion(context), PhoneApp.moss, dest.bot, bots::savedLook) },
                                 appName = "MOSS", bot = bots.rows.firstOrNull { it.id == dest.bot.id }?.bot ?: dest.bot,
                                 onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) })
                             MossDest.Settings -> SettingsScreen(

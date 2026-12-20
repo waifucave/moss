@@ -147,7 +147,10 @@ fun SettingsScreen(
                     }
                 }
                 if (page == "look") Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
-                    BotFace(bot.name, bot.face, size = 84.dp)
+                    val preview = current?.entries.orEmpty().fold(bot) { value, entry ->
+                        value.withLook(entry, if (entry.knownKind == SettingKind.text) model.draft(entry) else entry.value?.editableText)
+                    }
+                    BotFace(preview.name, preview.face, size = 96.dp, modifier = Modifier.testTag("look-preview"))
                 }
                 if (current?.entries.isNullOrEmpty() && model.loadedSettings) Text(
                     "No settings available here.", color = c.secondary, modifier = Modifier.padding(24.dp))

@@ -38,12 +38,29 @@ class QuoteModelTest {
         assertEquals(null to "> a\n> b", MessageQuote.split("> a\n> b"))
     }
 
+    @Test fun onlyConfirmedLooksReachTheBotList() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.quiet)
+        val bots = BotsListModel(client, MemoryPinStore())
+        bots.load()
+        fun alpha() = bots.rows.first { it.id == "alpha" }.bot
+        val before = alpha()
+        val model = SettingsModel(client, "1", PhoneApp.moss, before, bots::savedLook)
+        model.load()
+        val entry = requireNotNull(model.entry("bot:alpha.material"))
+        client.refuseNextSetting = "Try again"
+        model.choose(entry, SettingValue.Text("glow"))
+        assertEquals(before, alpha())
+        model.choose(entry, SettingValue.Text("glow"))
+        assertEquals(before.face?.copy(material = "glow"), alpha().face)
+        assertEquals(alpha().face, client.bots().first { it.id == "alpha" }.face)
+    }
+
     @Test fun appSearchExcludesBotRowsAndLookIsFirst() = runTest {
         val model = SettingsModel(FakeEngineClient(FakeEngineClient.Scenario.quiet), "1", PhoneApp.moss)
         model.load()
         assertTrue(model.appSections.flatMap { it.entries }.none { it.belongs is SettingBelongs.Bot })
         assertEquals(listOf("look", "conversation"), model.botTabs("alpha").map { it.id })
-        assertEquals(listOf("bot:alpha.name", "bot:alpha.color", "bot:alpha.material"), model.botTabs("alpha").first().entries.map { it.id })
+        assertEquals(listOf("bot:alpha.name", "bot:alpha.shape", "bot:alpha.color", "bot:alpha.material", "bot:alpha.eyes", "bot:alpha.temper"), model.botTabs("alpha").first().entries.map { it.id })
         val material = requireNotNull(model.entry("bot:alpha.material"))
         assertEquals(listOf("Flat", "Glow"), model.choices(material).map { it.title })
         model.choose(material, SettingValue.Text("glow"))
@@ -211,6 +228,7 @@ class ChatInteractionTest {
         chat()
         compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
         compose.onNodeWithText("Look").assertIsSelected()
+        compose.onNodeWithTag("look-preview").assertIsDisplayed()
         compose.onNodeWithText("This phone").assertDoesNotExist()
     }
 

@@ -14,6 +14,23 @@ data class BotFaceSpec(
     val material: String? = null,
 )
 
+internal val lookFields = listOf("name", "shape", "color", "material", "eyes", "temper")
+
+internal fun Bot.withLook(entry: SettingsEntry, text: String? = entry.value?.editableText): Bot {
+    if (text.isNullOrBlank() || entry.section != "bot:$id" || entry.belongs != SettingBelongs.Bot(id) ||
+        !entry.shown(PhoneApp.moss) || !entry.id.startsWith("bot:$id.")) return this
+    val current = face ?: BotFaceSpec()
+    return copy(face = when (entry.id.removePrefix("bot:$id.")) {
+        "name" -> return copy(name = text)
+        "shape" -> current.copy(shape = text)
+        "color" -> current.copy(color = text)
+        "material" -> current.copy(material = text)
+        "eyes" -> current.copy(eyes = text)
+        "temper" -> current.copy(temper = text)
+        else -> return this
+    })
+}
+
 data class PhoneRoutine(val id: String, val bot: String, val name: String, val state: String,
     val schedules: List<String>, val nextRunAt: Long? = null, val pausedWhy: String? = null, val lastRunAt: Long? = null)
 

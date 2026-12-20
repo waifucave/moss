@@ -247,6 +247,8 @@ class SettingsModel(
     private val client: EngineClient,
     val version: String,
     val app: PhoneApp = PhoneApp.moss,
+    private val editingBot: Bot? = null,
+    private val savedLook: (SettingsEntry) -> Unit = {},
 ) {
     val olderMossLine = "Update MOSS on this environment to view and change its settings here."
 
@@ -286,7 +288,10 @@ class SettingsModel(
     private val listener = Listener()
 
     val selectedList: SettingsComputerList?
-        get() = environments.firstOrNull { it.computer == selectedEnvironment }
+        get() = if (editingBot != null) environments.firstOrNull { env ->
+            (editingBot.computer.isNullOrEmpty() || env.computer == editingBot.computer) &&
+                env.entries.any { it.belongs == SettingBelongs.Bot(editingBot.id) && it.section == "bot:${editingBot.id}" }
+        } else environments.firstOrNull { it.computer == selectedEnvironment }
             ?: environments.firstOrNull { it.isSelf }
             ?: environments.firstOrNull()
 
@@ -334,7 +339,7 @@ class SettingsModel(
         return groups.mapNotNull { (key, rows) ->
             if (rows.isEmpty() && key != "look") return@mapNotNull null
             val title = when (key) { "look" -> "Look"; "conversation" -> "Conversation"; else -> sectionTitle(key, rows) }
-            SettingsSectionGroup(key, title, rows)
+            SettingsSectionGroup(key, title, if (key == "look") rows.sortedBy { lookFields.indexOf(it.id.removePrefix(prefix)).let { n -> if (n < 0) Int.MAX_VALUE else n } } else rows)
         }
     }
 
@@ -597,6 +602,8 @@ class SettingsModel(
         try {
             val updated = client.settingsSet(env, entry.id, value, confirmed)
             replace(updated, env)
+            if (editingBot != null && updated.id == entry.id && env == selectedList?.computer &&
+                updated.belongs == SettingBelongs.Bot(editingBot.id)) savedLook(updated)
             if (entry.knownKind != SettingKind.secret) {
                 drafts = drafts - key
             }
