@@ -455,14 +455,14 @@ edit("crates/ui-egui/src/moss.rs", [
    `        // The photo's surround: light in both appearances. The theme file is not required to
         // pin surface.background: fall back through the panel surfaces it does pin.
         let surround = light("surface.background")
-            .or_else(|| own("surface.background"))
-            .or_else(|| own("surface.panel"))
-            .or_else(|| own("surface.chrome"));
+            .or_else(|| c("surface.background"))
+            .or_else(|| c("surface.panel"))
+            .or_else(|| c("surface.chrome"));
         set(&mut t.canvas, surround);
         set(&mut t.grid_bg, surround);
         set(&mut t.cell, surround);
-        set(&mut t.cell_selected, light("state.selected").or_else(|| own("state.selected")));
-        set(&mut t.skeleton, own("surface.sunken").or_else(|| own("surface.control")));`],
+        set(&mut t.cell_selected, light("state.selected").or_else(|| c("state.selected")));
+        set(&mut t.skeleton, c("surface.sunken").or_else(|| c("surface.control")));`],
 ]);
 
 if (misses.length > 0) {
