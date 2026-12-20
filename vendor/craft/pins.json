@@ -137,7 +137,9 @@
         "0006-names-out.patch": "49502400472d2cd9c9491deeba9d159d8ec1dc7aef2b12ba9b930dc247228638",
         "0007-names-out.patch": "7f66bfe68665ac8df47205a16a34249b4b60b964d151bb3c320f9b0ba97cd05e",
         "0008-theme-listener.patch": "69ed077c0a70e9d01c724845132a3a12529144aff7c79d363c1c0ad30c0f6005",
-        "0009-theme-on-receipt.patch": "ce2ff3c974ac5a4640f9c93827257be245b3683fb44bc2e7d9e146a37f2755d3"
+        "0009-theme-on-receipt.patch": "ce2ff3c974ac5a4640f9c93827257be245b3683fb44bc2e7d9e146a37f2755d3",
+        "0010-no-welcome-in-panel.patch": "12eed1fb163b552bfc2e86970eeff8b34d048bb889850927aa793f157ad12adf",
+        "0011-light-surround.patch": "e62442dbc45619899de33c499c5fd87820460c5b0bee2780c04699264db41639"
       },
       "craftFonts": true
     }

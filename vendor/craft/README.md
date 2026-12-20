@@ -150,7 +150,10 @@ names and links. `0003`/`0004` are its text-ink and toolbar-fit tests (run by cr
 `0005-names-out.patch` removes the old strings' entries from its locale tables, `0006-names-out.patch` the
 About dialog's last two, `0007-names-out.patch` the what's-new sentence, and `0008-theme-listener.patch` makes
 its bridge hear the `lightcraft:theme` event, and `0009-theme-on-receipt.patch` paints the theme on receipt
-(the editor otherwise applies its theme only when its kind changes). Its web build is
+(the editor otherwise applies its theme only when its kind changes), `0010-no-welcome-in-panel.patch` opens
+the panel ready (no welcome tour or What's New at startup), and `0011-light-surround.patch` rests the light
+appearance on its near-white Paper tokens with the surround pins falling back through the panel surfaces.
+Its web build is
 upstream's `cargo xtask web` (wasm-bindgen), staged like the Trunk builds.
 
 ## What ships, and the credit
