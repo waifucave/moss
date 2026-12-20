@@ -284,6 +284,9 @@ jobs:
           echo "--pdf-app-fns"; grep -rn 'pub fn ui(\|pub(crate) fn ui(\|fn draw(\|impl eframe::App\|fn update(\|pub fn show(' .craft-work/pdfcraft/crates/ui-egui/src/app.rs .craft-work/pdfcraft/crates/ui-egui/src/lib.rs .craft-work/pdfcraft/crates/ui-egui/src/frame*.rs 2>/dev/null | head -25 || true
           echo "--pdf-app-ctors"; grep -rn 'pub fn for_unit_tests\|pub fn open_bytes\|pub fn with_host' -A 10 .craft-work/pdfcraft/crates/ui-egui/src --include='*.rs' | head -60 || true
           echo "--pdf-kittest-nodes"; grep -rn 'accesskit_nodes\|\.query(\|get_by_role(' .craft-work/pdfcraft/crates/ui-egui/src .craft-work/pdfcraft/crates/ui-egui/tests --include='*.rs' | head -20 || true
+          echo "--pdf-app-update"; nl -ba .craft-work/pdfcraft/crates/ui-egui/src/app.rs | sed -n '700,790p'
+          echo "--pdf-for-unit-tests"; grep -rn 'fn for_unit_tests' -A 16 .craft-work/pdfcraft/crates/ui-egui/src --include='*.rs' | head -40 || true
+          echo "--pdf-kittest-api"; grep -rn 'pub fn accesskit_nodes\|pub fn get_by_role\|pub fn query' .craft-work/pdfcraft/crates/ui-egui/src --include='*.rs' | head -10 || true
           (cd .craft-work/pdfcraft && cargo test -p pdfcraft-fonts --lib moss_text_ink_tests 2>&1 | tail -15) || true
           bun scripts/craft/pdf-diff.ts .craft-work/pdfcraft
           echo "==PATCH-BEGIN"
