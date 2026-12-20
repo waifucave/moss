@@ -61,7 +61,7 @@ internal fun BotRoutines(bot: Bot, client: EngineClient, openPanel: () -> Unit) 
                             routine.pausedWhy?.let { Text(it, color = c.secondary) }
                         }
                     }
-                    item { Text("Run, pause, resume or edit routines on your computer.", color = c.secondary, style = MossType.footnote) }
+                    item { Text("Run, pause, resume or edit routines on your environment.", color = c.secondary, style = MossType.footnote) }
                 }
             }
         }

@@ -699,7 +699,7 @@ class CardOwners(private val bots: Map<String, String>, private val sessions: Ma
     fun of(card: Card): String {
         card.bot?.let { id -> return bots[id] ?: "A bot" }
         card.session?.let { id -> return sessions[id]?.takeIf { it.isNotBlank() } ?: if (id in sessions) "A coding session" else "A session" }
-        return "Your computer"
+        return "Your environment"
     }
 }
 

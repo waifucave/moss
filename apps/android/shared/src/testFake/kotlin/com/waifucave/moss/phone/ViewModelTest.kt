@@ -388,7 +388,7 @@ class ViewModelTest {
         assertEquals(6, rows.size)
         assertTrue(rows.none { it.closing })
         assertEquals(
-            listOf("Answered", "Answered by a plugin", "Skipped", "Withdrawn", "Ended: your computer stopped", "Closed"),
+            listOf("Answered", "Answered by a plugin", "Skipped", "Withdrawn", "Ended: your environment stopped", "Closed"),
             rows.map { it.state.status?.title },
         )
         assertEquals("calendar-sync", rows[1].state.status?.detail)

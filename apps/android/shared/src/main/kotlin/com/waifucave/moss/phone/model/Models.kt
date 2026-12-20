@@ -103,7 +103,7 @@ sealed class QuestionState {
             is AnsweredByPlugin -> Status("Answered by a plugin", plugin)
             Skipped -> Status("Skipped")
             Withdrawn -> Status("Withdrawn")
-            EngineStopped -> Status("Ended: your computer stopped")
+            EngineStopped -> Status("Ended: your environment stopped")
             Closed -> Status("Closed")
         }
 }

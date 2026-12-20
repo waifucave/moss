@@ -293,10 +293,10 @@ class ConversationModel(
                 if (m != null && o != null && m != o.model) offers = o.copy(model = m, efforts = o.models.firstOrNull { it.id == m }?.efforts ?: o.efforts)
             }
             is EngineEvent.BotRemoved -> if (source is Source.OfBot && event.id == source.bot.id) {
-                markGone("This bot was deleted on your computer.")
+                markGone("This bot was deleted on your environment.")
             }
             is EngineEvent.SessionRemoved -> if (event.id == sessionID) {
-                markGone(if (source is Source.OfBot) "This bot was deleted on your computer." else "This conversation was deleted on your computer.")
+                markGone(if (source is Source.OfBot) "This bot was deleted on your environment." else "This conversation was deleted on your environment.")
             }
             else -> {}
         }

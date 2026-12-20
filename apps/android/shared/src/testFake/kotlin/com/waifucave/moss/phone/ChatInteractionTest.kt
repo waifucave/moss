@@ -218,10 +218,11 @@ class ChatInteractionTest {
         val y = first.fetchSemanticsNode().boundsInRoot.top
         compose.onNodeWithContentDescription("Files").performClick()
         compose.onNodeWithTag("tab-Files").assertIsSelected()
-        compose.onNodeWithContentDescription("Routines").performClick()
+        compose.onNodeWithTag("tab-Chat").assertIsNotSelected()
+        compose.onNodeWithContentDescription("Routines").performClick().assertIsSelected()
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
         compose.onNodeWithText("Last run", substring = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Chat").performClick()
+        compose.onNodeWithContentDescription("Chat").performClick().assertIsSelected()
         compose.waitForIdle()
         assertEquals(y, first.fetchSemanticsNode().boundsInRoot.top, 1f)
     }
@@ -231,6 +232,23 @@ class ChatInteractionTest {
         compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
         compose.onNodeWithText("Weekly review").assertIsDisplayed()
+    }
+
+    @Test fun materialSwatchesFollowAllSixOfferedChoices() {
+        val choices = (1..6).map { SettingChoice(SettingValue.Text("finish-$it"), "Finish $it") }
+        var chosen: SettingChoice? = null
+        compose.setContent {
+            MossTheme(false) {
+                CompositionLocalProvider(LocalStill provides true) {
+                    MaterialSwatches(SampleData.bots.first(), choices, choices.first().value, true) { chosen = it }
+                }
+            }
+        }
+        compose.onNodeWithTag("material-finish-1").assertIsSelected()
+        choices.forEach { choice ->
+            compose.onNodeWithTag("material-" + choice.value.editableText).assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals(choice, chosen) }
+        }
     }
 
     @Test fun holdingTheHeaderOpensLook() {

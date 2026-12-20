@@ -108,11 +108,11 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
             return id
         } catch (e: StartException) {
             errorText = when (e.error) {
-                StartError.folderRefused -> "That folder can't be used. Pick a folder of your computer's, not MOSS's own."
+                StartError.folderRefused -> "That folder can't be used. Choose a folder outside the MOSS directory on your environment."
                 StartError.notInstalled -> "That agent isn't installed on $computer."
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            errorText = "Can't reach your computer. Nothing was started."
+            errorText = "Can't reach your environment. Nothing was started."
         } finally { starting = false }
         return null
     }
@@ -210,10 +210,10 @@ class PairingModel(private val client: EngineClient, val app: PhoneApp, step: St
 
 val PairingError.message: String
     get() = when (this) {
-        PairingError.unreadableCode -> "That isn't a MOSS pairing code. Scan the code your computer shows."
-        PairingError.expired -> "That code has expired. Show a new one on your computer."
-        PairingError.wordsDoNotMatch -> "The computer declined or cancelled pairing. This phone wasn’t added."
-        PairingError.unreachable -> "Can't reach your computer. Is it on and nearby?"
+        PairingError.unreadableCode -> "That isn't a MOSS pairing code. Scan the code your environment shows."
+        PairingError.expired -> "That code has expired. Show a new one on your environment."
+        PairingError.wordsDoNotMatch -> "The environment declined or cancelled pairing. This phone wasn’t added."
+        PairingError.unreachable -> "Can't reach your environment. Is it on and nearby?"
         PairingError.openInMoss -> "That code is for MOSS. Open MOSS on this phone to pair it."
         PairingError.openInMossCode -> "That code is for MOSS Code. Open MOSS Code on this phone to pair it."
     }
@@ -723,7 +723,7 @@ class NewBotModel(private val client: EngineClient) {
         creating = true
         return try { client.createBot(name.trim(), model).also { errorText = null } }
         catch (e: EngineRefusal) { errorText = e.message; null }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "The bot wasn't made. Check that your computer is on and try again."; null }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "The bot wasn't made. Check that your environment is on and try again."; null }
         finally { creating = false }
     }
 }

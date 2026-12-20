@@ -42,27 +42,29 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().height(58.dp)
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(
                     0f to c.background.copy(alpha = 0f), .38f to c.background.copy(alpha = .94f), 1f to c.background)))
-            SingleChoiceSegmentedButtonRow(
+            // Constrain the bar as a whole. Each Material navigation item owns its full
+            // share of that width for touch, selection and accessibility.
+            NavigationBar(
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                     .widthIn(max = 258.dp).fillMaxWidth().height(48.dp).testTag("phone-tabs"),
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                tonalElevation = 0.dp,
             ) {
-                tabs.forEachIndexed { index, tab ->
+                tabs.forEach { tab ->
                     val active = tab == selected
-                    SegmentedButton(
+                    NavigationBarItem(
                         selected = active,
                         onClick = {
                             if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             select(tab)
                         },
-                        modifier = Modifier.height(48.dp).testTag("tab-" + tab.name),
-                        shape = SegmentedButtonDefaults.itemShape(index, tabs.size),
-                        colors = SegmentedButtonDefaults.colors(
-                            activeContainerColor = c.barPill, inactiveContainerColor = c.background,
-                            activeContentColor = c.text, inactiveContentColor = c.secondary,
-                            activeBorderColor = c.stroke, inactiveBorderColor = c.stroke,
+                        modifier = Modifier.testTag("tab-" + tab.name),
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = c.barPill, selectedIconColor = c.text, unselectedIconColor = c.secondary,
                         ),
-                        icon = {},
-                    ) { Icon(tab.icon, tab.title, modifier = Modifier.size(24.dp)) }
+                        icon = { Icon(tab.icon, tab.title, modifier = Modifier.size(24.dp)) },
+                    )
                 }
             }
         }

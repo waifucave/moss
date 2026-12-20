@@ -159,11 +159,11 @@ fun UnreachableNotice(computer: String?, since: Long?, onRetry: () -> Unit, modi
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.WifiOff, null, tint = c.text, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
-            Text("Can't reach ${computer ?: "your computer"}", style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
+            Text("Can't reach ${computer ?: "your environment"}", style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "Check that it is on and awake, and that it has a network connection. This phone and your computer don't need to be on the same network.",
+            "Check that it is on and awake, and that it has a network connection. This phone and your environment don't need to be on the same network.",
             style = MossType.line, color = c.secondary,
         )
         if (since != null) {

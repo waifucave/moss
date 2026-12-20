@@ -949,7 +949,7 @@ class FakeEngineClient(
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
         return if (scenario == Scenario.screenShare) ComputerDisplays(screens.displays)
-        else ComputerDisplays(emptyList(), "screen control is not on this computer yet")
+        else ComputerDisplays(emptyList(), "screen control is not on this environment yet")
     }
     override suspend fun watchScreen(display: Long): ScreenWatching {
         if (!screens.offered) throw ScreenNotOffered()

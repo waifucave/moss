@@ -2,6 +2,9 @@ package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -123,6 +126,9 @@ fun SettingsScreen(
     var query by remember { mutableStateOf("") }
     val sections = if (bot == null) model.appSections else model.botTabs(bot.id)
     val current = sections.firstOrNull { it.id == page }
+    val preview = if (bot != null && page == "look") current?.entries.orEmpty().fold(bot) { value, entry ->
+        value.withLook(entry, if (entry.knownKind == SettingKind.text) model.draft(entry) else entry.value?.editableText)
+    } else null
     val back: () -> Unit = { if (bot != null || page == null) onBack() else { page = null; focus = null } }
     BackHandler(enabled = page != null, onBack = back)
     val scroll = key(page, query) { rememberScrollState() }
@@ -154,10 +160,7 @@ fun SettingsScreen(
                         Tab(selected = index == i, onClick = { page = section.id }, text = { Text(section.title) })
                     }
                 }
-                if (page == "look") Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
-                    val preview = current?.entries.orEmpty().fold(bot) { value, entry ->
-                        value.withLook(entry, if (entry.knownKind == SettingKind.text) model.draft(entry) else entry.value?.editableText)
-                    }
+                if (preview != null) Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
                     BotFace(preview.name, preview.face, size = 96.dp, modifier = Modifier.testTag("look-preview"))
                 }
                 if (current?.entries.isNullOrEmpty() && model.loadedSettings) Text(
@@ -336,7 +339,7 @@ fun SettingsScreen(
                             if (idx > 0) Spacer(Modifier.height(2.dp))
                             val request = remember { BringIntoViewRequester() }
                             Box(Modifier.bringIntoViewRequester(request)) {
-                                SettingEntryRow(model, entry.copy(title = entry.tabName()),
+                                SettingEntryRow(model, entry.copy(title = entry.tabName()), preview,
                                     onHelp = { helpEntry = entry }, onOpenChoices = { choicePickerEntry = entry })
                             }
                             LaunchedEffect(focus) {
@@ -561,6 +564,7 @@ private fun HostRow(
 private fun SettingEntryRow(
     model: SettingsModel,
     entry: SettingsEntry,
+    preview: Bot?,
     onHelp: () -> Unit,
     onOpenChoices: () -> Unit,
 ) {
@@ -611,7 +615,12 @@ private fun SettingEntryRow(
 
             SettingKind.choice -> {
                 val current = model.displayTitle(entry)
-                if (entry.choicesFrom != null) {
+                if (preview != null && entry.id == "bot:${preview.id}.material" && !entry.choices.isNullOrEmpty()) {
+                    SettingTitleBar(entry, onHelp)
+                    MaterialSwatches(preview, model.choices(entry), entry.value, editable) { choice ->
+                        scope.launch { model.choose(entry, choice.value, choice) }
+                    }
+                } else if (entry.choicesFrom != null) {
                     val rowMod = if (editable) Modifier.clickable(role = Role.Button, onClick = onOpenChoices) else Modifier
                     Box(rowMod.fillMaxWidth()) {
                         SettingRowLayout(entry = entry, onHelp = onHelp, largeText = largeText) {
@@ -844,6 +853,40 @@ private fun SettingEntryRow(
         }
         if (errorText != null) {
             FadingText(errorText, MossType.footnote, c.secondary, maxLines = 2)
+        }
+    }
+}
+
+@Composable
+internal fun MaterialSwatches(bot: Bot, choices: List<SettingChoice>, current: SettingValue?,
+                              editable: Boolean, choose: (SettingChoice) -> Unit) {
+    val c = MossTheme.colors
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+        val columns = (maxWidth.value / (88f * scale)).toInt().coerceIn(1, 3).coerceAtMost(choices.size.coerceAtLeast(1))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            choices.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { choice ->
+                        val active = choice.value == current
+                        val face = (bot.face ?: BotFaceSpec()).copy(material = choice.value.editableText)
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                            .background(if (active) c.barPill else c.softButton)
+                            .testTag("material-" + choice.value.editableText)
+                            .selectable(active, enabled = editable, role = Role.RadioButton) { choose(choice) }
+                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                BotFace(bot.name, face, size = 38.dp)
+                                if (active) Icon(Icons.Filled.Check, null, tint = c.text,
+                                    modifier = Modifier.align(Alignment.TopEnd).size(16.dp))
+                            }
+                            FadingText(choice.title, MossType.footnote, c.text, maxLines = 2, textAlign = TextAlign.Center)
+                        }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
     }
 }

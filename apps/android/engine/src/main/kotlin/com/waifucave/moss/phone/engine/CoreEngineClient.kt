@@ -913,8 +913,8 @@ class CoreEngineClient(
         // Drawn whole, judged here on the card this client read from the core's view (not on what the screen says): a card
         // holding a field this phone can't draw, too much to show, or checkboxes that can't be told apart is answered on the
         // computer.
-        val issuedCard = cardOf(view) ?: throw IllegalStateException("this card is answered on the computer")
-        if (!issuedCard.drawable()) throw IllegalStateException("this card is answered on the computer")
+        val issuedCard = cardOf(view) ?: throw IllegalStateException("this card is answered on the environment")
+        if (!issuedCard.drawable()) throw IllegalStateException("this card is answered on the environment")
         // The ticked checkboxes go only with an approve, each one the card has, once.
         val ids = issuedCard.children.map { it.id }.toSet()
         if (children.isNotEmpty() && (option.kind != CardOption.Kind.approve || !ids.containsAll(children) || children.toSet().size != children.size)) {
@@ -1073,7 +1073,7 @@ class CoreEngineClient(
             } }
                 .also(::remember)
         } catch (e: CoreException.Rpc) {
-            if (e.code == -32601L || e.code == -32010L) throw EngineRefusal("Making a bot from the phone isn't available on this computer yet.")
+            if (e.code == -32601L || e.code == -32010L) throw EngineRefusal("Making a bot from the phone isn't available on this environment yet.")
             throw EngineRefusal(e.computersWords)
         }
     }
