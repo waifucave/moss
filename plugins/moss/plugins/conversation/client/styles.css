@@ -2705,3 +2705,85 @@ span.cl-conv-user__open {
   vertical-align: middle;
   overflow-x: auto;
 }
+
+/* The strip uses only the reading gutter. The preview's padding bridges the pointer
+   route to the bookmark. Neither is mounted while an approval is waiting. */
+.cl-conv:has(> .cl-turns) { position: relative; }
+.cl-turns {
+  position: absolute;
+  inset: calc(var(--cl-inset-top, 0px) + 8px) 0 8px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+.cl-turns__strip {
+  position: relative;
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.cl-turns button {
+  display: flex;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.cl-turns button:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; }
+.cl-turns .cl-turns__tick {
+  width: 36px;
+  height: 10px;
+  padding-left: 9px;
+  align-items: center;
+  color: color-mix(in srgb, var(--moss-color-text) 24%, transparent);
+}
+.cl-turns__tick span { height: 2px; background: currentColor; }
+.cl-turns__tick[aria-current] { color: var(--moss-color-text-secondary); }
+.cl-turns__tick[data-preview], .cl-turns__tick:focus-visible { color: var(--moss-color-text); }
+@media (prefers-reduced-motion: no-preference) {
+  .cl-turns__tick span { transition: width 100ms ease-out; }
+}
+.cl-turns__preview {
+  position: absolute;
+  left: 36px;
+  padding-left: 8px;
+  width: 320px;
+  pointer-events: auto;
+}
+.cl-turns__card {
+  display: flex;
+  align-items: flex-start;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-large);
+  background: var(--moss-color-raised);
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--moss-color-text) 9%, transparent);
+  font-size: var(--moss-font-size-control);
+  line-height: 20px;
+}
+.cl-turns__card .cl-turns__jump {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.cl-turns__prompt, .cl-turns__answer {
+  display: block;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - 18px), transparent);
+}
+.cl-turns__prompt { white-space: nowrap; font-weight: 500; }
+.cl-turns__answer { max-height: 40px; margin-top: 5px; color: var(--moss-color-text-secondary); }
+.cl-turns__card .cl-turns__mark {
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  color: var(--moss-color-text-muted);
+}
+.cl-turns__mark:hover, .cl-turns__mark[aria-pressed="true"] { color: var(--moss-color-text); }

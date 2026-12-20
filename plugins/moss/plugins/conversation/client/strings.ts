@@ -15,6 +15,10 @@ export const S = {
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,
   showEarlier: "Show earlier messages",
   showLater: "Show later messages",
+  turns: "Conversation turns",
+  turn: (n: number, prompt: string, saved: boolean) => `Turn ${n}${saved ? ", bookmarked" : ""}: ${prompt}`,
+  attachmentTurn: "Attachment",
+  bookmark: "Bookmark turn",
   jumpToLatest: "Jump to latest",
   conversationLabel: (bot: string) => `Conversation with ${bot}`,
 

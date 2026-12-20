@@ -15,6 +15,7 @@ import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
 import { IconArrowDown, IconMoss } from "./icons";
+import { TurnNavigator } from "./TurnNavigator";
 import { AgentReport } from "./messages/AgentReport";
 import { ApprovalMessage } from "./messages/ApprovalMessage";
 import { BotMessage } from "./messages/BotMessage";
@@ -89,6 +90,7 @@ export interface ConversationViewProps extends ConversationActions {
   now?: SharedTime;
   /** The session this conversation is. */
   session?: string;
+  navigateTurns?: boolean;
   /** Files dropped on the conversation, for the host to attach. Without it, a drop does nothing. */
   onDropFiles?: (files: File[]) => void;
   /** The device this view is on. */
@@ -564,6 +566,10 @@ export function ConversationView(props: ConversationViewProps) {
           )}
         </div>
       </div>
+      {props.navigateTurns && props.session && !pendingKey && (
+        <TurnNavigator key={props.session} session={props.session} units={units} viewport={viewport}
+          onJump={() => { following.current = false; pinnedTop.current = -1; }} />
+      )}
       <div className="cl-conv__footer">
         {/* The turn's state for screen readers: outside the log, so the log only ever gains messages. */}
         <span className="cl-conv__announce" role="status">

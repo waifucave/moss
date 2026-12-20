@@ -260,6 +260,22 @@ export const stories: Story[] = [
     render: () => <View items={REPLY_FILES} />,
   },
   {
+    id: "conversation/turns",
+    title: "Turn navigator",
+    height: 600,
+    width: 1040,
+    render: () => <View items={longConversation(32)} navigateTurns />,
+  },
+  {
+    id: "conversation/turns-hover",
+    title: "Turn preview",
+    height: 600,
+    width: 1040,
+    render: () => <div style={{ display: "contents" }} data-act={JSON.stringify({ kind: "hover", target: ".cl-turns__tick:nth-child(16)" })}>
+      <View items={longConversation(32)} navigateTurns />
+    </div>,
+  },
+  {
     id: "conversation/long",
     title: "Scrolled up in a long conversation",
     notes: "Older messages load on demand; new output below offers the way back without moving the reader.",

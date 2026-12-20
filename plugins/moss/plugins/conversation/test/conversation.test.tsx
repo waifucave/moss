@@ -39,6 +39,7 @@ import {
   question,
   thinking,
   tool,
+  longConversation,
   user,
 } from "../gallery/fixtures";
 import { mockRuntime } from "../gallery/mock-runtime";
@@ -1154,4 +1155,39 @@ describe("reply files", () => {
     expect(chip.textContent).toContain("not found");
     expect((chip as HTMLButtonElement).disabled).toBe(true);
   });
+});
+
+test("turns follow the log, preview without moving, jump by row and leave pending cards clear", () => {
+  const props = { items: longConversation(4), session: "turn-test", navigateTurns: true };
+  const { container, rerenderWith } = renderView(props);
+  const log = screen.getByRole("log");
+  expect(container.querySelector(".cl-turns")).toBeNull();
+  Object.defineProperties(log, {
+    scrollHeight: { configurable: true, value: 1600 },
+    clientHeight: { configurable: true, value: 400 },
+    clientWidth: { configurable: true, value: 800 },
+  });
+  const rows = [...log.querySelectorAll<HTMLElement>('[data-unit="user"]')];
+  rows.forEach((row, i) => { row.getBoundingClientRect = () => ({ top: i * 400 - log.scrollTop } as DOMRect); });
+  log.scrollTop = 410;
+  fireEvent.scroll(log);
+  const ticks = [...container.querySelectorAll<HTMLButtonElement>(".cl-turns__tick")];
+  expect(ticks.length).toBe(4);
+  expect(ticks[1]!.getAttribute("aria-current")).toBe("location");
+  fireEvent.mouseEnter(ticks[0]!);
+  expect(container.querySelector(".cl-turns__answer")?.textContent).toContain("Step 1 is done");
+  expect(log.scrollTop).toBe(410);
+  fireEvent.click(screen.getByRole("button", { name: "Bookmark turn" }));
+  expect(ticks[0]!.getAttribute("aria-label")).toContain("bookmarked");
+  rows[0]!.scrollIntoView = mock(() => {});
+  fireEvent.click(ticks[0]!);
+  expect(rows[0]!.scrollIntoView).toHaveBeenCalledTimes(1);
+  act(() => ticks[0]!.focus());
+  ticks[3]!.scrollIntoView = mock(() => {});
+  fireEvent.keyDown(ticks[0]!, { key: "End" });
+  expect(document.activeElement).toBe(ticks[3]!);
+  fireEvent.keyDown(ticks[3]!, { key: "Escape" });
+  expect(container.querySelector(".cl-turns__preview")).toBeNull();
+  rerenderWith({ ...props, items: [...props.items, ...APPROVAL_PENDING] });
+  expect(container.querySelector(".cl-turns")).toBeNull();
 });
