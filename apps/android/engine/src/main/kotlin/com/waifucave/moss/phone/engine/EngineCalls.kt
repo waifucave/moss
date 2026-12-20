@@ -130,6 +130,44 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     suspend fun sessionAttach(id: String, since: Long?) { call("session.attach", p("id" to id, "since" to since)) }
     suspend fun sessionDetach(id: String) { call("session.detach", p("id" to id)) }
     /** Extra canvas fields the shared session row does not carry. Never read conversation text for a line. */
+    suspend fun organizeSession(id: String, edit: SessionEdit) {
+        val field = when (edit) {
+            is SessionEdit.Title -> "title" to JsonPrimitive(edit.value.trim())
+            is SessionEdit.Pinned -> "pinned" to JsonPrimitive(edit.value)
+            is SessionEdit.Archived -> "archived" to JsonPrimitive(edit.value)
+        }
+        val payload = JsonObject(mapOf("id" to JsonPrimitive(id), "edit" to JsonObject(mapOf(field))))
+        check(call("session.organize", payload)["ok"].bool() == true)
+    }
+
+    suspend fun sessionChanges(id: String): SessionChanges {
+        val result = call("session.diff", p("id" to id))
+        require(result["files"] is JsonArray)
+        return SessionChanges(result["files"].arr().map { file ->
+            val lines = file["hunks"].arr().flatMap { hunk ->
+                listOf(PatchLine("header", clean(hunk["header"].str().orEmpty()))) +
+                    hunk["lines"].arr().map { PatchLine(it["kind"].str().orEmpty(), clean(it["text"].str().orEmpty())) }
+            }
+            FileChange(clean(requireNotNull(file["path"].str())), clean(file["status"].str().orEmpty()),
+                file["added"].long()?.toInt() ?: 0, file["removed"].long()?.toInt() ?: 0, lines,
+                file["from"].str()?.let(clean), file["binary"].bool() == true, file["tooLarge"].bool() == true)
+        }, result["notice"].str()?.let(clean))
+    }
+
+    suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage {
+        val result = call("session.files", p("id" to id, "path" to path, "offset" to offset))
+        val entries = (result["entries"] as? JsonArray)?.mapNotNull { item ->
+            val name = item["name"].str() ?: return@mapNotNull null
+            if (clean(name) != name || runCatching { childPath(path, name) }.isFailure) return@mapNotNull null
+            FolderItem(name, item["folder"].bool() ?: return@mapNotNull null)
+        }
+        val bytes = result["data"].str()?.let {
+            require(it.length <= 700000)
+            java.util.Base64.getDecoder().decode(it)
+        }
+        return SessionFilePage(entries, bytes, result["next"].long(), result["size"].long(), result["modified"].long())
+    }
+
     suspend fun codeDirectory(): CodeDirectory {
         suspend fun read(method: String): JsonElement? = try { call(method, p()) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }

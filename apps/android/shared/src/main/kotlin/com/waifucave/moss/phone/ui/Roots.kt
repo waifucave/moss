@@ -261,6 +261,8 @@ fun MossApp(
             key(hostEpoch, hostID) {
                 val pinStore = remember(hostID) { if (sample == null) PrefsPinStore(context, hostID) else MemoryPinStore(sample.pinned) }
                 val bots = remember { BotsListModel(client, pinStore) }
+                val privateRequests = remember { PrivateRequests(client) }
+                LaunchedEffect(privateRequests, foreground.inFront) { if (foreground.inFront) privateRequests.run() }
                 val cards = remember { CardsModel(client, PhoneApp.moss) { sample?.now ?: System.currentTimeMillis() } }
                 val settings = remember { SettingsModel(client, appVersion(context), PhoneApp.moss).also { it.confirmingUnpair = launch.confirmUnpair } }
                 val newBot = remember { NewBotModel(client).also { it.name = launch.newBotName ?: "" } }
@@ -317,7 +319,7 @@ fun MossApp(
                     wasInFront = foreground.inFront
                 }
 
-                CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
+                CompositionLocalProvider(LocalPrivateRequests provides privateRequests, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
                     BackStack(stack) { dest ->
                         when (dest) {
                             MossDest.Home, MossDest.Search -> {
@@ -358,6 +360,7 @@ fun MossApp(
                                                 PhoneTab.Files -> BotFiles(model, open)
                                                 else -> ConversationScreen(model, cards, onBack = open, preset = launch.composer, hosted = true,
                                                     startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,
+                                                    privateClient = client,
                                                     botRow = bots.rows.firstOrNull { it.id == dest.bot.id },
                                                     onRoutines = { tab = PhoneTab.Routines },
                                                     onBotSettings = { stack.add(MossDest.Preferences(it)) },
@@ -587,7 +590,7 @@ fun MossCodeApp(
                     if (page == next) openedSessions.remove(next)
                     page = next
                     val saved = openedSessions[next]
-                    if (saved != null) sessions.sessions.firstOrNull { it.id == saved.id }?.let { selectOnBar(stack, it) }
+                    if (saved != null) sessions.sessions.firstOrNull { it.id == saved.id && it.archived != true }?.let { selectOnBar(stack, it) }
                 }
                 var awaitingRow by remember { mutableStateOf<String?>(null) }
                 var starting by remember { mutableStateOf(false) }
@@ -662,6 +665,10 @@ fun MossCodeApp(
                                                 if (active != null) {
                                                     val model = remember(active) { bar.conversation(active.session, sample?.sendsOnOpen) }
                                                     ConversationScreen(model, cards, onBack = open, preset = launch.composer,
+                                                        sessions = sessions, onArchived = {
+                                                            openedSessions.entries.removeAll { it.value.id == active.session.id }
+                                                            if (stack.lastOrNull() == active) stack.removeAt(stack.lastIndex)
+                                                        },
                                                         onNewSession = { projectStart = null; stack.add(CodeDest.NewSession) },
                                                         startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
                                                         onBrowser = { stack.add(CodeDest.Browser(it)) })

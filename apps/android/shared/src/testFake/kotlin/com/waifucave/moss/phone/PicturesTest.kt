@@ -60,6 +60,10 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    moss("77-private-entry", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
+    Picture("code-64-changes", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-changes"),
+    Picture("code-65-files", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-files"),
+    Picture("code-66-patch", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-patch"),
     Picture("code-62-shard-creator", true, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), press = "Shard"),
     Picture("code-63-shard-places", true, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), press = "shard-places"),
     Picture("code-60-session-actions", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "Session actions"),
@@ -324,6 +328,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         sampleClient.also { fake ->
+                            if (picture.name == "moss-77-private-entry") {
+                                fake.setConversation("s_alpha", listOf(ChatMessage("sample", MessageRole.user, "Connect the sample calendar", 1000)))
+                                fake.showPrompts(listOf(SecretPrompt("sample-request", "alpha", "Calendar access key", "Read upcoming events for the morning brief.", false)))
+                            }
                             if (picture.name == "moss-68-quoted") {
                                 fake.setConversation("s_alpha", listOf(
                                     ChatMessage("s_alpha#1", MessageRole.bot, "Should I send the report now?", 1000),
@@ -370,6 +378,12 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let {
             when (it) {
+                "show-changes", "show-files", "show-patch" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText(if (it == "show-files") "Files" else "Changes").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("notes.md").fetchSemanticsNodes().isNotEmpty() }
+                    if (it == "show-patch") compose.onNodeWithText("notes.md").performClick()
+                }
                 "shard-places" -> {
                     compose.onNodeWithTag("settings-shard").performClick()
                     compose.onNodeWithTag("shard-shape-egg").performClick()

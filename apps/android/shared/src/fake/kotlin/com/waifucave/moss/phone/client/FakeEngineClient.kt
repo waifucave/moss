@@ -593,6 +593,44 @@ class FakeEngineClient(
 
     // Sessions
 
+    private var prompts = emptyList<SecretPrompt>()
+    fun showPrompts(pending: List<SecretPrompt>) {
+        prompts = pending
+        emit(EngineEvent.SecretPromptsChanged)
+    }
+    override suspend fun pendingSecrets() = prompts
+    override suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean {
+        maybeFail()
+        check(prompt in prompts)
+        showPrompts(prompts - prompt)
+        return value.isNotEmpty()
+    }
+
+    override suspend fun organizeSession(id: String, edit: SessionEdit) {
+        maybeFail()
+        val index = sessionList.indexOfFirst { it.id == id }
+        sessionList[index] = sessionList[index].edited(edit)
+        emit(EngineEvent.SessionChanged(sessionList[index]))
+    }
+
+    override suspend fun sessionChanges(id: String) = SessionChanges(listOf(
+        FileChange("notes.md", "modified", 1, 1, listOf(PatchLine("header", "@@ -1 +1 @@"),
+            PatchLine("del", "Draft"), PatchLine("add", "Ready for review"))),
+        FileChange("src/theme.kt", "added", 1, 0, listOf(PatchLine("add", "val padding = 16")))))
+
+    override suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage {
+        when (path) {
+            "" -> return SessionFilePage(entries = listOf(FolderItem("src", true), FolderItem("notes.md", false)))
+            "src" -> return SessionFilePage(entries = listOf(FolderItem("theme.kt", false)))
+        }
+        val bytes = when (path) {
+            "notes.md" -> "Ready for review"
+            "src/theme.kt" -> "val padding = 16"
+            else -> error("Unavailable")
+        }.toByteArray()
+        return SessionFilePage(data = bytes, size = bytes.size.toLong(), modified = 1L)
+    }
+
     override suspend fun codeDirectory(): CodeDirectory {
         maybeFail()
         val environments = sessionList.map { it.computer }.distinct().map { CodeEnvironment(it, if (it == SampleData.computerName) "online" else "offline") }

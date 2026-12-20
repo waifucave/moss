@@ -67,6 +67,12 @@ interface EngineClient {
     suspend fun markRead(bot: String)
 
     /** `session.list`. */
+    suspend fun pendingSecrets(): List<SecretPrompt> = emptyList()
+    suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean = throw UnsupportedOperationException()
+
+    suspend fun organizeSession(id: String, edit: SessionEdit) { throw UnsupportedOperationException() }
+    suspend fun sessionChanges(id: String): SessionChanges = throw UnsupportedOperationException()
+    suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage = throw UnsupportedOperationException()
     suspend fun codeDirectory(): CodeDirectory
     suspend fun sessions(): List<SessionRow>
     /** `session.history`. */
