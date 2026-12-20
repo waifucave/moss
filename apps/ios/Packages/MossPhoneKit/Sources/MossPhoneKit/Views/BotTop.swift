@@ -108,7 +108,7 @@ struct BotTopBar: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
-        .padding(.top, -6).padding(.bottom, 6)
+        .padding(.top, -6).padding(.bottom, 14)
         // The element's frame is the bar itself (the inset the conversation keeps clear).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(bot == nil ? "session-top" : "bot-top")
@@ -128,6 +128,7 @@ private struct HeaderCapsule: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
         let capsule = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+        capsule.cornerConfiguration = .capsule(maximumRadius: nil)
         capsule.frame = container.bounds
         capsule.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(capsule)

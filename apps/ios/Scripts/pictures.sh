@@ -3,6 +3,11 @@
 # (@@BEGIN <label> <name> <size> <sha256>, "@@D " base64 lines, @@END <name>, then @@DONE). Run from CI by hand only.
 # usage: pictures.sh <label> <apps/ios dir to build> <simulator udid> <derived data dir> <output dir>
 set -uo pipefail
+# Capture the public control declarations from the same SDK that builds the pictures.
+if [ "$1" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
+  HEADER="$(xcrun --sdk iphonesimulator --show-sdk-path)/System/Library/Frameworks/UIKit.framework/Headers/UISegmentedControl.h"
+  grep -E 'initWithItems|selectedSegmentIndex|setImage:|imageForSegmentAtIndex|[Gg]lass|[Tt]racking' "$HEADER" | sed 's/^/IW SDK /'
+fi
 LABEL="$1"; IOS="$2"; SIM="$3"; DD="$4"; OUT="$5"
 mkdir -p "$OUT"
 cd "$IOS"
@@ -79,6 +84,8 @@ for AP in light dark; do
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
   # MOSS
   shoot $AP moss $MOSS home -screen home
+  shoot $AP moss $MOSS native-row -screen conversation -scenario quiet -open wren -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE native-row -screen home -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS floating-short -screen conversation -scenario quiet -open wren
   shoot $AP moss $MOSS floating-end -screen conversation -scenario quiet
   shoot $AP moss $MOSS floating-middle -screen conversation -scenario visualReply -scrollTo v3
@@ -256,6 +263,33 @@ for AP in light dark; do
   shoot $AP code $CODE thinking-largest -screen session -open c1 -scenario thinking -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE thinking-open-largest -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
 done
+
+# XCTest's press is synchronous. Sample it with simctl while the finger is held,
+# only for explicitly requested simulator pictures and only on the new build.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  for scheme in MOSS MOSSCode; do
+    prefix=moss; bid="$MOSS"
+    if [ "$scheme" = MOSSCode ]; then prefix=code; bid="$CODE"; fi
+    runner="$bid.uitests.xctrunner"
+    xcodebuild test -project MOSSPhone.xcodeproj -scheme "$scheme" -destination "id=$SIM"       -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO       -parallel-testing-enabled NO "-only-testing:${scheme}UITests/PhoneTabRowUITests/testHoldNativeSegmentForPicture"       > "$DD/row-hold-$prefix.log" 2>&1 &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+      container="$(xcrun simctl get_app_container "$SIM" "$runner" data 2>/dev/null || true)"
+      if [ -n "$container" ] && [ -f "$container/tmp/moss-native-row-hold" ]; then
+        sleep 3
+        if [ -f "$container/tmp/moss-native-row-hold" ]; then
+          xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-hold-light.png"
+        fi
+        break
+      fi
+      sleep 1
+    done
+    wait "$pid" || echo "IW $prefix hold test failed"
+    grep -E "Test Case|error:|Executed [0-9]+ tests" "$DD/row-hold-$prefix.log" | tail -10
+    [ -s "$OUT/$prefix-native-hold-light.png" ] || echo "IW $prefix hold not captured"
+  done
+fi
 
 # Print every PNG in the log, in the format decode-pictures.py reads.
 N=0

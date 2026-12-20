@@ -18,6 +18,8 @@ struct TranscriptPan: UIViewRepresentable {
         private weak var transcript: UIScrollView?
         private var lock: CGFloat?
         private var boundsObservation: NSKeyValueObservation?
+        private var insetObservation: NSKeyValueObservation?
+        private let titleFade = CAGradientLayer()
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -35,6 +37,10 @@ struct TranscriptPan: UIViewRepresentable {
                     scroll.topEdgeEffect.style = .soft
                     scroll.topEdgeEffect.isHidden = false
                     edge?.interaction.scrollView = scroll
+                    titleFade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
+                    insetObservation = scroll.observe(\.contentInset, options: [.new]) { [weak self] _, _ in
+                        MainActor.assumeIsolated { self?.updateViewport() }
+                    }
                     boundsObservation = scroll.observe(\.bounds, options: [.initial, .new]) { [weak self] _, _ in
                         MainActor.assumeIsolated { self?.updateViewport() }
                     }
@@ -46,13 +52,34 @@ struct TranscriptPan: UIViewRepresentable {
         }
 
         private func updateViewport() {
-            if let scroll = transcript, let lock, scroll.contentOffset.y < lock - 0.1 {
+            guard let scroll = transcript else { return }
+            if let lock, scroll.contentOffset.y < lock - 0.1 {
                 scroll.contentOffset.y = lock
+                return
             }
+            // UIKit's soft effect follows individual controls. Beside a narrow name it
+            // leaves text legible. Finish the fade across the covered strip only, ending
+            // before the first readable pixel. The bottom remains entirely system-owned.
+            let height = scroll.bounds.height
+            let top = scroll.adjustedContentInset.top
+            guard scroll.layer.mask == nil || scroll.layer.mask === titleFade else { return }
+            guard height > top, top > 20 else {
+                if scroll.layer.mask === titleFade { scroll.layer.mask = nil }
+                return
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            titleFade.frame = scroll.bounds
+            titleFade.startPoint = CGPoint(x: 0.5, y: (top - 20) / height)
+            titleFade.endPoint = CGPoint(x: 0.5, y: top / height)
+            if scroll.layer.mask == nil { scroll.layer.mask = titleFade }
+            CATransaction.commit()
         }
 
         func detach() {
             boundsObservation = nil
+            insetObservation = nil
+            if transcript?.layer.mask === titleFade { transcript?.layer.mask = nil }
             transcript?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
             if edge?.interaction.scrollView === transcript { edge?.interaction.scrollView = nil }
             transcript = nil
