@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
-import { attachWithRetry, diskImageState, MOSS_NAME_SCAN_EXCLUSIONS, countFiles, formatOf, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
+import { openDeepZip, attachWithRetry, diskImageState, MOSS_NAME_SCAN_EXCLUSIONS, countFiles, formatOf, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
 import { untilDetached } from "../../packages/core/test/helpers/until-detached";
 import { ATTACH_WAITS } from "./disk-image";
 
@@ -37,6 +37,68 @@ describe("the release's identity scan", () => {
   const guard = join(work, "guard.sh");
   writeFileSync(guard, guardScript);
   chmodSync(guard, 0o755);
+
+  // The output directory is itself depth one. Reproduce the installer ZIP,
+  // gzip member, tar and device model ZIP, keeping the model's real extension.
+  function modelInstaller(payload: string, extra = false) {
+    const out = mkdtempSync(join(tmpdir(), "moss-model-dist-"));
+    const src = mkdtempSync(join(tmpdir(), "moss-model-src-"));
+    try {
+      const pack = (file: string, ...args: string[]) => {
+        const r = Bun.spawnSync(["bsdtar", "-cf", file, ...args], { cwd: src });
+        if (r.exitCode) throw new Error(r.stderr.toString());
+      };
+      writeFileSync(join(src, "texture.bin"), payload);
+      if (extra) pack("inner.zip", "--format=zip", "texture.bin");
+      pack("device.usdz", "--format=zip", extra ? "inner.zip" : "texture.bin");
+      const dir = "MOSS Code.app/Contents/Resources/preview";
+      mkdirSync(join(src, dir), { recursive: true });
+      pack(dir + "/pin.tar.gz", "-z", "device.usdz");
+      pack(join(out, "MOSS-Code-test-mac.zip"), "--format=zip", "MOSS Code.app");
+      return out;
+    } finally { rmSync(src, { recursive: true, force: true }); }
+  }
+
+  test("the unsigned CI probe and the local scanner read the device model in the installer, down to its texture", () => {
+    const probe = join(import.meta.dir, "ci-name-guard.sh");
+    for (const planted of [false, true]) {
+      const out = modelInstaller("padding ".repeat(1000) + (planted ? PLANTED : "clean"));
+      try {
+        expect(readFileSync(join(out, "MOSS-Code-test-mac.zip")).includes(PLANTED)).toBe(false);
+        for (const check of [guard, probe]) {
+          const scan = () => runNameScan(out, { required: true, guard: check, quiet: true, localMac: check === probe });
+          if (planted) expect(scan).toThrow("the identity scan found a hit");
+          else expect(scan().ran).toBe(true);
+        }
+      } finally { rmSync(out, { recursive: true, force: true }); }
+    }
+  }, 30_000);
+
+  test("the last ZIP level shares cumulative entry and expanded byte budgets across siblings", () => {
+    const dir = mkdtempSync(join(tmpdir(), "moss-depth-limit-"));
+    try {
+      const file = join(dir, "model.zip");
+      zipOf(file, "x".repeat(8192));
+      const size = readFileSync(file).length;
+      const budget = { entries: 1, bytes: 2 * (size + 8192) };
+      openDeepZip(file, join(dir, "first"), budget);
+      expect(budget).toEqual({ entries: 0, bytes: size + 8192 });
+      expect(() => openDeepZip(file, join(dir, "second"), budget)).toThrow("entry limit");
+      expect(() => openDeepZip(file, join(dir, "large"), { entries: 1, bytes: size + 8191 })).toThrow("expanded byte limit");
+      // A tiny advertised size must not let a larger deflated body through.
+      const bytes = readFileSync(file);
+      bytes.writeUInt32LE(1, bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 1, 2])) + 24);
+      writeFileSync(file, bytes);
+      expect(() => openDeepZip(file, join(dir, "forged"), { entries: 1, bytes: size + 1 })).toThrow();
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("another archive in a model still fails closed", () => {
+    const out = modelInstaller("clean", true);
+    try {
+      expect(() => runNameScan(out, { required: true, guard, quiet: true })).toThrow(/inner\.zip nests deeper/);
+    } finally { rmSync(out, { recursive: true, force: true }); }
+  });
 
   test("a clean release passes, and every file is scanned", () => {
     const out = release();
