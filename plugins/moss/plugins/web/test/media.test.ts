@@ -692,6 +692,37 @@ describe("posts, prompts and the reader", () => {
     expect(textOf(r2)).toContain("The reader model was not available for this document");
   });
 
+  for (const shared of [false, true]) {
+    test(`individual questions stay with their own addresses (shared question: ${shared})`, async () => {
+      const asked: string[] = [];
+      const urls = ["https://a.example/", "https://b.example/", "https://c.example/"];
+      const { tools } = fake(Object.fromEntries(urls.map((url, i) => [url, () => html("<title>Page</title>", `<p>body number ${i}</p>`)])), undefined, {
+        complete: async (req) => {
+          asked.push(req.messages.map(m => m.content).join("\n"));
+          return { text: `reply ${asked.length}`, model: "fake/light-1" };
+        },
+      });
+      const result = await tools.call("WebFetch", {
+        urls: [{ url: urls[0], prompt: "first question" }, { url: urls[1] }, { url: urls[2], prompt: "last question" }],
+        ...(shared ? { prompt: "compare pages" } : {}),
+      }, plain);
+      expect(asked).toHaveLength(shared ? 3 : 2);
+      expect(result.content.filter(c => c.type === "resource_link")).toHaveLength(3);
+      for (const [i, index] of [0, 2].entries()) {
+        expect(asked[i]).toContain(i ? "last question" : "first question");
+        expect(asked[i]).toContain(`body number ${index}`);
+        expect(asked[i]).not.toContain("body number 1");
+        expect(asked[i]).not.toContain(`body number ${2 - index}`);
+        expect(textOf(result)).toContain(`Answer for ${urls[index]}\nreply ${i + 1}`);
+      }
+      if (shared) {
+        expect(asked[2]).toContain("compare pages");
+        for (const i of [0, 1, 2]) expect(asked[2]).toContain(`body number ${i}`);
+        expect(textOf(result)).toContain("Shared answer\nreply 3");
+      }
+    });
+  }
+
   test("several addresses with a top-level prompt get one answer over all their documents", async () => {
     const asked: string[] = [];
     const complete = async (req: { messages: { content: string }[] }) => {
