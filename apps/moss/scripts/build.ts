@@ -10,7 +10,7 @@ import { copyReplyMath } from "../../../scripts/reply-math";
 // place of `false`, which turns on the UI test's smoke run, the renders and the test hooks; a real build compiles all of
 // it out. `--release`: the release define, as MOSS Code's build passes it.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { releaseBuildDefine, RELEASE_BUILD_BANNER, testBuildDefine } from "../../../scripts/test-build";
 
@@ -60,6 +60,13 @@ cpSync(join(root, "src", "window", "pages.css"), join(windowOut, "pages.css"));
 // as it is, and the tokens it wears given MOSS's colours (parts.css, last).
 cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "conversation", "client", "styles.css"), join(windowOut, "conversation.css"));
 copyReplyMath(windowOut);
+const shellCss = (file: string) => readFileSync(join(root, "../../plugins/moss/plugins/shell/client", file), "utf8");
+// The shared row floats its menu and hovered pill into the body. Keep
+// unrelated shell rules away from the rest of the bots window.
+writeFileSync(join(windowOut, "panel-tabs.css"), `@scope (.bot-tabs, .cl-tab-float, .cl-panel-tabs__menu) {
+${shellCss("styles.css")}
+${shellCss("panel-tabs.css")}
+}`);
 // MOSS's Settings is MOSS Code's settings dialog (the settings plugin's SettingsModal): its stylesheet, copied as it is (settings.css),
 // before parts.css, which gives its tokens MOSS's values.
 cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "settings", "client", "styles.css"), join(windowOut, "settings.css"));

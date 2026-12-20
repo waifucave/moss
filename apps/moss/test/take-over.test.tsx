@@ -184,3 +184,30 @@ describe("taking a bot's browser tab over from the side panel", () => {
     }
   });
 });
+
+test("the shared top row opens two reply documents, switches, closes and yields the full area to a card", async () => {
+  install(undefined);
+  const props = { bot: BOT, onClose: () => {}, files: [
+    { name: "Budget.xlsx", kind: "file" as const, seq: 4, n: 1 },
+    { name: "Forecast.xlsx", kind: "file" as const, seq: 4, n: 2 },
+  ] };
+  const r = render(h(SidePanel, props));
+  await settle();
+  const press = (selector: string) => fireEvent.click(r.container.querySelector(selector)!);
+  for (const n of [1, 2]) {
+    press(".cl-panel-tabs__new");
+    expect(r.container.querySelector("[data-panel-option=memory]")).toBeTruthy();
+    press(`[data-panel-option=reply-4-${n}]`);
+  }
+  expect(r.container.querySelector("[data-panel-tab=reply-4-1]")?.textContent).toContain("Budget.xlsx");
+  expect(r.container.querySelector("[data-view=reply-4-1]")?.hasAttribute("hidden")).toBe(true);
+  press("[data-panel-tab=reply-4-1] [role=tab]");
+  expect(r.container.querySelector("[data-view=reply-4-1]")?.hasAttribute("hidden")).toBe(false);
+  press("[data-panel-tab=reply-4-2] .cl-tab__close");
+  expect(r.container.querySelector("[data-view=reply-4-2]")).toBeNull();
+  press("[data-panel-expand]");
+  expect(r.container.querySelector(".bot-tabs")?.hasAttribute("data-full")).toBe(true);
+  r.rerender(h(SidePanel, { ...props, blocked: true }));
+  expect(r.container.querySelector(".bot-tabs")?.hasAttribute("data-full")).toBe(false);
+  expect(r.container.querySelector("[data-panel-expand]")?.hasAttribute("disabled")).toBe(true);
+});

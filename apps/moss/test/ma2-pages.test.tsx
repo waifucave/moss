@@ -107,7 +107,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
 const callsOf = (e: FakeEngine, method: string) => e.calls().filter((c) => c.method === method).map((c) => c.params as Record<string, unknown>);
 
 describe("the side panel", () => {
-  test("the bot's screen: live frames as inert pixels, the publisher beside them, the routines under it", async () => {
+  test("the bot's screen: live frames as inert pixels, the publisher beside them, the routines on their own tab", async () => {
     const { engine } = await setup();
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {}, onSettings: () => {} }));
@@ -120,14 +120,17 @@ describe("the side panel", () => {
     expect(from?.textContent?.replace(/\u00a0/g, " ")).toContain("From MOSS Browser · watch only");
     expect(from?.textContent).not.toContain("moss/browser");
     expect(from?.textContent).toContain("watch only");
-    expect(r.container.textContent).toContain("Juniper's screen");
+    expect(r.container.querySelector(".screen")?.getAttribute("aria-label")).toContain("Juniper's screen");
+    expect(r.container.querySelector("[data-view=routines]")?.hasAttribute("hidden")).toBe(true);
+    await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
+    expect(r.container.querySelector("[data-view=routines]")?.hasAttribute("hidden")).toBe(false);
     // The routines: three, one of them paused, each with its schedule in words.
     await until(() => r.container.querySelectorAll("[data-routine]").length === 3);
     expect(r.container.querySelectorAll("[data-routine][data-paused=true]").length).toBe(1);
     expect(r.container.querySelector("[data-routine=juniper-visa]")?.textContent).toContain("Paused");
     expect(r.container.querySelector("[data-routine=juniper-prices]")?.textContent).toContain("Every day at 7:00");
     // No share button (item 126); settings and close are there.
-    const labels = [...r.container.querySelectorAll(".panel__head button")].map((b) => b.getAttribute("aria-label"));
+    const labels = [...r.container.querySelectorAll(".panel__head > button")].map((b) => b.getAttribute("aria-label"));
     expect(labels).toEqual(["Juniper's settings", "Close the side panel"]);
     expect(r.container.textContent?.toLowerCase()).not.toContain("share");
     r.unmount();
@@ -1101,6 +1104,7 @@ describe("the side panel's routines", () => {
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
     await until(() => r.container.querySelectorAll("[data-routine]").length === 3);
+    await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
     const row = (id: string) => r.container.querySelector(`[data-routine=${id}]`)!;
     // A paused one can't run now; it can be resumed.
     expect((row("juniper-visa").querySelector("[data-routine-run]") as HTMLButtonElement).disabled).toBe(true);

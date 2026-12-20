@@ -736,6 +736,7 @@ async function panelRow(s: UnitState): Promise<string> {
   const from = s.x.readLog(s.appLog).length;
   await s.w.click(".panel .screen__view");
   const refused = await s.x.until("MOSS's word that the click reached nothing", 10_000, () => /picture: input refused \(watch only\)[^\n]*/.exec(s.x.readLog(s.appLog).slice(from))?.[0], 200);
+  await s.w.click(".panel [data-panel-tab=routines] [role=tab]", "Routines");
   const row = await s.w.waitFor<{ name: string; when: string; chip: string }>("her routine in the side panel", `(() => {
     const r = [...document.querySelectorAll('.panel [data-routine]')].find((x) => x.querySelector('.routine__name')?.textContent === ${JSON.stringify(routine)});
     return r ? { name: r.querySelector('.routine__name').textContent, when: r.querySelector('.routine__when')?.textContent ?? '', chip: r.querySelector('.chip')?.textContent ?? '' } : null;
@@ -1049,6 +1050,7 @@ async function longRowIn(s: UnitState): Promise<string> {
 async function routineRowInPanel(s: UnitState, id: string): Promise<string> {
   await openBot(s, "alpha", "MOSS");
   if (!(await s.w.eval<boolean>("!!document.querySelector('.panel')"))) await s.w.click(`button[aria-label="Open MOSS's screen and routines"]`);
+  await s.w.click(".panel [data-panel-tab=routines] [role=tab]", "Routines");
   const sel = `.panel [data-routine=${JSON.stringify(id)}]`;
   // A side panel left open under the bot panel reads its routines again once that dialog closes (openBot closed it).
   await s.w.waitFor(`the routine ${id} in MOSS's side panel`, `!!document.querySelector(${JSON.stringify(sel)})`, 20_000);

@@ -82,3 +82,28 @@
 .stop { background: var(--field); color: var(--text); border-radius: 50%; }
 .stop:hover { background: var(--selected); }
 .stop svg { fill: currentColor; stroke: none; }
+
+.bot-tabs, .cl-tab-float, .cl-panel-tabs__menu {
+  --moss-plugin-moss-bar-height: var(--bar-h);
+  --moss-plugin-moss-bar-tint: var(--bar-tint);
+  --moss-control-tab-height: 32px;
+  --moss-control-tab-radius: 8px;
+  --moss-control-tab-padding: 9px;
+  --moss-state-hover-background: var(--hover);
+  --moss-state-hover-text: var(--text);
+  --moss-state-selected-background: var(--selected);
+  --moss-state-selected-text: var(--text);
+  --cl-fade: 24px;
+  --cl-tab-hover-max: 320px;
+}
+.bot-tabs { min-width: 0; }
+.bot-tabs .panel__head { padding: 0 6px 0 0; }
+.bot-tabs .cl-panel-tabs { flex: 1; min-width: 0; background: transparent; border: 0; }
+.bot-tabs .cl-panel__body { overflow: auto; }
+.bot-tabs .settings-section, .panel-files { padding: 16px; }
+.panel-files img { display: block; max-width: 100%; }
+.panel-files button { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px; color: var(--text); background: transparent; border: none; }
+.panel-files button:hover { background: var(--hover); }
+.panel-files bdi { overflow-wrap: anywhere; }
+.window.has-panel:has(> .bot-tabs[data-full]) { grid-template-columns: var(--list-w) minmax(0, 1fr); }
+.window:has(> .bot-tabs[data-full]) > :is(.middle, .cl-panel-resizer) { display: none; }
