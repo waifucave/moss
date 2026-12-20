@@ -19,3 +19,35 @@ final class CodingProjectTests: XCTestCase {
         XCTAssertEqual(SessionsSidebar.filter([SessionGroup(project: "moss", sessions: rows)], "settings refresh").first?.sessions.count, 4)
     }
 }
+
+extension CodingProjectTests {
+    func testNamedProjectUsesItsOwnDraftAndTheSelectedLeadAndFolder() async throws {
+        let client = FakeEngineClient(scenario: .projects)
+        let draft = NewSessionModel(client: client, computer: "Studio", creatingProject: true)
+        await draft.open()
+        XCTAssertFalse(draft.canStart)
+        XCTAssertTrue(draft.leadHint.contains("by instruction"))
+        draft.typedFolder = "website"
+        draft.projectName = "  Shopping cart  "
+        XCTAssertTrue(draft.canStart)
+        let started = await draft.start()
+        let id = try XCTUnwrap(started)
+        let requests = await client.started
+        let request = try XCTUnwrap(requests.last)
+        XCTAssertEqual(request.projectName, "Shopping cart")
+        XCTAssertEqual(request.root, "home/Studio/website")
+        XCTAssertEqual(request.computer, "Studio")
+        XCTAssertEqual(request.backend, "claude-code")
+        XCTAssertEqual(request.model, "claude-sonnet")
+        let sessions = SessionsListModel(client: client)
+        await sessions.load()
+        XCTAssertTrue(sessions.sessions.contains { $0.id == id && $0.isProjectLead })
+        try await sessions.finishProject("c5")
+        XCTAssertEqual(sessions.sessions.first { $0.id == "c5" }?.status, .stopped)
+        XCTAssertEqual(sessions.sessions.first { $0.id == "c1" }?.status, .prompting)
+        XCTAssertNil(sessions.sessions.first { $0.id == "c1" }?.codingProject)
+        XCTAssertTrue(sessions.sessions.contains { $0.id == id && $0.isProjectLead })
+        draft.backend = "moss-code"
+        XCTAssertTrue(draft.leadHint.contains("limits built-in tools"))
+    }
+}

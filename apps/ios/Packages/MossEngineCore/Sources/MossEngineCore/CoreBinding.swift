@@ -520,7 +520,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { try await c.skipQuestion(session: session, callId: callId) }
     }
     func backends() async throws -> [MossPhoneKit.AgentBackend] {
-        try await mapped { try await c.backends().filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name) } }
+        try await mapped { try await c.backends().filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }) } }
     }
     func startOptions(backend: String, computer: String?) async throws -> MossPhoneKit.BackendOptions {
         try await mapped {
@@ -538,7 +538,14 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func startSession(_ r: MossPhoneKit.StartRequest) async throws -> String {
-        try await mapped { try await c.startSession(request: MossPhoneCore.StartRequest(backend: r.backend, computer: r.computer, root: r.root, model: r.model, effort: r.effort, prompt: nil)) }
+        try await mapped {
+            let start = MossPhoneCore.StartRequest(backend: r.backend, computer: r.computer, root: r.root, model: r.model, effort: r.effort, prompt: nil)
+            if let name = r.projectName { return try await c.startProject(request: start, name: name) }
+            return try await c.startSession(request: start)
+        }
+    }
+    func finishProject(session: String) async throws {
+        try await mapped { try await c.finishProject(session: session) }
     }
     func models(session: String?) async throws -> NewBotOptions {
         try await mapped {

@@ -6,6 +6,9 @@ struct CodeSessionHeader: View {
     @State private var renaming = false
     @State private var title = ""
     @State private var failed = false
+    @State private var finish = false
+    @State private var finishing = false
+    @State private var finishFailed = false
     let session: SessionControls
 
     private func change(_ edit: SessionEdit) {
@@ -56,6 +59,10 @@ struct CodeSessionHeader: View {
                         renaming = true
                     }
                     Button("Copy session ID", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.id }
+                    if row.isProjectLead {
+                        Button("Finish project", systemImage: "checkmark.circle") { finish = true }
+                            .disabled(finishing)
+                    }
                     Button("Archive", systemImage: "archivebox", role: .destructive) { change(.archived(true)) }
                 }
                 Section {
@@ -70,6 +77,22 @@ struct CodeSessionHeader: View {
         }
         .sheet(item: $panel) { item in
             CodePanelSheet(panel: item, session: row.id).environment(sessions)
+        }
+        .confirmationDialog("Finish project?", isPresented: $finish, titleVisibility: .visible) {
+            Button("Finish project") {
+                finishing = true
+                Task {
+                    defer { finishing = false }
+                    do { try await sessions.finishProject(row.id) }
+                    catch { finishFailed = true }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Stop the main agent and keep every conversation. Members continue independently.")
+        }
+        .alert("Couldn’t finish the project", isPresented: $finishFailed) { Button("OK") {} } message: {
+            Text("Wait for the main agent to finish or stop it, then check the connection to its environment.")
         }
         .alert("Rename session", isPresented: $renaming) {
             TextField("Title", text: $title)

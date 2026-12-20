@@ -617,7 +617,10 @@ public struct MayHaveReached: Error, Equatable, Sendable { public init() {} }
 public struct AgentBackend: Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
-    public init(id: String, name: String) { self.id = id; self.name = name }
+    public var canOrchestrate: Bool
+    public init(id: String, name: String, canOrchestrate: Bool = false) {
+        self.id = id; self.name = name; self.canOrchestrate = canOrchestrate
+    }
 }
 
 /// A model a backend offers before any session exists (`BackendModelOption`).
@@ -669,8 +672,10 @@ public struct StartRequest: Hashable, Sendable {
     public var root: String
     public var model: String?
     public var effort: String?
-    public init(backend: String, computer: String, root: String, model: String? = nil, effort: String? = nil) {
+    public var projectName: String?
+    public init(backend: String, computer: String, root: String, model: String? = nil, effort: String? = nil, projectName: String? = nil) {
         self.backend = backend; self.computer = computer; self.root = root; self.model = model; self.effort = effort
+        self.projectName = projectName
     }
 }
 

@@ -175,6 +175,7 @@ for AP in light dark; do
     fi
   fi
   shoot $AP code $CODE chat-home -screen home
+  shoot $AP code $CODE project-create -screen home -scenario projects -open create-project
   shoot $AP code $CODE project-list -screen sessions -scenario projects
   shoot $AP code $CODE project-lead -screen session -open c5 -scenario projects
   shoot $AP code $CODE project-approval -screen session -open c2 -scenario projects

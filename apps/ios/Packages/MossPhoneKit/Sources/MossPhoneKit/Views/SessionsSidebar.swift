@@ -12,6 +12,7 @@ struct SessionsSidebar: View {
     let onSettings: () -> Void
     let onBell: () -> Void
     let onNew: () -> Void
+    let onNewProject: () -> Void
     let onNotices: () -> Void
     let onAddEnvironment: () -> Void
     let client: any EngineClient
@@ -94,6 +95,8 @@ struct SessionsSidebar: View {
                         Menu {
                             Section {
                                 Button("New session", systemImage: "square.and.pencil", action: onNew)
+                                Button("New project", systemImage: "person.2.badge.plus", action: onNewProject)
+                                    .accessibilityIdentifier("new-project")
                             }
                             Button("Search", systemImage: "magnifyingglass") { searching = true }
                             CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)

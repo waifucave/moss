@@ -12,6 +12,15 @@ public final class NewSessionModel {
     public private(set) var loadFailed = false
     public private(set) var errorText: String?
     public private(set) var starting = false
+    public let creatingProject: Bool
+    public var projectName = ""
+    var cleanName: String { projectName.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var leadHint: String {
+        backend == "moss-code"
+            ? "MOSS limits built-in tools to coordination and checks. Plugins stay available."
+            : "This agent keeps its own tools and delegates by instruction."
+    }
+    var hostName: String { computer }
 
     public var backend: String = "" {
         didSet {
@@ -47,10 +56,19 @@ public final class NewSessionModel {
     /// The agent the person picked on this opening of the screen: a reload of the list keeps it while it is listed.
     @ObservationIgnored private var chosen: String?
 
-    public init(client: EngineClient, computer: String) { self.client = client; self.computer = computer }
+    public init(client: EngineClient, computer: String, creatingProject: Bool = false) {
+        self.client = client
+        self.computer = computer
+        self.creatingProject = creatingProject
+    }
 
     public var folder: String { let t = typedFolder.trimmingCharacters(in: .whitespacesAndNewlines); return t.isEmpty ? (pickedFolder ?? "") : t }
-    public var canStart: Bool { !backend.isEmpty && !folder.isEmpty && !starting && !loading && !loadFailed }
+    public var canStart: Bool {
+        guard !backend.isEmpty && !folder.isEmpty && !starting && !loading && !loadFailed else { return false }
+        if !creatingProject { return true }
+        return !cleanName.isEmpty && cleanName.utf16.count <= 120 && !cleanName.contains(where: { $0.isNewline })
+            && backends.contains { $0.id == backend && $0.canOrchestrate }
+    }
     public var efforts: [String] { options?.models.first { $0.id == model }?.efforts ?? [] }
     public var modelChoices: [ModelOption] { options?.models ?? [] }
     /// Each base model once, with its faster modes (`variantOf`) as choices inside it.
@@ -68,11 +86,12 @@ public final class NewSessionModel {
     public func load() async {
         loading = true
         do {
-            let all = try await client.backends()
+            let listed = try await client.backends()
+            let all = creatingProject ? listed.filter(\.canOrchestrate) : listed
             recent = try await client.recentStart()
             backends = all
-            folders = recent.roots
-            pickedFolder = pickedFolder ?? recent.roots.first
+            folders = creatingProject ? recent.roots.filter { $0.hasPrefix("home/\(computer)/") } : recent.roots
+            pickedFolder = pickedFolder ?? folders.first
             // The person's pick while it is listed, else the last used agent, else the first one.
             let ids = all.map(\.id)
             let start = chosen?.nilIfMissing(in: ids) ?? recent.last?.backend.nilIfMissing(in: ids) ?? all.first?.id ?? ""
@@ -111,17 +130,19 @@ public final class NewSessionModel {
         guard canStart else { return nil }
         starting = true; defer { starting = false }
         do {
-            let id = try await client.startSession(StartRequest(backend: backend, computer: environment ?? computer, root: folder, model: model, effort: effort))
+            let path = creatingProject && !folder.hasPrefix("home/") ? "home/\(computer)/" + folder : folder
+            let id = try await client.startSession(StartRequest(backend: backend, computer: creatingProject ? computer : (environment ?? computer),
+                                                            root: path, model: model, effort: effort, projectName: creatingProject ? cleanName : nil))
             errorText = nil
             return id
         } catch StartError.folderRefused {
-            errorText = "That folder can't be used. Pick a folder of your computer's, not MOSS's own."
+            errorText = creatingProject ? "Choose a folder inside your home on \(computer)." : "That folder can't be used. Pick a folder of your computer's, not MOSS's own."
         } catch is MayHaveReached {
-            errorText = "Your computer didn't answer, so the session may have started. Check your sessions before trying again."
+            errorText = creatingProject ? "Check Projects before trying again. The environment did not confirm the start." : "Your computer didn't answer, so the session may have started. Check your sessions before trying again."
         } catch StartError.notInstalled {
             errorText = "That agent isn't installed on \(computer)."
         } catch {
-            errorText = "Can't reach your computer. Nothing was started."
+            errorText = creatingProject ? "Couldn’t start the project. Check the folder and the connected environment." : "Can't reach your computer. Nothing was started."
         }
         return nil
     }

@@ -1010,7 +1010,7 @@ public actor FakeEngineClient: EngineClient {
 
     public func backends() async throws -> [AgentBackend] {
         try await maybeFail()
-        return SampleData.backends
+        return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true) }
     }
     public func startOptions(backend: String) async throws -> BackendOptions {
         try await maybeFail()
@@ -1025,8 +1025,10 @@ public actor FakeEngineClient: EngineClient {
         if root.isEmpty || root.contains("..") || root.hasPrefix("home/.moss") || root == ".moss" { throw StartError.folderRefused }
         started.append(request)
         let id = "c\(100 + started.count)"
-        let row = SessionRow(id: id, computer: request.computer, title: "New session", status: .starting, startedAt: clock(), updatedAt: clock(),
-                             backend: request.backend, model: request.model, root: root)
+        let row = SessionRow(id: id, computer: request.computer, title: request.projectName ?? "New session",
+                             status: request.projectName == nil ? .starting : .ready, startedAt: clock(), updatedAt: clock(),
+                             backend: request.backend, model: request.model, root: root,
+                             codingProject: request.projectName.map { CodingProject(id: id, name: $0) })
         sessionList.append(row)
         conversations[id] = []
         recent.last = .init(backend: request.backend, model: request.model, effort: request.effort)
@@ -1036,6 +1038,16 @@ public actor FakeEngineClient: EngineClient {
         recent.roots.insert(root, at: 0)
         emit(.sessionChanged(row))
         return id
+    }
+
+    public func finishProject(session: String) async throws {
+        try await maybeFail()
+        guard sessionList.contains(where: { $0.id == session && $0.isProjectLead }) else { throw SessionEditUnavailable() }
+        for i in sessionList.indices where sessionList[i].codingProject?.id == session {
+            sessionList[i].codingProject = nil
+            if sessionList[i].id == session { sessionList[i].status = .stopped }
+            emit(.sessionChanged(sessionList[i]))
+        }
     }
 
     // MARK: Tab bar: icons, live sessions, the link dropping and coming back
