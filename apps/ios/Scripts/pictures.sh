@@ -152,6 +152,16 @@ for AP in light dark; do
   shoot $AP code $CODE seen-spacing -screen session -open c1 -scenario seenSpacing
   shoot $AP moss $MOSS floating-short -screen conversation -scenario quiet -open wren
   shoot $AP moss $MOSS floating-end -screen conversation -scenario quiet
+  # These fixtures live in the new Debug client only. The existing floating-middle
+  # and seen-spacing shots compare the same states on both revisions.
+  if [ "$LABEL" = after ]; then
+    for target in long card user; do
+      shoot "$AP" moss "$MOSS" "edge-$target" -screen conversation -scenario bottomEdge -scrollTo "edge-$target"
+      shoot "$AP" code "$CODE" "edge-$target" -screen session -open c2 -scenario bottomEdge -scrollTo "edge-$target"
+    done
+    shoot "$AP" moss "$MOSS" edge-keyboard -screen conversation -scenario bottomEdge -scrollTo edge-long -focus
+    shoot "$AP" code "$CODE" edge-keyboard -screen session -open c2 -scenario bottomEdge -scrollTo edge-long -focus
+  fi
   shoot $AP moss $MOSS floating-middle -screen conversation -scenario visualReply -scrollTo v3
   shoot $AP moss $MOSS floating-question -screen conversation -open luna
   shoot $AP code $CODE floating-middle -screen session -scenario visualReply -open c2 -scrollTo v3

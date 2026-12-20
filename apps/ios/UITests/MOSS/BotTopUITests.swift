@@ -165,7 +165,8 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(jump.waitForExistence(timeout: 10))
         let bar = element(app, "chrome-composer")
         XCTAssertEqual(bar.frame.minY - jump.frame.maxY, 8, accuracy: 2)
-        XCTAssertLessThanOrEqual(transcript.frame.maxY, jump.frame.minY + 1)
+        let tabs = app.segmentedControls["phone-tabs"]
+        XCTAssertGreaterThanOrEqual(transcript.frame.maxY, tabs.frame.maxY - 1, "The scroll surface continues behind the whole bar")
         XCTAssertEqual(jump.frame.midX, bar.frame.midX, accuracy: 2)
         let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
         field.tap()

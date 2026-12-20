@@ -251,6 +251,24 @@ public enum SampleData {
         ]
     }
 
+    /// Each target starts at the top of the reading area. The following lines carry
+    /// the chart or outgoing bubble across the composer on the picture runner.
+    static func bottomEdgeConversation(role: MessageRole) -> [ChatMessage] {
+        func entries(_ count: Int) -> String {
+            (1...count).map { "Day \($0)  ·  Lunch and dinner" }.joined(separator: "\n")
+        }
+        let notes = String(repeating: "We took the coastal path to the harbour and stopped for lunch by the water. ", count: 28)
+        return [
+            ChatMessage(id: "intro", role: .user, text: "Can you check my notes?", at: ago(700)),
+            ChatMessage(id: "edge-long", role: role, text: notes, at: ago(600)),
+            ChatMessage(id: "edge-card", role: .user, text: entries(13), at: ago(500)),
+            ChatMessage(id: "bill", role: role, text: fenced(visualTip), at: ago(400)),
+            ChatMessage(id: "edge-user", role: .user, text: entries(19), at: ago(300)),
+            ChatMessage(id: "outgoing", role: .user, text: "Please include these stops as well.\n" + entries(16), at: ago(200)),
+            ChatMessage(id: "tail", role: role, text: notes, at: ago(100))
+        ]
+    }
+
     public static func visualConversation(role: MessageRole) -> [ChatMessage] {
         [
             ChatMessage(id: "v1", role: .user, text: "Which weekend in May is best for the coast? Then help me book it.", at: ago(900)),

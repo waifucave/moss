@@ -31,7 +31,10 @@ final class SeenSpacingUITests: XCTestCase {
 
         let bar = app.descendants(matching: .any)["chrome-composer"]
         XCTAssertTrue(bar.waitForExistence(timeout: 10))
-        XCTAssertLessThanOrEqual(transcript.frame.maxY, bar.frame.minY + 1)
+        let last = transcript.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Both introductions are in the folder.")).firstMatch
+        XCTAssertTrue(last.exists)
+        XCTAssertLessThanOrEqual(last.frame.maxY, bar.frame.minY + 1, "The last reply rests above the composer")
+        XCTAssertGreaterThanOrEqual(transcript.frame.maxY, app.segmentedControls["phone-tabs"].frame.maxY - 1)
         let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
         field.tap()
         field.typeText("One more change")
