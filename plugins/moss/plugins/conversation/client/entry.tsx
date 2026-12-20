@@ -294,6 +294,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         bot={props.bot}
         waitingStatus={props.waitingStatus === true}
         session={props.session}
+        navigateTurns={shownKind === "coding" || shownKind === "agent"}
         {...(accent !== undefined ? { accent } : {})}
         items={items as ConversationItem[]}
         turn={turn}

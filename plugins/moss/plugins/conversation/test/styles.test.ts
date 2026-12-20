@@ -10,6 +10,7 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 /** Leaf decorations that never hold a sealed frame: icons, the caret (a pseudo-element, which can hold
  *  nothing), breathing status text, a copy button's label. Overlap is the positioned check's business. */
 const LEAVES = [
+  ".cl-turns__prompt", ".cl-turns__answer",
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
   ".cl-conv-thinking__label", ".cl-conv-tools__sentence", ".cl-conv-call__detail", ".cl-conv-call__path",
 
@@ -18,9 +19,9 @@ const LEAVES = [
   ".cl-conv-working__text", ".cl-conv-copy__label", "::after",
 ];
 
-/** The only out-of-flow elements, each a leaf inside its own box: a copy button's label over its button,
+/** Out-of-flow elements inside the view: the turn strip and its preview, a copy button's label over its button,
  *  and the screen-reader line (1 by 1 pixels). */
-const POSITIONED = [".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce"];
+const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce"];
 
 describe("the conversation stylesheet", () => {
   test("the stock look keeps a run to its one line: the card parts a theme can show are hidden", () => {
