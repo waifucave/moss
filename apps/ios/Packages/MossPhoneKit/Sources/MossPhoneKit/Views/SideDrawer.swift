@@ -99,9 +99,13 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     let sidebar: Sidebar
     let content: Content
     @State private var drag: CGFloat = 0
+    @State private var displayedOpen: Bool
+    @State private var settling = false
+    @State private var snapID = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(open: Binding<Bool>, width: CGFloat? = nil, edge: Bool = true, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content) {
+        _displayedOpen = State(initialValue: open.wrappedValue)
         _open = open; fixedWidth = width; self.edge = edge; self.sidebar = sidebar(); self.content = content()
     }
 
@@ -138,25 +142,24 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             let ground = Theme.panel
             let width = fixedWidth ?? min(geo.size.width * 0.82, 340)
             // Reduce Motion: the page stays in place and the panel fades in over it, nothing slides.
-            let x = reduceMotion ? 0 : Self.shown(open: open, drag: drag, width: width)
-            let out = reduceMotion ? open : x > 0
+            let x = reduceMotion ? 0 : Self.shown(open: displayedOpen, drag: drag, width: width)
+            let out = reduceMotion ? displayedOpen : x > 0
             ZStack(alignment: .leading) {
                 ground
-                // Keep the thin face rail laid out behind the opaque page. Closed
-                // faces stay painted at rest, with no timeline or accessible controls.
-                if fixedWidth != nil || out || open {
+                // Keep the portraits available behind the page until a closing snap finishes.
+                if fixedWidth != nil || out || open || settling {
                     sidebar
                         .frame(width: width)
                         .frame(maxHeight: .infinity)
                         .padding(insets)
                         .background(ground)
-                        .environment(\.drawerFacesPaused, !out)
+                        .environment(\.drawerFacesPaused, !out && !settling)
                         .allowsHitTesting(open)
                         .accessibilityElement(children: .contain)
                         .accessibilityHidden(!open)
                         .accessibilityAddTraits(open ? .isModal : [])
                         .accessibilityIdentifier("sidebar")
-                        .opacity(reduceMotion && !open ? 0 : 1)
+                        .opacity(reduceMotion && !displayedOpen ? 0 : 1)
                         .zIndex(reduceMotion ? 2 : 0)
                         .transition(.opacity)
                 }
@@ -181,20 +184,37 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .zIndex(1)
             }
             .gesture(HorizontalPan(leftward: open, enabled: open || edge, changed: { dx in
+                if settling {
+                    snapID += 1
+                    settling = false
+                }
                 if !reduceMotion { drag = open ? min(0, dx) : max(0, dx) }
             }, ended: { dx, predicted in
                 let next = Self.settles(open: open, translation: dx, predicted: predicted, width: width)
-                withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.32)) {
-                    drag = 0
+                if next != open {
                     open = next
+                } else {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) { drag = 0 }
                 }
             }, excludesTabs: !open))
-            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.32), value: open)
-            // The binding changes once at the snap. Finger movement changes only drag.
             .onChange(of: open) { _, isOpen in
-                guard UIApplication.shared.applicationState == .active else { return }
-                UIImpactFeedbackGenerator(style: isOpen ? .medium : .light).impactOccurred()
+                snapID += 1
+                let request = snapID
+                let impact = UIImpactFeedbackGenerator(style: isOpen ? .medium : .light)
+                if UIApplication.shared.applicationState == .active { impact.prepare() }
+                settling = true
+                withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.32),
+                              completionCriteria: .logicallyComplete) {
+                    displayedOpen = isOpen
+                    drag = 0
+                } completion: {
+                    guard request == snapID else { return }
+                    settling = false
+                    guard open == isOpen, UIApplication.shared.applicationState == .active else { return }
+                    impact.impactOccurred()
+                }
             }
+            .onDisappear { snapID += 1; settling = false }
             .accessibilityAction(.escape) { if open { open = false } }
         }
     }
