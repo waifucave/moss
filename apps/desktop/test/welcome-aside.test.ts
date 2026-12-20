@@ -2,6 +2,7 @@
 // logic (main's guideStepsAside over the router's placements) and the page's (pages.ts stepAside: the guide kept at its
 // step, only not drawn). The headless harness can't put a card in MOSS Code's window (it is never in front there), so
 // the in-window case is proven here.
+import { flushSync } from "react-dom";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
 import { guideStepsAside } from "../src/main/core-pages";
@@ -149,6 +150,8 @@ describe("the guide's provider rows say how to get in", () => {
     const call = async (name: string): Promise<unknown> => (name === "welcome.providers" ? { providers: rows } : name === "welcome.setup" ? { ready: false, missing: ["provider"], providers: [], dismissed: false } : {});
     await showWelcome(host, ((key: string) => ({ "welcome.how-sign-in": "Sign in", "welcome.how-api-key": "API key", "welcome.how-none": "No key needed" })[key] ?? key) as never, call as never, () => {});
     await new Promise((r) => setTimeout(r, 20));
+    flushSync(() => host.querySelector<HTMLButtonElement>("[data-more-providers]")!.click());
+    await new Promise(r => setTimeout(r, 20));
     const how = (id: string) => host.querySelector(`[data-moss-how="${id}"]`)?.textContent;
     expect([how("a"), how("b"), how("c"), how("d")]).toEqual(["Sign in", "API key", "Sign in · API key", "No key needed"]);
     host.remove();

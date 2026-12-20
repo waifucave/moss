@@ -7,7 +7,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+const daybreak = join(import.meta.dir, "../../../packages/plugin-sdk/src/ui/daybreak");
 const FILES = [
+  ...readdirSync(daybreak).filter(n => /\.tsx?$/.test(n)).map(n => join(daybreak, n)),
   ...readdirSync(join(import.meta.dir, "..", "src", "core")).filter((n) => /\.tsx?$/.test(n)).map((n) => join(import.meta.dir, "..", "src", "core", n)),
   join(import.meta.dir, "..", "src", "main", "ui", "core-strings.ts"),
 ];
