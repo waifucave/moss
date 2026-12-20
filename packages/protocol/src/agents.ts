@@ -70,6 +70,7 @@ export const AgentBackendView = z.object({
   /** Whether a person can open a session with it (`agent.start`). False for a backend only a turn's own subagents use. */
   userStartable: z.boolean().default(true),
   canOrchestrate: z.boolean().optional(),
+  outsideSessions: z.boolean().optional(),
   /** Per computer: installed, its version, sandboxed there, and the marks that apply there. */
   computers: z.array(z.object({
     computer: ComputerName,
@@ -180,6 +181,19 @@ export const AGENTS_METHODS = {
     name: "agent.definitions", owner: "K", roles: ["app", "cli"],
     params: Empty, result: z.object({ definitions: z.array(AgentDefView) }),
     doc: "Agent definitions from plugins, the presets `Agent` offers.",
+  }),
+  agentListOutside: defineMethod({
+    name: "agent.listOutside", owner: "K", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ backend: utf16(128, 1) }).strict(),
+    result: z.object({ sessions: z.array(z.object({
+      token: utf16(64, 1), folder: utf16(4096, 1), title: utf16(120, 1), updatedAt: z.number().optional(),
+    })) }),
+    doc: "List saved conversations reported by an installed local coding agent. Only the engine holds their ACP ids.",
+  }),
+  agentAdoptOutside: defineMethod({
+    name: "agent.adoptOutside", owner: "K", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ token: utf16(64, 1) }).strict(), result: z.object({ session: SessionId }),
+    doc: "Open a listed conversation as a local coding session, or return its existing tab.",
   }),
   agentStart: defineMethod({
     name: "agent.start", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,

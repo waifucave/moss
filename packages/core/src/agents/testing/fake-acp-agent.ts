@@ -49,6 +49,8 @@ export interface FakeAcpConfig {
   quirks: AgentQuirks;
   script: FakeAcpStep[][];
   history?: AgentEvent[];
+  outsidePages?: Record<string, { sessions: unknown[]; nextCursor?: string }>;
+  replayUpdates?: Record<string, unknown>[];
   signedIn?: boolean;
   /** What `--version` prints. */
   version: string;
@@ -222,6 +224,11 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
   switch (method) {
     case "initialize":
       return { protocolVersion: 1, agentCapabilities: caps(), agentInfo: { name: "fake-acp-agent", version: "1.0.0" }, authMethods: q.auth.methods.map((m) => ({ id: m.id, name: m.id })) };
+    case "session/list": {
+      const cursor = String(params["cursor"] ?? "");
+      report({ type: "list", cursor });
+      return cfg.outsidePages?.[cursor] ?? { sessions: [] };
+    }
     case "session/new": {
       if (cfg.signedIn === false) throw new RpcError(q.auth.requiredError.code ?? -32603, "Authentication required. Run 'cursor-agent login' first.");
       sessionId = `fake-session-${++sessionSeq}`;
@@ -245,6 +252,7 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
       const replays = method === "session/load" ? q.sessions.load.replays : q.sessions.resume.replays;
       let replayed = 0;
       if (replays) {
+        for (const event of cfg.replayUpdates ?? []) { update(event); replayed++; }
         for (const e of cfg.history ?? []) {
           if (e.type === "text") update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: e.text } });
           else if (e.type === "tool_call") update({ sessionUpdate: "tool_call", toolCallId: q.sessions.replayKeepsToolCallIds ? e.id : `replay-0-${replayed}`, title: e.title, kind: e.kind, status: e.status });

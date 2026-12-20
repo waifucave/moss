@@ -172,11 +172,22 @@ function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProj
         )}
       </div>
       {!folded &&
-        (project.sessions.length > 0 ? (
+        (project.sessions.length > 0 || project.outside?.length ? (
           <ul className="cl-sidebar__sessions" id={listId}>
             {project.sessions.map((session) => (
               <SessionRow key={session.id} session={session} props={props} />
             ))}
+            {project.outside?.length ? <li className="cl-sidebar__outside-label">Started outside MOSS</li> : null}
+            {project.outside?.map(row => {
+              const time = row.updatedAt === undefined ? "" : new Date(row.updatedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
+              return <li key={row.token} className="cl-sidebar__agent">
+                <button type="button" className="cl-sidebar__row cl-sidebar__row--nested cl-sidebar__outside"
+                  title={row.title} disabled={props.discovery?.busy} onClick={() => props.discovery?.open(row.token)}>
+                  <Fade className="cl-sidebar__title">{row.title}</Fade>
+                  <small>{[row.name, time].filter(Boolean).join(" · ")}</small>
+                </button>
+              </li>;
+            })}
           </ul>
         ) : (
           <div className="cl-sidebar__empty" id={listId}>
@@ -311,6 +322,13 @@ export function Sidebar(props: SidebarProps) {
           <h2 className="cl-sidebar__heading" style={{ gap: 8 }}>
             <SessionShard size={20} calm /> Sessions
           </h2>
+          {props.discovery?.agents.map(agent => (
+            <button type="button" className="cl-sidebar__row" key={agent.id} disabled={props.discovery?.busy}
+              onClick={() => props.discovery?.list(agent.id)}>
+              <Fade className="cl-sidebar__title">Find {agent.name} sessions</Fade>
+            </button>
+          ))}
+          {props.discovery?.note && <span role="status" className="cl-sidebar__outside-label">{props.discovery.note}</span>}
           <ul className="cl-sidebar__list cl-sidebar__projects">
             {(props.projects ?? []).map((project) => (
               <ProjectGroup key={project.id} project={project} folded={folded.has(project.id)} onFold={() => fold(project.id)} props={props} />

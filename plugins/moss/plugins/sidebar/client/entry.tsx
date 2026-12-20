@@ -13,7 +13,7 @@ import { type AgentMarkProps, sessionShardState, Spot, useCore, useMenu, useSpot
 import { useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
-import { needsYouCount, type AgentStatus, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type SidebarRoute } from "./types";
+import { needsYouCount, type AgentStatus, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type OutsideRow, type SidebarRoute } from "./types";
 
 /** `main`'s route, as the shell holds it. */
 export interface ShellRoute {
@@ -130,12 +130,20 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
   const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
   const core = useCore();
+  const [sources, setSources] = useState<{ id: string; name: string; computer: string }[]>([]);
+  const [outside, setOutside] = useState<OutsideRow[]>([]);
+  const [discovering, setDiscovering] = useState(false);
+  const [note, setNote] = useState<string>();
   const [looks, setLooks] = useState(new Map<string, AgentMarkProps["backend"]>());
 
   useEffect(() => {
     let live = true;
     void core?.call("agent.backends", {}).then((result) => {
       if (!live || !Array.isArray(result?.backends)) return;
+      setSources(result.backends.flatMap((b: { id: string; name: unknown; outsideSessions?: boolean; userStartable?: boolean; computers?: { installed: boolean; computer: string }[] }) => {
+        const here = b.computers?.find(c => c.installed);
+        return b.outsideSessions && b.userStartable !== false && here ? [{ id: b.id, name: fieldText(b.name) ?? b.id, computer: here.computer }] : [];
+      }));
       setLooks(new Map(result.backends.map((b: AgentMarkProps["backend"]) => [b.id, { ...b, name: fieldText(b.name) ?? b.id }] as const)));
     }, () => undefined);
     // The link to the main computer: its mark on the computers list, read once and kept by the watch (`computers.read`). What
@@ -256,6 +264,15 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     if (s.id === project.lead) project.sessions.unshift(row);
     else project.sessions.push(row);
   }
+  for (const row of outside) {
+    const path = `home/${row.computer}/${row.folder}`;
+    let folder = projects.find(p => p.id === path);
+    if (!folder) {
+      folder = { id: path, path, name: folderName(path), sessions: [] };
+      projects.push(folder);
+    }
+    (folder.outside ??= []).push(row);
+  }
   projects.sort((a, b) => Number(!!b.lead) - Number(!!a.lead));
 
   // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view) and the link being down.
@@ -302,6 +319,30 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       route={toSidebarRoute(props.route)}
       onNavigate={go}
       projects={projects}
+      {...(core && sources.length ? { discovery: {
+        agents: sources, busy: discovering, ...(note ? { note } : {}),
+        list: (backend: string) => {
+          const source = sources.find(b => b.id === backend);
+          if (!source || discovering) return;
+          setDiscovering(true);
+          setNote("Looking for sessions");
+          void core.call("agent.listOutside", { backend }).then(result => {
+            const rows = result.sessions as Pick<OutsideRow, "token" | "folder" | "title" | "updatedAt">[];
+            setOutside(old => [...old.filter(r => r.backend !== backend), ...rows.map(r => ({ ...r, backend, name: source.name, computer: source.computer }))]);
+            setNote(rows.length ? undefined : "No other sessions found");
+          }, () => setNote("Could not list sessions")).finally(() => setDiscovering(false));
+        },
+        open: (token: string) => {
+          if (discovering) return;
+          setDiscovering(true);
+          setNote("Opening session");
+          void core.call("agent.adoptOutside", { token }).then(result => {
+            setOutside(old => old.filter(r => r.token !== token));
+            setNote(undefined);
+            go({ kind: "agent", agentId: result.session });
+          }, () => setNote("Could not open this session. Refresh the list and try again.")).finally(() => setDiscovering(false));
+        },
+      } } : {})}
       apps={apps}
       renderAppBadge={(app) => (app.badgeRef !== undefined ? <Spot name="sidebar.app" only={app.badgeRef} props={{}} /> : null)}
       account={account}

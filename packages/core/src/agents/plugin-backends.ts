@@ -61,6 +61,7 @@ export const AgentQuirksSchema = z.strictObject({
     resume: z.strictObject({ supported: z.boolean(), replays: z.boolean() }),
     replayKeepsToolCallIds: z.boolean(),
     listFiltersHonestly: z.boolean(),
+    list: z.boolean().optional(),
     close: z.boolean(),
   }),
   turns: z.strictObject({

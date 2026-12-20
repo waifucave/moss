@@ -84,7 +84,18 @@ export interface SidebarSession {
 }
 
 /** A project folder and the sessions in it. */
+export interface OutsideRow {
+  token: string;
+  title: string;
+  folder: string;
+  updatedAt?: number;
+  backend: string;
+  name: string;
+  computer: string;
+}
+
 export interface SidebarProject {
+  outside?: OutsideRow[];
   /** Named projects own their sessions across folders. */
   lead?: string;
   id: string;
@@ -106,6 +117,13 @@ export interface SidebarProps {
   onNavigate: (route: SidebarRoute) => void;
   /** The code side's project folders. */
   projects?: SidebarProject[];
+  discovery?: {
+    agents: { id: string; name: string }[];
+    busy: boolean;
+    note?: string;
+    list(backend: string): void;
+    open(token: string): void;
+  };
   /** `sidebar.app` buttons. */
   apps?: SidebarApp[];
   /** Draws an app button's own badge: its `sidebar.app` entry's component (§5.4: a UI spot's entry carries one), in
