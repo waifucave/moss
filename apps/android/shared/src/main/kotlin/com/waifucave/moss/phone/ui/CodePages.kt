@@ -145,8 +145,10 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
 internal fun StatusDot(state: String) {
     val c = MossTheme.colors
     val color = when (state.lowercase()) {
-        "online", "running", "working" -> c.success
-        "waiting", "needs you" -> c.waiting
+        "online" -> c.success
+        "running", "working" -> codeAccent()
+        "waiting" -> codeAccent()
+        "needs you" -> c.destructive
         "failed" -> c.destructive
         else -> c.secondary
     }
@@ -165,7 +167,7 @@ internal class CodeBrowserState {
 }
 
 @Composable
-internal fun CodeBrowser(tab: PhoneTab, browser: CodeBrowserState, model: SessionsListModel, client: EngineClient, open: () -> Unit, pick: (SessionRow) -> Unit) {
+internal fun CodeBrowser(tab: PhoneTab, browser: CodeBrowserState, model: SessionsListModel, client: EngineClient, open: () -> Unit, project: (SessionRow) -> Unit, pick: (SessionRow) -> Unit) {
     var directory by remember { mutableStateOf<CodeDirectory?>(null) }
     var bots by remember { mutableStateOf(emptyList<Bot>()) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -182,13 +184,13 @@ internal fun CodeBrowser(tab: PhoneTab, browser: CodeBrowserState, model: Sessio
     }
     val loaded = directory
     if (loaded == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loading() }
-    else CodeBrowserPage(tab, model, loaded, bots, browser, open, pick) { refresh++ }
+    else CodeBrowserPage(tab, model, loaded, bots, browser, open, project, pick) { refresh++ }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CodeBrowserPage(tab: PhoneTab, model: SessionsListModel, directory: CodeDirectory, bots: List<Bot>,
-                            browser: CodeBrowserState, open: () -> Unit, pick: (SessionRow) -> Unit, refresh: () -> Unit) {
+                            browser: CodeBrowserState, open: () -> Unit, project: (SessionRow) -> Unit, pick: (SessionRow) -> Unit, refresh: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     Scaffold(containerColor = c.background, topBar = {
@@ -200,7 +202,7 @@ private fun CodeBrowserPage(tab: PhoneTab, model: SessionsListModel, directory: 
             when {
                 !model.loaded -> Loading(Modifier.align(Alignment.Center))
                 model.loadFailed && model.sessions.isEmpty() -> UnreachableNotice(null, null, { refresh(); scope.launch { model.load() } })
-                tab == PhoneTab.Environments -> Environments(model.sessions, directory, browser, pad, pick)
+                tab == PhoneTab.Environments -> Environments(model.sessions, directory, browser, pad, project, pick)
                 else -> {
                     val graph = remember(model.sessions, bots, directory) { canvasGraph(model.sessions, bots, directory) }
                     SessionCanvas(graph, browser, directory, pad, pick)
@@ -211,7 +213,7 @@ private fun CodeBrowserPage(tab: PhoneTab, model: SessionsListModel, directory: 
 }
 
 @Composable
-private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, browser: CodeBrowserState, pad: PaddingValues, pick: (SessionRow) -> Unit) {
+private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, browser: CodeBrowserState, pad: PaddingValues, project: (SessionRow) -> Unit, pick: (SessionRow) -> Unit) {
     val c = MossTheme.colors
     val selected = browser.selected
     val folded = browser.folded
@@ -237,6 +239,9 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
                 item("folder-$group") {
                     Row(Modifier.fillMaxWidth().clickable { browser.folded = if (group in folded) folded - group else folded + group }
                         .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (!key.second.isNullOrBlank()) IconButton(onClick = { project(sessions.first()) }) {
+                            Icon(Icons.Outlined.Edit, "New session in " + sessions.first().project)
+                        }
                         Icon(if (group in folded) Icons.Outlined.Folder else Icons.Outlined.FolderOpen, null)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
@@ -254,7 +259,7 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
                             NameText(AgentLook.of(row.backend).name + " · " + row.computer, MossType.footnote, c.secondary)
                         }
                         Spacer(Modifier.width(12.dp))
-                        StatusDot(row.badge.text.ifEmpty { "Idle" })
+                        SessionMark(row.badge)
                     }
                 }
             }

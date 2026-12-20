@@ -19,6 +19,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.filled.ExpandMore
@@ -130,6 +134,7 @@ fun ConversationScreen(
     hosted: Boolean = false,
     onRoutines: (Bot) -> Unit = {}, onBotSettings: (Bot) -> Unit = {},
     onBell: (() -> Unit)? = null,
+    onNewSession: (() -> Unit)? = null,
 ) {
     val c = MossTheme.colors
     val now = nowMs()
@@ -292,7 +297,7 @@ fun ConversationScreen(
     DisposableEffect(model) { onDispose { if (!hosted && !model.ownerDriven) model.blocks.close() } }
     // Code answers use the entire column, including their bubble.
     val replyStyle = ReplyStyle.of(model.kind)
-    val side = 22.dp
+    val side = if (bot == null) 24.dp else 22.dp
     val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight()
     val appCtx = LocalContext.current
     CompositionLocalProvider(LocalReplyInterface provides reply) {
@@ -312,14 +317,11 @@ fun ConversationScreen(
             },
             body = { composerH ->
                 Box(Modifier.fillMaxSize()) {
-                // The list passes under a bot's top and the composer, and its rows fade out only where they pass under them
-                // (Android's fading edge, over the bars' own heights): nothing of ours is drawn over a message, so text reads fully
-                // right up to both, and at rest the first and the last rows start right at them.
                 LazyColumn(
                     state = list, modifier = Modifier.fillMaxSize().dismissOnDown(taps = true, drags = !imeOpen || android.os.Build.VERSION.SDK_INT < 30) {
                         closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
                     }
-                        .fadingEdges(list, top = headerHeight, bottom = composerH).testTag("conversation-list"),
+                        .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier).testTag("conversation-list"),
                     contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 16.dp),
                     // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
@@ -345,7 +347,7 @@ fun ConversationScreen(
                             is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                             } else MessageActions(item.m, model::replyTo) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, onOpenReplyFile = { f ->
+                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
@@ -367,7 +369,7 @@ fun ConversationScreen(
                 }
             },
             composer = {
-                Column(Modifier.fillMaxWidth().padding(bottom = LocalTabSpace.current).testTag("composer-area")) {
+                Column(Modifier.fillMaxWidth().then(if (bot == null) Modifier else Modifier.background(c.background)).padding(bottom = LocalTabSpace.current).testTag("composer-area")) {
                     model.errorText?.let { e ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.ErrorOutline, null, tint = c.secondary, modifier = Modifier.size(16.dp))
@@ -413,9 +415,9 @@ fun ConversationScreen(
                     }
                 }
                 if (!model.gone && model.question == null) ControlsOverlay(model, controlsOpen, onOpen = { controlsOpen = it }, composerHeight = composerH)
-                if (!model.gone && pickerOpen && model.question == null) {
+                if (!model.gone && model.question == null) {
                     Box(Modifier.fillMaxSize()) {
-                        ComposerPicker(model, onClose = { pickerOpen = false },
+                        ComposerPicker(model, open = pickerOpen, onClose = { pickerOpen = false },
                             modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = composerH + 4.dp))
                     }
                 }
@@ -423,7 +425,7 @@ fun ConversationScreen(
         )
     }
     if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
-    else ConversationHeader(model, onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    else ConversationHeader(model, onBack, onNewSession, onBrowser = { model.watchModel()?.let(onBrowser) })
     if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
     }
     }
@@ -460,7 +462,7 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT)
-            .background(Brush.verticalGradient(0f to c.background, .58f to c.background.copy(alpha = .94f), 1f to Color.Transparent))
+            .background(c.background)
             .padding(horizontal = 8.dp)) {
             CenterAlignedTopAppBar(
                 title = {},
@@ -508,29 +510,34 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
 
 // Reserve the extra room for text by reducing the decorative shard at accessibility sizes.
 @Composable
-private fun sessionHeaderHeight() = if (largeText()) 110.dp else 116.dp
+private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, onBrowser: () -> Unit) {
+private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, create: (() -> Unit)?, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     val session = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session ?: return
-    val height = sessionHeaderHeight()
-    Box(Modifier.fillMaxWidth().height(height).softTop().padding(horizontal = 8.dp).testTag("session-top")) {
-        CenterAlignedTopAppBar(
-            title = {}, windowInsets = WindowInsets(0, 0, 0, 0),
-            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
-            navigationIcon = { PanelButton(onBack) },
-            actions = { if (model.browserTab != null) RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser) },
-        )
-        Column(Modifier.align(Alignment.TopCenter).padding(top = 5.dp).widthIn(max = 264.dp)
-            .semantics(mergeDescendants = true) { heading() }, horizontalAlignment = Alignment.CenterHorizontally) {
-            PersonalShard(session, if (largeText()) 26.dp else 50.dp, working = model.isRunning)
-            Column(Modifier.background(c.card.copy(alpha = .94f), RoundedCornerShape(22.dp))
-                .padding(horizontal = 16.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                NameText(session.title ?: "Session", MossType.line.copy(fontWeight = MossType.name.fontWeight), c.text, Modifier.testTag("session-title"))
-                NameText(listOfNotNull(AgentLook.of(session.backend).name, session.computer, session.model).joinToString(" · "),
-                    MossType.small, c.secondary, Modifier.testTag("session-subtitle"))
+    var menu by remember(session.id) { mutableStateOf(false) }
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth().height(sessionHeaderHeight()).background(c.background.copy(alpha = .95f))
+        .padding(horizontal = 16.dp).testTag("session-top"), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Open the side panel", onClick = onBack)
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            NameText(session.title ?: "Session", MossType.name, c.text, Modifier.testTag("session-title"))
+            NameText(listOf(session.computer, session.project).filter { it.isNotBlank() }.joinToString(" • "),
+                MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
+        }
+        if (model.browserTab != null) RoundButton(Icons.Outlined.Language, "Browser", onClick = onBrowser)
+        Box {
+            RoundButton(Icons.Filled.MoreHoriz, "Session actions") { menu = true }
+            DropdownMenu(menu, { menu = false }) {
+                if (create != null) DropdownMenuItem({ Text("New session") }, leadingIcon = { Icon(Icons.Filled.Add, null) },
+                    onClick = { menu = false; create() })
+                DropdownMenuItem({ Text("Copy session ID") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = {
+                    menu = false
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText("Session ID", session.id))
+                })
             }
         }
     }
@@ -563,6 +570,7 @@ internal fun MessageRow(
     modifier: Modifier = Modifier,
     onOpenReplyFile: ((ChatReplyFile) -> Unit)? = null,
     accent: String? = null,
+    answerActions: Boolean = false,
 ) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(20.dp)
@@ -622,7 +630,7 @@ internal fun MessageRow(
                                 val child = measurable.measure(bounds.copy(minWidth = 0, maxWidth = cap))
                                 layout(child.width, child.height) { child.placeRelative(0, 0) }
                             }
-                            Column(bubble.background(c.botBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp),
+                            Column(if (style == ReplyStyle.FullWidth) bubble.padding(vertical = 4.dp) else bubble.background(c.botBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
                                 if (first) message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
@@ -643,6 +651,20 @@ internal fun MessageRow(
                 }
                 message.file?.let { FileCard(it) }
                 if (message.files.isNotEmpty()) ReplyFilesRow(message, onOpenReplyFile)
+                if (answerActions) {
+                    val context = LocalContext.current
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = {
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                ?.setPrimaryClip(android.content.ClipData.newPlainText("Answer", message.text))
+                        }) { Icon(Icons.Outlined.ContentCopy, "Copy answer", tint = c.secondary, modifier = Modifier.size(18.dp)) }
+                        IconButton(onClick = {
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message.text)
+                            context.startActivity(Intent.createChooser(send, "Share answer"))
+                        }) { Icon(Icons.Outlined.Share, "Share answer", tint = c.secondary, modifier = Modifier.size(18.dp)) }
+                        Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = c.secondary)
+                    }
+                }
             }
         }
         MessageRole.note -> {

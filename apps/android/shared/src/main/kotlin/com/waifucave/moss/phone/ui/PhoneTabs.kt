@@ -39,7 +39,7 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
             Box(Modifier.fillMaxSize().then(if (show) Modifier.navigationBarsPadding() else Modifier)) { content() }
         }
         if (show) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().height(58.dp)
+            if (tabs == codeTabs) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().height(58.dp)
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(
                     0f to c.background.copy(alpha = 0f), .38f to c.background.copy(alpha = .94f), 1f to c.background)))
             // Constrain the bar as a whole. Each Material navigation item owns its full

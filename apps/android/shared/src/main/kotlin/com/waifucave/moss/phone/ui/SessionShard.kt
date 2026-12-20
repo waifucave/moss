@@ -254,9 +254,19 @@ private fun ShardPolygon.path() = Path().also { path ->
     path.close()
 }
 
+private fun ShardDesign.seamColor() = seam?.let(::hex) ?: seam(Rng("v1/$seed/seam"))
+
+@Composable
+internal fun codeAccent(): Color {
+    val design = LocalShard.current
+    val color = remember(design) { design.seamColor() }
+    // A blue seam stays in the design itself. Keep action colours warm.
+    return if (color.blue > color.red && color.blue > color.green) Color(0xffe76f81) else color
+}
+
 internal class ShardGeometry(id: String, cut: String, design: ShardDesign = ShardDesign(id)) {
     private val key = "v1/$id"
-    val color = design.seam?.let { Color(0xff000000L or it.drop(1).toLong(16)) } ?: seam(Rng("$key/seam"))
+    val color = design.seamColor()
     val back: ShardPolygon
     val parts: List<Pair<ShardPolygon,ShardPoint>>
     init {

@@ -30,7 +30,7 @@ import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.Icon
+import androidx.compose.material3.*
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -119,14 +119,33 @@ fun LevelButton(level: PermissionLevel?, computer: String?, onClick: () -> Unit)
         Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = level?.title ?: PermissionLevel.followsLine(computer) }.testTag("composer-level"),
         contentAlignment = Alignment.Center,
-    ) { Icon(level?.icon() ?: Icons.Outlined.Shield, null, tint = c.text, modifier = Modifier.size(24.dp)) }
+    ) { Icon(Icons.Outlined.Shield, null, tint = if (level != null) codeAccent() else c.text, modifier = Modifier.size(24.dp)) }
 }
 
 /** What is drawn over the composer for the open control: the slider's panel above it, or a bottom sheet. Nothing when none is open. */
 @Composable
 fun ControlsOverlay(model: ConversationModel, open: String?, onOpen: (String?) -> Unit, composerHeight: Dp) {
     when (open) {
-        Controls.SLIDER, Controls.MODEL -> ModelSheet(model) { onOpen(null) }
+        Controls.SLIDER -> {
+            val offers = model.offers
+            val scope = rememberCoroutineScope()
+            val group = ModelGroup.groupOf(offers?.model, ModelGroup.groups(offers?.models.orEmpty()))
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .38f))
+                    .clickable(MutableInteractionSource(), null) { onOpen(null) }.clearAndSetSemantics {})
+                Surface(Modifier.align(Alignment.BottomCenter).padding(horizontal = 32.dp).padding(bottom = composerHeight + 12.dp),
+                    shape = RoundedCornerShape(28.dp), color = MossTheme.colors.card, tonalElevation = 6.dp) {
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        TextButton(onClick = { onOpen(Controls.MODEL) }, modifier = Modifier.testTag("open-advanced")) {
+                            Text(listOfNotNull(group?.base?.shortName ?: group?.title ?: "Advanced", offers?.effort?.let { ModelGroup.shown(it) }).joinToString(" "))
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Advanced")
+                        }
+                        EffortSlider(offers?.efforts.orEmpty(), offers?.effort) { scope.launch { model.setEffort(it) } }
+                    }
+                }
+            }
+        }
+        Controls.MODEL -> ModelSheet(model) { onOpen(null) }
         Controls.LEVEL -> LevelSheet(model, onConfirm = { onOpen(Controls.CONFIRM) }) { onOpen(null) }
         Controls.CONFIRM -> ConfirmSheet(model, back = { onOpen(Controls.LEVEL) })
     }
@@ -155,7 +174,7 @@ fun EffortSlider(efforts: List<String>, selected: String?, onSelect: (String) ->
         valueRange = 0f..(efforts.size - 1).toFloat(),
         steps = efforts.size - 2,
         colors = SliderDefaults.colors(
-            thumbColor = c.inverse, activeTrackColor = c.inverse, activeTickColor = c.onInverse,
+            thumbColor = codeAccent(), activeTrackColor = codeAccent(), activeTickColor = c.onInverse,
             inactiveTrackColor = c.stroke, inactiveTickColor = c.secondary,
         ),
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Effort"; stateDescription = efforts[index].replaceFirstChar { it.uppercase() } }.testTag("effort-slider"),
@@ -168,16 +187,9 @@ fun EffortSlider(efforts: List<String>, selected: String?, onSelect: (String) ->
 @Composable
 private fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (c.dark) 0.55f else 0.32f))
-            .clickable(MutableInteractionSource(), null, onClick = onDismiss).clearAndSetSemantics {})
-        val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 640.dp)
-                .background(if (c.dark) c.card else c.background, shape).border(0.5.dp, c.stroke, shape)
-                .pointerInput(Unit) { detectTapGestures { } }.testTag(tag),
-        ) {
-            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp).size(width = 36.dp, height = 5.dp).background(c.stroke, RoundedCornerShape(3.dp)).clearAndSetSemantics {})
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).testTag(tag)) {
             if (title != null) {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = MossType.title, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })
@@ -197,33 +209,45 @@ private fun ModelSheet(model: ConversationModel, onDismiss: () -> Unit) {
     val offers = model.offers
     val groups = ModelGroup.groups(offers?.models ?: emptyList())
     val here = ModelGroup.groupOf(offers?.model, groups)
-    BottomSheet("Model and effort", "model-sheet", onDismiss) {
-        val (usual, others) = groups.partition { it.base.usual == true }
-        for (rows in listOf(usual, others)) {
-            if (rows.isEmpty()) continue
-            SheetSection(if (rows === others && usual.isNotEmpty()) "Other models" else "Model") {
-                rows.forEach { group ->
-                    SheetRow(group.base.shortName ?: group.title, null, selected = group.contains(offers?.model),
-                        tag = "model-" + group.id) { scope.launch { model.setModel(group.base) } }
-                }
+    BottomSheet("Advanced", "model-sheet", onDismiss) {
+        val sorted = groups.sortedByDescending { it.base.usual == true }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
+            if (sorted.isNotEmpty()) AdvancedChoice("Model", sorted.map { it.base.shortName ?: it.title }, sorted.indexOfFirst { it == here }) { i ->
+                scope.launch { model.setModel(sorted[i].base) }
             }
+            if (offers != null && offers.efforts.isNotEmpty()) AdvancedChoice("Effort", offers.efforts.map { ModelGroup.shown(it) },
+                offers.efforts.indexOfFirst { it == offers.effort }) { i -> scope.launch { model.setEffort(offers.efforts[i]) } }
         }
-        if (here != null && here.hasModes) SheetSection("Speed") {
-            here.speeds.forEach { speed -> SheetRow(speed.label, null, selected = speed.choice.id == offers?.model, tag = "speed-" + speed.choice.id) { scope.launch { model.setModel(speed.choice) } } }
-        }
-        if (offers != null && offers.efforts.isNotEmpty()) SheetSection("Effort") {
-            val value = offers.effort?.takeIf { it in offers.efforts } ?: offers.efforts.first()
-            Text(value.replaceFirstChar { it.uppercase() }, color = c.text, modifier = Modifier.padding(horizontal = 16.dp))
-            EffortSlider(offers.efforts, value) { scope.launch { model.setEffort(it) } }
-        }
-        offers?.modes?.groupBy { it.option }?.forEach { (option, modes) ->
-            SheetSection(option.replaceFirstChar { it.uppercase() }) {
-                modes.forEach { mode ->
-                    SheetRow(mode.name, null, mode.selected, "mode-$option-${mode.id}") { scope.launch { model.setMode(mode) } }
+        if (here != null && here.hasModes) {
+            Spacer(Modifier.size(16.dp))
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
+                AdvancedChoice("Speed", here.speeds.map { it.label }, here.speeds.indexOfFirst { it.choice.id == offers?.model }) { i ->
+                    scope.launch { model.setModel(here.speeds[i].choice) }
                 }
             }
         }
         model.changeNote?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp).testTag("change-note")) }
+    }
+}
+
+@Composable
+private fun AdvancedChoice(title: String, names: List<String>, index: Int, select: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val c = MossTheme.colors
+    Box {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("advanced-" + title.lowercase())
+            .clickable { open = true }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MossType.body)
+            Spacer(Modifier.width(14.dp))
+            NameText(names.getOrNull(index).orEmpty(), MossType.body, c.secondary, Modifier.weight(1f))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.secondary)
+        }
+        DropdownMenu(open, { open = false }) {
+            names.forEachIndexed { i, name ->
+                DropdownMenuItem({ Text(name) }, { open = false; if (i != index) select(i) },
+                    trailingIcon = { if (i == index) Icon(Icons.Filled.Check, null) })
+            }
+        }
     }
 }
 
