@@ -277,7 +277,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .bubble-row--user { align-self: flex-end; align-items: flex-end; }
 .bubble-row--bot { align-self: flex-start; align-items: flex-start; }
 .bubble__quoted { display: block; margin-top: 3px; font-size: 0.8em; color: color-mix(in srgb, currentColor 65%, transparent); }
-.bubble { padding: 9px 13px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble { padding: 9px 13px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--moss-font-size-body, 15px); line-height: 1.4; } /* the transcript's text matches MOSS Code's (15 px / 1.4) */
 .bubble--user { background: var(--user-bg); color: var(--user-text); border-bottom-right-radius: 6px; }
 .bubble--bot { background: var(--bot-bg); color: var(--bot-text); border-bottom-left-radius: 6px; box-shadow: var(--shadow); }
 .bubble__time { color: var(--faint); font-size: 11px; padding: 0 6px; }
