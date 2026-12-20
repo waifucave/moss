@@ -14,12 +14,11 @@ export const FORBIDDEN: readonly { name: string; re: RegExp }[] = [
   { name: "an update check's endpoint", re: /releases\/latest|artcraft-services|craft-launcher/g },
 ];
 
-/** A batch-2 editor's own display name, forbidden in its own build folder (`craft-<id>-web`): inside MOSS the
- *  panel is MOSS's, and a visible upstream name (a welcome tour, an About title) is a name out however it is drawn.
- *  FigCraft and GridCraft keep the list above until their own sweeps. */
+/** LightCraft's own display name, forbidden in its build folder (`craft-lightcraft-web`): its welcome tour
+ *  carried "Welcome to LightCraft" into the panel, and a visible upstream name is a name out however it is
+ *  drawn. VectorCraft and PdfCraft keep the shared list above: their display names also live in internal
+ *  strings no panel draws (error prefixes, a PDF producer mark), which is a rename of its own. */
 export const EDITOR_NAMES: Readonly<Record<string, string>> = {
-  vectorcraft: "VectorCraft",
-  pdfcraft: "PdfCraft",
   lightcraft: "LightCraft",
 };
 
