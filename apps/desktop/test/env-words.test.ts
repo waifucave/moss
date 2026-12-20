@@ -1,8 +1,7 @@
 // Environments, not computers (the owner's word, 2026-12-18): what a person reads in MOSS Code's own pages —
 // the core strings, the welcome/key pages and the notices — never says "computer" for one of their own machines.
 // The feature name "computer use" (and wire names like `computer.list`, which have no space) may keep the word.
-// Comments and code identifiers are not read, so they are not scanned. (The window's plugins carry their own
-// words and their own tests.)
+// Comments and code identifiers are not read, so they are not scanned. Plugin translations are checked by value below.
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +16,7 @@ function readable(line: string): string[] {
   const out: string[] = [];
   for (const m of line.matchAll(/"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`/g)) {
     const s = (m[1] ?? m[2] ?? m[3] ?? "").replace(/\$\{[^}]*\}/g, " ");
-    if (s.includes(" ")) out.push(s);
+    if (s.includes(" ") || /^Computers?$/.test(s)) out.push(s);
   }
   return out;
 }
@@ -37,4 +36,18 @@ describe("MOSS Code says environment, not computer", () => {
   test("no readable text in its core pages says computer (computer use aside)", () => {
     expect(offences).toEqual([]);
   });
+});
+
+test("every built-in plugin's English labels and sentences say environment", () => {
+  const root = join(import.meta.dir, "../../../plugins/moss/plugins");
+  const found: string[] = [];
+  for (const file of new Bun.Glob("*/locales/en.json").scanSync({ cwd: root })) {
+    const { strings } = JSON.parse(readFileSync(join(root, file), "utf8"));
+    for (const [key, value] of Object.entries(strings)) {
+      if (typeof value !== "string") continue;
+      const words = value.replace(/\{[\w.]+\}/g, "").replace(/\bcomputer[- ]use\b/gi, "");
+      if (/\bcomputers?\b/i.test(words)) found.push(file + " " + key);
+    }
+  }
+  expect(found).toEqual([]);
 });
