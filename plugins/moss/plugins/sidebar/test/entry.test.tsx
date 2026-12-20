@@ -342,11 +342,12 @@ describe("a hidden sidebar", () => {
 test("named projects group their lead and members across folders beside independent sessions", async () => {
   const project = { id: "store", name: "Store" };
   const { routes } = await mount(undefined, { list: async () => [
+    ...SESSIONS,
     s("ui", { kind: "coding", root: "home/Studio/web", title: "Design", project }),
     s("store", { kind: "coding", root: "home/Studio/projects/moss", title: "Store", project }),
-    ...SESSIONS,
   ] });
   const group = screen.getByText("Project · Store").closest("li")!;
+  expect(group.previousElementSibling).toBeNull();
   expect(group.textContent).toContain("Design");
   expect(group.textContent).not.toContain("The panels");
   fireEvent.click(screen.getByText("Main agent"));

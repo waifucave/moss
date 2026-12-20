@@ -64,7 +64,7 @@ import type { BridgeHandlers } from "./bridge/handlers";
 import { BRIDGE_ENV } from "./bridge/server";
 import { exposureOf, listChangeModeOf } from "./exposure";
 import { withVisualAnswers } from "../bots/visual-answers";
-import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
+import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, ProjectReports, projectTools } from "./projects";
 import { NO_PLUGIN_TOOLS, BRIDGE_OWN_TOOLS, bridgeInstructions, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
@@ -266,6 +266,7 @@ interface AdapterAsk {
 
 interface Entry {
   background?: AgentBackground;
+  projectReports?: ProjectReports;
   id: string;
   /** Admitted with a sandbox MOSS counts on, at a tested version (`#admit`): its commands are held by that sandbox
    *  (no unsandboxed command, its writes to the agent's root), so at ask for risky actions one runs without asking (R5). */
@@ -637,7 +638,7 @@ export class AgentManager {
       // The folder as the bot named it against the home as written, and where it really is against the home as it
       // really is (`rootPath`, the real path, is that same folder's).
       const why = await botRootRefusalOnDiskAsync(this.#rootAsAsked(req.root), this.#o.userHome, hostOsOf());
-      if (why !== undefined) throw new ContractError("refused", `a delegated agent works in a folder of your own inside your home; ${req.root.slice(0, 200)} ${why}`);
+      if (why !== undefined) throw new ContractError("refused", `${req.caller.kind === "bot" ? "an agent a bot starts" : "a project member"} works in a folder of your own inside your home; ${req.root.slice(0, 200)} ${why}`);
     }
 
     const id = `agent_${randomBytes(9).toString("base64url")}`;
@@ -1623,7 +1624,7 @@ export class AgentManager {
       // same text on every start, so the agent's cached prefix holds (a system-prompt append, or the first message's preamble).
       // The essentials, with (for a harness whose door is the system prompt) what an attached session does; Codex's goes in its own
       // session config (`attachedInstruction`), and a harness with no door has it in the group's description (`#bridgeView`).
-      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(withVisualAnswers(coordinating ? projectInstructions : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true)),
+      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(withVisualAnswers(coordinating ? view.instructions : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true)),
       ...(attachedText !== undefined && door === "codex-config" ? { attachedInstruction: attachedText } : {}),
       bridge: {
         name: e.serverName,
@@ -2147,7 +2148,7 @@ export class AgentManager {
           return { content: [{ type: "text", text: `Not run: ${why}.` }], isError: true };
         }
         const lead = this.#o.host.get(id);
-        if (projectLead(lead) && !checkTools.has(c.tool)) return projectCall(this.#o.host, this, lead, c.tool, c.input);
+        if (projectLead(lead) && !checkTools.has(c.tool)) return projectCall(this.#o.host, this, lead, e.projectReports ??= new ProjectReports(), c.tool, c.input);
         const signal = e.driver.currentSignal();
         const group = this.#groupFor(e);
         if (group !== undefined && group.has(c.tool)) {
@@ -2203,7 +2204,7 @@ export class AgentManager {
     const source = this.#o.pluginTools ?? NO_PLUGIN_TOOLS;
     if (e && projectLead(this.#o.host.get(id))) {
       const checks = this.#groupFor(e)?.defs().filter((t) => checkTools.has(t.name)) ?? [];
-      return { tools: [...projectTools, ...checks], instructions: projectInstructions };
+      return { tools: [...projectTools, ...checks], instructions: projectInstructions(this.#o.backends(), e.root) };
     }
     const facts = e === undefined ? undefined : this.#facts(e);
     const plugin = await source.tools(id, facts).catch(() => []);

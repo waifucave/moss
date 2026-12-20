@@ -5,7 +5,13 @@ import { agentMethods } from "../rpc";
 import { World, waitFor } from "./world";
 
 test("a project keeps ordinary coding sessions, their graph and reports across turns and restart", async () => {
-  const w = new World({ durableHost: true, script: [[{ say: "Review complete." }], [{ say: "Checked again." }]] });
+  const detailed = "Checked again. " + "Ready for review. ".repeat(45).trim();
+  // Each fake process reads the same script. The lead has an initial turn plus one for
+  // each report (including the stop). An empty scripted turn would release its bridge.
+  const w = new World({ durableHost: true, script: [
+    [{ say: "Review complete." }], [{ say: detailed }], [{ say: "Checked." }],
+    [{ say: "Acknowledged." }], [{ say: "Stopped." }], [{ say: "Resumed." }],
+  ] });
   try {
     const methods = agentMethods({ manager: w.manager, backends: () => [w.backend], computer: "Studio", localDevice: () => "a".repeat(32) });
     const { session } = await methods["agent.start"]!({
@@ -29,16 +35,29 @@ test("a project keeps ordinary coding sessions, their graph and reports across t
     expect(w.host.get(member)?.parent).toBeUndefined();
     expect((await bridge.tools(member)).tools.map((t) => t.name)).toContain("SendMessage");
     const reports = () => w.host.history(session).filter((r) => r.type === "input" && r.input.from === "task-notification");
-    await waitFor(() => reports().length === 1, "the first report");
+    const received = async (count: number) => {
+      await waitFor(() => reports().length === count && w.host.get(session)?.status === "idle", `the lead to answer report ${count}`);
+      expect(w.host.get(session)?.failure).toBeUndefined();
+    };
+    await received(1);
     expect(JSON.parse(await call("ProjectList", {}))).toMatchObject([{ member, status: "idle", report: { text: "Review complete." } }]);
     expect(w.host.history(member).find((r) => r.type === "input")).toMatchObject({ input: { from: "session", session, text: "Check changes." } });
     await call("ProjectMessage", { member, message: "Check again." });
-    await waitFor(() => reports().length === 2, "the second report");
-    expect(JSON.parse(await call("ProjectList", {}))).toMatchObject([{ member, report: { text: "Checked again." } }]);
+    await received(2);
+    expect(JSON.parse(await call("ProjectList", {}))).toMatchObject([{ member, report: { truncated: true, text: detailed.slice(0, 500) } }]);
+    expect(JSON.parse(await call("ProjectList", { member }))).toMatchObject([{ member, report: { text: detailed } }]);
+    await w.manager.setLevel(member, "ask");
+    expect(w.host.get(member)?.level).toBe("ask");
+    expect(w.host.get(session)?.level).toBe("automatic");
+    await w.host.sendUser(member, { text: "One more thing.", device: "a".repeat(32), clientMessageId: "direct", sentAt: w.clock.now() });
+    await received(3);
+    expect(w.host.history(member).some((r) => r.type === "input" && r.input.from === "user" && r.input.text === "One more thing.")).toBe(true);
     await call("ProjectStop", { member });
     expect(w.host.get(member)?.status).toBe("stopped");
+    await received(4);
     await call("ProjectMessage", { member, message: "Continue." });
-    await waitFor(() => w.host.get(member)?.status === "idle", "the resumed member");
+    await received(5);
+    expect(w.host.get(member)?.status).toBe("idle");
     const host = w.host as unknown as DurableSessionHost;
     await host.close();
     const restored = new DurableSessionHost({ home: w.mossHome, clock: w.clock, approvals: w.approvals });

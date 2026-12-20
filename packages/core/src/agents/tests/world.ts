@@ -272,6 +272,9 @@ export class World {
   }
 
   async close(): Promise<void> {
+    // A project member reports even on stop. Release the project as on shutdown before
+    // cleanup so that a report cannot start its stopped lead again during teardown.
+    if (this.host instanceof DurableSessionHost && this.host.list().some((v) => v.project)) await this.host.close();
     for (const v of this.host.list()) if (v.kind === "agent" || v.kind === "coding") await this.host.stop(v.id).catch(() => {});
     this.endpoint.close();
     rmSync(this.root, { recursive: true, force: true });
