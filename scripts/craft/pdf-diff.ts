@@ -325,7 +325,7 @@ fn every_control_sits_inside_the_panel_at_every_width() {
             }
             seen += 1;
             assert!(r.left() >= -0.5 && r.top() >= -0.5 && r.right() <= w + 0.5 && r.bottom() <= 900.5,
-                "canvas {w}: {:?} {:?} at ({:.0},{:.0})-({:.0},{:.0}) hangs past the panel", node.role(), node.label(), r.left(), r.top(), r.right(), r.bottom());
+                "canvas {w}: {:?} {:?} at ({:.0},{:.0})-({:.0},{:.0}) hangs past the panel", node.accesskit_node().role(), node.accesskit_node().label(), r.left(), r.top(), r.right(), r.bottom());
         }
         assert!(seen > 0, "canvas {w}: no controls were drawn");
     }
