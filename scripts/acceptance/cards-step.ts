@@ -241,7 +241,7 @@ async function run(ctx: ExampleCtx): Promise<string> {
   return done.join("; ");
 }
 
-/** A picture for the owner of the Notices strip (the in-flow `#moss-notices` under the stage) in the main window, light then dark,
+/** Pictures of the notices button and its open list in the main window, light then dark,
  *  printed into the job log in the pictures format (`@@BEGIN <label> <name> <bytes> <sha256>`, `@@D <base64>` lines, `@@END`), as a
  *  JPEG (quality 85) from the window's own capture. It only looks and prints: nothing here fails the row. */
 async function noticesStripPictures(ctx: ExampleCtx): Promise<void> {
@@ -262,14 +262,20 @@ async function noticesStripPictures(ctx: ExampleCtx): Promise<void> {
     for (const scheme of schemes) {
       ctx.setAppearance?.(scheme);
       await sleep(1_500);
-      const r = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 85 }, page);
-      const bytes = Buffer.from(r.data, "base64");
-      const name = `notices-strip-${scheme}.jpg`;
-      const lines = [`@@BEGIN ${label} ${name} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`];
-      const b64 = bytes.toString("base64");
-      for (let i = 0; i < b64.length; i += 3000) lines.push(`@@D ${b64.slice(i, i + 3000)}`);
-      lines.push("", `@@END ${label} ${name}`);
-      console.error(lines.join("\n"));
+      for (const state of ["button", "open"]) {
+        const r = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 85 }, page);
+        const bytes = Buffer.from(r.data, "base64");
+        const name = `notices-${state}-${scheme}.jpg`;
+        const lines = [`@@BEGIN ${label} ${name} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`];
+        const b64 = bytes.toString("base64");
+        for (let i = 0; i < b64.length; i += 3000) lines.push(`@@D ${b64.slice(i, i + 3000)}`);
+        lines.push("", `@@END ${label} ${name}`);
+        console.error(lines.join("\n"));
+        const pill = JSON.parse(String(await cdp.evaluate(page, PILL_READ))) as PillRead;
+        if (!pill.onPill) throw new Error("notices button is covered");
+        await cdp.click(page, pill.x!, pill.y!);
+        await sleep(350);
+      }
     }
   } catch (e) {
     console.error(`notices strip picture: SKIPPED (${String((e as Error)?.message ?? e).slice(0, 200)})`);

@@ -48,7 +48,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   // list and bars take the glass) only while `data-translucent` is on the root, so it is set before the first paint and
   // follows main's word after.
   const markMaterial = (material: unknown): void => {
-    const set = (): void => { document.documentElement.toggleAttribute("data-translucent", material === "vibrancy"); };
+    const set = (): void => { document.documentElement.toggleAttribute("data-translucent", material === "vibrancy" || material === "acrylic"); };
     if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
   };
   markMaterial(ipcRenderer.sendSync("moss:material"));

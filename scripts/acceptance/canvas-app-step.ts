@@ -395,6 +395,23 @@ async function computerOf(c: MossClient): Promise<string> {
 }
 
 /** Row 5: the canvas is the start page; + creates a session with what it preselects and opens its tab. */
+// A macOS VM can start with Reduce Transparency enabled. Check its opaque
+// fallback first, then exercise the window's normal material in the same frame.
+async function canvasMaterial(s: Ctx, canvas: Doc, reduced: boolean) {
+  const features = [
+    { name: "prefers-reduced-transparency", value: reduced ? "reduce" : "no-preference" },
+    { name: "prefers-contrast", value: reduced ? "more" : "no-preference" },
+    { name: "forced-colors", value: "none" },
+  ];
+  await s.cdp.send("Emulation.setEmulatedMedia", { features }, await canvas.session());
+  const state = await canvas.eval<{ bar: string; side: string }>(`(() => ({
+    bar: getComputedStyle(document.querySelector(".cl-window__bar")).backdropFilter,
+    side: getComputedStyle(document.querySelector(".cl-window__sidebar")).backgroundColor
+  }))()`);
+  console.log("CODE_MATERIAL " + (reduced ? "solid " : "normal ") + JSON.stringify(state));
+  if (reduced && (state.bar !== "none" || !state.side.startsWith("rgb("))) s.x.fail("reduced transparency must give the sidebar a solid fill and turn off the bar blur");
+}
+
 async function plusRow(s: Ctx, cp: CpState): Promise<string> {
   const { x, c } = s;
   const canvas = await canvasDoc(s);
@@ -404,6 +421,8 @@ async function plusRow(s: Ctx, cp: CpState): Promise<string> {
   if (recent.backend === undefined || recent.roots[0] === undefined) x.fail(`agent.recent offers no last start to preselect: ${JSON.stringify(recent)}`);
   // The bar's line and + come once the canvas has loaded its sessions (the page tells its line; until then nothing to press).
   await canvas.waitFor("the canvas's line and + on the window's bar", "!!document.querySelector('.cl-window__bar .cv-plus')", 60_000);
+  await canvasMaterial(s, canvas, true);
+  await canvasMaterial(s, canvas, false);
   // One bar: the window's own, its title the canvas's count of sessions, a plain + at its right end named New session; the canvas has no
   // bar of its own, no zoom buttons and no Fit, and runs up under the window's bar (frosted).
   const bar = await canvas.eval<{ bars: number; title: boolean; plus: { name: string | null; tip: string | null; text: string; right: number; barRight: number } | null; line: string | null; zoom: number; under: number | null; frost: string }>(`(() => {
@@ -577,6 +596,7 @@ async function glassRow(s: Ctx, cp: CpState): Promise<string> {
   if (cp.made === undefined) x.fail("row 5 made no session");
   // Back on the canvas (row 8 ended in MOSS's window; MOSS Code's still shows the canvas).
   const canvas = await canvasDoc(s);
+  await canvasMaterial(s, canvas, false);
   await bringIntoView(s, canvas, cp.made!);
   // The block panned up until it is half under the bar: the bar's own box lies over it, and the block runs on beneath.
   const doc = await canvas.session();

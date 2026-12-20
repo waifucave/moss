@@ -21,13 +21,14 @@ describe("the composer stylesheet", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("fades only its own icons", () => {
-    expect(frameUnsafeRules(css, [".cl-composer-icon", ".cl-composer__pill-label", ".cl-composer__pill-detail", ".cl-composer__slash-plugin", ".cl-composer__attachment-name"])).toEqual([]);
+  test("only the input box blurs its backdrop and only icons and labels fade", () => {
+    expect(parseCss(css).filter(r => r.declarations.some(d => d.property === "backdrop-filter")).map(r => r.prelude.trim())).toEqual([".cl-composer__box::before"]);
+    expect(frameUnsafeRules(css, [".cl-composer__box::before", ".cl-composer-icon", ".cl-composer__pill-label", ".cl-composer__pill-detail", ".cl-composer__slash-plugin", ".cl-composer__attachment-name"])).toEqual([]);
   });
 
-  test("nothing leaves the part: the one positioned element is the drop hint inside the box (review item 1)", () => {
+  test("nothing leaves the part: only the backdrop and drop hint sit inside the box (review item 1)", () => {
     const positioned = positionedRules(css);
-    expect(positioned.map((p) => p.selector)).toEqual([".cl-composer__drop"]);
+    expect(positioned.map((p) => p.selector)).toEqual([".cl-composer__box::before", ".cl-composer__drop"]);
     expect(positioned.filter((p) => p.escapes)).toEqual([]);
     // The box casts no shadow over the conversation above it.
     const box = parseCss(css).filter((r) => r.prelude.trim().startsWith(".cl-composer__box"));

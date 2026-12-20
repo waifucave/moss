@@ -199,6 +199,10 @@ interface ScreenConfig {
 
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
 const code = (panels: string[], items: readonly ConversationItem[] = CODE_ITEMS): ScreenConfig => ({ start: { route: CODE_TAB, panels }, world: { transcripts: { "session-panels": { items } } } });
+export function CodeConversation({ items }: { items: ConversationItem[] }) {
+  return <Screen config={code([], items)} />;
+}
+
 function Screen({ config }: { config: ScreenConfig }) {
   // One world per screen for its life: a new one each render would start every part's loads again.
   const [runtime] = useState(() => world(config.world));

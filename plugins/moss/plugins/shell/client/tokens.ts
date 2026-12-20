@@ -61,7 +61,6 @@ export const PART_TOKENS: readonly string[] = [
   "plugin.moss.bar.tint",
   "plugin.moss.scrim",
   "plugin.moss.sidebar.solid",
-  "plugin.moss.sidebar.tint",
 ];
 
 export const TOKENS: readonly string[] = [...CATALOG_TOKENS, ...PART_TOKENS];

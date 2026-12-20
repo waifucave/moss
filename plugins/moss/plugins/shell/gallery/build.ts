@@ -49,7 +49,7 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
   rmSync(outdir, { recursive: true, force: true });
   mkdirSync(outdir, { recursive: true });
   const result = await Bun.build({
-    entrypoints: [join(here, "main.tsx"), join(here, "guide-preview.tsx")],
+    entrypoints: [join(here, "main.tsx"), join(here, "guide-preview.tsx"), join(here, "chrome-preview.tsx")],
     outdir,
     target: "browser",
     format: "iife",
@@ -65,6 +65,13 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
   writeFileSync(join(outdir, "index.html"), HTML);
   const repo = resolve(here, "../../../../..");
   for (const app of ["bot", "code"]) {
+    const sheets = app === "bot" ? ["plugins/moss/plugins/conversation/client/styles.css",
+      "apps/moss/src/window/window.css", "apps/moss/src/window/parts.css"] : [];
+    const chrome = app === "bot" ? `<style>${sheets.map(file => readFileSync(join(repo, file), "utf8")).join("\n")}</style>`
+      : '<link rel="stylesheet" href="main.css">';
+    writeFileSync(join(outdir, `chrome-${app}.html`), `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+      ${chrome}<style>html,body,#root {height:100%;margin:0;overflow:hidden} * {animation:none!important;transition:none!important}</style>
+      <div id="root"></div><script src="plugin-icons.js"></script><script src="chrome-preview.js"></script>`);
     const styles = app === "bot" ? ["apps/moss/src/window/window.css", "apps/moss/src/window/pages.css"] :
       ["plugins/moss/plugins/shell/gallery/theme.css", "plugins/moss/plugins/shell/client/styles.css",
         "plugins/moss/plugins/settings/client/styles.css", "apps/desktop/src/core/root.css"];

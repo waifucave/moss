@@ -23,12 +23,18 @@ const norm = (v: string | undefined): string | undefined => (v === undefined ? u
 
 describe("the window's material", () => {
   const real = { platform: "darwin" as const, headless: false, offscreen: false };
-  test("only a real, visible macOS window has one", () => {
+  test("only a visible macOS or supported Windows window has one", () => {
     expect(materialOf(real)).toBe("vibrancy");
     expect(materialOf({ ...real, headless: true })).toBe("none");
     expect(materialOf({ ...real, offscreen: true })).toBe("none");
     expect(materialOf({ ...real, headless: true, offscreen: true })).toBe("none");
-    // No acrylic, no other system's material: Windows and Linux keep their solid colour.
+    // A missing build is not evidence that acrylic is available.
+    const windows = { ...real, platform: "win32" as const, release: "10.0.22621" };
+    expect(materialOf(windows)).toBe("acrylic");
+    expect(materialOf({ ...windows, release: "10.0.22000" })).toBe("none");
+    expect(materialOf({ ...windows, offscreen: true })).toBe("none");
+    expect(materialOf({ ...windows, headless: true })).toBe("none");
+    expect(materialOptions("acrylic", "#FFFFFF")).toEqual({ backgroundColor: CLEAR_BACKING, backgroundMaterial: "acrylic" });
     expect(materialOf({ ...real, platform: "win32" })).toBe("none");
     expect(materialOf({ ...real, platform: "linux" })).toBe("none");
   });
@@ -41,13 +47,13 @@ describe("the window's material", () => {
 });
 
 describe("the glass tint and blur are MOSS Code's, one source of numbers", () => {
-  test("the list's and the bars' tint is the catalog's sidebar tint and title bar tint, light and dark", () => {
+  test("the native sidebar keeps the neutral catalog hue without adding a second tint", () => {
     const side = tokenInfo("sidebar.tint")!;
     const bar = tokenInfo("titlebar.tint")!;
     // MOSS Code's sidebar and bar are one tint (the owner, 2026-11-22), so MOSS's list and bars are too.
     expect([side.default, side.dark]).toEqual([bar.default, bar.dark]);
-    expect(norm(token("light", "--glass-tint"))).toBe(norm(String(side.default)));
-    expect(norm(token("dark", "--glass-tint"))).toBe(norm(String(side.dark)));
+    expect(norm(token("light", "--glass-tint"))).toBe(norm(String(side.default).slice(0, 7) + "00"));
+    expect(norm(token("dark", "--glass-tint"))).toBe(norm(String(side.dark).slice(0, 7) + "00"));
   });
   test("the blur is the catalog's title bar blur", () => {
     expect(token("light", "--glass-blur")).toBe(String(tokenInfo("titlebar.blur")!.default));

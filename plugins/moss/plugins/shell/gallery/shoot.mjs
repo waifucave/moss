@@ -15,6 +15,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { ownsPosition, parseShard } from "./shard.mjs";
+import { chromePictures } from "./chrome-pictures.mjs";
 import { actOf, checkFloat, checkHandle, frames, keepFades, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
@@ -577,6 +578,7 @@ async function openGallery(only) {
   const url = pathToFileURL(join(site, "index.html"));
   url.searchParams.set("shoot", "1");
   if (only) url.searchParams.set("story", only);
+  else url.searchParams.set("share", `${shard.index}/${shard.count}`);
   await page.goto(url.href);
   try {
     await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
@@ -594,10 +596,22 @@ async function openGallery(only) {
   return page;
 }
 
+const shard = parseShard(process.env.MOSS_GALLERY_SHARD);
+try {
+  await chromePictures(browser, site, out, shard);
+} catch (error) {
+  problems.push(`conversation materials: ${error.stack ?? error}`);
+}
 const page = await openGallery();
 const overview = page;
 const interactive = new Map();
-const ids = await page.$$eval("[data-story]", (els) => els.map((e) => e.getAttribute("data-story")));
+const ids = JSON.parse(await page.locator("[data-gallery-order]").getAttribute("data-gallery-order"));
+const mounted = new Set(await page.locator("[data-story]").evaluateAll(els => els.map(el => el.dataset.story)));
+for (const [index, id] of ids.entries()) {
+  if ((ownsPosition(shard, index) || ownsPosition(shard, ids.length + index)) && !mounted.has(id)) {
+    throw new Error(`The gallery did not mount its assigned story ${id}`);
+  }
+}
 
 // A screen that shows what happens after a press in a reply's interface names the button (`data-press-choice`): it is clicked here,
 // once, with a real click (the page's own events are not the person's, and a reply's button acts only on the person's), and the
@@ -626,7 +640,6 @@ const focusEdges = new Set(await page.$$eval("[data-story] [data-focus-edge]", (
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
 console.log(`${ids.length} stories`);
 // CI shares the work between legs (MOSS_GALLERY_SHARD=i/n, shard.mjs): this run shoots and checks only the (theme, story) pairs it owns.
-const shard = parseShard(process.env.MOSS_GALLERY_SHARD);
 // The card-stack stories also take real presses. Keep the two themes of each
 // stack on the same page so the restore press is checked on the next visit.
 for (const [position, id] of ids.entries()) {

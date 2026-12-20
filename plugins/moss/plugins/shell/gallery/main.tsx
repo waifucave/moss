@@ -48,6 +48,7 @@ import { installPluginAssetRewrite } from "./plugin-assets";
 import { screenStories } from "./screens";
 import { shellStories } from "./stories";
 import type { Story } from "./story";
+import { ownsPosition, parseShard } from "./shard.mjs";
 import { NOW, whenIdle } from "./world";
 
 // The fixtures' clock (see above).
@@ -134,9 +135,15 @@ function Gallery() {
       live = false;
     };
   }, []);
-  const groups = GROUPS.map((g) => ({ ...g, stories: g.stories.filter((s) => !only || s.id === only) })).filter((g) => g.stories.length > 0);
+  // Keep the full order for ownership, but do not mount hundreds of live windows
+  // (and their backdrop layers) in legs that will never photograph them.
+  const share = parseShard(params.get("share") ?? undefined);
+  const ids = GROUPS.flatMap(g => g.stories.map(s => s.id));
+  const owned = new Set(ids.filter((id, i) => ownsPosition(share, i) || ownsPosition(share, ids.length + i) ||
+    id === "materials/idle" || id === "screen/choice-refused-1440"));
+  const groups = GROUPS.map(g => ({ ...g, stories: g.stories.filter(s => only ? s.id === only : owned.has(s.id)) })).filter(g => g.stories.length > 0);
   return (
-    <main className="g-page" data-gallery-ready={ready ? "" : undefined}>
+    <main className="g-page" data-gallery-order={JSON.stringify(ids)} data-gallery-ready={ready ? "" : undefined}>
       <header className="g-header">
         <h1>MOSS: the window and its parts</h1>
         <p>Lane F, M2. The default shell on the runtime, every spot filled by the parts' own entries over a pretend core; each part alone against mocked props. Lane G's base theme, lane B's token names.</p>
