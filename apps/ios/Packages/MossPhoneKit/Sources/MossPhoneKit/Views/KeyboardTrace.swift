@@ -7,14 +7,18 @@ import UIKit
 final class KeyboardTrace: NSObject {
     static let shared = KeyboardTrace()
     let enabled = ProcessInfo.processInfo.arguments.contains("-measureKeyboard")
-    @ObservationIgnored weak var surface: UIView?
+    @ObservationIgnored private var keyboardTop: CGFloat = -1
     @ObservationIgnored weak var message: UIView?
     @ObservationIgnored weak var composer: UIView?
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var samples = [String]()
     private(set) var report = ""
 
-    func begin() {
+    func begin(_ notification: Notification) {
+        if let rect = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+           let window = composer?.window {
+            keyboardTop = window.convert(rect, from: window.screen.coordinateSpace).minY
+        }
         guard link == nil else { return }
         samples.removeAll()
         report = ""
@@ -30,8 +34,7 @@ final class KeyboardTrace: NSObject {
               let c = composer.layer.presentation() else { return }
         let bottom = m.convert(m.bounds, to: root).maxY
         let top = c.convert(c.bounds, to: root).minY
-        let keyboard = surface.map { $0.convert($0.keyboardLayoutGuide.layoutFrame, to: window).minY } ?? -1
-        samples.append(String(format: "%.4f,%.2f,%.2f,%.2f", CACurrentMediaTime(), bottom, top, keyboard))
+        samples.append(String(format: "%.4f,%.2f,%.2f,%.2f", CACurrentMediaTime(), bottom, top, keyboardTop))
         if samples.count > 2400 { finish() }
     }
 
@@ -61,7 +64,7 @@ struct KeyboardReport: View {
         Text("Frames").font(.caption2).allowsHitTesting(false)
             .accessibilityIdentifier("keyboard-frames")
             .accessibilityLabel(trace.report.isEmpty ? "Waiting" : trace.report)
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in trace.begin() }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { event in trace.begin(event) }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in trace.finish() }
             .onDisappear { trace.finish() }
     }

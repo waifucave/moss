@@ -16,7 +16,8 @@ struct TranscriptPan: UIViewRepresentable {
     final class Marker: UIView {
         weak var edge: TranscriptHeaderEdge?
         private weak var transcript: UIScrollView?
-        private var lock: CGFloat?
+        private var keyboardVisible = false
+        private var dismissing = false
         private var boundsObservation: NSKeyValueObservation?
 
         override func didMoveToWindow() {
@@ -27,9 +28,10 @@ struct TranscriptPan: UIViewRepresentable {
             while let view = parent {
                 if let scroll = view as? UIScrollView {
                     transcript = scroll
-                    #if DEBUG
-                    if KeyboardTrace.shared.enabled { KeyboardTrace.shared.surface = window }
-                    #endif
+                    NotificationCenter.default.addObserver(self, selector: #selector(keyboardShown(_:)),
+                        name: UIResponder.keyboardWillShowNotification, object: nil)
+                    NotificationCenter.default.addObserver(self, selector: #selector(keyboardHidden(_:)),
+                        name: UIResponder.keyboardDidHideNotification, object: nil)
                     scroll.keyboardLayoutGuide.keyboardDismissPadding = ComposerView.restingHeight + ComposerMetrics.lift
                     scroll.bottomEdgeEffect.style = .soft
                     scroll.topEdgeEffect.style = .soft
@@ -45,11 +47,18 @@ struct TranscriptPan: UIViewRepresentable {
             }
         }
 
+        @objc private func keyboardShown(_ notification: Notification) { keyboardVisible = true }
+        @objc private func keyboardHidden(_ notification: Notification) {
+            keyboardVisible = false
+            dismissing = false
+        }
+
         private func updateViewport() {
-            guard let scroll = transcript else { return }
-            if let lock, scroll.contentOffset.y < lock - 0.1 {
-                scroll.contentOffset.y = lock
-            }
+            guard dismissing, let scroll = transcript else { return }
+            // Only clamp pull-past-the-top. Account for the changing alignment
+            // inset of a short transcript throughout interactive dismissal.
+            let minimum = -scroll.adjustedContentInset.top
+            if scroll.contentOffset.y < minimum - 0.1 { scroll.contentOffset.y = minimum }
         }
 
         func detach() {
@@ -57,19 +66,18 @@ struct TranscriptPan: UIViewRepresentable {
             transcript?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
             if edge?.interaction.scrollView === transcript { edge?.interaction.scrollView = nil }
             transcript = nil
-            lock = nil
+            NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillShowNotification, object: nil)
+            NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardDidHideNotification, object: nil)
+            keyboardVisible = false
+            dismissing = false
         }
 
         @objc private func pan(_ gesture: UIPanGestureRecognizer) {
-            guard let scroll = transcript else { return }
             if gesture.state == .began {
-                let insets = scroll.adjustedContentInset
-                let fits = scroll.contentSize.height + insets.top + insets.bottom <= scroll.bounds.height + 1
-                let up = window.map { $0.keyboardLayoutGuide.layoutFrame.height > $0.safeAreaInsets.bottom + 1 } ?? false
-                lock = fits && up && gesture.velocity(in: scroll).y > 0 ? -insets.top : nil
+                dismissing = keyboardVisible && gesture.velocity(in: gesture.view).y > 0
             }
-            if let lock, scroll.contentOffset.y < lock { scroll.contentOffset.y = lock }
-            if gesture.state != .began && gesture.state != .changed { lock = nil }
+            updateViewport()
+            if gesture.state != .began && gesture.state != .changed { dismissing = false }
         }
     }
 }
