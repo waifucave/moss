@@ -356,7 +356,8 @@ fun ConversationScreen(
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) },
                                 modifier = Modifier.testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
-                            Item.Status -> TurnBubble(model.turnLine ?: "${bot?.name ?: "Session"} is ${mood.name}")
+                            Item.Status -> TurnBubble(model.turnLine ?: "${bot?.name ?: "Session"} is ${mood.name}",
+                                afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user)
                         }
                     }
                 }

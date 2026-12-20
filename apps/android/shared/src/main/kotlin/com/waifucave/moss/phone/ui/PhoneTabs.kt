@@ -54,7 +54,7 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
                             if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             select(tab)
                         },
-                        modifier = Modifier.testTag("tab-" + tab.name),
+                        modifier = Modifier.height(48.dp).testTag("tab-" + tab.name),
                         shape = SegmentedButtonDefaults.itemShape(index, tabs.size),
                         colors = SegmentedButtonDefaults.colors(
                             activeContainerColor = c.barPill, inactiveContainerColor = c.background,
