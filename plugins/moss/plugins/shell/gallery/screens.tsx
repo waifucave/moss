@@ -620,7 +620,23 @@ const TAB_TITLES: { id: string; title: string; notes: string; width: number; hei
   },
 }));
 
+const project = { id: "store", name: "Storefront" };
+const projectSessions = ["Storefront", "Checkout", "Inventory", "Design"].map((title, i): SessionView => ({
+  id: i ? `store-${i}` : project.id, project, title, kind: "coding", backend: i === 1 ? "Claude Code" : "Codex",
+  computer: "Studio", root: "home/Studio/code/store", startedAt: NOW - 60000 + i, updatedAt: NOW,
+  status: i === 1 || i === 2 ? "prompting" : "idle", ...(i === 2 ? { needsYou: { cards: 1, questions: 0 } } : {}),
+  ...(i ? { startedBy: { kind: "session", session: project.id } } : {}),
+}));
 export const screenStories: Story[] = [
+  { id: "screen/project", title: "Storefront project", width: 1240, height: 800, desktop: true, subject: [".cl-project-member"], render: () => <Screen config={{
+    start: { route: { route: "agent", params: { session: project.id } }, panels: [] },
+    world: { extraSessions: projectSessions, transcripts: {
+      store: { items: [user(at(0, 15, 2), "Prepare the new checkout and check inventory sync."), bot(at(0, 15, 3), "Design finished the order summary. Checkout is updating the form. Inventory needs your approval to run the sync check.")] },
+      "store-1": { items: [user(at(0, 15, 2), "Update the checkout form")] },
+      "store-2": { items: [user(at(0, 15, 2), "Check inventory sync")] },
+      "store-3": { items: [bot(at(0, 15, 3), "Order summary ready")] },
+    } },
+  }} /> },
   ...TAB_TITLES.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: [".cl-window__panel .cl-panel-tabs [role=tab]", '.cl-window__panel [data-doc-area="Sheets"]'], render: () => <Screen config={s.config} /> })),
   ...POLISH.flatMap((s) =>
     SIZES.map((size) => ({

@@ -852,12 +852,13 @@ for (const [themeAt, theme] of themes.entries()) {
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, animations: "disabled", caret: "hide" })
       : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
     // Keep the measured sheets in the job log even if another story fails before artifact upload.
-    if (id.startsWith("materials/")) {
+    if (id.startsWith("materials/") || id === "screen/project") {
+      const label = id === "screen/project" ? "projects" : "bot-materials";
       const name = `${theme}_${id.replaceAll("/", "--")}.png`;
-      console.log(`@@BEGIN bot-materials ${name} ${shot.length} ${createHash("sha256").update(shot).digest("hex")}`);
+      console.log(`@@BEGIN ${label} ${name} ${shot.length} ${createHash("sha256").update(shot).digest("hex")}`);
       const data = shot.toString("base64");
       for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
-      console.log(`@@END bot-materials ${name}`);
+      console.log(`@@END ${label} ${name}`);
     }
     await done?.release();
     if (frameBox && focusEdges.has(id)) {

@@ -227,8 +227,9 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const projects: SidebarProject[] = [];
   for (const s of sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && !leftTheList(x))) {
     const path = s.root ?? `home/${s.computer}`;
-    let project = projects.find((p) => p.path === path);
-    if (!project) projects.push((project = { id: path, name: folderName(path), path, sessions: [] }));
+    const id = s.project ? `project:${s.project.id}` : path;
+    let project = projects.find((p) => p.id === id);
+    if (!project) projects.push((project = { id, name: s.project ? `Project · ${s.project.name}` : folderName(path), path, sessions: [] }));
     const { mood } = sessionShardState({
       status: s.status,
       failure: s.failure,
@@ -236,9 +237,9 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       activity: sessionActivity.get(s.id),
       environmentOff: offlineComputers.has(s.computer),
     });
-    project.sessions.push({
+    project.sessions[s.project?.id === s.id ? "unshift" : "push"]({
       id: s.id,
-      title: s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
+      title: s.project?.id === s.id ? "Main agent" : s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
       status: s.status === "idle" && s.failure === undefined ? "idle" : agentStatus(s),
       mood,
       ...(s.needsYou ? { needsYou: s.needsYou } : {}),

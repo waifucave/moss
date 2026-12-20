@@ -623,3 +623,31 @@ describe("none and many", () => {
     expect(block("s_l")!.querySelector(".cv-title")!.getAttribute("title")).toBe(long);
   });
 });
+
+test("Home starts a named project with the chosen main agent, model and folder", async () => {
+  const h = mount({ playedTo: 1000, backends: BACKENDS.map((b) => ({ ...b, canOrchestrate: b.id === "claude-code" })) });
+  fireEvent.click(await screen.findByRole("button", { name: "New session" }));
+  const panel = await screen.findByRole("dialog");
+  fireEvent.click(within(panel).getByRole("button", { name: "New project" }));
+  await within(panel).findByText("Opus 5.5 · high");
+  const create = within(panel).getByRole("button", { name: "Create project" });
+  expect((create as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(within(panel).getByLabelText("Project name"), { target: { value: "  Store  " } });
+  press(create);
+  await waitFor(() => expect(h.routes).toEqual([{ route: "agent", params: { session: "s_new" } }]));
+  expect(h.core.calls.find((c) => c.method === "agent.start")?.params).toEqual({
+    backend: "claude-code", root: "pick-1", projectName: "Store", model: "anthropic/claude-opus-5-5", effort: "high",
+  });
+});
+
+test("the Projects button on Home reopens a saved project without starting another agent", async () => {
+  const h = mount({ playedTo: 1000, scene: [{ at: 0, event: { type: "session_changed", ts: 1, session: {
+    id: "store", project: { id: "store", name: "Storefront" }, title: "Storefront", kind: "coding",
+    startedAt: 1, updatedAt: 1, computer: "Studio", status: "idle",
+  } } }] });
+  fireEvent.click(await screen.findByRole("button", { name: "Projects" }));
+  const panel = await screen.findByRole("dialog", { name: "New project" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Storefront" }));
+  expect(h.routes).toEqual([{ route: "agent", params: { session: "store" } }]);
+  expect(h.core.calls.some((c) => c.method === "agent.start")).toBe(false);
+});
