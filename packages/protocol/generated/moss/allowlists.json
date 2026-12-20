@@ -21,6 +21,7 @@
       "bot.delete",
       "bot.edit",
       "bot.get",
+      "bot.home",
       "bot.instructions.get",
       "bot.list",
       "bot.markRead",

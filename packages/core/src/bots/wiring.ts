@@ -143,6 +143,8 @@ export interface BotSideOptions {
   titles?: DurableSessionHostOptions["titles"];
   /** A session's reply-file checks (`sessions/reply-files.ts`), for its pictures and `send_file` entries. */
   replyFiles?: DurableSessionHostOptions["replyFiles"];
+  /** The app window can list a local bot folder only with its session fence and personal read rules. */
+  homeReads?: SessionsMethodsDeps["homeReads"];
   /** The reply-file door's re-check (`session.replyFile`): why THIS session may not read a listed file now. */
   replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
   /** The person's session icons, the one store the daemon also gives the settings sync. */
@@ -581,6 +583,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         // Only what the folder tree calls `home/<Computer>/` (to name a file). Nothing is written there: the folder a phone's files for a
         // coding session go in is beside MOSS's own home (`receivedRootOf`), so a throwaway home never writes the person's real one.
         userHome: o.userHome ?? homedir(),
+        ...(o.homeReads ? { homeReads: o.homeReads } : {}),
         ...(o.replyRefusal === undefined ? {} : { replyRefusal: o.replyRefusal }),
         onClose: (stop) => void closers.push(stop),
       });

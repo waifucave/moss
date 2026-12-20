@@ -122,6 +122,9 @@ function SpeechBox({ item }: { item: BotItem; ctx: MessageContext; final?: boole
 }
 
 export const stories: Story[] = [
+  { id: "conversation/math", title: "Math in a reply", render: () => (
+    <div className="cl-conv-md"><MarkdownText text={"The roots of $ax^2+bx+c=0$ are\n\n$$x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}$$\n\n> Compare $5 and $10."} /></div>
+  ) },
   { id: "conversation/empty", title: "A new conversation", render: () => <View items={[]} /> },
   { id: "conversation/greeting", title: "The bot's greeting", render: () => <View items={GREETING} /> },
   {

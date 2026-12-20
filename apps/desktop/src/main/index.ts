@@ -2437,7 +2437,6 @@ const pageDeps = {
     else await shell.openExternal(url);
   },
   // The guide finished: the window lands on the coding side, a new code session when there's none (the shell's own act).
-  siblingSetup: () => guideProgress.shared,
   checkpoint: (step?: unknown) => {
     if (guideProgress.current !== "finished") guideProgress.save(step);
     return guideProgress.current;
@@ -2445,8 +2444,8 @@ const pageDeps = {
   welcomeDone: (first?: { model: string; effort?: string }) => {
     guideProgress.save("finished");
     if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
-      runtime.rootPartMessage(mainWindow.id, { type: "shell-act", act: { kind: "go", target: { side: "code" } } });
-      runtime.rootPartMessage(mainWindow.id, { type: "command", name: "first-project", ...(first ? { args: first } : {}) });
+      runtime.rootPartMessage(mainWindow.id, { type: "shell-act", act: { kind: "go", target: { page: "start" } } });
+      if (first) runtime.rootPartMessage(mainWindow.id, { type: "command", name: "setup-model", args: first });
     }
   },
   page: () => corePage,
@@ -2499,7 +2498,7 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
     state = { ready: false, dismissed: false };
   }
   // A checkpoint is a manual resume position. An update never reopens a ready home.
-  if (!guideOpens(state, guideProgress.shared)) return;
+  if (!guideOpens(state) || guideProgress.current === "finished") return;
   // The engine's offer to copy an old install's home comes first: the guide waits until it is answered.
   const copyOffered = [...homeCopyCards].some((id) => cardArrived.has(id));
   if (copyOffered) {
@@ -4909,16 +4908,17 @@ async function smoke(): Promise<void> {
         } catch (err) { if (!clickSaid) { clickSaid = true; log(`smoke click: ${String(err).slice(0, 120)}`); } }
       }
     }
-    // The UI test's drop (an unpackaged run only): the file at MOSS_SMOKE_DROP dropped, once, at the top left of each surface window,
-    // by the debugger's drag events (they carry real files, with paths, as a person's drop does).
-    if (drawn && !dropped && !app.isPackaged && process.env.MOSS_SMOKE_DROP !== undefined) {
+    // The shell drawing says nothing about the media surface. Its probe text
+    // appears after its drop listeners are installed. Dispatch the one drop then.
+    if (drawn && !dropped && !app.isPackaged && process.env.MOSS_SMOKE_DROP !== undefined &&
+        surfaceFacts.some((s) => s.id === "media" && s.frames.some((f) => f.origin === "moss-plugin://fixture-media" && f.rendered && f.text.includes("webgl:")))) {
       dropped = true;
-      for (const w of [...surfaces.values()].map((x) => x.win)) {
+      for (const w of [...surfaces.values()].filter((x) => x.id === "media").map((x) => x.win)) {
         if (w.isDestroyed()) continue;
         try {
           if (!w.webContents.debugger.isAttached()) w.webContents.debugger.attach("1.3");
           const data = { items: [], files: [process.env.MOSS_SMOKE_DROP], dragOperationsMask: 1 };
-          for (const type of ["dragEnter", "dragOver", "drop"]) void w.webContents.debugger.sendCommand("Input.dispatchDragEvent", { type, x: 24, y: 24, data }).catch(() => undefined);
+          for (const type of ["dragEnter", "dragOver", "drop"]) await w.webContents.debugger.sendCommand("Input.dispatchDragEvent", { type, x: 24, y: 24, data });
           log("smoke drop: sent to a surface window");
         } catch (err) { log(`smoke drop: ${String(err).slice(0, 120)}`); }
       }

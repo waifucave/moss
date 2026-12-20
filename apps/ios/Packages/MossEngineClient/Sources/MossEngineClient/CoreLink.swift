@@ -241,10 +241,17 @@ public extension ConnectionLink {
 public protocol CoreLink: AnyObject, Sendable {
     func pairedComputers() throws -> [LinkComputer]
     var deviceName: String { get }
+    func sharePhonePairing(_ id: String) throws
+    func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink
     func forgetComputer(_ id: String) throws
     func shutdown() async
+}
+
+public extension CoreLink {
+    func sharePhonePairing(_ id: String) throws {}
+    func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer { throw PairingError.unreachable }
 }
 
 /// How the client reaches the core and its store: making a core per host prefix (again, after an unpair or a locked
@@ -252,6 +259,8 @@ public protocol CoreLink: AnyObject, Sendable {
 /// pairing), reading/writing the host index in the same Keychain service, and the engine's one rule for drawing text
 /// outside a typed field (`visible_text`).
 public struct CoreFactory: Sendable {
+    public var invitations: @Sendable () throws -> [String] = { [] }
+    public var withdrawInvitation: @Sendable (String) throws -> Void = { _ in }
     public var makeForPrefix: @Sendable (String) throws -> CoreLink
     public var wipePrefix: @Sendable (String) throws -> Void
     public var wipeStore: @Sendable () throws -> Void

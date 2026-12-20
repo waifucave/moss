@@ -1,0 +1,9 @@
+{
+  "name": "moss-tab-title",
+  "publisher": "moss",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onStartupFinished"],
+  "extensionKind": ["workspace"],
+  "main": "./extension.cjs"
+}

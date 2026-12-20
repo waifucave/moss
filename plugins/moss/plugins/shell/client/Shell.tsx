@@ -71,8 +71,8 @@ export interface ShellStart {
 }
 
 export interface ShellProps {
-  /** The setup guide asked for the first folder and agent, in the shell's regular dialog layer. */
-  closeFirstProject?: () => void;
+  /** Only the first new session gets the model and effort just picked in setup. */
+  clearFirstChoice?: () => void;
   firstChoice?: { model?: string; effort?: string };
   /** The window has a system material behind it (lane E): the sidebar lets it through. */
   translucent?: boolean;
@@ -584,7 +584,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
               id,
               title: tabTitles.titleOf(id) ?? title,
               content: (header: HTMLElement | null, usedLast: boolean) => (
-                <Spot name="panel" spotKey={added.key} entry={entryRef(added)} props={{ app: added.key, session: tabSession, sessionKind: kind, header, usedLast, setTitle: tabTitles.setterFor(id) }} fallback={<PanelEmpty id={id} title={title} onFindPlugin={() => undefined} />} />
+                <Spot name="panel" spotKey={added.key} entry={entryRef(added)} props={{ app: added.key, documentId: mine[0]?.documentId, session: tabSession, sessionKind: kind, header, usedLast, setTitle: tabTitles.setterFor(id) }} fallback={<PanelEmpty id={id} title={title} onFindPlugin={() => undefined} />} />
               ),
             };
           }
@@ -649,6 +649,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const said = shared(tab.kind) ? undefined : tabTitles.titleOf(viewOf(tab));
     const typeIcon = o?.icon ?? <IconGlobe />;
     return {
+      typeTitle: o?.title,
       title: info?.title ?? said ?? nameOf(tab, o?.title ?? tab.kind),
       icon: tab.kind === "browser" ? <SiteIcon icon={info?.icon} fallback={typeIcon} /> : typeIcon,
       ...(info?.loading ? { mark: <span className="cl-panel-tabs__loading" aria-hidden="true" /> } : {}),
@@ -697,12 +698,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       key="start"
       name="main"
       spotKey="start"
-      props={{ route: "start", params: shown.params, navigate, ...underBar }}
-      fallback={<NewSession key="new" onStarted={(id) => navigate({ route: "agent", params: { session: id } })} />}
+      props={{ route: "start", params: shown.params, navigate, ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
+      fallback={<NewSession key="new" initialChoice={props.firstChoice} onStarted={(id) => { props.clearFirstChoice?.(); navigate({ route: "agent", params: { session: id } }); }} />}
       stopped={(
         <div className="cl-start-stopped" data-start-stopped="">
           <p className="cl-start-stopped__note" role="status">{S.startStopped}</p>
-          <NewSession key="new" onStarted={(id) => navigate({ route: "agent", params: { session: id } })} />
+          <NewSession key="new" initialChoice={props.firstChoice} onStarted={(id) => { props.clearFirstChoice?.(); navigate({ route: "agent", params: { session: id } }); }} />
         </div>
       )}
     />
@@ -774,6 +775,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       // `openPanel` opens or fronts the matching tab; `closePanel` closes the front tab of that kind; `togglePanel` does the one or the other.
       const column = a.view === "session";
       const has = column ? l.column : T.tabsOfKind(l.model, a.view).length > 0;
+      if (a.to === "open" && a.documentId && T.DOCUMENT_KINDS.includes(a.view)) {
+        l.setModel((m) => T.openTab(m, a.view, { fresh: true, documentId: a.documentId }));
+        return;
+      }
       const change = a.to === "open" ? !has || (!column && !T.kindInFront(l.model, a.view)) : a.to === "closed" ? has : true;
       if (a.to === "open" ? !has : a.to === "closed" ? has : true) setNote((p) => ({ n: p.n + 1, why: "plugin" }));
       if (!change) return;
@@ -841,16 +846,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       side={side}
       panelFull={panelFull}
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
-      dialog={props.closeFirstProject ? (
-        <section className="cl-first-project" role="dialog" aria-modal="true" aria-label="First session">
-          <NewSession layout="panel" firstProject onSkip={props.closeFirstProject} initialChoice={props.firstChoice} onStarted={session => {
-            props.closeFirstProject?.();
-            navigate({ route: "agent", params: { session } });
-          }} />
-        </section>
-      ) : dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
+      dialog={dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
       cardPending={cardPending}
-      onCloseDialog={props.closeFirstProject ?? closeDialog}
+      onCloseDialog={closeDialog}
       status={status}
     >
       {main}

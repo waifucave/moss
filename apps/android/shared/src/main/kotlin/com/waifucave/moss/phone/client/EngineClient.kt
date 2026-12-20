@@ -21,6 +21,7 @@ data class MessagePage(val session: String, val messages: List<ChatMessage>, val
 interface EngineClient {
     /** The computer this phone is paired with; `null` before the first pairing. */
     suspend fun pairedComputer(): PairedComputer?
+    suspend fun joinSharedEnvironments() {}
 
     /** All hosts this phone is paired with (at most one active at a time, never merged). */
     suspend fun hosts(): List<PairedHost> {

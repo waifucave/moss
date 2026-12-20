@@ -185,7 +185,7 @@ public struct SettingsScreen: View {
                     Section {
                         ForEach(model.hosts) { host in hostButton(host, closeAfterSwitch: true) }
                         if let error = model.hostError { Text(error).foregroundStyle(Theme.subtle) }
-                    } header: { FormHeader("Computers") }
+                    } header: { FormHeader("Environments") }
                 }
                 if model.olderMoss {
                     Section {

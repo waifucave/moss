@@ -417,7 +417,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     if (islandError !== undefined || island === undefined) fail(`the island's Usage tab: ${islandError ?? "the click raised no card to hold the island open"}`);
     const islandProblem = usageDrawnProblem(island!);
     if (islandProblem !== undefined) fail(`the island's Usage tab drew, but ${islandProblem}`);
-    if (!/\[devices\] Computers \d+ of \d+ online/.test(island!)) fail(`the island's Devices tab drew no rows (${island!.slice(-200)})`);
+    if (!/\[devices\] Environments \d+ of \d+ online/.test(island!)) fail(`the island's Devices tab drew no rows (${island!.slice(-200)})`);
     const lineRead = /\[line\] (.*)/.exec(island!)?.[1];
     if (lineRead === undefined) fail(`the island drew no line from the third-party plugin (${island!.slice(-200)})`);
     lines.push(`island line: the third-party plugin's line is drawn in the island's rows with its name and the bot's: ${lineRead}`);

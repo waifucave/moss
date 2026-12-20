@@ -229,7 +229,7 @@ const inTreeHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => {
 const inLayerHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => (await inLayer<boolean>(ctx, `!!document.querySelector(${JSON.stringify(sel)})`)) !== undefined;
 
 interface PanelSel { title: string; key: string; app: string; button: string; view: string; root: string }
-const panelOf = (title: string, key: string, app: string): PanelSel => ({ title, key, app, button: `[data-own-panel="${PLUGIN_ID}#${key}"]`, view: `[data-view="${PLUGIN_ID}#${key}"]`, root: `[data-media-panel=${app}]` });
+const panelOf = (title: string, key: string, app: string): PanelSel => ({ title, key, app, button: `[data-own-panel="${PLUGIN_ID}#${key}"]`, view: `[data-view="${PLUGIN_ID}#${key}"], [data-view^="${PLUGIN_ID}#${key}:"]`, root: `[data-media-panel=${app}]` });
 const VIDEO = panelOf("Video", "video", "filmcraft");
 const MOTION = panelOf("Motion", "motion", "effectcraft");
 const stateOf = (ctx: ExampleCtx, p: PanelSel) => inLayer<string>(ctx, `(document.querySelector(${JSON.stringify(p.root)}) || {}).getAttribute?.('data-media-state') || ''`);
@@ -379,11 +379,10 @@ const named = async (ctx: ExampleCtx, p: PanelSel, name: string) => {
 /** The Files panel with the file selected in its tree (a real press). */
 async function selectInFiles(ctx: ExampleCtx, name: string): Promise<void> {
   await until("the Files toggle", 30_000, async () => {
-    // The Files tab in front of the open panel. The bar draws its shortcuts only while the panel is closed: with it open on another tab, the panel
-    // button closes it first, and the Files shortcut then shows the panel with Files in front.
+    // Switch through the shared tab row. Hiding an editor to reach the
+    // old shortcut would ask about its unsaved document.
     if (await inTreeHas(ctx, ".cl-panel__view[data-view=files]:not([hidden])")) return true;
-    if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files]")) await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files]", undefined, 5_000).catch(() => undefined);
-    else await pressInTree(ctx, "the panel button (to show the shortcuts)", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]", undefined, 5_000).catch(() => undefined);
+    await openOwnPanel(ctx.cdp, "Files", 5_000);
     return undefined;
   });
   await pressInTree(ctx, `${name} in the Files tree`, "[role=treeitem]", name, 20_000);

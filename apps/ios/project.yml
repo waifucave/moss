@@ -25,6 +25,7 @@ targets:
       path: Apps/MOSS/Info.plist
       properties:
         CFBundleDisplayName: MOSS
+        MossPairingGroup: $(AppIdentifierPrefix)com.waifucave.moss.pairing
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSLocalNetworkUsageDescription: MOSS finds your own computers on your local network.
@@ -64,6 +65,7 @@ targets:
       path: Apps/MOSSCode/Info.plist
       properties:
         CFBundleDisplayName: MOSS Code
+        MossPairingGroup: $(AppIdentifierPrefix)com.waifucave.moss.pairing
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSLocalNetworkUsageDescription: MOSS Code finds your own computers on your local network.

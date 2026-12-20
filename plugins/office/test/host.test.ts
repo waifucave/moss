@@ -45,8 +45,8 @@ function fakeFiles(initial: Record<string, Uint8Array> = {}, o: { failBegin?: Er
 const state = (app: AppId, patch: Partial<PanelState> = {}): PanelState => ({ app, fetched: "ready", ready: true, hidden: false, dirty: false, activeAt: 1, ...patch });
 
 /** A panel frame: its channel's far end, what it was asked, and how it answers. */
-async function panel(frames: Frames, app: AppId, o: { session?: string; state?: Partial<PanelState>; answer?: (m: ToPanel, bytes?: Uint8Array) => unknown } = {}) {
-  const pair = await channelPair("office", { app, ...(o.session !== undefined ? { session: o.session } : {}) });
+async function panel(frames: Frames, app: AppId, o: { documentId?: string; session?: string; state?: Partial<PanelState>; answer?: (m: ToPanel, bytes?: Uint8Array) => unknown } = {}) {
+  const pair = await channelPair("office", { app, documentId: o.documentId, ...(o.session !== undefined ? { session: o.session } : {}) });
   frames.add(pair.host, pair.host.meta);
   const asked: { m: ToPanel; bytes?: Uint8Array }[] = [];
   pair.ui.on(async (msg, bytes, reply) => {
@@ -943,4 +943,31 @@ describe("a document with no baseline is never written unchecked", () => {
     const fewer = await makePackage({ format: "docx", parts: [pic("image1.png", 1)] });
     expect(await write(fewer)).toMatchObject({ ok: true });
   });
+});
+
+test("two pending previews reach only their own frames even when they start in reverse order", async () => {
+  const frames = new Frames();
+  const previous = await panel(frames, "gridcraft", { state: { name: "First.xlsx", dirty: true } });
+  for (const id of ["a", "b"]) {
+    await frames.open(appById("gridcraft")!, { name: id + ".xlsx", bytes: new Uint8Array([1]) }, undefined, false, id);
+  }
+  for (const id of ["b", "a"]) {
+    const tab = await panel(frames, "gridcraft", { documentId: id });
+    expect(tab.asked.map(q => q.m)).toEqual([expect.objectContaining({ op: "open", name: id + ".xlsx" })]);
+  }
+  expect(previous.asked).toEqual([]);
+});
+
+test("the first claim does not choose a background workbook over the visible one in the same session", async () => {
+  let first: Channel;
+  const frames = new Frames({ send: (_, data) => {
+    void first.send({ op: "mine", nonce: (data as { nonce: string }).nonce });
+  } });
+  const a = await panel(frames, "gridcraft", { session: "s", state: { name: "A.xlsx", hidden: true, activeAt: 8 } });
+  first = a.ui;
+  const b = await panel(frames, "gridcraft", { session: "s", state: { name: "B.xlsx", hidden: false, activeAt: 7 } });
+  expect((await frames.choose("gridcraft"))?.channel.id).toBe(b.host.id);
+  await b.tell({ hidden: true, activeAt: 9 });
+  await a.tell({ hidden: false, activeAt: 10 });
+  expect((await frames.choose("gridcraft"))?.channel.id).toBe(a.host.id);
 });

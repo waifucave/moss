@@ -819,7 +819,7 @@ describe("the Files panel's preview", () => {
     const m = mountPreview({ answers: [{ delivered: true }] });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Sheets" })); await settle(); });
     expect(m.opened).toEqual(["sheets"]);
-    expect(m.calls).toEqual([{ path: "home/S/p/Budget.xlsx", mediaType: XLSX }]);
+    expect(m.calls).toEqual([{ documentId: expect.any(String), path: "home/S/p/Budget.xlsx", mediaType: XLSX }]);
     expect(screen.getByRole("status").textContent).toBe("Opened in Sheets.");
   });
 
@@ -834,7 +834,7 @@ describe("the Files panel's preview", () => {
     render(<TestLayer runtime={runtimeWith({ api: () => api })} pluginId="office"><OfficePreview props={{ path: "home/S/p/Old.xlsb", extension: "xlsb" }} /></TestLayer>);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Sheets" })); await settle(); });
     expect(opened).toEqual(["sheets"]);
-    expect(calls).toEqual([{ path: "home/S/p/Old.xlsb" }]);
+    expect(calls).toEqual([{ documentId: expect.any(String), path: "home/S/p/Old.xlsb" }]);
   });
 
   test("a refused panel is said, never swallowed: the person opens it from the bar, and the file waits there", async () => {
@@ -857,7 +857,7 @@ describe("the Files panel's preview", () => {
     cleanup();
     const yes = mountPreview({ answers: [{ delivered: false, unsaved: "Plan.xlsx has unsaved changes" }, { delivered: true }], confirm: true });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Sheets" })); await settle(); });
-    expect(yes.calls).toEqual([{ path: "home/S/p/Budget.xlsx", mediaType: XLSX }, { path: "home/S/p/Budget.xlsx", mediaType: XLSX, discard: true }]);
+    expect(yes.calls).toEqual([{ documentId: expect.any(String), path: "home/S/p/Budget.xlsx", mediaType: XLSX }, { documentId: expect.any(String), path: "home/S/p/Budget.xlsx", mediaType: XLSX, discard: true }]);
     expect(screen.getByRole("status").textContent).toBe("Opened in Sheets.");
   });
 });

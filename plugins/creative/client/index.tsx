@@ -1,7 +1,7 @@
 // The Creative plugin's components: the three panels (Vector, PDF, Design), each one editor parameterised by its app, and the Files
 // panel's preview of a file the plugin opens, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useEntry, useHoldAwake, usePluginApi, useTabTitle, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { useEntry, useHoldAwake, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type CreativeApp } from "../shared/apps";
 import { findBundled } from "../../../vendor/craft/bundle";
 import { editorTheme } from "../../../vendor/craft/host-theme";
@@ -12,12 +12,12 @@ import { LibraryController, type LibraryView } from "./library";
 import { lightEditor, type LightLike } from "./light";
 import { LIBRARY, LIBRARY_NOTICE, libraryCredit } from "../shared/library";
 
-type PanelProps = { props?: { app?: string; session?: string; bot?: string } };
+type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
-export function CreativePanel({ app, session, editor }: { app: CreativeApp; session?: string; editor?: EditorLike }) {
+export function CreativePanel({ app, documentId, usedLast, session, editor }: { app: CreativeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike }) {
   const api = usePluginApi();
   const ed = useMemo<EditorLike>(() => editor ?? editorFor(app), [editor, app]);
   const tokens = useTokens();
@@ -26,7 +26,8 @@ export function CreativePanel({ app, session, editor }: { app: CreativeApp; sess
     // PdfCraft's craft-theme (its newer craft-libs rev) has no surface.control token: the pin is left out there.
     ed.setTheme?.(editorTheme(tokens, app.id === "pdfcraft" ? { controlPin: null } : {}));
   }, [app, ed, tokens]);
-  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed, ...(app.bundled ? { bundle: () => findBundled(app, pluginId) } : {}) }), [api, app, ed, pluginId]);
+  const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed, ...(app.bundled ? { bundle: () => findBundled(app, pluginId) } : {}) }), [api, app, ed, pluginId]);
+  useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -44,7 +45,7 @@ export function CreativePanel({ app, session, editor }: { app: CreativeApp; sess
     if (stage.current !== null) ed.attach(stage.current);
   }, [ed]);
   // The shell's "Close X? It has changes that aren't saved" follows the shown document's own report.
-  useTabTitle(view.name);
+  useTabTitle(view.name ?? (view.editor === "ready" ? `Untitled ${app.untitled.toLowerCase()}` : undefined));
   useHoldAwake(view.dirty);
 
   const started = view.fetched === "ready" && view.editor !== "idle";
@@ -118,7 +119,7 @@ function Header({ app, view, ctl }: { app: CreativeApp; view: PanelView; ctl: Pa
 const panelFor = (id: AppId) => {
   const app = appById(id)!;
   return function Panel({ props }: PanelProps) {
-    return <CreativePanel app={app} {...(props?.session !== undefined ? { session: props.session } : {})} />;
+    return <CreativePanel app={app} documentId={props?.documentId} usedLast={props?.usedLast} {...(props?.session !== undefined ? { session: props.session } : {})} />;
   };
 };
 
@@ -150,17 +151,19 @@ function OpenIn({ app, path, mediaType, wayIn }: { app: CreativeApp | undefined;
   if (app === undefined) return <p className="creative__line">No Creative editor opens {baseName(props.path)}.</p>;
   const press = () => {
     // The panel first, inside the press (the window takes it only from the person's own press), then the file.
-    const opening = api.shell?.openPanel?.(app.panel);
+    const documentId = crypto.randomUUID();
+    const opening = api.shell?.openPanel?.(app.panel, { documentId });
     const panelRefused = (e: unknown) => `Open the ${app.title} panel from the bar (${e instanceof Error ? e.message : String(e)}).`;
     let refusedPanel: string | undefined = opening === undefined ? `Open the ${app.title} panel from the bar.` : undefined;
     const panel = (opening ?? Promise.resolve()).then(() => undefined, (e: unknown) => {
       refusedPanel = panelRefused(e);
       setSaid({ text: refusedPanel, error: true });
     });
-    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; failed?: string; session?: string }>("open", { path: props.path, app: app.id, ...(props.mediaType !== undefined ? { mediaType: props.mediaType } : {}), ...(discard ? { discard: true } : {}) }, { timeoutMs: 160_000 });
+    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; failed?: string; session?: string }>("open", { ...(refusedPanel === undefined ? { documentId } : {}), path: props.path, app: app.id, ...(props.mediaType !== undefined ? { mediaType: props.mediaType } : {}), ...(discard ? { discard: true } : {}) }, { timeoutMs: 160_000 });
     setSaid({ text: `Opening in ${app.title}…` });
     void (async () => {
       try {
+        await panel;
         let r = await send(false);
         if (r.unsaved !== undefined) {
           // Unsaved work is replaced only on the person's own yes.
@@ -169,7 +172,6 @@ function OpenIn({ app, path, mediaType, wayIn }: { app: CreativeApp | undefined;
           r = await send(true);
         }
         if (r.failed !== undefined) return setSaid({ text: `${baseName(props.path)} wasn't opened: ${r.failed}.`, error: true });
-        await panel;
         const where = r.delivered ? `Opened in ${app.title}.` : `It opens in ${app.title} once its editor is there.`;
         if (refusedPanel === undefined) return setSaid({ text: `${where}` });
         const went = r.delivered

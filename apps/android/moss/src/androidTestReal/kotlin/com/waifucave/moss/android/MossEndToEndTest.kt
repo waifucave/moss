@@ -14,6 +14,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.waifucave.moss.phone.engine.Engines
+import com.waifucave.moss.phone.engine.CoreEngineClient
+import com.waifucave.moss.phone.engine.LocalInvitations
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.*
 import com.waifucave.moss.phonecore.RelayChoice
@@ -101,6 +103,30 @@ class MossEndToEndTest {
             assertTrue("paired: ${pairing.step}", pairing.step is PairingModel.Step.Paired)
             eventually("the engine lists this phone as moss") { Runner.text("/phones").contains("\"app\":\"moss\"") }
             eventually("connected") { client.connectionState() == ConnectionState.Connected && runCatching { client.sessions() }.isSuccess }
+
+            // The two clients use private Keystore aliases and only the enrollment store in common.
+            val invitations = LocalInvitations(ctx)
+            fun sibling(alias: String) = CoreEngineClient(
+                ctx, PhoneApp.code, CoreEngineClient.Config("Phone", RelayChoice.Disabled, alias, "MOSS Code test"), invitations,
+            )
+            val beforeJoin = Runner.text("/phones")
+            val other = sibling("code-companion-test")
+            other.unpair()
+            val joined = PairingModel(other, PhoneApp.code).restore()
+            assertTrue("the sibling joined without another code or approval", joined != null)
+            eventually("both apps connected") { other.connectionState() == ConnectionState.Connected && runCatching { other.sessions() }.isSuccess }
+            assertEquals(beforeJoin, Runner.text("/phones"))
+            val duplicate = sibling("code-duplicate-test")
+            duplicate.unpair()
+            val missing = PairingModel(duplicate, PhoneApp.code)
+            assertNull(missing.restore())
+            assertEquals(PairingModel.Step.Scanning, missing.step)
+            client.shareActivePairing()
+            assertTrue(invitations.environments().isNotEmpty())
+            assertNull(PairingModel(duplicate, PhoneApp.code).restore())
+            assertEquals(beforeJoin, Runner.text("/phones"))
+            duplicate.unpair()
+            other.unpair()
 
             // The bots.
             val botId = Runner.json("/bot").getString("id")

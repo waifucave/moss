@@ -7,13 +7,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import type { Card, Level } from "@waifucave/moss-protocol";
-import { MossApprovalBroker } from "../../src/approvals/broker";
-import { outsideFolderVerdict, type OutsideDeps } from "../../src/approvals/outside-folders";
-import { pathsClassOnDisk } from "../../src/approvals/ordinary-paths";
-import { requestAccessTool } from "../../src/approvals/request-access";
-import { SandboxGrants } from "../../src/approvals/sandbox-grants";
-import type { BotSessionContext } from "../../src/bots/service";
-import { FakeClock } from "../../src/contracts/fakes/clock";
+import { MossApprovalBroker } from "../../../src/approvals/broker";
+import { outsideFolderVerdict, type OutsideDeps } from "../../../src/approvals/outside-folders";
+import { pathsClassOnDisk } from "../../../src/approvals/ordinary-paths";
+import { requestAccessTool } from "../../../src/approvals/request-access";
+import { SandboxGrants } from "../../../src/approvals/sandbox-grants";
+import type { BotSessionContext } from "../../../src/bots/service";
+import { FakeClock } from "../../../src/contracts/fakes/clock";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });

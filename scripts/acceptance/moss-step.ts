@@ -509,7 +509,9 @@ async function botSaid(s: UnitState, text: string, ms = 120_000): Promise<string
  *  approved with a real press where MOSS draws it, until a new reply holding `reply` is drawn. The cards' kinds. */
 async function turnInMoss(s: UnitState, name: string, session: string, text: string, reply: string, ms = 150_000): Promise<{ said: string; cards: string[] }> {
   const before = await cardIds(s.c);
-  const from = await s.w.eval<number>("document.querySelectorAll('.bubble--bot').length");
+  // The dots while a turn finishes also wear bubble--bot. Only messages
+  // carry data-bubble, and a disappearing status line must not move this cursor.
+  const from = await s.w.eval<number>("document.querySelectorAll('.messages [data-bubble=bot]').length");
   await sendInMoss(s, name, text);
   const cards: string[] = [];
   const seen = new Set<string>();
@@ -520,7 +522,7 @@ async function turnInMoss(s: UnitState, name: string, session: string, text: str
       await s.w.pressApprove(k.id);
       cards.push(k.kind);
     }
-    const texts = await s.w.eval<string[]>(`[...document.querySelectorAll('.bubble--bot')].slice(${from}).map((b) => b.textContent)`);
+    const texts = await s.w.eval<string[]>(`[...document.querySelectorAll('.messages [data-bubble=bot]')].slice(${from}).map((b) => b.textContent)`);
     return texts.find((t) => t.includes(reply));
   }, 500);
   return { said, cards };
@@ -642,8 +644,8 @@ async function cardRow(s: UnitState): Promise<string> {
     const page = await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 });
     const done = page.events.filter((e) => e.type === "assistant_message" && (e.text ?? "").startsWith("ACCEPTANCE-DONE")).length;
     if (done <= doneBefore) return undefined;
-    const v = await s.c.request<{ session: { state?: string } }>("session.get", { id: a.mainSession }).catch(() => undefined);
-    return v !== undefined && /^(idle|done|ready)$/i.test(String(v.session.state ?? "idle")) ? true : undefined;
+    const v = await s.c.request<{ session: { status: string } }>("session.get", { id: a.mainSession }).catch(() => undefined);
+    return v !== undefined && ["idle", "ready"].includes(v.session.status) ? true : undefined;
   }, 500);
   return `the ${card.kind} card placed ${placeWords(place)} and drawn in her conversation; the frame's own script answering with no press: MOSS refused it (${refusedLine.replace(/^sealed: answer refused /, "").slice(0, 80)}) and said "${saidBeside.slice(0, 60)}" beside the card; signed as MOSS Code with MOSS's key: refused (${asCode.reason ?? "no reason"}); a real press on Approve accepted (${overlap?.replace(/^overlap: /, "") ?? "no overlap check off macOS"}), MOSS's key the engine's moss key for this device${landed ? "; the Write's turn went on and ended" : ""}`;
 }
@@ -675,9 +677,9 @@ async function awayRowBehind(s: UnitState, a: RecordView, from: number): Promise
   const asked = s.x.fake.requests.length;
   const card = await newCard(s, before, "the second Write's approval card", (k) => k.session === a.mainSession).catch(async (err) => {
     // Say where the message got to: whether the model was asked for it, and what the engine says her session is doing.
-    const v = await s.c.request<{ session: { state?: string } }>("session.get", { id: a.mainSession }).catch(() => undefined);
+    const v = await s.c.request<{ session: { status: string } }>("session.get", { id: a.mainSession }).catch(() => undefined);
     const seen = (s.x.fake.requests.slice(asked) as { lastUserText: string }[]).filter((r) => r.lastUserText.includes("moss away")).length;
-    s.x.fail(`${err instanceof Error ? err.message : String(err)} (her session: ${v?.session.state ?? "unread"}; requests to the model carrying the message: ${seen} of ${s.x.fake.requests.length - asked})`);
+    s.x.fail(`${err instanceof Error ? err.message : String(err)} (her session: ${v?.session.status ?? "unread"}; requests to the model carrying the message: ${seen} of ${s.x.fake.requests.length - asked})`);
   });
   const away = await s.x.until("the card placed off MOSS's window", 20_000, async () => {
     const p = await placementOf(s.c, card.id);
@@ -720,7 +722,20 @@ async function panelRow(s: UnitState): Promise<string> {
   const made = await turnInMoss(s, "MOSS", a.mainSession, callText("Routine", { name: routine, instructions: "ACCEPTANCE-TAG-MOSSROUTINE", schedule: "every 6h" }), "ACCEPTANCE-DONE");
   const listed = await s.x.until("her routine in routine.list", 30_000, async () => (await s.c.request<{ routines: { id: string; name: string }[] }>("routine.list", { bot: "alpha" })).routines.find((r) => r.name === routine), 500);
   s.routine = { id: listed.id, name: routine };
-  const showed = await turnInMoss(s, "MOSS", a.mainSession, callText("Show", {}), "ACCEPTANCE-DONE");
+  // A reply can be painted before its turn settles. Show must be a
+  // separate turn, with its own reply and tool result.
+  await s.x.until("the routine turn to finish before Show", 60_000, async () => {
+    const v = await s.c.request<{ session: { status: string } }>("session.get", { id: a.mainSession });
+    return ["idle", "ready"].includes(v.session.status) ? true : undefined;
+  }, 300);
+  const start = s.x.fake.requests.length;
+  const showed = await turnInMoss(s, "MOSS", a.mainSession, callText("Show", {}), "ACCEPTANCE-DONE").catch(err => {
+    const requests = s.x.fake.requests.slice(start);
+    const offered = requests.some(r => r.tools.some(t => t.endsWith("__Show")));
+    const published = requests.some(r => r.toolResult?.text.includes("acceptance-feed-pong shown"));
+    return s.x.fail(`${s.x.why(err)} (Show offered: ${offered}, publication confirmed: ${published})`);
+  });
+  if (!s.x.fake.requests.slice(start).some(r => r.toolResult?.text.includes("acceptance-feed-pong shown"))) s.x.fail("Show did not confirm the picture was published");
   await s.x.until("her live picture listed", 60_000, async () => ((await s.c.request<{ pictures: { publisher: string }[] }>("picture.list", { kind: "bots", bot: "alpha" })).pictures.some((p) => p.publisher === installed.id) ? true : undefined), 500);
   // The side panel, opened from her conversation's header.
   await s.w.click(`button[aria-label="Open MOSS's screen and routines"]`);
@@ -736,6 +751,7 @@ async function panelRow(s: UnitState): Promise<string> {
   const from = s.x.readLog(s.appLog).length;
   await s.w.click(".panel .screen__view");
   const refused = await s.x.until("MOSS's word that the click reached nothing", 10_000, () => /picture: input refused \(watch only\)[^\n]*/.exec(s.x.readLog(s.appLog).slice(from))?.[0], 200);
+  await s.w.click(".panel [data-panel-tab=routines] [role=tab]", "Routines");
   const row = await s.w.waitFor<{ name: string; when: string; chip: string }>("her routine in the side panel", `(() => {
     const r = [...document.querySelectorAll('.panel [data-routine]')].find((x) => x.querySelector('.routine__name')?.textContent === ${JSON.stringify(routine)});
     return r ? { name: r.querySelector('.routine__name').textContent, when: r.querySelector('.routine__when')?.textContent ?? '', chip: r.querySelector('.chip')?.textContent ?? '' } : null;
@@ -1049,6 +1065,7 @@ async function longRowIn(s: UnitState): Promise<string> {
 async function routineRowInPanel(s: UnitState, id: string): Promise<string> {
   await openBot(s, "alpha", "MOSS");
   if (!(await s.w.eval<boolean>("!!document.querySelector('.panel')"))) await s.w.click(`button[aria-label="Open MOSS's screen and routines"]`);
+  await s.w.click(".panel [data-panel-tab=routines] [role=tab]", "Routines");
   const sel = `.panel [data-routine=${JSON.stringify(id)}]`;
   // A side panel left open under the bot panel reads its routines again once that dialog closes (openBot closed it).
   await s.w.waitFor(`the routine ${id} in MOSS's side panel`, `!!document.querySelector(${JSON.stringify(sel)})`, 20_000);
@@ -1222,7 +1239,15 @@ async function memoryRow(s: UnitState): Promise<string> {
   if (!shown.text.includes(t)) s.x.fail("the page's MEMORY.md isn't the file's text");
   if (shown.markup || !shown.text.includes("<b>stays text</b>")) s.x.fail("the memory file's markup was drawn as markup");
   if (shown.fields !== 0) s.x.fail(`the memory view has ${shown.fields} field(s) to edit with`);
-  return `memory.list serves ${served.join(", ")}; her page lists the same, read only; MEMORY.md opened shows its text, its markup as text`;
+  await openBot(s, "alpha", "MOSS");
+  if (!(await s.w.eval<boolean>("!!document.querySelector('.panel')"))) await s.w.click(`button[aria-label="Open MOSS's screen and routines"]`);
+  await s.w.click(".panel .cl-panel-tabs__new");
+  await s.w.click(".panel [data-panel-option=bot-files]", "Files");
+  await s.w.click(".panel [data-home-entry=memory]", "memory");
+  await s.w.click('.panel [data-home-entry="MEMORY.md"]', "MEMORY.md");
+  const homeText = await s.w.waitFor<string>("the bot's home file in Files", "document.querySelector('[data-bot-home] pre')?.textContent ?? null", 20_000);
+  if (homeText !== shown.text) s.x.fail("Files and Memory did not show the same MEMORY.md");
+  return `Files showed the same read-only text. memory.list serves ${served.join(", ")}; her page lists the same, read only; MEMORY.md opened shows its text, its markup as text`;
 }
 
 /** A routine whose run fails: written by hand for Alpha (its instructions the fake provider's refusal, until healed),

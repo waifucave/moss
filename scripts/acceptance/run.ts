@@ -3965,7 +3965,7 @@ async function main(): Promise<void> {
       const said = apiProbePairs(result!.text);
       const wrong = apiProbeWrong(said);
       if (!cardText.includes("can play sound at any time, even while no window of it shows")) wrong.push("its OK card doesn't say what audio gives");
-      if (!cardText.includes("controls the screen and input of your computers")) wrong.push("its OK card doesn't say what computers.control gives");
+      if (!cardText.includes("controls the screen and input of your environments")) wrong.push("its OK card doesn't say what computers.control gives");
       if (wrong.length > 0) fail(`${wrong.join("; ")} (${result!.text.slice(0, 600)})`);
       // `secrets.get` in a process of the plugin's own: the vault reads the key the run stored for its `auth` entry.
       const vault = await vaultRead(c);
@@ -4893,9 +4893,9 @@ async function computersRun(): Promise<void> {
       // log says so), and a pairing begun before Beta's node is up is cancelled with no card on Beta. The engine's own line is the
       // signal, never a sleep.
       for (const [who, e, proc] of [["Alpha", alpha.log, alpha.proc], ["Beta", beta!.log, beta!.proc]] as const) {
-        await until(`${who}'s engine reporting its computer node up`, 120_000, () => {
-          if (!alive(proc)) fail(`${who}'s engine exited before its computer node came up: ${lastLines(e)}`);
-          try { return readFileSync(e, "utf8").includes("[parts] the computer node, the browser and the agents are up") ? true : undefined; } catch { return undefined; }
+        await until(`${who}'s engine reporting its environment node up`, 120_000, () => {
+          if (!alive(proc)) fail(`${who}'s engine exited before its environment node came up: ${lastLines(e)}`);
+          try { return readFileSync(e, "utf8").includes("[parts] the environment node, the browser and the agents are up") ? true : undefined; } catch { return undefined; }
         });
       }
       const begun = await c.request<{ pairingId: string; qr: string }>("device.pair.begin", {});
@@ -5965,7 +5965,7 @@ async function computersRun(): Promise<void> {
         .catch((e: unknown) => fail(`${why(e)}: allows still added ${added("A").join("") || "none"}; record ${record()}`));
       const tookMs = Date.now() - t0;
       const logText = beta === undefined ? "" : readFileSync(beta.log, "utf8");
-      const forgotLine = logText.split(/\r?\n/).find((l) => l.includes("[peer-folder] the grant another computer's commands had on") && l.toLowerCase().includes(project.toLowerCase()));
+      const forgotLine = logText.split(/\r?\n/).find((l) => l.includes("[peer-folder] the grant another environment's commands had on") && l.toLowerCase().includes(project.toLowerCase()));
       if (forgotLine === undefined) fail("Beta's restarted engine logged no forget of the folder's grant");
       const leftDenies = added("D");
       const crash = `crash: Beta killed mid-command with ${standing} allow entr${standing === 1 ? "y" : "ies"} standing on the folder; restarted, the grant was taken back ${Math.round(tookMs / 1000)} s after the start, before any call ("${forgotLine!.trim().slice(0, 160)}"), the record empty${leftDenies.length > 0 ? `; the killed launcher's deny entries left for lane WA's heal: ${leftDenies.join("")}` : ""}`;
@@ -9747,9 +9747,9 @@ async function startPeer(p: { user: string; home: string; daemon: string; cwd: s
 }
 /** An engine's own line that its computer node is up: a pairing begun before it is cancelled with no card. */
 async function nodeUp(who: string, e: { proc: ChildProcess; log: string }): Promise<void> {
-  await until(`${who}'s engine reporting its computer node up`, 120_000, () => {
-    if (!alive(e.proc)) fail(`${who}'s engine exited before its computer node came up: ${lastLines(e.log)}`);
-    return readLog(e.log).includes("[parts] the computer node, the browser and the agents are up") ? true : undefined;
+  await until(`${who}'s engine reporting its environment node up`, 120_000, () => {
+    if (!alive(e.proc)) fail(`${who}'s engine exited before its environment node came up: ${lastLines(e.log)}`);
+    return readLog(e.log).includes("[parts] the environment node, the browser and the agents are up") ? true : undefined;
   }, 500);
 }
 /** An app-role connection to an engine on another home (the source daemon lets this run say hello as the app). */

@@ -11,6 +11,7 @@ import { BotList, type Page } from "./list/BotList";
 import { Conversation } from "./conversation/Conversation";
 import { Strip } from "./cards/CardFrame";
 import { RemoteScreen } from "./panel/RemoteScreen";
+import type { PanelTabs } from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { SidePanel } from "./panel/SidePanel";
 import { PluginsPage } from "./plugins/PluginsPage";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -18,7 +19,7 @@ import { BotPanel } from "./bots/BotPanel";
 import { SetupGuide, SignedOutLine, type SetupStep } from "./setup/SetupGuide";
 import { faceMotion } from "./faces/Face";
 import { useEdges } from "./edges";
-import type { MossView, ShowWhat } from "../shared/view";
+import type { Attachment, MossView, ShowWhat } from "../shared/view";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
 declare const __MOSS_TEST_BUILD__: string | false;
@@ -40,6 +41,8 @@ export function App() {
   const [view, setView] = useState<MossView>(EMPTY);
   const [listeningBot, setListeningBot] = useState<string | undefined>(undefined);
   const [page, setPage] = useState<Page | undefined>(undefined);
+  const panelTabs = useRef(new Map<string, PanelTabs>());
+  const [replyFiles, setReplyFiles] = useState<{ bot: string; files: Attachment[] }>();
   const [panel, setPanel] = useState(false);
   /** Another computer whose screen the side panel shows (Settings' "Watch screen"), if any: it takes the panel's place while it is open. */
   const [watching, setWatching] = useState<string | undefined>(undefined);
@@ -104,12 +107,11 @@ export function App() {
   useEffect(() => {
     if (guide !== "auto" || !view.setup || view.setup.dismissed) return;
     // A previous step is for Resume in Settings, never a reason to interrupt an update.
-    if (!view.setup.ready || view.sharedSetup) {
-      setGuideStep(view.sharedSetup && view.setup.ready ? "inherit"
-        : view.firstRun && !view.setup.signedOut && !view.setup.providers.length ? "welcome" : "providers");
+    if (!view.setup.ready && view.checkpoint !== "finished") {
+      setGuideStep(view.firstRun && !view.setup.signedOut ? "welcome" : "providers");
       setGuide("open");
     }
-  }, [guide, view.setup?.ready, view.setup?.dismissed, view.sharedSetup]);
+  }, [guide, view.setup?.ready, view.setup?.dismissed, view.checkpoint]);
   /** The test build's renders may draw a page without the strip, so the page itself shows whole. */
   const [menuScene, setMenuScene] = useState<string>();
   const [stripShown, setStripShown] = useState(true);
@@ -208,7 +210,8 @@ export function App() {
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
-          : bot !== undefined ? <Conversation bot={bot} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
+          : bot !== undefined ? <Conversation onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
+            () => { setGuideStep("providers"); setGuide("open"); } : undefined} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>
       {guide === "open" ? (
@@ -220,8 +223,8 @@ export function App() {
             resume.current = step;
             if (view.firstRun) void bridge().guideStep?.(step);
           }}
-          botId={defaultBot?.id} pairing={view.pairing} firstRun={view.firstRun} setup={view.setup} botName={defaultBot?.name ?? "your bot"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
-          onClose={() => setGuide("closed")}
+          botId={defaultBot?.id} botFace={defaultBot?.face} pairing={view.pairing} setup={view.setup} botName={defaultBot?.name ?? "MOSS"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
+          onClose={() => { setGuide("closed"); if (defaultBot) setPage({ bot: defaultBot.id }); }}
           onDone={(created) => {
             resume.current = undefined;
             void bridge().guideStep?.("finished");
@@ -235,7 +238,7 @@ export function App() {
         </div>
       ) : null}
       {watching !== undefined ? <RemoteScreen key={watching} computer={watching} onClose={() => setWatching(undefined)} />
-        : bot !== undefined && panel ? <SidePanel bot={bot} cardsKey={view.cards.map((c) => c.id).join(",")} readAgain={panelCloses} onClose={() => setPanel(false)} onSettings={() => setBotPanel(bot.id)} /> : null}
+        : bot !== undefined && panel ? <SidePanel key={bot.id} bot={bot} kept={panelTabs.current} files={replyFiles?.bot === bot.id ? replyFiles.files : undefined} blocked={shownView.cards.length > 0} cardsKey={view.cards.map((c) => c.id).join(",")} readAgain={panelCloses} onClose={() => setPanel(false)} onSettings={() => setBotPanel(bot.id)} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (
@@ -246,7 +249,7 @@ export function App() {
           onSetupGuide={() => {
             setSettings(undefined);
             const saved = resume.current ?? view.checkpoint;
-            setGuideStep(view.setup?.ready && (saved === "level" || saved === "done" || saved === "face" || saved === "sandbox" || saved === "model") ? saved : "providers");
+            setGuideStep(view.setup?.ready && (saved === "face" || saved === "model") ? saved : "providers");
             setGuide("open");
           }}
           onWatchScreen={(c) => { setSettings(undefined); setWatching(c); }}

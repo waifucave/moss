@@ -84,7 +84,7 @@ describe("the Devices tab's model", () => {
   test("two groups, each with its count online; an empty group is left out", () => {
     const groups = deviceGroups(DEVICES, NOW);
     expect(groups.map((g) => [g.id, g.title, g.meta, g.rows.map((r) => r.id)])).toEqual([
-      ["computers", "Computers", "3 of 4 online", ["studio", "box", "laptop", "old"]],
+      ["computers", "Environments", "3 of 4 online", ["studio", "box", "laptop", "old"]],
       ["others", "Phones and browsers", "1 of 2 online", ["chrome", "phone"]],
     ]);
     expect(deviceGroups(DEVICES.filter((d) => d.runsCore), NOW).map((g) => g.id)).toEqual(["computers"]);
@@ -95,7 +95,7 @@ describe("the Devices tab's model", () => {
 describe("the Devices tab", () => {
   test("rows with a dot for online and a ring for away; the round trip shows under the pointer", () => {
     const { container } = render(<DevicesList devices={DEVICES} now={NOW} />);
-    expect([...container.querySelectorAll(".clv-group-title > span:first-child")].map((e) => e.textContent)).toEqual(["Computers", "Phones and browsers"]);
+    expect([...container.querySelectorAll(".clv-group-title > span:first-child")].map((e) => e.textContent)).toEqual(["Environments", "Phones and browsers"]);
     expect(container.querySelectorAll(".clv-row")).toHaveLength(6);
     expect(container.querySelectorAll(".clv-row .clv-row-mark .clv-mark-dot")).toHaveLength(4);
     expect(container.querySelectorAll(".clv-row .clv-row-mark .clv-mark-ring")).toHaveLength(2);

@@ -123,42 +123,45 @@ describe("which folder a peer's command gets (peerFolderFor: the local rule, mir
     mkdirSync(inner);
     const started: string[] = [];
     const gates = new Map<string, () => void>();
-    const spawner = (label: string) => ({
+    const arrivals = new Map<string, () => void>();
+    const arrived = (label: string) => new Promise<void>((resolve) => arrivals.set(label, resolve));
+    const spawner = {
       available: true,
-      run: async () => { started.push(label); await new Promise<void>((r) => gates.set(label, r)); return { kind: "exit", code: 0, stdout: "", stderr: "" }; },
-    }) as unknown as Parameters<typeof fencedExecutor>[0]["spawner"];
-    let n = 0;
+      run: async ({ command }: { command: string }) => {
+        started.push(command);
+        await new Promise<void>((release) => {
+          gates.set(command, release);
+          arrivals.get(command)!();
+        });
+        return { kind: "exit", code: 0, stdout: "", stderr: "" };
+      },
+    } as unknown as Parameters<typeof fencedExecutor>[0]["spawner"];
     const e = fencedExecutor({
-      spawner: spawner("local"), home: w.home, temp: w.tmp, mossHome: w.moss, os: "macos",
-      peerSpawner: () => spawner(`run${++n}`),
+      spawner, home: w.home, temp: w.tmp, mossHome: w.moss, os: "macos",
+      peerSpawner: () => spawner,
       peerFloor: { userHome: w.home, mossHome: w.moss, os: "macos", pathFolders: () => [] },
     });
-    const go = (cwd: string, write: ToolRunContext["write"]) => e.run("Bash", { command: "make" }, { as: PEER, session: "s", callId: `c${cwd}`, cwd, treeCwd: "x", signal: new AbortController().signal, output: () => {}, ...(write ? { write } : {}) });
-    // Wait for runs to have started (their gate registered with the start), never for a fixed time: on a loaded
-    // Windows runner a run's start takes longer than 30 ms, and releasing gates by the clock then leaves a run that
-    // starts after the last release gated for ever (the 30 s test timeout, run 50475905749).
-    const untilStarted = async (count: number) => {
-      for (let i = 0; i < 2_000 && started.length < count; i++) await new Promise((r) => setTimeout(r, 5));
-      expect(started.length).toBe(count);
-      expect([...gates.keys()].sort()).toEqual([...started].sort());
-    };
-    const releaseAll = () => { for (const g of [...gates.values()]) g(); };
-    const a = go(w.project, { folder: w.project });
-    await untilStarted(1);
-    const b = go(other, { folder: other });
-    const a2 = go(w.project, { folder: w.project });
-    const nested = go(inner, { folder: inner });
-    const t = go(w.project, { why: "temp-only" });
-    await untilStarted(3);
-    // run1 (project) and run2 (Documents) and the temp-only one run; the second in project and the nested one wait.
-    expect(started.sort()).toEqual(["run1", "run2", "run3"].sort());
-    gates.get("run1")!();
+    const go = (command: string, cwd: string, write: ToolRunContext["write"]) => e.run("Bash", { command }, { as: PEER, session: "s", callId: command, cwd, treeCwd: "x", signal: new AbortController().signal, output: () => {}, ...(write ? { write } : {}) });
+    const first = arrived("project");
+    const independent = Promise.all([arrived("other"), arrived("temp")]);
+    const second = arrived("second");
+    const last = arrived("nested");
+    const a = go("project", w.project, { folder: w.project });
+    await first;
+    const b = go("other", other, { folder: other });
+    const a2 = go("second", w.project, { folder: w.project });
+    const nested = go("nested", inner, { folder: inner });
+    const t = go("temp", w.project, { why: "temp-only" });
+    await independent;
+    expect([...started].sort()).toEqual(["other", "project", "temp"]);
+    gates.get("project")!();
     await a;
-    await untilStarted(4);
-    // Whichever of the project runs took the folder next, letting every started run finish lets the last one start.
-    for (let i = 0; i < 2_000 && started.length < 5; i++) { releaseAll(); await new Promise((r) => setTimeout(r, 5)); }
-    expect(started.length).toBe(5);
-    releaseAll();
+    await second;
+    expect(started.length).toBe(4);
+    expect(started[3]).toBe("second");
+    gates.get("second")!();
+    await last;
+    for (const label of ["other", "temp", "nested"]) gates.get(label)!();
     await Promise.all([b, a2, nested, t]);
     expect(started.length).toBe(5);
   });

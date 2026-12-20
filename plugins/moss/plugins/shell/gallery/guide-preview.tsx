@@ -2,7 +2,6 @@
 // No credentials, account names, pairing values or live provider URLs in these pictures.
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { fakeCore, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { faceMotion } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { shardMotion } from "@waifucave/moss-plugin-sdk/ui/shards";
@@ -12,7 +11,6 @@ import { showWelcome } from "../../../../../apps/desktop/src/core/pages";
 import { CORE_STRINGS_EN } from "../../../../../apps/desktop/src/main/ui/core-strings";
 import { SettingsModal } from "../../settings/client/SettingsModal";
 import { VALUES } from "../../settings/gallery/fixtures";
-import { NewSession } from "../client/NewSession";
 
 const params = new URLSearchParams(location.search);
 const step = params.get("step") ?? "welcome";
@@ -38,53 +36,39 @@ const setup: SetupRow = fresh ? { ready: false, dismissed: false, providers: [],
   ready: true, dismissed: false, providers: ["local"], missing: [], local: { local: 1 },
   default: { model: model.id, source: "chosen", effort: "medium" },
 };
-const sandbox = { kind: "missing", supported: step === "sandbox", say: "Windows needs permission to set up the protected area.", button: "Set up", working: false };
-const relay = { mode: "n0" };
-
 async function preview() {
   if (!code) {
     window.moss = {
       setup: async () => setup, setupProviders: async () => providers,
-      settings: async () => ({ computers: [{ self: true, name: "Studio", level: "ask-risky" }], devices: [] }),
-      models: async () => models.map(m => ({ ...m, title: m.name, ready: true })), sandbox: async () => sandbox, relay: async () => relay,
+      models: async () => models.map(m => ({ ...m, title: m.name, ready: true })),
     } as unknown as MossBridge;
-    flushSync(() => createRoot(host).render(<SetupGuide botId="alpha" botName="MOSS" firstRun setup={setup}
+    flushSync(() => createRoot(host).render(<SetupGuide botId="alpha" botName="MOSS" setup={setup}
       initialStep={isolated ? "providers" : stage as SetupStep} onClose={noop} onDone={noop} />));
     return;
   }
-  if (step === "project" || step === "join") {
-    const core = fakeCore({
-      "agent.backends": () => ({ backends: [{ id: "moss-code", name: "Built-in agent", computers: [{ computer: "Studio", installed: true }] }] }),
-      "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }] }),
-      "agent.recent": () => ({}), "agent.options": () => ({ known: true, models: [model], default: { model: model.id } }),
-    });
-    createRoot(host).render(<TestLayer runtime={runtimeWith({ core: () => core })}><div className="cl-window__dialog">
-      {step === "project" ? <section className="cl-first-project">
-        <NewSession layout="panel" firstProject onSkip={noop} onStarted={noop} /></section> :
-        <SettingsModal section="devices" item="setup-join" values={VALUES} onSection={noop} onClose={noop} onChange={noop}
-          onOpenLanguage={noop} onPairJoin={noop} onOpenSetup={noop} />}
-    </div></TestLayer>);
+  if (step === "join") {
+    createRoot(host).render(<div className="cl-window__dialog">
+      <SettingsModal section="devices" item="setup-join" values={VALUES} onSection={noop} onClose={noop} onChange={noop}
+        onOpenLanguage={noop} onPairJoin={noop} onOpenSetup={noop} />
+    </div>);
     return;
   }
   host.id = "moss-page";
   const values: Record<string, unknown> = {
-    "welcome.setup": { ...setup, shared: step === "inherit", paired: 1 },
+    "welcome.setup": setup,
     "welcome.providers": { providers: providers.map(p => ({ ...p, id: p.pluginId })) },
-    "welcome.level": { level: "ask-risky" }, "welcome.sandbox": sandbox, "welcome.relay": relay,
     "welcome.models": { models }, "welcome.shard": "session-5",
-    "welcome.step": step === "shard" ? "done" : isolated ? "providers" : stage,
+    "welcome.step": isolated ? "providers" : stage,
   };
   await showWelcome(host, (key, vars) => translate({ lang: "en", strings: CORE_STRINGS_EN }, "moss.core." + key, vars),
     async name => values[name], noop, undefined, true, noop);
   if (step === "sign" || step === "key") host.querySelector<HTMLButtonElement>("[data-moss-welcome=begin]")!.click();
-  if (step === "relay") host.querySelector<HTMLButtonElement>("[data-moss-welcome=relay]")!.click();
 }
 
 void preview().then(() => {
-  const selector = step === "project" ? ".cl-new-session__agent" : step === "join" ? "input[type=password]" :
+  const selector = step === "join" ? "input[type=password]" :
     step === "shard" ? "[aria-label='Shard creator']" : step === "face" ? "button[data-material=glow]" :
     stage === "model" ? "[data-setup-model-picker]" : step === "key" ? "input[type=password]" :
-    step === "level" ? ".day-choice:not(:disabled)" : step === "devices" ? "[data-pair-begin]" :
     step === "more" ? "[data-more-providers]" : isolated || step === "providers" ? "[data-setup-provider],[data-moss-provider]" : "h1";
   function ready() {
     if (!host.querySelector(selector)) { requestAnimationFrame(ready); return; }

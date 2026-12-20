@@ -548,7 +548,9 @@ export const SCENES: readonly Scene[] = [
   { name: "question-open-later", go: { bot: "kite", panel: false, strip: false }, run: SHOW_OPEN_QUESTION },
   { name: "question-two-open", go: { bot: "juniper", panel: false, strip: false }, run: SHOW_OPEN_QUESTION },
   // Lane MA2's pages (the side panel, Plugins, Settings), written as `ma2-<scene>-<theme>-<size>.png`.
-  { name: "ma2-panel", go: { bot: "juniper", panel: true } },
+  { name: "ma2-panel", go: { bot: "juniper", panel: true }, run: `document.querySelector("[data-panel-tab=screen] [role=tab]").click()` },
+  { name: "ma2-panel-routines", go: { bot: "juniper", panel: true }, run: `document.querySelector("[data-panel-tab=routines] [role=tab]").click()` },
+  { name: "ma2-panel-picker", go: { bot: "juniper", panel: true }, run: `document.querySelector(".cl-panel-tabs__new").click()` },
   { name: "ma2-plugins", go: { page: "plugins", strip: false } },
   { name: "ma2-settings-account", go: { page: "settings", strip: false } },
   { name: "ma2-settings-account-signed-out", go: { page: "settings", strip: false }, account: "signed-out" },
@@ -592,7 +594,7 @@ export const SCENES: readonly Scene[] = [
   { name: "status-return-busy", go: { bot: "maple", panel: false, strip: false, calm: false }, jump: "busy" },
   { name: "status-return-answer", go: { bot: "maple", panel: false, strip: false, calm: false }, jump: "answer" },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
-  { name: "routine-edit", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-routine-edit]").click()` },
+  { name: "routine-edit", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-panel-tab=routines] [role=tab]").click(); document.querySelector("[data-routine-edit]").click()` },
   { name: "memory", go: { page: "settings", bot: "juniper", botTab: "memory", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
   { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
   // Who runs the bots (the lease): another computer runs them, and can't be reached (the question mark open).

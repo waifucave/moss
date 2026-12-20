@@ -1,7 +1,7 @@
 // The frame's line icons: Lucide's (ISC, `LICENSES/lucide-react.txt`), drawn in the text colour around them. 18 px at
 // a 1.75 stroke in the bars, 16 px at Lucide's 2 elsewhere: both a 1.3 px line, as the reference app's icons are.
 // Decorative: each is hidden from assistive tech, and the control or text beside it carries the meaning.
-import { AppWindow, Bot, LayoutGrid, PanelLeft, ChevronDown, Ellipsis, FileDiff, Folder, Globe, Maximize2, Minimize2, PanelRight, PanelRightOpen, PencilLine, Plus, Puzzle, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { Monitor, Clock, Notebook, FileText, FileSpreadsheet, FileImage, Presentation, AppWindow, Bot, LayoutGrid, PanelLeft, ChevronDown, Ellipsis, FileDiff, Folder, Globe, Maximize2, Minimize2, PanelRight, PanelRightOpen, PencilLine, Plus, Puzzle, SquareTerminal, X, type LucideIcon } from "lucide-react";
 
 function icon(Glyph: LucideIcon, size: number, className = "cl-panel-icon") {
   const Icon = () => <Glyph className={className} size={size} strokeWidth={size >= 18 ? 1.75 : 2} aria-hidden="true" focusable="false" />;
@@ -47,3 +47,12 @@ export const IconStart = () => (
 );
 /** A tab's close mark. */
 export const IconTabClose = icon(X, 12, "cl-tab__icon");
+
+export const IconScreen = icon(Monitor, 18);
+export const IconClock = icon(Clock, 18);
+export const IconMemory = icon(Notebook, 18);
+export function documentIcon(name: string) {
+  const Glyph = /\.(xlsx?|ods|csv)$/i.test(name) ? FileSpreadsheet : /\.(pptx?|odp)$/i.test(name) ? Presentation
+    : /\.(jpe?g|png|gif|webp|svg)$/i.test(name) ? FileImage : FileText;
+  return <Glyph size={16} aria-hidden="true" />;
+}

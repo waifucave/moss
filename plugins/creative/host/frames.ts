@@ -9,6 +9,7 @@ export interface Frame {
   readonly channel: Channel;
   readonly app: PanelApp;
   readonly session?: string;
+  readonly documentId?: string;
   state?: PanelState;
 }
 
@@ -29,20 +30,20 @@ export const OPEN_RELAY_MS = 150_000;
 
 export class Frames {
   readonly #frames = new Map<string, Frame>();
-  readonly #pending = new Map<PanelApp, PendingOpen>();
+  readonly #pending = new Map<string, PendingOpen>();
   readonly #claims = new Map<string, (frame: Frame) => void>();
   #seq = 0;
 
   constructor(private readonly o: { send?: (event: string, data: unknown) => void; now?: () => number; claimWaitMs?: number; /** A frame's editor has come up (or shows again). */ onReady?: (frame: Frame) => void } = {}) {}
 
   /** A frame's channel, from `acceptChannels`: kept until it closes. */
-  add(channel: Channel, meta: { app?: unknown; session?: unknown }): Frame | undefined {
+  add(channel: Channel, meta: { app?: unknown; session?: unknown; documentId?: unknown }): Frame | undefined {
     const app: { id: PanelApp } | undefined = meta.app === LIBRARY.id ? { id: LIBRARY.id } : typeof meta.app === "string" ? appById(meta.app) : undefined;
     if (app === undefined) {
       void channel.close("not an Creative panel").catch(() => undefined);
       return undefined;
     }
-    const frame: Frame = { channel, app: app.id, ...(typeof meta.session === "string" ? { session: meta.session } : {}) };
+    const frame: Frame = { channel, app: app.id, ...(typeof meta.documentId === "string" ? { documentId: meta.documentId } : {}), ...(typeof meta.session === "string" ? { session: meta.session } : {}) };
     this.#frames.set(channel.id, frame);
     channel.onClose(() => this.#frames.delete(channel.id));
     channel.on((msg, bytes, reply) => {
@@ -75,7 +76,7 @@ export class Frames {
   }
 
   /** The file waiting for this editor's panel, while it is younger than PENDING_OPEN_MS. */
-  pending(app: PanelApp): PendingOpen | undefined {
+  pending(app: string): PendingOpen | undefined {
     const p = this.#pending.get(app);
     if (p !== undefined && this.#now() - p.at > PENDING_OPEN_MS) this.#pending.delete(app);
     return this.#pending.get(app);
@@ -83,34 +84,40 @@ export class Frames {
 
   /** Hands a file to the editor's ready frame, or keeps it for the panel. A frame with unsaved work refuses it unless
    *  `discard` says it may be replaced. */
-  async open(app: CreativeApp, file: Omit<PendingOpen, "at">, frame?: Frame, discard = false): Promise<OpenResult> {
-    const target = frame ?? this.mostRecent(app.id, true);
+  async open(app: CreativeApp, file: Omit<PendingOpen, "at">, frame?: Frame, discard = false, documentId?: string): Promise<OpenResult> {
+    // A preview opens a new frame. Never send its bytes to the old foreground
+    // editor while the new frame mounts, even if the old editor is clean.
+    const key = documentId ? app.id + ":" + documentId : app.id;
+    const target = documentId ? this.list(app.id).find(f => f.documentId === documentId) : frame ?? this.mostRecent(app.id, true);
+    for (const id of this.#pending.keys()) this.pending(id);
     // A panel that isn't showing can't confirm an open (its editor answers only while it shows): the file waits for it.
     if (target?.state?.ready === true && target.state.hidden !== true) {
       const a = await this.#send(target, file, { discard });
       if (a.opened) return { delivered: true, frame: target };
       // The panel starts its editor again to drop the unsaved work: the file waits for the frame that comes back.
       if (!a.opened && a.restarting === true) {
-        this.#pending.set(app.id, { ...file, at: this.#now() });
+        this.#pending.set(key, { ...file, at: this.#now() });
         return { delivered: false, kept: true, restarting: true, frame: target };
       }
       return a.unsaved === true ? { delivered: false, refused: a.reason, frame: target } : { delivered: false, failed: a.reason, frame: target };
     }
-    this.#pending.set(app.id, { ...file, at: this.#now() });
+    this.#pending.set(key, { ...file, at: this.#now() });
     return { delivered: false, kept: true, ...(target !== undefined ? { frame: target } : {}) };
   }
 
   /** A frame whose editor is up takes the file waiting for its editor, if one is: never one older than PENDING_OPEN_MS,
    *  never over unsaved work, and never over a document opened after it was asked for (the frame says so). */
   async deliver(frame: Frame): Promise<void> {
-    const p = this.pending(frame.app);
+    const own = frame.documentId ? frame.app + ":" + frame.documentId : frame.app;
+    const key = this.pending(own) ? own : frame.app;
+    const p = this.pending(key);
     if (p === undefined || frame.state?.dirty === true || frame.state?.hidden === true) return;
-    this.#pending.delete(frame.app);
+    this.#pending.delete(key);
     try {
       await this.#send(frame, p, { at: p.at });
     } catch {
       // The frame went before it took it: kept for the next one.
-      if (!this.#pending.has(frame.app)) this.#pending.set(frame.app, p);
+      if (!this.#pending.has(key)) this.#pending.set(key, p);
     }
   }
 
@@ -142,7 +149,12 @@ export class Frames {
       this.#claims.set(nonce, (f) => {
         if (f.app !== app) return;
         clearTimeout(timer);
-        resolve(f);
+        // The claim identifies the session. Several tabs there can answer
+        // together, so choose the visible tab, then the last one used.
+        const same = frames.filter(other => other.session === f.session);
+        resolve(f.session === undefined ? f : same.sort((a, b) =>
+          Number(a.state?.hidden === true) - Number(b.state?.hidden === true) ||
+          (b.state?.activeAt ?? 0) - (a.state?.activeAt ?? 0))[0] ?? f);
       });
     });
     try {
