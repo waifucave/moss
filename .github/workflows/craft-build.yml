@@ -434,6 +434,16 @@ jobs:
           grep -rln "About's Discord link" .craft-work/lightcraft --exclude-dir=.git 2>/dev/null | head -20 || true
           echo "--dialogs-in-locales"
           grep -rln "Dialogs' buttons" .craft-work/lightcraft --exclude-dir=.git 2>/dev/null | head -20 || true
+      - name: LightCraft theme listener probe (no cargo)
+        if: inputs.targets == 'b2-inputs-light-theme'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor lightcraft --into .craft-work
+          echo "--host-event-types"
+          grep -n 'lightcraft:' .craft-work/lightcraft/apps/lightcraft-web/src/host.rs | head -40
+          echo "--bridge-listen"
+          grep -n 'add_event_listener\|fn listen\|for.*\["\|EVENT' .craft-work/lightcraft/apps/lightcraft-web/src/host.rs | head -30
       - name: Derive LightCraft's names patch and print it (no cargo)
         if: inputs.targets == 'b2-inputs-light-names'
         run: |
