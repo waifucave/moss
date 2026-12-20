@@ -644,6 +644,9 @@ for (const [themeAt, theme] of themes.entries()) {
     }
     // No story is shot with the pointer over something (a tab shaded by hover would read as selected): it rests at the page corner.
     await page.mouse.move(0, 0);
+    if (id.startsWith("daybreak/code-")) {
+      await frame.locator(".day-hero img").evaluateAll(async images => Promise.all(images.map(img => img.decode())));
+    }
     let tabsAt;
     if (id.startsWith("screen/tabs-")) {
       // The selected tab's shaded shape stands in the bar's room (above its bottom line) with the same gap above and below, and its title's text box is

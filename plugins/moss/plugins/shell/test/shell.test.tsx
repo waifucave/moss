@@ -1543,6 +1543,8 @@ test("the first project offers installed agents and starts only with a picked fo
     <NewSession firstProject initialChoice={{ model: "studio/text", effort: "high" }} onStarted={id => starts.push(id)} />
   </TestLayer>);
   await act(() => settle(30));
+  expect(page.container.querySelector("select")).toBeNull();
+  expect(page.container.querySelector("[data-setup-model-picker]")?.textContent).toContain("high");
   const agents = [...page.container.querySelectorAll<HTMLInputElement>(".cl-new-session__agent input")];
   expect(agents.map(a => a.value)).toEqual(["moss-code", "other"]);
   expect(agents[0]!.checked).toBe(true);

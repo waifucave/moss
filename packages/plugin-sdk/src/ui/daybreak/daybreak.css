@@ -146,3 +146,14 @@
   .day-guide { --guide-height:min(520px,calc(78dvh - 74px)); }
   .day-guide.moss-page { height:min(730px,calc(100dvh - 64px)); max-height:calc(100dvh - 64px); }
 }
+
+/* Keep all ten swatches on one line at the normal guide width. */
+.day-guide .day-content:has(.ma2-face) { gap:6px; }
+.day-guide .ma2-face { gap:3px; }
+.day-guide .ma2-face .ma2-swatch { min-width:0; height:36px; }
+.day-guide .ma2-face .ma2-swatch--shape,.day-guide .ma2-face .ma2-swatch--color { width:36px; padding:0; }
+.day-guide .ma2-face .ma2-swatch--name { padding:0 10px; height:32px; }
+.day-guide .ma2-face .ma2-face__label { margin-top:1px!important; }
+.day-guide .ma2-face + p { font-size:12px; }
+.day-guide .moss-page__field[data-moss-relay] { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; align-items:center; }
+.day-guide .moss-page__field[data-moss-relay] span { grid-column:2; }

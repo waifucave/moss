@@ -59,8 +59,8 @@ async function preview() {
       "agent.recent": () => ({}), "agent.options": () => ({ known: true, models: [model], default: { model: model.id } }),
     });
     createRoot(host).render(<TestLayer runtime={runtimeWith({ core: () => core })}><div className="cl-window__dialog">
-      {step === "project" ? <section className="cl-first-project"><button className="cl-new-session__button">Skip</button>
-        <NewSession layout="panel" firstProject onStarted={noop} /></section> :
+      {step === "project" ? <section className="cl-first-project">
+        <NewSession layout="panel" firstProject onSkip={noop} onStarted={noop} /></section> :
         <SettingsModal section="devices" item="setup-join" values={VALUES} onSection={noop} onClose={noop} onChange={noop}
           onOpenLanguage={noop} onPairJoin={noop} onOpenSetup={noop} />}
     </div></TestLayer>);

@@ -767,3 +767,5 @@
 }
 .cl-settings__join .cl-settings__control { flex-wrap: wrap; }
 .cl-settings__join .cl-settings__input { min-width: 0; }
+.cl-settings.cl-settings__join { height:min(520px,100%); }
+.cl-settings__join .cl-settings__pairing { flex:1; overflow:auto; }

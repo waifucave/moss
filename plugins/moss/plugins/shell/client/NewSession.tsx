@@ -2,7 +2,7 @@
 // brings, MOSS's own `moss-code` among them), and a folder in their own computer's home, and starts it; the window then
 // shows its live tab. The folder is chosen in the app's own dialog (`ui.pick`, use `agent.start`): the page holds only a
 // token and the folder's name, never a path; `agent.start` is the person's press (`sessions.start`, one call per press).
-import { AgentMark, SessionShard, useCore, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
+import { AgentMark, ModelChoice, SessionShard, useCore, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { plain } from "./local";
 import { S } from "./strings";
@@ -62,7 +62,7 @@ export function startChoice(agent: string, options: StartOptions | undefined, re
 }
 
 /** `layout`: "page" fills the window's main column under the title bar and scrolls; "panel" lays out in whatever container it is put in (a panel or a dialog about 420 to 560 px wide), assuming nothing about the window. */
-export function NewSession({ onStarted, firstProject, initialChoice, layout = "page" }: { initialChoice?: { model?: string; effort?: string }; firstProject?: boolean; onStarted: (session: string) => void; layout?: "page" | "panel" }) {
+export function NewSession({ onStarted, firstProject, onSkip, initialChoice, layout = "page" }: { onSkip?: () => void; initialChoice?: { model?: string; effort?: string }; firstProject?: boolean; onStarted: (session: string) => void; layout?: "page" | "panel" }) {
   const core = useCore();
   const [agents, setAgents] = useState<NewSessionAgent[] | undefined>();
   const [agent, setAgent] = useState<string | undefined>();
@@ -148,13 +148,22 @@ export function NewSession({ onStarted, firstProject, initialChoice, layout = "p
         <p className="cl-new-session__detail">{firstProject ? "Choose a folder you trust. Other agents may need their own sign-in." : S.newSessionDetail}</p>
         {firstProject && <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />}
         <AgentList agents={agents} value={agent} onChange={setAgent} />
-        {agent !== undefined && <ModelRow agent={agents?.find((a) => a.id === agent)?.name ?? agent} options={options[agent]} value={choice} onChange={(v) => setMade({ agent, ...v })} />}
+        {firstProject && agent && options[agent]?.known && options[agent]?.models?.length && made?.agent === agent ?
+          <ModelChoice key={agent} scope="First session" initial={choice.model ?? ""} initialEffort={choice.effort}
+            models={options[agent]!.models!.map(m => ({
+              ...m, title: plain(m.name as never) || m.id,
+              provider: agent === "moss-code" ? m.id.split("/")[0]! : agents?.find(a => a.id === agent)?.name ?? agent,
+            }))}
+            onPick={(model, effort) => setMade({ agent, model, effort: effort ?? options[agent]?.models?.find(m => m.id === model)?.defaultEffort })} />
+          : !firstProject && agent !== undefined && <ModelRow agent={agents?.find((a) => a.id === agent)?.name ?? agent} options={options[agent]} value={choice} onChange={(v) => setMade({ agent, ...v })} />}
         {!firstProject && <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />}
-        <div className="cl-new-session__actions">
-          <StartButton disabled={!ready} onStart={() => void start()} />
-        </div>
+        {!firstProject && <div className="cl-new-session__actions"><StartButton disabled={!ready} onStart={() => void start()} /></div>}
         {error !== undefined && <p className="cl-new-session__error" role="alert">{error}</p>}
       </div>
+      {firstProject && <div className="cl-new-session__actions">
+          {onSkip && <button type="button" className="cl-new-session__button" data-skip-project="" onClick={onSkip}>Skip for now</button>}
+          <StartButton disabled={!ready} onStart={() => void start()} />
+      </div>}
     </section>
   );
 }

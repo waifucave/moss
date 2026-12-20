@@ -22,9 +22,11 @@ export function firstShard(design?: shard.MakeOptions & { seed: string }) {
 export function previewShard(picture: HTMLImageElement, design: (shard.MakeOptions & { seed: string }) | undefined, mood: shard.Mood, calm = false) {
   const dark = document.documentElement.dataset.theme === "dark" ||
     (!document.documentElement.dataset.theme && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
-  const svg = shard.botLiveSVG(firstShard(design), { size: 116, mood, piece: dark ? "#f6f4ee" : "#282520" }).replaceAll("infinite", "1");
+  const svg = shard.botLiveSVG(firstShard(design), { size: 116, mood, piece: dark ? "#f6f4ee" : "#282520" });
   const still = calm || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(still ? svg.replaceAll(/animation:([^";]+)/g, "animation:$1 paused") : svg);
+  // Only replace the kit's iteration count. A broad animation declaration match
+  // can cross the end of its reduced-motion CSS and corrupt the next SVG tag.
+  picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replaceAll(" infinite", still ? " 1 paused" : " 1"));
 }
 
 let serial = 0;
