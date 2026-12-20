@@ -2,12 +2,15 @@ package com.waifucave.moss.phone.ui
 
 import android.graphics.LinearGradient
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -21,6 +24,8 @@ internal class FaceGlow private constructor(private val material: String, privat
     private var light = Color.Unspecified
     private var shade = Color.Unspecified
     private val edge = Stroke(width = bounds.width * .05f)
+    private var rimPath: Path? = null
+    private var triedRim = false
     private val fold = if (material == "fold") Path().apply {
         moveTo(bounds.left + .2f * bounds.width, bounds.bottom)
         lineTo(bounds.right, bounds.top + .2f * bounds.height)
@@ -39,9 +44,31 @@ internal class FaceGlow private constructor(private val material: String, privat
                 clipPath(outline) { drawPath(fold, shade) }
             } else {
                 drawPath(outline, checkNotNull(brush))
-                if (rim != Color.Unspecified) clipPath(outline) { drawPath(outline, rim, style = edge) }
+                if (rim != Color.Unspecified) {
+                    if (!triedRim) {
+                        rimPath = innerRim(outline)
+                        triedRim = true
+                    }
+                    val border = rimPath
+                    if (border != null) drawPath(border, rim)
+                    else clipPath(outline) { drawPath(outline, rim, style = edge) }
+                }
             }
         }
+    }
+
+    // The animation transforms the same outline. Intersect its stroke with the body once,
+    // instead of rasterizing a fresh clip and stroke on every display tick.
+    private fun innerRim(outline: Path): Path? {
+        val body = outline.asAndroidPath()
+        val border = android.graphics.Path()
+        val pen = Paint().apply {
+            style = Paint.Style.STROKE
+            strokeWidth = edge.width
+        }
+        if (!pen.getFillPath(body, border)) return null
+        if (!border.op(body, android.graphics.Path.Op.INTERSECT) || border.isEmpty) return null
+        return border.asComposePath()
     }
 
     private fun prepare(fill: String) {
