@@ -336,7 +336,7 @@ struct VAButton: View {
     var body: some View {
         let to = VisualLinks.destination(action, shown: label)
         let allowed = VisualLinks.sends(action) ? block.canSend : VisualLinks.opens(action) ? (block.canOpen && to != nil) : true
-        let primary = (variant ?? (form != nil ? .primary : .secondary)) == .primary
+        let primary = (variant ?? (form?.buttons == 1 ? .primary : .secondary)) == .primary
         // A primary button is filled with its own colour, else the card's accent, else the text's colour; a secondary one is
         // outlined in its own colour only. The fill determines the ink.
         let pin = color?.rawValue ?? inherited
