@@ -92,8 +92,8 @@ class CodingProjectsTest {
 class ProjectScreensTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun open(screen: AppLaunch.Screen): FakeEngineClient {
-        val launch = FakeLaunch.of(screen, FakeEngineClient.Scenario.projects).still()
+    private fun open(screen: AppLaunch.Screen, scenario: FakeEngineClient.Scenario = FakeEngineClient.Scenario.projects): FakeEngineClient {
+        val launch = FakeLaunch.of(screen, scenario).still()
         val client = launch.client()
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
@@ -102,6 +102,17 @@ class ProjectScreensTest {
         }
         compose.waitForIdle()
         return client
+    }
+
+    @Test fun theFirstCardAfterHistoryOpensClearOfTheComposer() {
+        val client = open(AppLaunch.Screen.session, FakeEngineClient.Scenario.quiet)
+        compose.onNodeWithTag("session-title", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Deny").assertDoesNotExist()
+        compose.runOnIdle { client.raise(SampleData.cards.single { it.session == "c2" }) }
+        compose.mainClock.advanceTimeBy(1_000)
+        val deny = compose.onNodeWithContentDescription("Deny").assertIsDisplayed()
+        val composerTop = compose.onNodeWithTag("composer-area").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(deny.fetchSemanticsNode().boundsInRoot.bottom <= composerTop)
     }
 
     @Test fun createThenFinishKeepsTheConversation() {

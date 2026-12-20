@@ -231,11 +231,7 @@ fun ConversationScreen(
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
     // A card whose place in the conversation changed (a message came in above it) waits again before it takes a press.
     val cardPlaces = rows.withIndex().filter { it.value is Item.CardItem }.associate { (it.value as Item.CardItem).card.id to it.index }
-    var lastPlaces by remember { mutableStateOf(cardPlaces) }
-    LaunchedEffect(cardPlaces) {
-        for ((id, at) in cardPlaces) if (lastPlaces[id] != null && lastPlaces[id] != at) cards.cards.firstOrNull { it.id == id }?.let(cards::rearm)
-        lastPlaces = cardPlaces
-    }
+    var lastPlaces by remember(model) { mutableStateOf(cardPlaces) }
     val latest = rememberUpdatedState(itemCount)
     var following by rememberSaveable(model) { mutableStateOf(!startsAtTop && scrollTo == null) }
     var seenAnswer by rememberSaveable(model) { mutableStateOf(model.answerRevision) }
@@ -271,8 +267,19 @@ fun ConversationScreen(
         }
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
-    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, busy, model.sentRevision) {
+    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, busy, model.sentRevision, cardPlaces) {
+        // The card list and history can arrive in either order. When the first card arrives
+        // after history, the previous end is still above it. Follow once before the newly
+        // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
+        val firstCards = lastPlaces.isEmpty() && cardPlaces.isNotEmpty()
+        for ((id, at) in cardPlaces) if (lastPlaces[id] != null && lastPlaces[id] != at) cards.cards.firstOrNull { it.id == id }?.let(cards::rearm)
+        lastPlaces = cardPlaces
         if (rows.isEmpty()) return@LaunchedEffect
+        if (firstCards && following && !list.isScrollInProgress && !startsAtTop && scrollTo == null) {
+            waitingCards.forEach(cards::rearm)
+            scrollToEnd()
+            return@LaunchedEffect
+        }
         if (handledSend != model.sentRevision) {
             handledSend = model.sentRevision
             positioned = true
