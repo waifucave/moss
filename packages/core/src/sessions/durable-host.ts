@@ -207,6 +207,7 @@ export interface EarlierLog {
 
 export interface SessionMeta {
   meta: 1;
+  project?: SessionView["project"];
   id: string;
   kind: SessionKind;
   bot?: string;
@@ -1032,6 +1033,7 @@ export class DurableSessionHost implements SessionHost {
       // A log whose meta was lost or unreadable: it is this session's, so it is picked up, never written over.
       this.#warn(`session ${id}: its log had no readable meta; it is picked up again with a new one`);
       const meta: SessionMeta = { meta: SESSION_META_VERSION, id, kind: spec.kind, startedAt: this.#clock.now(), ...specPatchOf(spec) };
+      if (spec.project) meta.project = { ...spec.project };
       if (spec.bot !== undefined) meta.bot = spec.bot;
       if (spec.parent !== undefined) meta.parent = spec.parent;
       meta.startedBy = spec.startedBy ?? derivedStarter(meta);
@@ -1062,6 +1064,7 @@ export class DurableSessionHost implements SessionHost {
     const meta: SessionMeta = { meta: SESSION_META_VERSION, id, kind: spec.kind, startedAt: now, ...specPatchOf(spec) };
     if (spec.bot !== undefined) meta.bot = spec.bot;
     if (spec.parent !== undefined) meta.parent = spec.parent;
+    if (spec.project) meta.project = { ...spec.project };
     // Who started it is the engine's, set once here: the opener's word, or what its kind, bot and parent say.
     meta.startedBy = spec.startedBy ?? derivedStarter(meta);
     // How its calls pick their computer is recorded here, at its first open, and only here: a later open of the same session
@@ -1484,7 +1487,7 @@ export class DurableSessionHost implements SessionHost {
     } else this.#dropWaiting(s, `${s.meta.title ?? id} was stopped (${reason})`);
     // A bot that let go of its conversation (archived or removed: its sessions are stopped after) is told nothing: nothing may
     // start a turn in a conversation that is leaving.
-    if (s.meta.kind === "agent" && !deleting && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop${(s.meta as { resumed?: boolean }).resumed === true ? `:${this.#logOf(s).length}` : ""}`));
+    if (reportsTurns(s.meta) && !deleting && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop${(s.meta as { resumed?: boolean }).resumed === true ? `:${this.#logOf(s).length}` : ""}`));
     this.#setStatus(s, "stopped");
     this.#settleOwed(s);
   }
@@ -2125,6 +2128,7 @@ export class DurableSessionHost implements SessionHost {
     if (s === undefined) {
       const meta: SessionMeta = {
         meta: SESSION_META_VERSION, id: view.id, kind: view.kind, startedAt: view.startedAt, computer: view.computer,
+        ...(view.project ? { project: { ...view.project } } : {}),
         ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.parent === undefined ? {} : { parent: view.parent }),
       };
       for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer"] as const) if (view[k] !== undefined) meta[k] = view[k];
@@ -2679,7 +2683,7 @@ export class DurableSessionHost implements SessionHost {
     // next start): one per turn end, named by the turn's start, so a retry is taken once. A stop reports on its own.
     // A turn that ended by itself while a stop was on its way (it finished first) still reports, before the stop's own.
     const finishedFirst = s.stopping === true && (end.reason === "end_turn" || end.reason === "refusal");
-    if (s.meta.kind === "agent" && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
+    if (reportsTurns(s.meta) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
       this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`));
     }
     // If the disk refuses it, the turn has still ended, and a restart records it interrupted.
@@ -2744,7 +2748,7 @@ export class DurableSessionHost implements SessionHost {
     const parent = s.meta.parent === undefined ? undefined : this.#sessions.get(s.meta.parent);
     const bot = s.meta.bot ?? parent?.meta.bot;
     return {
-      to: s.meta.parent ?? (bot === undefined ? "" : mainSessionIdFor(bot)),
+      to: s.meta.project?.id ?? s.meta.parent ?? (bot === undefined ? "" : mainSessionIdFor(bot)),
       ...(bot === undefined ? {} : { bot }),
       input: {
         from: "task-notification",
@@ -2753,7 +2757,7 @@ export class DurableSessionHost implements SessionHost {
         stopReason: stopReason === "end_turn" && end.reason === "interrupted" ? "cancelled" : stopReason,
         // Capped: an agent's report is data its bot reads, never a way to fill its context; the whole is in its transcript.
         text: agentReportText(end.text ?? ""),
-        transcript: `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`,
+        transcript: s.meta.project ? `agents/${s.meta.id}/acp.ndjson` : `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`,
         ...(end.usage === undefined ? {} : { usage: { inputTokens: end.usage.inputTokens, outputTokens: end.usage.outputTokens } }),
         deliveryId: deliveryId.slice(0, DELIVERY_ID_MAX),
       },
@@ -2847,7 +2851,8 @@ export class DurableSessionHost implements SessionHost {
   /** Where an owed delivery goes now: its session while it takes messages, else its bot's main conversation. */
   #owedTarget(owed: Owed): string | undefined {
     const to = this.#sessions.get(owed.to);
-    if (to !== undefined && !isEnded(to.view.status) && !to.stopping) return owed.to;
+    if (to !== undefined && !to.stopping && (!isEnded(to.view.status) ||
+        (to.meta.project?.id === to.meta.id && this.#resumable(to)))) return owed.to;
     if (to !== undefined && (seenDelivery(to.deliveryIds, owed.input.deliveryId) !== undefined || this.#tookFromLog(to, owed.input.deliveryId))) return owed.to;
     const bot = owed.bot ?? to?.meta.bot ?? (to?.meta.parent === undefined ? undefined : this.#sessions.get(to.meta.parent)?.meta.bot);
     const main = bot === undefined ? undefined : this.#sessions.get(mainSessionIdFor(bot));
@@ -3087,7 +3092,7 @@ export class DurableSessionHost implements SessionHost {
       this.#putBack(s, wentBack);
       if (meta.kind === "agent" || meta.kind === "coding") this.#oweCutOff(s, replay, wentBack);
       // An agent cut off by a crash: its bot is told, once (the same report a clean stop would have owed is not owed twice).
-      if (meta.kind === "agent" && replay.runningSeq >= 0) {
+      if (reportsTurns(meta) && replay.runningSeq >= 0) {
         this.#owe(s, this.#report(s, "cancelled", { reason: "interrupted", text: `Cut off: MOSS stopped unexpectedly while it worked (a crash). ${s.queue.length > 0 || s.pending.length > 0 ? "The cut turn was not resumed; a message waiting for it starts its next turn." : "It was not resumed; message it to go on."}` }, `${ENGINE_DELIVERY_PREFIX}report:${meta.id}:${replay.runningSeq}`));
       }
       this.#tryRecord(s, { type: "turn_ended", end: { reason: "interrupted" } });
@@ -3351,6 +3356,11 @@ function specPatchOf(spec: SessionSpec): Pick<SessionMeta, "computer"> & Partial
   return out;
 }
 
+// Project membership never makes a coding session a disposable child. Only the report destination changes.
+function reportsTurns(meta: SessionMeta): boolean {
+  return meta.kind === "agent" || (meta.kind === "coding" && meta.project !== undefined && meta.project.id !== meta.id);
+}
+
 function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number, failure?: SessionFailure): SessionView {
   return {
     id: meta.id,
@@ -3371,6 +3381,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.level === undefined ? {} : { level: meta.level }),
     ...(meta.root === undefined ? {} : { root: meta.root }),
     ...(meta.routine === undefined ? {} : { routine: meta.routine }),
+    ...(meta.project ? { project: { ...meta.project } } : {}),
     ...(meta.definition === undefined ? {} : { definition: meta.definition }),
     ...(meta.earlier === undefined || meta.earlier.length === 0 ? {} : { rebasedAt: meta.earlier[meta.earlier.length - 1]!.at }),
   };

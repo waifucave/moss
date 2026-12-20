@@ -148,6 +148,7 @@ export async function verifyUserMessage(
 }
 
 export interface SessionSpec {
+  project?: SessionView["project"];
   id?: string;
   kind: SessionKind;
   bot?: string;

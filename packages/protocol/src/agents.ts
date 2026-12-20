@@ -69,6 +69,7 @@ export const AgentBackendView = z.object({
   placement: z.enum(["local", "cloud"]),
   /** Whether a person can open a session with it (`agent.start`). False for a backend only a turn's own subagents use. */
   userStartable: z.boolean().default(true),
+  canOrchestrate: z.boolean().optional(),
   /** Per computer: installed, its version, sandboxed there, and the marks that apply there. */
   computers: z.array(z.object({
     computer: ComputerName,
@@ -189,6 +190,7 @@ export const AGENTS_METHODS = {
       root: TreePath,
       model: utf16(200).optional(),
       effort: utf16(32).optional(),
+      projectName: utf16(120, 1).optional(),
       definition: utf16(128).optional(),
       prompt: utf16(1_000_000).optional(),
     }),

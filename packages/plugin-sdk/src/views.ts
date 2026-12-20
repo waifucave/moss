@@ -19,6 +19,10 @@ export type BotView = {
 };
 
 export type SessionView = {
+  project?: {
+    id: string;
+    name: string;
+  };
   id: string;
   kind: "bot" | "side-thread" | "agent" | "coding";
   bot?: string;
