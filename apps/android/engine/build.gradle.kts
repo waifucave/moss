@@ -40,6 +40,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(libs.firebase.messaging)
     api(project(":shared"))
     // The binding calls the core through JNA (the aar carries JNA's own native part for each ABI).
     implementation(libs.jna) { artifact { type = "aar" } }

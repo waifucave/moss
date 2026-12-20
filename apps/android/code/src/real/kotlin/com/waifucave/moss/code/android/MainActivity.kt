@@ -29,8 +29,8 @@ class MainActivity : ComponentActivity() {
     private val keeper by lazy { BackgroundKeeper(this, foreground, PhoneApp.code) }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* granted or not, the service runs */ }
 
-    override fun onStart() { super.onStart(); keeper.onStart() }
-    override fun onStop() { keeper.onStop(isChangingConfigurations); super.onStop() }
+    override fun onStart() { super.onStart(); keeper.onStart(); Engines.client(this, PhoneApp.code).pushForeground(true) }
+    override fun onStop() { Engines.client(this, PhoneApp.code).pushForeground(false); keeper.onStop(isChangingConfigurations); super.onStop() }
 
     /** Once, the first time the bar has something on it: the permission the keep-current line needs. A refusal changes nothing else. */
     private fun askNotifications() {
