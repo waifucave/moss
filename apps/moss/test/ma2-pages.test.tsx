@@ -1150,6 +1150,9 @@ describe("the side panel's routines", () => {
     // And taking the model out again sends nulls.
     await click(row("juniper-inbox").querySelector("[data-routine-edit]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-model]") !== null && (row("juniper-inbox").querySelector("[data-routine-model]") as HTMLSelectElement).value === "anthropic/claude-sonnet");
+    // The model can be displayed before either asynchronous read finishes.
+    // Save is disabled until the instructions arrive, and effort needs the model list.
+    await until(() => row("juniper-inbox").querySelector("[data-routine-save]:enabled") !== null && row("juniper-inbox").querySelectorAll("[data-routine-model] option").length > 1 && row("juniper-inbox").querySelector("[data-routine-effort]") !== null);
     await act(async () => { fireEvent.change(row("juniper-inbox").querySelector("[data-routine-model]")!, { target: { value: "" } }); });
     await click(row("juniper-inbox").querySelector("[data-routine-save]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-form]") === null);
