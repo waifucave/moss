@@ -577,13 +577,16 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
           cargo test -p vectorcraft-engine --lib moss_text_ink_tests
           cargo test -p vectorcraft-ui-egui --lib moss_toolbar_fit_tests
-      - name: PdfCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts)
+      - name: PdfCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the tool bar fits its panel)
         if: env.EDITOR_ID == 'pdfcraft'
         working-directory: .craft-work/pdfcraft
         run: |
           set -euo pipefail
           test -n "${CRAFT_FONTS_DIR:-}" && test "${CRAFT_FONTS_REQUIRED:-}" = 1
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
           cargo test -p pdfcraft-fonts --lib moss_text_ink_tests
+          cargo test -p pdfcraft-ui-egui --lib moss_toolbar_fit_tests
       - name: LightCraft's MOSS patch tests (text draws ink with the built-in craft-fonts faces, no system fonts; the bottom bar fits its panel)
         if: env.EDITOR_ID == 'lightcraft'
         working-directory: .craft-work/lightcraft
