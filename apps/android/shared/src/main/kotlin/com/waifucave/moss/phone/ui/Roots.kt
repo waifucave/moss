@@ -208,6 +208,12 @@ fun MossApp(
         }
     }
 
+    val alert = AlertDestination.route
+    LaunchedEffect(alert, paired) {
+        if (sample == null && paired == true && alert != null && alert.host != activeHost?.id) {
+            runCatching { client.selectHost(alert.host) }.onSuccess { applyHostChange(it, null, false) }
+        }
+    }
     LaunchedEffect(client) {
         if (restoreOnLaunch) {
             val current = runCatching { pairing.restore() }.getOrNull()
@@ -296,6 +302,17 @@ fun MossApp(
                 val recent = remember { RecentConversation(context, "bots", hostID, sample == null) }
                 LaunchedEffect(bots) { bots.run() }
                 var opened by remember { mutableStateOf(hostEpoch == 0 && launch.screen != AppLaunch.Screen.home) }
+                LaunchedEffect(alert, hostID, bots.rows) {
+                    if (sample == null && alert != null && alert.host == hostID) {
+                        val row = bots.rows.firstOrNull { it.id == alert.bot } ?: return@LaunchedEffect
+                        opened = true
+                        showNewBot = false
+                        stack.clear()
+                        stack.add(MossDest.Home)
+                        stack.add(MossDest.Conversation(row.bot))
+                        AlertDestination.route = null
+                    }
+                }
                 val top = stack.last()
                 LaunchedEffect(bots.rows, top) {
                     if (top is MossDest.Conversation && recent.id != top.bot.id) recent.id = top.bot.id
@@ -475,6 +492,12 @@ fun MossCodeApp(
         }
     }
 
+    val alert = AlertDestination.route
+    LaunchedEffect(alert, paired) {
+        if (sample == null && paired == true && alert != null && alert.host != activeHost?.id) {
+            runCatching { client.selectHost(alert.host) }.onSuccess { applyHostChange(it, null, false) }
+        }
+    }
     LaunchedEffect(client) {
         if (restoreOnLaunch) {
             val current = runCatching { pairing.restore() }.getOrNull()
@@ -616,6 +639,17 @@ fun MossCodeApp(
                                 conversation.send()
                             }
                         } finally { starting = false }
+                    }
+                }
+                LaunchedEffect(alert, hostID, sessions.sessions) {
+                    if (sample == null && alert != null && alert.host == hostID) {
+                        val row = sessions.sessions.firstOrNull { it.id == alert.session } ?: return@LaunchedEffect
+                        page = PhoneTab.Home
+                        showEditor = false
+                        stack.clear()
+                        stack.add(CodeDest.Home)
+                        selectOnBar(stack, row)
+                        AlertDestination.route = null
                     }
                 }
                 LaunchedEffect(shownSession) { bar.show(shownSession) }
