@@ -437,6 +437,19 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
+  test("the open conversation appears when the engine starts serving it without switching bots", async () => {
+    const r = await draw(view(), { waiting: true });
+    try {
+      expect(r.container.textContent).toContain("Waiting for the engine");
+      window.moss!.conversation = async () => ({ bot: "juniper", hasMore: false, messages: [
+        { id: "first", from: "bot", text: "The first page arrived", at: Date.now() },
+      ] });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+      expect(r.container.textContent).toContain("The first page arrived");
+      expect(r.container.textContent).not.toContain("Waiting for the engine");
+    } finally { r.unmount(); }
+  });
+
   test("a failed turn shows Try again while it is the last thing; one press asks for it once, and an older failure offers none", async () => {
     retried = [];
     const failed = { id: "f1", from: "note" as const, text: "The turn ended with an error.", at: Date.now(), failed: true as const };

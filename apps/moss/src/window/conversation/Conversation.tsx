@@ -105,14 +105,25 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
       setMessages([]);
       setPressWhy(undefined);
     }
-    void bridge().conversation(id).then((page) => {
+    // The bot record can arrive before its conversation is served. Keep the
+    // subscription live while waiting for the first page, even across a reconnect.
+    let wake: ReturnType<typeof setTimeout> | undefined;
+    let delay = 250;
+    const readPage = async () => {
+      const page = await bridge().conversation(id);
       if (!live) return;
-      if ("waiting" in page) { setState("waiting"); return; }
+      if ("waiting" in page) {
+        setState("waiting");
+        wake = setTimeout(readPage, delay);
+        delay = Math.min(delay * 2, 10_000);
+        return;
+      }
       more.current = { ...(page.before !== undefined ? { before: page.before } : {}), hasMore: page.hasMore && page.before !== undefined, loading: false, gen };
       setOlder(more.current.hasMore ? "idle" : "start");
       setMessages((now) => (again ? page.messages : merge(page.messages, now)));
       setState("ready");
-    });
+    };
+    void readPage();
     const off = bridge().onMessage((bot, m) => {
       if (bot !== id) return;
       if (!known.current.has(m.id)) {
@@ -130,7 +141,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
       });
     });
     bridge().markRead(id);
-    return () => { live = false; off(); };
+    return () => { live = false; clearTimeout(wake); off(); };
   }, [id, rereads]);
   /** Reads the page before the oldest message shown and puts it in above, keeping the scroll where it was. */
   const loadOlder = async (): Promise<void> => {
@@ -527,7 +538,8 @@ function TurnDots() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.fillStyle = ink;
         for (let i = 0; i < 3; i++) {
-          const phase = (tick + 12 - i * 2) % 12;
+          // One wave per second regardless of the shared paint cadence.
+          const phase = (tick * 12 / ACTIVE_FPS + 12 - i * 2) % 12;
           const rise = calm() || phase > 5 ? 0 : 10 * Math.sin(Math.PI * phase / 5);
           ctx.beginPath();
           ctx.arc(9 + 22 * i, 23 - rise, 6.5, 0, 2 * Math.PI);

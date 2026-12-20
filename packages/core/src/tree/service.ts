@@ -35,6 +35,7 @@ import { pathKey } from "../fence/fold";
 import type { PeerFolderDecision, PeerPassBy } from "../fence/peer-floor";
 import { checkActFence, type ActFence } from "./fencing";
 import type { StdinPort } from "../fence/spawn";
+import { point } from "../loop-watch";
 import { mountTrace, mountTraceOn } from "../mount/trace";
 import { TOOL_INPUT_CLOSED, ToolInput } from "./tool-input";
 import { TOOL_INPUT_MAX_BYTES } from "@waifucave/moss-protocol";
@@ -509,7 +510,9 @@ export class TreeService {
     if (tools?.peerFolder === undefined) throw new ContractError("refused", "this environment gives no write grants to other environments' commands");
     const holder = this.#o.holder.name;
     const reals: string[] = [];
+    point("live folder grant: resolving folders");
     for (const folder of folders) reals.push(await this.#o.holder.realFolder(folder, call));
+    point("live folder grant: folders resolved");
     // Repeated or nested, judged on the folders themselves: their real paths (a link resolved), compared as this disk
     // compares names (`Proj` is `proj` where the volume folds case).
     const keys = reals.map((r) => pathKey(r, this.#o.holder.os));
@@ -521,6 +524,7 @@ export class TreeService {
       throw new ContractError("refused", "a read-only command needs no write grant", { reason: "read_only" });
     }
     const params = { folders: folders, command: command };
+    point(call.answer ? "live folder grant: checking answer" : "live folder grant: judging request");
     const pass = await judgePeer({
       computer: holder, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
       method: "tree.grant", params, as: call.as, now: this.#o.clock.now(),
@@ -533,6 +537,7 @@ export class TreeService {
         verdict = this.#o.reviewer ? await this.#o.reviewer({ computer: holder, method: "tree.grant", params, as: call.as, effect: "execute" }) : "unavailable";
       } catch { verdict = "unavailable"; }
     }
+    point("live folder grant: checking folder policy");
     const ds = reals.map((real) => tools.peerFolder!({ holder, folder: real, by: pass.by, level: pass.level, readOnly: false, ...(verdict === undefined ? {} : { verdict }) }));
     // One folder that needs the person: the one card, naming every folder, and their one answer for them all.
     const ask = ds.find((d) => "ask" in d);
@@ -545,6 +550,7 @@ export class TreeService {
       grants.push({ grant: g.id, folder: folders[i]!, expiresAt: g.expiresAt });
     });
     if (grants.length === 0) throw new ContractError("refused", why ?? `${holder} gives this command no write grant`, { reason: "not_granted" });
+    point("live folder grant: ready");
     return { grants };
   }
 

@@ -270,6 +270,47 @@ async function checkLayers(page, id) {
 /** The most (of 255) that a pixel just outside a layer's edge may differ from the ground (the same pixels with the list's text hidden): a text pixel there would be a line meeting the edge hard. */
 const EDGE_GROUND = 24;
 
+// An opaque title or icon cuts a sharp hole in the difference of two
+// translucent pictures. Isolate the backing for these paired samples only.
+// Keep its layout and all pixels under it. The saved story and the hit,
+// overlap, tab and border checks still see every control.
+const backingStyle = ".cl-window__bar > * { opacity: 0 !important; transition: none !important }";
+
+/** Separate the broad colour the glass picks up from the edges of letters.
+ *  Measure both the largest change and the sharpest change across
+ *  a text stroke (one through four CSS pixels, in either axis). A solid
+ *  stripe with a crisp edge scores its full contrast, even at one pixel.
+ *  This runs in the page, where the pictures have the display's scale. */
+async function barContrast([normal, ground]) {
+  const load = async (data) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + data;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    return ctx.getImageData(0, 0, img.width, img.height);
+  };
+  const [a, b] = await Promise.all([load(normal), load(ground)]);
+  if (a.width !== b.width || a.height !== b.height) throw new Error("bar reference changed size");
+  const stride = 4 * a.width;
+  let peak = 0, edge = 0;
+  for (let y = 0; y < a.height; y++) for (let x = 0; x < a.width; x++) {
+    for (let c = 0; c < 3; c++) {
+      const i = y * stride + 4 * x + c;
+      const d = a.data[i] - b.data[i];
+      peak = Math.max(peak, Math.abs(d));
+      for (let n = 1; n <= 4 * devicePixelRatio; n++) {
+        if (x >= n) edge = Math.max(edge, Math.abs(d - (a.data[i - n * 4] - b.data[i - n * 4])));
+        if (y >= n) edge = Math.max(edge, Math.abs(d - (a.data[i - n * stride] - b.data[i - n * stride])));
+      }
+    }
+  }
+  return { peak, edge };
+}
+
 /** Pixel check of two bands, in a screen that has a pinned card: the 6 px just below the card's bottom edge (its list-facing side), and the 6 px of the
  *  bar just above its rule. Each is shot as it is and again with the list's text hidden (the ground); no pixel may differ by more than EDGE_GROUND. */
 async function checkEdgePixels(page, id) {
@@ -412,15 +453,20 @@ async function checkTabRule(page, id) {
   return { has: true, ...res };
 }
 
-/** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. No
- *  pixel of the bar may differ by more than a trace between the two: what scrolls under the bar does not read through it. */
+/** The same 14 px ink line against the empty backing in every story.
+ *  Check for a readable edge anywhere along or beside the line. */
 async function checkBarBacking(page, id) {
   const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
   if ((await bar.count()) === 0) return { has: false };
   const box = await bar.boundingBox();
   if (!box) return { has: false };
   const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
-  const without = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+  const { frost, cover } = await bar.evaluate((e) => ({
+    frost: getComputedStyle(e).backdropFilter,
+    cover: getComputedStyle(e).getPropertyValue("--cl-bar-cover").trim(),
+  }));
+  const style = cover === "92%" ? backingStyle : undefined;
+  const without = await page.screenshot({ clip, style, animations: "disabled", caret: "hide" });
   await page.evaluate((id) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
     const bar = story.querySelector(".cl-window__bar");
@@ -430,27 +476,24 @@ async function checkBarBacking(page, id) {
     line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:var(--moss-color-text)`;
     main.append(line);
   }, id);
-  const withLine = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+  const withLine = await page.screenshot({ clip, style, animations: "disabled", caret: "hide" });
+  // A positive control on the pinned transcript in both colour schemes.
+  // Removing just the blur must make the very same line fail the limit.
+  const control = PINNED.has(id) && cover === "92%";
+  if (control) await bar.evaluate(e => e.style.setProperty("backdrop-filter", "none", "important"));
+  const sharp = control && await page.screenshot({ clip, style, animations: "disabled", caret: "hide" });
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
-  const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
-  const worst = await page.evaluate(async ([a, b]) => {
-    const load = async (b64) => {
-      const img = new Image();
-      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
-      const c = document.createElement("canvas");
-      c.width = img.width; c.height = img.height;
-      const g = c.getContext("2d");
-      g.drawImage(img, 0, 0);
-      return g.getImageData(0, 0, img.width, img.height).data;
-    };
-    const [x, y] = [await load(a), await load(b)];
-    let max = 0;
-    for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
-    return max;
-  }, [without.toString("base64"), withLine.toString("base64")]);
-  return { has: true, worst, frost };
+  if (sharp) {
+    const bare = await page.screenshot({ clip, style, animations: "disabled", caret: "hide" });
+    await bar.evaluate(e => e.style.removeProperty("backdrop-filter"));
+    const plain = await page.evaluate(barContrast, [sharp.toString("base64"), bare.toString("base64")]);
+    if (plain.edge <= BAR_TRACE) throw new Error(`${id}: unblurred control failed to expose the ink line (${plain.edge})`);
+    console.log(`  ${id}: unblurred line edge ${plain.edge} of 255`);
+  }
+  const { peak, edge } = await page.evaluate(barContrast, [withLine.toString("base64"), without.toString("base64")]);
+  return { has: true, worst: cover === "92%" ? edge : peak, peak, frost };
 }
-/** The most a line under the bar may change the bar's pixels (of 255): a trace, never a readable line. */
+/** Maximum contrast at the edge of a line beneath the bar, in any channel. */
 const BAR_TRACE = 8;
 
 /** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
@@ -769,7 +812,7 @@ for (const [themeAt, theme] of themes.entries()) {
       const backing = await checkBarBacking(page, id);
       if (backing.has) {
         if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE})`);
-        else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255 (backdrop-filter: ${backing.frost})`);
+        else console.log(`  ${theme}/${id}: bar backing, line edge ${backing.worst} of 255, total tint change ${backing.peak} (backdrop-filter: ${backing.frost})`);
         if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
       }
     }

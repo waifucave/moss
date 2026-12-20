@@ -8,8 +8,9 @@ import type { BotFace } from "../../shared/view";
 /** Whether faces hold still (the renders; the system's reduced-motion setting is the kit's own default otherwise). */
 export { faceMotion };
 
-// The header, list and turn dots share the display's frame slots.
-export const ACTIVE_FPS = 12;
+// Four refreshes per slot on a 60 Hz display. Leave room for compositing
+// the frosted header without advancing the face's time-based motion faster.
+export const ACTIVE_FPS = 15;
 faceMotion.activeFps = ACTIVE_FPS;
 
 export function Face(props: { name: string; face?: BotFace; mood: Mood; size: number; surface?: "list" | "page" | "header" }) {
