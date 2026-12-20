@@ -366,7 +366,7 @@ export interface LayerBridge {
   holdAwake?(held: boolean, opts?: { survivesQuit?: true }): void;
   /** Parts no longer shown: their mounts, and everything under them, are dropped. */
   release(mounts: readonly string[]): void;
-  /** A fresh single-use URL for a child frame whose layer stopped. */
+  /** A fresh URL for a stopped child. For the calling frame itself only its parent gets the URL. */
   reload(child: string): Promise<string | undefined>;
   /** A child frame far from the screen a while goes to sleep; `wake` brings it back with a fresh single-use URL. */
   /** Answers whether it did (`false`: a frame holding unsaved work is not put to sleep); a bridge that answers nothing sleeps it. */

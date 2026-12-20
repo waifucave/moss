@@ -1975,6 +1975,12 @@ export function useTabTitle(title: string | undefined): void {
   useEffect(() => () => latest.current?.(null), []);
 }
 
+/** Restart a frame entry after discarding its work. Its parent replaces the document. */
+export function useRestartFrame(): () => void {
+  const { mount } = usePart();
+  return useCallback(() => { void rt().bridge.reload(mount); }, [mount]);
+}
+
 /** How many parts of this document hold unsaved work now, and how many of those are to be asked about (no `survivesQuit`):
  *  the frame holds (`bridge.holdAwake`) from the first to the last, as one that asks while any part asks. */
 let holding = 0;
