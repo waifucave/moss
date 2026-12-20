@@ -91,6 +91,7 @@ import { ffiLib, ffiPtr } from "../platform/ffi";
 import { launcherProblemLater } from "./windows-launcher";
 import { findGitBash, gitBashSourcesFor, type GitBashSources } from "./git-bash";
 import { blocking, during, point } from "../loop-watch";
+import { runProfile } from "./win-profile";
 /** Whether the person (this process) can change a file's permissions (WRITE_DAC): the test for a moved store's credential file a
  *  deny can be stamped on. `fs.access(W_OK)` on Windows reads only the read-only attribute, never the ACL, so the file is opened
  *  for WRITE_DAC itself; only "access denied" is a no (`canChangePermissions`: a lock is tried again, then the stamp decides and a failed
@@ -743,6 +744,11 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     processStart: processStartTime,
     async exec(argv, x = {}) {
       try {
+        if (process.platform === "win32" && argv[0] === launcher && argv[1] === "profile" &&
+            (argv[2] === "grant" || argv[2] === "status") && x.stdin === undefined) {
+          return await during(argv[2] === "grant" ? "win fence: profile grant worker" : "win fence: profile status worker",
+            () => runProfile(launcher, argv.slice(1), env, x.timeoutMs ?? 120_000));
+        }
         const p = Bun.spawn([...argv], { stdin: x.stdin === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true, env });
         if (x.stdin !== undefined && p.stdin) { p.stdin.write(x.stdin); await p.stdin.end(); }
         const timer = setTimeout(() => { try { p.kill(); } catch { /* gone */ } }, x.timeoutMs ?? 120_000);
