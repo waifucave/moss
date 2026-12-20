@@ -414,20 +414,22 @@ pub fn neutral_visuals(ctx: &egui::Context) {
     let Some((fill, text)) = picked.flatten() else { return };
     let fill = fill.map(|c| egui::Color32::from_rgba_unmultiplied(c.0[0], c.0[1], c.0[2], c.0[3]));
     let text = text.map(|c| egui::Color32::from_rgba_unmultiplied(c.0[0], c.0[1], c.0[2], c.0[3]));
-    ctx.style_mut(|style| {
-        if let Some(fill) = fill {
-            style.visuals.selection.bg_fill = fill;
-            style.visuals.widgets.active.bg_fill = fill;
-            style.visuals.widgets.open.bg_fill = fill;
-            style.visuals.widgets.hovered.bg_fill = fill;
-        }
-        if let Some(text) = text {
-            style.visuals.selection.stroke = egui::Stroke::new(1.0, text);
-            style.visuals.hyperlink_color = text;
-            style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, text);
-            style.visuals.widgets.open.bg_stroke = egui::Stroke::new(1.0, text);
-        }
-    });
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        ctx.style_mut_of(theme, |style| {
+            if let Some(fill) = fill {
+                style.visuals.selection.bg_fill = fill;
+                style.visuals.widgets.active.bg_fill = fill;
+                style.visuals.widgets.open.bg_fill = fill;
+                style.visuals.widgets.hovered.bg_fill = fill;
+            }
+            if let Some(text) = text {
+                style.visuals.selection.stroke = egui::Stroke::new(1.0, text);
+                style.visuals.hyperlink_color = text;
+                style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, text);
+                style.visuals.widgets.open.bg_stroke = egui::Stroke::new(1.0, text);
+            }
+        });
+    }
 }
 
 pub fn dark() -> Option<bool> {`],
