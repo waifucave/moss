@@ -47,6 +47,42 @@ async function measure(page, session, name) {
   console.log(`CHROME_SCROLL ${name} GPU-process CPU=${cpu} fps=${elapsed.fps.toFixed(1)} p95=${elapsed.p95.toFixed(1)}ms max=${elapsed.max.toFixed(1)}ms`);
 }
 
+// Invert text-sized stripes behind the portrait. Compare the same pixels
+// across both shots, including the space between the eyes and the name.
+async function checkPortrait(page, theme) {
+  const clip = await page.evaluate(() => {
+    const bar = document.querySelector(".conversation__head").getBoundingClientRect();
+    const name = document.querySelector(".conversation__capsule").getBoundingClientRect();
+    return { x: Math.round(bar.left + bar.width / 2) - 26, y: bar.bottom + 1,
+      width: 52, height: Math.floor(name.bottom - bar.bottom - 5) };
+  });
+  const style = await page.addStyleTag({ content: `
+    .messages > * { visibility: hidden }
+    .messages { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
+  ` });
+  const shot = async () => (await page.screenshot({ clip, animations: "disabled", caret: "hide" })).toString("base64");
+  const first = await shot();
+  await style.evaluate(el => { el.textContent += ".messages { background-position: 3px 0 }"; });
+  const second = await shot();
+  await style.evaluate(el => el.remove());
+  const worst = await page.evaluate(async images => {
+    const pixels = await Promise.all(images.map(async data => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      return ctx.getImageData(0, 0, img.width, img.height).data;
+    }));
+    return pixels[0].reduce((max, value, i) => Math.max(max, Math.abs(value - pixels[1][i])), 0);
+  }, [first, second]);
+  console.log(`CHROME_PORTRAIT ${theme} maximum stripe trace ${worst}/255`);
+  if (worst > 8) throw new Error(`${theme}: text shows through the portrait (${worst}/255)`);
+}
+
 export async function chromePictures(browser, site, out, shard) {
   const session = await browser.newBrowserCDPSession();
   for (const [i, name] of ["bot-light", "code-light", "bot-dark", "code-dark"].entries()) {
@@ -133,6 +169,7 @@ export async function chromePictures(browser, site, out, shard) {
     });
     console.log(`CHROME_LAYOUT ${name} ${JSON.stringify(geometry)}`);
     if (geometry.input > 769 || geometry.top <= 0 || Math.abs(geometry.under) > 1) throw new Error(`${name}: conversation layout`);
+    if (app === "bot") await checkPortrait(page, theme);
     await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await page.waitForFunction(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
@@ -144,7 +181,8 @@ export async function chromePictures(browser, site, out, shard) {
       const header = document.querySelector(".conversation__head, .cl-window__bar");
       const editor = document.querySelector(".composer__box, .cl-composer__box");
       const capsule = document.querySelector(".conversation__capsule");
-      return (!capsule || getComputedStyle(capsule).backdropFilter === "none") &&
+      return (!capsule || (getComputedStyle(capsule).backdropFilter === "none" &&
+          getComputedStyle(header.parentElement, "::after").backdropFilter === "none")) &&
         getComputedStyle(header).backdropFilter === "none" &&
         getComputedStyle(editor, editor.matches(".cl-composer__box") ? "::before" : null).backdropFilter === "none" &&
         document.querySelector(".cl-conversation-edge").offsetHeight === 0;

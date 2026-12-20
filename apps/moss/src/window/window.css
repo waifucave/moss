@@ -289,6 +289,21 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   align-items: center;
   pointer-events: none;
 }
+/* The bar is a backdrop root. Sample the log on its own layer below the
+   header so the glass continues around the face beyond the bar's edge. */
+.conversation[data-floating]:not(:has(.card))::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  top: 0;
+  left: calc(50% - 80px);
+  width: 160px;
+  height: 122px;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(18px);
+  mask-image: radial-gradient(ellipse 80px 60px at 50% 59px, black 64%, transparent);
+}
 .conversation__who .face { filter: drop-shadow(0 3px 4px rgb(0 0 0 / 18%)); }
 .conversation__capsule {
   position: relative;
@@ -299,13 +314,14 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   margin-top: -6px;
   padding: 4px 14px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  backdrop-filter: blur(18px);
+  /* Long names can extend past the soft portrait backing. */
+  background: color-mix(in srgb, var(--surface) 98.5%, transparent);
   box-shadow: 0 1px 5px rgb(0 0 0 / 14%), inset 0 0 0 1px var(--line);
   line-height: 20px;
 }
 .conversation__capsule h1 { white-space: nowrap; overflow: hidden; min-width: 0; }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .conversation[data-floating]:not(:has(.card))::after { background: var(--bg); backdrop-filter: none; }
   .conversation__capsule { background: var(--surface); backdrop-filter: none; box-shadow: none; outline: 1px solid var(--muted); }
   .conversation__who .face { filter: none; }
 }
