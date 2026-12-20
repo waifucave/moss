@@ -146,7 +146,8 @@ the accent family neutral (selection, links and tool borders take the host's pan
 derived from the accent seed), `0008-neutral-solid.patch` makes the solid pin itself the neutral selected fill
 (the host's solid may carry the system accent), and `0007-icons-one-ink.patch` draws tool icons in one ink, not
 each group's hue, and `0009-neutral-visuals.patch` pins egui's own selection, link and widget-state visuals to
-the host's selected fill and text colours (the resolved accent can still carry a hue).
+the host's selected fill and text colours (the resolved accent can still carry a hue), and
+`0010-theme-received-test.patch` is a regression test that the host theme is received with its accent neutral.
 
 LightCraft `0001-page-palette.patch` paints the host's palette over its tokens (the photo's surround keeps the
 light pins in both appearances) and carries the theme over its own `lightcraft:theme` message; the hosted library
