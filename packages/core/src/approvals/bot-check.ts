@@ -16,6 +16,7 @@
 // (`localComputer` names this one) has its paths sent as given and marked unresolved, and the broker then asks every
 // time and never matches or saves a rule for them (the controller's ruling on #267).
 import { lstatSync, realpathSync } from "node:fs";
+import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
@@ -1234,7 +1235,7 @@ export type PathsJudgeOp = HereJudgeOp;
 /** A plugin's results land on the holder's disk, even when the session names another environment.
  *  Ownership comes from the caller and this MOSS home, never a tool name or a path suffix. The
  *  folder isn't itself overwritten. Every generated child must resolve directly under it. */
-function ownResultFiles(op: PathsJudgeOp, ctx: BotSessionContext, home: string): Set<string> | undefined {
+async function ownResultFiles(op: PathsJudgeOp, ctx: BotSessionContext, home: string): Promise<Set<string> | undefined> {
   if (!op.top || op.effect !== "write" || !op.resultFolder || op.paths[0] !== op.resultFolder || op.paths.length < 2) return;
   const caller = fenceContextFor(ctx.caller);
   if (!caller.memoryOf || caller.memoryOf !== ctx.botId) return;
@@ -1246,14 +1247,14 @@ function ownResultFiles(op: PathsJudgeOp, ctx: BotSessionContext, home: string):
       const own = ownFoldersOf(caller, base);
       return [own.ownScratch, own.ownMemory, own.ownBot].some(root => root && insideFolder(path, root));
     };
-    const realHome = realpathSync.native(home);
+    const realHome = await realpath(home);
     if (!insideOwn(op.resultFolder, home) && !insideOwn(op.resultFolder, realHome)) return;
-    const folder = resultDestination(op.resultFolder);
+    const folder = await resultDestination(op.resultFolder);
     if (!insideOwn(folder, realHome)) return;
     const files = new Set<string>();
     for (const path of op.paths.slice(1)) {
       if (dirname(path) !== op.resultFolder) return;
-      const real = resultDestination(path);
+      const real = await resultDestination(path);
       if (dirname(real) !== folder || basename(real) !== basename(path)) return;
       files.add(real);
     }
@@ -1261,16 +1262,21 @@ function ownResultFiles(op: PathsJudgeOp, ctx: BotSessionContext, home: string):
   } catch { return; }
 }
 
-function resultDestination(path: string): string {
+async function resultDestination(path: string): Promise<string> {
   const rest: string[] = [];
   let at = path;
-  while (!lstatSync(at, { throwIfNoEntry: false })) {
-    const parent = dirname(at);
-    if (parent === at) throw new Error("Missing root");
-    rest.push(basename(at));
-    at = parent;
+  for (;;) {
+    try {
+      await lstat(at);
+    } catch (e) {
+      const parent = dirname(at);
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT" || parent === at) throw e;
+      rest.push(basename(at));
+      at = parent;
+      continue;
+    }
+    return join(await realpath(at), ...rest.reverse());
   }
-  return join(realpathSync.native(at), ...rest.reverse());
 }
 
 function resultToolName(command: string, title?: string): string {
@@ -1298,7 +1304,7 @@ export function botPathsJudge(
       if (op.paths.length === 0) return;
       const held: MossApprovalRequest[] = [];
       const probe: Pick<ApprovalBroker, "request"> = { request: async (req) => { held.push(req as MossApprovalRequest); return { allowed: true, by: "level" }; } };
-      if (op.top) own = opts.mossHome && opts.fence && opts.localComputer ? ownResultFiles(op, ctx, opts.mossHome) : undefined;
+      if (op.top) own = opts.mossHome && opts.fence && opts.localComputer && op.resultFolder ? await ownResultFiles(op, ctx, opts.mossHome) : undefined;
       // Judge the actual files here, including each path the holder resolves again before opening it.
       // All other operations keep the session's original identity and unresolved-path policy.
       const check = own
@@ -1308,7 +1314,7 @@ export function botPathsJudge(
       const tool = op.effect === "read" ? "Read" : "Write";
       const paths = own && op.top ? op.paths.slice(1) : op.paths;
       for (const path of paths) {
-        if (own && (op.effect !== "write" || !own.has(resultDestination(path)))) {
+        if (own && (op.effect !== "write" || !own.has(await resultDestination(path)))) {
           throw new ContractError("refused", "The destination of a result file changed.");
         }
         const r = await check(tool, op.effect === "read" ? { file_path: path } : { file_path: path, content: "" }, { signal: signal ?? new AbortController().signal, toolUseID: "tree-transfer" } as Parameters<CanUseTool>[2]);

@@ -67,7 +67,7 @@ function judgeOn(studio: TestComputer, start: Level) {
   } as unknown as BotSessionContext;
   const fence = new MossFence({ home: studio.home, mossHome: studio.mossHome, temp: join(studio.home, "tmp") });
   const pathFolders = [join(studio.home, ".local", "bin")];
-  const sandboxOf = () => botSandboxSettings(fence.forCaller(BOT).policy(), { mossHome: studio.mossHome, userHome: studio.home, level: level.now, ownFolders: [scratch], pathFolders });
+  const sandboxOf = () => botSandboxSettings(fence.forCaller(BOT).policy(), { mossHome: studio.mossHome, userHome: studio.home, level: level.now, windows: os === "windows", ownFolders: [scratch, ctx.paths.root], pathFolders });
   const opts = fileToolCheckOptions({
     userHome: studio.home, userHomeReal: realpathSync(studio.home), mossHome: studio.mossHome, localComputer: "Studio", fence, os,
     levelOf: () => level.now,
