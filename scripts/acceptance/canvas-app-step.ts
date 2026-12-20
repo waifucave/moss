@@ -12,7 +12,7 @@
 //   2. a start through the app's door: the page's button starts a session with a model, an effort, a recent folder and a first message,
 //      the window opens that session's tab, the engine says the session runs on that model and effort, the first message is the
 //      user's own, and `agent.recent` then offers them;
-//   3. the corner control of the session's tab returns to the start page;
+//   3. the fixed canvas tab returns to the start page with the active session;
 //   4. "Open in MOSS": MOSS isn't running, so the engine asks for it to start (a marker the run answers by starting its own MOSS from
 //      source), and MOSS opens the bot's conversation.
 //
@@ -20,7 +20,7 @@
 // window; MOSS started by CA's row 4 still running):
 //   5. the start page is the canvas, and + creates a session with what it preselects (the last start's agent, model, effort and
 //      folder): the engine says the new session runs on them, and the window opens its tab;
-//   6. the tab's corner control returns to the canvas with that session's block in view;
+//   6. the fixed canvas tab returns to the canvas with that session's block in view;
 //   7. a message between two code sessions (one's SendMessage to the other, scripted through the run's fake model) shows on the
 //      line joining their blocks: the message's light on that line and both blocks' rings reacting are drawn when its
 //      session_link is heard; the line is still there after the canvas is closed and opened again (the engine's session.links);
@@ -46,10 +46,10 @@ import { SCENE_PANEL_STEP, sceneRow } from "./scene-step";
 
 export const CANVAS_START_STEP = "the start page: on a fresh home it is the bundled canvas plugin's (the shell's own new-session page, the fallback when no plugin fills `start`, shows nowhere), its + panel drawing each agent's mark (MOSS's own agent the Shards mark, the nine agent plugins theirs, a one-colour glyph drawn in its agent's colour); with the canvas switched off and no plugin filling `start`, the shell's own new-session page, a mark on each agent row, starts a session and the sidebar's New session leads back to it; with the canvas switched off and a plugin's `main` entry keyed `start` installed, that entry is the start page, drawing the same marks and, for an agent with none, the first letter on a colour";
 export const CANVAS_START_SESSION_STEP = "a start through the app's door from the start page's button: a model, an effort, a recent folder (a token, never a path) and a first message; the window opens the new session's tab, the engine says it runs on that model and effort, the first message is the user's own, and agent.recent then offers that agent, model, effort and folder";
-export const CANVAS_CORNER_STEP = "a session tab's top corner holds a plugin's control (the `session.corner` spot, given the session and its kind): pressing it returns the window to the start page";
+export const CANVAS_CORNER_STEP = "the fixed canvas tab returns to the start page with the same session as the installed plugin's session.corner entry";
 export const CANVAS_OPEN_IN_STEP = "\"Open in MOSS\" from a part of MOSS Code with MOSS not running: the engine is asked to start MOSS (it starts nothing itself in the run: a marker, answered by the run starting its own MOSS from source), and MOSS opens the bot's conversation";
 export const CANVAS_PLUS_STEP = "the canvas is MOSS Code's start page under one frosted bar (the window's: the canvas's count of sessions in the title's place, a plain + named New session at its right end, no zoom buttons or Fit), and its + creates a session with what it preselects (the last start's agent, model, effort and folder): the engine says the session runs on them, and the window opens its tab";
-export const CANVAS_BACK_STEP = "a session tab's corner control (the canvas's) returns the window to the canvas with that session's block in view";
+export const CANVAS_BACK_STEP = "the fixed canvas tab returns to the canvas with the active session's block in view";
 export const CANVAS_LINE_STEP = "a message between two code sessions shows on the line joining their blocks: the message's light on that line and both blocks' rings reacting, drawn when its session_link is heard; the line is still there after the canvas is closed and opened again (from the engine's session.links)";
 export const CANVAS_BLOCK_STEP = "after a real drag of one block, one press on another opens it, and Enter on a focused block opens it; a block's composer sends as the user (a user_message in that session), and a bot's block opens \"Open in MOSS\" (MOSS shows that bot's conversation)";
 export const CANVAS_GLASS_STEP = "the window's glass: a block panned half under the top bar passes beneath it, frosted, and a vivid colour under the window's documents (where the window's material is) shows through the sidebar in light and dark, enough to read as glass, and never through the main column";
@@ -311,17 +311,26 @@ async function sessionRow(s: Ctx): Promise<string> {
   return `the page's Start (model ${wantModel.id}, effort ${wantEffort ?? "none"}, a recent-folder token, a first message) started ${made.id} on ${detail.model} at ${detail.effort ?? "no effort"} in canvas-work; the window opened its tab; the first message arrived as the user's (${history.type}); agent.recent: ${recent.backend} ${recent.model} ${recent.effort ?? ""}, folders ${recent.roots.length}`;
 }
 
+/** Press the fixed first tab while this exact session is selected. */
+async function pressCanvasTab(s: Ctx, session: string): Promise<void> {
+  const selector = ".cl-window__bar .cl-tabs .cl-tab--start";
+  const bar = await waitDoc(s, "the fixed canvas tab", selector);
+  await bar.waitFor("the expected session tab selected", `document.querySelector('.cl-tabs [data-tab][data-selected]')?.getAttribute('data-tab') === ${JSON.stringify(session)}`, 30_000);
+  await bar.click(selector);
+}
+
 async function cornerRow(s: Ctx): Promise<string> {
   const { x } = s;
   const tab = await waitDoc(s, "the session tab's corner control", "[data-canvas-corner]", 60_000);
   const info = await tab.eval<{ session: string; kind: string }>("(() => { const b = document.querySelector('[data-canvas-corner]'); return { session: b.getAttribute('data-canvas-corner'), kind: b.getAttribute('data-canvas-kind') }; })()");
   if (info.session === "") x.fail("the corner control wasn't given its session");
   if (info.kind !== "coding") x.fail(`the corner control was given kind ${info.kind}, not coding`);
-  await tab.click("[data-canvas-corner]");
-  await waitDoc(s, "the start page again", "[data-canvas-start]", 60_000);
+  await pressCanvasTab(s, info.session);
+  const page = await waitDoc(s, "the start page again", "[data-canvas-start]", 60_000);
+  await page.waitFor("the start page given the active session", `document.querySelector('[data-canvas-start]')?.getAttribute('data-canvas-focus') === ${JSON.stringify(info.session)}`, 10_000);
   const tabGone = (await anyDoc(s, ".cl-agent-tab")) === undefined;
-  if (!tabGone) x.fail("the session's tab still shows after the corner control");
-  return `the corner control was given session ${info.session} of kind ${info.kind}; pressing it returned the window to the start page (the session's tab left)`;
+  if (!tabGone) x.fail("the session's tab still shows after pressing the canvas tab");
+  return `the installed plugin received ${info.session} of kind ${info.kind}; the fixed canvas tab opened its start page with that same session`;
 }
 
 async function openInRow(s: Ctx): Promise<string> {
@@ -432,17 +441,16 @@ async function plusRow(s: Ctx, cp: CpState): Promise<string> {
   return `the canvas was the start page with one bar (the window's, frosted, the canvas under it): its line "${bar.line}" and a plain + at its right end; + preselected ${picked} (the last start), and Create started ${made.id} on ${detail.backend} ${detail.model ?? "(default model)"} at ${detail.effort ?? "no effort"} in ${detail.root}; the window opened its tab`;
 }
 
-/** Row 6: the tab's corner control returns to the canvas with that session's block in view. */
+/** Row 6: the fixed canvas tab returns to the canvas with that session's block in view. */
 async function backRow(s: Ctx, cp: CpState): Promise<string> {
   const { x } = s;
   if (cp.made === undefined) x.fail("row 5 made no session to come back from");
-  const tab = await waitDoc(s, "the canvas's corner control in the session's tab", ".cv-corner", 60_000);
-  await tab.click(".cv-corner");
+  await pressCanvasTab(s, cp.made!);
   const canvas = await canvasDoc(s, "the canvas again");
   await canvas.waitFor("the session's block on the canvas", `!!document.querySelector('[data-block="${cp.made}"]')`, 30_000);
   await canvas.waitFor("the session's block in view", inView(cp.made!), 10_000);
-  if (await anyDoc(s, ".cl-agent-tab") !== undefined) x.fail("the session's tab still shows after the corner control");
-  return `the corner control of ${cp.made}'s tab returned the window to the canvas with its block in view`;
+  if (await anyDoc(s, ".cl-agent-tab") !== undefined) x.fail("the session's tab still shows after pressing the canvas tab");
+  return `the fixed canvas tab opened the canvas with ${cp.made}'s block in view`;
 }
 
 /** Row 7: a message between two code sessions on their line; the line survives the canvas closing. */
@@ -471,12 +479,13 @@ async function lineRow(s: Ctx, cp: CpState): Promise<string> {
     .catch(async (err: unknown) => { x.fail(`the message wasn't drawn: ${JSON.stringify(await canvas.eval("window.__cpSeen").catch(() => null))} (${x.why(err)})`); throw err; });
   const pairs = (await c.request<{ pairs: { from: { session?: string }; to: { session: string } }[] }>("session.links", {})).pairs;
   if (!pairs.some((p) => p.from.session === cp.made && p.to.session === other)) x.fail(`session.links keeps no pair from ${cp.made} to ${other}`);
-  // Closed and opened again: into a session's tab and back by its corner control. The line is drawn from the record.
+  // Closed and opened again: into a session's tab and back by the fixed canvas tab. The line is drawn from the record.
   await canvas.click(`[data-block="${other}"] .cv-head`);
   await canvas.click(`[data-block="${other}"] .cv-button`, "Open tab");
-  const tab = await waitDoc(s, "the other session's tab", ".cv-corner", 60_000);
-  await tab.click(".cv-corner");
+  await waitDoc(s, "the other session's tab", ".cl-agent-tab", 60_000);
+  await pressCanvasTab(s, other);
   const again = await canvasDoc(s, "the canvas, opened again");
+  await again.waitFor("the other session's block in view", inView(other), 10_000);
   await again.waitFor("the line between them, from the engine's record", `!!document.querySelector('.cv-line[data-kind="peer"]')`, 30_000);
   return `${cp.made}'s SendMessage to ${other} was drawn: the light on their line (${seen.msg}), ${cp.made}'s ring (${seen.from}) and ${other}'s ring turning from the sender's colour (${seen.to}); session.links keeps the pair, and the line was there again after the canvas was closed and opened`;
 }

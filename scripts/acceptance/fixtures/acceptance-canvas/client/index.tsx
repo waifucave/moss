@@ -5,7 +5,7 @@ import { AgentMark, BotFace, useCore, usePluginApi } from "@waifucave/moss-plugi
 
 interface Backend { id: string; name: unknown; icon?: { mediaType: "image/png" | "image/svg+xml"; data: string; at: number }; color?: string; color2?: string; userStartable?: boolean }
 
-export function CanvasStart() {
+export function CanvasStart({ props }: { props: { params?: { session?: string } } }) {
   const core = useCore();
   const api = usePluginApi();
   const [backends, setBackends] = useState<Backend[]>([]);
@@ -38,7 +38,7 @@ export function CanvasStart() {
     }
   };
   return (
-    <div data-canvas-start="">
+    <div data-canvas-start="" data-canvas-focus={props.params?.session}>
       <h1>ACCEPT-CANVAS-START</h1>
       <div data-canvas-agents="">
         {backends.map((b) => (

@@ -64,8 +64,6 @@ export const S = {
   creating: "Creating…",
   needFolder: "Choose a folder to start in.",
   loading: "Loading…",
-  // The tab's corner.
-  corner: "Show on the canvas",
   // Announcements.
   state: (title: string, meta: string, status: string) => [title, meta, status].filter(Boolean).join(", "),
 } as const;

@@ -50,7 +50,7 @@ export interface CanvasProps {
   /** Asked inside the + press: the last start and the recent folders. */
   beginNew(): { recent: Promise<RecentStart | undefined>; folders: Promise<readonly FolderToken[] | undefined> };
   starter: Starter;
-  /** A session whose block is brought into view (the tab corner's switch). */
+  /** A session whose block is brought into view (the fixed canvas tab). */
   focus?: string;
   /** The view kept across a reload of the window's document. */
   view?: View;
@@ -175,12 +175,14 @@ export function Canvas(p: CanvasProps) {
   // The first time there is something to show and no view was kept: fit it, readably. Never again on its own (no jumps).
   useLayoutEffect(() => { if (view === undefined && shown.length > 0) fit(FIRST_FIT_FLOOR); }, [view === undefined, shown.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = view ?? { x: 0, y: inset, k: 1 };
-  // A session asked for (the corner's switch): its block centred, at the zoom as it is.
+  // A session asked for (the fixed canvas tab): its block centred, at the zoom as it is.
   const focused = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     if (p.focus === undefined || focused.current === p.focus) return;
     const b = model.byId.get(p.focus);
     if (b === undefined) return;
+    // A session opened from its tab must be visible even when it ended before the canvas mounted.
+    if (!shownIds.has(b.id)) setShowEnded(true);
     focused.current = p.focus;
     const r = rect(b);
     const { w, h } = size();

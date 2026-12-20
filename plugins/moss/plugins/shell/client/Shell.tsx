@@ -475,7 +475,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       selected={shownId}
       startSelected={shown?.route === "start"}
       page={stripPage}
-      onStart={() => navigate({ route: "start", params: {} })}
+      onStart={() => navigate({ route: "start", params: shownId === undefined ? {} : { session: shownId } })}
       onSelect={(id) => navigate({ route: "agent", params: { session: id } })}
       onClose={closeSessionTab}
     />
