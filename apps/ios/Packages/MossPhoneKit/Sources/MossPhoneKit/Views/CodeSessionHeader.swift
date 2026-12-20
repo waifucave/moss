@@ -79,7 +79,7 @@ struct CodeSessionHeader: View {
             CodePanelSheet(panel: item, session: row.id).environment(sessions)
         }
         .confirmationDialog("Finish project?", isPresented: $finish, titleVisibility: .visible) {
-            Button("Finish project") {
+            Button("Finish and keep sessions") {
                 finishing = true
                 Task {
                     defer { finishing = false }

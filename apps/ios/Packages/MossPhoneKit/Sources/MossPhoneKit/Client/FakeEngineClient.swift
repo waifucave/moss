@@ -904,6 +904,8 @@ public actor FakeEngineClient: EngineClient {
     private var switched = false
     private var switchArmed = false
     public func pendingQuestion(session: String) async throws -> AskQuestion? {
+        // The project sample uses c5 for its lead. The tall standalone question belongs to the ordinary c5 sample.
+        if scenario == .projects && session == "c5" { return nil }
         try await maybeFail()
         if scenario == .questionSwitch, session == SampleData.bots[0].mainSession {
             if !switchArmed {

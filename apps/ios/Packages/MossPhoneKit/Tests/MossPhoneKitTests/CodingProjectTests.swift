@@ -23,6 +23,8 @@ final class CodingProjectTests: XCTestCase {
 extension CodingProjectTests {
     func testNamedProjectUsesItsOwnDraftAndTheSelectedLeadAndFolder() async throws {
         let client = FakeEngineClient(scenario: .projects)
+        let question = try await client.pendingQuestion(session: "c5")
+        XCTAssertNil(question)
         let draft = NewSessionModel(client: client, computer: "Studio", creatingProject: true)
         await draft.open()
         XCTAssertFalse(draft.canStart)

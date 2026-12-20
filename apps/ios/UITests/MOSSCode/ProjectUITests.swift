@@ -43,7 +43,7 @@ extension ProjectUITests {
         let finish = app.buttons["Finish project"].firstMatch
         XCTAssertTrue(finish.waitForExistence(timeout: 10))
         finish.tap()
-        let action = app.sheets.buttons["Finish project"].firstMatch
+        let action = app.buttons["Finish and keep sessions"].firstMatch
         XCTAssertTrue(action.waitForExistence(timeout: 10))
         action.tap()
         XCTAssertTrue(action.waitForNonExistence(timeout: 10))

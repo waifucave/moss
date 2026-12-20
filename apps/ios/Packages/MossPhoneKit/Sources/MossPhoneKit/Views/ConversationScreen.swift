@@ -170,6 +170,11 @@ public struct ConversationScreen: View {
                         ProjectMembers(project: project, controls: controls, cards: cards)
                     }
                 }
+                .background {
+                    if sessionControls?.row.codingProject != nil {
+                        Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
+                    }
+                }
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             }

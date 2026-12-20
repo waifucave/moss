@@ -33,6 +33,10 @@ struct ProjectMembers: View {
                     }
                     .padding(.horizontal, 20).padding(.vertical, 6)
                 }
+                // The transcript anchors to its bottom centre. Start the strip at its first member instead.
+                .defaultScrollAnchor(.topLeading, for: .initialOffset)
+                .defaultScrollAnchor(.topLeading, for: .sizeChanges)
+                .defaultScrollAnchor(.topLeading, for: .alignment)
                 .fixedSize(horizontal: false, vertical: true)
                 .scrollIndicators(.hidden)
                 .accessibilityIdentifier("project-members")
