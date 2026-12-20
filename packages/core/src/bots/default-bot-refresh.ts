@@ -55,10 +55,10 @@ const hash = (text: string): string => createHash("sha256").update(text.trim()).
  *  this ruling, and the bundled `alpha` plugin's `bot/instructions.md` as it stood across its history (a home that moved
  *  her from the plugin era holds one of those). */
 const OLD_INSTRUCTIONS = new Set([
-  "39892f50c1799862", "718da5ebb6b5bc07", "dd710010569ae5f2", "a4b9409ba7f222ce", "6855e8ea00979d75", "51918ae507e4b90d",
+  "5ca7ad28abbc3599", "39892f50c1799862", "718da5ebb6b5bc07", "dd710010569ae5f2", "a4b9409ba7f222ce", "6855e8ea00979d75", "51918ae507e4b90d",
 ]);
 /** Likewise the greetings (the engine's, and the plugin's `bot/greeting.md`). */
-const OLD_GREETINGS = new Set(["9adeec30946d0684", "eff1932000077e54", "6f261b7d51371a99"]);
+const OLD_GREETINGS = new Set(["17c9dece97ca5f00", "9adeec30946d0684", "eff1932000077e54", "6f261b7d51371a99"]);
 
 interface Marker {
   refresh: 1;
