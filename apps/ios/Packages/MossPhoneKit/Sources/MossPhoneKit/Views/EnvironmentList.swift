@@ -45,7 +45,7 @@ struct EnvironmentList: View {
                     if let first = group.sessions.first {
                         HStack {
                             Image(systemName: "folder")
-                            Text(first.project.isEmpty ? "No project" : first.project)
+                            Text(first.project.isEmpty ? "No folder" : first.project)
                                 .font(.headline).fadesWhenLong(wrapLines: 1)
                             Spacer()
                             if first.root != nil {

@@ -47,6 +47,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
     func organize(session: String, edit: SessionEdit) async throws
     func sessions() async throws -> [SessionRow]
+    /// Preview only. Listing members must never follow or mark their conversations read.
+    func memberActivity(session: String) async throws -> String?
     /// `session.history`.
     func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage
 
@@ -188,6 +190,7 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 }
 
 public extension EngineClient {
+    func memberActivity(session: String) async throws -> String? { nil }
     func botMoods() async -> [String: String] { [:] }
     func sessionConnections() async throws -> [SessionConnection] { [] }
     func environmentStates() async throws -> [CodeEnvironment] { [] }

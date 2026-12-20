@@ -77,7 +77,7 @@ struct CodeHome: View {
                 if compact {
                     Button { folderPicker = true } label: {
                         Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
-                    }.accessibilityLabel("Choose a project folder")
+                    }.accessibilityLabel("Choose a folder")
                 }
                 let hint = compact ? "Work on " + (model.environment ?? host.name) : "Message"
                 TextField(hint, text: $model.firstMessage, prompt: Text(hint).foregroundStyle(Theme.subtle), axis: .vertical)

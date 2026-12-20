@@ -871,6 +871,15 @@ public actor CoreEngineClient: EngineClient {
         return (messages, page.hasMore ? next : nil)
     }
 
+    public func memberActivity(session: String) async throws -> String? {
+        // Read a small page without attaching a follow or moving this session's paging cursor.
+        let page = try await link().history(session: session, beforeSeq: nil, limit: 16)
+        for event in page.items.reversed() {
+            if case .message(let message) = event.item, let line = message.memberActivityLine { return line }
+        }
+        return nil
+    }
+
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
         try await page(try await link(), bot: nil, session: session, before: before, limit: limit, botSession: botOfSession[session] != nil)
     }

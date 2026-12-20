@@ -160,11 +160,16 @@ public struct ConversationScreen: View {
             }
             .accessibilityIdentifier("conversation-transcript")
             .safeAreaBar(edge: .top, spacing: 0) {
-                ChatHeader(bar: BotTopBar(bot: topBot, session: sessionControls,
-                    waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
-                    working: model.turnLine != nil, edge: headerEdge, mood: botMood,
-                    onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
-                    siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
+                VStack(spacing: 0) {
+                    ChatHeader(bar: BotTopBar(bot: topBot, session: sessionControls,
+                        waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
+                        working: model.turnLine != nil, edge: headerEdge, mood: botMood,
+                        onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
+                        siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
+                    if let controls = sessionControls, let project = controls.row.codingProject {
+                        ProjectMembers(project: project, controls: controls, cards: cards)
+                    }
+                }
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             }

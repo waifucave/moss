@@ -51,7 +51,7 @@ struct SessionsSidebar: View {
         let folders = Dictionary(grouping: rows) { Project.Location(computer: $0.computer, root: $0.root) }
         return folders.map { location, sessions in
             let name = sessions.first?.project ?? ""
-            return Project(id: location, project: name.isEmpty ? "No project" : name, sessions: sessions)
+            return Project(id: location, project: name.isEmpty ? "No folder" : name, sessions: sessions)
         }.sorted {
             let a = $0.sessions.first?.updatedAt ?? 0
             let b = $1.sessions.first?.updatedAt ?? 0
@@ -69,7 +69,7 @@ struct SessionsSidebar: View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return groups }
         return groups.compactMap { g in
-            let hit = g.sessions.filter { ($0.title ?? "").lowercased().contains(q) || g.project.lowercased().contains(q) || ($0.branch ?? "").lowercased().contains(q) }
+            let hit = g.sessions.filter { ($0.title ?? "").lowercased().contains(q) || g.project.lowercased().contains(q) || ($0.codingProject?.name.lowercased().contains(q) ?? false) || ($0.branch ?? "").lowercased().contains(q) }
             return hit.isEmpty ? nil : SessionGroup(project: g.project, sessions: hit)
         }
     }
@@ -167,7 +167,9 @@ struct SessionsSidebar: View {
     private var list: some View {
         let waiting = waiting
         let rows = order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
-        let visible = order == .project ? groups(rows.filter { $0.pinned != true }) : []
+        let projects = archived ? [] : CodingProject.groups(rows)
+        let ordinary = rows.filter { $0.codingProject == nil }
+        let visible = order == .project ? groups(ordinary.filter { $0.pinned != true }) : []
         let counts = Dictionary(grouping: visible, by: \.project)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -187,14 +189,31 @@ struct SessionsSidebar: View {
                         sessionButton(row, waiting: waiting.contains(row.id))
                     }
                 } else {
-                    if rows.first?.pinned == true {
+                    if ordinary.first?.pinned == true {
                         Text("Pinned").font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 24)
-                        ForEach(rows.filter { $0.pinned == true }) { row in
+                        ForEach(ordinary.filter { $0.pinned == true }) { row in
                             sessionButton(row, waiting: waiting.contains(row.id))
                         }
                     }
-                    if !visible.isEmpty {
+                    if !projects.isEmpty {
                         Text("Projects").font(.headline).accessibilityAddTraits(.isHeader)
+                            .padding(.leading, 24).padding(.bottom, 8)
+                        ForEach(projects) { group in
+                            if let lead = group.lead {
+                                Button { onPick(lead) } label: {
+                                    Label(group.project.name, systemImage: "person.3")
+                                        .font(.body.weight(.medium)).fadesWhenLong(alwaysFade: true)
+                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain).padding(.horizontal, 24).accessibilityIdentifier("project-" + lead.id)
+                            } else {
+                                Text(group.project.name).font(.headline).padding(.horizontal, 24)
+                            }
+                            ForEach(group.rows) { row in sessionButton(row, waiting: waiting.contains(row.id)) }
+                        }
+                    }
+                    if !visible.isEmpty {
+                        Text("Folders").font(.headline).accessibilityAddTraits(.isHeader)
                             .padding(.leading, 24).padding(.bottom, 14)
                     }
                     ForEach(visible) { group in

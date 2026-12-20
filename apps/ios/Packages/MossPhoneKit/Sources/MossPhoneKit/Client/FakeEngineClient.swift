@@ -69,6 +69,7 @@ public actor FakeEngineClient: EngineClient {
         /// Paired; the coding session c2 runs 6.3 Astra (six effort levels) at High, on the "ask before risky actions" level.
         case composerControls
         /// Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends).
+        case projects
         case longNames
         /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
         case tabBarMany
@@ -175,7 +176,7 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "seen1", role: .user, text: "Save the outline", at: SampleData.now - 6000, delivery: .taken),
                 ChatMessage(id: "seen2", role: .user, text: "Keep both drafts", at: SampleData.now - 5000, device: "Laptop", delivery: .taken),
                 ChatMessage(id: "seen3", role: .bot, text: "Done.", at: SampleData.now - 4000),
-                ChatMessage(id: "seen4", role: .bot, text: "I put the drafts in the project folder so you can compare them before the meeting.", at: SampleData.now - 3000),
+                ChatMessage(id: "seen4", role: .bot, text: "I put the drafts in the working folder so you can compare them before the meeting.", at: SampleData.now - 3000),
                 ChatMessage(id: "seen5", role: .user, text: "Can you also save a copy of the shorter introduction alongside the original?", at: SampleData.now - 2000, delivery: .taken),
                 ChatMessage(id: "seen6", role: .bot, text: "Both introductions are in the folder.", at: SampleData.now - 1000)
             ]
@@ -313,6 +314,15 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].model = "astra-6-3"; sessionList[i].needsYou = nil }
             efforts["c2"] = "high"
+        case .projects:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            sessionList = SampleData.projectSessions
+            cardList = cardList.filter { $0.session == "c2" }
+            conversations["c5"] = [
+                ChatMessage(id: "store-1", role: .user, text: "Check pairing and move the settings page to the new form.", at: SampleData.ago(940)),
+                ChatMessage(id: "store-2", role: .agent, text: "The pairing fix is running through 50 checks. Settings is ready for your approval to remove the old form folder. The review is complete.", at: SampleData.ago(120))
+            ]
+            conversations["c3"] = [ChatMessage(id: "review", role: .agent, text: "Reviewed the new settings form.", at: SampleData.ago(180))]
         case .longNames:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -680,6 +690,10 @@ public actor FakeEngineClient: EngineClient {
         emit(.sessionChanged(sessionList[i]))
     }
     public func sessions() async throws -> [SessionRow] { try await maybeFail(); return sessionList }
+    public func memberActivity(session: String) async throws -> String? {
+        conversations[session]?.reversed().compactMap { $0.memberActivityLine }.first
+    }
+
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
         try await maybeFail()
         historyCalls.append(session)
@@ -971,6 +985,11 @@ public actor FakeEngineClient: EngineClient {
         answered.append((card.id, option.id))
         cardList.removeAll { $0.id == card.id }
         emit(.cardResolved(id: card.id))
+        if scenario == .projects, let id = card.session, let i = sessionList.firstIndex(where: { $0.id == id }) {
+            sessionList[i].needsYou = nil
+            sessionList[i].updatedAt = clock()
+            emit(.sessionChanged(sessionList[i]))
+        }
     }
 
     /// Raises a card as if the computer had just asked.
