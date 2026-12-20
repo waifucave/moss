@@ -291,9 +291,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.120 → 0.0.121 (the web package's media entry): checked 2026-12-19 with `git diff v0.0.120 v0.0.121 --
     // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    // 0.0.121 → 0.0.122 (the web package's sign-in entry; a post reader's signed-in retry): checked 2026-12-19 with
-    // `git diff v0.0.121 v0.0.122 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.122");
+    // 0.0.122 → 0.0.123 (X pictures and WeChat Channels posts): checked 2026-12-20 with
+    // `git diff v0.0.122 v0.0.123 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.123");
   });
 
 

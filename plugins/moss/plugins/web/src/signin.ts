@@ -7,7 +7,8 @@
 // one retry and removes it after (`ytdlp.ts`). No line here, and no error it gives, carries a cookie.
 import type { HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import { classifyHostnameLexically, isDomainBlocked, mergeDomainLists, unfetchableUrlReason, upgradeToHttps } from "@waifucave/clover-web";
-import { notAvailableYet, type CookieFetch, type SignInSeam, type SignInWhat, type SiteCookies } from "@waifucave/clover-web/media";
+import { WeChatSession, cookieHeader, cookiesFor, parseJar, tempFiles } from "@waifucave/clover-web/signin";
+import { YUANBAO_HOME, USER_INFO_URL, INVALID_HEADER_VALUE_RE, fail, notAvailableYet, type CookieFetch, type SignInSeam, type SignInWhat, type SiteCookies } from "@waifucave/clover-web/media";
 
 /** The point the sign-in child fills (`moss.json`'s `host.declares`, `private`). */
 export const SIGN_IN_POINT = "moss.web.signin";
@@ -69,7 +70,7 @@ export function guardedCookieFetch(
 export function pointSignIn(points: Pick<HostPluginApi["points"], "entries" | "call">, cookieFetch?: CookieFetch): SignInSeam {
   const entry = async () => (await points.entries(SIGN_IN_POINT))[0];
   const text = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.slice(0, TEXT_MAX) : undefined);
-  return {
+  const seam: SignInSeam = {
     ...notAvailableYet("MOSS"),
     refusedText: (host) => `${host} needs the person's sign-in for this video, and it couldn't be used.`,
     ...(cookieFetch === undefined ? {} : { cookieFetch }),
@@ -95,6 +96,46 @@ export function pointSignIn(points: Pick<HostPluginApi["points"], "entries" | "c
       } catch (err) {
         return unreachable(url, err);
       }
+    },
+  };
+  if (cookieFetch !== undefined) seam.wechat = channelsSession(seam, cookieFetch);
+  return seam;
+}
+
+// Only the private child can read the browser. Give the package a single
+// in-memory candidate to validate and renew, with no local browser runner.
+function channelsSession(seam: SignInSeam, send: CookieFetch): SignInSeam["wechat"] {
+  const fetch: CookieFetch = async (url, init) => {
+    try {
+      if (new URL(url).origin === new URL(YUANBAO_HOME).origin) return await send(url, { ...init, redirect: "error" });
+    } catch {
+      // Transport errors can quote request headers.
+    }
+    throw new Error("Could not reach yuanbao.tencent.com.");
+  };
+  const nowSec = () => Math.floor(Date.now() / 1000);
+  const acquire = async () => {
+    const reply = await seam.cookies!(YUANBAO_HOME, "video");
+    if (reply.kind === "stopped") return fail("auth_required", "none", reply.text);
+    const usable = cookiesFor(parseJar(reply.jar), USER_INFO_URL, nowSec())
+      .filter(c => !INVALID_HEADER_VALUE_RE.test(c.value));
+    if (usable.length) {
+      const session = new WeChatSession({
+        fetch, configured: () => cookieHeader(usable), nowSec,
+        platform: process.platform, files: tempFiles(), ytDlp: "",
+      });
+      const result = await session.acquire(false);
+      if (result.ok) return { ...result, cred: { ...result.cred, origin: `browser:${reply.browser ?? "default"}` as const } };
+    }
+    return fail("auth_required", "none", await seam.signIn!(YUANBAO_HOME, reply.browser));
+  };
+  let pending: ReturnType<typeof acquire> | undefined;
+  return {
+    readsBrowser: true, fetch, hasConfigured: () => false, forget() {},
+    async acquire(allowed) {
+      if (!allowed) return fail("auth_required", "none", "WeChat Channels needs a yuanbao.tencent.com sign-in.");
+      pending ??= acquire().finally(() => { pending = undefined; });
+      return pending;
     },
   };
 }
