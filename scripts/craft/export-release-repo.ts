@@ -73,7 +73,17 @@ function main(argv: string[]): void {
   for (const u of upstreamLicences()) {
     for (const spec of u.paths) {
       const [path, name] = spec.includes("=>") ? (spec.split("=>") as [string, string]) : [spec, spec.split("/").at(-1)!];
-      const text = Buffer.from(JSON.parse(gh(["api", `repos/${u.repo}/contents/${path}?ref=${u.commit}`])).content as string, "base64");
+      let text: Buffer;
+      try {
+        text = Buffer.from(JSON.parse(gh(["api", `repos/${u.repo}/contents/${path}?ref=${u.commit}`])).content as string, "base64");
+      } catch (e) {
+        // Not every upstream carries every optional file (LightCraft has no ATTRIBUTION.md).
+        if ((path === "ATTRIBUTION.md" || path === "docs/brand/LICENSE-brand.txt") && String(e).includes("404")) {
+          console.log(`[export] LICENSES/${u.folder}/${name}: ${u.repo}@${u.commit.slice(0, 10)} has no ${path}, skipped`);
+          continue;
+        }
+        throw e;
+      }
       mkdirSync(join(out, "LICENSES", u.folder), { recursive: true });
       writeFileSync(join(out, "LICENSES", u.folder, name), text);
       console.log(`[export] LICENSES/${u.folder}/${name} from ${u.repo}@${u.commit.slice(0, 10)} ${path}`);
