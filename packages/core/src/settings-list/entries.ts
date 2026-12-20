@@ -30,6 +30,12 @@ export interface OwnSetting {
 type AppearancePlugin = { pluginId: string; name?: unknown; themes: { id: string }[]; locales: { lang: string }[] };
 
 export interface SettingsSources {
+  alerts?: {
+    ready(): boolean;
+    sessions?(): { id: string; title: string }[];
+    values(): Record<string, boolean>;
+    set(key: string, value: boolean): Promise<void>;
+  };
   toolType?(bot?: string): "normal" | "script";
   setToolType?(type: "normal" | "script", bot?: string): Promise<void>;
   appearance?(): AppearancePlugin[];
@@ -161,7 +167,7 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const { defaultModel, toolRows } = s;
   const model = defaultModel ? await quiet(async () => blocking("settings list: default model", defaultModel)) : undefined;
   const tools = toolRows ? await quiet(async () => blocking("settings list: tool permissions", toolRows)) : undefined;
-  return { self, main: s.mainName(), attach: s.attach(), relay, screen, sandbox, model, tools };
+  return { self, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), relay, screen, sandbox, model, tools };
 }
 
 /** Builds this environment's list now. A part whose handler fails is left out (its section reads as empty), never the
@@ -174,6 +180,19 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   };
   const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"]) =>
     out.push({ entry, ...(set ? { set } : {}) });
+
+  function alertToggle(key: string, title: string, bot?: string) {
+    if (!s.alerts || !state.alerts) return;
+    const setup = key === "enabled" && !state.alerts.ready;
+    put({
+      id: "push." + key, section: "notifications", title, apps: bot ? MOSS : key.startsWith("session.") ? CODE : BOTH,
+      ...(setup ? { help: "Notifications need a set-up step" } : {}),
+      kind: "toggle", value: state.alerts.values[key] !== false, belongs: bot ? { bot } : "computer", rule: "open",
+    }, async value => {
+      if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
+      await s.alerts!.set(key, value);
+    });
+  }
 
   const putToolType = (bot?: string) => {
     if (!s.toolType || !s.setToolType) return;
@@ -268,6 +287,23 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
     await s.call("ui.set", { patch: { language: value } });
   });
 
+  // ---- Phone notifications, owned by this environment.
+  await yieldTurn();
+  const bots = (await quiet(() => s.botsHere())) ?? [];
+  if (state.alerts && !state.alerts.ready) {
+    put({ id: "push.setup", section: "notifications", title: "Notifications need a set-up step", apps: BOTH,
+      kind: "state", value: "Open the paired app and check notification access.", belongs: "computer", rule: "no" });
+  }
+  alertToggle("enabled", "Phone notifications");
+  alertToggle("message", "Bot replies on your phone");
+  alertToggle("agent-finished", "Agent finishes on your phone");
+  alertToggle("attention", "Questions and approvals on your phone");
+  alertToggle("routine-result", "Routine results on your phone");
+  for (const session of state.alerts?.sessions ?? []) {
+    alertToggle("session." + session.id, ("Phone alerts for " + session.title).slice(0, 200));
+  }
+  for (const bot of bots) alertToggle("bot." + bot.id, ("Phone alerts for " + (plainText(bot.name) || bot.id)).slice(0, 200), bot.id);
+
   // ---- The plugins' declared settings: account and device fields here; bot fields under each bot.
   const later: OwnSetting[] = [];
   const botFields = new Map<string, PluginSettingView[]>();
@@ -333,9 +369,10 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
 
   // ---- The plugins' own sections, then each bot this environment runs (MOSS's bot pages).
   out.push(...later);
-  await yieldTurn();
-  for (const bot of (await quiet(() => s.botsHere())) ?? []) {
-    await yieldTurn();
+  for (const bot of bots) {
+    // Each field read below already yields, including the first one for
+    // this bot. Avoid consecutive timer turns with no work between reads.
+    if (!botFields.size) await yieldTurn();
     const section = `bot:${bot.id}`;
     const belongs = { bot: bot.id };
     const name = cut(plainText(bot.name) || bot.id, 200);

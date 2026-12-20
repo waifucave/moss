@@ -29,7 +29,7 @@ async function accessToken(config: FcmConfig, now: number, timeout: number): Pro
   const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, utf8(input));
   const assertion = input + "." + b64u(new Uint8Array(signature));
   const response = await fetch(oauth, {
-    method: "POST", signal: AbortSignal.timeout(timeout), redirect: "error",
+    method: "POST", signal: AbortSignal.timeout(timeout), redirect: "manual",
     body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
   });
   const result = await response.json<{ access_token?: string; expires_in: number }>();
@@ -44,7 +44,7 @@ export async function sendFcm(env: Env, target: FcmTarget, sealed: Sealed | unde
   const timeout = pushTimeoutMs(env);
   const access = await accessToken(config, now, timeout);
   const response = await fetch("https://fcm.googleapis.com/v1/projects/" + config.project_id + "/messages:send", {
-    method: "POST", signal: AbortSignal.timeout(timeout), redirect: "error",
+    method: "POST", signal: AbortSignal.timeout(timeout), redirect: "manual",
     headers: { authorization: "Bearer " + access, "content-type": "application/json" },
     body: JSON.stringify({ message: { token: target.token, data: sealed, android: { priority: "HIGH", ttl: "86400s" } } }),
   });

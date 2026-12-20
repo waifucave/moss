@@ -26,6 +26,10 @@ A host is the environment the phone connects to. You can pair with several. In t
 
 Each host keeps its own view. Switching changes which bots or sessions you see. It does not combine the hosts. If something seems to be missing, check which host is selected.
 
+## Phone notifications
+
+[Choose which replies and requests reach your phone](/docs/phone-notifications/) when the app is closed.
+
 ## Settings and conversations
 
 Open **Settings** and search for a setting by name. Each app shows the settings the engine lists for it. If several environments are available, check **Environment** before making a change. Some rows only show a value. Others tell you to make the change on the environment itself. You can change the [approval level](/docs/approvals/) from the phone. Choosing **Fully automatic** asks for confirmation on the phone.

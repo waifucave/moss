@@ -1,3 +1,5 @@
+import { env } from "cloudflare:workers";
+import { sendFcm } from "../src/fcm";
 import { expect, test } from "vitest";
 import { b64u, utf8 } from "../../shared/encoding";
 import { accountToken, apnsToken, call, fakeLog, uniqueAccount } from "./helpers";
@@ -38,4 +40,14 @@ test("paired targets require the phone's signature for each account and deliver 
   expect(await send(b)).toMatchObject({ sent: 1 });
   await call(b, "DELETE", "/v1/devices/" + device);
   expect((await call(b, "PUT", path, await claim(other))).status).toBe(403);
+});
+
+test("the FCM gateway gets high-priority data only", async () => {
+  const keys = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]) as CryptoKeyPair;
+  const der = await crypto.subtle.exportKey("pkcs8", keys.privateKey) as ArrayBuffer;
+  const account = { project_id: "demo-app", client_email: "test@example.invalid", private_key: btoa(String.fromCharCode(...new Uint8Array(der))) };
+  const blob = { kid: "d".repeat(22), nonce: "e".repeat(16), ciphertext: "f".repeat(128) };
+  const result = await sendFcm({ ...env, FCM_SERVICE_ACCOUNT: JSON.stringify(account) }, { app: "code", token: "g".repeat(150) }, blob, Date.now());
+  expect(result.ok).toBe(true);
+  expect((await fakeLog()).filter(e => e.service === "fcm").at(-1)?.payload).toEqual({ android: { priority: "HIGH", ttl: "86400s" }, data: blob });
 });

@@ -1,13 +1,16 @@
 import { createCipheriv, randomBytes } from "node:crypto";
 import { appForPush, type PhonePush, type PhoneApp } from "@waifucave/moss-protocol";
+import { isSyncComputer } from "../sync/record-stream";
+import type { LinkTransport } from "../contracts/link-transport";
 import type { DeviceRegistry } from "../contracts/device-registry";
-import type { SecretStore } from "../contracts/secret-store";
+import { WAIFUCAVE_DEVICE_SERVICES } from "../devices/account-devices";
+import { mintedTokenSource, type KeyedTokenSource, type SecretStore } from "../contracts/secret-store";
 import type { AccountClient } from "../identity/account";
 import type { CoreNoticeSink } from "./core-updates";
 
 type Notice = Parameters<CoreNoticeSink["core"]>[0];
 type Pair = { account: string; app: PhoneApp; kid: string; key: string };
-const host = "push.waifucave.com";
+const gateway = WAIFUCAVE_DEVICE_SERVICES.push;
 const prefix = "phone-push:";
 const ref = (id: string) => ({ owner: { kind: "device" as const }, name: prefix + id });
 const path = (id: string) => "/v1/targets/phone/" + id;
@@ -26,16 +29,69 @@ function seal(pair: Pair, notice: Notice, preview: string) {
 }
 
 interface Options {
-  account: () => Pick<AccountClient, "accountId" | "tokens"> | undefined;
+  account: () => Pick<AccountClient, "accountId" | "mint"> | undefined;
   device: () => string;
   registry: () => Pick<DeviceRegistry, "get" | "list"> | undefined;
   store: SecretStore;
   front: (app: PhoneApp) => boolean;
   fetch?: (request: Request) => Promise<Response>;
   now?: () => number;
+  preferences?: () => Record<string, boolean>;
+  changed?: () => void;
 }
 
 export class PhoneAlerts {
+  private credentials?: { account: string; source: KeyedTokenSource };
+  private readonly withdrawals = new Set<string>();
+  private readonly active = new Set<PhoneApp>();
+  private readonly leftAt = new Map<PhoneApp, number>();
+  private readonly registered = new Set<string>();
+  private readonly peers = new Map<string, { moss: boolean; code: boolean; until: number }>();
+  private publish?: () => void;
+  ready() { return this.registered.size > 0; }
+
+  // Only live paired environments. A report contains local presence only, never
+  // a forwarded report (which could keep itself alive after the window closed).
+  share(transport: LinkTransport) {
+    const method = "presence.apps.v1";
+    const environment = (id: string) => isSyncComputer(this.o.registry()?.get(id));
+    const off = transport.onNotify(method, (raw, from) => {
+      if (!environment(from) || !raw || typeof raw !== "object") return;
+      const { moss, code } = raw as Record<string, unknown>;
+      if (typeof moss === "boolean" && typeof code === "boolean") {
+        this.peers.set(from, { moss, code, until: this.now() + 20_000 });
+        this.trackFront();
+      }
+    });
+    const publish = () => {
+      const state = { moss: this.local("moss"), code: this.local("code") };
+      for (const { peer, up } of transport.links()) if (up && environment(peer)) {
+        void transport.connect(peer).then(link => {
+          if (this.publish === publish && environment(peer)) link.notify(method, state);
+        }).catch(() => {});
+      }
+    };
+    this.publish = publish;
+    const watch = transport.watch(view => { if (!view.up) this.peers.delete(view.peer); else if (environment(view.peer)) publish(); });
+    const pulse = setInterval(publish, 10_000);
+    const retry = setInterval(() => {
+      for (const id of this.withdrawals) {
+        if (!this.pending.has(id)) void this.remove(id, true).catch(() => {});
+      }
+    }, 60_000);
+    publish();
+    return () => { this.publish = undefined; clearInterval(pulse); clearInterval(retry); watch(); off(); this.peers.clear(); };
+  }
+
+  private trackFront() {
+    for (const app of ["moss", "code"] as const) {
+      if (this.inFront(app)) this.active.add(app);
+      else if (this.active.delete(app)) this.leftAt.set(app, this.now());
+    }
+  }
+
+  presenceChanged() { this.trackFront(); this.publish?.(); }
+
   private readonly fronts = new Map<string, number>();
   private readonly pending = new Map<string, Promise<unknown>>();
   private readonly now: () => number;
@@ -49,9 +105,17 @@ export class PhoneAlerts {
   private async request(account: string, method: string, endpoint: string, body?: unknown) {
     const client = this.o.account();
     if (!client || await client.accountId() !== account) return false;
-    const token = await client.tokens.current(host);
+    // A cached service token belongs to exactly one signed-in account.
+    if (this.credentials?.account !== account) {
+      this.credentials = { account, source: mintedTokenSource(async audience => {
+        if (await client.accountId() !== account) return null;
+        const minted = await client.mint(audience);
+        return await client.accountId() === account ? minted : null;
+      }, { now: this.now }) };
+    }
+    const token = await this.credentials.source.current(gateway.audience);
     if (!token || await client.accountId() !== account) return false;
-    const result = await (this.o.fetch ?? fetch)(new Request("https://" + host + endpoint, {
+    const result = await (this.o.fetch ?? fetch)(new Request(gateway.url + endpoint, {
       method, redirect: "error", signal: AbortSignal.timeout(12_000),
       headers: { authorization: "Bearer " + token.value.reveal(), "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -73,7 +137,10 @@ export class PhoneAlerts {
 
   async state(id: string, input: PhonePush) {
     if (!this.paired(id) || input.v !== 1) return { v: 1, status: "off" };
-    if (input.front !== undefined) this.fronts.set(id, this.now() + (input.front ? 20_000 : 0));
+    if (input.front !== undefined) {
+      this.fronts.set(id, this.now() + (input.front ? 20_000 : 0));
+      this.presenceChanged();
+    }
     if (input.off) {
       await this.remove(id);
       return { v: 1, status: "off" };
@@ -84,57 +151,101 @@ export class PhoneAlerts {
     if (!r) return { v: 1, status: "ready", account, device: this.o.device(), phone: id };
     return this.serial(id, async () => {
       const d = this.paired(id);
-      if (!d || d.app !== r.app || (r.env === "fcm" ? d.os !== "android" : d.os !== "ios")) return { v: 1, status: "off" };
+      // Android pairing records from phone-core omit the OS. The app and
+      // device identity still come from the authenticated pairing transcript.
+      if (!d || d.app !== r.app || (r.env === "fcm" ? d.os !== undefined && d.os !== "android" : d.os !== "ios")) return { v: 1, status: "off" };
       const previous = await this.read(id);
       const pair = previous?.account === account && previous.app === r.app ? previous :
         { account, app: r.app, key: randomBytes(32).toString("base64url"), kid: randomBytes(16).toString("base64url") };
-      if (!await this.request(account, "PUT", path(id), r)) return { v: 1, status: "setup" };
+      if (!await this.request(account, "PUT", path(id), r)) {
+        if (this.registered.delete(id)) this.o.changed?.();
+        return { v: 1, status: "setup" };
+      }
+      this.withdrawals.delete(id);
       await this.o.store.set(ref(id), JSON.stringify(pair), { synced: false });
       if (!this.paired(id) || await this.o.account()?.accountId() !== account) return { v: 1, status: "off" };
+      if (!this.registered.has(id)) { this.registered.add(id); this.o.changed?.(); }
       return { v: 1, status: "registered", kid: pair.kid, key: pair.key };
     });
   }
 
-  async remove(id: string) {
-    this.fronts.delete(id);
+  async remove(id: string, retry = false) {
+    if (!retry) {
+      this.fronts.delete(id);
+      this.presenceChanged();
+    }
     await this.serial(id, async () => {
       const pair = await this.read(id);
-      if (!pair) return;
+      if (!pair || (retry && pair.key)) { this.withdrawals.delete(id); return; }
+      this.withdrawals.add(id);
+      if (this.registered.delete(id)) this.o.changed?.();
       // Leave only a deletion receipt while offline. No key survives a revoke.
-      await this.o.store.set(ref(id), JSON.stringify({ account: pair.account }), { synced: false });
-      if (await this.request(pair.account, "DELETE", path(id))) await this.o.store.delete(ref(id));
+      if (pair.key) await this.o.store.set(ref(id), JSON.stringify({ account: pair.account }), { synced: false });
+      if (await this.request(pair.account, "DELETE", path(id))) {
+        await this.o.store.delete(ref(id));
+        this.withdrawals.delete(id);
+      }
     });
   }
 
   async sweep() {
+    const account = await this.o.account()?.accountId();
+    this.credentials = undefined;
+    this.registered.clear();
     for (const { ref: item } of await this.o.store.list({ kind: "device" })) {
       if (!item.name.startsWith(prefix)) continue;
       const id = item.name.slice(prefix.length);
-      if (!this.paired(id) || !(await this.read(id))?.key) await this.remove(id).catch(() => {});
+      const pair = await this.read(id);
+      if (!this.paired(id) || !pair?.key) await this.remove(id, !!this.paired(id)).catch(() => {});
+      else if (pair.account === account) this.registered.add(id);
     }
+    this.o.changed?.();
   }
 
   inFront(app: PhoneApp) {
+    for (const [peer, report] of this.peers) {
+      if (report.until <= this.now() || !isSyncComputer(this.o.registry()?.get(peer))) this.peers.delete(peer);
+      else if (report[app]) return true;
+    }
+    return this.local(app);
+  }
+
+  private local(app: PhoneApp) {
     if (this.o.front(app)) return true;
     for (const [id, until] of this.fronts) if (until > this.now() && this.paired(id)?.app === app) return true;
     return false;
   }
 
-  async notify(notice: Notice, preview = "") {
+  async notify(notice: Notice, preview = ""): Promise<void> {
+    const prefs = this.o.preferences?.() ?? {};
+    const kind = notice.kind === "card" || notice.kind === "question" ? "attention" : notice.kind;
+    if (prefs.enabled === false || prefs[kind] === false || (notice.bot && prefs["bot." + notice.bot] === false) || (notice.session && prefs["session." + notice.session] === false)) return;
     const app = appForPush(notice);
     if (!app || this.inFront(app)) return;
+    // A quick switch away and back should not wake the phone. Recheck
+    // presence after the grace so a person who really left gets the reply.
+    const left = this.leftAt.get(app);
+    if (notice.kind === "message" && left !== undefined) {
+      const ms = left + 5_000 - this.now();
+      if (ms > 0) {
+        await new Promise(resolve => setTimeout(resolve, ms));
+        this.leftAt.delete(app);
+        return this.notify(notice, preview);
+      }
+    }
     const phones = this.o.registry()?.list().filter(d => d.kind === "phone" && d.app === app) ?? [];
     if (!phones.length) return;
     const account = await this.o.account()?.accountId();
     if (!account) return;
     const sealed: Record<string, unknown> = {};
     for (const { id } of phones) {
+      if (!this.registered.has(id)) continue;
       const pair = await this.read(id);
       if (!pair?.key || pair.account !== account || pair.app !== app || !this.paired(id)) continue;
       const value = seal(pair, notice, preview);
       if (value) sealed[id] = value;
     }
-    for (const id of Object.keys(sealed)) if (!this.paired(id)) delete sealed[id];
+    for (const id of Object.keys(sealed)) if (!this.paired(id) || !this.registered.has(id)) delete sealed[id];
     if (Object.keys(sealed).length && !this.inFront(app)) await this.request(account, "POST", "/v1/notify", { badge: 1, sealed });
   }
 }

@@ -4028,6 +4028,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // G1: the one settings list. Its reads and changes call this engine's own handlers as the person's app here; its record
   // stream and link methods come up with the links and this environment's node (`linksUp` below).
   const settingsListWire = settingsListWiring({
+    alerts: {
+      ready: () => phoneAlerts.ready(),
+      sessions: () => {
+        const host = daemonParts?.bots?.host;
+        if (!host) return [];
+        return host.botlessIds(8, 8).flatMap(id => {
+          const session = host.get(id);
+          return session?.kind === "coding" && !session.archived ? [{ id, title: session.title || id }] : [];
+        });
+      },
+      values: () => settings?.phoneAlerts ?? {},
+      set: async (key, value) => writeSettings(s => ({ ...s, phoneAlerts: { ...s.phoneAlerts, [key]: value } })),
+    },
     appearance: () => partsRegistry === undefined ? [] : appearancePlugins(partsRegistry.registry),
     defaultModel: () => modelsDeps.defaultModel?.(),
     toolRows: () => {
@@ -4631,9 +4644,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // A replacement (a hand-over from the current key) shows its change card on the parts' broker once it is up.
   let ownDevices: FileDeviceRegistry | undefined;
   const phoneAlerts = new PhoneAlerts({
+    preferences: () => settings?.phoneAlerts ?? {}, changed: () => settingsListWire.settingsChanged(),
     store: contractSecrets, registry: () => ownDevices, account: () => daemonLinks?.account,
     device: () => liveDeviceId, front: app => mossServer?.surfaces.router.front(app) ?? false,
   });
+  let stopPresence: (() => void) | undefined;
+  mossServer.surfaces.router.watchFront(() => phoneAlerts.presenceChanged());
   mossLaneHandlers["phone.push"] = async (conn, params) => {
     if (conn.role !== "remote" || conn.caller.kind !== "user" || !conn.caller.device) return { v: 1, status: "off" };
     try { return await phoneAlerts.state(conn.caller.device, params as PhonePush); }
@@ -6165,6 +6181,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     settingsSync = undefined;
     iconSync?.stop();
     iconSync = undefined;
+    stopPresence?.();
+    stopPresence = undefined;
     settingsListWire.linksDown();
     stopOriginAnnounce?.();
     stopOriginAnnounce = undefined;
@@ -6343,6 +6361,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return void (await pluginsStarted);
     }
     const links = started.links;
+    stopPresence = phoneAlerts.share(links.transport);
     if (opts.cloudJoin !== undefined) startCloudJoin(links, opts.cloudJoin.dir);
     // The sign-ins: to the same computers, one of them renewing each (lead L12, sync/refresher.ts); never fatal.
     try {
