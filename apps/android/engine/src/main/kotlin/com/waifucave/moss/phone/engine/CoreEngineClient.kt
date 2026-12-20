@@ -228,6 +228,8 @@ class CoreEngineClient(
         firstUp = CompletableDeferred()
     }
 
+    private var promptRevision = 0L
+    private var issuedPrompts = emptySet<SecretPrompt>()
     private val feedback = TurnFeedback()
     private val activityKind = if (app == PhoneApp.moss) "bots" else "sessions"
 
@@ -235,6 +237,7 @@ class CoreEngineClient(
         feedback.reset()
         synchronized(this) {
             issued.clear()
+            issuedPrompts = emptySet(); promptRevision++
             bots.clear()
             sessionKinds.clear()
             sessionModels.clear()
@@ -276,6 +279,7 @@ class CoreEngineClient(
     private fun setState(s: ConnectionState) {
         if (s == state) return
         state = s
+        if (s != ConnectionState.Connected) synchronized(this) { issuedPrompts = emptySet(); promptRevision++ }
         events.tryEmit(EngineEvent.Connection(s))
     }
 
@@ -292,6 +296,7 @@ class CoreEngineClient(
                 lastUp = System.currentTimeMillis()
                 setState(ConnectionState.Connected)
                 firstUp.complete(Unit)
+                if (app == PhoneApp.moss) events.tryEmit(EngineEvent.SecretPromptsChanged)
                 scope.launch { if (gen == generation) afterUp() }
             }
             is ConnEvent.Connecting -> if (e.attempt > 0u) setState(ConnectionState.Unreachable(lastUp))
@@ -351,6 +356,10 @@ class CoreEngineClient(
             is ConnEvent.Notification -> if (e.method == "core.event") {
                 val event = Decode.parse(e.paramsJson)
                 val type = event["type"].str()
+                if (type == "secret_prompts_changed" && app == PhoneApp.moss) {
+                    synchronized(this) { issuedPrompts = emptySet(); promptRevision++ }
+                    events.tryEmit(EngineEvent.SecretPromptsChanged)
+                }
                 if (type == "computer_changed") events.tryEmit(EngineEvent.DirectoryChanged)
                 if (type == "session_link" && app == PhoneApp.code) Decode.sessionLink(event)?.let { events.tryEmit(it) }
                 if (type?.startsWith("device_") == true) synchronized(this) { devices = null }
@@ -937,6 +946,39 @@ class CoreEngineClient(
     }
 
     // Sessions
+
+    override suspend fun pendingSecrets(): List<SecretPrompt> = io {
+        if (app != PhoneApp.moss) return@io emptyList()
+        val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: return@io emptyList()
+        val gen = generation
+        val ticket = synchronized(this) { ++promptRevision }
+        val prompts = link.secretPending().map { SecretPrompt(it.request, it.bot, it.name, it.purpose, it.replacing, gen) }
+        lock.withLock {
+            synchronized(this) {
+                check(ticket == promptRevision && gen == generation && conn === link)
+                issuedPrompts = prompts.toSet()
+            }
+        }
+        prompts
+    }
+
+    // Consume a request issued to this link. The typed core call never dials or replays.
+    override suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean = io {
+        require(app == PhoneApp.moss && value.length in 1..8192)
+        val link = lock.withLock {
+            val current = checkNotNull(conn)
+            check(generation == prompt.generation && current.state() == LinkState.UP)
+            synchronized(this) {
+                check(prompt in issuedPrompts)
+                issuedPrompts = issuedPrompts - prompt
+                promptRevision++
+            }
+            current
+        }
+        try { link.secretSubmit(prompt.request, value) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { throw IllegalStateException("Private entry unavailable") }
+    }
 
     override suspend fun organizeSession(id: String, edit: SessionEdit) = io { calls.organizeSession(id, edit) }
     override suspend fun sessionChanges(id: String) = io { calls.sessionChanges(id) }

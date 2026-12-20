@@ -150,7 +150,8 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
             LazyColumn(Modifier.fillMaxSize().testTag("bot-rail"), state = rail, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 4.dp)) {
                 items(rows, key = { it.id }) { row ->
-                    val waiting = cards.cards.any { (it.bot == row.id || it.session == row.bot.mainSession) && cards.note(it) == null }
+                    val privateEntry = LocalPrivateRequests.current?.pending?.any { it.bot == row.id } == true
+                    val waiting = privateEntry || cards.cards.any { (it.bot == row.id || it.session == row.bot.mainSession) && cards.note(it) == null }
                     var menu by remember { mutableStateOf(false) }
                     val active = row.id == selectedId
                     val mood = moodOf(row, waiting)
@@ -166,7 +167,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                         }
                     }.clip(CircleShape)
                         .combinedClickable(onClick = { select(row.bot) }, onLongClick = { menu = true })
-                        .semantics { contentDescription = row.bot.name + ", " + mood.name; selected = active }
+                        .semantics { contentDescription = row.bot.name + ", " + mood.name + if (privateEntry) ", Private entry requested" else ""; selected = active }
                         .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
                         BotFace(row.bot.name, row.bot.face, mood, 40.dp, onRail = true)
                         if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
@@ -222,7 +223,9 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
         }
     }) {
         Box(Modifier.fillMaxSize().openPanel(drawer) { scope.launch { drawer.open() } }) {
-            content { scope.launch { drawer.open() } }
+            CompositionLocalProvider(LocalEntryCovered provides (drawer.isOpen || drawer.isAnimationRunning)) {
+                content { scope.launch { drawer.open() } }
+            }
         }
     }
 }
@@ -288,7 +291,9 @@ fun BotsScreen(
     var query by remember { mutableStateOf("") }
     val searching = query.isNotBlank()
 
+    val privatePrompts = LocalPrivateRequests.current?.pending.orEmpty()
     val waiting = buildSet {
+        privatePrompts.forEach { add(it.bot) }
         for (card in cards.cards) if (cards.note(card) == null) {
             val b = card.bot
             if (b != null) add(b) else model.rows.firstOrNull { it.bot.mainSession == card.session }?.let { add(it.id) }

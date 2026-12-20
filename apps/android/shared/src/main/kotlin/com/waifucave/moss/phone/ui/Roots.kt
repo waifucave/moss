@@ -261,6 +261,8 @@ fun MossApp(
             key(hostEpoch, hostID) {
                 val pinStore = remember(hostID) { if (sample == null) PrefsPinStore(context, hostID) else MemoryPinStore(sample.pinned) }
                 val bots = remember { BotsListModel(client, pinStore) }
+                val privateRequests = remember { PrivateRequests(client) }
+                LaunchedEffect(privateRequests, foreground.inFront) { if (foreground.inFront) privateRequests.run() }
                 val cards = remember { CardsModel(client, PhoneApp.moss) { sample?.now ?: System.currentTimeMillis() } }
                 val settings = remember { SettingsModel(client, appVersion(context), PhoneApp.moss).also { it.confirmingUnpair = launch.confirmUnpair } }
                 val newBot = remember { NewBotModel(client).also { it.name = launch.newBotName ?: "" } }
@@ -317,7 +319,7 @@ fun MossApp(
                     wasInFront = foreground.inFront
                 }
 
-                CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
+                CompositionLocalProvider(LocalPrivateRequests provides privateRequests, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
                     BackStack(stack) { dest ->
                         when (dest) {
                             MossDest.Home, MossDest.Search -> {
@@ -358,6 +360,7 @@ fun MossApp(
                                                 PhoneTab.Files -> BotFiles(model, open)
                                                 else -> ConversationScreen(model, cards, onBack = open, preset = launch.composer, hosted = true,
                                                     startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,
+                                                    privateClient = client,
                                                     botRow = bots.rows.firstOrNull { it.id == dest.bot.id },
                                                     onRoutines = { tab = PhoneTab.Routines },
                                                     onBotSettings = { stack.add(MossDest.Preferences(it)) },

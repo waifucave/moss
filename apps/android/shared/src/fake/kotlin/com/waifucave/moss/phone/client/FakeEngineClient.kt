@@ -593,6 +593,19 @@ class FakeEngineClient(
 
     // Sessions
 
+    private var prompts = emptyList<SecretPrompt>()
+    fun showPrompts(pending: List<SecretPrompt>) {
+        prompts = pending
+        emit(EngineEvent.SecretPromptsChanged)
+    }
+    override suspend fun pendingSecrets() = prompts
+    override suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean {
+        maybeFail()
+        check(prompt in prompts)
+        showPrompts(prompts - prompt)
+        return value.isNotEmpty()
+    }
+
     override suspend fun organizeSession(id: String, edit: SessionEdit) {
         maybeFail()
         val index = sessionList.indexOfFirst { it.id == id }

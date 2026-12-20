@@ -379,7 +379,12 @@ enum class PairingError { unreadableCode, expired, wordsDoNotMatch, unreachable,
 class PairingException(val error: PairingError) : Exception(error.name)
 
 /** What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use). */
+/** Only prompt metadata crosses the event and UI state boundaries. */
+data class SecretPrompt(val request: String, val bot: String, val name: String, val purpose: String,
+                        val replacing: Boolean, val generation: Long = 0)
+
 sealed class EngineEvent {
+    data object SecretPromptsChanged : EngineEvent()
     data object AnswerFinished : EngineEvent()
     data object DirectoryChanged : EngineEvent()
     data class SessionLink(val from: String, val to: String) : EngineEvent()

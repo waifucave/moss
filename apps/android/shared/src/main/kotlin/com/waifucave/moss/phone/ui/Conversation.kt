@@ -114,6 +114,7 @@ private sealed class Item {
     data class Divider(val key: String, val text: String) : Item()
     data class Msg(val m: ChatMessage, val gapAbove: Dp) : Item()
     data class CardItem(val card: Card) : Item()
+    data class Private(val prompt: SecretPrompt) : Item()
     data object Status : Item()
 }
 
@@ -137,6 +138,7 @@ fun ConversationScreen(
     onNewSession: (() -> Unit)? = null,
     sessions: com.waifucave.moss.phone.vm.SessionsListModel? = null,
     onArchived: () -> Unit = {},
+    privateClient: com.waifucave.moss.phone.client.EngineClient? = null,
 ) {
     val c = MossTheme.colors
     val now = nowMs()
@@ -186,6 +188,10 @@ fun ConversationScreen(
     var expandedActions by remember(model) { mutableStateOf(emptySet<String>()) }
     val visible = remember(model.messages, expandedActions) { visibleActions(model.messages, expandedActions) }
     val bot = botRow?.bot ?: (model.source as? ConversationModel.Source.OfBot)?.bot
+    val requests = LocalPrivateRequests.current
+    val privatePrompts = requests?.pending.orEmpty().filter { it.bot == bot?.id }
+    val entrySecure = secureEntryWindow(privatePrompts.isNotEmpty())
+    val hostView = androidx.compose.ui.platform.LocalView.current
     val mood = when {
         botRow?.activity != null -> botRow.activity
         bot?.state == BotState.thinking -> FaceMood.thinking
@@ -210,6 +216,7 @@ fun ConversationScreen(
         }
         waitingCards.forEach { add(Item.CardItem(it)) }
         if (busy) add(Item.Status)
+        privatePrompts.forEach { add(Item.Private(it)) }
     }
     val list = rememberLazyListState()
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
@@ -325,7 +332,9 @@ fun ConversationScreen(
                 Box(Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = list, modifier = Modifier.fillMaxSize().dismissOnDown(taps = true, drags = !imeOpen || android.os.Build.VERSION.SDK_INT < 30) {
-                        closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
+                        if (!hostView.hasPrivateFocus()) {
+                            closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
+                        }
                     }
                         .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier).testTag("conversation-list"),
                     contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 16.dp),
@@ -344,7 +353,7 @@ fun ConversationScreen(
                         )
                     }
                     items(rows, key = {
-                        when (it) { is Item.Divider -> it.key; is Item.Msg -> "m-" + it.m.id; is Item.CardItem -> "c-" + it.card.id; Item.Status -> "status" }
+                        when (it) { is Item.Divider -> it.key; is Item.Msg -> "m-" + it.m.id; is Item.CardItem -> "c-" + it.card.id; is Item.Private -> "private-" + it.prompt.request; Item.Status -> "status" }
                     }) { item ->
                         when (item) {
                             is Item.Divider -> Text(item.text, style = MossType.footnote, color = c.secondary,
@@ -364,6 +373,9 @@ fun ConversationScreen(
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) },
                                 modifier = Modifier.testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
+                            is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
+                                PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
+                            }
                             Item.Status -> TurnBubble(model.turnLine ?: "${bot?.name ?: "Session"} is ${mood.name}",
                                 afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user)
                         }
