@@ -600,6 +600,44 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("pairing from a bot stays in its transcript through cancellation, expiry and the host check", async () => {
+    const { App } = await import("../src/window/App");
+    const { e, engine, bridge } = await setup();
+    bridge.pendingShow = async () => ({ bot: "fern" });
+    const r = render(h(App));
+    const find = (selector: string) => r.container.querySelector(selector);
+    try {
+      await until(() => !!find(".messages [data-bubble=bot]"));
+      const header = find(".conversation__head");
+      await act(async () => { await engine.pairBegin("fern"); });
+      await until(() => !!find(".messages [data-chat-pair] [data-pair-qr]"));
+      expect(find(".banner [data-pairing]")).toBeNull();
+      expect(find(".conversation__head") === header).toBe(true);
+      expect(find("[data-chat-pair]")?.previousElementSibling?.classList.contains("bubble-row--bot")).toBe(true);
+      expect(find("details.ma2-pair__text")?.hasAttribute("open")).toBe(false);
+      await act(async () => { fireEvent.click(find("[data-pair-cancel]")!); });
+      await until(() => !!find("[data-pair-ended]"));
+      expect(find("[data-pair-ended]")?.textContent).toBe("Pairing cancelled.");
+      expect(find("[data-pair-qr]")).toBeNull();
+      await until(() => callsOf(e, "device.pair.cancel").length === 1);
+      await act(async () => { await engine.pairBegin("fern"); });
+      await until(() => !!find("[data-pair-qr]"));
+      e.devicesEvent({ type: "pairing_changed", pairingId: "pair_host", step: "expired" });
+      await until(() => !!find("[data-pair-ended]"));
+      expect(find("[data-pair-ended]")?.textContent).toBe("Pairing expired.");
+      await act(async () => { await engine.pairBegin("fern"); });
+      await until(() => !!find("[data-pair-qr]"));
+      e.devicesEvent({ type: "pairing_changed", pairingId: "pair_host", step: "words", peerName: "Pixel" });
+      await until(() => !!find(".messages [data-pair-checking]"));
+      expect(find("[data-pair-qr]")).toBeNull();
+      expect(callsOf(e, "device.pair.confirm").length).toBe(0);
+      e.devicesEvent({ type: "pairing_changed", pairingId: "pair_host", step: "done" });
+      await until(() => !!find("[data-pair-ended]"));
+      expect(find("[data-pair-ended]")?.textContent).toBe("Paired with Pixel");
+      expect(find(".conversation__head") === header).toBe(true);
+    } finally { r.unmount(); }
+  });
+
   test("pairing a device in Settings: a code shown here with its picture and expiry, the engine's step (never its four words), the end; removing a device is the engine's card too", async () => {
     const { e, engine } = await setup();
     // The page as App draws it: the view's pairing and devices revision follow the engine's steps.

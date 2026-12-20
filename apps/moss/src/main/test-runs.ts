@@ -8,7 +8,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
+import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -587,6 +587,8 @@ export const SCENES: readonly Scene[] = [
   { name: "pair-card-short", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(false) },
   { name: "pair-card-long", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(false) },
   { name: "pair-settings-line", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices" }, run: `new Promise((r) => setTimeout(r, 600))`, press: "[data-pair-begin]", after: PAIR_WAIT(true) },
+  { name: "pair-chat-start", go: { bot: "fern", panel: false } },
+  { name: "pair-chat-words", go: { bot: "fern", panel: false } },
   { name: "pair-paired", clear: "[data-pair-cancel]", go: { page: "settings", section: "devices", strip: false }, run: PAIR_CODE("PAIRED"), press: "[data-pair-join]", after: PAIR_DONE },
   // The Relay card in view (its radios, the native controls the no-blue sweep draws in the neutral accent).
   { name: "settings-relay", go: { page: "settings", section: "devices", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); const c = document.querySelector("[data-settings=relay]"); if (!c) throw new Error("no Relay card on the Settings page"); c.scrollIntoView({ block: "center" }); })()` },
@@ -739,6 +741,14 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     const only = process.env.MOSS_RENDER_SCENES;
     const readme = only !== undefined && only.startsWith("readme-");
     /** A real press (the window's own input events, as a person's click) on the first element that matches `selector`, brought into view; false when there is none. */
+    // Cross-process frames do not receive Electron's sendInputEvent mouse
+    // path. Use Chromium input only on the offscreen unpackaged fixture.
+    const pairInput = async (type: "mouseMoved" | "mousePressed" | "mouseReleased", point: { x: number; y: number }) => {
+      if (app.isPackaged || !win.webContents.isOffscreen() || !only?.startsWith("pair-")) throw new Error("Pairing input needs the offscreen fixture");
+      const input = win.webContents.debugger;
+      if (!input.isAttached()) input.attach("1.3");
+      await input.sendCommand("Input.dispatchMouseEvent", { type, ...point, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+    };
     const pressOn = async (selector: string): Promise<boolean> => {
       const at = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => null) as { x: number; y: number } | null;
       if (at === null) return false;
@@ -761,6 +771,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
         const scenes = scenesFor(only).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
         for (const scene of scenes) {
+          if (scene.name === "pair-card-short" && size.name === "narrow") win.setContentSize(size.width, 600);
           if (scene.account !== undefined) {
             // The engine answers signed out from the next read: the window reads it afresh.
             writeFileSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), "signed-out");
@@ -799,6 +810,55 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             // Sample once after a full opening interval. A blank card fails the picture.
             await sleep(360);
           } else await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
+          if (scene.name.startsWith("pair-chat-")) {
+            if (engine.view().pairing) { await engine.pairCancel(); await sleep(350); }
+            const scan = scene.name === "pair-chat-start";
+            const top = () => win.webContents.executeJavaScript('document.querySelector(".conversation__head")?.getBoundingClientRect().top') as Promise<number>;
+            const before = await top();
+            const marker = join(o.dir, PAIR_SCAN_FILE);
+            if (scan) writeFileSync(marker, "scan");
+            let opened = 0;
+            const onWindow = () => { opened++; };
+            app.on("browser-window-created", onWindow);
+            const response = await engine.pairBegin("fern");
+            if (scan) rmSync(marker, { force: true });
+            const selector = scan ? ".messages [data-chat-pair] [data-pair-qr]" : ".messages .card[data-card-painted] iframe[data-card-frame]";
+            if (!response.ok || !await until(() => win.webContents.executeJavaScript(`!!document.querySelector("${selector}")`), 10000)) {
+              scriptFailed = true;
+              console.error("Pairing did not appear in the conversation");
+            }
+            await sleep(600);
+            if (!scan && size.name === "usual") {
+              // No click here. The fake host's sealed page must remain the same
+              // document and reach its normal ready state across two refreshes.
+              const sealed = () => win.webContents.mainFrame.framesInSubtree.find(f => !f.detached && f.url.startsWith("moss-sealed://card/"));
+              const first = sealed();
+              const point = await win.webContents.executeJavaScript(`(() => {
+                const r = document.querySelector(".messages iframe[data-card-frame]")?.getBoundingClientRect();
+                return r && { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+              })()`) as { x: number; y: number } | undefined;
+              await pairInput("mouseMoved", {x: 2, y: 2});
+              await sleep(150);
+              if (point) await pairInput("mouseMoved", point);
+              await sleep(6300);
+              const same = first && !first.detached && first.routingId === sealed()?.routingId && first.processId === sealed()?.processId;
+              const ready = same && await first.executeJavaScript(
+                'document.body.dataset.ready === "yes" && document.querySelectorAll(".pair-w").length === 4'
+              ).catch(() => false);
+              approvalReport += " | same frame " + Boolean(same) + ", ready " + Boolean(ready);
+              if (!ready) {
+                scriptFailed = true;
+                console.error("The device confirmation did not stay ready in its original frame");
+              }
+            }
+            app.removeListener("browser-window-created", onWindow);
+            if (opened) { scriptFailed = true; console.error("Pairing created another window"); }
+            const after = await top();
+            if (!Number.isFinite(before) || before !== after) {
+              scriptFailed = true;
+              console.error("Pairing moved the conversation header");
+            }
+          }
           if (scene.jump) {
             // The fake engine sends a real activity change or reply after we leave the end.
             const top = await win.webContents.executeJavaScript(`(() => {
@@ -850,6 +910,32 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               await sleep(300);
               held = { x: at.x + dx, y: at.y, by };
               await win.webContents.executeJavaScript(HANDLE_CHECK(scene.pointer, at.y, at.width, by)).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: ${String(err)}`); });
+            }
+          }
+          if (scene.name === "pair-chat-words" || scene.name.startsWith("pair-card-")) {
+            const frame = win.webContents.mainFrame.framesInSubtree.find(f => !f.detached && f.url.startsWith("moss-sealed://card/"));
+            // Observe the actual geometry independently, without a press or any change to the frame.
+            const observe = (selector: string) => `new Promise(resolve => {
+              const elements = [...document.querySelectorAll("${selector}")];
+              const observer = new IntersectionObserver(entries => {
+                observer.disconnect();
+                resolve(entries.map(e => {
+                  const r = e.boundingClientRect;
+                  return [e.isVisible, e.intersectionRatio, r.x, r.y, r.width, r.height, document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.tagName];
+                }));
+              }, {threshold:[0,1], trackVisibility:true, delay:100});
+              elements.forEach(e => observer.observe(e));
+              setTimeout(() => { observer.disconnect(); resolve([]); }, 2000);
+            })`;
+            const tracked = await frame?.executeJavaScript(`document.querySelectorAll('.own .seal-button[data-uncovered="yes"]').length`);
+            approvalReport += " | already uncovered " + tracked;
+            if (tracked !== 2) { scriptFailed = true; console.error("The pairing comparison was not fully visible before input"); }
+            const outer = await win.webContents.executeJavaScript(observe("iframe[data-card-frame]"));
+            const inner = await frame?.executeJavaScript(observe(".seal-button"));
+            approvalReport += " | frame " + JSON.stringify(outer) + " buttons " + JSON.stringify(inner);
+            if (!Array.isArray(inner) || inner.length !== 2 || !inner.every(b => b[0] && b[1] === 1 && b[4] >= 24 && b[5] >= 24)) {
+              scriptFailed = true;
+              console.error("Device actions are not fully visible");
             }
           }
           const image = await win.webContents.capturePage(scene.go.menu === "flight" ? { x: 0, y: 0, width: 720, height: 750 } : scene.go.menu === "marks" ? { x: 0, y: 0, width: 720, height: 440 } : scene.go.menu ? { x: 0, y: 0, width: 480, height: scene.go.menu === "fern" ? 240 : 570 } : undefined);
@@ -920,6 +1006,35 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           const file = join(o.dir, sceneFile(scene.name, theme, size.name));
           writeFileSync(file, image.toPNG());
           written.push(file);
+          // A single real pointer press on the fake engine's Deny. No code or
+          // words are read and no device is approved. Record the guard's verdict.
+          if (scene.name === "pair-chat-words" && only === "pair-chat") {
+            const frame = win.webContents.mainFrame.framesInSubtree.find(f => !f.detached && f.url.startsWith("moss-sealed://card/card_pair_"));
+            const box = await win.webContents.executeJavaScript(`(() => {
+              const r = document.querySelector(".messages iframe[data-card-frame]")?.getBoundingClientRect();
+              return r && {x:r.x, y:r.y};
+            })()`) as { x: number; y: number } | undefined;
+            const button = await frame?.executeJavaScript(`(() => {
+              const r = document.querySelector('.seal-button[data-kind="deny"]')?.getBoundingClientRect();
+              return r && {x:r.x+r.width/2, y:r.y+r.height/2};
+            })()`) as { x: number; y: number } | undefined;
+            if (box && button) {
+              const point = {x:Math.round(box.x + button.x), y:Math.round(box.y + button.y)};
+              await pairInput("mouseMoved", point);
+              await sleep(1200);
+              const from = o.logLines.length;
+              await pairInput("mousePressed", point);
+              await sleep(80);
+              await pairInput("mouseReleased", point);
+              await sleep(800);
+              const lines = o.logLines.slice(from);
+              const uncovered = lines.some(l => l.includes("fresh report uncovered"));
+              const accepted = lines.some(l => l.includes("sealed: answer accepted"));
+              const covered = lines.some(l => l.includes("fresh report covered"));
+              approvalReport += " | deny: " + (uncovered ? "visible" : covered ? "covered" : "no fresh report") + ", accepted " + accepted;
+              if (!uncovered || !accepted) scriptFailed = true;
+            } else { scriptFailed = true; console.error("No dummy device action found"); }
+          }
           if (scene.jump) {
             if (!await pressOn("[data-jump]") || !await win.webContents.executeJavaScript(`(() => {
               const m = document.querySelector(".messages");
@@ -984,6 +1099,11 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               writeFileSync(join(o.dir, file), `${line}\n`, { flag: "a" });
             }
           }
+          if (scene.name.startsWith("pair-chat-")) {
+            await engine.pairCancel();
+            await sleep(300);
+          }
+          if (scene.name === "pair-card-short" && size.name === "narrow") win.setContentSize(size.width, size.height);
           await reset(scene);
         }
       }

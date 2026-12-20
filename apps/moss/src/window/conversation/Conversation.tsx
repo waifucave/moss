@@ -12,7 +12,7 @@
 // A bot's question (`AskUserQuestion`) is drawn in the conversation where it was asked, by MOSS Code's own question card
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
@@ -25,6 +25,7 @@ import type { MessageContext } from "../../../../../plugins/moss/plugins/convers
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
 import { ACTIVE_FPS, Face, faceMotion, MoodWords } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
+import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
 import type { Attached, BotRow, CardRow, Message, MossView } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
@@ -35,7 +36,7 @@ const OLDER_AT = 600;
 /** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
 const EMPTY_PAGES_MAX = 20;
 
-export function Conversation(props: { onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -234,7 +235,21 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
   // A card in this bot's reply wears the bot's face colour: the faces kit's own bot for its name and pinned traits (the
   // colour the face shows), including a custom pin.
   const face = props.bot.face;
-  const accent = useMemo<ReplyAccent | undefined>(() => faceAccent(makeBot(props.bot.name, (face ?? {}) as Parameters<typeof makeBot>[1])), [props.bot.name, face?.shape, face?.color, face?.eyes, face?.temper, face?.seed]);
+  const appearance = useMemo(() => makeBot(props.bot.name, (face ?? {}) as Parameters<typeof makeBot>[1]), [props.bot.name, face?.shape, face?.color, face?.eyes, face?.temper, face?.seed]);
+  const accent = faceAccent(appearance);
+  const pairing = props.compact ? undefined : props.pairing;
+  useLayoutEffect(followEnd, [pairing?.startedAt, pairing?.checking, pairing?.ended, followEnd]);
+  const timeline: ReactNode[] = shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />);
+  if (pairing) {
+    // Keep the result with the turn that requested it as later turns arrive.
+    const next = shown.findIndex(m => m.from === "user" && m.at > (pairing.startedAt ?? Infinity));
+    const checking = props.cards.some(c => c.own);
+    timeline.splice(next < 0 ? timeline.length : next, 0,
+      <section key={`pair-${id}-${pairing.startedAt}`} className="cl-conv-question chat-pair" data-chat-pair
+        data-state={pairing.ended ? "ended" : "pending"} style={{ "--pair-accent": appearance.color } as CSSProperties}>
+        <PairDevice pairing={pairing} chat confirming={checking} />
+      </section>);
+  }
   useEffect(() => { if (turnLive) { clearTimeout(pressTimer.current); pressing.current = false; } }, [turnLive]);
   useEffect(() => () => clearTimeout(pressTimer.current), []);
   // In the menu bar panel no messages are drawn; a card waiting on the person is a request, not a message, and still shows.
@@ -264,7 +279,7 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
         {state === "ready" && props.onNeedModel ? <p className="messages__note" data-setup-recovery>
           I need a model to reply. <button className="text-button" type="button" onClick={props.onNeedModel}>Choose a provider</button>
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
-        {shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />)}
+        {timeline}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map((c) => <CardFrame key={c.id} card={c} />)}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}>•••</div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}

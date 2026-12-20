@@ -5,10 +5,10 @@ mock.module("electron", () => ({ app: {}, nativeTheme: {} }));
 const { scenesFor, sceneFile } = await import("../src/main/test-runs");
 
 describe("the pairing scenes", () => {
-  test("the pair- prefix draws them, on the Settings page, and an unprefixed run leaves them out", () => {
+  test("the pair- prefix draws the Settings and conversation scenes, and an unprefixed run leaves them out", () => {
     const names = scenesFor("pair-").map((s) => s.name);
-    expect(names).toEqual(["pair-card-short", "pair-card-long", "pair-settings-line", "pair-paired"]);
-    for (const s of scenesFor("pair-")) expect(s.go).toMatchObject({ page: "settings" });
+    expect(names).toEqual(["pair-card-short", "pair-card-long", "pair-settings-line", "pair-chat-start", "pair-chat-words", "pair-paired"]);
+    for (const s of scenesFor("pair-")) expect(s.go).toMatchObject(s.name.startsWith("pair-chat-") ? { bot: "fern" } : { page: "settings" });
     expect(scenesFor(undefined).some((s) => s.name.startsWith("pair-"))).toBe(false);
     expect(scenesFor("readme-").some((s) => s.name.startsWith("pair-"))).toBe(false);
   });

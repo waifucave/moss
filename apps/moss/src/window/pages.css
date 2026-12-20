@@ -52,7 +52,7 @@
 .ma2-settings .page__body { overflow-y: auto; }
 .ma2-settings .settings-section select { margin-bottom: 0; max-width: 100%; }
 .ma2-account { display: flex; align-items: center; gap: 12px; }
-.ma2-pair { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.settings-section .ma2-pair { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .ma2-pair__row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .ma2-pair__code code, .ma2-pair__words { overflow-wrap: anywhere; user-select: text; }
 .ma2-account .account__dot { width: 34px; height: 34px; font-size: 14px; }
@@ -154,15 +154,28 @@
 .setup__gap { flex: 1; }
 .setup__skip { border-color: transparent; color: var(--muted); }
 
-/* The picture of a pairing's text for a phone to scan (white whatever the theme: a camera needs the contrast), and the Relay choice. */
-.ma2-pair__qr { display: block; width: 14rem; height: 14rem; max-width: 100%; margin: 4px 0 10px; border-radius: 6px; }
-.ma2-pair__text { margin-bottom: 10px; }
-/* The disclosure's marker is ours, not the system's triangle: a small chevron, down when open. */
-.ma2-pair__text > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+/* The pairing stays in the normal message flow, just like a question. */
+.chat-pair {
+  align-self: stretch; flex: none; margin-block: 10px; min-width: 0;
+  --moss-color-hairline-raised: color-mix(in srgb, var(--pair-accent) 32%, var(--line));
+  --moss-color-raised: color-mix(in srgb, var(--pair-accent) 5%, var(--surface));
+}
+.ma2-pair[data-active] { text-align: center; }
+.ma2-pair[data-active] h3 { display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+.ma2-pair__body { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.ma2-pair__body p, .ma2-pair__result { margin: 0; }
+.ma2-pair__result { white-space: nowrap; overflow: hidden; text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
+.ma2-pair__body [data-pair-shown] code { font: 600 26px/1.2 var(--moss-font-mono); letter-spacing: .08em; color: var(--text); }
+.ma2-pair__body .cl-settings__segment[aria-checked="true"] { background: var(--surface); box-shadow: var(--seg-shadow); font-weight: 600; }
+.ma2-pair__qr { display: block; width: min(196px, 100%); aspect-ratio: 1; height: auto; border-radius: 8px; }
+.ma2-pair__text { min-width: 0; max-width: 100%; }
+.ma2-pair__text > summary { display: flex; justify-content: center; align-items: center; gap: 5px; cursor: pointer; list-style: none; }
 .ma2-pair__text > summary::-webkit-details-marker { display: none; }
-.ma2-pair__text > summary::before { content: ""; flex: none; width: 6px; height: 6px; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; }
-.ma2-pair__text[open] > summary::before { border-top: none; border-bottom: 1.5px solid currentColor; }
-.ma2-pair__app[aria-checked="true"] { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.ma2-pair__text[open] > summary svg { transform: rotate(90deg); }
+.ma2-pair__text [data-pair-text] { margin-top: 8px; padding: 8px 12px; text-align: left; background: var(--field); border-radius: 8px; font-size: 12px; }
+.ma2-pair__actions { display: flex; justify-content: flex-end; width: 100%; }
+.ma2-pair__actions button { font-size: 13px; font-weight: 500; }
+.ma2-pair__body [data-pair-expiry] { font-size: 12px; }
 .ma2-relay { display: flex; flex-direction: column; gap: 8px; }
 .ma2-relay__option { display: flex; align-items: flex-start; gap: 8px; }
 

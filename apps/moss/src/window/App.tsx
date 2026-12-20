@@ -16,7 +16,7 @@ import { RemoteScreen } from "./panel/RemoteScreen";
 import type { PanelTabs } from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { SidePanel } from "./panel/SidePanel";
 import { PluginsPage } from "./plugins/PluginsPage";
-import { PairDevice, SettingsPage } from "./settings/SettingsPage";
+import { SettingsPage } from "./settings/SettingsPage";
 import { BotPanel } from "./bots/BotPanel";
 import { SetupGuide, SignedOutLine, type SetupStep } from "./setup/SetupGuide";
 import { faceMotion } from "./faces/Face";
@@ -182,7 +182,11 @@ export function App() {
   /** The default bot (MOSS, id alpha, `default-bot.ts`), else the first: where the finished setup guide lands. */
   const defaultBot = shownView.bots.find((b) => b.id === "alpha") ?? shownView.bots[0];
   const names = useMemo(() => new Map(shownView.bots.map((b) => [b.id, b.name])), [shownView.bots]);
-  const inConversation = bot === undefined ? [] : shownView.cards.filter((c) => c.place === "conversation" && c.bot === bot.id);
+  const pairing = bot && view.pairing?.bot === bot.id ? view.pairing : bot && view.chatPairResult?.bot === bot.id ? view.chatPairResult : undefined;
+  // A device confirmation has no session. Use the same sealed frame in the
+  // initiating chat, or keep it in the window strip when that chat is away.
+  const inConversation = bot === undefined ? [] : shownView.cards.filter(c =>
+    (c.place === "conversation" && c.bot === bot.id) || (c.own && view.pairing?.bot === bot.id));
   // The strip: every card the router placed in this window that this conversation doesn't draw.
   const stripCards = shownView.cards.filter((c) => !inConversation.includes(c));
   const guideAside = shownView.cards.length > 0 || shownView.setupWaits === true;
@@ -211,10 +215,11 @@ export function App() {
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
         {bot && !dialogOpen && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
-        {bot && view.pairing?.bot === bot.id && !dialogOpen && <div className="banner"><PairDevice pairing={view.pairing} /></div>}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
-          : bot !== undefined ? <Conversation onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
+          : bot !== undefined ? <Conversation
+            pairing={pairing}
+            onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>

@@ -9,7 +9,7 @@ import type { CardRow } from "../../shared/view";
 /** A card's frame before it reports anything: the height it is drawn at (the engine reports only a growth past it, so a card that never grows never reports). */
 export const CARD_DEFAULT_HEIGHT = 220;
 
-export function CardFrame(props: { card: CardRow; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
+export function CardFrame(props: { card: CardRow; room?: number; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
   const [src, setSrc] = useState<string | undefined>(undefined);
   const [painted, setPainted] = useState(false);
   const [measured, setMeasured] = useState(false);
@@ -26,10 +26,13 @@ export function CardFrame(props: { card: CardRow; /** The frame's last known hei
     const offSaid = bridge().onCardSaid((id, words) => { if (id === props.card.id) setSaid(words.slice(0, 300)); });
     return () => { live = false; off(); offPaint?.(); offSaid(); };
   }, [props.card.id]);
+  // Reserve the entire device footer inside this window even when the strip
+  // is short. The sealed page itself scrolls its comparison, never the actions.
+  const fit = props.card.own ? Math.max(180, Math.min(456, Math.floor(props.room ?? 456))) : height;
   return (
-    <div className="card" data-card-painted={painted && measured || undefined} data-card={props.card.id} data-card-place={props.card.place}>
+    <div className="card" data-device-confirmation={props.card.own || undefined} data-card-painted={painted && measured || undefined} data-card={props.card.id} data-card-place={props.card.place}>
       {src !== undefined
-        ? <iframe data-card-frame={props.card.id} src={src} title="A card that needs you" style={{ height }} />
+        ? <iframe data-card-frame={props.card.id} src={src} title="A card that needs you" style={{ height: fit }} />
         : <p className="card__wait">Opening the card…</p>}
       {said !== undefined ? <p className="card__said" role="status" data-card-said>{said}</p> : null}
     </div>
@@ -125,7 +128,7 @@ export function Strip(props: { cards: CardRow[]; botName: (id: string) => string
                 {folded ? <button type="button" className="text-button strip__open" data-open-card onClick={() => setOpened(c.id)}>Show what it asks</button> : null}
               </p>
             )}
-            {folded ? null : <CardFrame card={c} {...(heights[c.id] !== undefined ? { height: heights[c.id]! } : {})} />}
+            {folded ? null : <CardFrame card={c} room={room} {...(heights[c.id] !== undefined ? { height: heights[c.id]! } : {})} />}
           </div>
         );
       })}

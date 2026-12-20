@@ -86,6 +86,8 @@ export interface MossView {
    *  its list again when this moves). Absent until the person starts a pairing, and until a device changes. */
   secretPrompts?: import("@waifucave/moss-protocol").SecretPrompt[];
   pairing?: PairingRow;
+  /** Last chat pairing outcome, with no pairing credentials. */
+  chatPairResult?: Pick<PairingRow, "bot" | "startedAt" | "ended">;
   devicesRev?: number;
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
    *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
@@ -111,6 +113,7 @@ export interface RelayRow {
 /** A pairing of this computer with another device (spec §8.1): the code this computer shows (and the text a phone scans) with the time
  *  it stops working, then the step the engine's add card is at. The joining window shows the words for comparison. */
 export interface PairingRow {
+  startedAt?: number;
   bot?: string;
   joined?: true;
   /** The short code to enter on the other device, when the engine has one. */

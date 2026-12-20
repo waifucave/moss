@@ -475,6 +475,7 @@ export class MossEngine {
     finally { void this.refreshPrompts(); }
   }
 
+  private chatPairResult: MossView["chatPairResult"];
   private pairingNow: { id: string; row: PairingRow } | undefined;
   private devicesRev = 0;
   private readonly deviceRows = new Map<string, string>();
@@ -550,7 +551,7 @@ export class MossEngine {
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
-    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
@@ -1007,6 +1008,10 @@ export class MossEngine {
     const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown };
     if (typeof c?.id !== "string") return;
     this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(typeof c.change === "string" ? { change: c.change } : {}) });
+    // Placement can arrive before card_requested. The snapshot deliberately
+    // skips event-owned placements, so finish the notification decision here.
+    const place = this.placements.get(c.id);
+    if (place && c.kind === "change" && c.change === "device-add" && c.origin === "user") this.placedAt(c.id, place);
   }
 
   /** The engine's notifications on MOSS's connection: core events and picture frames. */
@@ -1471,9 +1476,11 @@ export class MossEngine {
   // sealed card, raised by the engine itself once the other device is in (the join result carries the comparison words, and
   // there is no call that confirms), and so is removing one: the router places each in this window.
   async pairBegin(bot?: string): Promise<{ ok: true } | { ok: false; why: string }> {
+    const startedAt = Date.now();
     const r = await this.act<{ pairingId: string; code?: string; qr?: string; expiresAt?: number }>("device.pair.begin", {}, "Pairing", 15_000);
     if (!r.ok) return r;
-    this.pairingNow = { id: r.value.pairingId, row: { ...(bot ? { bot } : {}), ...(r.value.code !== undefined ? { code: r.value.code } : {}), ...(r.value.qr !== undefined ? { qr: r.value.qr } : {}), ...(typeof r.value.expiresAt === "number" ? { expiresAt: r.value.expiresAt } : {}) } };
+    if (bot) this.chatPairResult = undefined;
+    this.pairingNow = { id: r.value.pairingId, row: { ...(bot ? { bot, startedAt } : {}), ...(r.value.code !== undefined ? { code: r.value.code } : {}), ...(r.value.qr !== undefined ? { qr: r.value.qr } : {}), ...(typeof r.value.expiresAt === "number" ? { expiresAt: r.value.expiresAt } : {}) } };
     this.changed();
     return { ok: true };
   }
@@ -1488,6 +1495,7 @@ export class MossEngine {
 
   async pairCancel(): Promise<boolean> {
     const now = this.pairingNow;
+    if (now?.row.bot && !now.row.ended) this.endChatPair(now.row, "Pairing cancelled.");
     this.pairingNow = undefined;
     this.changed();
     if (now !== undefined && now.row.ended === undefined) void this.client?.request("device.pair.cancel", { pairingId: now.id }, 5_000).catch(() => undefined);
@@ -1513,6 +1521,10 @@ export class MossEngine {
     return (await this.read("devices", "device.revoke", { id })) !== undefined;
   }
 
+  private endChatPair(row: PairingRow, ended: string) {
+    if (row.bot) this.chatPairResult = { bot: row.bot, startedAt: row.startedAt, ended };
+  }
+
   /** The engine's step of the pairing this window started (`pairing_changed`); another pairing's step is not ours. */
   private pairingStep(e: Record<string, unknown>): void {
     const now = this.pairingNow;
@@ -1529,13 +1541,16 @@ export class MossEngine {
         now.row = { ...now.row, checking: true, ...(peerName !== undefined ? { peerName } : {}) };
         break;
       case "done":
+        this.endChatPair(now.row, "Paired with " + (peerName ?? now.row.peerName ?? "the other device"));
         this.pairingNow = { id: now.id, row: { joined: true, ended: "The device was added." } };
         this.devicesRev++;
         break;
       case "expired":
+        this.endChatPair(now.row, "Pairing expired.");
         this.pairingNow = { id: now.id, row: { ended: "The code expired. Show a new one to try again." } };
         break;
       case "failed":
+        this.endChatPair(now.row, "Pairing ended.");
         this.pairingNow = { id: now.id, row: { ended: typeof e.reason === "string" && e.reason !== "" ? `The pairing didn't finish: ${e.reason.slice(0, 200)}` : "The pairing didn't finish." } };
         break;
     }
