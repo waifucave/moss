@@ -141,7 +141,9 @@ PdfCraft `0001-page-palette.patch` is the same shape through the host protocol's
 embedded-chrome reader; `0002-host-and-chrome.patch` leaves out its title bar, shows no home screen in the hosted
 page and removes the upstream names and links, `0003-text-ink-tests.patch` is its ink test, and
 `0004-names-out.patch` removes the brand mark's bytes and the last community strings, and
-`0005-toolbar-fit-tests.patch` is its toolbar-fit test (run by craft-build).
+`0005-toolbar-fit-tests.patch` is its toolbar-fit test (run by craft-build), `0006-neutral-accent.patch` keeps
+the accent family neutral (selection, links and tool borders take the host's panel and text pins, never a hue
+derived from the accent seed), and `0007-icons-one-ink.patch` draws tool icons in one ink, not each group's hue.
 
 LightCraft `0001-page-palette.patch` paints the host's palette over its tokens (the photo's surround keeps the
 light pins in both appearances) and carries the theme over its own `lightcraft:theme` message; the hosted library

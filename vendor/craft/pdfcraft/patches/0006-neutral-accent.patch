@@ -1,0 +1,42 @@
+diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
+index 5968291..a007974 100644
+--- a/crates/ui-egui/src/moss.rs
++++ b/crates/ui-egui/src/moss.rs
+@@ -36,7 +36,36 @@ pub fn dark() -> Option<bool> {
+ 
+ /// Keep the last complete theme until a new message has parsed successfully.
+ pub fn receive(json: &str, dark: bool) -> Option<()> {
+-    let definition = Arc::new(craft::theme::format::parse(json.as_bytes()).ok()?.theme);
++    let mut definition = craft::theme::format::parse(json.as_bytes()).ok()?.theme;
++    // MOSS: the accent family stays neutral. Tokens the theme file does not pin resolve from the
++    // accent seed, so selection, links and tool borders would take the seed's hue; pin them to
++    // the panel and text the host sent instead.
++    definition.seeds.accent = definition.seeds.neutral;
++    for pins in [&mut definition.pins.light, &mut definition.pins.dark] {
++        let solid = pins.get(craft::theme::ColorToken::AccentSolid);
++        let text = pins.get(craft::theme::ColorToken::TextNormal);
++        let panel = pins.get(craft::theme::ColorToken::SurfacePanel);
++        if let Some(solid) = solid {
++            for token in [
++                craft::theme::ColorToken::AccentHover,
++                craft::theme::ColorToken::AccentPressed,
++                craft::theme::ColorToken::AccentStrong,
++                craft::theme::ColorToken::AccentStrongHover,
++                craft::theme::ColorToken::AccentStrongPressed,
++                craft::theme::ColorToken::AccentBorder,
++            ] {
++                pins.colors.insert(token, solid);
++            }
++        }
++        if let Some(text) = text {
++            pins.colors.insert(craft::theme::ColorToken::AccentText, text);
++            pins.colors.insert(craft::theme::ColorToken::AccentOnSoft, text);
++        }
++        if let Some(panel) = panel {
++            pins.colors.insert(craft::theme::ColorToken::AccentSoft, panel);
++        }
++    }
++    let definition = Arc::new(definition);
+     HOST.with_borrow_mut(|slot| *slot = Some(HostTheme { definition, dark }));
+     Some(())
+ }
