@@ -8,6 +8,7 @@
 import { memo, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Formula, replyMath } from "./math";
 import { Link } from "./Link";
 import { CopyButton } from "./parts";
 import { S } from "./strings";
@@ -81,6 +82,10 @@ function closedAt(text: string, node: { position?: { start?: { offset?: number }
 
 function components(text: string, { onOpenLink, onCopy, streaming, renderFence, onAction }: Omit<MarkdownProps, "text">): Components {
   return {
+    span: ({ node, children }) => {
+      const source = node?.properties["data-formula"];
+      return typeof source === "string" ? <Formula source={source} /> : <span>{children}</span>;
+    },
     a: ({ href, children }) => (
       <Link className="cl-conv-md__link" href={href} onOpenLink={onOpenLink}>
         {children}
@@ -121,7 +126,7 @@ function components(text: string, { onOpenLink, onCopy, streaming, renderFence, 
 
 function MarkdownTextImpl({ text, ...rest }: MarkdownProps) {
   return (
-    <Markdown remarkPlugins={[remarkGfm]} components={components(text, rest)}>
+    <Markdown remarkPlugins={[remarkGfm, replyMath]} components={components(text, rest)}>
       {text}
     </Markdown>
   );

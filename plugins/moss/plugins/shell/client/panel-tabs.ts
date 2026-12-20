@@ -14,6 +14,8 @@ export interface PanelTab {
   /** The view id: a stock panel's key (`terminal`, `diff`, `files`, `browser`, `agent`) or `<plugin id>#<key>`. */
   kind: string;
   page?: string;
+  /** Opaque request id for the file waiting in the plugin host. */
+  documentId?: string;
   /** A browser tab the person just opened: its address line takes the focus once (never kept, so a restored or a bot's tab has none). */
   ask?: true;
 }
@@ -34,8 +36,9 @@ export interface PanelTabs {
   last?: Record<string, string>;
 }
 
-/** The kinds that may have several tabs: a browser page each, a terminal each. (A plugin's own panels, documents among them, keep one tab.) */
-export const MULTI_KINDS: readonly string[] = ["browser", "terminal"];
+/** Each document gets a separate Spot instance and thus its own editor frame and canvas. */
+export const DOCUMENT_KINDS = ["office#documents", "office#sheets", "office#slides", "creative#pdf", "creative#vector", "creative#design", "media#video", "media#motion"];
+export const MULTI_KINDS: readonly string[] = ["browser", "terminal", ...DOCUMENT_KINDS];
 /** Of those, the kinds whose tabs share ONE drawn view, because the view is a native one two tabs must not hold (the browser's live view). */
 export const SHARED_VIEW_KINDS: readonly string[] = ["browser"];
 export const isMulti = (kind: string): boolean => MULTI_KINDS.includes(kind);
@@ -79,6 +82,7 @@ export interface OpenOptions {
   page?: string;
   /** Of a kind with several: open one more even when a tab of the kind exists (the options page's press). */
   fresh?: boolean;
+  documentId?: string;
   /** The person opened it (a press on a shortcut, the + menu or the options page): a new browser tab then asks for the address line's focus. */
   person?: boolean;
 }
@@ -104,7 +108,7 @@ export function openTab(s: PanelTabs, kind: string, o: OpenOptions = {}): PanelT
   // A kind with several: the first of a kind that does not share a view is plain (`terminal`), the rest numbered; pages are always numbered.
   const plain = !isMulti(kind) || (!SHARED_VIEW_KINDS.includes(kind) && !s.tabs.some((t) => t.id === kind));
   const id = plain ? kind : `${kind}:${s.seq + 1}`;
-  const tab: PanelTab = { id, kind, ...(o.page !== undefined ? { page: o.page } : {}), ...(o.person === true && kind === "browser" && o.page === undefined ? { ask: true as const } : {}) };
+  const tab: PanelTab = { id, kind, ...(o.documentId ? { documentId: o.documentId } : {}), ...(o.page !== undefined ? { page: o.page } : {}), ...(o.person === true && kind === "browser" && o.page === undefined ? { ask: true as const } : {}) };
   const next = insertAt(settled(s), tab, insertIndex(s));
   return noted({ ...next, front: id, shown: true, seq: plain ? s.seq : s.seq + 1 });
 }
@@ -237,10 +241,13 @@ export function sanitize(raw: unknown): PanelTabs {
   const tabs: PanelTab[] = [];
   for (const t of r.tabs.slice(0, 64)) {
     if (typeof t !== "object" || t === null) continue;
-    const { id, kind, page } = t as Record<string, unknown>;
+    const { id, kind, page, documentId } = t as Record<string, unknown>;
     if (typeof id !== "string" || typeof kind !== "string" || id === "" || kind === "" || id.length > 200 || kind.length > 200 || seen.has(id)) continue;
     seen.add(id);
-    tabs.push({ id, kind, ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : {}) });
+    // Every render and every tab change reads the kept model through this
+    // path, including the first render before the editor connects.
+    const request = DOCUMENT_KINDS.includes(kind) && typeof documentId === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(documentId) ? { documentId } : {};
+    tabs.push({ id, kind, ...request, ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : {}) });
   }
   const front = typeof r.front === "string" && seen.has(r.front) ? r.front : null;
   const anchor = front === null && typeof r.anchor === "string" && seen.has(r.anchor) ? r.anchor : undefined;

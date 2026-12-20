@@ -85,6 +85,10 @@ export function routeShell(i: ShellCallInput): ShellCall {
   if (ownPanel) {
     if (!i.takeGesture()) throw new Error("a shell call counts only inside the user's own key press or click");
     const view = `${i.plugin.id}#${obj(i.args).view as string}`;
+    const id = obj(i.args).documentId;
+    if (m === "openPanel" && typeof id === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(id)) {
+      return { kind: "act", act: { kind: "panel", view, to: "open", documentId: id } };
+    }
     return { kind: "act", act: m === "togglePanel" ? { kind: "panel", view } : { kind: "panel", view, to: m === "openPanel" ? "open" : "closed" } };
   }
   if (!toOwn && !ownsShownBot(i.plugin.id, i.window?.state)) throw new Error("the window answers only while one of this plugin's bots shows its tab");

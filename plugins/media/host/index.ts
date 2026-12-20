@@ -95,14 +95,14 @@ export const ui = {
   /** `{ path, app?, discard? }` from the Files panel's "Open in Video": the file goes to its editor's panel (now, or when it's up): a
    *  project opens, a media file is imported into the open project. A panel with unsaved work refuses a project unless `discard`. */
   async open(args: unknown): Promise<{ delivered: boolean; app: string; kind: string; unsaved?: string; failed?: string; session?: string; note?: string }> {
-    const a = (args ?? {}) as { path?: unknown; app?: unknown; discard?: unknown };
+    const a = (args ?? {}) as { path?: unknown; app?: unknown; documentId?: unknown; discard?: unknown };
     if (typeof a.path !== "string" || a.path === "") throw new Error("open needs a path");
     const app = (typeof a.app === "string" ? appById(a.app) : undefined) ?? appForFile(a.path);
     if (app === undefined) throw new Error(`${baseName(a.path)}: no Media editor opens it`);
     const kind = kindOf(app, a.path);
     if (kind === undefined) throw new Error(`${baseName(a.path)}: ${app.title} doesn't open .${extOf(a.path) || "(no extension)"} files`);
     const bytes = await readWhole(filesOf(api), a.path);
-    const r = await ready().open(app, { name: baseName(a.path), path: a.path, bytes, ...(kind === "media" ? { import: true as const } : {}) }, undefined, a.discard === true);
+    const r = await ready().open(app, { name: baseName(a.path), path: a.path, bytes, ...(kind === "media" ? { import: true as const } : {}) }, undefined, a.discard === true, typeof a.documentId === "string" ? a.documentId : undefined);
     if ("refused" in r) return { delivered: false, app: app.id, kind, unsaved: r.refused };
     if ("failed" in r) return { delivered: false, app: app.id, kind, failed: r.failed };
     // Where it went: the session whose tab holds the panel that took it, for the button to say.

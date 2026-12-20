@@ -34,7 +34,7 @@ const OLDER_AT = 600;
 /** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
 const EMPTY_PAGES_MAX = 20;
 
-export function Conversation(props: { compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -226,6 +226,10 @@ export function Conversation(props: { compact?: boolean; bot: BotRow; cards: Car
     return () => { observer?.disconnect(); off(); };
   }, [cardIds, followEnd]);
   // The settled card of a question is not drawn once the person's answer bubble (Q and A) is there.
+  useEffect(() => {
+    if (state !== "ready") return;
+    props.onFiles?.({ bot: id, files: messages.flatMap(m => m.from === "bot" ? (m.files ?? []).filter(f => f.seq !== undefined && f.n !== undefined) : []) });
+  }, [messages, state, props.onFiles]);
   const all = withoutAnsweredCards(messages);
   const shown = props.compact ? all.slice(-6) : all;
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);

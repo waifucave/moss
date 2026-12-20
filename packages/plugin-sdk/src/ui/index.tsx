@@ -1675,7 +1675,7 @@ function shellApi(mount: string): NonNullable<PluginApi["shell"]> {
     apps: () => ask<readonly ShellApp[]>("apps"),
     account: () => ask<ShellAccount>("account"),
     openBotEditor: (bot) => act("openBotEditor", { bot }),
-    openPanel: (view) => act("openPanel", { view }),
+    openPanel: (view, options) => act("openPanel", { view, ...(options?.documentId ? { documentId: options.documentId } : {}) }),
     closePanel: (view) => act("closePanel", { view }),
     togglePanel: (view) => act("togglePanel", { view }),
     setSidebar: (collapsed) => act("setSidebar", { collapsed }),

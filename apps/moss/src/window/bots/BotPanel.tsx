@@ -267,7 +267,7 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
 
 /** A bot's memory, read only (`memory.list`, `memory.read`): its files as the engine serves them, and one file's text
  *  drawn as text. The bot keeps its memory itself; editing it here comes later. */
-function Memory(props: { bot: string; name: string }) {
+export function Memory(props: { bot: string; name: string }) {
   const [files, setFiles] = useState<MemoryFileRow[] | "waiting" | undefined>(undefined);
   const [open, setOpen] = useState<{ path: string; text?: string; why?: string } | undefined>(undefined);
   useEffect(() => {

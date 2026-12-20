@@ -323,7 +323,7 @@ export const CALLBACK_KEY = "$moss.callback";
 /** What `shell.*` acts come to, as the shell applies them. */
 export type ShellAct =
   | { kind: "sidebar"; collapsed?: boolean }
-  | { kind: "panel"; view: string; to?: "open" | "closed" }
+  | { kind: "panel"; view: string; documentId?: string; to?: "open" | "closed" }
   | { kind: "editor"; bot?: string }
   | { kind: "go"; target: ShellTarget }
   | { kind: "settings"; section?: string };

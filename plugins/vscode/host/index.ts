@@ -7,9 +7,10 @@
 //   start(api) / stop()    the idle count, from the moment the host half starts
 //   ui                     what the panel calls: open (answers the page to frame), beat (it is still open: it serves the editor
 //                          again, with the page to frame, when the server isn't running), release (it closed), dirty (whether the editor holds unsaved work)
-import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { createHash } from "node:crypto";
+import { statSync, existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, posix, win32 } from "node:path";
+import { join, dirname, posix, win32 } from "node:path";
 import { IDLE_STOP_MS, LEASE_MS, type OpenAnswer, type OpenArgs } from "../shared/protocol";
 import { nativeFolder, pageUrl, panelUrl, SERVE_ENV, serveArgs, serverEntryFor, type ServerEntry } from "../shared/plan";
 import { MACHINE_SETTINGS, machineSettings, parseSettings, USER_SETTINGS } from "../shared/look";
@@ -167,7 +168,9 @@ export class EditorHost {
     // Its look first, so the workbench's first frame is MOSS's; a file it can't write never stops the editor opening.
     try { this.look({ settings: a.look }); } catch { /* the editor's own look */ }
     try {
-      const { url, token } = await this.#api.outside.serve(this.#entry.program, serveArgs(data, this.#world.platform === "win32" ? win32.join : posix.join), { env: SERVE_ENV, name: this.#entry.name });
+      const titles = join(data, "tab-titles");
+      try { mkdirSync(titles, { recursive: true }); } catch { /* Titles can fall back to the folder. */ }
+      const { url, token } = await this.#api.outside.serve(this.#entry.program, serveArgs(data, this.#world.platform === "win32" ? win32.join : posix.join), { env: { ...SERVE_ENV, MOSS_EDITOR_TITLES: titles }, name: this.#entry.name });
       const folder = computer === undefined ? undefined : nativeFolder(text(a.root, 4096), computer, this.#world.userHome, this.#world.platform);
       return { kind: "ready", src: panelUrl(url, token, folder), page: pageUrl(url, folder), server: url };
     } catch (err) {
@@ -191,7 +194,18 @@ export class EditorHost {
     // A session on another computer has no editor here, so nothing of it is unsaved here.
     if (computer !== undefined && computer.toLowerCase() !== this.#api.plugin.computer.toLowerCase()) return Promise.resolve({ dirty: false, count: 0 });
     const folder = computer === undefined ? undefined : nativeFolder(text(a.root, 4096), computer, this.#world.userHome, this.#world.platform);
-    return readDirty(this.#api.storage.dataFolder, dirtyFolder(folder, this.#world.platform));
+    const data = this.#api.storage.dataFolder;
+    return readDirty(data, dirtyFolder(folder, this.#world.platform)).then(answer => {
+      if (!data) return answer;
+      try {
+        const path = join(data, "tab-titles", createHash("sha256").update(folder ?? "").digest("hex"));
+        const info = statSync(path);
+        if (info.size > 1024 || Date.now() - info.mtimeMs > 12000) return answer;
+        const active = readFileSync(path, "utf8");
+        if (active && !/[\\/\x00-\x1f]/.test(active)) return { ...answer, active };
+      } catch { /* No front file yet. */ }
+      return answer;
+    });
   }
 
   /** The panel closed. */

@@ -342,3 +342,20 @@ describe("the editor's look", () => {
     }
   });
 });
+
+test("the workbench reports the front file only to its own folder, then clears it", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { createHash } = await import("node:crypto");
+  const { host, served } = setup({ data: mkdtempSync(join(tmpdir(), "editor-title-")) });
+  const session = { lease: "one", computer: "Mac", root: "home/Mac/project" };
+  await host.open(session);
+  const title = join(served[0]!.opts.env!.MOSS_EDITOR_TITLES!, createHash("sha256").update("/Users/me/project").digest("hex"));
+  writeFileSync(title, "readme.md");
+  expect(await host.dirty(session)).toMatchObject({ active: "readme.md", dirty: false });
+  expect(await host.dirty({ ...session, root: "home/Mac/other" })).not.toHaveProperty("active");
+  writeFileSync(title, "");
+  expect(await host.dirty(session)).not.toHaveProperty("active");
+  host.close();
+});

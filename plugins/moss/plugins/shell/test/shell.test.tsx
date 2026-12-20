@@ -83,10 +83,10 @@ const COMPONENTS: Record<string, EntryComponent> = {
   Status: stub("status"),
   Sheets: stub("panel:sheets"),
   // A document panel that names its tab after the file it has open (`useTabTitle`), and renames it on a press.
-  NamedSheets: () => {
+  NamedSheets: ({ props }) => {
     const [file, setFile] = useState("Budget.xlsx");
     useTabTitle(file);
-    return <button type="button" data-rename="" onClick={() => setFile("Quarterly budget forecast 2026.xlsx")}>rename</button>;
+    return <button type="button" data-rename="" data-request={props.documentId as string | undefined} onClick={() => setFile("Quarterly budget forecast 2026.xlsx")}>rename</button>;
   },
   // Pages whose view says their titles, one with its site's icon.
   BrowserIconPages: ({ props }) => {
@@ -1361,6 +1361,20 @@ describe("a panel tab is titled with what it shows, its icon its type's", () => 
   const rowTitles = () => [...document.querySelectorAll('[data-panel-tab] [role="tab"]')].map((t) => t.getAttribute("aria-label") ?? t.textContent);
   const OPEN = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
 
+  test("two Files presses keep their own request ids and mounted state through the shell", async () => {
+    const opened = await mount(OPEN, [entry("office", "panel", "NamedSheets", { key: "sheets", id: "panel-sheets", source: "installed", fields: { title: "Sheets" } })]);
+    const show = (n: number, documentId: string) => opened.send({ act: { n, act: { kind: "panel", view: "office#sheets", to: "open", documentId } } });
+    await show(1, "first");
+    fireEvent.click(document.querySelector("[data-request=first]")!);
+    await show(2, "second");
+    expect(document.querySelector("[data-view]:not([hidden]) [data-request=second]")).toBeTruthy();
+    expect(rowTitles()).toEqual(["Terminal", "Quarterly budget forecast 2026.xlsx", "Budget.xlsx"]);
+    fireEvent.click(document.querySelector('[data-panel-tab="office#sheets"] [role=tab]')!);
+    await act(() => settle(20));
+    expect(document.querySelector("[data-view]:not([hidden]) [data-request=first]")).toBeTruthy();
+    expect(rowTitles()).toEqual(["Terminal", "Quarterly budget forecast 2026.xlsx", "Budget.xlsx"]);
+  });
+
   test("a document's tab shows the file's name and follows a rename; its icon stays the panel's; the close names it", async () => {
     await mount(OPEN, [entry("sheets", "panel", "NamedSheets", { key: "sheets", id: "panel-sheets", source: "installed", fields: { title: "Sheets" } })]);
     fireEvent.click(screen.getByRole("button", { name: "New tab" }));
@@ -1370,6 +1384,7 @@ describe("a panel tab is titled with what it shows, its icon its type's", () => 
     fireEvent.click(document.querySelector("[data-rename]")!);
     await act(() => settle(20));
     expect(rowTitles()).toEqual(["Terminal", "Quarterly budget forecast 2026.xlsx"]);
+    expect(document.querySelector('[data-panel-tab="sheets#sheets"]')?.getAttribute("data-panel-type")).toBe("Sheets");
     expect(document.querySelector('[data-panel-tab="sheets#sheets"] .cl-tab__tail')?.textContent).toBe(".xlsx");
     expect(document.querySelector('[data-panel-tab="sheets#sheets"] img[data-site-icon]')).toBeNull();
     expect(screen.getByRole("button", { name: "Close Quarterly budget forecast 2026.xlsx" })).toBeTruthy();

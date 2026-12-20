@@ -1,21 +1,21 @@
 // The Office plugin's components: the three panels (Documents, Sheets, Slides), each one editor parameterised by its
 // app, and the Files panel's preview of an office file, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useEntry, useHoldAwake, usePluginApi, useTabTitle, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { useEntry, useHoldAwake, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForFile, appForMediaType, baseName, creditOf, type AppId, type OfficeApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, findBundled, type Bundled, type CellFormat, type EditorLike } from "./editor";
 import { editorTheme } from "./craft-theme";
 import { lookOf, SheetsToolbar, type Look } from "./toolbar";
 
-type PanelProps = { props?: { app?: string; session?: string; bot?: string } };
+type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: the download card until its editor is there, then a slim header above the editor's canvas. An editor MOSS
  *  builds itself (`app.bundled`) has no download: it starts from the plugin's own folder, in MOSS's look (the layer's
  *  tokens, live), and with the look setting's "MOSS toolbar" its own chrome is off and MOSS's toolbar stands in. */
-export function OfficePanel({ app, session, editor, bundle }: { app: OfficeApp; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found (`null`: none is looked for). */ bundle?: (() => Promise<Bundled | undefined>) | null }) {
+export function OfficePanel({ app, documentId, usedLast, session, editor, bundle }: { app: OfficeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found (`null`: none is looked for). */ bundle?: (() => Promise<Bundled | undefined>) | null }) {
   const api = usePluginApi();
   const pluginId = useEntry()?.pluginId ?? "office";
   const tokens = useTokens();
@@ -27,7 +27,7 @@ export function OfficePanel({ app, session, editor, bundle }: { app: OfficeApp; 
   const ctl = useMemo(() => {
     const find = bundle === null ? undefined : bundle ?? (app.bundled !== undefined ? () => findBundled(app, pluginId) : undefined);
     return new PanelController({
-      api, app, ...(session !== undefined ? { session } : {}), editor: ed,
+      api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed,
       // The editor's own title row never shows (the panel's bar or MOSS's toolbar names the file); with MOSS's toolbar its File tab goes too.
       ...(find !== undefined ? { bundle: find, beforeStart: () => lookAtStart.then((l) => ed.setChrome?.(l === "toolbar" ? "none" : "notitlebar")) } : {}),
     });
@@ -36,6 +36,7 @@ export function OfficePanel({ app, session, editor, bundle }: { app: OfficeApp; 
   useEffect(() => {
     if (app.bundled !== undefined) ed.setTheme?.(editorTheme(tokens));
   }, [app, ed, tokens]);
+  useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -52,7 +53,7 @@ export function OfficePanel({ app, session, editor, bundle }: { app: OfficeApp; 
   useLayoutEffect(() => {
     if (stage.current !== null) ed.attach(stage.current);
   }, [ed]);
-  useTabTitle(view.name);
+  useTabTitle(view.name ?? (view.editor === "ready" ? `Untitled ${app.untitled.toLowerCase()}` : undefined));
   useHoldAwake(view.dirty || view.held !== undefined);
 
   const started = view.fetched === "ready" && view.editor !== "idle";
@@ -201,7 +202,7 @@ function Notes({ app, view, ctl, about }: { app: OfficeApp; view: PanelView; ctl
 const panelFor = (id: AppId) => {
   const app = appById(id)!;
   return function Panel({ props }: PanelProps) {
-    return <OfficePanel app={app} {...(props?.session !== undefined ? { session: props.session } : {})} />;
+    return <OfficePanel app={app} documentId={props?.documentId} usedLast={props?.usedLast} {...(props?.session !== undefined ? { session: props.session } : {})} />;
   };
 };
 
@@ -219,17 +220,19 @@ export function OfficePreview({ props }: { props: { path: string; mediaType?: st
   const press = () => {
     // The panel first, inside the press (the window takes it only from the person's own press), then the file. A refusal
     // is said, never swallowed: the person then opens the panel from the bar, and the file waits for it there.
-    const opening = api.shell?.openPanel?.(app.panel);
+    const documentId = crypto.randomUUID();
+    const opening = api.shell?.openPanel?.(app.panel, { documentId });
     const panelRefused = (e: unknown) => `Open the ${app.title} panel from the bar (${e instanceof Error ? e.message : String(e)}).`;
     let refusedPanel: string | undefined = opening === undefined ? `Open the ${app.title} panel from the bar.` : undefined;
     const panel = (opening ?? Promise.resolve()).then(() => undefined, (e: unknown) => {
       refusedPanel = panelRefused(e);
       setSaid({ text: refusedPanel, error: true });
     });
-    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; failed?: string; session?: string }>("open", { path: props.path, ...(props.mediaType !== undefined ? { mediaType: props.mediaType } : {}), ...(discard ? { discard: true } : {}) }, { timeoutMs: 120_000 });
+    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; failed?: string; session?: string }>("open", { ...(refusedPanel === undefined ? { documentId } : {}), path: props.path, ...(props.mediaType !== undefined ? { mediaType: props.mediaType } : {}), ...(discard ? { discard: true } : {}) }, { timeoutMs: 120_000 });
     setSaid({ text: `Opening in ${app.title}…` });
     void (async () => {
       try {
+        await panel;
         let r = await send(false);
         if (r.unsaved !== undefined) {
           // Unsaved work is replaced only on the person's own yes.
@@ -238,7 +241,6 @@ export function OfficePreview({ props }: { props: { path: string; mediaType?: st
           r = await send(true);
         }
         if (r.failed !== undefined) return setSaid({ text: `${baseName(props.path)} wasn't opened: ${r.failed}.`, error: true });
-        await panel;
         const where = r.delivered ? `Opened in ${app.title}.` : `It opens in ${app.title} once its editor is there.`;
         if (refusedPanel === undefined) return setSaid({ text: `${where}` });
         // The panel didn't open here: say where the file went. A panel already open (on this tab or another) took it, or it

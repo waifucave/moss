@@ -3,7 +3,7 @@
 // (`when.session`). The host half starts the server, shares it between panels and
 // stops it 15 minutes after the last one closed; this half asks it for the page, says it is still open, and shows a Reload
 // bar when the engine started the server again.
-import { useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { useTabTitle, useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { foldedAt, lookOf } from "../shared/look";
 import { BEAT_MS, DIRTY_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
@@ -61,6 +61,8 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
   /** The editor holds unsaved work (a buffer it keeps a backup of): the window keeps this frame awake. The editor keeps that
    *  work on disk and puts it back by itself when it opens again, so MOSS asks nothing before a close, a leave or a quit. */
   const [dirty, setDirty] = useState(false);
+  const [active, setActive] = useState<string>();
+  useTabTitle(active ?? opened.current.root?.split("/").filter(Boolean).at(-1));
   useHoldAwake(dirty, { survivesQuit: true });
   /** The frame the token has been sent for (its key): the page is framed after that. */
   const [primedKey, setPrimedKey] = useState("");
@@ -116,8 +118,8 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
   // doesn't blink while the page is built again.
   useEffect(() => {
     let live = true;
-    const ask = () => void (known.current ? api.host.call<{ dirty?: boolean }>("dirty", { ...opened.current }) : Promise.resolve(undefined)).then((a) => {
-      if (live && typeof a?.dirty === "boolean") setDirty(a.dirty);
+    const ask = () => void (known.current ? api.host.call<{ dirty?: boolean; active?: string }>("dirty", { ...opened.current }) : Promise.resolve(undefined)).then((a) => {
+      if (live && typeof a?.dirty === "boolean") { setDirty(a.dirty); setActive(a.active); }
     }, () => undefined);
     ask();
     const t = setInterval(ask, DIRTY_MS);
