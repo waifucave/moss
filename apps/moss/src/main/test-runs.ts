@@ -1013,11 +1013,11 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             const box = await win.webContents.executeJavaScript(`(() => {
               const r = document.querySelector(".messages iframe[data-card-frame]")?.getBoundingClientRect();
               return r && {x:r.x, y:r.y};
-            })()`);
+            })()`) as { x: number; y: number } | undefined;
             const button = await frame?.executeJavaScript(`(() => {
               const r = document.querySelector('.seal-button[data-kind="deny"]')?.getBoundingClientRect();
               return r && {x:r.x+r.width/2, y:r.y+r.height/2};
-            })()`);
+            })()`) as { x: number; y: number } | undefined;
             if (box && button) {
               const point = {x:Math.round(box.x + button.x), y:Math.round(box.y + button.y)};
               await pairInput("mouseMoved", point);
@@ -1030,7 +1030,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               const lines = o.logLines.slice(from);
               const uncovered = lines.some(l => l.includes("fresh report uncovered"));
               const accepted = lines.some(l => l.includes("sealed: answer accepted"));
-              approvalReport += " | deny: " + (uncovered ? "visible" : "not visible") + ", accepted " + accepted;
+              const covered = lines.some(l => l.includes("fresh report covered"));
+              approvalReport += " | deny: " + (uncovered ? "visible" : covered ? "covered" : "no fresh report") + ", accepted " + accepted;
               if (!uncovered || !accepted) scriptFailed = true;
             } else { scriptFailed = true; console.error("No dummy device action found"); }
           }
