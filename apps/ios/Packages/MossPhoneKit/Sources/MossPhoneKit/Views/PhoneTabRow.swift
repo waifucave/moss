@@ -46,6 +46,12 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
         let control = UISegmentedControl(items: items.indices.map { icon(at: $0) })
         control.accessibilityIdentifier = "phone-tabs"
         control.tintColor = .label
+        // Keep UIKit's material and tracking. A background image switches off
+        // the native lens. The unselected fill blends over the page colour.
+        control.backgroundColor = .systemBackground
+        control.selectedSegmentTintColor = UIColor { traits in
+            UIColor(white: traits.userInterfaceStyle == .dark ? 0.45 : 0.80, alpha: 1)
+        }
         control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
         context.coordinator.renderedScheme = scheme
         context.coordinator.renderedScale = scale
@@ -123,6 +129,9 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     if !keyboard {
                         PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice)
+                            // Push the system track's near-black and near-white
+                            // tones to the page endpoints without drawing a thumb.
+                            .contrast(1.38)
                             .padding(.bottom, clearance)
                     }
                 }

@@ -74,7 +74,7 @@ struct SessionMap: View {
             }
             .frame(width: size.width, height: size.height)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(Color(uiColor: .systemBackground))
         .overlay {
             if sessions.loaded && blocks.isEmpty { ContentUnavailableView(sessions.errorText ?? "No sessions", systemImage: "square.grid.2x2") }
         }
