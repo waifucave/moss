@@ -186,6 +186,9 @@ export class LeaseCoordinator {
     const t = o.transport;
     for (const l of t.links()) if (l.up) this.#upSince.set(l.peer, o.clock.monotonic());
     this.#offs.push(this.lease.watch((s) => {
+      // The new local holder may release again before the next coordinator
+      // pass. Consume the previous hand-over before anybody sees it holding.
+      if (s.state === "held" && s.holder === o.self && !this.lease.hasScope()) this.#forgetHandOver();
       // Where the bots run is remembered (main-choice.ts `lastRunner`): this computer when it holds the lease, another when it is known to.
       if (s.holder !== null && s.state !== "handing-over" && s.state !== "lapsed" && s.state !== "unreachable") this.choice.noteRunner(s.holder);
       this.#announceLearned();
@@ -570,6 +573,12 @@ export class LeaseCoordinator {
     return this.#o.retryMs ?? 2_000;
   }
 
+  #forgetHandOver(): void {
+    this.#askedBy.clear();
+    this.#takeNow = false;
+    this.#handedTo = undefined;
+  }
+
   /** One pass with no handshake to ask (no account, no account-less pair record): a lone computer is the main by itself. Beside other paired
    *  computers, the one the person chose (or the automatic one, `choice.current()`) starts the bots by itself, so a restart, an update or a
    *  reboot of the main computer needs nothing pressed. It waits `NO_SCOPE_GRACE_MS` after it started so a linked computer's later claim
@@ -587,11 +596,7 @@ export class LeaseCoordinator {
     }
     // Holding them: no computer is deciding to hand them over to this one any more, and a take that came is spent. (Left over, either would block or skip
     // the wait the next time this computer has to start them.)
-    if (lease.holds()) {
-      this.#askedBy.clear();
-      this.#takeNow = false;
-      this.#handedTo = undefined;
-    }
+    if (lease.holds()) this.#forgetHandOver();
     // The chosen computer holds the bots: what the person was told it waited for is over.
     if (lease.holds() && this.choice.current() === this.#o.self) this.#clearWaiting();
     if (!lease.holds()) {
