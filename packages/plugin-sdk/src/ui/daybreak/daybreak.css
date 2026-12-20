@@ -86,3 +86,14 @@
 .day-guide .setup__provider-name { min-width:0; overflow-wrap:anywhere; }
 .day-guide .setup__provider-name > span { white-space:normal; }
 .day-connect .day-hero > svg,.day-connect .day-hero > img { min-width:0; }
+
+.day-guide .ma2-face { gap:5px; }
+.day-guide .ma2-swatches { gap:4px; }
+.day-guide .ma2-swatch { flex:none; }
+.day-guide .ma2-swatch--shape { width:38px; height:38px; padding:1px; }
+.day-guide .ma2-swatch.is-on,.day-guide .bot-materials [aria-pressed=true] { border-color:var(--dawn-gold); }
+.day-guide .bot-materials button { flex:1; justify-content:center; }
+.day-guide .day-words { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0; list-style-position:inside; }
+.day-guide .day-words li { background:var(--dawn-soft); border-radius:12px; padding:12px; }
+.day-guide .day-words li::marker { color:var(--dawn-gold); }
+.day-art svg { stroke:none; }

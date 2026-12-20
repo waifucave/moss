@@ -103,14 +103,13 @@ export function App() {
   const [guideStep, setGuideStep] = useState<SetupStep | undefined>(undefined);
   useEffect(() => {
     if (guide !== "auto" || !view.setup || view.setup.dismissed) return;
-    const saved = view.checkpoint;
-    const incomplete = saved === "model" || saved === "level" || saved === "sandbox" || saved === "face" || saved === "done";
-    if (!view.setup.ready || view.sharedSetup || incomplete) {
-      setGuideStep(view.setup.ready && incomplete ? saved : view.sharedSetup && view.setup.ready ? "inherit"
+    // A previous step is for Resume in Settings, never a reason to interrupt an update.
+    if (!view.setup.ready || view.sharedSetup) {
+      setGuideStep(view.sharedSetup && view.setup.ready ? "inherit"
         : view.firstRun && !view.setup.signedOut && !view.setup.providers.length ? "welcome" : "providers");
       setGuide("open");
     }
-  }, [guide, view.setup?.ready, view.setup?.dismissed, view.sharedSetup, view.checkpoint]);
+  }, [guide, view.setup?.ready, view.setup?.dismissed, view.sharedSetup]);
   /** The test build's renders may draw a page without the strip, so the page itself shows whole. */
   const [menuScene, setMenuScene] = useState<string>();
   const [stripShown, setStripShown] = useState(true);

@@ -191,7 +191,8 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
   // Step 1: a provider, each with its own way in (its terms first, then a key or a sign-in).
   const providersStep = async (initialPath?: Path): Promise<void> => {
     const page = guideFrame("providers", t("welcome.title"));
-    page.body.append(stepNote(1), el("p", {}, t("welcome.intro")), el("p", { class: "moss-page__note" }, t("welcome.no-claude")));
+    const providerNote = el("p", { class: "moss-page__note" }, t("welcome.no-claude"));
+    page.body.append(stepNote(1), el("p", {}, t("welcome.intro")), providerNote);
     const search = el("input", { type: "search", class: "moss-page__search", autocomplete: "off", spellcheck: "false", "aria-label": t("welcome.search"), placeholder: t("welcome.search"), "data-moss-search": "" });
     search.hidden = true;
     const list = el("div", { class: "moss-page__list" }, el("p", {}, t("welcome.loading")));
@@ -238,6 +239,9 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     }
     search.before(filters, details);
     const show = () => {
+      const heading = page.body.parentElement?.querySelector("h1");
+      if (heading) heading.textContent = path === "key" ? "Use your API key" : path === "sign" ? "Sign in with your provider" : path === "local" ? "Local models" : t("welcome.title");
+      providerNote.hidden = !!path && path !== "sign";
       if (path) details.textContent = pathHint(path, setup?.local);
       const shown = orderProviders(all.filter(p => supportsPath(p, path)).map(p => path
         ? { ...p, auth: p.auth.filter(a => supportsPath({ auth: [a] }, path)) } : p), search.value);
@@ -497,18 +501,20 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
   const review = async (model: string, m: PickView | undefined, effort: string | undefined) => {
     if (!firstRun) return doneStep(model, m, effort);
     const page = guideFrame("level", "When should I ask?");
-    page.body.append(el("p", {}, "Both apps follow this environment’s level. You can change it in Settings."));
+    page.body.append(el("p", {}, "Both apps follow this environment’s level."));
     let selected: string | undefined;
     let current: string | undefined;
     const choices = el("div", { class: "moss-page__list" });
     page.body.append(choices);
-    page.actions.append(button("Back", modelStep), skipButton(), button("Continue", async () => {
+    const proceed = button("Continue", async () => {
       if (selected && selected !== current) {
         try { await call("welcome.level", { level: selected }); }
         catch { page.status.textContent = "Couldn’t change the level. Try again or keep your current level."; return; }
       }
       await doneStep(model, m, effort);
-    }, { class: "moss-page__primary", "data-moss-welcome": "level" }));
+    }, { class: "moss-page__primary", "data-moss-welcome": "level" });
+    proceed.disabled = true;
+    page.actions.append(button("Back", modelStep), skipButton(), proceed);
     try {
       current = (await call("welcome.level") as { level: string }).level;
       for (const [value, label, hint] of levels) {
@@ -519,7 +525,9 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
         choice.append(el("small", {}, hint));
         choices.append(choice);
       }
-    } catch { page.status.textContent = "Continue to keep the current level."; }
+    } catch {
+      page.status.replaceChildren("Continue to keep the current level. ", button("Check again", () => review(model, m, effort)));
+    } finally { proceed.disabled = false; }
   };
   const afterModel = (model: string, m: PickView | undefined, effort: string | undefined): Promise<void> => (sandboxStepOn ? sandboxStep(model, m, effort) : review(model, m, effort));
   const sandboxStep = async (model: string, m: PickView | undefined, effort: string | undefined): Promise<void> => {

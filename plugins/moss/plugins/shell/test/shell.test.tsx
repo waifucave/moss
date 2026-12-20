@@ -1525,3 +1525,33 @@ describe("the panel filling the area", () => {
     expect(filled()).toBe(false);
   });
 });
+
+test("the first project offers installed agents and starts only with a picked folder", async () => {
+  const { NewSession } = await import("../client/NewSession");
+  const calls = fakeCore({
+    "agent.backends": () => ({ backends: ["other", "moss-code", "absent"].map(id => ({
+      id, name: id, computers: [{ computer: "Here", installed: id !== "absent" }],
+    })) }),
+    "computer.list": () => ({ computers: [{ name: "Here", link: "self" }] }),
+    "agent.recent": () => ({ backend: "other" }),
+    "agent.options": () => ({ known: true, models: [{ id: "studio/text", name: "Text", efforts: ["low", "high"] }] }),
+    "ui.pick": () => ({ token: "fixture-folder", name: "Garden" }),
+    "agent.start": () => ({ session: "new" }),
+  });
+  const starts: string[] = [];
+  const page = render(<TestLayer runtime={runtimeWith({ core: () => calls })}>
+    <NewSession firstProject initialChoice={{ model: "studio/text", effort: "high" }} onStarted={id => starts.push(id)} />
+  </TestLayer>);
+  await act(() => settle(30));
+  const agents = [...page.container.querySelectorAll<HTMLInputElement>(".cl-new-session__agent input")];
+  expect(agents.map(a => a.value)).toEqual(["moss-code", "other"]);
+  expect(agents[0]!.checked).toBe(true);
+  const start = page.container.querySelector<HTMLButtonElement>(".cl-new-session__start")!;
+  expect(start.disabled).toBe(true);
+  fireEvent.click(page.container.querySelector(".cl-new-session__folder button")!);
+  await act(() => settle(20));
+  fireEvent.click(start);
+  await act(() => settle(20));
+  expect(calls.calls.filter(c => c.method === "agent.start").map(c => c.params)).toEqual([{ backend: "moss-code", root: "fixture-folder", model: "studio/text", effort: "high" }]);
+  expect(starts).toEqual(["new"]);
+});

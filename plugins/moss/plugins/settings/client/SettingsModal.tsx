@@ -307,10 +307,10 @@ function Pairing({ props }: { props: SettingsModalProps }) {
   return (
     <section className="cl-settings__pairing" aria-label={S.pairTitle}>
       <h3 className="cl-settings__subhead">{joining ? "Join your environments" : S.pairTitle}</h3>
-      {joining && <p className="cl-settings__note">Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each environment. Compare all four words on the cards. Cancel if any word differs.</p>}
+      {joining && <p className="cl-settings__note">Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each environment. Compare all four words. Only the other environment can confirm.</p>}
       {!p ? (
         <>
-          <p className="cl-settings__note">{S.pairDetail}</p>
+          <p className="cl-settings__note">{joining ? "Enter the code from Devices on your other environment." : S.pairDetail}</p>
           <div className="cl-settings__control cl-settings__pair-row">
             {!joining && props.onPairBegin && (
               <button type="button" className="cl-settings__button" onClick={props.onPairBegin}>
@@ -747,13 +747,6 @@ function Page({ props }: { props: SettingsModalProps }) {
         </>
       );
     case "devices":
-      if (props.item === "setup-join" && props.onPairJoin) return <>
-        <Pairing props={props} />
-        {props.onOpenSetup && (!props.pairing || props.pairing.ended !== undefined) &&
-          <button type="button" className="cl-settings__button" onClick={props.onOpenSetup}>
-            {props.pairing?.ended === S.pairDone ? "Review this computer’s setup" : "Set up separately"}
-          </button>}
-      </>;
       return (
         <>
           <h3 className="cl-settings__subhead">{S.devices}</h3>
@@ -848,6 +841,23 @@ export function SettingsModal(props: SettingsModalProps) {
     }),
     ...extras.map((x) => ({ id: x.id, title: x.title, icon: x.icon ?? <IconPlugin /> })),
   ];
+  // Keep the pairing page in its original capability-bearing frame. Only the
+  // guide's entry omits the Settings navigation. Cards still render above it.
+  if (section === "devices" && props.item === "setup-join" && props.onPairJoin) {
+    return <section className="cl-settings cl-settings__join" role="dialog" aria-modal="true" aria-label="Join your environments">
+      {props.cards}
+      <SessionShard size={70} mood={props.pairing?.joining ? "working" : "idle"} />
+      <Pairing props={props} />
+      {props.failure && <p role="alert">{props.failure}</p>}
+      <div className="cl-settings__control">
+        {!props.pairing && <button type="button" className="cl-settings__button" onClick={onClose}>Skip for now</button>}
+        {props.onOpenSetup && (!props.pairing || props.pairing.ended !== undefined) &&
+          <button type="button" className="cl-settings__button" onClick={props.onOpenSetup}>
+            {props.pairing?.ended === S.pairDone ? "Review this environment’s setup" : "Set up separately"}
+          </button>}
+      </div>
+    </section>;
+  }
   if (editing && props.shard) {
     const { value, save } = props.shard;
     return <div ref={editor} className="cl-settings" role="dialog" aria-modal="true" aria-label="Your shard"

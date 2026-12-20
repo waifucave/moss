@@ -402,7 +402,7 @@ async function pickRow(s: Ctx): Promise<string> {
   // model the same way; the picture of step 3 comes from here, so the set reads as one walk-through. Then Back.
   const step2 = await s.moss.eval<string>(`(() => { const c = document.querySelector('${MOSS_STEP("model")} .setup__chosen'); if (!c) return ''; const p = c.querySelectorAll('span.muted'); return (c.querySelector('strong')?.textContent ?? '') + (p[p.length - 1]?.textContent ?? ''); })()`);
   await s.moss.click("[data-setup=next]");
-  await s.moss.waitFor("MOSS’s approval step", "!!document.querySelector('[data-setup=level]')");
+  await s.moss.waitFor("MOSS’s approval step", "!!document.querySelector('[data-setup=level]:enabled')");
   await s.moss.click("[data-setup=level]");
   const done1 = await s.moss.waitFor<string>("MOSS's done step with the model step 2 showed", `document.querySelector('${MOSS_STEP("done")} [data-setup-done-model]')?.getAttribute('data-setup-done-model') ?? null`);
   if (step2 === "" || done1 !== step2) s.x.fail(`MOSS's done step names "${done1}", step 2 showed "${step2}"`);
@@ -422,7 +422,7 @@ async function pickRow(s: Ctx): Promise<string> {
   await s.moss.eval(`(() => { const el = document.querySelector('[data-setup-model-picker]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(el, ${JSON.stringify(SECOND_MODEL)}); el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   for (const type of ["keyDown", "keyUp"]) await s.moss.cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, await s.moss.session()).catch(() => undefined);
   await s.moss.click("[data-setup=next]");
-  await s.moss.waitFor("MOSS’s approval step", "!!document.querySelector('[data-setup=level]')");
+  await s.moss.waitFor("MOSS’s approval step", "!!document.querySelector('[data-setup=level]:enabled')");
   await s.moss.click("[data-setup=level]");
   await s.moss.waitFor("MOSS's done step", `!!document.querySelector('${MOSS_STEP("done")}')`);
   const picked = await setupState(s.c);

@@ -381,7 +381,7 @@ const TEMPER_WORDS: Record<Temper, string> = { steady: "Steady", restless: "Rest
 /** The face: its four traits (shape, colour, eyes, temper, §6.9, the controller's ruling of 2026-11-17), each row its real options with
  *  the one the bot has now selected, whether the person pinned it or the name gave it (the owner, 2026-12-18: no "from the name"
  *  choice). A press pins that trait; the other pins stay as they are. */
-function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFace, said: string) => void }) {
+export function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFace, said: string) => void }) {
   const pinned: BotFace = props.face ?? {};
   const made = makeBot(props.name, {
     ...(pinned.shape !== undefined ? { shape: pinned.shape as Shape } : {}), ...(pinned.color !== undefined ? { color: pinned.color } : {}),

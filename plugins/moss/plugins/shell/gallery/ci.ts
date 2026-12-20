@@ -3,7 +3,7 @@
 // (`site/`, the page, and `png/<theme>/<part>--<state>.png`). CI only: it downloads and runs a browser.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseShard } from "./shard.mjs";
 
@@ -51,6 +51,12 @@ for (const theme of ["light", "dark"]) {
   if (existsSync(f.path)) shown.push(f);
   else if (parseShard(process.env.MOSS_GALLERY_SHARD).count > 1) console.log(`not in this shard: 07-choice-plugin-setting (${theme}) is shot by the shard that owns plugin-index/detail-choice`);
   else console.log(`MISSING 07-choice-plugin-setting (${theme}): the gallery did not render plugin-index/detail-choice (${f.path})`);
+}
+for (const theme of ["light", "dark"]) {
+  const folder = join(out, "png", theme);
+  for (const name of readdirSync(folder).filter(n => n.startsWith("daybreak--") && n.endsWith(".png"))) {
+    shown.push({ name: theme + "_" + name, path: join(folder, name) });
+  }
 }
 console.log(`@@MANIFEST ${label} ${shown.length}`);
 for (const f of shown) {

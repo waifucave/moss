@@ -93,8 +93,8 @@ export async function signedInModels(client: PageClient, lang: string): Promise<
 }
 
 /** Whether the guide opens by itself on this start: the engine's setup isn't ready and the person hasn't skipped it. */
-export function guideOpens(state: Pick<SetupState, "ready" | "dismissed">): boolean {
-  return !state.ready && !state.dismissed;
+export function guideOpens(state: Pick<SetupState, "ready" | "dismissed">, newSibling = false): boolean {
+  return !state.dismissed && (!state.ready || newSibling);
 }
 
 /** Whether the core's page (the setup guide) steps aside: a pending card the engine's router placed in this program's main

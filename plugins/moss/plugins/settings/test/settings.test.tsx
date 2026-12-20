@@ -533,3 +533,15 @@ describe("the question mark", () => {
     }
   });
 });
+
+test("the setup join action opens the masked pairing form without a settings detour", () => {
+  const calls: string[] = [];
+  setup({ section: "devices", item: "setup-join", onPairJoin: () => calls.push("join"), onOpenSetup: () => calls.push("resume") });
+  expect(document.querySelector(".cl-settings__nav")).toBeNull();
+  const field = screen.getByLabelText("Code from another device");
+  expect(field.getAttribute("type")).toBe("password");
+  fireEvent.change(field, { target: { value: "fixture" } });
+  fireEvent.click(screen.getByRole("button", { name: "Join" }));
+  expect(calls).toEqual(["join"]);
+  expect((field as HTMLInputElement).value).toBe("");
+});

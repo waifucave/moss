@@ -21,11 +21,11 @@ export function setupProgress(home: string, app: "moss" | "code") {
   const sibling = app === "moss" ? "code" : "moss";
   // A pre-Daybreak installation has no checkpoint. Only infer the other app on
   // a genuinely new installation, before this client writes its install record.
-  const secondInstall = !existsSync(join(home, "apps", app + ".json")) && existsSync(join(home, "apps", sibling + ".json"));
-  const shared = read(sibling) === "finished" || secondInstall;
+  const newInstall = !existsSync(join(home, "apps", app + ".json"));
+  const shared = newInstall && (read(sibling) === "finished" || existsSync(join(home, "apps", sibling + ".json")));
   return {
     get current() { return current; },
-    get shared() { return shared && (current === undefined || current === "inherit"); },
+    get shared() { return shared && current === undefined; },
     save(step: unknown) {
       if (!valid(step) || step === current) return;
       current = step;
