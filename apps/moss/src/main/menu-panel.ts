@@ -73,11 +73,13 @@ export class MenuPanel {
     if (!this.prefs.enabled) return;
     const bot = currentBot(v.bots, this.prefs.selected);
     const lit = needsAttention(v.bots, this.pending() || v.cards.length > 0);
-    const dark = nativeTheme.shouldUseDarkColors;
-    const key = JSON.stringify([bot?.name, bot?.face, lit, dark]);
+    const dark = process.platform !== "darwin" && nativeTheme.shouldUseDarkColors;
+    const key = JSON.stringify([bot?.name, lit, dark]);
     if (key === this.iconKey) return;
-    const image = nativeImage.createFromBitmap(botPixels(bot, lit, dark), { width: 48, height: 36, scaleFactor: 2 });
-    if (process.platform === "darwin") image.setTemplateImage(!lit);
+    const bitmap = (scale: 1 | 2) => nativeImage.createFromBitmap(Buffer.from(botPixels(lit, dark, scale)), { width: 18 * scale, height: 18 * scale });
+    const image = bitmap(1);
+    image.addRepresentation({ scaleFactor: 2, buffer: bitmap(2).toPNG() });
+    if (process.platform === "darwin") image.setTemplateImage(true);
     if (!this.tray) {
       try { this.tray = new Tray(image); } catch { return; }
       this.tray.on("click", () => {

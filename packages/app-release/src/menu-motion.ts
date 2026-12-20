@@ -13,7 +13,7 @@ export function trayAnchor(tray: { getBounds(): Box }, screen: { getCursorScreen
 export function panelMaterial(platform: string, version: string) {
   const clear = "#00000000";
   if (platform === "darwin") return {
-    type: "panel", transparent: true, backgroundColor: clear, vibrancy: "hud", visualEffectState: "active",
+    type: "panel", transparent: true, backgroundColor: clear, vibrancy: "popover", visualEffectState: "active",
   } as const;
   if (platform === "win32" && Number(version.split(".")[2]) >= 22621) {
     return { backgroundMaterial: "acrylic", backgroundColor: clear } as const;

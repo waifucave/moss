@@ -45,7 +45,7 @@ export function MenuPanel({ preview }: { preview?: string }) {
   useLayoutEffect(() => {
     if (!ready || !box.current) return;
     const observer = new window.ResizeObserver(([entry]) => {
-      if (entry) api.menuAction?.({ height: entry.target.clientHeight + 2, reduced });
+      if (entry) api.menuAction?.({ height: entry.target.clientHeight, reduced });
     });
     observer.observe(box.current);
     const timer = setTimeout(() => greet(false), 480);
@@ -64,7 +64,7 @@ export function MenuPanel({ preview }: { preview?: string }) {
     </button>
     {bot ? <>
       <div className="menu-face" role="img" aria-label={bot.name + ", " + mood}>
-        <FaceCanvas name={bot.name} face={bot.face} mood={!reduced && greeting ? "listening" : mood} size={44} dark />
+        <FaceCanvas name={bot.name} face={bot.face} mood={!reduced && greeting ? "listening" : mood} size={44} />
       </div>
       <button className="menu-name" aria-label={"Switch bot, " + bot.name} aria-expanded={list} onClick={() => showList(!list)}><span>{bot.name}</span></button>
       {list && <div className="menu-bots">{view.bots.map(b => <button key={b.id} aria-pressed={b.id === bot.id}
