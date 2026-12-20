@@ -101,7 +101,7 @@ import { sidecarCopyRequirement } from "../../packages/core/src/update/engine-co
 import { sealProblems } from "../seal-bun-doors";
 import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
 import { packageApp, packageLocalApps } from "./local-mac";
-import { runNameScan } from "./name-scan";
+import { nameGuardPath, runNameScan } from "./name-scan";
 import { builtArtifactProblems } from "./artifacts";
 import { resolveDevSigningIdentity } from "../dev-daemon-lib";
 import { buildBundledPlugins, bundledPluginsProblems, STAGED_PLUGINS, walkTree, writeStagedManifest } from "./bundled-plugins";
@@ -978,7 +978,15 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     for (const p of problems) console.error(`release/build: ${p}`);
     if (problems.length > 0) return 1;
     // The identity scan over everything built (scripts/release/name-scan.ts): fails closed on a signed release.
-    const scan = runNameScan(outDir, { required: a.sign || a.signDev });
+    // GitHub has no private identity patterns. Exercise the same full traversal
+    // with a public probe on the unsigned Mac, including both installer archives.
+    const hostedMac = a.os === "mac" && !a.sign && !a.signDev && process.env.GITHUB_ACTIONS === "true";
+    const probe = hostedMac && !existsSync(nameGuardPath());
+    if (probe) console.log("release/build: unsigned Mac identity scan uses the public traversal probe");
+    const scan = runNameScan(outDir, {
+      required: a.sign || a.signDev || hostedMac,
+      ...(probe ? { guard: join(root, "scripts/release/ci-name-guard.sh"), localMac: true } : {}),
+    });
     console.log(scan.ran ? `release/build: identity scan: ${scan.scanned}/${scan.total} files, no hit` : `release/build: identity scan skipped (${scan.reason}); a signed release never skips it`);
     const shipped = readdirSync(outDir).filter((n) => /\.(dmg|zip|exe|yml|blockmap)$/.test(n) || n.startsWith("moss-core-") || n.startsWith("moss-plugin-bun-") || n.startsWith("moss-plugins-")).sort();
     writeFileSync(join(outDir, `SHA256SUMS-${a.os}.txt`), shipped.map((n) => `${sha256(join(outDir, n))}  ${n}`).join("\n") + "\n");
