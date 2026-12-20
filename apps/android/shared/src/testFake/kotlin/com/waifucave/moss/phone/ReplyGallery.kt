@@ -62,6 +62,6 @@ internal fun ReplyGallery(page: String) {
             Text(name, style = MossType.title, color = MossTheme.colors.text)
         }
         VisualBlock(code = replyPrograms.getValue(page.substringAfterLast('-')), key = page, live = false, canSend = true,
-            send = { true }, blocks = blocks, accent = CardPalette.botAccent(name, face), fallback = { Text("Unavailable") })
+            send = { true }, blocks = blocks, accent = CardPalette.replyAccent(name, face), fallback = { Text("Unavailable") })
     }
 }

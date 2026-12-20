@@ -303,8 +303,9 @@ fun ConversationScreen(
     val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
     // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
     val botAccent = remember(bot?.name, bot?.face) { bot?.let { CardPalette.botAccent(it.name, it.face) } }
-    val reply = remember(model, newestReply, model.isRunning, model.canPress, botAccent) {
-        ReplyInterface(model.blocks, newestReply, model.isRunning, model.canPress, botAccent) { text -> model.sendPress(text) }
+    val replyAccent = remember(bot?.name, bot?.face) { bot?.let { CardPalette.replyAccent(it.name, it.face) } }
+    val reply = remember(model, newestReply, model.isRunning, model.canPress, replyAccent) {
+        ReplyInterface(model.blocks, newestReply, model.isRunning, model.canPress, replyAccent) { text -> model.sendPress(text) }
     }
     // A conversation the tab bar keeps is not closed by leaving the screen: the bar closes it when it lets the conversation go.
     DisposableEffect(model) { onDispose { if (!hosted && !model.ownerDriven) model.blocks.close() } }

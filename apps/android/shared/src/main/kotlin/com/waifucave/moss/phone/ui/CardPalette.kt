@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.waifucave.moss.phone.face.LivingBots
 import com.waifucave.moss.phone.model.BotFaceSpec
 
@@ -42,7 +43,19 @@ object CardPalette {
         return "#%06X".format(if (dark) p.dark else p.light)
     }
 
+    private val custom = Regex("#[a-fA-F0-9]{6}")
+
+    /** Only the face, never an authored colour property, can supply a hex pin. */
+    fun replyAccent(name: String?, face: BotFaceSpec?): String? =
+        face?.color?.trim()?.takeIf(custom::matches) ?: botAccent(name, face)
+
+    fun inkFor(fill: Color): Color {
+        val light = fill.luminance() + 0.05f
+        return if (light / 0.05f >= 1.05f / light) INK else Color.White
+    }
+
     fun colour(name: String, dark: Boolean): Color {
+        if (custom.matches(name)) return Color(0xFF000000.toInt() or name.drop(1).toInt(16))
         val p = VALUES.getValue(name)
         return Color(0xFF000000.toInt() or (if (dark) p.dark else p.light))
     }

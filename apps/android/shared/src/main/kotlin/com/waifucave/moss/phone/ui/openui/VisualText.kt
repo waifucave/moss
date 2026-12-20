@@ -12,7 +12,7 @@ object VisualStrings {
     const val NO_VALUE = "(none)"
     const val YES = "Yes"
     /** A Select's empty choice when the bot gave no placeholder. */
-    const val SELECT_PLACEHOLDER = "Choose…"
+    const val SELECT_PLACEHOLDER = "Choose"
 
     enum class ChartKind { bar, line }
 

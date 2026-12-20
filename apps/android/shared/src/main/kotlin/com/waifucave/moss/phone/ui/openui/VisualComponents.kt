@@ -4,6 +4,7 @@ package com.waifucave.moss.phone.ui.openui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -118,7 +119,7 @@ fun VaCard(children: OpenUIChildren, color: VaColor? = null) {
     val c = MossTheme.colors
     val accent = color?.name ?: LocalCardAccent.current
     CompositionLocalProvider(LocalCardAccent provides accent) {
-        Column(Modifier.fillMaxWidth().cardSurface(c).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().cardSurface(c).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             for (child in children) child.Content()
         }
     }
@@ -131,7 +132,7 @@ fun VaCard(children: OpenUIChildren, color: VaColor? = null) {
 fun VaCardHeader(title: String, subtitle: String? = null) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
+        Text(title, style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text, modifier = Modifier.semantics { heading() })
         if (!subtitle.isNullOrEmpty()) Text(subtitle, style = MossType.line, color = c.secondary)
     }
 }
@@ -162,13 +163,13 @@ enum class VaCalloutVariant { info, success, warning, error }
 fun VaCallout(title: String, description: String? = null, variant: VaCalloutVariant? = null) {
     val c = MossTheme.colors
     val bar = when (variant ?: VaCalloutVariant.info) {
-        VaCalloutVariant.info -> c.secondary
+        VaCalloutVariant.info -> accentColour(LocalCardAccent.current) ?: c.secondary
         VaCalloutVariant.success -> c.success
         VaCalloutVariant.warning -> c.waiting
         VaCalloutVariant.error -> c.destructive
     }
     Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(10.dp)).background(c.softButton).padding(10.dp)
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(12.dp)).background(c.softButton).padding(12.dp)
             .semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -199,8 +200,9 @@ sealed interface VaScalar {
 fun VaStat(label: String, value: VaScalar, color: VaColor? = null) {
     val c = MossTheme.colors
     // The figure wears its own colour, else the card's accent, else the text's colour.
-    val figure = accentColour(color?.name ?: LocalCardAccent.current) ?: c.text
-    Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val figure = accentText(color?.name ?: LocalCardAccent.current, 3f)
+    Column(Modifier.background(c.softButton, RoundedCornerShape(12.dp)).padding(12.dp)
+        .semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MossType.caption, color = c.secondary)
         Text(value.words, style = MossType.title.copy(fontSize = 22.sp, lineHeight = 28.sp), color = figure)
     }
@@ -239,8 +241,10 @@ fun VaStack(children: OpenUIChildren, direction: VaDirection? = null) {
 @Composable
 fun VaList(items: List<VaListItemComponent>, ordered: Boolean? = null) {
     val c = MossTheme.colors
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().border(1.dp, c.stroke, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.forEachIndexed { i, item ->
+            if (i > 0) HorizontalDivider(color = c.stroke)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val marker = if (ordered == true) "${i + 1}." else "•"
                 Text(
@@ -264,7 +268,7 @@ fun VaListItem(title: String, subtitle: String? = null, action: OpenUIActionPlan
     val words: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             // A link shows as a link in a plain row; in a pressable row it shows as its words and where it goes.
-            Text(visualInlineText(title, links = action == null), style = MossType.line, color = c.text)
+            Text(visualInlineText(title, links = action == null), style = MossType.line.copy(fontWeight = FontWeight.Medium), color = if (action == null) c.text else accentText())
             if (!subtitle.isNullOrEmpty()) Text(visualInlineText(subtitle, links = action == null), style = MossType.footnote, color = c.secondary)
         }
     }
@@ -273,7 +277,7 @@ fun VaListItem(title: String, subtitle: String? = null, action: OpenUIActionPlan
     } else {
         val on = block.pressable(title)
         Row(
-            Modifier.fillMaxWidth().waiting(!on).clip(RoundedCornerShape(10.dp)).background(c.softButton)
+            Modifier.fillMaxWidth().waiting(!on).clip(RoundedCornerShape(12.dp)).background(c.softButton)
                 .clickable(enabled = on, role = Role.Button) { block.press(title) { trigger.invoke(title, action, false) } }
                 .heightIn(min = 44.dp).padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -291,7 +295,7 @@ fun VaListItem(title: String, subtitle: String? = null, action: OpenUIActionPlan
 fun VaTable(headers: List<String>, rows: List<List<OpenUIValue>>) {
     val c = MossTheme.colors
     val columns = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(Modifier.fillMaxWidth().border(1.dp, c.stroke, RoundedCornerShape(12.dp)).horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         for (col in 0 until columns) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.Start) {
                 if (headers.isNotEmpty()) {
@@ -331,11 +335,11 @@ fun VaButton(label: String, action: OpenUIActionPlan? = null, variant: VaButtonV
     val primary = (variant ?: if (form != null) VaButtonVariant.primary else VaButtonVariant.secondary) == VaButtonVariant.primary
     val on = block.pressable(label)
     // A primary button is filled with its own colour, else the card's accent, else the text's colour; a secondary one is
-    // outlined in its own colour only. The words on a coloured fill are black (the palette's ink).
+    // outlined in its own colour only. The fill determines the ink.
     val fill = accentColour(color?.name ?: LocalCardAccent.current)
     val outline = if (!primary) accentColour(color?.name) else null
     val container = if (primary) (fill ?: c.inverse) else c.softButton
-    val content = if (primary) (if (fill != null) CardPalette.INK else c.onInverse) else c.text
+    val content = if (primary) (if (fill != null) CardPalette.inkFor(fill) else c.onInverse) else c.text
     Button(
         onClick = {
             val words = visualMessage(label, form)
@@ -438,7 +442,7 @@ fun VaInput(name: String, placeholder: String? = null, type: VaInputType? = null
         singleLine = true,
         placeholder = { Text(placeholder ?: "", style = MossType.body) },
         textStyle = MossType.body.copy(color = MossTheme.colors.text),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = fieldColors(),
         keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Decimal else if (type == VaInputType.email) KeyboardType.Email else KeyboardType.Text),
     )
@@ -464,7 +468,7 @@ fun VaTextArea(name: String, placeholder: String? = null, value: OpenUIBinding<S
         minLines = 3,
         placeholder = { Text(placeholder ?: "", style = MossType.body) },
         textStyle = MossType.body.copy(color = MossTheme.colors.text),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = fieldColors(),
     )
 }
@@ -494,7 +498,7 @@ fun VaSelect(name: String, options: List<VaOption>, placeholder: String? = null,
     val on = !block.live && field.enabled
     Box(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().waiting(!on).clip(RoundedCornerShape(10.dp)).background(c.softButton)
+            Modifier.fillMaxWidth().waiting(!on).clip(RoundedCornerShape(12.dp)).background(c.softButton)
                 .clickable(enabled = on, role = Role.DropdownList) { open = true }
                 .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 9.dp)
                 .semantics(mergeDescendants = true) { contentDescription = slot?.label ?: fieldName; stateDescription = chosen?.shown ?: VisualStrings.NO_VALUE },
@@ -502,14 +506,14 @@ fun VaSelect(name: String, options: List<VaOption>, placeholder: String? = null,
         ) {
             Text(
                 chosen?.shown ?: placeholder?.takeIf { it.isNotEmpty() } ?: VisualStrings.SELECT_PLACEHOLDER,
-                style = MossType.body, color = if (chosen == null) c.secondary else c.text, modifier = Modifier.weight(1f),
+                style = MossType.body, color = if (chosen == null) c.secondary else accentText(), modifier = Modifier.weight(1f),
             )
             Icon(Icons.Filled.UnfoldMore, null, tint = c.secondary)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { o ->
                 DropdownMenuItem(
-                    text = { Text(if (o.value == current) o.shown + " ✓" else o.shown, style = MossType.body, color = c.text) },
+                    text = { Text(if (o.value == current) o.shown + " ✓" else o.shown, style = MossType.body, color = if (o.value == current) accentText() else c.text) },
                     onClick = { field.value = o.value; field.validate(); open = false },
                 )
             }
@@ -535,10 +539,13 @@ fun VaRadioGroup(name: String, options: List<VaOption>, value: OpenUIBinding<Str
             val picked = o.value == current
             Row(
                 Modifier.fillMaxWidth().waiting(!on).heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (picked) (accentColour(LocalCardAccent.current) ?: c.text).copy(alpha = 0.10f) else c.card)
+                    .padding(horizontal = 10.dp)
                     .selectable(selected = picked, enabled = on, role = Role.RadioButton) { field.value = o.value; field.validate() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(selected = picked, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = c.text, unselectedColor = c.secondary))
+                RadioButton(selected = picked, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = accentColour(LocalCardAccent.current) ?: c.inverse, unselectedColor = c.secondary))
                 Spacer(Modifier.width(10.dp))
                 Text(o.shown, style = MossType.line, color = c.text)
             }
@@ -564,13 +571,17 @@ fun VaCheckBoxGroup(name: String, options: List<VaOption>, value: OpenUIBinding<
             val checked = o.value in ticked
             Row(
                 Modifier.fillMaxWidth().waiting(!on).heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (checked) (accentColour(LocalCardAccent.current) ?: c.text).copy(alpha = 0.10f) else c.card)
+                    .padding(horizontal = 10.dp)
                     .toggleable(value = checked, enabled = on, role = Role.Checkbox) {
                         field.value = if (checked) ticked.filter { it != o.value } else ticked.filter { it != o.value } + o.value
                         field.validate()
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(checked = checked, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = c.inverse, checkmarkColor = c.onInverse, uncheckedColor = c.secondary))
+                val fill = accentColour(LocalCardAccent.current) ?: c.inverse
+                Checkbox(checked = checked, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = fill, checkmarkColor = CardPalette.inkFor(fill), uncheckedColor = c.secondary))
                 Spacer(Modifier.width(10.dp))
                 Text(o.shown, style = MossType.line, color = c.text)
             }
@@ -603,9 +614,9 @@ fun VaSlider(name: String, min: Double, max: Double, step: Double? = null, value
             enabled = !block.live && field.enabled,
             valueRange = lo.toFloat()..hi.toFloat(),
             steps = steps,
-            colors = SliderDefaults.colors(thumbColor = c.inverse, activeTrackColor = c.inverse, inactiveTrackColor = c.tertiary),
+            colors = SliderDefaults.colors(thumbColor = accentColour(LocalCardAccent.current) ?: c.inverse, activeTrackColor = accentColour(LocalCardAccent.current) ?: c.inverse, inactiveTrackColor = c.tertiary),
         )
-        Text(VisualWords.number(current), style = MossType.line, color = c.text, modifier = Modifier.widthIn(min = 32.dp).clearAndSetSemantics {})
+        Text(VisualWords.number(current), style = MossType.line, color = accentText(), modifier = Modifier.widthIn(min = 32.dp).clearAndSetSemantics {})
     }
 }
 
@@ -615,9 +626,9 @@ fun VaSlider(name: String, min: Double, max: Double, step: Double? = null, value
 private fun fieldColors() = MossTheme.colors.let { c ->
     OutlinedTextFieldDefaults.colors(
         focusedTextColor = c.text, unfocusedTextColor = c.text, disabledTextColor = c.text.copy(alpha = WAITING),
-        focusedContainerColor = c.softButton, unfocusedContainerColor = c.softButton, disabledContainerColor = c.softButton,
-        focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, disabledBorderColor = c.stroke,
-        cursorColor = c.text, focusedPlaceholderColor = c.secondary, unfocusedPlaceholderColor = c.secondary, disabledPlaceholderColor = c.secondary,
+        focusedContainerColor = c.card, unfocusedContainerColor = c.card, disabledContainerColor = c.softButton,
+        focusedBorderColor = accentText(), unfocusedBorderColor = c.stroke, disabledBorderColor = c.stroke,
+        cursorColor = accentText(), focusedPlaceholderColor = c.secondary, unfocusedPlaceholderColor = c.secondary, disabledPlaceholderColor = c.secondary,
     )
 }
 

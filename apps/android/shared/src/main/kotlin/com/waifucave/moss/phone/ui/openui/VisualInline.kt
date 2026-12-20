@@ -26,5 +26,5 @@ object VisualInline {
 @Composable
 fun visualInlineText(text: String, links: Boolean = true): AnnotatedString {
     val runs = remember(text, links) { VisualInline.runs(text, links) }
-    return markdownText(runs)
+    return markdownText(runs, link = accentText())
 }
