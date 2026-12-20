@@ -1,0 +1,17 @@
+diff --git a/apps/lightcraft-web/src/web.rs b/apps/lightcraft-web/src/web.rs
+index 79fa19d..e5f3abc 100644
+--- a/apps/lightcraft-web/src/web.rs
++++ b/apps/lightcraft-web/src/web.rs
+@@ -672,9 +672,12 @@ impl WebApp {
+                         log::warn!("lightcraft: a refused open could not be reported to the page");
+                     }
+                 }
+                 Incoming::Theme { theme, dark } => {
+                     if lightcraft_ui_egui::moss::receive(&theme, dark).is_some() {
++                        // The editor re-applies its theme only when the kind changes, so a host theme
++                        // that arrives after the first application would never paint: apply it here.
++                        lightcraft_ui_egui::theme::apply_kind(&ctx, if dark { lightcraft_ui_egui::theme::ThemeKind::Charcoal } else { lightcraft_ui_egui::theme::ThemeKind::Silver });
+                         ctx.request_repaint();
+                     }
+                 }
+                 Incoming::Cmd { id, params } => {
