@@ -300,7 +300,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   left: calc(50% - 80px);
   width: 160px;
   height: 122px;
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  /* Bound the trace even when the compositor does not sample the blur.
+     At 98.5% cover a black-to-white change contributes at most 4/255. */
+  background: color-mix(in srgb, var(--bg) 98.5%, transparent);
   backdrop-filter: blur(18px);
   mask-image: radial-gradient(ellipse 80px 60px at 50% 59px, black 64%, transparent);
 }
