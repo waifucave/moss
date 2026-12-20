@@ -36,7 +36,7 @@ final class KeyboardMotionUITests: XCTestCase {
         XCTAssertGreaterThan(steps.filter { $0 < -0.5 }.count, 3)
         XCTAssertGreaterThan(steps.filter { $0 > 0.5 }.count, 3)
         XCTAssertGreaterThan(rows.first![2] - rows.map { $0[2] }.min()!, 120)
-        XCTAssertEqual(gaps.first!, 14, accuracy: 1)
+        XCTAssertEqual(gaps.first!, 16, accuracy: 1)
         XCTAssertLessThanOrEqual(gaps.max()! - gaps.min()!, 1.5)
     }
 }

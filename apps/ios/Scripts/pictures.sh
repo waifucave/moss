@@ -86,6 +86,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS home -screen home
   shoot $AP moss $MOSS native-row -screen conversation -scenario quiet -open wren -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE native-row -screen home -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS seen-spacing -screen conversation -scenario seenSpacing
+  shoot $AP code $CODE seen-spacing -screen session -open c1 -scenario seenSpacing
   shoot $AP moss $MOSS floating-short -screen conversation -scenario quiet -open wren
   shoot $AP moss $MOSS floating-end -screen conversation -scenario quiet
   shoot $AP moss $MOSS floating-middle -screen conversation -scenario visualReply -scrollTo v3

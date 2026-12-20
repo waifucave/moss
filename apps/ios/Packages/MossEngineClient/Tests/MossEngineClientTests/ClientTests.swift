@@ -413,7 +413,7 @@ final class ClientTests: XCTestCase {
         while !noted(), let e = await it.next() { seen.append(e) }
         func message(_ id: String) -> ChatMessage? { seen.compactMap { if case .message(_, let m) = $0, m.id == id { return m }; return nil }.first }
         XCTAssertEqual(message("s1#3")?.delivery, .queued, "it arrived queued")
-        XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#3", mark: nil)), "the turn that started with it takes the mark off")
+        XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#3", mark: .taken)), "the turn explicitly acknowledged this message")
         XCTAssertEqual(message("s1#5")?.delivery, .queued)
         XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#5", mark: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy))))
         XCTAssertEqual(Delivery.notDelivered(why: DeliveryWords.stoppedBeforeRunWhy).label, "Not run: you pressed Stop before it ran")

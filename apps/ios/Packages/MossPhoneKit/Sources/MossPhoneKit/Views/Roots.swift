@@ -21,6 +21,7 @@ public struct AppLaunch {
         if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, let s = Screen(rawValue: args[i + 1]) { l.screen = s }
         if let i = args.firstIndex(of: "-scenario"), i + 1 < args.count {
             switch args[i + 1] {
+            case "seenSpacing": l.scenario = .seenSpacing
             case "headerFade": l.scenario = .headerFade
             case "replyFiles": l.scenario = .replyFiles
             case "quiet": l.scenario = .quiet

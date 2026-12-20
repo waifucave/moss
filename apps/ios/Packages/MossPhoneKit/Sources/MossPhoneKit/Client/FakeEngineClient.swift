@@ -12,6 +12,7 @@ public actor FakeEngineClient: EngineClient {
         /// Paired, and nothing waits for the person (no cards): the plain list.
         case quiet
         case replyFiles
+        case seenSpacing
         case headerFade
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
@@ -156,6 +157,23 @@ public actor FakeEngineClient: EngineClient {
             botList[0].face?.material = "glow"
         }
         switch scenario {
+        case .seenSpacing:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            let rows = [
+                ChatMessage(id: "seen1", role: .user, text: "Save the outline", at: SampleData.now - 6000, delivery: .taken),
+                ChatMessage(id: "seen2", role: .user, text: "Keep both drafts", at: SampleData.now - 5000, delivery: .taken),
+                ChatMessage(id: "seen3", role: .bot, text: "Done.", at: SampleData.now - 4000),
+                ChatMessage(id: "seen4", role: .bot, text: "I put the drafts in the project folder so you can compare them before the meeting.", at: SampleData.now - 3000),
+                ChatMessage(id: "seen5", role: .user, text: "Can you also save a copy of the shorter introduction alongside the original?", at: SampleData.now - 2000, delivery: .taken),
+                ChatMessage(id: "seen6", role: .bot, text: "Both introductions are in the folder.", at: SampleData.now - 1000)
+            ]
+            conversations["s_alpha"] = rows
+            conversations["c1"] = rows.map { row in
+                var copy = row
+                if copy.role == .bot { copy.role = .agent }
+                return copy
+            }
         case .headerFade:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
