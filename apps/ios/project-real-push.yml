@@ -56,12 +56,16 @@ targets:
           - $(AppIdentifierPrefix)com.waifucave.moss.code.ios.push
   MOSSNotify:
     templates: [Notify]
+    configFiles:
+      Debug: MOSSBuild.xcconfig
+      Release: MOSSBuild.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.waifucave.moss.ios.notify
     info:
       path: Notifications/MOSSNotify-Info.plist
       properties:
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         MossPushGroup: $(AppIdentifierPrefix)com.waifucave.moss.ios.push
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
