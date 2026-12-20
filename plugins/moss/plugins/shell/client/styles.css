@@ -44,7 +44,7 @@
 }
 
 .cl-window[data-translucent] .cl-window__sidebar {
-  background: var(--moss-plugin-moss-sidebar-tint);
+  background: transparent;
 }
 
 /* The main column: the bar floats over its top, and the body fills it all, under the bar. */
@@ -1817,8 +1817,13 @@ button.cl-tab--start[data-selected] {
   --cl-edge-display: block;
   --cl-jump-height: 0px;
   --cl-jump-align: flex-end;
-  --cl-control-blur: blur(18px);
+  --cl-control-blur: blur(5px);
+  --cl-control-layer: backdrop-filter;
   --cl-control-cover: var(--cl-control-weight);
+}
+.cl-bot-tab:has(.cl-conv__jump) {
+  --cl-edge-rise: 84px;
+  --cl-edge-stop: 40px;
 }
 .cl-bot-tab__composer {
   position: relative;
@@ -1828,20 +1833,25 @@ button.cl-tab--start[data-selected] {
   background: color-mix(in srgb, var(--moss-plugin-moss-bar-tint) var(--cl-bar-cover), transparent);
 }
 .cl-window:has(:where(.cl-agent-tab[data-place="main"])) .cl-window__bar {
-  backdrop-filter: blur(max(var(--moss-plugin-moss-bar-blur), var(--cl-bar-softness)));
+  backdrop-filter: blur(var(--cl-bar-softness));
+  will-change: backdrop-filter;
+  transition: none;
   box-shadow: 0 2px var(--cl-bar-edge) color-mix(in srgb, var(--moss-color-surface) 84%, transparent);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .cl-window[data-translucent] .cl-window__sidebar { background: var(--moss-plugin-moss-sidebar-solid); }
   .cl-window__content .cl-bot-tab {
     --cl-underlap: 0px !important;
     --cl-edge-display: none !important;
     --cl-control-blur: none !important;
+    --cl-control-layer: auto !important;
     --cl-control-cover: 100% !important;
     --cl-jump-height: auto !important;
   }
   .cl-window__main > .cl-window__bar, .cl-window .cl-panel-tabs {
     background: var(--moss-color-surface) !important;
     backdrop-filter: none !important;
+    will-change: auto !important;
     box-shadow: none !important;
   }
 }

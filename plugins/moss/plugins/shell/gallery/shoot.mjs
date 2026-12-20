@@ -578,6 +578,7 @@ async function openGallery(only) {
   const url = pathToFileURL(join(site, "index.html"));
   url.searchParams.set("shoot", "1");
   if (only) url.searchParams.set("story", only);
+  else url.searchParams.set("share", `${shard.index}/${shard.count}`);
   await page.goto(url.href);
   try {
     await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
@@ -604,7 +605,13 @@ try {
 const page = await openGallery();
 const overview = page;
 const interactive = new Map();
-const ids = await page.$$eval("[data-story]", (els) => els.map((e) => e.getAttribute("data-story")));
+const ids = JSON.parse(await page.locator("[data-gallery-order]").getAttribute("data-gallery-order"));
+const mounted = new Set(await page.locator("[data-story]").evaluateAll(els => els.map(el => el.dataset.story)));
+for (const [index, id] of ids.entries()) {
+  if ((ownsPosition(shard, index) || ownsPosition(shard, ids.length + index)) && !mounted.has(id)) {
+    throw new Error(`The gallery did not mount its assigned story ${id}`);
+  }
+}
 
 // A screen that shows what happens after a press in a reply's interface names the button (`data-press-choice`): it is clicked here,
 // once, with a real click (the page's own events are not the person's, and a reply's button acts only on the person's), and the

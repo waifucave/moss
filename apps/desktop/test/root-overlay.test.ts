@@ -1,4 +1,4 @@
-// Nothing in the window's root document may be drawn over the shell's frame (`#moss-stage > iframe`). The browser's verdict on
+// While a card waits nothing in the root may be drawn over the shell's frame (`#moss-stage > iframe`). The browser's verdict on
 // whether a sealed button is visible (IntersectionObserver v2) is conservative: anything over a frame makes everything inside it
 // "not visible", so one corner pill over the shell refused every sealed card's Approve and Deny while a notice was showing.
 // Under happy-dom there is no layout, so the rows read what decides the layout: which elements of the root document are taken out
@@ -58,16 +58,20 @@ describe("what the root document draws beside the shell's frame", () => {
     for (const id of bodyIds) if (!allowedStacked.has(id)) expect(declarations(`#${id}`)["z-index"]).toBeUndefined();
   });
 
-  test("the notices pill and its list are in the flow, below the stage: they take room from it, they never lie over it", () => {
+  test("notices stay in flow by default and float only with explicit clearance from main", () => {
     for (const sel of ["#moss-notices", ".moss-notices__pill", ".moss-notices__panel"]) {
       expect(`${sel}: ${declarations(sel).position ?? "static"}`).not.toMatch(/: (fixed|absolute|sticky)$/);
     }
     expect(declarations("#moss-notices").flex).toBe("none");
-    // The strip paints the shell's surface with a hairline above (the root paints nothing). It is NOT positioned and has no z-index: a positioned,
-    // stacked element in the root document makes the browser read every sealed button in the shell's frame as not visible.
     const strip = declarations("#moss-notices");
-    expect(strip.background).toContain("--moss-color-surface");
-    expect(strip["border-top"]).toContain("--moss-color-hairline");
+    expect(strip.background).toBeUndefined();
+    expect(strip["border-top"]).toBeUndefined();
+    expect(declarations("#moss-notices[data-floating]")).toMatchObject({ position: "fixed", "pointer-events": "none" });
+    // The action and list never move out of their host, even while the host floats.
+    expect(declarations(".moss-notices__pill")["pointer-events"]).toBe("auto");
+    expect(declarations(".moss-notices__panel")["pointer-events"]).toBe("auto");
+    expect(declarations(".moss-notices__pill")["backdrop-filter"]).toBeUndefined();
+    expect(declarations(".moss-notices__panel")["backdrop-filter"]).toBeUndefined();
     expect(strip.position ?? "static").toBe("static");
     expect(strip["z-index"]).toBeUndefined();
     // The core's page covers the main area (the stage) and not the strip: the page lives inside #moss-main, the strip outside it.
@@ -141,6 +145,11 @@ describe("the drag strip, the one fixed element, is off wherever the shell's fra
     expect(pageHost.contains(strip)).toBe(false);
     expect(strip.parentElement).toBe(document.body);
     expect(strip.querySelector("button")).not.toBeNull();
+    expect(strip.hasAttribute("data-floating")).toBe(false);
+    onMessage!({ type: "core-notices-placement", floating: true });
+    expect(strip.hasAttribute("data-floating")).toBe(true);
+    onMessage!({ type: "core-notices-placement", floating: false });
+    expect(strip.hasAttribute("data-floating")).toBe(false);
 
     onMessage!({ type: "core-page-aside", aside: true });
     await wait();

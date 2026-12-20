@@ -48,6 +48,7 @@
   pointer-events: none;
   background: color-mix(in srgb, var(--moss-composer-background) var(--cl-control-cover, 100%), transparent);
   backdrop-filter: var(--cl-control-blur, none);
+  will-change: var(--cl-control-layer, auto);
 }
 
 /* The field shows its focus on the box around it. */

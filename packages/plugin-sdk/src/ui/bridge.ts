@@ -200,6 +200,8 @@ export type LayerMessage =
   | { type: "core-page"; page: "welcome" | "plugins" | "key" | null }
   /** The core root only: the engine's notices changed (an add, a seen, a dismiss): the small notices pill reads them again. */
   | { type: "core-notices" }
+  /** Root only. Even a corner overlay can invalidate visibility of a sealed frame. */
+  | { type: "core-notices-placement"; floating: boolean }
   /** The core root only: a key's origin or a sign-in changed (key sync): the setup guide's rows read again. */
   | { type: "core-keys" }
   /** The core root only: a card waits in this window (or the old home's copy does): the core's page steps aside, kept as

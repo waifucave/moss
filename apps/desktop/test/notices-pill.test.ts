@@ -48,6 +48,8 @@ describe("the notices pill", () => {
     await n.refresh();
     expect(r.host.hidden).toBe(false);
     expect(r.host.querySelector("[data-notices-count]")?.textContent).toBe("2");
+    expect(r.host.querySelector("[data-notices-row] svg")).not.toBeNull();
+    expect(r.host.querySelector("[data-notices-row]")?.getAttribute("aria-label")).toBe("notices.row (2)");
     expect(r.host.querySelector("[data-notices-list]")).toBeNull();
     (r.host.querySelector("[data-notices-row]") as HTMLButtonElement).click();
     await wait();
@@ -61,6 +63,8 @@ describe("the notices pill", () => {
     // Seen: the count is gone, the list stays.
     expect(r.host.querySelector("[data-notices-count]")).toBeNull();
     expect(r.host.querySelector("[data-notices-list]")).not.toBeNull();
+    r.host.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(r.host.querySelector("[data-notices-list]")).toBeNull();
   });
 
   test("dismiss removes one, Dismiss all removes every one and the pill goes away", async () => {

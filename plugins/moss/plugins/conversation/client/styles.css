@@ -373,12 +373,16 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 6px 0 8px;
-  padding: 6px 12px;
+  margin: 6px 0 6px;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--moss-radius-round);
   background: color-mix(in srgb, var(--moss-color-control) var(--cl-control-cover, 100%), transparent);
   backdrop-filter: var(--cl-control-blur, none);
+  will-change: var(--cl-control-layer, auto);
   color: var(--moss-color-text);
   font-size: var(--moss-font-size-label);
   cursor: pointer;

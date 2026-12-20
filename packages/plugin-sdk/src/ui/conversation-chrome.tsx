@@ -7,7 +7,7 @@ export function conversationChrome(weight: "thin" | "ultra-thin" = conversationB
     "--cl-reading-width": "728px",
     "--cl-input-width": "768px",
     "--cl-bar-cover": weight === "thin" ? "97%" : "92%",
-    "--cl-bar-softness": weight === "thin" ? "24px" : "34px",
+    "--cl-bar-softness": weight === "thin" ? "20px" : "26px",
     "--cl-bar-edge": weight === "thin" ? "16px" : "9px",
     "--cl-control-weight": "72%",
   } as CSSProperties;
@@ -40,13 +40,14 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
   return ref;
 }
 
-/** Empty paint between the scroller and the controls. Only this narrow strip samples
- * the backdrop. Neither a message nor a sealed frame is inside a mask or a filter. */
+/** Paint a fade, not a second backdrop over the entire dock. When the jump button
+ * appears the fade starts one button earlier and reaches the surface before its text. */
 export function ConversationEdge() {
+  const rise = "var(--cl-edge-rise, 22px)";
   return <div aria-hidden="true" className="cl-conversation-edge" style={{
     display: "var(--cl-edge-display, none)", flex: "none", pointerEvents: "none", position: "relative",
-    height: "calc(var(--cl-underlap) + 36px)", marginTop: "-36px", marginBottom: "calc(0px - var(--cl-underlap))",
-    background: "linear-gradient(transparent, color-mix(in srgb, var(--cl-ground) 38%, transparent) 36px, var(--cl-ground))",
-    backdropFilter: "blur(9px)", maskImage: "linear-gradient(transparent, currentColor 36px)",
+    height: `calc(var(--cl-underlap) + ${rise})`, marginTop: `calc(0px - ${rise})`, marginBottom: "calc(0px - var(--cl-underlap))",
+    background: `linear-gradient(transparent, var(--cl-ground) var(--cl-edge-stop, 22px),
+      color-mix(in srgb, var(--cl-ground) 88%, transparent) calc(${rise} + 18px), var(--cl-ground))`,
   }} />;
 }

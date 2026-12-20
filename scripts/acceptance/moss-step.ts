@@ -1372,6 +1372,50 @@ const MAIN_MAX = 8;
  *  (apps/moss/src/main/test-runs.ts BAR_PROBE_TOLERANCE). A dark bubble read through a see-through bar changes it by far more. */
 const BAR_TRACE_MAX = 8;
 const GLASS_ALPHA_MAX = 150;
+/** Measure the same conversation twice. The old layout kept the editor below the log.
+ * GPU here is the GPU process's cumulative CPU, as in MOSS's idle sample, not GPU utilisation. */
+async function scrollMaterials(w: MossWindow): Promise<void> {
+  const cpu = async () => {
+    const info = await w.cdp.send<{ processInfo: { type: string; cpuTime: number }[] }>("SystemInfo.getProcessInfo").catch((error: Error) => {
+      console.log("CHROME_MAC process metrics unavailable: " + error.message);
+      return undefined;
+    });
+    if (!info) return undefined;
+    const rows = info.processInfo.filter(p => p.type.toLowerCase() === "gpu");
+    return rows.length ? rows.reduce((n, p) => n + p.cpuTime, 0) : undefined;
+  };
+  try {
+    for (const baseline of [true, false]) {
+      await w.eval(`(() => {
+        const pane = document.querySelector(".conversation");
+        pane.toggleAttribute("data-floating", ${!baseline});
+        const m = pane.querySelector(".messages");
+        m.scrollTop = 300;
+      })()`);
+      await sleep(350);
+      const start = await cpu();
+      const sample = await w.eval<{ elapsed: number; frames: number; p95: number }>(`(async () => {
+        const m = document.querySelector(".messages"), times = [];
+        let last = await new Promise(requestAnimationFrame);
+        const first = last;
+        while (last - first < 3000) {
+          const now = await new Promise(requestAnimationFrame);
+          times.push(now - last);
+          m.scrollTop = 300 + (now - first) * 0.4;
+          last = now;
+        }
+        times.sort((a,b) => a-b);
+        return { elapsed: last-first, frames: times.length, p95: times[Math.floor(times.length * 0.95)] };
+      })()`);
+      const end = await cpu();
+      const share = start === undefined || end === undefined ? "unavailable" : ((end - start) * 100000 / sample.elapsed).toFixed(1) + "%";
+      console.log(`CHROME_MAC ${baseline ? "before" : "after"} GPU-process CPU=${share} fps=${(sample.frames * 1000 / sample.elapsed).toFixed(1)} p95=${sample.p95.toFixed(1)}ms`);
+    }
+  } finally {
+    await w.eval('document.querySelector(".conversation").setAttribute("data-floating", "")');
+  }
+}
+
 async function glassRow(s: UnitState): Promise<string> {
   const { readPng } = await import("./ui-steps");
   const { x, w } = s;
@@ -1392,7 +1436,30 @@ async function glassRow(s: UnitState): Promise<string> {
     await sleep(500);
   };
   const notes: string[] = [];
+  const media = async (reduced: boolean) => w.cdp.send("Emulation.setEmulatedMedia", { features: [
+    { name: "prefers-reduced-transparency", value: reduced ? "reduce" : "no-preference" },
+    { name: "prefers-contrast", value: reduced ? "more" : "no-preference" },
+    { name: "forced-colors", value: "none" },
+  ] }, await w.main());
+  const materials = () => w.eval<{ reduced: boolean; contrast: boolean; forced: boolean; header: string; composer: string; edge: string }>(`(() => ({
+    reduced: matchMedia("(prefers-reduced-transparency: reduce)").matches,
+    contrast: matchMedia("(prefers-contrast: more)").matches,
+    forced: matchMedia("(forced-colors: active)").matches,
+    header: getComputedStyle(document.querySelector(".conversation__head")).backdropFilter,
+    composer: getComputedStyle(document.querySelector(".composer__box")).backdropFilter,
+    edge: getComputedStyle(document.querySelector(".cl-conversation-edge")).display
+  }))()`);
   try {
+    const native = await materials();
+    console.log("MOSS_MATERIAL native " + JSON.stringify(native));
+    if (!(native.reduced || native.contrast || native.forced) && !native.header.includes("blur")) x.fail("the native conversation bar has no blur with transparency enabled");
+    // Run the unchanged glass checks under the normal preference, and independently require
+    // solid controls when accessibility requests them. The runner may start in either state.
+    await media(true);
+    const solid = await materials();
+    console.log("MOSS_MATERIAL solid " + JSON.stringify(solid));
+    if (solid.header !== "none" || solid.composer !== "none" || solid.edge !== "none") x.fail("reduced transparency left a conversation filter active");
+    await media(false);
     // Where the window has no material (every other row's window, and a real one off macOS): the list is its solid colour.
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
@@ -1409,6 +1476,10 @@ async function glassRow(s: UnitState): Promise<string> {
     await w.waitFor("the page reloaded, told it has a material from its start", "document.documentElement.hasAttribute('data-translucent') && document.querySelectorAll('.list [data-bot-row]').length > 0 ? true : null", 30_000);
     await openBot(s, "alpha", "MOSS");
     await w.waitFor("her conversation's messages", "document.querySelectorAll('.messages .bubble').length || null", 30_000);
+    await media(false);
+    const normal = await materials();
+    console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
+    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || normal.edge !== "block") x.fail("missing bar, composer or lower edge with transparency enabled");
     // A conversation long enough to scroll: stand-in rows (copies of her own bubbles, in the page only) so a message can pass under the bar.
     await w.eval(`(() => {
       const m = document.querySelector('.messages'); const end = m.lastElementChild;
@@ -1469,11 +1540,44 @@ async function glassRow(s: UnitState): Promise<string> {
       if (Math.abs(over - empty) > BAR_TRACE_MAX) x.fail(`in ${which}, the message beneath the bar can be read through it (the bar over the message ${over.toFixed(0)}, over nothing ${empty.toFixed(0)}: more than ${BAR_TRACE_MAX} of 255 apart; picture: logs/moss-glass-bar-${which}.png)`);
       notes.push(`${which}: the message ${u.over}% under the bar (${u.frost}, ${u.tint}), the bar ${over.toFixed(0)} over it and ${empty.toFixed(0)} beside it`);
     }
+    // Distinguish real sampling from a translucent fill with an ignored filter.
+    // The high-frequency stripes behind each surface should disappear with blur.
+    const probes = await w.eval<{ x: number; y: number; name: string; dpr: number }[]>(`[".conversation__head", ".composer__box"].map(name => {
+      const target = document.querySelector(name);
+      const r = target.getBoundingClientRect();
+      const p = document.createElement("div");
+      p.dataset.blurProbe = "";
+      const x = Math.round(r.left + r.width * 0.62), y = Math.round(r.top + r.height / 2);
+      p.style.cssText = "position:fixed;pointer-events:none;left:" + (x-70) + "px;top:" + (y-20) + "px;width:140px;height:40px;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
+      target.before(p);
+      return { x, y, name, dpr: devicePixelRatio };
+    })`);
+    try {
+      await sleep(250);
+      const blurred = await shoot("moss-material-stripes");
+      await w.eval(`document.querySelectorAll(".conversation__head,.composer__box").forEach(e => e.style.setProperty("backdrop-filter","none","important"))`);
+      await sleep(250);
+      const plain = await shoot("moss-material-stripes-reference");
+      for (const probe of probes) {
+        const range = (img: typeof plain) => {
+          const row = img.rows[Math.round(probe.y * probe.dpr)]!;
+          const values = Array.from({ length: 60 }, (_, i) => row[Math.round((probe.x - 30 + i) * probe.dpr) * img.bpp]!);
+          return Math.max(...values) - Math.min(...values);
+        };
+        const before = range(plain), after = range(blurred);
+        console.log(`MOSS_MATERIAL ${probe.name} stripe range ${before} -> ${after}`);
+        if (before < 4 || after > before / 2) x.fail(`${probe.name}: backdrop did not blur the stripe pattern (${before} to ${after})`);
+      }
+    } finally {
+      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".conversation__head,.composer__box").forEach(e => e.style.removeProperty("backdrop-filter"))`);
+    }
+    if (process.platform === "darwin") await scrollMaterials(w);
     // The newest: scrolled to the end it stands clear above the composer (the bar covers the top only).
     const end = await w.eval<{ gap: number }>(`(() => { const m = document.querySelector('.messages'); m.scrollTop = m.scrollHeight; const l = m.lastElementChild.previousElementSibling ?? m.lastElementChild; return { gap: m.getBoundingClientRect().bottom - l.getBoundingClientRect().bottom }; })()`);
     if (end.gap < -0.5) x.fail(`the newest message runs below the end of the scrolling area (${end.gap}px)`);
   } finally {
     await w.eval("(() => { document.body.style.removeProperty('background'); document.querySelectorAll('[data-glass-filler]').forEach((e) => e.remove()); return true; })()").catch(() => undefined);
+    await w.cdp.send("Emulation.setEmulatedMedia", { features: [] }, await w.main());
     writeFileSync(s.glassFile, "off");
     writeFileSync(s.appearanceFile, "");
   }

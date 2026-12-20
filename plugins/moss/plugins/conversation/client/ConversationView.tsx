@@ -570,9 +570,8 @@ export function ConversationView(props: ConversationViewProps) {
           {status ?? ""}
         </span>
         {showJump && (
-          <button type="button" className="cl-conv__jump" onClick={jump}>
+          <button type="button" className="cl-conv__jump" aria-label={S.jumpToLatest} title={S.jumpToLatest} onClick={jump}>
             <IconArrowDown />
-            {S.jumpToLatest}
           </button>
         )}
       </div>

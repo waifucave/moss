@@ -33,6 +33,8 @@ const pageHost = document.getElementById("moss-page")!;
 const noticesHost = document.getElementById("moss-notices")!;
 /** The engine's notices (notices.ts), in the main window only; none in a surface's root. */
 let notices: ReturnType<typeof mountNotices> | undefined;
+// Default to in-flow, including reloads. A newer placement event wins over the initial read.
+let placementReceived = false;
 
 function cssName(token: string): string {
   return `--moss-${token.replace(/-/g, "_").replace(/\./g, "-")}`;
@@ -289,6 +291,10 @@ function onMessage(m: LayerMessage): void {
     if (page !== null) void showPage(page);
   }
   if (m.type === "core-notices") void notices?.refresh();
+  if (m.type === "core-notices-placement") {
+    placementReceived = true;
+    noticesHost.toggleAttribute("data-floating", m.floating);
+  }
   // A key's origin or a sign-in changed: the setup guide's rows read again (key sync).
   if (m.type === "core-keys") pageHost.dispatchEvent(new Event("moss-keys-changed"));
   if (m.type === "core-page") void showPage(m.page);
@@ -373,6 +379,9 @@ async function start(): Promise<void> {
   bridge.onMessage(onMessage);
   // A page the main process wants shown before this document was ready (the welcome guide on a first start).
   if (info.context.surface === undefined) void root.call("page.current").then((r) => {
+    if (!placementReceived && (r as { noticesFloating?: boolean } | undefined)?.noticesFloating === true) {
+      noticesHost.setAttribute("data-floating", "");
+    }
     const current = (r as { page?: unknown } | undefined)?.page;
     if ((current === "welcome" || current === "plugins" || current === "key") && page === null) void showPage(current);
   }, () => undefined);

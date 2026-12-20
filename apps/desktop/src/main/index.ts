@@ -1661,7 +1661,15 @@ function disarmFallback(cardId: string): void {
 /** The surfaces standing down for a pending card, by ref (said once each way). */
 const stoodDown = new Set<string>();
 /** Every surface follows the stacking rule again (a card came, was answered, or its own card showed or went). */
+let noticesFloating: boolean | undefined;
 function restack(): void {
+  if (program === "code") {
+    const floating = !sealed.anyPending();
+    if (floating !== noticesFloating) {
+      noticesFloating = floating;
+      for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices-placement", floating });
+    }
+  }
   for (const s of surfaces.values()) applyVisibility(s);
   tellGuideAside();
   // lane HS (the reviewer's S): decided again at the earliest expiry, when a card stops being pending with no event.
@@ -2449,6 +2457,7 @@ const pageDeps = {
     }
   },
   page: () => corePage,
+  noticesMayFloat: () => !sealed.anyPending(),
   closePage: () => {
     corePage = null;
     keyTarget = undefined;

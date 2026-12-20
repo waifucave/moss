@@ -1,5 +1,5 @@
 // The engine's notices in MOSS Code's window (the engine has things to tell the person that are neither a card nor a
-// message): one small quiet pill in a strip under the stage (never over the shell's frame), only while there are notices, with a count while some are
+// message): one small bell, docked outside the stage while an approval waits, only while there are notices, with a count while some are
 // unseen. It opens a short list: each notice's sentence, where it is about and when, a dismiss for one and for all. Opening
 // it marks them seen. Core code, plain DOM and no inline styles (the root's CSP); no colour of its own; every word is set as
 // text, never as markup. Draws in the main window only, never a surface's: the island is for when no window is in front.
@@ -60,7 +60,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
   let worked = false;
   let open = false;
   let rows: NoticeRow[] = [];
-  const draw = (): void => {
+  const draw = (restore = host.contains(document.activeElement)): void => {
     host.replaceChildren();
     const unseen = rows.filter((r) => !r.seen).length;
     host.hidden = rows.length === 0;
@@ -77,7 +77,16 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
       all.addEventListener("click", () => void call("notices.dismiss", {}).then(refresh, refresh));
       host.append(el("section", { class: "moss-notices__panel", "aria-label": t("notices.title"), "data-notices-list": "" }, el("header", { class: "moss-notices__head" }, el("h2", {}, t("notices.title")), all), list));
     }
-    const pill = el("button", { type: "button", class: "moss-notices__pill", "aria-expanded": open ? "true" : "false", "data-notices-row": "" }, t("notices.row"));
+    const label = t("notices.row");
+    const pill = el("button", { type: "button", class: "moss-notices__pill", "aria-expanded": String(open),
+      "aria-label": unseen ? label + " (" + unseen + ")" : label, title: label, "data-notices-row": "" });
+    const bell = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    bell.setAttribute("viewBox", "0 0 24 24");
+    bell.setAttribute("aria-hidden", "true");
+    const outline = document.createElementNS(bell.namespaceURI!, "path");
+    outline.setAttribute("d", "M5.5 10a6.5 6.5 0 0 1 13 0c0 3.2.7 4.7 2 6.6a.9.9 0 0 1-.8 1.4H4.3a.9.9 0 0 1-.8-1.4c1.3-1.9 2-3.4 2-6.6ZM10 21q2 2 4 0M12 2v1");
+    bell.append(outline);
+    pill.append(bell);
     if (unseen > 0) pill.append(el("span", { class: "moss-notices__count", "data-notices-count": "" }, String(unseen)));
     pill.addEventListener("click", () => {
       open = !open;
@@ -86,7 +95,20 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
       if (open && unseen > 0) void call("notices.seen", {}).then(refresh, refresh);
     });
     host.append(pill);
+    if (restore) pill.focus({ preventScroll: true });
   };
+  host.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !open) return;
+    event.preventDefault();
+    open = false;
+    draw();
+  });
+  const close = () => { if (open) { open = false; draw(false); } };
+  document.addEventListener("pointerdown", event => {
+    if (!host.contains(event.target as Node)) close();
+  });
+  // A click in the shell's iframe moves focus into a different document.
+  window.addEventListener("blur", close);
   async function refresh(): Promise<boolean> {
     const answer = await call("notices.list", {}).catch(() => undefined);
     const ok = Array.isArray((answer as { notices?: unknown } | undefined)?.notices);
