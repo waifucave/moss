@@ -11,18 +11,23 @@ export const CARD_DEFAULT_HEIGHT = 220;
 
 export function CardFrame(props: { card: CardRow; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
   const [src, setSrc] = useState<string | undefined>(undefined);
+  const [painted, setPainted] = useState(false);
+  const [measured, setMeasured] = useState(false);
   const [height, setHeight] = useState(props.height ?? CARD_DEFAULT_HEIGHT);
   const [said, setSaid] = useState<string | undefined>(undefined);
   useEffect(() => {
     let live = true;
     void bridge().cardFrame(props.card.id).then((url) => { if (live) setSrc(url); });
-    const off = bridge().onCardHeight((id, h) => { if (id === props.card.id) setHeight(h); });
+    const offPaint = bridge().onCardPaint?.(id => { if (id === props.card.id) setPainted(true); });
+    const off = bridge().onCardHeight((id, h) => {
+      if (id === props.card.id) { setHeight(h); setMeasured(true); }
+    });
     // Why a press on it was refused (MOSS's main process says; the words are MOSS's or the engine's, shown as text).
     const offSaid = bridge().onCardSaid((id, words) => { if (id === props.card.id) setSaid(words.slice(0, 300)); });
-    return () => { live = false; off(); offSaid(); };
+    return () => { live = false; off(); offPaint?.(); offSaid(); };
   }, [props.card.id]);
   return (
-    <div className="card" data-card={props.card.id} data-card-place={props.card.place}>
+    <div className="card" data-card-painted={painted && measured || undefined} data-card={props.card.id} data-card-place={props.card.place}>
       {src !== undefined
         ? <iframe data-card-frame={props.card.id} src={src} title="A card that needs you" style={{ height }} />
         : <p className="card__wait">Opening the card…</p>}

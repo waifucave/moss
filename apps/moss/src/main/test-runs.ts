@@ -2,7 +2,7 @@
 // `__MOSS_TEST_BUILD__`, so a real build carries neither): the UI test's smoke (draw the window offscreen against the
 // test's engine, write what it drew, quit) and the renders for the owner (scene by scene, light and dark, two sizes,
 // PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
-import { cardInk, cardLayout } from "./menu-card-probe";
+import { cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { app, nativeTheme, type BrowserWindow } from "electron";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -773,14 +773,19 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           }
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})`).catch(() => undefined);
           const menuCard = scene.name.startsWith("menu-bar-card") && process.env.MOSS_RENDER_MEASURE !== "1";
-          const start = Date.now();
           if (menuCard) {
+            // Wait for this newly mounted document, not the last card of the same ID.
+            // Answer readiness requires a real pointer and is independent of paint.
+            const start = Date.now();
+            const laidOut = await until(async () => cardFits(await cardLayout(win)), 10000);
+            if (!laidOut) {
+              scriptFailed = true;
+              o.log("render: " + scene.name + " did not report a painted, fitted approval");
+            }
+            o.log("card layout " + scene.name + " " + theme + " " + size.name + " ms=" + (Date.now() - start));
+            // Sample at the end of one opening interval, even on a cold renderer.
             await sleep(360);
-            const first = await cardLayout(win);
-            o.log("card probe " + scene.name + " " + theme + " " + size.name + " ms=" + (Date.now() - start) + " " + JSON.stringify(first));
-          }
-          // Keep the original capture deadline for comparison.
-          await sleep(Math.max(0, (process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600) - (Date.now() - start)));
+          } else await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
           if (scene.jump) {
             // The fake engine sends a real activity change or reply after we leave the end.
             const top = await win.webContents.executeJavaScript(`(() => {
@@ -838,7 +843,11 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           if (menuCard) {
             const layout = await cardLayout(win);
             const ink = cardInk(image, layout, theme === "dark");
-            o.log("card probe " + scene.name + " " + theme + " " + size.name + " ms=" + (Date.now() - start) + " " + JSON.stringify({ layout, ink }));
+            o.log("card probe " + scene.name + " " + theme + " " + size.name + " " + JSON.stringify({ layout, ink }));
+            if (!cardFits(layout) || ink.header < 100 || ink.buttons < 100) {
+              scriptFailed = true;
+              o.log("render: " + scene.name + " is missing the approval heading or actions");
+            }
           }
           if (theme === "dark") {
             // Check the actual capture, including after reloads and Settings reads. Sample across the

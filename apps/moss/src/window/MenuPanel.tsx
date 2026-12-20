@@ -44,12 +44,36 @@ export function MenuPanel({ preview }: { preview?: string }) {
   const ready = !!view && !!prefs;
   useLayoutEffect(() => {
     if (!ready || !box.current) return;
-    const observer = new window.ResizeObserver(([entry]) => {
-      if (entry) api.menuAction?.({ height: entry.target.clientHeight, reduced });
-    });
-    observer.observe(box.current);
-    const timer = setTimeout(() => greet(false), 480);
-    return () => { observer.disconnect(); clearTimeout(timer); };
+    const panel = box.current;
+    let opened = false;
+    let greetingTimer: ReturnType<typeof setTimeout> | undefined;
+    // Keep the initial 340 pt layout until a waiting card has measured and painted.
+    // Once open, later cards and ordinary height changes never block the composer.
+    const publish = () => {
+      if (!opened) {
+        opened = true;
+        panel.dataset.menuLaidOut = "true";
+        mutations.disconnect();
+        clearTimeout(fallback);
+        greetingTimer = setTimeout(() => greet(false), 480);
+      }
+      api.menuAction?.({ height: panel.clientHeight, reduced });
+    };
+    const layout = () => {
+      if (opened || !panel.querySelector(".card:not([data-card-painted])")) publish();
+    };
+    const mutations = new MutationObserver(layout);
+    mutations.observe(panel, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-card-painted"] });
+    const observer = new window.ResizeObserver(layout);
+    observer.observe(panel);
+    // Keep the panel usable even if a sealed document fails to load.
+    const fallback = setTimeout(publish, 3000);
+    return () => {
+      mutations.disconnect();
+      observer.disconnect();
+      clearTimeout(fallback);
+      clearTimeout(greetingTimer);
+    };
   }, [ready, reduced, api]);
   useEffect(() => {
     if (ready && bot) api.menuAction?.({ select: bot.id });

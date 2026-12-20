@@ -4,7 +4,7 @@ import type { BrowserWindow, NativeImage } from "electron";
 
 export async function cardLayout(win: BrowserWindow) {
   const box = await win.webContents.executeJavaScript(`(() => {
-    const card = document.querySelector(".menu-bar-panel iframe[data-card-frame]");
+    const card = document.querySelector(".menu-bar-panel[data-menu-laid-out] [data-card-painted] iframe[data-card-frame]");
     if (!card) return;
     const rect = card.getBoundingClientRect();
     return { x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) };
@@ -29,11 +29,21 @@ export async function cardLayout(win: BrowserWindow) {
   return { box, reading };
 }
 
+export function cardFits(layout: Awaited<ReturnType<typeof cardLayout>>) {
+  const reading = layout?.reading;
+  return !!layout && !!reading?.loaded && reading.painted && reading.width === layout.box.width &&
+    reading.height > 0 && reading.height <= layout.box.height + 6 &&
+    reading.header > 0 && reading.buttons > reading.header && reading.buttons + 30 <= layout.box.height;
+}
+
 export function cardInk(image: NativeImage, geometry: Awaited<ReturnType<typeof cardLayout>>, dark: boolean) {
   if (!geometry?.reading) return { header: 0, buttons: 0 };
   const { box, reading } = geometry;
   const pixels = image.toBitmap();
-  const { width, height } = image.getSize();
+  const dimensions = image.getSize();
+  const backing = Math.round(Math.sqrt(pixels.length / (4 * dimensions.width * dimensions.height)));
+  const width = dimensions.width * backing;
+  const height = dimensions.height * backing;
   const scale = width / 480;
   const count = (top: number, rows: number) => {
     let contrast = 0;

@@ -103,3 +103,15 @@ test("the mark starts at the tray and lands on the face even when the panel hits
     expect(last.opacity).toBe(0);
   }
 });
+
+test("every mount of a waiting card gets its height, with growth slack local to that frame", async () => {
+  const { CardFrameHeights } = await import("../src/main/press");
+  const heights = new CardFrameHeights();
+  expect(heights.report("conversation", 320)).toBe(320);
+  for (const mount of ["first", "second", "third"]) {
+    expect(heights.report(mount, 262)).toBe(262);
+    expect(heights.report(mount, 263)).toBeUndefined();
+    expect(heights.report(mount, 280)).toBe(280);
+  }
+  expect(heights.report("conversation", 319)).toBeUndefined();
+});

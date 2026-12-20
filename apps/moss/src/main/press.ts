@@ -358,6 +358,20 @@ export function cardHeight(now: number | undefined, reported: number): number | 
   return want;
 }
 
+/** A fresh document always needs its own first measurement, even when the same
+ * card is already on screen elsewhere. The growth slack applies within one load. */
+export class CardFrameHeights {
+  private heights = new Map<string, number>();
+  report(frame: string, height: number) {
+    const next = cardHeight(this.heights.get(frame), height);
+    if (next !== undefined) {
+      this.heights.set(frame, next);
+      if (this.heights.size > 64) this.heights.delete(this.heights.keys().next().value!);
+    }
+    return next;
+  }
+}
+
 /** Where a mouse-down was in the window: its screen point less the window's content origin. Electron's own `x`/`y` are in
  *  the coordinates of the frame's widget the press went to (an out-of-process frame's own), which made the overlap check
  *  test the wrong point; without a screen point, they are what there is. */
