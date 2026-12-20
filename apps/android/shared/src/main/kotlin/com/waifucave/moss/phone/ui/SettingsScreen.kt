@@ -59,6 +59,7 @@ fun SettingsScreen(
     onHostChanged: ((PairedComputer?, String?) -> Unit)? = null,
     sampleCode: String? = null,
     bot: Bot? = null,
+    settingsFollowed: Boolean = false,
 ) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
@@ -67,7 +68,14 @@ fun SettingsScreen(
     var choicePickerEntry by remember { mutableStateOf<SettingsEntry?>(null) }
     var addHostModel by remember { mutableStateOf<PairingModel?>(null) }
 
-    LaunchedEffect(model) { model.run() }
+    if (!settingsFollowed) LaunchedEffect(model) { model.run() }
+    var previewShard by remember { mutableStateOf(false) }
+    if (previewShard) AlertDialog(
+        onDismissRequest = { previewShard = false },
+        title = { Text("Shard") },
+        text = { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PersonalShard(null, 168.dp) } },
+        confirmButton = { TextButton(onClick = { previewShard = false }) { Text("Done") } },
+    )
     val resumed = inFront()
     var wasInFront by remember(model) { mutableStateOf(resumed) }
     LaunchedEffect(model, resumed) {
@@ -168,6 +176,13 @@ fun SettingsScreen(
                     listOf("Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version")
                         .filter { it.contains(q, true) || "This phone".contains(q, true) }
                         .forEach { label -> TabLink("", label, "This phone") { page = ""; focus = label } }
+                }
+                if (model.app == PhoneApp.code && "Shard".contains(q, true)) SettingsGroup {
+                    Row(Modifier.fillMaxWidth().testTag("settings-shard").clickable { previewShard = true }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        PersonalShard(null, 32.dp)
+                        Text("Shard", style = MossType.body, color = c.text)
+                    }
                 }
             }
             if (page == "") {

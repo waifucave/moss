@@ -317,9 +317,15 @@ class SettingsModel(
             }
         }
 
+    private val shardId = "plugin:moss/shell.appearance.shard"
+    val shardText: String?
+        get() = environments.firstOrNull { it.isSelf }?.entries?.firstOrNull {
+            it.id == shardId && it.shown(PhoneApp.code) && it.belongs == SettingBelongs.Person
+        }?.let { (it.value as? SettingValue.Text)?.value }
+
     val appSections: List<SettingsSectionGroup>
         get() = sections.filterNot { it.id.startsWith("bot:") }.mapNotNull { section ->
-            val rows = section.entries.filterNot { it.belongs is SettingBelongs.Bot }
+            val rows = section.entries.filterNot { it.belongs is SettingBelongs.Bot || it.id == shardId }
             if (rows.isEmpty()) null else section.copy(entries = rows)
         }
 
