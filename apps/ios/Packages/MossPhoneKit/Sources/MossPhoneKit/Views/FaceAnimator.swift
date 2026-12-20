@@ -61,8 +61,12 @@ actor FaceAnimator {
             .translatedBy(x: -500, y: -pose.foot)
         let outline = clock.outline ?? path(pose.outline)
         clock.outline = outline
+        if clock.lastFill != pose.fill {
+            clock.lastFill = pose.fill
+            clock.paint = FaceGlow(material: face?.material, fill: pose.fill)
+        }
         return Frame(body: outline, eyes: pose.eyes.map { path(flat: $0) },
-                     fill: BotFaceView.parse(pose.fill), glow: FaceGlow(material: face?.material, fill: pose.fill), transform: transform)
+                     fill: BotFaceView.parse(pose.fill), glow: clock.paint, transform: transform)
     }
 
     private func path(_ pts: [[Double]]) -> Path {

@@ -81,7 +81,16 @@ struct BotLookEditor: View {
                     .padding(.horizontal).accessibilityIdentifier("look-error")
             }
             if !model.loadedSettings { Spacer(); ProgressView("Loading"); Spacer() }
-            else if tab == "look" { look }
+            else if tab == "look" {
+                #if DEBUG
+                if let sample = UserDefaults.standard.string(forKey: "materialSheet"),
+                   let choices = field("material")?.choices {
+                    MaterialSheet(sample: sample, choices: choices)
+                } else { look }
+                #else
+                look
+                #endif
+            }
             else if let group = tabs.first(where: { $0.id == tab }) {
                 Form {
                     ForEach(group.entries) { entry in
@@ -137,7 +146,7 @@ struct BotLookEditor: View {
             ForEach(BotLook.traits, id: \.self) { key in
                 if let entry = field(key), let choices = entry.choices {
                     Section {
-                        if key == "shape" || key == "color" {
+                        if key == "shape" || key == "color" || key == "material" {
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 6) {
                                 ForEach(choices) { option in swatch(key, option: option) }
                             }
@@ -215,3 +224,60 @@ struct BotLookEditor: View {
         }
     }
 }
+
+#if DEBUG
+/// Two bodies per phone-width page. Use the same settled instant as the desktop gallery.
+private struct MaterialSheet: View {
+    let sample: String
+    let choices: [SettingChoice]
+    private var mood: String { String(sample.prefix { $0 != "-" }) }
+    private var shapes: [String] { sample.hasSuffix("-a") ? ["tile", "drop"] : ["dome", "loaf"] }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text("Living bots · \(mood) · 120 + 24").font(.headline)
+            ForEach(choices) { choice in
+                HStack(spacing: 6) {
+                    Text(choice.title).font(.caption).frame(width: 40, alignment: .leading)
+                    ForEach(shapes, id: \.self) { shape in
+                        let color = ["tile": "coral", "drop": "gold", "dome": "mint", "loaf": "orchid"][shape]
+                        let face = BotFaceSpec(shape: shape, color: color, eyes: "round", temper: "steady", material: choice.value.editableText)
+                        MaterialSample(name: shape, face: face, mood: mood, size: 120)
+                        MaterialSample(name: shape, face: face, mood: mood, size: 24)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
+    }
+}
+
+private struct MaterialSample: View {
+    let name: String
+    let face: BotFaceSpec
+    let mood: String
+    let size: CGFloat
+    @Environment(\.colorScheme) private var scheme
+    @State private var frame: FaceAnimator.Frame?
+
+    var body: some View {
+        Canvas { context, bounds in frame?.draw(in: &context, bounds: bounds) }
+            .frame(width: size * BotFaceView.canvasScale, height: size * BotFaceView.canvasScale)
+            .frame(width: size, height: size)
+            .task(id: scheme) {
+                let key = UUID().uuidString
+                let look = BotFaceView.look(name: name, face: face)
+                let animator = FaceAnimator.shared
+                var sample: FaceAnimator.Frame?
+                for _ in 0..<82 {
+                    if Task.isCancelled { break }
+                    sample = await animator.frame(key: key, look: look, name: name, face: face, mood: mood,
+                                                  size: size, dark: scheme == .dark, dt: 1.0 / 30)
+                }
+                await animator.drop(key)
+                if !Task.isCancelled { frame = sample }
+            }
+    }
+}
+#endif

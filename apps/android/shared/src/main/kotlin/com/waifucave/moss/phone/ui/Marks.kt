@@ -109,6 +109,9 @@ internal fun faceFramesPaused(still: Boolean, inFront: Boolean): Boolean = still
 
 private class FaceFit(var made: Boolean = false, var fit: Double = 1.0, var ax: Double = 500.0, var ay: Double = 500.0)
 
+/** Optional fixed time for a still comparison sheet. Normal stills keep the quiet pose. */
+internal val LocalFaceSampleSteps = androidx.compose.runtime.staticCompositionLocalOf { 0 }
+
 /** The canvas is a little larger than the face's box, so a squash or a bounce is not cut off (the iPhone's `canvasScale`). */
 private const val CANVAS_SCALE = 1.12f
 
@@ -127,7 +130,7 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
             close()
         }
     }
-    val glow = remember(outline, face?.material) { FaceGlow.forMaterial(face?.material, outline.getBounds()) }
+    val paint = remember(outline, face?.material) { FaceGlow.forMaterial(face?.material, outline.getBounds()) }
     val eyePath = remember { Path() }
     val life = remember(bot) { LivingBots.wake(bot, mood.name) }
     val fit = remember(bot) { FaceFit() }
@@ -137,10 +140,12 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
     val dark = MossTheme.colors.dark
     val px = size.value.toDouble()
 
-    LaunchedEffect(life, mood) {
+    val sampleSteps = LocalFaceSampleSteps.current
+    LaunchedEffect(life, mood, sampleSteps) {
         LivingBots.setMood(life, mood.name)
         if (still) {
-            repeat(12) { LivingBots.step(bot, life, .025, calm = true) }
+            if (sampleSteps > 0) repeat(sampleSteps) { LivingBots.step(bot, life, 1.0 / 30) }
+            else repeat(12) { LivingBots.step(bot, life, .025, calm = true) }
             frame++
         }
     }
@@ -178,7 +183,7 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
     }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.requiredSize(size * CANVAS_SCALE).clearAndSetSemantics {}) {
             if (frame < 0L) return@Canvas
-            val bodyColor = if (glow != null && bot.colorName == "gold") "#F6A217" else bot.color
+            val bodyColor = if (face?.material == "glow" && bot.colorName == "gold") "#F6A217" else bot.color
             val pose = LivingBots.poseOf(bot, life, px, dark, bodyColor = bodyColor)
             if (!fit.made) {
                 fit.made = true
@@ -198,8 +203,8 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
                 scale(pose.sx.toFloat(), pose.sy.toFloat(), Offset.Zero)
                 translate(-500f, -pose.foot.toFloat())
             }) {
-                if (glow == null) drawPath(outline, fillColor(pose.fill))
-                else drawPath(outline, glow.brush(pose.fill))
+                if (paint == null) drawPath(outline, fillColor(pose.fill))
+                else paint.draw(this, outline, pose.fill)
                 for (eye in pose.eyes) {
                     eyePath.reset()
                     var i = 0

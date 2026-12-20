@@ -62,7 +62,7 @@ class QuoteModelTest {
         assertEquals(listOf("look", "conversation"), model.botTabs("alpha").map { it.id })
         assertEquals(listOf("bot:alpha.name", "bot:alpha.shape", "bot:alpha.color", "bot:alpha.material", "bot:alpha.eyes", "bot:alpha.temper"), model.botTabs("alpha").first().entries.map { it.id })
         val material = requireNotNull(model.entry("bot:alpha.material"))
-        assertEquals(listOf("Flat", "Glow"), model.choices(material).map { it.title })
+        assertEquals(listOf("Flat", "Glow", "Clay", "Glass", "Fold"), model.choices(material).map { it.title })
         model.choose(material, SettingValue.Text("glow"))
         assertEquals(SettingValue.Text("glow"), model.entry(material.id)?.value)
         assertTrue(model.botTabs("juniper").all { it.entries.isEmpty() })

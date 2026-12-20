@@ -9,12 +9,14 @@ final class TickBox {
     var fit: Double?; var ax = 500.0; var ay = 500.0
     /// The bot's outline as a path, built once per make (the outline is fixed for a bot; only its transform moves).
     var outline: Path?
+    var lastFill: String?
+    var paint: FaceGlow?
 
     /// Whether the bot must be made (again) for this look: not made yet, or made for another face or name.
     func needsMake(for look: String) -> Bool { madeFor != look }
     /// Made for `look`: what was measured for the previous look goes.
-    func made(for look: String) { madeFor = look; fit = nil; outline = nil; last = nil }
-    func dropped() { madeFor = nil; fit = nil; outline = nil; last = nil }
+    func made(for look: String) { madeFor = look; fit = nil; outline = nil; lastFill = nil; paint = nil; last = nil }
+    func dropped() { madeFor = nil; fit = nil; outline = nil; lastFill = nil; paint = nil; last = nil }
 }
 
 /// A bot's own living face, drawn by the kit (`FaceEngine`). Still when Reduce Motion is on.
@@ -87,20 +89,15 @@ public struct BotFaceView: View {
         let outline = railPortrait && Self.needsContour(face?.color, dark: playback.dark)
         Canvas { context, bounds in
             guard let frame = frame ?? firstFrame else { return }
-            let scale = min(bounds.width, bounds.height) / 1000
-            context.scaleBy(x: scale, y: scale)
-            context.concatenate(frame.transform)
             if outline {
+                var edge = context
+                let scale = min(bounds.width, bounds.height) / 1000
+                edge.scaleBy(x: scale, y: scale)
+                edge.concatenate(frame.transform)
                 let unit = max(0.001, scale * hypot(frame.transform.a, frame.transform.b))
-                context.stroke(frame.body, with: .color(.primary.opacity(0.58)), lineWidth: 2 / unit)
+                edge.stroke(frame.body, with: .color(.primary.opacity(0.58)), lineWidth: 2 / unit)
             }
-            if let glow = frame.glow {
-                glow.fill(frame.body, in: context)
-                context.clip(to: frame.body)
-            } else {
-                context.fill(frame.body, with: .color(frame.fill))
-            }
-            for eye in frame.eyes { context.fill(eye, with: .color(Theme.ink)) }
+            frame.draw(in: &context, bounds: bounds)
         }
         .frame(width: size * Self.canvasScale, height: size * Self.canvasScale)
         .frame(width: size, height: size)
@@ -166,5 +163,21 @@ public extension BotState {
     }
     var faceMood: BotFaceView.Mood {
         switch self { case .idle: return .idle; case .thinking: return .thinking; case .asleep, .paused: return .asleep }
+    }
+}
+
+
+extension FaceAnimator.Frame {
+    func draw(in context: inout GraphicsContext, bounds: CGSize) {
+        let scale = min(bounds.width, bounds.height) / 1000
+        context.scaleBy(x: scale, y: scale)
+        context.concatenate(transform)
+        if let glow = glow {
+            context.clip(to: body)
+            glow.fill(body, in: context)
+        } else {
+            context.fill(body, with: .color(fill))
+        }
+        for eye in eyes { context.fill(eye, with: .color(Theme.ink)) }
     }
 }

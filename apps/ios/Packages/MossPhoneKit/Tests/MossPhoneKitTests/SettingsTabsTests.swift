@@ -87,7 +87,7 @@ final class SettingsTabsTests: XCTestCase {
         let refused = await reopened.saveLook(bot: "alpha", key: "color", value: "gold")
         XCTAssertFalse(refused)
         XCTAssertEqual(reopened.entry(id: "bot:alpha.color")?.value, .text("mint"))
-        for (key, value) in [("color", "#000000"), ("material", "glass"), ("seed", "1"), ("name", String(repeating: "a", count: 81))] {
+        for (key, value) in [("color", "#000000"), ("material", "unknown"), ("seed", "1"), ("name", String(repeating: "a", count: 81))] {
             let accepted = await reopened.saveLook(bot: "alpha", key: key, value: value)
             XCTAssertFalse(accepted)
         }

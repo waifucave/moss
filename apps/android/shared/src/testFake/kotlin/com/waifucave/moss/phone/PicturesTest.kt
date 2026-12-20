@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.BotFace
+import com.waifucave.moss.phone.ui.LocalFaceSampleSteps
 import com.waifucave.moss.phone.ui.LocalStill
 import com.waifucave.moss.phone.ui.MossTheme
 import androidx.compose.runtime.Composable
@@ -72,6 +73,12 @@ val PICTURES = listOf(
     moss("73-jump-answer", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
     moss("74-selected-edge", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Open the side panel"),
     moss("67-thinking-dots", FakeLaunch.of(Screen.conversation, scenario = Scenario.midTurn)),
+    moss("materials-idle-a", FakeLaunch.of(scenario = Scenario.quiet)),
+    moss("materials-idle-b", FakeLaunch.of(scenario = Scenario.quiet)),
+    moss("materials-thinking-a", FakeLaunch.of(scenario = Scenario.quiet)),
+    moss("materials-thinking-b", FakeLaunch.of(scenario = Scenario.quiet)),
+    moss("materials-asleep-a", FakeLaunch.of(scenario = Scenario.quiet)),
+    moss("materials-asleep-b", FakeLaunch.of(scenario = Scenario.quiet)),
     moss("64-eight-moods", FakeLaunch.of(scenario = Scenario.multiHost)),
     code("54-reply-files", FakeLaunch.of(Screen.session, openID = "c1")),
     code("52-script-closed", FakeLaunch.of(Screen.session, openID = "c1")),
@@ -255,9 +262,21 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         // The test activity has a title bar; a phone app has none.
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
         val sampleClient = picture.launch.client()
+        val materials = if (picture.name.startsWith("moss-materials-")) kotlinx.coroutines.runBlocking {
+            sampleClient.settingsList(null).flatMap { it.entries }.first { it.id == "bot:alpha.material" }.choices.orEmpty()
+        } else null
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 Themed(dark, picture.fontScale) {
+                    if (materials != null) {
+                        val mood = BotMood.valueOf(picture.name.removePrefix("moss-materials-").substringBefore("-"))
+                        MossTheme(dark) {
+                            CompositionLocalProvider(LocalStill provides true, LocalFaceSampleSteps provides 82) {
+                                MaterialSheet(materials, mood, picture.name.endsWith("-a"))
+                            }
+                        }
+                        return@Themed
+                    }
                     if (picture.name == "moss-64-eight-moods") {
                         MossTheme(dark) {
                             CompositionLocalProvider(LocalStill provides true) {
@@ -357,4 +376,23 @@ internal fun Themed(dark: Boolean, fontScale: Float, content: @Composable () -> 
         LocalConfiguration provides context.resources.configuration,
         LocalDensity provides Density(density.density, fontScale),
     ) { content() }
+}
+
+@Composable
+private fun MaterialSheet(choices: List<SettingChoice>, mood: BotMood, first: Boolean) {
+    val bodies = if (first) listOf("tile" to "coral", "drop" to "gold") else listOf("dome" to "mint", "loaf" to "orchid")
+    Column(Modifier.fillMaxSize().background(MossTheme.colors.background),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
+        Text("Living bots · ${mood.name} · 120 + 24", color = MossTheme.colors.text)
+        choices.forEach { choice ->
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(choice.title, Modifier.width(54.dp), color = MossTheme.colors.text)
+                bodies.forEach { (shape, color) ->
+                    val face = BotFaceSpec(shape, color, "round", "steady", material = choice.value.editableText)
+                    BotFace(shape, face, mood, 120.dp)
+                    BotFace(shape, face, mood, 24.dp)
+                }
+            }
+        }
+    }
 }

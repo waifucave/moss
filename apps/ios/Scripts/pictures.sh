@@ -192,6 +192,9 @@ for AP in light dark; do
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
   shoot $AP moss $MOSS settings-tab-alpha -screen conversation -open alpha -settingsTab bot
+  for sample in idle-a idle-b thinking-a thinking-b asleep-a asleep-b; do
+    shoot $AP moss $MOSS "materials-$sample" -screen conversation -open alpha -settingsTab bot -materialSheet "$sample"
+  done
   shoot $AP moss $MOSS settings-look-glow -screen conversation -open alpha -settingsTab bot-glow
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
   shoot $AP moss $MOSS new-bot -screen home -newBot
