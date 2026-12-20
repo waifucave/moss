@@ -772,17 +772,15 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             await sleep(1_500);
           }
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})`).catch(() => undefined);
+          let approvalReport = "";
           const menuCard = scene.name.startsWith("menu-bar-card") && process.env.MOSS_RENDER_MEASURE !== "1";
           if (menuCard) {
             // Wait for this newly mounted document, not the last card of the same ID.
             // Answer readiness requires a real pointer and is independent of paint.
             const start = Date.now();
             const laidOut = await until(async () => cardFits(await cardLayout(win)), 10000);
-            if (!laidOut) {
-              scriptFailed = true;
-              o.log("render: " + scene.name + " did not report a painted, fitted approval");
-            }
-            o.log("card layout " + scene.name + " " + theme + " " + size.name + " ms=" + (Date.now() - start));
+            if (!laidOut) scriptFailed = true;
+            approvalReport = laidOut ? ` | approval ready in ${Date.now() - start} ms` : " | approval layout timed out";
             // Sample at the end of one opening interval, even on a cold renderer.
             await sleep(360);
           } else await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
@@ -843,11 +841,9 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           if (menuCard) {
             const layout = await cardLayout(win);
             const ink = cardInk(image, layout, theme === "dark");
-            o.log("card probe " + scene.name + " " + theme + " " + size.name + " " + JSON.stringify({ layout, ink }));
-            if (!cardFits(layout) || ink.header < 100 || ink.buttons < 100) {
-              scriptFailed = true;
-              o.log("render: " + scene.name + " is missing the approval heading or actions");
-            }
+            const readable = cardFits(layout) && ink.header >= 100 && ink.buttons >= 100;
+            if (!readable) scriptFailed = true;
+            approvalReport += `, ${layout?.box.height ?? 0}px, heading ${ink.header}, actions ${ink.buttons}, ${readable ? "readable" : "missing content"}`;
           }
           if (theme === "dark") {
             // Check the actual capture, including after reloads and Settings reads. Sample across the
@@ -875,7 +871,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             })()`)) { scriptFailed = true; console.error("The return button did not reach the end in " + scene.name); }
             if (scene.jump === "answer") writeFileSync(join(o.dir, TURN_FILE), `reset ${theme} ${size.name}`);
           }
-          o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})`);
+          o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})${approvalReport}`);
           if (held !== undefined && scene.pointer !== undefined) {
             // The drag ends; a double click puts the default back (the check reads it), and the pointer leaves for the next scene.
             win.webContents.sendInputEvent({ type: "mouseUp", x: held.x, y: held.y, button: "left", clickCount: 1 });
