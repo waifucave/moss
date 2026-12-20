@@ -11,7 +11,9 @@ import { preferThenAll, type PushApp } from "../../../packages/protocol/src/push
 import { utf8 } from "../../shared/encoding";
 import { sendApns, type SendOutcome } from "./apns";
 import { apnsConfig, maxTargets, pushTimeoutMs, vapidConfig, type Env } from "./env";
-import type { FcmTarget } from "./fcm";
+import { sendFcm, type FcmTarget } from "./fcm";
+import { pin } from "./phone";
+import type { Sealed } from "./apns";
 import { sendWebPush } from "./webpush";
 
 export interface Caller {
@@ -104,9 +106,24 @@ export class PushDO extends DurableObject<Env> {
     return null;
   }
 
-  async putTarget(caller: Caller, id: string, target: Target): Promise<{ ok: true } | Refusal> {
+  // Called on the token object only. A legacy self-registration can upgrade
+  // within its own account. Once signed, even that account must sign again.
+  async pin(owner: string, key?: string): Promise<boolean> {
+    const held = this.sql.exec<{ v: string }>("SELECT v FROM meta WHERE k = 'pin'").toArray()[0]?.v;
+    const legacy = "legacy:" + owner;
+    if (held && held !== legacy) return held === key;
+    this.sql.exec("INSERT OR REPLACE INTO meta (k,v) VALUES ('pin',?)", key ?? legacy);
+    return true;
+  }
+
+  async putTarget(caller: Caller, id: string, target: Target, key?: string): Promise<{ ok: true } | Refusal> {
     const refused = this.refuse(caller);
     if (refused) return refused;
+    if (isPhone(target)) {
+      if (!(await pin(this.env, target, caller.owner, key))) return { ok: false, status: 403, error: "bad_claim" };
+      const again = this.refuse(caller);
+      if (again) return again;
+    }
     const data = JSON.stringify(target);
     const existing = this.sql.exec<{ data: string }>("SELECT data FROM targets WHERE id = ?", id).toArray()[0];
     if (existing?.data === data) return { ok: true };
@@ -144,7 +161,7 @@ export class PushDO extends DurableObject<Env> {
     const now = Date.now();
     this.sql.exec("DELETE FROM revoked WHERE at <= ?", now - REVOCATION_KEEP_MS);
     this.sql.exec("INSERT INTO revoked (id, at) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET at = excluded.at", id, now);
-    this.sql.exec("DELETE FROM targets WHERE id = ?", id);
+    this.sql.exec("DELETE FROM targets WHERE id = ? OR instr(id, ?) = 1 OR substr(id, -33) = ?", id, "pair:" + id + ":", ":" + id);
     return { ok: true };
   }
 
@@ -200,22 +217,25 @@ export class PushDO extends DurableObject<Env> {
    * every phone the account has: `preferThenAll`, the one rule in packages/protocol push-routing.ts). Browsers are not phones
    * and get every push, as before.
    */
-  async notify(caller: Caller, input: { badge: number; urgent: boolean; phones?: readonly string[] }): Promise<({ ok: true } & NotifyResult) | Refusal> {
+  async notify(caller: Caller, input: { badge: number; urgent: boolean; phones?: readonly string[]; sealed?: Record<string, Sealed> }): Promise<({ ok: true } & NotifyResult) | Refusal> {
     const refused = this.refuse(caller);
     if (refused) return refused;
     const now = Date.now();
     const payload = utf8(JSON.stringify({ n: input.badge }));
-    const all = this.rows();
+    const prefix = "pair:" + caller.device + ":";
+    const all = this.rows().filter(({ id }) => input.sealed
+      ? id.startsWith(prefix) && Object.hasOwn(input.sealed, id.slice(prefix.length))
+      : !id.startsWith("pair:"));
     const preferred = input.phones === undefined ? undefined : new Set(input.phones);
     const woken = preferred === undefined ? all.filter((r) => isPhone(r.target)) : preferThenAll(all.filter((r) => isPhone(r.target)), (r) => preferred.has(r.id));
     const rows = all.filter((r) => !isPhone(r.target) || woken.includes(r));
     const outcomes = await Promise.all(
-      rows.map(async ({ target }): Promise<SendOutcome> => {
+      rows.map(async ({ target, id }): Promise<SendOutcome> => {
         try {
-          // FCM has no credentials yet, so no target of its kind is ever registered (index.ts); one that is there anyway is not sent to.
-          if (target.kind === "fcm") return { ok: false, gone: false, status: 0, reason: "not_configured" };
+          const sealed = input.sealed?.[id.slice(prefix.length)];
+          if (target.kind === "fcm") return await sendFcm(this.env, target, sealed, now);
           return target.kind === "apns"
-            ? await sendApns(apnsConfig(this.env), target, input.badge, now)
+            ? await sendApns(apnsConfig(this.env), target, input.badge, now, sealed)
             : await sendWebPush(vapidConfig(this.env), target, payload, {
                 urgent: input.urgent,
                 now,
@@ -230,6 +250,8 @@ export class PushDO extends DurableObject<Env> {
     const result: NotifyResult = { sent: 0, removed: 0, failed: 0 };
     outcomes.forEach((outcome, i) => {
       const row = rows[i]!;
+      // A token may have rotated while the gateway was answering.
+      if (this.sql.exec<{ data: string }>("SELECT data FROM targets WHERE id = ?", row.id).toArray()[0]?.data !== JSON.stringify(row.target)) return;
       // Written only when something changes: a success after failures, a failure, a removal.
       if (outcome.ok) {
         result.sent += 1;

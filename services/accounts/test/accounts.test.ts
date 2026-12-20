@@ -267,7 +267,7 @@ describe("tokens", () => {
     const { token, expiresAt } = (await minted.json()) as { token: string; expiresAt: number };
     expect(expiresAt).toBeLessThanOrEqual(before + 300_000 + 1000);
     expect(expiresAt).toBeGreaterThan(before + 290_000);
-    expect(await identityOf(token, AUDIENCE)).toEqual({ account: session.account, device: device.id, expiresAt: expiresAt / 1000 });
+    expect(await identityOf(token, AUDIENCE)).toEqual({ account: session.account, device: device.id, deviceKind: "desktop", expiresAt: expiresAt / 1000 });
     expect(await identityOf(token, "push.waifucave.com")).toBeNull();
     const claims = claimsOf(token);
     expect(claims).toMatchObject({ header: { alg: "EdDSA", kid: "test-ed25519", typ: "JWT" }, iss: env.ISSUER, aud: AUDIENCE, sub: session.account, dev: device.id });
