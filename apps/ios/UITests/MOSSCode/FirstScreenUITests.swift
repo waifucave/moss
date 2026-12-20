@@ -45,8 +45,10 @@ final class FirstScreenCodeUITests: XCTestCase {
         let name = field.value as? String ?? "Weekend work"
         XCTAssertTrue(name.contains("Weekend work"))
         alert.buttons["Save"].tap()
-        let title = app.descendants(matching: .any).matching(identifier: "session-title").firstMatch
-        XCTAssertTrue(title.wait(for: \.label, toEqual: name, timeout: 10))
+        let title = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'session-title' AND label == %@", name)
+        ).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
         choose("Pin")
         app.buttons["sidebar-open"].tap()
         XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: 10))
