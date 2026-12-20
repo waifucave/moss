@@ -227,7 +227,7 @@ jobs:
           bun scripts/craft/pdf-diff.ts .craft-work/pdfcraft
           echo "==PATCH-BEGIN"
           git -C .craft-work/pdfcraft add -A
-          git -C .craft-work/pdfcraft diff --cached -- crates/ui-egui/src/moss.rs crates/ui-egui/src/panels/all_tools_ui.rs crates/ui-egui/src/panels/tools.rs crates/ui-egui/src/home.rs
+          git -C .craft-work/pdfcraft diff --cached -- crates/ui-egui/src/moss.rs crates/ui-egui/src/app.rs crates/ui-egui/src/panels/all_tools_ui.rs crates/ui-egui/src/panels/tools.rs crates/ui-egui/src/home.rs
           echo "==PATCH-END"
           (cd .craft-work/pdfcraft && cargo check -p pdfcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -20
       - name: PdfCraft accent resolution (follow-up 9)

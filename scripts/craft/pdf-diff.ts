@@ -398,6 +398,47 @@ edit("crates/ui-egui/src/moss.rs", [
             pins.colors.insert(craft::theme::ColorToken::AccentBorder, text);`],
 ]);
 
+// --- 0009: egui's own selection, link and widget-state visuals stay neutral ---
+edit("crates/ui-egui/src/moss.rs", [
+  [`pub fn dark() -> Option<bool> {`,
+   `/// MOSS: selection, links and widget states stay neutral. The egui visuals those draw from are
+/// pinned here to the host's selected fill and text colours, whatever the resolved accent is.
+pub fn neutral_visuals(ctx: &egui::Context) {
+    let picked = HOST.with_borrow(|slot| {
+        let host = slot.as_ref()?;
+        let pins = if host.dark { &host.definition.pins.dark } else { &host.definition.pins.light };
+        let fill = pins.get(craft::theme::ColorToken::StateSelected).or_else(|| pins.get(craft::theme::ColorToken::SurfacePanel));
+        let text = pins.get(craft::theme::ColorToken::TextNormal);
+        Some((fill, text))
+    });
+    let Some((fill, text)) = picked.flatten() else { return };
+    let fill = fill.map(|c| egui::Color32::from_rgba_unmultiplied(c.0[0], c.0[1], c.0[2], c.0[3]));
+    let text = text.map(|c| egui::Color32::from_rgba_unmultiplied(c.0[0], c.0[1], c.0[2], c.0[3]));
+    ctx.style_mut(|style| {
+        if let Some(fill) = fill {
+            style.visuals.selection.bg_fill = fill;
+            style.visuals.widgets.active.bg_fill = fill;
+            style.visuals.widgets.open.bg_fill = fill;
+            style.visuals.widgets.hovered.bg_fill = fill;
+        }
+        if let Some(text) = text {
+            style.visuals.selection.stroke = egui::Stroke::new(1.0, text);
+            style.visuals.hyperlink_color = text;
+            style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, text);
+            style.visuals.widgets.open.bg_stroke = egui::Stroke::new(1.0, text);
+        }
+    });
+}
+
+pub fn dark() -> Option<bool> {`],
+]);
+
+edit("crates/ui-egui/src/app.rs", [
+  [`        chrome::shell(self, ui);`,
+   `        crate::moss::neutral_visuals(&ctx);
+        chrome::shell(self, ui);`],
+]);
+
 if (misses.length > 0) {
   console.log("[pdf-diff] MISSES:");
   for (const m of misses) console.log(`[pdf-diff] ${m}`);
