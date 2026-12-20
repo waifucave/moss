@@ -265,7 +265,7 @@ use std::sync::Arc;
 use craft::host::{AppInfo, Host, ManualJobs, ScriptedFiles, Wake};
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 
 /// The panel widths MOSS gives an editor.
 fn widths() -> Vec<f32> {
