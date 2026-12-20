@@ -95,6 +95,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     @Binding var open: Bool
     /// The panel's width (nil: most of the screen, for a list; MOSS's host rail passes its own thin width).
     let fixedWidth: CGFloat?
+    let fullWidth: Bool
     /// Whether a swipe opens it: off while a page is pushed, where that swipe is the system's Back.
     let edge: Bool
     let sidebar: Sidebar
@@ -105,9 +106,9 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     @State private var snapID = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(open: Binding<Bool>, width: CGFloat? = nil, edge: Bool = true, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content) {
+    public init(open: Binding<Bool>, width: CGFloat? = nil, fullWidth: Bool = false, edge: Bool = true, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content) {
         _displayedOpen = State(initialValue: open.wrappedValue)
-        _open = open; fixedWidth = width; self.edge = edge; self.sidebar = sidebar(); self.content = content()
+        _open = open; fixedWidth = width; self.fullWidth = fullWidth; self.edge = edge; self.sidebar = sidebar(); self.content = content()
     }
 
     /// How far the page is moved aside, from 0 (closed) to `width` (open), following a drag in progress.
@@ -141,9 +142,10 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             let radius = measured > 0 ? measured : fallback
             let card = RoundedRectangle(cornerRadius: radius, style: .continuous)
             let ground = Theme.panel
-            let width = fixedWidth ?? min(geo.size.width * 0.82, 340)
+            let width = fullWidth ? geo.size.width - insets.leading - insets.trailing : fixedWidth ?? min(geo.size.width * 0.82, 340)
             // Reduce Motion: the page stays in place and the panel fades in over it, nothing slides.
-            let x = reduceMotion ? 0 : Self.shown(open: displayedOpen, drag: drag, width: width)
+            let travel = fullWidth ? geo.size.width : width
+            let x = reduceMotion ? 0 : Self.shown(open: displayedOpen, drag: drag, width: travel)
             let out = reduceMotion ? displayedOpen : x > 0
             ZStack(alignment: .leading) {
                 ground
@@ -192,7 +194,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 }
                 if !reduceMotion { drag = open ? min(0, dx) : max(0, dx) }
             }, ended: { dx, predicted in
-                let next = Self.settles(open: open, translation: dx, predicted: predicted, width: width)
+                let next = Self.settles(open: open, translation: dx, predicted: predicted, width: travel)
                 if next != open {
                     open = next
                 } else {

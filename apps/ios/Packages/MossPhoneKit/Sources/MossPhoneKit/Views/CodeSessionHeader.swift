@@ -30,7 +30,9 @@ struct CodeSessionHeader: View {
                     .accessibilityLabel("Browser").accessibilityIdentifier("browser-button")
             }
             Menu {
-                Button("New session", systemImage: "square.and.pencil", action: session.create)
+                Section {
+                    Button("New session", systemImage: "square.and.pencil", action: session.create)
+                }
                 Section(row.title ?? "Session") {
                     Button("Copy session ID", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.id }
                 }
@@ -38,7 +40,7 @@ struct CodeSessionHeader: View {
                 Image(systemName: "ellipsis").font(.body.bold()).frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: .circle)
             }
-            .buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
+            .menuOrder(.fixed).buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
         }
         .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 12)
         .accessibilityElement(children: .contain).accessibilityIdentifier("session-top")

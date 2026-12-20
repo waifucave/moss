@@ -194,8 +194,15 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["c1"] = SampleData.codeReview
+            efforts["c1"] = "medium"
             if let i = sessionList.firstIndex(where: { $0.id == "c1" }) {
                 sessionList[i].title = "Check the changes to the folder picker and session list"
+                // Exercise Speed with an existing offered variant and its base.
+                let backend = "moss-code"
+                if let base = SampleData.options(for: backend).models.compactMap({ $0.variantOf?.model }).first {
+                    sessionList[i].backend = backend
+                    sessionList[i].model = base
+                }
                 sessionList[i].status = .idle
             }
             if let i = sessionList.firstIndex(where: { $0.id == "c5" }) {
@@ -681,7 +688,7 @@ public actor FakeEngineClient: EngineClient {
                                    efforts: item.efforts, variantOf: item.variantOf,
                                    shortName: grouped && usual ? item.name : nil, usual: grouped ? usual : nil)
             }
-            let modes = grouped ? ["Work", "Plan"].map {
+            let modes = (grouped || (scenario == .codeLayout && session == "c1")) ? ["Work", "Plan"].map {
                 ComposerMode(option: "mode", id: $0, name: $0, selected: $0 == (selectedModes[session] ?? "Work"))
             } : []
             let current = models[session] ?? row?.model ?? choices.first?.id

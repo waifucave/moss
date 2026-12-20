@@ -36,13 +36,15 @@ final class ComposerControlsTests: XCTestCase {
     }
 
     func testTheSliderHasOneStopPerLevelTheModelOffersInItsOrder() {
-        // Six levels (the last "persistent"): a touch at each stop's place means that stop; past either end it clamps.
-        let width: CGFloat = 330, knob: CGFloat = 40, step = (width - 12 - knob) / 5
-        for i in 0..<6 { XCTAssertEqual(EffortSlider.stop(at: 6 + knob / 2 + step * CGFloat(i), width: width, count: 6), i) }
-        XCTAssertEqual(EffortSlider.stop(at: -50, width: width, count: 6), 0)
-        XCTAssertEqual(EffortSlider.stop(at: 9_999, width: width, count: 6), 5)
-        XCTAssertEqual(EffortSlider.stop(at: 100, width: width, count: 1), 0, "one level: nothing to choose")
-        XCTAssertEqual(EffortSlider.stop(at: 100, width: width, count: 0), 0)
+        let levels = ["none", "low", "medium", "high", "xhigh", "persistent"]
+        for (i, level) in levels.enumerated() {
+            XCTAssertEqual(EffortSlider.level(at: Double(i), in: levels), level)
+        }
+        XCTAssertEqual(EffortSlider.level(at: -50, in: levels), "none")
+        XCTAssertEqual(EffortSlider.level(at: 9_999, in: levels), "persistent")
+        XCTAssertEqual(EffortSlider.level(at: 1.6, in: levels), "medium")
+        XCTAssertEqual(EffortSlider.level(at: 100, in: ["high"]), "high")
+        XCTAssertNil(EffortSlider.level(at: 100, in: []))
     }
 
     func testAnEffortIsShownAsAWordAndOnlyThePersistentOneSaysItCanCostMore() {

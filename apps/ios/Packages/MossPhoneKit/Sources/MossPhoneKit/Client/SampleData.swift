@@ -315,7 +315,7 @@ public enum SampleData {
         Start with the **folder picker**. Open a project you used yesterday, then return to the session list.
 
         1. **Check the title.** A long name should fade before the buttons.
-        2. **Change computers.** Only projects on the chosen computer should appear.
+        2. **Change environments.** Only projects in the chosen environment should appear.
         3. **Open a session.** Check the folder name under the title.
 
         **Before sending**

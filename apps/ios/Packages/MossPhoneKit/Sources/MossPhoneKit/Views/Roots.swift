@@ -484,6 +484,8 @@ public struct MossCodeRoot: View {
     @State private var path: [SessionRow] = []
     /// The sessions list, revealed at the left.
     @State private var sidebarOpen: Bool
+    @State private var addingEnvironment = false
+    @State private var addEnvironmentModel: PairingModel?
     /// The hosts and the profile at the panel's bottom edge.
     @State private var hostsRail: HostsRailModel
     @State private var tab = CodeTab.home
@@ -602,7 +604,7 @@ public struct MossCodeRoot: View {
     }
 
     private func pairedBody(_ paired: PairedComputer) -> some View {
-        SideDrawer(open: $sidebarOpen) {
+        SideDrawer(open: $sidebarOpen, fullWidth: true) {
             sessionsList(paired)
         } content: {
             TabView(selection: $tab) {
@@ -690,6 +692,10 @@ public struct MossCodeRoot: View {
                         onPick: openRow,
                         onSettings: { sidebarOpen = false; showSettings = true }, onBell: { showCards = true },
                         onNew: { sidebarOpen = false; path = []; tab = .home }, onNotices: { showNotices = true },
+                        onAddEnvironment: {
+                            addEnvironmentModel = settings.pairingModelForAddHost()
+                            addingEnvironment = true
+                        },
                         client: client, onClose: { sidebarOpen = false },
                         onProject: { row in
                             newSession.typedFolder = ""
@@ -743,12 +749,25 @@ public struct MossCodeRoot: View {
         }
     }
 
-    private var cardsCovered: Bool { showCards || showSettings || showNew || showNotices || previewShard }
+    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNotices || previewShard }
 
     public var body: some View {
         Group {
             if let paired {
                 living(pairedBody(paired), paired)
+                .sheet(isPresented: $addingEnvironment, onDismiss: { addEnvironmentModel = nil }) {
+                    if let addEnvironmentModel {
+                        PairingScreen(model: addEnvironmentModel, appName: "MOSS Code", simulatedCamera: !real,
+                                      onCancel: { addingEnvironment = false }, onPaired: { added in
+                            addingEnvironment = false
+                            sidebarOpen = false
+                            Task {
+                                await settings.hostAdded(added)
+                                switchToHost(added)
+                            }
+                        })
+                    }
+                }
                 .sheet(isPresented: $previewShard) { NavigationStack { ShardCreator(model: settings) } }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, cardsCovered)

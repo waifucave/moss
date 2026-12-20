@@ -4,6 +4,7 @@ struct SessionListRow: View {
     @Environment(\.personalShard) private var design
     let session: SessionRow
     let waiting: Bool
+    let grouped: Bool
 
     var body: some View {
         let state: SessionBadge = waiting ? .needsYou : session.badge
@@ -15,7 +16,7 @@ struct SessionListRow: View {
                 case .needsYou:
                     Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
                 case .running, .waiting:
-                    Circle().fill(design?.seam.map { Theme.color(hex: $0) } ?? Theme.accent)
+                    Circle().fill(ShardLibrary.shared.accent(for: design))
                         .frame(width: 10, height: 10)
                 case .failed: Image(systemName: "xmark.circle").foregroundStyle(Theme.subtle)
                 case .stopped: Image(systemName: "stop.circle").foregroundStyle(Theme.subtle)
@@ -24,7 +25,7 @@ struct SessionListRow: View {
             }.frame(width: 30)
         }
         // 180 px to the title, 156 px between baselines at 3×.
-        .padding(.leading, 36).frame(minHeight: 52).contentShape(Rectangle())
+        .padding(.leading, grouped ? 36 : 0).frame(minHeight: 52).contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([session.title ?? "Untitled", state.rawValue, session.computer,
                              AgentLook.of(session.backend).name, session.model ?? ""]

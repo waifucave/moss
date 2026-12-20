@@ -53,6 +53,12 @@ final class ShardLibrary {
     // SwiftUI's environment. Keep only the current account's committed design.
     var tabDesign = ShardDesign.standard
 
+    // A nil override means the seed chooses the seam. Resolve the same
+    // cached recipe as the tab image, including when no swatch was picked.
+    func accent(for design: ShardDesign?) -> Color {
+        personalCut(stillSize: 23, design: design)?.seam ?? Theme.waitingText
+    }
+
     func personalCut(stillSize: CGFloat?, design: ShardDesign? = nil) -> Cut? {
         let design = design ?? tabDesign
         let key = "\(stillSize ?? 0):\(design.shape ?? ""):\(design.pieces ?? 0):\(design.seam ?? ""):\(design.seed)" as NSString

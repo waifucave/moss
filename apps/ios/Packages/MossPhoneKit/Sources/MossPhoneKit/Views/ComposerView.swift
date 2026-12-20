@@ -134,7 +134,7 @@ struct ComposerView: View {
             if let d = preset.draft { model.draft = d }
             if preset.file { try? await Task.sleep(for: .milliseconds(700)); await model.stageFile(name: "Quarterly report.pdf", size: 1_240_000, data: Data(count: 1_240_000)) }
             if preset.focus { try? await Task.sleep(for: .milliseconds(600)); focused = true }
-            if preset.picker { try? await Task.sleep(for: .milliseconds(900)); withAnimation(.snappy(duration: 0.25)) { isPickerPresented = true } }
+            if preset.picker && !twoRow { try? await Task.sleep(for: .milliseconds(900)); withAnimation(.snappy(duration: 0.25)) { isPickerPresented = true } }
             if let c = preset.controls {
                 try? await Task.sleep(for: .milliseconds(900))
                 switch c {
@@ -182,7 +182,7 @@ struct ComposerView: View {
         // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
         .background {
             if twoRow {
-                AboveKeyboard(isPresented: sliderOpen) {
+                AboveKeyboard(isPresented: sliderOpen && offers.efforts.count > 1) {
                     EffortOverlay(modelName: modelName ?? "Model", levels: offers.efforts, effort: offers.effort, note: model.changeNote,
                                   composer: cardFrame, label: labelFrame,
                                   onCommit: { level in
@@ -213,6 +213,9 @@ struct ComposerView: View {
             refocusAfterSheet = false
             focused = false
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .onChange(of: offers.efforts) { _, levels in
+            if sliderOpen && levels.count < 2 { sliderOpen = false }
         }
         .onChange(of: focused) { _, active in if active { compacted = false } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true; compacted = false }
@@ -326,7 +329,18 @@ struct ComposerView: View {
     }
 
     /// The plus. `slot` is its touch target: the bots' pill keeps its 36 pt slot, a coding session's second row a full 44.
-    private func attachmentMenu(slot: CGFloat = ComposerMetrics.iconSlot) -> some View {
+    @ViewBuilder private func attachmentMenu(slot: CGFloat = ComposerMetrics.iconSlot) -> some View {
+        if twoRow {
+            CodeAttachmentMenu(offers: offers, cameraAvailable: cameraAvailable,
+                               camera: { showCamera = true }, photos: { showPhotos = true }, files: { showFiles = true },
+                               command: { item in Task { await model.run(item) } },
+                               choose: { mode in Task { await model.setMode(mode) } })
+        } else {
+            botAttachmentMenu(slot: slot)
+        }
+    }
+
+    private func botAttachmentMenu(slot: CGFloat) -> some View {
         Button {
             withAnimation(.snappy(duration: 0.25)) { isPickerPresented.toggle() }
         } label: {

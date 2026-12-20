@@ -39,10 +39,50 @@ CODE=com.waifucave.moss.code.ios
 for B in $MOSS $CODE; do xcrun simctl privacy "$SIM" grant camera "$B" || true; done
 LONG="Could you also write up what changed this week, with the numbers from the sheet, and send it to the whole team before Friday so nobody is surprised on Monday morning when the new schedule starts?"
 
+# Native menu presentation requires a touch. Batch these states once per
+# appearance and use only screenshots taken after XCTest sees the named view.
+code_pictures() {
+  local ap="$1" test runner container name log
+  [ "${#picture_tests[@]}" -gt 0 ] || return 0
+  local args=()
+  for test in "${picture_tests[@]}"; do
+    args+=("-only-testing:MOSSCodeUITests/CodeLayoutPictures/$test")
+  done
+  log="$DD/code-layout-$ap.log"
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO "${args[@]}" > "$log" 2>&1 || {
+      grep -E "Test Case|error:|Executed [0-9]+ tests" "$log" | tail -25
+      return 1
+    }
+  runner="$CODE.uitests.xctrunner"
+  container="$(xcrun simctl get_app_container "$SIM" "$runner" data)" || return 1
+  for name in "${picture_names[@]}"; do
+    cp "$container/tmp/code-$name.png" "$OUT/code-$name-$ap.png" || return 1
+    echo "@@SHOT code-$name-$ap $(date -u +%H:%M:%S)"
+  done
+}
+
 shoot() { # appearance, prefix, bundle, name, args...
   local ap="$1" pre="$2" bid="$3" name="$4"; shift 4
   # PICTURES_ONLY (a regular expression over "<app>-<name>"): draw only those, to keep a lane's own run short.
   if [ -n "${PICTURES_ONLY:-}" ] && ! echo "$pre-$name" | grep -Eq "$PICTURES_ONLY"; then return; fi
+  if [ "$pre" = code ] && [ -f UITests/MOSSCode/CodeLayoutPictures.swift ]; then
+    local test=""
+    case "$name" in
+      layout-rest|layout-open|layout-session-menu) test=testSession ;;
+      layout-projects|layout-list-menu) test=testProjects ;;
+      layout-effort|layout-advanced) test=testEffort ;;
+      layout-plus) test=testPlus ;;
+      composer-picker) test=testCompactPicker ;;
+      composer-plus) test=testExpandedPicker ;;
+    esac
+    if [ -n "$test" ]; then
+      picture_names+=("$name")
+      case " ${picture_tests[*]-} " in *" $test "*) ;; *) picture_tests+=("$test") ;; esac
+      return 0
+    fi
+  fi
   xcrun simctl terminate "$SIM" "$bid" 2>/dev/null || true
   if [ "$ap" = dark ]; then set -- -dark "$@"; fi
   if ! xcrun simctl launch "$SIM" "$bid" -stillMotion "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
@@ -81,6 +121,7 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
 }
 
 for AP in light dark; do
+  picture_tests=(); picture_names=()
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
   # MOSS
   shoot $AP moss $MOSS home -screen home
@@ -101,6 +142,13 @@ for AP in light dark; do
   shoot $AP code $CODE layout-rest -screen session -open c1 -scenario codeLayout
   shoot $AP code $CODE layout-open -screen session -open c1 -scenario codeLayout -focus
   shoot $AP code $CODE layout-projects -screen sessions -scenario codeLayout
+  if [ -f UITests/MOSSCode/CodeLayoutPictures.swift ]; then
+    shoot $AP code $CODE layout-plus
+    shoot $AP code $CODE layout-effort
+    shoot $AP code $CODE layout-advanced
+    shoot $AP code $CODE layout-session-menu
+    shoot $AP code $CODE layout-list-menu
+  fi
   shoot $AP code $CODE chat-home -screen home
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
   shoot $AP code $CODE chat-environments -screen environments
@@ -269,6 +317,7 @@ for AP in light dark; do
   shoot $AP code $CODE thinking-open -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop
   shoot $AP code $CODE thinking-largest -screen session -open c1 -scenario thinking -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE thinking-open-largest -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  code_pictures "$AP" || exit 1
 done
 
 # XCTest's press is synchronous. Sample it with simctl while the finger is held,
