@@ -537,6 +537,23 @@ describe("durations", () => {
 });
 
 describe("posts, prompts and the reader", () => {
+  test("X photo metadata to the post document and then an image file", async () => {
+    const url = "https://x.com/u/status/20";
+    const photo = "https://pbs.twimg.com/media/example.jpg";
+    const { tools } = fake({
+      [`https://publish.x.com/oembed?url=${encodeURIComponent(url)}`]: () => Response.json({ html: '<blockquote><p>Hello <a href="https://t.co/abc">pic.twitter.com/abc</a></p></blockquote>' }),
+      "https://t.co/abc": () => new Response(null, { status: 302, headers: { location: url + "/photo/1" } }),
+      [url]: () => html(`<meta property="og:image" content="${photo}">`),
+      [photo]: () => ok(bytes(300), "image/jpeg"),
+    });
+    const post = await tools.call("WebFetch", { url }, plain);
+    expect(docText(post)).toContain("Hello");
+    expect(docText(post)).toContain(photo);
+    expect(textOf(post)).toContain("1 image address");
+    const image = await tools.call("WebFetch", { url: photo }, plain);
+    expect(readFileSync(pathOf(links(image)[0]!)).length).toBe(300);
+  });
+
   test("Channels document and guarded session requests accompany a full quality fallback", async () => {
     const { pointSignIn } = await import("../src/signin");
     const signIn = pointSignIn({
@@ -548,13 +565,42 @@ describe("posts, prompts and the reader", () => {
       if (url.endsWith("get_parse_result")) return Response.json({ data: { wx_export_id: "post", author: "Example", desc: "Here we go", create_time: 1704067200 } });
       return Response.json({ videoUrl: "https://finder.video.qq.com/video.mp4" });
     });
-    const { tools } = fake({ "https://finder.video.qq.com/video.mp4": () => ok(mp4(true), "video/mp4") }, undefined, { video: { signIn } });
+    const { tools, calls } = fake({ "https://finder.video.qq.com/video.mp4": () => ok(mp4(true), "video/mp4") }, undefined, { video: { signIn } });
     const post = await tools.call("WebFetch", { url: "https://weixin.qq.com/sph/abc", video: { maxHeight: 720, fps: 30 } }, plain);
     expect(textOf(post)).toContain("the full file was saved");
     expect(textOf(post)).toContain("size and frame-rate");
+    expect(docText(post)).toContain("Author: Example");
     expect(docText(post)).toContain("Here we go");
+    expect(docText(post)).toContain("Posted: 2024-01-01");
     expect(docText(post)).not.toContain("fictional");
+    const doc = await tools.call("WebFetch", { url: "https://weixin.qq.com/sph/abc", video: false }, plain);
+    expect(docText(doc)).toContain("Author: Example");
+    expect(links(doc)).toHaveLength(0);
+    expect(calls.map(c => c.url)).toEqual(["https://finder.video.qq.com/video.mp4"]);
     expect(links(post)).toHaveLength(1);
+  });
+
+  test("Channels saves the offered version within both requested limits", async () => {
+    const selected = "https://finder.video.qq.com/selected.mp4";
+    const signIn: SignInSeam = {
+      ...notAvailableYet("MOSS"),
+      wechat: {
+        hasConfigured: () => true, forget() {},
+        acquire: async () => ({ ok: true, cred: { header: "session=fictional", origin: "wechat_cookie" } }),
+        fetch: async url => url.endsWith("get_parse_result")
+          ? Response.json({ data: { wx_export_id: "post", desc: "Choice" } })
+          : Response.json({ variants: [
+            { videoUrl: "https://finder.video.qq.com/tall.mp4", height: 1080, fps: 30 },
+            { videoUrl: "https://finder.video.qq.com/fast.mp4", height: 720, fps: 60 },
+            { videoUrl: selected, height: 720, fps: 30 },
+          ] }),
+      },
+    };
+    const { tools, calls } = fake({ [selected]: () => ok(mp4(true), "video/mp4") }, undefined, { video: { signIn } });
+    const post = await tools.call("WebFetch", { url: "https://weixin.qq.com/sph/abc", video: { maxHeight: 720, fps: 30 } }, plain);
+    expect(links(post)).toHaveLength(1);
+    expect(calls.map(c => c.url)).toEqual([selected]);
+    expect(textOf(post)).not.toContain("the full file was saved");
   });
 
   test("an X post is read from its public answer as a document, with its short link expanded", async () => {

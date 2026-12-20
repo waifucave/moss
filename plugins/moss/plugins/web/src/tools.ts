@@ -538,10 +538,6 @@ export function webTools(o: WebToolsOptions) {
         return failed(defusePage(oneLine(err instanceof Error ? err.message : String(err))));
       }
       if (doc !== undefined) {
-        // Older readers name X's video page only in the expanded post text.
-        if (doc.facts.site === "X" && doc.facts.video === undefined && /https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/[^)\s]+\/video\/\d+/i.test(doc.markdown)) {
-          doc = { ...doc, facts: { ...doc.facts, video: display } };
-        }
         const lines: string[] = [];
         const links: ResourceLinkItem[] = [];
         if (doc.facts.video !== undefined && item.video !== false) {
@@ -562,9 +558,8 @@ export function webTools(o: WebToolsOptions) {
     if (!isWeChatArticle(url) && isWeChatHost(url.hostname)) {
       if (item.video === false) {
         const signIn = videoOpts().signIn;
-        // Never send a document-only Channels request to a generic video helper.
-        const options = { programs: () => undefined, ...(signIn === undefined ? {} : { signIn }) };
-        const doc = await videoDocument(ctx, display, options);
+        if (!signIn) return failed("WeChat Channels needs a yuanbao.tencent.com sign-in.");
+        const doc = await videoDocument(ctx, display, { signIn });
         if (!doc) return failed("This build cannot read a WeChat Channels post without its video.");
         if ("stopped" in doc) return failed(oneLine(doc.stopped));
         return docOutcome(ctx, display, doc, [], []);
