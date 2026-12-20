@@ -2,7 +2,7 @@ import { BrowserWindow, nativeImage, nativeTheme, type Rectangle } from "electro
 import { chevronPixels, markFrame } from "../../../../packages/app-release/src/menu-motion";
 
 export function menuImage(draw: (white: boolean, scale: 1 | 2) => Uint8Array) {
-  const white = process.platform !== "darwin" && nativeTheme.shouldUseDarkColorsForSystemIntegratedUI;
+  const white = process.platform === "win32" ? nativeTheme.shouldUseDarkColorsForSystemIntegratedUI : process.platform !== "darwin" && nativeTheme.shouldUseDarkColors;
   const bitmap = (s: 1 | 2) => nativeImage.createFromBitmap(Buffer.from(draw(white, s)), { width: 18 * s, height: 18 * s });
   const image = bitmap(1);
   image.addRepresentation({ scaleFactor: 2, buffer: bitmap(2).toPNG() });

@@ -3,6 +3,9 @@
 import { useLayoutEffect, useRef } from "react";
 import { botPixels, defaultGaze, gazes } from "../main/bot-item";
 import { chevronPixels, markFrame, panelFrame, panelTarget } from "../../../../packages/app-release/src/menu-motion";
+import { sessionButton } from "../../../desktop/src/core/menu-row";
+import { codeShard, recentCode } from "../../../desktop/src/code-menu";
+import { botSVG } from "@waifucave/moss-plugin-sdk/ui/shards";
 import { MenuPanel } from "./MenuPanel";
 
 function Sample({ gaze, dark, lit, large }: { gaze: keyof typeof gazes; dark: boolean; lit: boolean; large: boolean }) {
@@ -45,7 +48,7 @@ export function MenuPreview({ scene }: { scene: string }) {
       </div>)}
     </div>
     <div style={{ position: "absolute", top: 24, left: 70, backdropFilter: "blur(18px)", borderRadius: 16, overflow: "hidden" }}>
-      <MenuPanel preview={scene} />
+      {scene === "code" ? <CodePreview /> : <MenuPanel preview={scene} />}
     </div>
   </div>;
 }
@@ -85,5 +88,30 @@ function FlightStrip() {
         {ms > 0 && <div style={{ position: "absolute", left: sprite.x, top: sprite.y, opacity: sprite.opacity }}><SymbolImage down={false} size={sprite.width} /></div>}
       </div>;
     })}
+  </div>;
+}
+
+function CodePreview() {
+  const ref = useRef<HTMLDivElement>(null);
+  const design = codeShard();
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  useLayoutEffect(() => {
+    const rows = recentCode([
+      ["Status bar motion", "Desktop", "prompting"],
+      ["Compare the timing of the transition on the external display", "Studio", "ready"],
+      ["Publish preview", "Website", "idle"],
+      ["Check colour contrast", "Desktop", "idle"],
+      ["Map labels", "Atlas", "idle"],
+      ["Update examples", "Documentation", "idle"],
+      ["Review drafts", "Studio", "idle"],
+    ].map(([title, root, status], i) => ({ id: String(i), title, root, status: status!, updatedAt: 10 - i, ...(i === 1 ? { needsYou: { cards: 1, questions: 0 } } : {}) })));
+    ref.current!.replaceChildren(...rows.map(row => sessionButton(row, () => {})));
+  }, []);
+  return <div className="menu-bar-panel" style={{ "--tint": design.seam } as React.CSSProperties}>
+    <link rel="stylesheet" href="code-menu.css" />
+    <button className="menu-full icon-button" aria-label="New session"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg></button>
+    <div className="menu-face" data-asking=""><img alt="Waiting for you" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(botSVG(design, { size: 36, piece: dark ? "#fff" : "#111" }))} /></div>
+    <span className="menu-name">MOSS Code</span>
+    <div id="running" ref={ref} />
   </div>;
 }

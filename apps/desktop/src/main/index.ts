@@ -300,7 +300,7 @@ let runtime: UiRuntime;
 let pair: Pair;
 let browser: BrowserHost | undefined;
 // lane HS: MOSS Code's tray or the host's (the one menu-bar icon once a host runs).
-let tray: { show(state: TrayState): void; destroy(): void } | undefined;
+let tray: { show(state: TrayState): void; setShard(value?: string): void; destroy(): void } | undefined;
 let mainWindow: BrowserWindow | undefined;
 let leaving = false;
 let shuttingDown = false;
@@ -610,6 +610,11 @@ async function ready(): Promise<void> {
     shellState: (id, state) => {
       const dialogBefore = shellStates.get(id)?.dialog;
       shellStates.set(id, state);
+      const destination = menuDestinations.get(id);
+      if (destination) {
+        menuDestinations.delete(id);
+        sendMenuDestination(id, destination);
+      }
       // A session window shows its session, or none while Settings is open over it: a change is reported at once.
       if (sessionWindows.entries().some((e) => !e.win.isDestroyed() && e.win.id === id) && dialogBefore !== state.dialog) void reportPresence();
       // Each shell hears which sessions are in windows of their own (one place at a time), whenever it says where it is.
@@ -1876,6 +1881,7 @@ function makePair(): Pair {
       // The pending cards, and their outcomes as they come: subscribed first, then listed (`subscribeThenListCards`: listed
       // first, a card raised the moment the core's parts came up was told to no connection, the upgrade pair's step 2).
       void refreshBotNames(client);
+      void refreshMenuShard(client);
       sessionNames.clear();
       void client.request<{ sessions: { id: string; title?: string; backend?: string }[] }>("session.list", { kinds: ["coding", "agent"] })
         .then(({ sessions }) => {
@@ -2009,9 +2015,17 @@ function makePair(): Pair {
       },
     }, parsed.data));
   });
-  p.handle("app.show", (params) => {
+  p.handle("app.show", async (params) => {
     const parsed = APP_METHODS.appShow.params.safeParse(params);
     if (!parsed.success) throw new Error("app.show needs a place to show");
+    if (program === "code" && parsed.data.what.kind === "session") {
+      await openMenuDestination({ session: parsed.data.what.session });
+      return { ok: true };
+    }
+    if (program === "code" && parsed.data.newSession && parsed.data.what.kind === "window") {
+      await openMenuDestination({ newSession: true });
+      return { ok: true };
+    }
     return show(parsed.data.what);
   });
   // Every message from the daemon is checked against lane B's schemas before it changes anything.
@@ -2067,6 +2081,7 @@ function makePair(): Pair {
     // A plugin's setting changed (its key only): a surface of its that says `when.setting` reads them again.
     if (type === "plugin_settings_changed") {
       const id = (params as { pluginId?: unknown }).pluginId;
+      if (id === "moss/shell" && pair.client) void refreshMenuShard(pair.client);
       if (typeof id === "string" && runtime.surfaceEntries().some((w) => w.pluginId === id && w.setting !== undefined)) {
         surfaceSettings.delete(id);
         readSurfaceSettings(id);
@@ -2157,13 +2172,44 @@ function hostDeps(): HostRuntimeDeps {
   };
 }
 
+let shardRead = 0;
+async function refreshMenuShard(client: DaemonClient) {
+  const item = tray;
+  if (!item) return;
+  const revision = ++shardRead;
+  try {
+    const data = await client.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/shell" }, 5000);
+    const value = data.settings.find(s => s.key === "appearance.shard")?.value;
+    if (item === tray && revision === shardRead) item.setShard(typeof value === "string" ? value : undefined);
+  } catch { /* Keep the last known design while settings are unavailable. */ }
+}
+
+type MenuDestination = { session: string } | { newSession: true };
+const menuDestinations = new Map<number, MenuDestination>();
+function sendMenuDestination(id: number, target: MenuDestination) {
+  if ("session" in target) runtime.command(id, "open-session", { session: target.session });
+  else runtime.command(id, "open-new-session");
+}
+
+async function openMenuDestination(target: MenuDestination) {
+  if ("session" in target) {
+    const own = sessionWindows.windowOf(target.session);
+    if (liveWin(own)) { bringSessionWindow(own); return; }
+  }
+  const win = await openMainWindow();
+  if (!win) throw new Error("MOSS Code is not ready");
+  if (shellStates.has(win.id)) sendMenuDestination(win.id, target);
+  else menuDestinations.set(win.id, target);
+}
+
 function withCodePanel<A extends { open?(): void }>(item: AppTray<A>) {
   if (runtime.safeMode) return item;
-  return item.withPanel(new CodePanel(here, () => pair?.client, sends, session => {
-    if (program === "host") { hostTrayActions().openCode(); return; }
-    const own = session ? sessionWindows.windowOf(session) : undefined;
-    if (liveWin(own)) { bringSessionWindow(own); return; }
-    void openMainWindow().then(win => { if (win && session) runtime.command(win.id, "open-session", { session }); });
+  return item.withPanel(new CodePanel(here, () => pair?.client, sends, async session => {
+    const target: MenuDestination = session === undefined ? { newSession: true } : { session };
+    if (program !== "host") return openMenuDestination(target);
+    const client = pair?.client;
+    if (!client) throw new Error("Not connected");
+    await client.request("host.menu", { action: "open-code", ...target }, 30000);
   }));
 }
 
@@ -2801,6 +2847,8 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 }); // the system frame carries the window buttons
   win.on("closed", () => {
     runtime.closeWindow(id);
+    menuDestinations.delete(id);
+    shellStates.delete(id);
     if (mainWindow === win) mainWindow = undefined;
     syncActivation();
   });

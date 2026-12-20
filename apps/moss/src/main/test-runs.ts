@@ -518,6 +518,7 @@ const HANDLE_CHECK = (which: string, y: number, from: number, by: number) => `((
 
 export const SCENES: readonly Scene[] = [
   { name: "menu-bar", go: { menu: "fern" } },
+  { name: "menu-bar-code", go: { menu: "code" } },
   { name: "menu-bar-flight", go: { menu: "flight" } },
   { name: "menu-bar-marks", go: { menu: "marks" } },
   { name: "menu-bar-card", go: { menu: "juniper" } },

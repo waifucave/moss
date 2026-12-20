@@ -112,10 +112,22 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     ...(input.releaseTab !== undefined ? { releaseTab: (id: string) => input.releaseTab!(id) } : {}),
     // The views follow lane BT's switch: MOSS Code shows the bots until they are served as records.
     botsShownIn: () => (botSource(input.env) === "plugins" ? "code" : "moss"),
-    openApp: async (program) => {
-      const live = input.connections().find((c) => c.role === "app" && c.program === program);
-      if (live !== undefined) { live.send("app.show", { what: { kind: "window" } }); return; }
-      await (input.launchApp ?? ((p: "moss" | "code") => launchApp({ home: input.home, os: input.os, run: input.run, log }, p)))(program);
+    openApp: async (program, target) => {
+      const connected = () => input.connections().find(c => c.role === "app" && c.program === program && !c.releaseDoor);
+      let live = connected();
+      if (!live) {
+        await (input.launchApp ?? ((p: "moss" | "code") => launchApp({ home: input.home, os: input.os, run: input.run, log }, p)))(program);
+        if (!target) return;
+        // A cold start needs the same menu destination once the app has connected.
+        for (let i = 0; i < 100 && !live; i++) {
+          await new Promise(resolve => setTimeout(resolve, 150));
+          live = connected();
+        }
+      }
+      if (!live) throw new Error("MOSS Code did not connect");
+      if (!target) { live.send("app.show", { what: { kind: "window" } }); return; }
+      const params = "session" in target ? { what: { kind: "session", session: target.session } } : { what: { kind: "window" }, newSession: true };
+      await input.ask(live, "app.show", params, 10000);
     },
     quitEverything: () => {
       door?.stopHost("quit-everything");

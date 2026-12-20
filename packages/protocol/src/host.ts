@@ -18,7 +18,7 @@
 //   (`host.tab.frame`, a request: the server takes no client notification), at most one in flight, latest wins.
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { Ok, Timestamp } from "./common";
+import { Ok, SessionId, Timestamp } from "./common";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { Release } from "./release";
 import { PictureFrame } from "./activity";
@@ -133,7 +133,7 @@ export const HOST_METHODS = {
     /** The person's own click in the host's menu-bar menu. "quit everything" with something mid-work answers what is,
      *  and acts only when asked again with `confirmed`. */
     name: "host.menu", owner: "HS", roles: ["app"], userOnly: true,
-    params: z.object({ action: HostMenuAction, confirmed: z.boolean().optional() }),
+    params: z.object({ action: HostMenuAction, confirmed: z.boolean().optional(), session: SessionId.optional(), newSession: z.boolean().optional() }),
     result: z.discriminatedUnion("done", [
       z.object({ done: z.literal(true) }),
       z.object({ done: z.literal(false), working: MidWork }),

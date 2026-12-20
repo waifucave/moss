@@ -4,7 +4,7 @@
 //
 // Its image is the moss (docs/moss-brand.md): macOS's menu-bar template, which the bar tints itself; on Windows
 // and Linux the shape in white on a dark taskbar and in dark on a light one, swapped when the theme changes.
-import { downImage } from "./menu-flight";
+import { downImage, menuImage } from "./menu-flight";
 import { trayAnchor } from "../../../../packages/app-release/src/menu-motion";
 import { shardPixels } from "../code-menu";
 import type { CodePanel } from "./code-panel";
@@ -32,6 +32,12 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
   withPanel(panel: CodePanel) {
     this.panel = panel;
     return this;
+  }
+
+  setShard(value?: string) {
+    if (!this.panel || this.panel.design === value) return;
+    this.panel.design = value;
+    this.retint();
   }
 
   private readonly retint = () => this.tray?.setImage(this.image());
@@ -65,10 +71,7 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
   private image(): Electron.NativeImage {
     if (this.opened) return downImage();
     if (this.panel) {
-      const mac = process.platform === "darwin";
-      const shard = nativeImage.createFromBitmap(Buffer.from(shardPixels(!mac && darkTaskbar())), { width: 36, height: 36, scaleFactor: 2 });
-      if (mac) shard.setTemplateImage(true);
-      return shard;
+      return menuImage((white, scale) => shardPixels(white, this.panel?.design, scale));
     }
     const image = nativeImage.createFromPath(join(this.icons, trayIconFile(process.platform, darkTaskbar())));
     // The name ends in "Template" already; said again so a renamed file can't lose it.

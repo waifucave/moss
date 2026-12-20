@@ -76,7 +76,7 @@ export class MenuPanel {
     if (!this.prefs.enabled) return;
     const bot = currentBot(v.bots, this.prefs.selected);
     const lit = needsAttention(v.bots, this.pending() || v.cards.length > 0);
-    const dark = process.platform !== "darwin" && nativeTheme.shouldUseDarkColorsForSystemIntegratedUI;
+    const dark = process.platform === "win32" ? nativeTheme.shouldUseDarkColorsForSystemIntegratedUI : process.platform !== "darwin" && nativeTheme.shouldUseDarkColors;
     const key = JSON.stringify([bot?.name, lit, dark, this.opened]);
     if (key === this.iconKey) return;
     const image = this.opened ? downImage() : menuImage((white, scale) => botPixels(lit, white, scale));
