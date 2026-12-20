@@ -34,7 +34,7 @@ const OLDER_AT = 600;
 /** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
 const EMPTY_PAGES_MAX = 20;
 
-export function Conversation(props: { onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -261,7 +261,9 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
         {older === "loading" ? <p className="messages__note" data-older-loading>Reading earlier messages…</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
         {state === "waiting" ? <p role="status" className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
-        {state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
+        {state === "ready" && props.onNeedModel ? <p className="messages__note" data-setup-recovery>
+          I need a model to reply. <button className="text-button" type="button" onClick={props.onNeedModel}>Choose a provider</button>
+        </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
         {shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />)}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map((c) => <CardFrame key={c.id} card={c} />)}

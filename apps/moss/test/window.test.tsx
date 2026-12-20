@@ -724,55 +724,60 @@ describe("the setup guide (2026-11-20)", () => {
     }
   });
 
-  test("the guide shows the device controls and saves the chosen face with the new bot", async () => {
+  test("step three changes MOSS in place and lands in the same conversation", async () => {
     const { SetupGuide } = await import("../src/window/setup/SetupGuide");
     const writes: unknown[] = [];
     const b = stub(view(), { waiting: true });
-    b.createBot = async (name, model, face) => { writes.push({ name, face }); return { ok: true, id: "pip" }; };
-    b.pairBegin = async () => { writes.push("begin"); return { ok: true }; };
+    b.editBot = async (id, patch) => { writes.push([id, patch]); return true; };
+    b.createBot = async () => { throw new Error("No duplicate bot"); };
     window.moss = b;
-    const r = render(h(SetupGuide, { firstRun: true, setup: undefined, botName: "MOSS", initialStep: "done", onClose() {}, onDone() {} }));
+    const r = render(h(SetupGuide, { setup: undefined, botId: "alpha", botName: "MOSS", initialStep: "face", onClose() {}, onDone(id) { writes.push(id); } }));
     const click = async (selector: string) => act(async () => { fireEvent.click(r.container.querySelector(selector)!); });
-    await click("[data-setup=devices]");
-    expect(r.container.querySelector("[data-pair-code]")?.getAttribute("type")).toBe("password");
-    expect(writes).toEqual([]);
-    await click("[data-pair-begin]");
-    await click("[data-setup=return]");
-    r.rerender(h(SetupGuide, { firstRun: true, setup: undefined, botName: "MOSS", initialStep: "level", onClose() {}, onDone() {} }));
-    await act(async () => { await new Promise(res => setTimeout(res, 20)); });
-    await click("[data-setup=level]");
-    expect(r.container.querySelector("[data-setup-step=face]")).not.toBeNull();
+    expect(r.container.textContent).toContain("Step 3 of 3");
+    expect(r.container.querySelector("[data-setup=pair]")).not.toBeNull();
     fireEvent.change(r.container.querySelector('[aria-label="Bot name"]')!, { target: { value: "Pip" } });
     await click("[data-shape=drop]");
     await click("[data-color=gold]");
     await click("[data-eyes=calm]");
-    for (const material of ["clay", "glass", "fold"]) {
-      await click(`button[data-material=${material}]`);
-      expect(r.container.querySelector(".day-hero")?.getAttribute("data-material")).toBe(material);
-      expect(r.container.querySelector(".day-hero svg clipPath, .day-hero svg clippath")).not.toBeNull();
-    }
     await click("[data-material=glow]");
     expect(r.container.querySelector(".day-hero")?.getAttribute("data-material")).toBe("glow");
-    await click("[data-setup=create]");
-    expect(writes).toEqual(["begin", { name: "Pip", face: { shape: "drop", color: "gold", eyes: "calm", material: "glow" } }]);
+    expect(writes).toEqual([]);
+    await click("[data-setup=start]");
+    expect(writes).toEqual([["alpha", { name: "Pip", face: { shape: "drop", color: "gold", eyes: "calm", material: "glow" } }], "alpha"]);
     r.unmount();
   });
 
-  test("the guide requests only the chosen local approval level", async () => {
+  test("pairing from every step waits for the host, then lands in chat without a provider, model or bot write", async () => {
     const { SetupGuide } = await import("../src/window/setup/SetupGuide");
     const b = stub(view(), { waiting: true });
-    const writes: string[][] = [];
-    b.settings = async () => ({ account: "waiting", signIns: "waiting", devices: [], computers: [{ name: "Away", level: "read-only" }, { name: "Here", level: "ask-risky", self: true }] });
-    b.setLevel = async (name, level) => { writes.push([name, level]); return true; };
+    const calls: string[] = [];
+    b.pairJoin = async () => { calls.push("join"); return { ok: true }; };
+    b.editBot = async () => { calls.push("edit"); return false; };
     window.moss = b;
-    const r = render(h(SetupGuide, { firstRun: true, setup: undefined, botName: "MOSS", initialStep: "level", onClose() {}, onDone() {} }));
-    await act(async () => { await new Promise(res => setTimeout(res, 15)); });
-    const choices = r.container.querySelectorAll(".day-choice");
-    expect(choices.length).toBe(3);
-    fireEvent.click(choices[1]!);
-    expect(writes).toEqual([]);
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-setup=level]")!); });
-    expect(writes).toEqual([["Here","ask"]]);
+    for (const initialStep of ["welcome", "providers", "model", "face"] as const) {
+      calls.length = 0;
+      const props = { initialStep, setup: undefined, botId: "alpha", botName: "MOSS", onClose() {}, onDone() { calls.push("chat"); } };
+      const r = render(h(SetupGuide, props));
+      fireEvent.click(r.container.querySelector("[data-setup=pair]")!);
+      const input = r.container.querySelector<HTMLInputElement>("input[type=password]")!;
+      input.value = "fixture";
+      await act(async () => { fireEvent.click(r.container.querySelector("[data-setup=join]")!); });
+      expect(input.value).toBe("");
+      expect(calls).toEqual(["join"]);
+      r.rerender(h(SetupGuide, { ...props, pairing: { joining: true } }));
+      expect(calls).toEqual(["join"]);
+      r.rerender(h(SetupGuide, { ...props, pairing: { joined: true } }));
+      expect(calls).toEqual(["join","chat"]);
+      r.unmount();
+    }
+  });
+
+  test("skipping without a provider offers setup inside the conversation", async () => {
+    const r = await withGuide(view({ setup: { ...NOT_SET, dismissed: true } }), {});
+    const prompt = r.container.querySelector(".messages [data-setup-recovery]")!;
+    expect(prompt.textContent).toContain("I need a model to reply");
+    fireEvent.click(prompt.querySelector("button")!);
+    expect(r.container.querySelector("[data-setup-step=providers]")).not.toBeNull();
     r.unmount();
   });
 
@@ -812,7 +817,7 @@ describe("the setup guide (2026-11-20)", () => {
     r.unmount();
   });
 
-  test("two providers, the default shown at step 2: done names the same model, effort and provider, and nothing is re-stored", async () => {
+  test("two providers: the chosen model and effort are preserved through the look step", async () => {
     const set = { ready: true, missing: [] as ("provider" | "model")[], providers: ["anthropic", "deepseek-anthropic"], default: { model: "anthropic/claude-opus-5-5", source: "chosen" as const, effort: "medium" }, dismissed: false };
     const stored: string[] = [];
     const r = await withGuide(view({ setup: { ...set, ready: false } }), {
@@ -827,8 +832,10 @@ describe("the setup guide (2026-11-20)", () => {
     const step2 = `${chosen.querySelector("strong")!.textContent}${muted[muted.length - 1]!.textContent}`;
     expect(step2).toBe("Claude Opus 5.5 · medium · Anthropic");
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
-    expect(r.container.querySelector("[data-setup-done-model]")?.getAttribute("data-setup-done-model")).toBe(step2);
-    expect(r.container.querySelector("[data-setup-step=done]")?.textContent).toContain("MOSS will answer with Claude Opus 5.5 (medium effort) through Anthropic. You can change this");
+    expect(r.container.querySelector("[data-setup-step=face]")).not.toBeNull();
+    fireEvent.click(r.container.querySelector("[data-setup=back]")!);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); });
+    expect(r.container.querySelector(".setup__chosen")?.textContent).toBe(step2);
     expect(stored).toEqual([]);
     r.unmount();
   });
@@ -856,7 +863,7 @@ describe("the setup guide (2026-11-20)", () => {
     expect(r.container.querySelector("[data-guide-model]")).toBeNull();
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
     expect(picked).toEqual(["openai/a"]);
-    expect(r.container.querySelector("[data-setup-step=done]")?.textContent).toContain("MOSS will answer with A through OpenAI.");
+    expect(r.container.querySelector("[data-setup-step=face]")).not.toBeNull();
     await act(async () => { (r.container.querySelector("[data-setup=start]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 80)); });
     expect(r.container.querySelector("[data-setup-step]")).toBeNull();
     r.unmount();
@@ -951,20 +958,15 @@ describe("the Windows sandbox's button (the guide's Windows step and the Setting
     p.r.unmount();
   });
 
-  test("the guide has a fourth step for it on a Windows environment that needs it, with Next always open (a No is allowed), and three steps elsewhere", async () => {
-    (window as unknown as { moss: Partial<MossBridge> }).moss = { sandbox: async () => MISSING, setUpSandbox: async () => MISSING, setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), models: async () => ({ waiting: true }) };
+  test("Windows protection remains opt-in outside the three-step guide", async () => {
+    let calls = 0;
+    window.moss = { ...stub(view(), { waiting: true }), sandbox: async () => { calls++; return MISSING; }, setUpSandbox: async () => { calls++; return MISSING; } };
     const { SetupGuide } = await import("../src/window/setup/SetupGuide");
-    const r = render(h(SetupGuide, { setup: undefined, botName: "Juniper", initialStep: "sandbox", onClose: () => {}, onDone: () => {} }));
-    await act(async () => { await new Promise((res) => setTimeout(res, 20)); });
-    expect(r.container.querySelector("[data-setup-step=sandbox]")?.textContent).toContain("Step 3 of 4");
-    expect(r.container.querySelector("[data-sandbox=missing]")).not.toBeNull();
-    expect((r.container.querySelector("[data-setup=next]") as HTMLButtonElement).disabled).toBe(false);
+    const r = render(h(SetupGuide, { setup: undefined, botName: "MOSS", initialStep: "face", onClose() {}, onDone() {} }));
+    expect(r.container.textContent).toContain("Step 3 of 3");
+    expect(r.container.querySelector("[data-sandbox]")).toBeNull();
+    expect(calls).toBe(0);
     r.unmount();
-    (window as unknown as { moss: Partial<MossBridge> }).moss = { sandbox: async () => ({ supported: false, kind: "unsupported" as const, say: "", working: false }), setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), models: async () => ({ waiting: true }) };
-    const other = render(h(SetupGuide, { setup: undefined, botName: "Juniper", initialStep: "done", onClose: () => {}, onDone: () => {} }));
-    await act(async () => { await new Promise((res) => setTimeout(res, 20)); });
-    expect(other.container.textContent).toContain("Step 3 of 3");
-    other.unmount();
   });
 
   test("another system, or an engine that doesn't answer: nothing is drawn", async () => {

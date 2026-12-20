@@ -107,12 +107,11 @@ export function App() {
   useEffect(() => {
     if (guide !== "auto" || !view.setup || view.setup.dismissed) return;
     // A previous step is for Resume in Settings, never a reason to interrupt an update.
-    if (!view.setup.ready || view.sharedSetup) {
-      setGuideStep(view.sharedSetup && view.setup.ready ? "inherit"
-        : view.firstRun && !view.setup.signedOut && !view.setup.providers.length ? "welcome" : "providers");
+    if (!view.setup.ready && view.checkpoint !== "finished") {
+      setGuideStep(view.firstRun && !view.setup.signedOut ? "welcome" : "providers");
       setGuide("open");
     }
-  }, [guide, view.setup?.ready, view.setup?.dismissed, view.sharedSetup]);
+  }, [guide, view.setup?.ready, view.setup?.dismissed, view.checkpoint]);
   /** The test build's renders may draw a page without the strip, so the page itself shows whole. */
   const [menuScene, setMenuScene] = useState<string>();
   const [stripShown, setStripShown] = useState(true);
@@ -211,7 +210,8 @@ export function App() {
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
-          : bot !== undefined ? <Conversation onFiles={setReplyFiles} bot={bot} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
+          : bot !== undefined ? <Conversation onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
+            () => { setGuideStep("providers"); setGuide("open"); } : undefined} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>
       {guide === "open" ? (
@@ -223,8 +223,8 @@ export function App() {
             resume.current = step;
             if (view.firstRun) void bridge().guideStep?.(step);
           }}
-          botId={defaultBot?.id} pairing={view.pairing} firstRun={view.firstRun} setup={view.setup} botName={defaultBot?.name ?? "your bot"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
-          onClose={() => setGuide("closed")}
+          botId={defaultBot?.id} botFace={defaultBot?.face} pairing={view.pairing} setup={view.setup} botName={defaultBot?.name ?? "MOSS"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
+          onClose={() => { setGuide("closed"); if (defaultBot) setPage({ bot: defaultBot.id }); }}
           onDone={(created) => {
             resume.current = undefined;
             void bridge().guideStep?.("finished");
@@ -249,7 +249,7 @@ export function App() {
           onSetupGuide={() => {
             setSettings(undefined);
             const saved = resume.current ?? view.checkpoint;
-            setGuideStep(view.setup?.ready && (saved === "level" || saved === "done" || saved === "face" || saved === "sandbox" || saved === "model") ? saved : "providers");
+            setGuideStep(view.setup?.ready && (saved === "face" || saved === "model") ? saved : "providers");
             setGuide("open");
           }}
           onWatchScreen={(c) => { setSettings(undefined); setWatching(c); }}

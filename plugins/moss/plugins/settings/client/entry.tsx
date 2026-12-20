@@ -262,7 +262,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   // step and the other device's name (`pairing_changed`); removing a device is a card too (`device.revoke` answers `applied: false`
   // and its id, and the window closes Settings while the card waits).
   const [pairing, setPairing] = useState<SettingsPairing | undefined>(undefined);
-  const pairingRef = useRef<{ id: string } | undefined>(undefined);
+  const pairingRef = useRef<{ id: string; finishSetup?: () => void } | undefined>(undefined);
   const refreshDevices = (): void => void api.devices?.list().then((d) => setDevices(d), () => undefined);
   useEffect(() => {
     if (core === undefined) return;
@@ -286,6 +286,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
           case "done":
             pairingRef.current = undefined;
             setPairing({ ended: S.pairDone });
+            now.finishSetup?.();
             refreshDevices();
             break;
           case "expired":
@@ -534,7 +535,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
             onPairJoin: (code: string) => {
               void pairCall("device.pair.join", { code }).then(
                 (r: { pairingId: string; peerName?: string; words?: string[] }) => {
-                  pairingRef.current = { id: r.pairingId };
+                  pairingRef.current = { id: r.pairingId, ...(item === "setup-join" ? { finishSetup: () => props.close?.() } : {}) };
                   setPairing({ checking: true, joining: true, ...(r.peerName ? { peerName: r.peerName } : {}), ...(r.words ? { words: r.words } : {}) });
                 },
                 pairingFailed,

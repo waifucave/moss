@@ -47,8 +47,7 @@ test("a second app checks a stale sign-in again before it continues", async () =
     if (name === "welcome.providers") return { providers: [] };
     return undefined;
   }, () => {}, undefined, true);
-  expect(host.querySelector("[data-moss-welcome-step=inherit]")).not.toBeNull();
-  host.querySelector<HTMLButtonElement>(".moss-page__primary")!.click();
+  expect(host.querySelector("[data-moss-welcome-step=providers]")).not.toBeNull();
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(host.textContent).toContain("Repair sign-in");
   expect(host.querySelector("[data-moss-welcome-step=done]")).toBeNull();
@@ -82,7 +81,7 @@ test("the model picker changes effort inline and Use this saves the live shard b
   expect(host.querySelector("[data-guide-effort=medium]")?.getAttribute("aria-pressed")).toBe("true");
   await click("[data-guide-effort=high]");
   await click("[data-moss-welcome=next]");
-  await click("[data-moss-welcome=level]");
+  expect(host.querySelector("[data-moss-welcome=level]")).toBeNull();
   expect(host.querySelector("[data-moss-done-model]")).toBeNull();
   expect(host.querySelector("[aria-label='Shard creator']"), host.textContent ?? "").not.toBeNull();
   const picture = host.querySelector<HTMLImageElement>(".day-hero img")!;
@@ -100,7 +99,7 @@ test("the model picker changes effort inline and Use this saves the live shard b
   host.remove();
 });
 
-test("provider terms gate the inline sign-in and the chosen approval level goes through the guide call", async () => {
+test("provider terms gate the inline sign-in and setup never changes the approval level", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const writes: unknown[] = [];
@@ -123,10 +122,34 @@ test("provider terms gate the inline sign-in and the chosen approval level goes 
   await press("[data-moss-signin]");
   await press("[data-moss-welcome=next]");
   await press("[data-moss-welcome=next]");
-  await press(".day-choice:last-child");
-  await press("[data-moss-welcome=level]");
-  expect(writes).toEqual([{ id: "studio", index: 0 }, { level: "read-only" }]);
+  expect(host.querySelector("[data-moss-welcome-step=shard]")).not.toBeNull();
+  expect(writes).toEqual([{ id: "studio", index: 0 }]);
   unmountCreator(host);
   await new Promise(resolve => setTimeout(resolve, 30));
+  host.remove();
+});
+
+test("pairing stays available from welcome through the shard without changing settings", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  for (const step of ["welcome", "providers", "model", "shard"]) {
+    const calls: string[] = [];
+    let joins = 0;
+    await showWelcome(host, k => k, async (name, args) => {
+      if (name === "welcome.step" && !args) return step;
+      if (name === "welcome.setup") return { ready: step !== "welcome", providers: ["studio"], default: { model: "studio/text" } };
+      if (name === "welcome.models") return { models: [{ id: "studio/text", name: "Text", provider: "studio", providerName: "Studio" }] };
+      if (name === "welcome.providers") return { providers: [] };
+      if (name === "welcome.shard" && !args) return "session-5";
+      calls.push(name);
+    }, () => {}, undefined, true, () => { joins++; });
+    expect(host.querySelector("section")?.dataset.mossWelcomeStep).toBe(step);
+    host.querySelector<HTMLButtonElement>("[data-moss-welcome=join]")!.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(joins).toBe(1);
+    expect(calls.filter(n => n !== "welcome.step")).toEqual(["page.close"]);
+    unmountCreator(host);
+  }
+  await new Promise(resolve => setTimeout(resolve, 25));
   host.remove();
 });

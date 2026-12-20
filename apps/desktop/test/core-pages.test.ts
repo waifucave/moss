@@ -275,8 +275,7 @@ test("the guide reads and writes only the editable shard on this computer", asyn
   expect(c.calls.filter(x => x.method === "settings.set").map(x => x.params)).toEqual([{ computer: "Here", id, value }]);
 });
 
-test("a ready home only welcomes a genuinely new sibling, and dismissal is shared", () => {
+test("a ready home never opens the guide, and dismissal is shared", () => {
   expect(guideOpens({ ready: true, dismissed: false })).toBe(false);
-  expect(guideOpens({ ready: true, dismissed: false }, true)).toBe(true);
-  expect(guideOpens({ ready: true, dismissed: true }, true)).toBe(false);
+  expect(guideOpens({ ready: true, dismissed: true })).toBe(false);
 });

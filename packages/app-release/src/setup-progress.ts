@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const steps = ["welcome", "source", "providers", "model", "sandbox", "level", "done", "face", "relay", "join", "inherit", "finished"] as const;
+const steps = ["welcome", "source", "providers", "model", "sandbox", "level", "done", "face", "relay", "join", "shard", "inherit", "finished"] as const;
 export type Checkpoint = typeof steps[number];
 function valid(step: unknown): step is Checkpoint {
   return typeof step === "string" && steps.some(value => value === step);

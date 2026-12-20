@@ -157,3 +157,4 @@
 .day-guide .ma2-face + p { font-size:12px; }
 .day-guide .moss-page__field[data-moss-relay] { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; align-items:center; }
 .day-guide .moss-page__field[data-moss-relay] span { grid-column:2; }
+.day-guide button.day-pair { flex:none; align-self:center; font-size:13px; padding:4px; }

@@ -853,7 +853,7 @@ export function SettingsModal(props: SettingsModalProps) {
         {!props.pairing && <button type="button" className="cl-settings__button" onClick={onClose}>Skip for now</button>}
         {props.onOpenSetup && (!props.pairing || props.pairing.ended !== undefined) &&
           <button type="button" className="cl-settings__button" onClick={props.onOpenSetup}>
-            {props.pairing?.ended === S.pairDone ? "Review this environment’s setup" : "Set up separately"}
+            Set up separately
           </button>}
       </div>
     </section>;
