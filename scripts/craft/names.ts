@@ -14,6 +14,22 @@ export const FORBIDDEN: readonly { name: string; re: RegExp }[] = [
   { name: "an update check's endpoint", re: /releases\/latest|artcraft-services|craft-launcher/g },
 ];
 
+/** A batch-2 editor's own display name, forbidden in its own build folder (`craft-<id>-web`): inside MOSS the
+ *  panel is MOSS's, and a visible upstream name (a welcome tour, an About title) is a name out however it is drawn.
+ *  FigCraft and GridCraft keep the list above until their own sweeps. */
+export const EDITOR_NAMES: Readonly<Record<string, string>> = {
+  vectorcraft: "VectorCraft",
+  pdfcraft: "PdfCraft",
+  lightcraft: "LightCraft",
+};
+
+/** The forbidden list for one output folder: the shared marks, plus its own editor's display name. */
+export function forbiddenFor(dir: string): readonly { name: string; re: RegExp }[] {
+  const m = /^craft-([a-z]+)-web$/.exec(basename(dir));
+  const display = m !== null ? EDITOR_NAMES[m[1]!] : undefined;
+  return display === undefined ? FORBIDDEN : [...FORBIDDEN, { name: display, re: new RegExp(display, "g") }];
+}
+
 /** The files that must name the upstream authors: the licences, the notices and MOSS's own line. */
 export const NOTICE_FILE = /^(LICENSE|NOTICE|COPYING)([-._].*)?$|^MOSS-NOTICE\.txt$/i;
 
@@ -49,11 +65,12 @@ function around(bytes: Uint8Array, at: number, len: number): string {
 export function nameHits(dirs: readonly string[]): Hit[] {
   const hits: Hit[] = [];
   for (const dir of dirs) {
+    const forbidden = forbiddenFor(dir);
     for (const file of statSync(dir).isDirectory() ? files(dir) : [dir]) {
       if (NOTICE_FILE.test(basename(file))) continue;
       const bytes = readFileSync(file);
       const text = bytes.toString("latin1");
-      for (const f of FORBIDDEN) {
+      for (const f of forbidden) {
         for (const m of text.matchAll(f.re)) hits.push({ file, offset: m.index ?? 0, name: f.name, context: around(bytes, m.index ?? 0, m[0].length) });
       }
     }
