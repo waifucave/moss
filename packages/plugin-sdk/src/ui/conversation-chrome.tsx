@@ -48,6 +48,6 @@ export function ConversationEdge() {
     display: "var(--cl-edge-display, none)", flex: "none", pointerEvents: "none", position: "relative",
     height: `calc(var(--cl-underlap) + ${rise})`, marginTop: `calc(0px - ${rise})`, marginBottom: "calc(0px - var(--cl-underlap))",
     background: `linear-gradient(transparent, var(--cl-ground) var(--cl-edge-stop, 22px),
-      color-mix(in srgb, var(--cl-ground) 88%, transparent) calc(${rise} + 18px), var(--cl-ground))`,
+      var(--cl-ground) ${rise}, color-mix(in srgb, var(--cl-ground) 96%, transparent) calc(${rise} + 32px), var(--cl-ground))`,
   }} />;
 }
