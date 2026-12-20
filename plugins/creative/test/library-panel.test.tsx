@@ -21,7 +21,7 @@ afterEach(() => {
 
 /** The bundled editor's manifest answer (findBundled reads moss-editor.json by fetch). */
 function bundledManifest(o: { pending?: Promise<Response> } = {}) {
-  const m = spyOn(globalThis, "fetch").mockImplementation((() => o.pending ?? Promise.resolve(Response.json({ editor: LIBRARY.id, version: LIBRARY.version, boot: "moss-boot.js", glue: "lightcraft_web.js", wasm: "lightcraft_web_bg.wasm" }))) as typeof fetch);
+  const m = spyOn(globalThis, "fetch").mockImplementation((() => o.pending ?? Promise.resolve(Response.json({ editor: LIBRARY.id, version: LIBRARY.version, boot: "moss-boot.js", glue: "lightcraft_web.js", wasm: "lightcraft_web_bg.wasm" }))) as unknown as typeof fetch);
   manifests.push(m);
   return m;
 }
