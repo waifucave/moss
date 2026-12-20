@@ -42,7 +42,7 @@ import { APP_ICON_ROTATE_MS, appIconDirs, appIconFile, nextAppIcon, parseAppIcon
 import { fileVault, isOwnKeyCard, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
 import { PresenceReporter } from "./presence";
-import { answerPress, cardHeight, PressRecord, refusalWords, windowPointOf, writeRefusalWords, type WriteTake } from "./press";
+import { answerPress, CardFrameHeights, PressRecord, refusalWords, windowPointOf, writeRefusalWords, type WriteTake } from "./press";
 import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed-miss";
 import { watchSealedDraw, type RedrawDeps } from "./sealed-redraw";
 import { coverOfPress, loadWindowList, windowIdOfMediaSource, type WindowList } from "./overlap";
@@ -1373,8 +1373,7 @@ function sealedSender(event: IpcMainEvent | IpcMainInvokeEvent, token: unknown):
   return { token: t, key, frame: `${f.processId}:${f.routingId}`, windowId: w.id };
 }
 
-/** The heights MOSS gave each card's frame. */
-const cardHeights = new Map<string, number>();
+const cardHeights = new CardFrameHeights();
 
 /** The OS-wide half of the overlap check (overlap.ts, R12): which of our programs' windows lies over the place the person
  *  just pressed in MOSS's window (another app's window never counts), named by which, or undefined. With no window list
@@ -1522,14 +1521,18 @@ function wireSealed(): void {
   });
   ipcMain.on("moss:sealed-size", (event, a: { token?: unknown; height?: unknown }) => {
     const s = sealedSender(event, a?.token);
-    const cardId = s === undefined ? undefined : sealed.cardOf(s.token);
-    if (cardId === undefined || typeof a.height !== "number" || !Number.isFinite(a.height)) return;
-    const next = cardHeight(cardHeights.get(cardId), a.height);
-    if (next === undefined) return;
-    cardHeights.set(cardId, next);
-    while (cardHeights.size > 64) cardHeights.delete(cardHeights.keys().next().value!);
-    mainWindow?.webContents.send("moss:card-height", cardId, next);
-    menuPanel?.window?.webContents.send("moss:card-height", cardId, next);
+    if (!s || typeof a.height !== "number" || !Number.isFinite(a.height)) return;
+    const cardId = sealed.cardOf(s.token);
+    if (!cardId) return;
+    const next = cardHeights.report(s.token, a.height);
+    if (next !== undefined) event.sender.send("moss:card-height", cardId, next);
+  });
+  // Paint is a presentation signal only. It never credits a press or changes answer readiness.
+  ipcMain.on("moss:sealed-painted", (event, a: { token?: unknown }) => {
+    const s = sealedSender(event, a?.token);
+    if (!s || sealed.elementOf(s.token) !== OWN_ELEMENT) return;
+    const cardId = sealed.cardOf(s.token);
+    if (cardId) event.sender.send("moss:card-painted", cardId);
   });
   ipcMain.handle("moss:sealed-review", async (event, a: { token?: unknown; peek?: unknown }) => {
     const s = sealedSender(event, a?.token);

@@ -480,6 +480,7 @@ export interface MossBridge {
   onPictureFrame(fn: (frame: PictureFrameView) => void): () => void;
   /** A card's sealed frame for this window: its single-use `moss-sealed://` URL, or undefined. */
   cardFrame(cardId: string): Promise<string | undefined>;
+  onCardPaint?(fn: (cardId: string) => void): () => void;
   onCardHeight(fn: (cardId: string, height: number) => void): () => void;
   /** Why a press on a card's button was refused, in plain words, to show beside the card. */
   onCardSaid(fn: (cardId: string, words: string) => void): () => void;

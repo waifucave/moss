@@ -2,6 +2,7 @@
 // `__MOSS_TEST_BUILD__`, so a real build carries neither): the UI test's smoke (draw the window offscreen against the
 // test's engine, write what it drew, quit) and the renders for the owner (scene by scene, light and dark, two sizes,
 // PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
+import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { app, nativeTheme, type BrowserWindow } from "electron";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -745,7 +746,9 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       nativeTheme.themeSource = theme;
       for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : readme ? SIZES.slice(0, 1) : SIZES) {
         win.setContentSize(size.width, size.height);
-        for (const scene of scenesFor(only)) {
+        const scenes = scenesFor(only).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
+          ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
+        for (const scene of scenes) {
           if (scene.account !== undefined) {
             // The engine answers signed out from the next read: the window reads it afresh.
             writeFileSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), "signed-out");
@@ -769,8 +772,21 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             await sleep(1_500);
           }
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})`).catch(() => undefined);
-          // Let the conversation load, the sealed card frames draw and the faces settle.
-          await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
+          let approvalReport = "";
+          const menuCard = scene.name.startsWith("menu-bar-card") && process.env.MOSS_RENDER_MEASURE !== "1";
+          if (menuCard) {
+            // Wait for this newly mounted document, not the last card of the same ID.
+            // Answer readiness requires a real pointer and is independent of paint.
+            const start = Date.now();
+            const laidOut = await until(async () => cardFits(await cardLayout(win)), 10000);
+            if (!laidOut) scriptFailed = true;
+            approvalReport = laidOut ? ` | approval ready in ${Date.now() - start} ms` : " | approval layout timed out";
+            const composited = laidOut && await awaitMenuComposite(win);
+            if (!composited) scriptFailed = true;
+            approvalReport += composited ? `, composited in ${Date.now() - start} ms` : ", missing parent frame";
+            // Sample once after a full opening interval. A blank card fails the picture.
+            await sleep(360);
+          } else await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
           if (scene.jump) {
             // The fake engine sends a real activity change or reply after we leave the end.
             const top = await win.webContents.executeJavaScript(`(() => {
@@ -825,6 +841,13 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             }
           }
           const image = await win.webContents.capturePage(scene.go.menu === "flight" ? { x: 0, y: 0, width: 720, height: 750 } : scene.go.menu === "marks" ? { x: 0, y: 0, width: 720, height: 440 } : scene.go.menu ? { x: 0, y: 0, width: 480, height: scene.go.menu === "fern" ? 240 : 570 } : undefined);
+          if (menuCard) {
+            const layout = await cardLayout(win);
+            const ink = cardInk(image, layout, theme === "dark");
+            const readable = cardFits(layout) && ink.header >= 100 && ink.buttons >= 100;
+            if (!readable) scriptFailed = true;
+            approvalReport += `, ${layout?.box.height ?? 0}px, heading ${ink.header}, actions ${ink.buttons}, ${readable ? "readable" : "missing content"}`;
+          }
           if (theme === "dark") {
             // Check the actual capture, including after reloads and Settings reads. Sample across the
             // window so a glyph, face or floating panel cannot stand in for the background.
@@ -851,7 +874,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             })()`)) { scriptFailed = true; console.error("The return button did not reach the end in " + scene.name); }
             if (scene.jump === "answer") writeFileSync(join(o.dir, TURN_FILE), `reset ${theme} ${size.name}`);
           }
-          o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})`);
+          o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})${approvalReport}`);
           if (held !== undefined && scene.pointer !== undefined) {
             // The drag ends; a double click puts the default back (the check reads it), and the pointer leaves for the next scene.
             win.webContents.sendInputEvent({ type: "mouseUp", x: held.x, y: held.y, button: "left", clickCount: 1 });

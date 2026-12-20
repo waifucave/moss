@@ -48,7 +48,7 @@ export function MenuPreview({ scene }: { scene: string }) {
       </div>)}
     </div>
     <div style={{ position: "absolute", top: 24, left: 70, backdropFilter: "blur(18px)", borderRadius: 16, overflow: "hidden" }}>
-      {scene === "code" ? <CodePreview /> : <MenuPanel preview={scene} />}
+      {scene === "code" ? <CodePreview /> : <MenuPanel preview={scene.startsWith("juniper-") ? "juniper" : scene} />}
     </div>
   </div>;
 }
