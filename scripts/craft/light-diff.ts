@@ -465,6 +465,11 @@ edit("crates/ui-egui/src/moss.rs", [
         set(&mut t.skeleton, c("surface.sunken").or_else(|| c("surface.control")));`],
 ]);
 
+// --- 0012: the welcome tour's pages carry no upstream name either (the tour itself is off in the panel) ---
+edit("crates/ui-egui/src/dialogs.rs", [
+  ['"Welcome to LightCraft"', '"Welcome"'],
+]);
+
 if (misses.length > 0) {
   console.log("[light-diff] MISSES:");
   for (const m of misses) console.log(`[light-diff] ${m}`);
