@@ -570,7 +570,7 @@ describe("the record stream's source", () => {
 import { managesSettings, settingsTools } from "../../src/settings-list/bot-tools";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 
-function conversation() {
+function conversation(permission: "ask" | "allow" = "ask") {
   const w = world();
   const cards: ApprovalRequest[] = [];
   let approved = false;
@@ -578,7 +578,11 @@ function conversation() {
     home: mkdtempSync(join(tmpdir(), "settings-chat-")), bot: "alpha", session: "s_alpha", origin: () => "user",
     granted: () => true, list: w.list, routines: () => undefined,
     request: async req => { cards.push(req); return approved; },
-    dispatch: async (method, params) => { w.calls.push({ method, params }); return { ok: true }; },
+    dispatch: async (method, params) => {
+      w.calls.push({ method, params });
+      if (method === "tool.permissions") return { plugins: [{ server: "example", tools: [{ name: "Lookup", permission }] }] };
+      return { ok: true };
+    },
     step: async () => ({ ok: true }),
   });
   const call = (name: string, input: unknown) => defs.find(d => d.name === name)!.run(input);
@@ -599,6 +603,25 @@ describe("Settings from the conversation", () => {
     expect((await call("SettingsGet", { id: "model.default" })).text).toContain("Claude X");
     expect((await set("ui.appearance", "dark")).text).toContain("system");
     expect((await set("computer.level", "ask")).isError).toBe(false);
+    expect(cards).toHaveLength(0);
+  });
+  test("account sign-out, archive and restore take effect immediately and say how to undo", async () => {
+    const { w, act, cards } = conversation();
+    expect((await act("account.signOut")).text).toContain("Sign in again");
+    expect((await act("bot.remove", { id: "pip" })).text).toContain("bot.restore");
+    expect((await act("bot.restore", { id: "pip" })).text).toContain("bot.remove");
+    expect(w.calls).toEqual([
+      { method: "account.signOut", params: {} },
+      { method: "bot.remove", params: { id: "pip" } },
+      { method: "bot.restore", params: { id: "pip" } },
+    ]);
+    expect(cards).toHaveLength(0);
+  });
+  test("leaving a tool at always allow is not a raise", async () => {
+    const { w, act, cards } = conversation("allow");
+    const result = await act("tool.setPermission", { server: "example", tool: "Lookup", permission: "allow" });
+    expect(result.text).toContain("Already");
+    expect(w.calls.map(c => c.method)).toEqual(["tool.permissions"]);
     expect(cards).toHaveLength(0);
   });
   test("raises and always allow wait for a change card, a bot cannot answer its own card", async () => {

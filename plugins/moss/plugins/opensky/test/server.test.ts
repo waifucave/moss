@@ -124,7 +124,7 @@ describe("the OpenSky stdio server, started as the engine starts it", () => {
     const list = await s.call("tools/list") as { result: { tools: { name: string; annotations?: Record<string, unknown> }[] } };
     const names = list.result.tools.map((t) => t.name);
     expect(names).toEqual(["js", "js_reset"]);
-    console.log(`[opensky evidence] tools/list: ${JSON.stringify(names)} (the model sees ${names.map((n) => `mcp__opensky__${n}`).join(", ")})`);
+    console.log(`[opensky evidence] tools/list: ${JSON.stringify(names)} (the router sees ${names.map((n) => `mcp__opensky__${n}`).join(", ")})`);
 
     // A js call reaches the helper over the socket the manifest names, and only there.
     const js = await s.call("tools/call", { name: "js", arguments: { code: "nodeRepl.write(JSON.stringify((await cua.listApps()).map((a) => a.displayName)))" } }, 30_000) as { result: { content: { type: string; text?: string }[]; isError?: boolean } };

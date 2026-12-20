@@ -67,6 +67,7 @@ import { mossSessions } from "../sessions";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote } from "./plugin-mcp";
+import { botModelNames } from "./model-tool-names";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
@@ -522,6 +523,7 @@ export interface IncarnationLife {
 }
 
 interface Incarnation {
+  names: ReturnType<typeof botModelNames>;
   query: Query;
   life: IncarnationLife;
   /** What this incarnation's plugin tool results showed, waiting for their `tool_result` (`ToolDisplays`). */
@@ -1157,9 +1159,9 @@ export class BotSessionDriver implements SessionDriver {
     return names;
   }
 
-  #promptServers(servers: readonly BotMcpServer[]): PromptMcpServer[] {
+  #promptServers(servers: readonly BotMcpServer[], names: ReturnType<typeof botModelNames>): PromptMcpServer[] {
     return servers.map((s) => ({
-      plugin: s.plugin, server: s.server,
+      plugin: s.plugin, server: names.group(s),
       ...(s.instructions === undefined ? {} : { instructions: s.instructions }),
       ...(s.computers === undefined ? {} : { computers: s.computers }),
       ...(s.reachable === undefined ? {} : { reachable: s.reachable }),
@@ -2109,7 +2111,12 @@ export class BotSessionDriver implements SessionDriver {
       this.#log(`bot driver ${ctx.sessionId}: ${r.plugin}'s MCP server ${r.server} is left out: ${holder} holds that name`);
     }, this.#reservedNames());
     const servers = all.filter((s) => !refused.has(`${s.plugin}\u0000${s.server}`));
-    const promptServers = this.#promptServers(servers);
+    const origin = () => this.#origin;
+    const mcpServers: Record<string, McpServerConfig> = {};
+    // The core tools, and `Glossary` over everything the session has (spec §6.8): it loads the on-demand tools.
+    const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME).map((t) => this.#endTurnAware(t));
+    const names = botModelNames(merged, [...BOT_BUILTIN_TOOLS, ...others().map(t => t.name)]);
+    const promptServers = this.#promptServers(servers, names);
     // The person's read rules this runtime holds (read with the sandbox at the turn's start, or now for a direct open).
     const person = hostSandbox !== undefined ? hostSandbox.person : this.#d.readRules?.();
     this.#builtPerson = person?.signature;
@@ -2124,12 +2131,9 @@ export class BotSessionDriver implements SessionDriver {
       mcpServers: promptServers,
     });
     this.#builtMcp = mcpFingerprint(promptServers);
-    const origin = () => this.#origin;
-    const mcpServers: Record<string, McpServerConfig> = {};
-    // The core tools, and `Glossary` over everything the session has (spec §6.8): it loads the on-demand tools.
-    const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME).map((t) => this.#endTurnAware(t));
     const glossary = glossaryTool({
-      tools: () => [...ON_DEMAND_BUILTINS, ...others(), ...mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((s) => s.tools.map((t) => ({ name: `mcp__${s.server}__${t.name}`, ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema })))],
+      modelName: names.model,
+      tools: () => [...ON_DEMAND_BUILTINS, ...others(), ...mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((s) => s.tools.map((t) => ({ name: names.model(`mcp__${s.server}__${t.name}`), ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema })))],
       ...(this.#d.registry === undefined ? {} : { registry: this.#d.registry }),
       // A plugin's skills and agent definitions reach the session its `scope` serves (`servesScope`: an `agents` plugin's
       // no bot's, an `own-bot` one's only its own bot's) and, for an agent's or a coding session, only from plugins whose
@@ -2319,6 +2323,7 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#stopped) throw new Error("the session was stopped while its runtime was starting");
     // The runtime's lock key follows the session's computers from its first call (and again for a runtime opened anew).
     await this.#door?.applyRuntimeHints();
+    names.bind(options);
     const q = blocking("bot runtime: query start", () => (this.#d.query ?? sdkQuery)({ prompt: queue, options }));
     this.#generation += 1;
     let claimed = 0;
@@ -2328,11 +2333,11 @@ export class BotSessionDriver implements SessionDriver {
       checkpoint: { begin: () => "begun", complete: () => undefined },
       now: () => new Date().toISOString(),
       log: { warn: (message, fields) => this.#log(`bot driver ${ctx.sessionId}: ${message} ${fields === undefined ? "" : JSON.stringify(fields)}`.trim()) },
-      toolDisplayTitle: (name) => titles.get(name),
+      toolDisplayTitle: (name) => titles.get(names.host(name)),
       takeToolDisplay: (callId) => displays.take(callId),
       takeToolApp: (callId) => apps.take(callId),
     });
-    const inc: Incarnation = { query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
+    const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
     return inc;
@@ -2465,8 +2470,9 @@ export class BotSessionDriver implements SessionDriver {
       this.#rebuild = true;
       void this.#hooks.compactAfter(this.#hookSession).catch(() => {});
     }
-    for (const e of batch.broadcast) this.#emit(e as never);
-    for (const e of batch.persist) this.#emit(e as never);
+    for (const events of [batch.broadcast, batch.persist]) {
+      for (const e of events) this.#emit(e.type === "tool_call" ? { ...e, name: inc.names.host(e.name) } : e as never);
+    }
     // The runtime's own turn `#promptHold` ended for the host: its wake goes now, and its result is no host turn's.
     if (main && msg.type === "result" && msg.terminal_reason === "hook_stopped" && inc.wakes.length > 0) {
       const w = inc.wakes.shift()!;
@@ -2860,7 +2866,7 @@ export class BotSessionDriver implements SessionDriver {
     const hs = this.#hookSession;
     // Interrupted while its input went through the hooks: nothing is pushed, and what a reopen carried waits for the next turn.
     if (ctl.signal.aborted) return { reason: "interrupted" };
-    const nowServers = this.#promptServers(keptServers(this.#mcpServers(), this.#reservedNames()));
+    const nowServers = this.#promptServers(keptServers(this.#mcpServers(), this.#reservedNames()), inc.names);
     const mcpNote = mcpChangesSince(this.#builtMcp, nowServers);
     const carried = this.#carry.splice(0);
     // Background tasks a runtime that went away took with it (`#tasksCutOff`): said once, cleared when this turn's input
