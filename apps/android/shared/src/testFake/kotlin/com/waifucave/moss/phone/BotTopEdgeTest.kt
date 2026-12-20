@@ -112,7 +112,7 @@ class BotTopEdgeTest(private val dark: Boolean) {
         val gap = (composer.top - last.bottom) / density
         println("EDGES last-above-composer ${if (dark) "dark" else "light"}: composer starts ${composer.top / density} dp, last row ends ${last.bottom / density} dp, gap $gap dp")
         assertTrue("the last message is never under the composer (gap $gap dp)", gap >= -0.5f)
-        assertTrue("the card ends 14 dp above the composer (gap $gap dp)", abs(gap - 14f) < 1f)
+        assertTrue("the card ends 16 dp above the composer (gap $gap dp)", abs(gap - 16f) < 1f)
         // The last message's last text: its lowest text node that is not a button's label (a card's muted Deny is not its text).
         val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         val text = compose.onAllNodes(

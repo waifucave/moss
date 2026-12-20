@@ -6,6 +6,7 @@ import com.waifucave.moss.phone.model.DeliveryTracker
 import com.waifucave.moss.phone.model.DeliveryWords
 import com.waifucave.moss.phone.model.MarkChange
 import java.io.File
+import com.waifucave.moss.phone.model.ConversationKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
@@ -13,6 +14,21 @@ import org.junit.Test
 
 /** The mark on the person's own message over a log's events (the desktop's `project.ts` rules), in the phone's words. */
 class DeliveryTest {
+    @Test fun seenRequiresAnExplicitAcknowledgementAndOnlyTheNewestBotMessageShowsIt() {
+        val t = DeliveryTracker(recordTaken = true)
+        assertNull(t.message(1, false))
+        t.turnStarted(listOf(1), 2)
+        val seen = requireNotNull(t.mark(1))
+        assertEquals("Seen", seen.visible(ConversationKind.bot, true)?.label)
+        assertNull(seen.visible(ConversationKind.bot, false))
+        assertNull(seen.visible(ConversationKind.codingSession, true))
+        t.delivery(listOf(1), DeliveryChange.notDelivered, "failed", 4)
+        t.delivery(listOf(1), DeliveryChange.taken, null, 3)
+        assertEquals(Delivery.NotDelivered("failed"), t.mark(1)?.visible(ConversationKind.bot, true))
+        t.delivery(listOf(7), DeliveryChange.taken, null, 9)
+        assertEquals(Delivery.Taken, t.message(7, true))
+    }
+
     @Test fun queuedThenTakenRemovesTheMark() {
         val t = DeliveryTracker()
         assertEquals(Delivery.Queued, t.message(12, queued = true))

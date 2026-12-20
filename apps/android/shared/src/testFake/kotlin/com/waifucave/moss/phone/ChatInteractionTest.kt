@@ -85,6 +85,15 @@ class ChatInteractionTest {
         return c
     }
 
+    @Test fun onlyTheLatestAcknowledgedMessageIsReadAsSeen() {
+        val c = chat(top = false)
+        compose.runOnIdle { c.hear("s_alpha", ChatMessage("seen-a", MessageRole.user, "First", SampleData.now + 1, delivery = Delivery.Taken)) }
+        compose.onNodeWithContentDescription("You: First. Seen").assertIsDisplayed()
+        compose.runOnIdle { c.hear("s_alpha", ChatMessage("seen-b", MessageRole.user, "Second", SampleData.now + 2)) }
+        compose.onNodeWithContentDescription("You: First. Seen").assertDoesNotExist()
+        compose.onNodeWithContentDescription("You: Second").assertIsDisplayed()
+    }
+
     @Test fun incomingActivityKeepsTheReadersPlaceUntilTheyJump() {
         val c = chat()
         val first = compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?")

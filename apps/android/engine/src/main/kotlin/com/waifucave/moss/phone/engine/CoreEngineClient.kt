@@ -468,7 +468,7 @@ class CoreEngineClient(
 
     /** The marks of each followed conversation's own messages (`DeliveryTracker`). */
     private val trackers = HashMap<String, DeliveryTracker>()
-    private fun tracker(session: String): DeliveryTracker = synchronized(this) { trackers.getOrPut(session) { DeliveryTracker() } }
+    private fun tracker(session: String): DeliveryTracker = synchronized(this) { trackers.getOrPut(session) { DeliveryTracker(recordTaken = app == PhoneApp.moss) } }
 
     /** An item's part in the delivery marks: a user message is noted as it arrived; a `turn_started` or `message_delivery` changes the marks. */
     private fun observe(i: SessionItem): List<MarkChange> {
