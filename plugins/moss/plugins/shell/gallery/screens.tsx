@@ -338,7 +338,7 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
     config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: APPROVAL_PENDING, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] } },
   },
   { id: "languages", title: "The language chooser", notes: "Each language in itself and in English; the current one checked.", config: { start: { route: { route: "settings", params: { section: "languages" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
-  { id: "approval-answered", title: "The approval answered", notes: "The same conversation after the answer: the card reads as answered, and the status line is back over the composer (it is not drawn while a card waits).", config: { start: { route: CODE_TAB }, world: { transcripts: { "session-panels": { items: APPROVAL_ANSWERED } } } } },
+  { id: "approval-answered", title: "The approval answered", notes: "The card shows the answer. The composer stays clear of a status line.", config: { start: { route: CODE_TAB }, world: { transcripts: { "session-panels": { items: APPROVAL_ANSWERED } } } } },
   {
     id: "approval",
     title: "A pending approval",
@@ -458,8 +458,8 @@ const PANEL_BAR: { id: string; title: string; notes: string; width: number; heig
   { id: "panel-tabs-1440", title: "One panel, four mixed tabs, a wide window", notes: "The same four tabs in a wide window.", width: 1440, height: 900, config: ownPanels({ panels: ["diff", "terminal", "files", "office#sheets"] }) },
 ];
 
-// The strip of open sessions in the top bar (SessionTabs): one tab, five, so many that they narrow and scroll, the status line at the
-// bottom of the transcript, and the start page's fixed tab selected. Each in two window sizes. The sessions are the world's own; the
+// The strip of open sessions in the top bar (SessionTabs): one tab, five, so many that they narrow and scroll,
+// and the start page's fixed tab selected. Each in two window sizes. The sessions are the world's own; the
 // many are a screen's own (`extraSessions`), their titles of every length.
 const FIVE = ["session-panels", "session-hub", "session-docs", "session-spread", "session-icons"];
 const MANY_TITLES = [
