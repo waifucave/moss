@@ -1918,6 +1918,13 @@ jobs:
         if: ${{ !cancelled() && env.VERIFY == 'true' }}
         run: bun run verify:runtimes
 
+      # The idle daemon's wakeup cost (scripts/check-idle-wakeups.ts): boots an isolated daemon on a temp home,
+      # settles, and holds interrupt wakeups to its limit. Its printed windows are the before/after numbers for
+      # any poll slowed or paused for idleness.
+      - name: Daemon idle wakeups
+        if: ${{ !cancelled() && env.VERIFY == 'true' }}
+        run: bun run check:idle-wakeups
+
   # The core suite on Linux, in three shards: every test file but the macOS ones (*.darwin.test.ts), with the mixed
   # files' darwinTest/darwinDescribe tests skipping. On a private Secret Service (the OS secret store the harness's
   # throwaway stores use), with bubblewrap for the Bash fence and a git identity for the tests' throwaway repos.

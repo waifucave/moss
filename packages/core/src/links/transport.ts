@@ -31,7 +31,7 @@ import { toBase64Url } from "../identity/bytes";
 import { decode, encode } from "./codec";
 import { mountTrace, mountTraceOn } from "../mount/trace";
 import { FrameReader, frame } from "./frames";
-import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS, nextRedialWaitMs } from "./timings";
+import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS, REDIAL_LADDER_MS, nextRedialWaitMs } from "./timings";
 import {
   ALPN_LINK, CLOSE_PROTOCOL, LIVE_STREAM_WINDOW, STREAM_WINDOW, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED, type DialTarget,
   type PathInfo, RESET_ABORTED, RESET_CONN_LOST, RESET_NOT_FOUND, WIRE_PRIORITY, type WireConn, type WireEndpoint,
@@ -121,7 +121,7 @@ const DEFAULTS = {
   idleTimeoutMs: LEGACY_IDLE_TIMEOUT_MS,
   helloTimeoutMs: 5_000,
   retireGraceMs: 5_000,
-  redialBackoffMs: [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000] as readonly number[],
+  redialBackoffMs: REDIAL_LADDER_MS,
   unpairedGraceMs: 60_000,
 };
 
@@ -297,7 +297,7 @@ export class MossLinkTransport implements LinkTransport {
     if (this.#closed) return;
     this.networkChanges++;
     this.#o.wire.networkChanged();
-    for (const l of this.#links.values()) if (l.wanted && !l.revoked) l.redialNow({ restartFastWindow: true });
+    for (const l of this.#links.values()) if (l.wanted && !l.revoked) l.redialNow();
   }
 
   async close(): Promise<void> {
@@ -423,15 +423,22 @@ export class MossLinkTransport implements LinkTransport {
     l.shutdown(CLOSE_REVOKED, "the device was revoked");
   }
 
+  /** @internal A session was adopted: the tick runs only while sessions live (its work is their keepalives and
+   *  silence closes), so adoption starts it again. */
+  sessionAdopted(): void { this.#schedule(); }
+
   #schedule(): void {
-    if (this.#closed) return;
+    if (this.#closed || this.#tick !== undefined) return;
     const every = Math.max(250, Math.floor(Math.min(this.#o.keepaliveMs, this.#o.directKeepaliveMs) / 2));
     const due = this.#o.clock.monotonic() + every;
     this.#tick = this.#o.clock.setTimeout(() => {
+      this.#tick = undefined;
       // How late this check itself ran: after a stall of THIS engine's loop the peer's bytes may sit unread.
       const late = Math.max(0, this.#o.clock.monotonic() - due);
       for (const l of this.#links.values()) l.tick(late);
-      this.#schedule();
+      // Nothing connected: the tick has no session to keep alive or close for silence, so it stops here and the
+      // next adoption starts it again. An idle engine with its links down pays no tick a second for that.
+      if ([...this.#links.values()].some((l) => l.sessions.size > 0)) this.#schedule();
     }, every);
   }
 }
@@ -621,6 +628,7 @@ class PeerLink implements Link {
       return;
     }
     this.sessions.add(s);
+    this.#t.sessionAdopted();
     this.lastSeq = Math.max(this.lastSeq, s.seq);
     const wasUp = this.#best !== undefined;
     // The peer's engine started again while this side still held the link as up (it was gone and back before the silence
@@ -709,12 +717,12 @@ class PeerLink implements Link {
     this.#changed();
   }
 
-  redialNow(o: { restartFastWindow?: boolean } = {}): void {
-    // This computer woke or changed network: the fast redial window begins again, from the early ladder.
-    if (o.restartFastWindow === true) {
-      this.#windowStart = this.#t.opts.clock.monotonic();
-      this.#attempt = 0;
-    }
+  redialNow(): void {
+    // A reset event dials at once and starts the ladder and the fast window again: this computer woke or changed
+    // network, or a person's action dialled now (`dialNow`). A device that has been unreachable long enough to be
+    // at the ladder's ceiling wait is therefore retried within seconds of any of those, not after the ceiling.
+    this.#windowStart = this.#t.opts.clock.monotonic();
+    this.#attempt = 0;
     this.#fullDueAt = undefined;
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);

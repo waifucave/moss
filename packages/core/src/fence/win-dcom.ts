@@ -242,6 +242,55 @@ export function registerReapTaskArgs(o: { exe: string; ownerSid: string }): read
   return psEncodedArgs(script);
 }
 export function runReapTaskArgs(ownerSid: string): readonly string[] { return ["schtasks", "/run", "/tn", reapTaskName(ownerSid)]; }
+
+/** `sandbox status`'s look at the reap task: `schtasks` itself, not a PowerShell `Get-ScheduledTask`. A cold
+ *  PowerShell (the ScheduledTasks module over CIM) takes most of a status child's 30 s on a loaded machine, and its
+ *  failure then read as "the reap task is missing" (run 50475905749: every member ready, the COM block whole, and
+ *  status not ready because that one lookup failed). `schtasks.exe` answers in well under a second, and its
+ *  failures say which failure it was: see `parseReapTaskQuery`. The verbose CSV row's fields are positional
+ *  (host, task name, next run, status, logon mode, last run, last result, author, task to run, start in, comment,
+ *  scheduled-task state, …), as the reset task's row is read in win-fenced.ts. */
+export function reapTaskQueryArgs(ownerSid: string): readonly string[] { return ["schtasks", "/query", "/tn", reapTaskName(ownerSid), "/fo", "csv", "/v", "/nh"]; }
+
+/** What a reap-task lookup answered, told apart: the task is there (and its status word), there but disabled, not
+ *  there (`schtasks` says it cannot find it), or the lookup itself failed (an exit, a timeout's 124, output that
+ *  does not parse) — `detail` then carries what the lookup said, so status reports the failure instead of calling
+ *  the task missing. */
+export type ReapTaskLookup = { kind: "present"; status: string } | { kind: "disabled"; status: string } | { kind: "missing" } | { kind: "failed"; detail: string };
+
+function csvRow(line: string): string[] {
+  const fields: string[] = [];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (quoted) {
+      if (c === '"') { if (line[i + 1] === '"') { field += '"'; i++; } else quoted = false; }
+      else field += c;
+    } else if (c === '"' && field === "") quoted = true;
+    else if (c === ",") { fields.push(field); field = ""; }
+    else field += c;
+  }
+  fields.push(field);
+  return fields;
+}
+
+export function parseReapTaskQuery(code: number, out: string): ReapTaskLookup {
+  const detail = out.replace(/\s+/g, " ").trim().slice(0, 240);
+  if (code !== 0) {
+    // schtasks' own words for a task that is not there; anything else (a timeout, the scheduler unreachable, a
+    // spawn failure) is the lookup failing, never a missing task.
+    if (/cannot find/i.test(out)) return { kind: "missing" };
+    return { kind: "failed", detail: detail === "" ? `exit ${code}` : `exit ${code}: ${detail}` };
+  }
+  const line = out.split(/\r?\n/).map((l) => l.trim()).find((l) => l.startsWith('"')) ?? "";
+  const fields = line === "" ? [] : csvRow(line);
+  const status = (fields[3] ?? "").trim();
+  const scheduledState = (fields[11] ?? "").trim();
+  if (fields.length < 12 || status === "") return { kind: "failed", detail: detail === "" ? "schtasks answered with no task row" : `schtasks' answer didn't parse: ${detail}` };
+  if (/disabled/i.test(status) || /disabled/i.test(scheduledState)) return { kind: "disabled", status };
+  return { kind: "present", status };
+}
 /** The file a reap request writes (its cutoff, epoch milliseconds) before it starts the reap task (the engine's start, setup's first round): only processes created before it are ended. */
 export function reapFile(poolDir: string, principal: string): string { return win32.join(poolDir, `${principal}.reap`); }
 

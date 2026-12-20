@@ -134,25 +134,31 @@ describe("which folder a peer's command gets (peerFolderFor: the local rule, mir
       peerFloor: { userHome: w.home, mossHome: w.moss, os: "macos", pathFolders: () => [] },
     });
     const go = (cwd: string, write: ToolRunContext["write"]) => e.run("Bash", { command: "make" }, { as: PEER, session: "s", callId: `c${cwd}`, cwd, treeCwd: "x", signal: new AbortController().signal, output: () => {}, ...(write ? { write } : {}) });
-    const tick = () => new Promise((r) => setTimeout(r, 30));
+    // Wait for runs to have started (their gate registered with the start), never for a fixed time: on a loaded
+    // Windows runner a run's start takes longer than 30 ms, and releasing gates by the clock then leaves a run that
+    // starts after the last release gated for ever (the 30 s test timeout, run 50475905749).
+    const untilStarted = async (count: number) => {
+      for (let i = 0; i < 2_000 && started.length < count; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(started.length).toBe(count);
+      expect([...gates.keys()].sort()).toEqual([...started].sort());
+    };
+    const releaseAll = () => { for (const g of [...gates.values()]) g(); };
     const a = go(w.project, { folder: w.project });
-    await tick();
+    await untilStarted(1);
     const b = go(other, { folder: other });
     const a2 = go(w.project, { folder: w.project });
     const nested = go(inner, { folder: inner });
     const t = go(w.project, { why: "temp-only" });
-    await tick();
+    await untilStarted(3);
     // run1 (project) and run2 (Documents) and the temp-only one run; the second in project and the nested one wait.
     expect(started.sort()).toEqual(["run1", "run2", "run3"].sort());
     gates.get("run1")!();
     await a;
-    await tick();
-    expect(started.length).toBe(4);
-    for (const g of [...gates.values()]) g();
-    await tick();
-    for (const g of [...gates.values()]) g();
-    await tick();
-    for (const g of [...gates.values()]) g();
+    await untilStarted(4);
+    // Whichever of the project runs took the folder next, letting every started run finish lets the last one start.
+    for (let i = 0; i < 2_000 && started.length < 5; i++) { releaseAll(); await new Promise((r) => setTimeout(r, 5)); }
+    expect(started.length).toBe(5);
+    releaseAll();
     await Promise.all([b, a2, nested, t]);
     expect(started.length).toBe(5);
   });

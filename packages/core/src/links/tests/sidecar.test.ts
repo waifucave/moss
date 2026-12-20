@@ -450,7 +450,11 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
     const start = async (name: string) => {
       const l = await startDeviceLinks({
         home: mkdtempSync(join(tmpdir(), "moss-h-sidecar-cc-")), store: new MemorySecretStore(), clock, self: { name }, directory,
-        sidecar: { binary: BIN, relay: "disabled", bind: "127.0.0.1:0", n0Lookup: false },
+        // The sidecar's own lines (its exit and restart among them) go to the test log, as the daemon's wire does:
+        // a sidecar that dies mid-transfer otherwise leaves only the transport's offline rejection to read (run
+        // 50475905749: the endpoint closed under the bulk send and the pending echo was rejected offline, with the
+        // sidecar's stderr discarded, so nothing in that log says why it closed).
+        sidecar: { binary: BIN, relay: "disabled", bind: "127.0.0.1:0", n0Lookup: false, onLog: (line) => console.log(`sidecar ${name}: ${line}`) },
       });
       where.set(l.key.id, l);
       stops.push(() => l.close());

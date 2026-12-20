@@ -66,8 +66,9 @@ const PROBE_DIRECT: Duration = Duration::from_secs(2);
 const PROBE_RELAY: Duration = Duration::from_secs(4);
 /// The probe's call: an existing read the computer answers to any phone, with a small answer (the main computer's lease).
 const PROBE_METHOD: &str = "main.get";
-/// The engine's redial backoff (`redialBackoffMs`).
-const BACKOFF_MS: [u64; 7] = [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000];
+/// The engine's redial backoff (`redialBackoffMs` in `packages/core/src/links/timings.ts`): seconds at first, then
+/// growing to a 5-minute ceiling, so a phone left dialling a computer that stays away does not retry every 30 s for hours.
+const BACKOFF_MS: [u64; 11] = [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 120_000, 240_000, 300_000];
 const MAX_SEQ_JUMP: u64 = 1_000_000;
 /// A lane carries the link's own small messages (hellos, pings, the computer's link requests): 1 MiB is far above any.
 pub const LANE_FRAME_MAX: usize = 1024 * 1024;

@@ -1927,7 +1927,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     poolFileAclArgs,
     createWindowsLockStore,
     WINFSP_BLOCK, winfspCliStep, ensureWinFsp, winfspSetupLine, winfspStatus,
-    dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
+    dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapTaskQueryArgs, parseReapTaskQuery, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
   const newGeneration = async () => (await import("node:crypto")).randomBytes(16).toString("hex");
@@ -2791,12 +2791,15 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         comReason = dcomProblem(comState, { policy, local });
       } catch (e) { comReason = `the COM block couldn't be checked (${e instanceof Error ? e.message : String(e)})`; }
       // The reap task (win-dcom.ts) must exist and be enabled, and the word file of the first account readable to the caller.
+      // The lookup is schtasks itself (parseReapTaskQuery): a task schtasks cannot find is missing, any other failed
+      // lookup (a timeout, the scheduler unreachable) is reported as the lookup failing, never as a missing task.
       let reapReason: string | null = null;
       try {
-        const st = await runS([...psEncodedArgs(`(Get-ScheduledTask -TaskName "${reapTaskName(ownerSid)}" -ErrorAction Stop).State`)]);
-        const state = st.out.trim().split(/\r?\n/).pop() ?? "";
-        if (st.code !== 0 || state === "") { if (elevatedHere) reapReason = "the reap task is missing; run `moss-core sandbox setup` again"; else unchecked.push("the reap task"); }
-        else if (/disabled/i.test(state)) reapReason = "the reap task is disabled; run `moss-core sandbox setup` again";
+        const st = await runS([...reapTaskQueryArgs(ownerSid)]);
+        const lookup = parseReapTaskQuery(st.code, st.out);
+        if (lookup.kind === "missing") { if (elevatedHere) reapReason = "the reap task is missing; run `moss-core sandbox setup` again"; else unchecked.push("the reap task"); }
+        else if (lookup.kind === "failed") { if (elevatedHere) reapReason = `the reap task couldn't be checked (${lookup.detail}); run \`moss-core sandbox setup\` again`; else unchecked.push("the reap task"); }
+        else if (lookup.kind === "disabled") reapReason = "the reap task is disabled; run `moss-core sandbox setup` again";
         else if (pool.length > 0) {
           const programDataR = await knownFolder("CommonApplicationData");
           if (programDataR !== null) {
