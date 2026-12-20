@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { faceMotion } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { shardMotion } from "@waifucave/moss-plugin-sdk/ui/shards";
+import { SettingsPage } from "../../../../../apps/moss/src/window/settings/SettingsPage";
 import { SetupGuide, type SetupStep } from "../../../../../apps/moss/src/window/setup/SetupGuide";
 import type { MossBridge, ProviderRow, SetupRow } from "../../../../../apps/moss/src/shared/view";
 import { showWelcome } from "../../../../../apps/desktop/src/core/pages";
@@ -37,6 +38,15 @@ const setup: SetupRow = fresh ? { ready: false, dismissed: false, providers: [],
   default: { model: model.id, source: "chosen", effort: "medium" },
 };
 async function preview() {
+  if (!code && step === "settings") {
+    window.moss = {
+      settings: async () => ({ account: "waiting", signIns: [], computers: [] }),
+      menuPreferences: async () => ({ enabled: true }),
+      appearance: async () => ({ theme }),
+    } as unknown as MossBridge;
+    createRoot(host).render(<SettingsPage bots={[]} section="appearance" />);
+    return;
+  }
   if (!code) {
     window.moss = {
       setup: async () => setup, setupProviders: async () => providers,
@@ -66,7 +76,7 @@ async function preview() {
 }
 
 void preview().then(() => {
-  const selector = step === "join" ? "input[type=password]" :
+  const selector = step === "settings" ? "[data-section=menu-bar]" : step === "join" ? "input[type=password]" :
     step === "shard" ? "[aria-label='Shard creator']" : step === "face" ? "button[data-material=glow]" :
     stage === "model" ? "[data-setup-model-picker]" : step === "key" ? "input[type=password]" :
     step === "more" ? "[data-more-providers]" : isolated || step === "providers" ? "[data-setup-provider],[data-moss-provider]" : "h1";

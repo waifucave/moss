@@ -1852,3 +1852,8 @@ button.cl-tab--start[data-selected] {
     box-shadow: none !important;
   }
 }
+
+.cl-window__dialog:has([data-app-settings]) {
+  padding: var(--moss-plugin-moss-bar-height) 0 0;
+  background: var(--moss-color-surface);
+}

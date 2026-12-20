@@ -72,7 +72,8 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
     writeFileSync(join(outdir, `chrome-${app}.html`), `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
       ${chrome}<style>html,body,#root {height:100%;margin:0;overflow:hidden} * {animation:none!important;transition:none!important}</style>
       <div id="root"></div><script src="plugin-icons.js"></script><script src="chrome-preview.js"></script>`);
-    const styles = app === "bot" ? ["apps/moss/src/window/window.css", "apps/moss/src/window/pages.css"] :
+    const styles = app === "bot" ? ["apps/moss/src/window/window.css", "apps/moss/src/window/pages.css",
+      "plugins/moss/plugins/settings/client/styles.css", "apps/moss/src/window/parts.css"] :
       ["plugins/moss/plugins/shell/gallery/theme.css", "plugins/moss/plugins/shell/client/styles.css",
         "plugins/moss/plugins/settings/client/styles.css", "apps/desktop/src/core/root.css"];
     styles.push("packages/plugin-sdk/src/ui/daybreak/daybreak.css");
