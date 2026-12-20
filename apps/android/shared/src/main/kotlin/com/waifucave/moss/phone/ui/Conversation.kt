@@ -135,6 +135,8 @@ fun ConversationScreen(
     onRoutines: (Bot) -> Unit = {}, onBotSettings: (Bot) -> Unit = {},
     onBell: (() -> Unit)? = null,
     onNewSession: (() -> Unit)? = null,
+    sessions: com.waifucave.moss.phone.vm.SessionsListModel? = null,
+    onArchived: () -> Unit = {},
 ) {
     val c = MossTheme.colors
     val now = nowMs()
@@ -429,7 +431,7 @@ fun ConversationScreen(
         )
     }
     if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
-    else ConversationHeader(model, onBack, onNewSession, onBrowser = { model.watchModel()?.let(onBrowser) })
+    else ConversationHeader(model, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) })
     if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
     }
     }
@@ -517,11 +519,16 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
 private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
 
 @Composable
-private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, create: (() -> Unit)?, onBrowser: () -> Unit) {
+private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
-    val session = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session ?: return
+    val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session ?: return
+    val session = sessions?.sessions?.firstOrNull { it.id == original.id } ?: original
     var menu by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
+    var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
+    if (sessions != null) key(session.id) {
+        SessionActionPanel(session, sessions, action, onArchived) { action = null }
+    }
     Row(Modifier.fillMaxWidth().height(sessionHeaderHeight()).background(c.background.copy(alpha = .95f))
         .padding(horizontal = 16.dp).testTag("session-top"), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -537,11 +544,21 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, cre
             DropdownMenu(menu, { menu = false }) {
                 if (create != null) DropdownMenuItem({ Text("New session") }, leadingIcon = { Icon(Icons.Filled.Add, null) },
                     onClick = { menu = false; create() })
+                if (sessions != null) {
+                    DropdownMenuItem({ Text(if (session.pinned) "Unpin" else "Pin") }, { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
+                    DropdownMenuItem({ Text("Rename") }, { menu = false; action = CodeAction.Rename })
+                }
                 DropdownMenuItem({ Text("Copy session ID") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = {
                     menu = false
                     context.getSystemService(android.content.ClipboardManager::class.java)
                         ?.setPrimaryClip(android.content.ClipData.newPlainText("Session ID", session.id))
                 })
+                if (sessions != null) {
+                    DropdownMenuItem({ Text("Archive", color = c.destructive) }, { menu = false; action = CodeAction.Archive })
+                    HorizontalDivider()
+                    DropdownMenuItem({ Text("Changes") }, { menu = false; action = CodeAction.Changes })
+                    DropdownMenuItem({ Text("Files") }, { menu = false; action = CodeAction.Files })
+                }
             }
         }
     }

@@ -587,7 +587,7 @@ fun MossCodeApp(
                     if (page == next) openedSessions.remove(next)
                     page = next
                     val saved = openedSessions[next]
-                    if (saved != null) sessions.sessions.firstOrNull { it.id == saved.id }?.let { selectOnBar(stack, it) }
+                    if (saved != null) sessions.sessions.firstOrNull { it.id == saved.id && it.archived != true }?.let { selectOnBar(stack, it) }
                 }
                 var awaitingRow by remember { mutableStateOf<String?>(null) }
                 var starting by remember { mutableStateOf(false) }
@@ -662,6 +662,10 @@ fun MossCodeApp(
                                                 if (active != null) {
                                                     val model = remember(active) { bar.conversation(active.session, sample?.sendsOnOpen) }
                                                     ConversationScreen(model, cards, onBack = open, preset = launch.composer,
+                                                        sessions = sessions, onArchived = {
+                                                            openedSessions.entries.removeAll { it.value.id == active.session.id }
+                                                            if (stack.lastOrNull() == active) stack.removeAt(stack.lastIndex)
+                                                        },
                                                         onNewSession = { projectStart = null; stack.add(CodeDest.NewSession) },
                                                         startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
                                                         onBrowser = { stack.add(CodeDest.Browser(it)) })
