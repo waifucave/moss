@@ -23,6 +23,32 @@ const pointsOf = (answer: (c: Call) => unknown, entries = [{ pluginId: "moss/sig
 };
 
 describe("the sign-in point", () => {
+  test("Channels asks the child only on retry, validates the site jar and keeps no file", async () => {
+    const { points, calls } = pointsOf(() => ({ jar: "yuanbao.tencent.com\tFALSE\t/\tTRUE\t0\tsession\tfictional\n", browser: "firefox" }));
+    const checks: boolean[] = [];
+    const source = pointSignIn(points, async (url, init) => {
+      checks.push(url === "https://yuanbao.tencent.com/api/getuserinfo" && new Headers(init?.headers).has("cookie"));
+      return Response.json({});
+    }).wechat;
+    expect((await source.acquire(false)).ok).toBe(false);
+    expect(calls).toHaveLength(0);
+    const result = await Promise.all([source.acquire(true), source.acquire(true)]);
+    expect(result.every(r => r.ok && r.cred.origin === "browser:firefox")).toBe(true);
+    expect(checks).toEqual([true]);
+    expect(calls.map(c => c.args)).toEqual([{ url: "https://yuanbao.tencent.com/", what: "video" }]);
+  });
+
+  test("Channels hands an expired session back to the same browser", async () => {
+    const { points, calls } = pointsOf(c => c.field === "cookies"
+      ? { jar: "yuanbao.tencent.com\tFALSE\t/\tTRUE\t0\tsession\tfictional\n", browser: "firefox" }
+      : { text: "Sign in and call again." });
+    const source = pointSignIn(points, async () => new Response(null, { status: 401 })).wechat;
+    const r = await source.acquire(true);
+    expect(!r.ok && r.failure.message).toBe("Sign in and call again.");
+    expect(calls.map(c => c.field)).toEqual(["cookies", "signIn"]);
+    expect(calls[1]?.args).toEqual({ url: "https://yuanbao.tencent.com/", browser: "firefox" });
+  });
+
   test("cookies asks the entry that fills the point, with the address alone, and takes its jar", async () => {
     const { points, calls } = pointsOf(() => ({ jar: "# Netscape HTTP Cookie File\n" }));
     expect(await pointSignIn(points).cookies!(YT)).toEqual({ kind: "jar", jar: "# Netscape HTTP Cookie File\n" });

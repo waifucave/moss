@@ -537,6 +537,26 @@ describe("durations", () => {
 });
 
 describe("posts, prompts and the reader", () => {
+  test("Channels document and guarded session requests accompany a full quality fallback", async () => {
+    const { pointSignIn } = await import("../src/signin");
+    const signIn = pointSignIn({
+      entries: async () => [{ pluginId: "moss/sign-in", entryId: "browser", value: {} }] as never,
+      call: async () => ({ jar: "yuanbao.tencent.com\tFALSE\t/\tTRUE\t0\tsession\tfictional\n", browser: "firefox" }) as never,
+    }, async (url, init) => {
+      if (!new Headers(init?.headers).has("cookie")) throw new Error("session required");
+      if (url.endsWith("getuserinfo")) return Response.json({});
+      if (url.endsWith("get_parse_result")) return Response.json({ data: { wx_export_id: "post", author: "Example", desc: "Here we go", create_time: 1704067200 } });
+      return Response.json({ videoUrl: "https://finder.video.qq.com/video.mp4" });
+    });
+    const { tools } = fake({ "https://finder.video.qq.com/video.mp4": () => ok(mp4(true), "video/mp4") }, undefined, { video: { signIn } });
+    const post = await tools.call("WebFetch", { url: "https://weixin.qq.com/sph/abc", video: { maxHeight: 720, fps: 30 } }, plain);
+    expect(textOf(post)).toContain("the full file was saved");
+    expect(textOf(post)).toContain("size and frame-rate");
+    expect(docText(post)).toContain("Here we go");
+    expect(docText(post)).not.toContain("fictional");
+    expect(links(post)).toHaveLength(1);
+  });
+
   test("an X post is read from its public answer as a document, with its short link expanded", async () => {
     const oembed = `https://publish.x.com/oembed?url=${encodeURIComponent("https://x.com/u/status/20")}`;
     const htmlBody = `<blockquote class="twitter-tweet"><p lang="en">hello <a href="https://t.co/abc">world</a></p>&mdash; U Ser (@u) <a href="https://twitter.com/u/status/20">March 1, 2024</a></blockquote>`;

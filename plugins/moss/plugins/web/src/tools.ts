@@ -21,7 +21,7 @@ import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildWebFetchDigestRequest, buildWebFetchMultiDigestRequest, createExaMcpHttpTransport, createExaSearchClient, isDomainBlocked, mergeDomainLists, unfetchableUrlReason, upgradeToHttps, type ExaSearchClient, type ExaSearchResult } from "@waifucave/clover-web";
 import {
-  NOT_INSTALLED, describeSaved, fmtBytes, isDashUrl, isKnownVideoHost, isPostAddress, isWeChatArticle, isWeChatHost, kindOf, nameBase, notAvailableYet, oneLine, pageDocument, pageHasDash, pageShowsVideo, readPost, saveResponse, settingsLine, statFree, videoCapBytes, videoDocument, videoLimitBytes, viaDirect, viaWeChat, viaYtDlp, WEB_FETCH_TOTAL_MS,
+  NOT_INSTALLED, describeSaved, fmtBytes, isDashUrl, isKnownVideoHost, isPostAddress, isWeChatArticle, isWeChatHost, kindOf, nameBase, oneLine, pageDocument, pageHasDash, pageShowsVideo, readPost, saveResponse, settingsLine, statFree, videoCapBytes, videoDocument, videoLimitBytes, viaDirect, viaWeChat, viaYtDlp, WEB_FETCH_TOTAL_MS,
   type CoreFetch, type DocumentFacts, type MediaCtx, type ResourceLinkItem, type Saved, type VideoOptions, type VideoResult, type Wanted, type WebDocument,
 } from "@waifucave/clover-web/media";
 
@@ -444,7 +444,7 @@ export function webTools(o: WebToolsOptions) {
       return await viaWeChat(ctx, href, videoOpts(), want);
     } catch (err) {
       if (ctx.signal.aborted) throw err;
-      return { kind: "stopped", text: `the video tool failed: ${err instanceof Error ? err.message : String(err)}` };
+      return { kind: "stopped", text: "WeChat Channels could not complete the request." };
     }
   }
 
@@ -522,10 +522,7 @@ export function webTools(o: WebToolsOptions) {
         return failed(defusePage(oneLine(err instanceof Error ? err.message : String(err))));
       }
       if (doc !== undefined) {
-        // An X post's video: the reader's document names the post's own /video/ page (its expanded short link) but
-        // sets no `facts.video`, and no anonymous answer carries the post's pictures. The video tools read that page
-        // without an account, so point them at the post itself; the pictures stay as the reader left them (addresses
-        // only where the reader found them, which for X is nowhere without an account).
+        // Older readers name X's video page only in the expanded post text.
         if (doc.facts.site === "X" && doc.facts.video === undefined && /https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/[^)\s]+\/video\/\d+/i.test(doc.markdown)) {
           doc = { ...doc, facts: { ...doc.facts, video: display } };
         }
@@ -548,12 +545,22 @@ export function webTools(o: WebToolsOptions) {
     }
     if (!isWeChatArticle(url) && isWeChatHost(url.hostname)) {
       if (item.video === false) {
-        return failed(`${display} is a WeChat Channels video, and ${notAvailableYet("MOSS").refusedText(url.hostname)}`);
+        const signIn = videoOpts().signIn;
+        // Never send a document-only Channels request to a generic video helper.
+        const options = { programs: () => undefined, ...(signIn === undefined ? {} : { signIn }) };
+        const doc = await videoDocument(ctx, display, options);
+        if (!doc) return failed("This build cannot read a WeChat Channels post without its video.");
+        if ("stopped" in doc) return failed(oneLine(doc.stopped));
+        return docOutcome(ctx, display, doc, [], []);
       }
       const r = await tryWeChat(ctx, url, want);
       if (r.kind === "progress") return { lines: [r.text], links: [] };
       if (r.kind === "saved") {
-        const doc: WebDocument = { markdown: `# ${r.title ?? "WeChat Channels video"}\n\nAddress: ${display}\n\nSaved as a file: ${describeSaved(r.saved)} (${r.saved.link.name})\n`, facts: { kind: "video", site: "WeChat Channels", ...(r.title === undefined ? {} : { title: r.title }), images: 0, transcript: false, notes: [] } };
+        const doc: WebDocument = r.document ?? {
+          markdown: `# ${r.title ?? "WeChat Channels video"}\n\nAddress: ${display}\n`,
+          facts: { kind: "video", site: "WeChat Channels", ...(r.title === undefined ? {} : { title: r.title }), images: 0, transcript: false, notes: [] },
+        };
+        doc.markdown += `\nSaved as a file: ${describeSaved(r.saved)} (${r.saved.link.name})\n`;
         const extra = r.settingsNotApplied === undefined ? [] : [r.settingsNotApplied];
         return docOutcome(ctx, display, doc, [videoLine(display, r), ...extra], [r.saved.link]);
       }
