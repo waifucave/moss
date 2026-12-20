@@ -287,6 +287,8 @@ jobs:
           echo "--pdf-app-update"; nl -ba .craft-work/pdfcraft/crates/ui-egui/src/app.rs | sed -n '700,790p'
           echo "--pdf-for-unit-tests"; grep -rn 'fn for_unit_tests' -A 16 .craft-work/pdfcraft/crates/ui-egui/src --include='*.rs' | head -40 || true
           echo "--pdf-kittest-api"; grep -rn 'pub fn accesskit_nodes\|pub fn get_by_role\|pub fn query' .craft-work/pdfcraft/crates/ui-egui/src --include='*.rs' | head -10 || true
+          echo "--pdf-ui-unguarded"; grep -rn 'fn ui_unguarded' -B3 -A5 .craft-work/pdfcraft/crates/ui-egui/src --include='*.rs' | head -30 || true
+          echo "--pdf-query-all"; grep -rn 'query_all\|\.rect()' .craft-work/pdfcraft/crates/ui-egui/src .craft-work/pdfcraft/crates/ui-egui/tests --include='*.rs' | head -25 || true
           (cd .craft-work/pdfcraft && cargo test -p pdfcraft-fonts --lib moss_text_ink_tests 2>&1 | tail -15) || true
           bun scripts/craft/pdf-diff.ts .craft-work/pdfcraft
           echo "==PATCH-BEGIN"
