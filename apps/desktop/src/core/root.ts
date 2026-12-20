@@ -3,7 +3,7 @@
 // the core draws around it: the safe-mode banner (§5.8), the note when nothing fills the window, and the placeholder
 // with a reload when the shell's layer stops (S9: detected by the main process's census).
 import { startConnection } from "@waifucave/moss-plugin-sdk/daybreak";
-import { showKey, showPlugins, showWelcome, stepAside } from "./pages";
+import { unmountCreator, showKey, showPlugins, showWelcome, stepAside } from "./pages";
 import { mountNotices } from "./notices";
 import { EMPTY_STRINGS, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
@@ -350,6 +350,7 @@ async function drawPage(which: "welcome" | "plugins" | "key" | null): Promise<vo
   page = which;
   if (which === null || info.context.surface !== undefined) {
     pageHost.hidden = true;
+    unmountCreator(pageHost);
     pageHost.replaceChildren();
     syncDrag();
     return;

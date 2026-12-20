@@ -110,10 +110,10 @@ export function SignedOutLine(props: { tag: string; notRunning?: boolean; onSign
  *  5 s for as long as the guide is open (an engine on a slow computer can take a minute to serve its plugins). */
 export const reaskDelayMs = (tries: number): number => Math.min(1000 * 2 ** tries, 5000);
 
-export function SetupGuide(props: { pairing?: PairingRow; onStep?(step: SetupStep): void; firstRun?: boolean; setup: SetupRow | undefined; botName: string; initialStep?: SetupStep; onClose: () => void; onDone: (bot?: string) => void; /** A test's own schedule of the provider list's re-asks. */ reaskMs?: (tries: number) => number }) {
+export function SetupGuide(props: { botId?: string; pairing?: PairingRow; onStep?(step: SetupStep): void; firstRun?: boolean; setup: SetupRow | undefined; botName: string; initialStep?: SetupStep; onClose: () => void; onDone: (bot?: string) => void; /** A test's own schedule of the provider list's re-asks. */ reaskMs?: (tries: number) => number }) {
   const [step, setStep] = useState<SetupStep>(props.initialStep ?? "providers");
   const [source, setSource] = useState<Path>();
-  const [model, setModel] = useState<{ row: ModelRow; effort?: string } | undefined>(undefined);
+  const [model, setModel] = useState<{ row: ModelRow; effort?: string; picked?: string } | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
   useEffect(() => { if (props.initialStep !== undefined) setStep(props.initialStep); }, [props.initialStep]);
   const skip = async (): Promise<void> => {
@@ -161,12 +161,17 @@ export function SetupGuide(props: { pairing?: PairingRow; onStep?(step: SetupSte
           </button>)}
           <Actions onBack={() => setStep("welcome")} onSkip={skip} next={{ label: "All providers", data: "all", run: () => { setSource(undefined); setStep("providers"); } }} />
         </> : step === "level" ? <Approval onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onSkip={skip} onNext={() => setStep("done")} />
-          : step === "face" ? <FirstBot onPreview={setPreview} onBack={() => setStep("done")} onSkip={skip} onDone={props.onDone} />
+          : step === "face" ? <FirstBot effort={model?.picked} onPreview={setPreview} onBack={() => setStep("done")} onSkip={skip} onDone={props.onDone} />
           : step === "relay" ? <Relay onBack={() => setStep("done")} />
           : step === "providers" ? <Providers initialPath={source} setup={props.setup} reaskMs={props.reaskMs ?? reaskDelayMs} onNext={() => { setNote(undefined); setStep("model"); }} onSkip={() => void skip()} />
-          : step === "model" ? <Model setup={props.setup} onBack={() => setStep("providers")} onSkip={() => void skip()} onNext={(m, effort) => { setModel({ row: m, ...(effort !== undefined ? { effort } : {}) }); setNote(undefined); if (sandboxStep) setStep("sandbox"); else afterModel(); }} />
+          : step === "model" ? <Model previous={model} setup={props.setup} onBack={() => setStep("providers")} onSkip={() => void skip()} onNext={(m, effort, picked) => { setModel({ row: m, picked, ...(effort !== undefined ? { effort } : {}) }); setNote(undefined); if (sandboxStep) setStep("sandbox"); else afterModel(); }} />
           : step === "sandbox" ? <SandboxStep onBack={() => setStep("model")} onSkip={() => void skip()} onNext={afterModel} />
-          : <Done onCreate={() => setStep("face")} onRelay={() => setStep("relay")} name={model?.row.title ?? props.setup?.default?.model ?? ""} effort={model !== undefined ? model.effort : props.setup?.default?.effort} provider={model?.row.provider ?? providerOf(props.setup?.default?.model)} bot={props.botName} onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onDone={props.onDone} />}
+          : <Done onCreate={() => setStep("face")} onRelay={() => setStep("relay")} name={model?.row.title ?? props.setup?.default?.model ?? ""} effort={model !== undefined ? model.effort : props.setup?.default?.effort} provider={model?.row.provider ?? providerOf(props.setup?.default?.model)} bot={props.botName} onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onDone={async () => {
+            if (model?.picked && props.botId && !await bridge().editBot(props.botId, { effort: model.picked })) {
+              setNote("Couldn’t save the bot’s effort. Try again."); return;
+            }
+            props.onDone();
+          }} />}
         {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
       </section>
     </div>
@@ -308,11 +313,11 @@ function Provider(props: { row: ProviderRow; setup?: SetupRow; onCheck?: () => v
   );
 }
 
-/** Step 2: the default model. One provider added: its model is already chosen, the picker a click away. Several: pick. */
-function Model(props: { setup: SetupRow | undefined; onBack: () => void; onSkip: () => void; onNext: (m: ModelRow, effort: string | undefined) => void }) {
+/** The default is shared. An explicit effort applies to the bot the person starts with. */
+function Model(props: { previous?: { row: ModelRow; picked?: string }; setup: SetupRow | undefined; onBack: () => void; onSkip: () => void; onNext: (m: ModelRow, effort: string | undefined, picked?: string) => void }) {
   const [models, setModels] = useState<ModelRow[] | undefined>(undefined);
   const [setup, setSetup] = useState<SetupRow | undefined>(props.setup);
-  const [picking, setPicking] = useState(false);
+  const [picked, pick] = useState<string>();
   const [value, setValue] = useState("");
   const [why, setWhy] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -324,6 +329,7 @@ function Model(props: { setup: SetupRow | undefined; onBack: () => void; onSkip:
       const only = st?.providers.length === 1 ? st.providers[0] : undefined;
       const first = st?.default?.model ?? (only ? st?.recommended?.[only]?.model : undefined) ?? "";
       setValue(ready.some(m => m.id === first) ? first : "");
+      if (props.previous?.row.id === first) pick(props.previous.picked);
     });
   }, []);
   const current = models?.find(m => m.id === setup?.default?.model)?.id;
@@ -333,6 +339,8 @@ function Model(props: { setup: SetupRow | undefined; onBack: () => void; onSkip:
     for (const m of models ?? []) out.set(m.provider, [...(out.get(m.provider) ?? []), m]);
     return [...out];
   }, [models]);
+  const selected = row(value);
+  const preferred = (value === current ? setup?.default?.effort : undefined) ?? selected?.defaultEffort;
   const next = async (): Promise<void> => {
     const m = row(value);
     if (m === undefined) return;
@@ -342,12 +350,12 @@ function Model(props: { setup: SetupRow | undefined; onBack: () => void; onSkip:
       if (!r.ok) { setWhy(r.why); return; }
       effort = r.setup.default?.effort;
     }
-    props.onNext(m, effort);
+    props.onNext(m, picked ?? effort, picked);
   };
   const picker = (
     <label className="setup__field">
       <span className="muted small">{WORDS.modelLabel}</span>
-      <select className="ma2-field" value={value} onChange={(e) => setValue(e.target.value)} aria-label={WORDS.modelLabel} data-setup-model-picker>
+      <select className="ma2-field" value={value} onChange={(e) => { setValue(e.target.value); pick(undefined); }} aria-label={WORDS.modelLabel} data-setup-model-picker>
         {!value && <option value="" disabled>Choose a model</option>}
         {groups.map(([provider, ms]) => (
           <optgroup key={provider} label={provider}>
@@ -362,20 +370,23 @@ function Model(props: { setup: SetupRow | undefined; onBack: () => void; onSkip:
       <h1 id="setup-title">{WORDS.modelTitle}</h1>
       <p>{WORDS.modelIntro}</p>
       {models === undefined ? <p className="muted">{WORDS.loading}</p> : models.length === 0 ? <p className="muted">{WORDS.noModels}</p>
-        : current !== undefined && !picking ? (
-          <div className="setup__chosen" data-setup-default={current}>
-            <span><span className="muted">{WORDS.chosen} </span><strong>{withEffort(row(current)?.title ?? current, setup?.default?.effort)}</strong><span className="muted"> · {row(current)?.provider ?? current.slice(0, current.indexOf("/"))}</span></span>
-            <button type="button" className="text-button" onClick={() => setPicking(true)} data-setup="change">{WORDS.change}</button>
-          </div>
-        ) : (
-          <>
-            {current === undefined ? <p className="muted small">{WORDS.pick}</p> : null}
-            {picker}
-          </>
-        )}
+        : <>
+          {picker}
+          {selected?.efforts?.length ? <label className="setup__field">
+            <span className="muted small">Bot effort</span>
+            <select className="ma2-field" aria-label="Bot effort" data-setup-effort value={picked ?? ""}
+              onChange={e => pick(e.target.value || undefined)}>
+              <option value="">{preferred ? `Default (${preferred})` : "Default"}</option>
+              {selected.efforts.map(level => <option key={level} value={level}>{level}</option>)}
+            </select>
+          </label> : null}
+          {selected && <div className="setup__chosen" data-setup-default={value}>
+            <span><strong>{withEffort(selected.title, picked ?? preferred)}</strong><span className="muted"> · {selected.provider}</span></span>
+          </div>}
+        </>}
       {(() => {
         // A model on a local server: one honest line (2026-11-24: its listing says nothing of tool use).
-        const shown = current !== undefined && !picking ? current : value;
+        const shown = value;
         const provider = providerOf(shown);
         return provider !== undefined && setup?.local?.[provider] !== undefined ? <p className="muted small" data-setup-local-tools>{WORDS.localTools}</p> : null;
       })()}
@@ -493,7 +504,7 @@ const looks = [
 
 type FirstLook = { shape: typeof looks[number]["shape"]; color: typeof looks[number]["color"]; eyes: typeof looks[number]["eyes"] };
 
-function FirstBot(props: { onPreview(value: { name: string; look: FirstLook }): void; onDone(id: string): void; onSkip(): void; onBack(): void }) {
+function FirstBot(props: { effort?: string; onPreview(value: { name: string; look: FirstLook }): void; onDone(id: string): void; onSkip(): void; onBack(): void }) {
   const [name, setName] = useState("");
   const [look, pick] = useState<FirstLook>(looks[0]);
   useEffect(() => props.onPreview({ name: name.trim() || "Pip", look }), [name, look]);
@@ -502,7 +513,7 @@ function FirstBot(props: { onPreview(value: { name: string; look: FirstLook }): 
   const create = async () => {
     setBusy(true);
     try {
-      const result = await bridge().createBot(name.trim(), undefined, look);
+      const result = await bridge().createBot(name.trim(), undefined, look, props.effort);
       if (result.ok) props.onDone(result.id);
       else fail(true);
     } catch { fail(true); } finally { setBusy(false); }

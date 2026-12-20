@@ -73,6 +73,7 @@ export interface ShellStart {
 export interface ShellProps {
   /** The setup guide asked for the first folder and agent, in the shell's regular dialog layer. */
   closeFirstProject?: () => void;
+  firstChoice?: { model?: string; effort?: string };
   /** The window has a system material behind it (lane E): the sidebar lets it through. */
   translucent?: boolean;
   start?: ShellStart;
@@ -843,7 +844,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       dialog={props.closeFirstProject ? (
         <section className="cl-first-project" role="dialog" aria-modal="true" aria-label="First session">
           <button type="button" className="cl-new-session__button" data-skip-project="" onClick={props.closeFirstProject}>Skip</button>
-          <NewSession layout="panel" firstProject onStarted={session => {
+          <NewSession layout="panel" firstProject initialChoice={props.firstChoice} onStarted={session => {
             props.closeFirstProject?.();
             navigate({ route: "agent", params: { session } });
           }} />

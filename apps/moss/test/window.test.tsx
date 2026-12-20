@@ -723,6 +723,29 @@ describe("the setup guide (2026-11-20)", () => {
     r.unmount();
   });
 
+  test("the model and bot effort are on the page and the effort applies only when starting the bot", async () => {
+    const model = "studio/text";
+    const setup = { ...NOT_SET, providers: ["studio"], default: { model, source: "chosen" as const, effort: "medium" } };
+    const edits: unknown[] = [];
+    const r = await withGuide(view({ setup }), {
+      setup: async () => setup,
+      setupProviders: async () => [{ pluginId: "studio", name: "Studio", providers: ["studio"], auth: [] }],
+      models: async () => [{ id: model, title: "Text", provider: "Studio", ready: true, efforts: ["medium", "high"] }],
+      editBot: async (id, patch) => { edits.push([id, patch]); return true; },
+    });
+    const click = async (id: string) => act(async () => { r.container.querySelector<HTMLButtonElement>(`[data-setup=${id}]`)!.click(); await new Promise(res => setTimeout(res, 25)); });
+    await click("next");
+    expect(r.container.querySelector<HTMLSelectElement>("[data-setup-model-picker]")?.value).toBe(model);
+    expect(r.container.querySelector("[data-setup=change]")).toBeNull();
+    const effort = r.container.querySelector<HTMLSelectElement>("[data-setup-effort]")!;
+    await act(async () => { effort.value = "high"; effort.dispatchEvent(new Event("change", { bubbles: true })); });
+    await click("next");
+    expect(edits).toEqual([]);
+    await click("start");
+    expect(edits).toEqual([["juniper", { effort: "high" }]]);
+    r.unmount();
+  });
+
   test("two providers, the default shown at step 2: done names the same model, effort and provider, and nothing is re-stored", async () => {
     const set = { ready: true, missing: [] as ("provider" | "model")[], providers: ["anthropic", "deepseek-anthropic"], default: { model: "anthropic/claude-opus-5-5", source: "chosen" as const, effort: "medium" }, dismissed: false };
     const stored: string[] = [];

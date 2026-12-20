@@ -97,3 +97,9 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 :where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 10px; background-clip: padding-box; background-color: color-mix(in srgb, var(--moss-color-text, CanvasText) 26%, transparent); }
 :where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb:hover, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--moss-color-text, CanvasText) 42%, transparent); }
 :where(:root[data-moss-bars="thin"])::-webkit-scrollbar-thumb:active, :where(:root[data-moss-bars="thin"]) *::-webkit-scrollbar-thumb:active { background-color: color-mix(in srgb, var(--moss-color-text, CanvasText) 54%, transparent); }
+
+.day-creator { --moss-color-control:var(--dawn-soft); --moss-color-text:var(--dawn-ink); --moss-color-surface:var(--dawn-bg); font-size:13px; }
+.day-creator summary { cursor:pointer; padding:8px 0; }
+.day-creator [data-tone] { overflow-wrap:anywhere; }
+.day-guide .moss-page__field[hidden] { display:none; }
+.day-guide .moss-page__field select { padding:12px; font-size:15px; border-radius:12px; background:var(--dawn-soft); }

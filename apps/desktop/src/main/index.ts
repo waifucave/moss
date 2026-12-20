@@ -2442,11 +2442,11 @@ const pageDeps = {
     if (guideProgress.current !== "finished") guideProgress.save(step);
     return guideProgress.current;
   },
-  welcomeDone: () => {
+  welcomeDone: (first?: { model: string; effort?: string }) => {
     guideProgress.save("finished");
     if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
       runtime.rootPartMessage(mainWindow.id, { type: "shell-act", act: { kind: "go", target: { side: "code" } } });
-      runtime.rootPartMessage(mainWindow.id, { type: "command", name: "first-project" });
+      runtime.rootPartMessage(mainWindow.id, { type: "command", name: "first-project", ...(first ? { args: first } : {}) });
     }
   },
   page: () => corePage,

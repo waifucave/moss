@@ -16,7 +16,7 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   const [provides, setProvides] = useState({ sidebar: false, drag: false });
   const [act, setAct] = useState<ShellProps["act"]>(undefined);
   const [tabKey, setTabKey] = useState<ShellProps["tabKey"]>(undefined);
-  const [project, setProject] = useState(false);
+  const [project, setProject] = useState<{ model?: string; effort?: string }>();
   const [escape, setEscape] = useState(0);
   const [at, setAt] = useState<{ n: number; start?: ShellStart }>({ n: 0 });
   const go = (start: ShellStart) => setAt((s) => ({ n: s.n + 1, start }));
@@ -24,7 +24,7 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
     if (m.type === "shell-act") setAct((a) => ({ n: (a?.n ?? 0) + 1, act: m.act }));
     if (m.type === "shell-provides") setProvides((p) => (p.sidebar === m.sidebar && p.drag === m.drag ? p : { sidebar: m.sidebar, drag: m.drag }));
     if (m.type !== "command") return;
-    if (m.name === "first-project") { setProject(true); return; }
+    if (m.name === "first-project") { setProject({ model: m.args?.model, effort: m.args?.effort }); return; }
     const args = m.args ?? {};
     // The app's tab chords (new, close, next, previous), asked of the shell, which acts on the row the focus is in.
     if (m.name === "tab-key" && (args.chord === "new" || args.chord === "close" || args.chord === "next" || args.chord === "prev")) {
@@ -48,6 +48,6 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   // Sessions in windows of their own: which are (the app says), and the asks about them. A session window's own session is the
   // `session` prop the app gives `app.root` in that window.
   const windows = useSessionWindows();
-  const shell: ShellProps = { ...props, ...(project ? { closeFirstProject: () => setProject(false) } : {}), elsewhere: windows.elsewhere, onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), report, provides, translucent: ctx.material !== "none", ...(at.start !== undefined ? { start: at.start } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
+  const shell: ShellProps = { ...props, ...(project ? { firstChoice: project, closeFirstProject: () => setProject(undefined) } : {}), elsewhere: windows.elsewhere, onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), report, provides, translucent: ctx.material !== "none", ...(at.start !== undefined ? { start: at.start } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
   return <Shell key={at.n} props={shell} tokens={tokens} entry={entry} />;
 }

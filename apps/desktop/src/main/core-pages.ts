@@ -82,12 +82,14 @@ export interface PickView {
   name: string;
   provider: string;
   providerName: string;
+  efforts?: string[];
+  defaultEffort?: string;
 }
 
 /** The models of the providers the person added, as the guide's picker lists them. */
 export async function signedInModels(client: PageClient, lang: string): Promise<PickView[]> {
   const { models } = await client.request<{ models: ModelListing[] }>("models.list", {});
-  return models.filter((m) => m.signedIn).map((m) => ({ id: m.id, name: textIn(m.name, lang) || m.id, provider: m.provider, providerName: textIn(m.providerName, lang) || m.provider }));
+  return models.filter((m) => m.signedIn).map((m) => ({ id: m.id, name: textIn(m.name, lang) || m.id, provider: m.provider, providerName: textIn(m.providerName, lang) || m.provider, ...(m.efforts?.length ? { efforts: m.efforts, defaultEffort: m.defaultEffort } : {}) }));
 }
 
 /** Whether the guide opens by itself on this start: the engine's setup isn't ready and the person hasn't skipped it. */
@@ -152,7 +154,7 @@ export interface PageDeps {
   siblingSetup?(): boolean;
   checkpoint?(step?: unknown): string | undefined;
   /** The guide is finished: open the first project chooser in the coding shell. */
-  welcomeDone(): void;
+  welcomeDone(first?: { model: string; effort?: string }): void;
   /** The page the root should show now, and closing it. */
   page(): CorePage | null;
   closePage(): void;
@@ -174,7 +176,7 @@ export interface PageDeps {
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.shard", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -220,7 +222,8 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   if (name === "welcome.step") return deps.checkpoint?.(p.step);
   if (name === "welcome.done") {
     deps.closePage();
-    deps.welcomeDone();
+    deps.welcomeDone(typeof p.model === "string" && p.model.length <= 200 ?
+      { model: p.model, ...(typeof p.effort === "string" && p.effort.length <= 32 ? { effort: p.effort } : {}) } : undefined);
     return { ok: true };
   }
   const client = deps.client();
@@ -235,6 +238,18 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     // The engine's: it doesn't open by itself again in either app (Settings opens it again).
     await client.request("setup.dismiss", { dismissed: true });
     deps.closePage();
+    return { ok: true };
+  }
+  if (name === "welcome.shard") {
+    const id = "plugin:moss/shell.appearance.shard";
+    const list = await client.request<{ computers: { self: boolean; computer: string; entries: { id: string; value?: unknown; change: string }[] }[] }>("settings.list", {});
+    const here = list.computers.find(c => c.self);
+    const entry = here?.entries.find(e => e.id === id);
+    if (!here || entry?.change !== "yes") throw new Error("Shard setting unavailable");
+    if (p.value === undefined) return entry.value;
+    if (typeof p.value !== "string" || p.value.length > 8192) throw new Error("Invalid shard");
+    const result = await client.request<{ applied: boolean }>("settings.set", { computer: here.computer, id, value: p.value });
+    if (!result.applied) throw new Error("Shard was not saved");
     return { ok: true };
   }
   if (name === "welcome.level") {

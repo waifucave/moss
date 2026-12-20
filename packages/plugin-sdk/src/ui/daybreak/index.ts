@@ -14,7 +14,17 @@ const shardMood: Record<Reaction, shard.Mood> = {
   welcome: "idle", choice: "thinking", approval: "working", done: "done",
 };
 
-export function firstShard() { return shard.makeBot("session-5"); }
+export function firstShard(design?: shard.MakeOptions & { seed: string }) {
+  return shard.makeBot(design?.seed ?? "session-5", design);
+}
+
+export function previewShard(picture: HTMLImageElement, design: (shard.MakeOptions & { seed: string }) | undefined, mood: shard.Mood, calm = false) {
+  const dark = document.documentElement.dataset.theme === "dark" ||
+    (!document.documentElement.dataset.theme && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+  const svg = shard.botLiveSVG(firstShard(design), { size: 116, mood, piece: dark ? "#f6f4ee" : "#282520" }).replaceAll("infinite", "1");
+  const still = calm || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(still ? svg.replaceAll(/animation:([^";]+)/g, "animation:$1 paused") : svg);
+}
 
 // Replace with look.material = "glow" when the faces kit owns this finish.
 function iconGlow(bot: face.Bot, life: face.Life, dark: boolean, id: string) {
@@ -67,9 +77,7 @@ export function sunrise(host: HTMLElement, product: Product, reaction: Reaction,
     // The core root disallows inline styles. Isolate the kit's self-contained SVG in an image.
     const picture = document.createElement("img");
     picture.alt = "";
-    const svg = shard.botLiveSVG(firstShard(), { size: 116, mood: shardMood[reaction], piece: dark ? "#f6f4ee" : "#282520" })
-      .replaceAll("infinite", "1");
-    picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(calm ? svg.replaceAll(/animation:([^";]+)/g, "animation:$1 paused") : svg);
+    previewShard(picture, undefined, shardMood[reaction], calm);
     hero.append(picture);
   } else {
     const bot = face.makeBot(preview?.name ?? "MOSS", preview?.look ?? { shape: "tile", color: "coral", eyes: "round" });
