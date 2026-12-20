@@ -11,6 +11,7 @@ public actor FakeEngineClient: EngineClient {
         case idle
         /// Paired, and nothing waits for the person (no cards): the plain list.
         case quiet
+        case privateEntry
         case codeLayout
         case replyFiles
         case paleRail
@@ -123,6 +124,7 @@ public actor FakeEngineClient: EngineClient {
     private var statusLines: [String: String] = [:]               // by session id
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     private let clock: @Sendable () -> Int64
+    private var privatePrompts: [PrivatePrompt] = []
     private var scenario: Scenario
     private var connection: ConnectionState = .connected
     private var otherAppInstalled = true
@@ -217,6 +219,12 @@ public actor FakeEngineClient: EngineClient {
                 sessionList[i].computer = "Notebook"
                 sessionList[i].status = .prompting
             }
+        case .privateEntry:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            privatePrompts = [PrivatePrompt(request: "dc17303e-9097-4657-b9b5-e428853bf249", bot: "alpha",
+                                            name: "Weather service key", purpose: "Check tomorrow’s forecast for your morning summary.", replacing: false)]
+            conversations["s_alpha"] = [ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -476,6 +484,7 @@ public actor FakeEngineClient: EngineClient {
     }
 
     private func clearActiveFields() {
+        privatePrompts = []
         activeHostID = nil
         paired = nil
         botList = []
@@ -1126,6 +1135,17 @@ public actor FakeEngineClient: EngineClient {
     public func setSettingsEnvironments(_ list: [SettingsComputerList]) { settingsEnvironments = list }
     public func setSettingsChoices(_ list: String, _ choices: [SettingChoice]) { settingsChoicesByList[list] = choices }
     public func setNextSettingsRefusal(_ words: String?) { nextSettingsRefusal = words }
+    public func secretPending() async throws -> [PrivatePrompt] { privatePrompts }
+    public func setPrivatePrompts(_ prompts: [PrivatePrompt]) {
+        privatePrompts = prompts
+        emit(.secretPromptsChanged)
+    }
+    public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
+        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192 else { return false }
+        setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
+        return true
+    }
+
     public func emitSettingsChanged(computer: String, ids: [String]) { emit(.settingsChanged(computer: computer, ids: ids)) }
 
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {

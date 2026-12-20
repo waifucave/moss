@@ -93,6 +93,7 @@ public enum LinkEvent: Sendable {
     /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
     case noticeChanged([EngineNotice], gone: Bool)
     /// Settings of one environment changed (`settings_changed`).
+    case secretPromptsChanged
     case settingsChanged(computer: String, ids: [String])
     /// A card whose hash didn't match: not shown, never signed.
     case tamperedCard
@@ -206,6 +207,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     /// The features the paired environment named in `protocol.hello` (for example `"settings.list"`).
     func features() -> [String]
     /// `settings.list`, `settings.choices` and `settings.set`.
+    func secretPending() async throws -> [PrivatePrompt]
+    func secretSubmit(request: String, value: String) async throws -> Bool
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
@@ -238,6 +241,8 @@ public extension ConnectionLink {
     func noticesDismiss(id: String?) async throws {}
     /// A link that doesn't report features or settings reads as an older MOSS.
     func features() -> [String] { [] }
+    func secretPending() async throws -> [PrivatePrompt] { [] }
+    func secretSubmit(request: String, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func settingsList(computer: String?) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }

@@ -260,6 +260,13 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var watchOffered = false
     var watched: [String] = []
     var helloFeatures: [String] = []
+    var privateRequests: [PrivatePrompt] = []
+    var privateWrites = 0
+    func secretPending() async throws -> [PrivatePrompt] { privateRequests }
+    func secretSubmit(request: String, value: String) async throws -> Bool {
+        privateWrites += 1
+        return privateRequests.contains { $0.id == request } && !value.isEmpty
+    }
     var settingsEnvironments: [SettingsComputerList] = []
     var settingsChoicesList: [SettingChoice] = []
     var settingsSetError: LinkError?
@@ -788,6 +795,34 @@ final class ClientTests: XCTestCase {
         let path = try await c.stageImage(session: "s1", data: Data([0x89, 0x50, 0x4E, 0x47]))
         XCTAssertEqual(path, "staged/1.png")
         do { _ = try await c.stageFile(session: "s1", name: "f", data: Data([1])); XCTFail("a file where only pictures are offered") } catch is NotAvailableYet {}
+    }
+
+    func testPrivateEntryRequiresTheShownRequestOnTheLiveLink() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        let prompt = PrivatePrompt(request: UUID().uuidString, bot: "alpha", name: "Forecast", purpose: "Weather", replacing: false)
+        conn.privateRequests = [prompt]
+        let stream = await c.events()
+        _ = await c.pairedComputer
+        let rows = try await c.secretPending()
+        XCTAssertEqual(rows, [prompt])
+        conn.push(.secretPromptsChanged)
+        for await event in stream {
+            if case .secretPromptsChanged = event { break }
+        }
+        do {
+            _ = try await c.secretSubmit(prompt, value: UUID().uuidString)
+            XCTFail("stale request")
+        } catch is PrivateEntryUnavailable {}
+        XCTAssertEqual(conn.privateWrites, 0)
+        _ = try await c.secretPending()
+        let saved = try await c.secretSubmit(prompt, value: UUID().uuidString)
+        XCTAssertTrue(saved)
+        do {
+            _ = try await c.secretSubmit(prompt, value: UUID().uuidString)
+            XCTFail("repeated request")
+        } catch is PrivateEntryUnavailable {}
+        XCTAssertEqual(conn.privateWrites, 1)
     }
 
     func testSettingsChecksHelloFeatureMapsRefusalsAndForwardsEvents() async throws {

@@ -123,6 +123,7 @@ struct HostRail: View {
     }
 
     private func needsAttention(_ row: BotRow) -> Bool {
+        cards.privateEntries.prompts.contains { $0.bot == row.id } ||
         cards.cards.contains { ($0.bot == row.id || $0.session == row.bot.mainSession) && cards.note(for: $0) == nil }
     }
 
