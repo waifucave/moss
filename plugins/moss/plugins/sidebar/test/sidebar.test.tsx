@@ -155,45 +155,29 @@ describe("the room for the window's controls, and ids", () => {
     expect(screen.queryByRole("button", { name: /^Close Stuck/ })).toBeNull();
   });
 
-  test("coding sessions draw their agent mark at 16 px, keep needs-you and stalled distinct as lower-right badges, and stop motion under reduced motion or off screen", () => {
+  test("a coding session's row is its name: no shard and no agent icon, one state dot, and the agent and environment on a second line", () => {
     const { container } = setup({ projects: [...PROJECTS, { id: "stuck", name: "stuck", path: "home/Studio/stuck", sessions: [{ id: "st", title: "Stuck", status: "stalled" as const }] }] });
-    const running = container.querySelector('[data-session="session-panels"] .cl-sidebar__shard') as HTMLElement | null;
-    expect(running).not.toBeNull();
-    expect(running!.querySelector("[data-agent-mark]")).not.toBeNull();
+    // No mark of any kind inside a session's row, and none beside the Sessions heading.
+    expect(container.querySelector("[data-session] [data-agent-mark]")).toBeNull();
     expect(container.querySelector("[data-session] [data-shard]")).toBeNull();
-    expect(container.querySelectorAll('[data-shard="session-5"]')).toHaveLength(1);
-    expect(running!.style.width).toBe("16px");
+    expect(container.querySelector(".cl-sidebar__heading [data-shard]")).toBeNull();
+    // The one shard the person made sits at the top of the sidebar.
+    expect(container.querySelector(".cl-sidebar__brand [data-shard]")).not.toBeNull();
+
+    const running = container.querySelector('[data-session="session-panels"] .cl-sidebar__state') as HTMLElement | null;
+    expect(running).not.toBeNull();
     expect(running!.getAttribute("data-mood")).toBe("thinking");
-    expect(running!.querySelector("[data-shard-badge]")).toBeNull();
+    expect(running!.hasAttribute("data-status")).toBe(false);
+    expect(running!.getAttribute("role")).toBe("img");
 
-    const needsYou = container.querySelector('[data-session="session-hub"] .cl-sidebar__shard')!;
-    const needsBadge = needsYou.querySelector('[data-shard-badge][data-status="needs-you"]') as HTMLElement | null;
-    expect(needsBadge).not.toBeNull();
-    expect(needsBadge!.style.background).toContain("--moss-color-attention");
-    expect(needsBadge!.style.boxShadow).toContain("--moss-shard-ring");
+    const needsYou = container.querySelector('[data-session="session-hub"] .cl-sidebar__state')!;
+    expect(needsYou.getAttribute("data-status")).toBe("needs-you");
+    const stalled = container.querySelector('[data-session="st"] .cl-sidebar__state')!;
+    expect(stalled.getAttribute("data-status")).toBe("stalled");
 
-    const stalled = container.querySelector('[data-session="st"] .cl-sidebar__shard')!;
-    const stalledBadge = stalled.querySelector('[data-shard-badge][data-status="stalled"]') as HTMLElement | null;
-    expect(stalledBadge).not.toBeNull();
-    expect(stalledBadge!.style.borderColor).toContain("--moss-color-danger");
-
-    // Reduced motion stops animations (still SVG, no @keyframes).
-    cleanup();
-    const origMatchMedia = globalThis.matchMedia;
-    globalThis.matchMedia = ((query: string) => ({
-      matches: query.includes("prefers-reduced-motion"),
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    })) as unknown as typeof globalThis.matchMedia;
-    try {
-      const reduced = setup();
-      const still = reduced.container.querySelector('[data-session="session-panels"] .cl-sidebar__shard')!;
-      expect(still.hasAttribute("data-still")).toBe(true);
-      expect(still.innerHTML).not.toContain("@keyframes");
-    } finally {
-      globalThis.matchMedia = origMatchMedia;
-    }
+    // The name is always there; the second line (agent and environment) is in the row, closed by the stylesheet until hover.
+    const row = container.querySelector('[data-session="session-panels"]')!;
+    expect(row.querySelector(".cl-sidebar__names > .cl-sidebar__title")).not.toBeNull();
   });
 });
 

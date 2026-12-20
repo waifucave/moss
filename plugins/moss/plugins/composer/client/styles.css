@@ -168,6 +168,8 @@
   border-radius: var(--moss-radius-small);
   background: transparent;
   color: var(--moss-color-text-muted);
+  /* A button does not take the page font by itself: without this the model picker reads larger than the level beside it. */
+  font: inherit;
   font-size: var(--moss-font-size-label);
   white-space: nowrap;
   cursor: pointer;

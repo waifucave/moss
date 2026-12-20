@@ -330,6 +330,61 @@
   padding-left: 30px;
 }
 
+/* A session row: its name, and under it the agent and environment, closed until the pointer rests on the row (or the
+   keyboard is on it). */
+.cl-sidebar__names {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cl-sidebar__where {
+  display: grid;
+  grid-template-rows: 0fr;
+  min-width: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+  transition: grid-template-rows 160ms ease;
+}
+
+.cl-sidebar__where > * {
+  min-height: 0;
+}
+
+.cl-sidebar__row:hover .cl-sidebar__where,
+.cl-sidebar__row:focus-visible .cl-sidebar__where {
+  grid-template-rows: 1fr;
+  transition-delay: 450ms;
+}
+
+/* The state: nothing at rest; a dot while it works, the attention colour when it waits on the person, a hollow
+   danger ring when it stalled or failed. */
+.cl-sidebar__state {
+  display: none;
+  flex: none;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--moss-color-text-muted);
+}
+
+.cl-sidebar__state[data-mood="thinking"],
+.cl-sidebar__state[data-mood="working"],
+.cl-sidebar__state[data-status] {
+  display: block;
+}
+
+.cl-sidebar__state[data-status="needs-you"] {
+  background: var(--moss-color-attention);
+}
+
+.cl-sidebar__state[data-status]:not([data-status="needs-you"]) {
+  border: 1.5px solid var(--moss-color-danger);
+  background: transparent;
+}
+
 .cl-sidebar__dot {
   flex: none;
   box-sizing: border-box;
@@ -571,6 +626,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cl-sidebar__where {
+    transition: none;
+  }
+
   .cl-sidebar * {
     transition: none;
   }

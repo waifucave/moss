@@ -5,9 +5,8 @@
 // accessible name. It paints no background of its own: the window frame puts the sidebar's material
 // (or its solid colour) behind it.
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { HelpMark, SessionShard, SessionIdentity, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, SessionShard, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import {
-  MossMark,
   IconArchive,
   IconArrow,
   IconBranch,
@@ -108,18 +107,16 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
         }}
         onContextMenu={props.onSessionMenu === undefined ? undefined : (e) => { e.preventDefault(); props.onSessionMenu?.(session.id, { x: e.clientX, y: e.clientY }); }}
       >
-        <SessionIdentity
-          variant="list"
-          title={<Fade className="cl-sidebar__title">{session.title}</Fade>}
-          detail={session.backend && <small style={{ display: "grid" }}>
+        {/* A row is the session's name (the owner, 12-20): no shard and no agent icon. Its state is one small dot, drawn
+            only while it works or waits on the person; resting on the row a moment opens a second line with the
+            agent and the environment. */}
+        <span className="cl-sidebar__names">
+          <Fade className="cl-sidebar__title">{session.title}</Fade>
+          {session.backend && <small className="cl-sidebar__where">
             <Fade className="cl-sidebar__title">{[backend.name, session.computer].filter(Boolean).join(" · ")}</Fade>
           </small>}
-          backend={backend}
-          mood={mood}
-          attention={attention}
-          label={statusLabel}
-          className="cl-sidebar__shard"
-        />
+        </span>
+        <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} />
         {own && (
           <span className="cl-sidebar__own-window" role="img" aria-label={S.inOwnWindow} title={S.inOwnWindow}>
             <IconOwnWindow />
@@ -305,7 +302,7 @@ export function Sidebar(props: SidebarProps) {
         <span className="cl-sidebar__controls" aria-hidden="true" />
         {toggle}
         <span className="cl-sidebar__brand" title={S.app}>
-          <MossMark size={16} />
+          <SessionShard size={18} calm />
         </span>
       </div>
 
@@ -319,9 +316,7 @@ export function Sidebar(props: SidebarProps) {
 
       <div className="cl-sidebar__scroll" ref={scroller} onScroll={onScroll}>
         <section className="cl-sidebar__section" aria-label={S.projects}>
-          <h2 className="cl-sidebar__heading" style={{ gap: 8 }}>
-            <SessionShard size={20} calm /> Sessions
-          </h2>
+          <h2 className="cl-sidebar__heading">Sessions</h2>
           {props.discovery?.agents.map(agent => (
             <button type="button" className="cl-sidebar__row" key={agent.id} disabled={props.discovery?.busy}
               onClick={() => props.discovery?.list(agent.id)}>
