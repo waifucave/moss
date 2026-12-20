@@ -1388,51 +1388,53 @@
     --cl-conv-ui-tone: light-dark(attr(data-light type(<color>)), attr(data-dark type(<color>)));
   }
 
+  /* Card is the programme root. The transcript or chat bubble already
+     supplies its surface, type and horizontal inset. */
   :scope .cl-conv-ui__card {
     box-sizing: border-box;
     min-width: 0;
     gap: var(--moss-space-l);
-    padding: var(--moss-space-l);
-    border: var(--moss-line-width) solid var(--moss-color-hairline);
-    background: var(--moss-color-surface);
-    font-family: var(--moss-font-sans);
-    font-size: var(--moss-font-size-body);
-    line-height: var(--moss-font-line-body);
-    color: var(--moss-color-text);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
     overflow-wrap: anywhere;
   }
 
   .cl-conv-ui__card > *, .cl-conv-ui__stack > * { min-width: 0; }
-  .cl-conv-ui__header, .cl-conv-ui__stat { display: grid; gap: var(--moss-space-xs); }
-  .cl-conv-ui__title { font-size: var(--moss-font-size-title); line-height: var(--moss-font-line-tight); }
+  .cl-conv-ui__header, .cl-conv-ui__stat { display: grid; gap: 2px; }
+  .cl-conv-ui__title { font-size: 1.05em; line-height: var(--moss-font-line-tight); }
   .cl-conv-ui__chart-title, .cl-conv-ui__label, .cl-conv-ui__row-title { font-weight: 550; }
   .cl-conv-ui__subtitle, .cl-conv-ui__row-subtitle, .cl-conv-ui__hint, .cl-conv-ui__stat-label {
     color: var(--moss-color-text-secondary);
     font-size: var(--moss-font-size-control);
   }
-  .cl-conv-ui__text { line-height: var(--moss-font-line-body); }
   :scope .cl-conv-md__link, :scope a, .cl-conv-ui__stat-value, .cl-conv-ui__slider-value {
     color: var(--cl-conv-ui-tone);
   }
   .cl-conv-ui__stat-value { font-size: var(--moss-font-size-title); line-height: var(--moss-font-line-tight); }
-  .cl-conv-ui__stack[data-direction="row"] > .cl-conv-ui__stat { flex: 1 1 8em; }
-  .cl-conv-ui__stat, .cl-conv-ui__callout {
-    padding: var(--moss-space-m);
-    border-radius: var(--moss-radius-medium);
-    background: var(--moss-color-control);
+  .cl-conv-ui__stack[data-direction="row"] { column-gap: var(--moss-space-xl); }
+  .cl-conv-ui__callout {
+    padding: 0 var(--moss-space-m);
+    border-radius: 0;
+    background: none;
+    font-size: var(--moss-font-size-control);
   }
-  .cl-conv-ui__callout { font-size: var(--moss-font-size-control); }
   .cl-conv-ui__callout[data-variant="info"] { border-left-color: var(--cl-conv-ui-accent); }
   .cl-conv-ui__callout-text { margin-top: var(--moss-space-xs); }
   :scope .cl-conv-ui__list, .cl-conv-ui__table {
-    border: var(--moss-line-width) solid var(--moss-color-hairline);
-    border-radius: var(--moss-radius-medium);
+    border: 0;
+    border-radius: 0;
   }
-  :scope .cl-conv-ui__table table { margin: 0; font-size: var(--moss-font-size-control); }
+  :scope .cl-conv-ui__table table { margin: 0; font-size: inherit; }
   :scope .cl-conv-ui__table th, :scope .cl-conv-ui__table td { padding: var(--moss-space-s) var(--moss-space-m); }
-  :scope .cl-conv-ui__table th { background: var(--moss-color-control); font-weight: 550; }
+  :scope .cl-conv-ui__table :is(th, td):first-child { padding-inline-start: 0; }
+  :scope .cl-conv-ui__table :is(th, td):last-child { padding-inline-end: 0; }
+  :scope .cl-conv-ui__table th { background: none; color: inherit; font-size: var(--moss-font-size-control); font-weight: 600; }
   :scope .cl-conv-ui__table tbody tr:last-child td { border-bottom: 0; }
-  .cl-conv-ui__row, .cl-conv-ui__row-button { gap: var(--moss-space-xs); font-size: var(--moss-font-size-control); }
+  .cl-conv-ui__row, .cl-conv-ui__row-button { padding-inline: 0; gap: 2px; font: inherit; }
   .cl-conv-ui__row-button:not(:disabled) .cl-conv-ui__row-title { color: var(--cl-conv-ui-tone); }
   .cl-conv-ui__chart { gap: var(--moss-space-s); }
   .cl-conv-ui__bar { rx: var(--moss-space-xs); }
@@ -1454,7 +1456,8 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .cl-conv-ui__button { padding-inline: var(--moss-space-l); }
+  .cl-conv-ui__button { padding-inline: var(--moss-space-m); }
+  .cl-conv-ui__button[data-variant="secondary"]:enabled:not(:hover) { background: none; }
   :scope .cl-conv-ui__button[data-variant="primary"]:enabled:hover:not(:disabled) {
     background: var(--cl-conv-ui-accent);
     border-color: var(--cl-conv-ui-accent);

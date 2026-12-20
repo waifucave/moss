@@ -23,6 +23,16 @@ const LEAVES = [
 const POSITIONED = [".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce"];
 
 describe("the conversation stylesheet", () => {
+  test("visual answers use the transcript surface and align tables to the prose", () => {
+    const rules = parseCss(css).filter(r => r.context.some(c => c.startsWith("@scope (.cl-conv-ui")));
+    const props = (selector: string) => Object.fromEntries(rules.find(r => r.prelude === selector)!.declarations.map(d => [d.property, d.value]));
+    expect(props(":scope .cl-conv-ui__card")).toMatchObject({ padding: "0", border: "0", background: "none", font: "inherit" });
+    expect(props(":scope .cl-conv-ui__list, .cl-conv-ui__table").border).toBe("0");
+    expect(props(":scope .cl-conv-ui__table th").background).toBe("none");
+    expect(props(":scope .cl-conv-ui__table :is(th, td):first-child")["padding-inline-start"]).toBe("0");
+    expect(rules.some(r => r.prelude.includes("__stat") && r.declarations.some(d => d.property === "background"))).toBe(false);
+  });
+
   test("the stock look keeps a run to its one line: the card parts a theme can show are hidden", () => {
     const rule = /\.cl-conv-tools__icon,\s*\.cl-conv-tools__detail,\s*\.cl-conv-tools__meta\s*\{\s*display:\s*none;\s*\}/;
     expect(rule.test(css)).toBe(true);

@@ -73,6 +73,24 @@
 .bubble--bot.cl-conv-md .cl-conv-code__pre { white-space: pre; }
 .bubble--bot.cl-conv-md a { cursor: pointer; }
 
+/* Visual replies share the message's inset. Figures read as short phrases
+   and the secondary action takes no more space than a text button. */
+.bubble--bot .cl-conv-ui .cl-conv-ui__card { gap: var(--moss-space-m); }
+.bubble--bot .cl-conv-ui .cl-conv-ui__title { font-size: inherit; }
+.bubble--bot .cl-conv-ui .cl-conv-ui__stack[data-direction="row"] { gap: var(--moss-space-xs) var(--moss-space-l); }
+.bubble--bot .cl-conv-ui .cl-conv-ui__stat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--moss-space-xs);
+}
+.bubble--bot .cl-conv-ui .cl-conv-ui__stat-value { font-size: inherit; }
+.bubble--bot .cl-conv-ui .cl-conv-ui__table table { font-size: var(--moss-font-size-control); }
+.bubble--bot .cl-conv-ui .cl-conv-ui__table :is(th, td) { padding-block: 6px; }
+.bubble--bot .cl-conv-ui .cl-conv-ui__button { min-height: 32px; padding-block: 5px; }
+.bubble--bot .cl-conv-ui .cl-conv-ui__button[data-variant="secondary"]:not([data-accent]) { border: 0; }
+.bubble--bot .cl-conv-ui .cl-conv-ui__button[data-variant="secondary"]:enabled:hover { text-decoration: underline; }
+
 /* A question: as wide as a card, in the conversation where it was asked. */
 .question { align-self: stretch; max-width: 560px; margin: 10px 0; font-size: 14px; }
 .question .cl-conv-question__send { cursor: pointer; }
