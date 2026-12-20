@@ -131,7 +131,7 @@ import { ARRIVALS_STEP, arrivalsStep } from "./arrivals-step";
 import { ADDONS_STEP, addonsStep } from "./addons-step";
 import { ARCHIVE_STEP, archiveStep, seedArchive } from "./archive-step";
 import { ACP_BACKEND_STEP, acpBackendStep } from "./acp-backend-step";
-import { CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, canvasCrossSessionStep, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_TITLE_STEP, CANVAS_WAITING_STEP, canvasChildStep, canvasSubagentStep, canvasTitleStep, canvasWaitingStep } from "./canvas-step";
+import { CANVAS_PROJECT_STEP, canvasProjectStep, CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, canvasCrossSessionStep, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_TITLE_STEP, CANVAS_WAITING_STEP, canvasChildStep, canvasSubagentStep, canvasTitleStep, canvasWaitingStep } from "./canvas-step";
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
 import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
@@ -7026,6 +7026,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CANVAS_SUBAGENT_STEP, () => canvasSubagentStep(ctx)],
     [CANVAS_WAITING_STEP, () => canvasWaitingStep(ctx)],
     [CANVAS_TITLE_STEP, () => canvasTitleStep(ctx)],
+    [CANVAS_PROJECT_STEP, () => canvasProjectStep(ctx)],
     // MCP Apps (lane MA, §14.2 item 66): a tool's ui:// page drawn in an isolated view, and its own calls under the session's approvals.
     [MCP_APPS_VIEW_STEP, () => mcpAppsViewStep(ctx, session)],
     [MCP_APPS_CALL_STEP, () => mcpAppsCallStep(ctx, session)],

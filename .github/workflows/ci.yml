@@ -1827,6 +1827,18 @@ jobs:
           MOSS_RUNTIME_REQUIRE_BINARY: "1"
         run: bun scripts/platform-tests.ts --root packages/core --cwd packages/core --darwin --shard ${{ matrix.shard }}/3 --timeout 20000 --slowest 10
 
+      # These two files normally run only in the Linux shards. Exercise the
+      # real macOS temp-folder spellings with the same throwaway-home preload.
+      - name: Core · session roots and agent sandbox on macOS
+        if: ${{ !cancelled() && env.CORE == 'true' && matrix.shard == 3 }}
+        working-directory: packages/core
+        env:
+          MOSS_RUNTIME_EXECUTABLE: ${{ github.workspace }}/dist/winter
+          MOSS_RUNTIME_REQUIRE_BINARY: "1"
+        run: |
+          bun test --timeout 20000 -t 'its working directory holds the home' ./test/runtime-sdk/session-driver.test.ts
+          bun test --timeout 20000 -t 'Agent child on MOSS' ./test/runtime-sdk/turn-loop/session-kind-sandboxes.e2e.test.ts
+
       # A plugin's helper end to end (spec §5.2), on the third leg: a tiny helper app (a test fixture, a few lines of Swift)
       # compiled and ad-hoc signed here only, in the runner's temp folder, started through Launch Services by the engine's
       # real supervisor, and the test plugin's Bun stdio server under the real plugin fence connecting to its socket. The

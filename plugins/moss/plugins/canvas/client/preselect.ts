@@ -10,6 +10,7 @@ import { MOSS_CODE, type BackendLook } from "./look";
 /** A backend as `agent.backends` lists it. */
 export interface BackendRow extends BackendLook {
   userStartable?: boolean;
+  canOrchestrate?: boolean;
   computers: readonly { computer: string; installed: boolean }[];
 }
 

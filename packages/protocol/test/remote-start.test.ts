@@ -23,9 +23,9 @@ const BEFORE = [
 ];
 
 describe("the remote role's calls", () => {
-  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's three (`settings.list`, `settings.choices`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed)", () => {
+  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's three (`settings.list`, `settings.choices`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed), session.organize and session.files", () => {
     expect(BEFORE).toHaveLength(47);
-    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.set", "session.replyFile"].sort());    expect(allowedMethods("remote").size).toBe(73);
+    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.set", "session.replyFile", "session.organize", "session.files", "secret.pending", "secret.submit"].sort());    expect(allowedMethods("remote").size).toBe(77);
   });
 
   test("bot.create, session.stageFile, session.stagePicture and session.composerOffers are the person's own calls (userOnly) with no `change` class; the file and picture doors and the offers are the phone's alone", () => {
@@ -37,6 +37,10 @@ describe("the remote role's calls", () => {
     expect([...SESSIONS_METHODS.sessionStageFile.roles]).toEqual(["remote"]);
     expect([...SESSIONS_METHODS.sessionStagePicture.roles]).toEqual(["remote"]);
     expect([...SESSIONS_METHODS.sessionComposerOffers.roles]).toEqual(["remote"]);
+    expect([...SESSIONS_METHODS.sessionFiles.roles]).toEqual(["remote"]);
+    expect([...SESSIONS_METHODS.sessionOrganize.roles]).toEqual(["app", "remote"]);
+    expect(SESSIONS_METHODS.sessionFiles.userOnly).toBe(true);
+    expect(SESSIONS_METHODS.sessionOrganize.userOnly).toBe(true);
     expect([...SESSIONS_METHODS.sessionOpenQuestions.roles]).toEqual(["remote"]);
     // The desktop's picture door is the one it was.
     expect([...SESSIONS_METHODS.sessionStageImage.roles]).toEqual(["app", "cli", "remote"]);
@@ -97,6 +101,14 @@ describe("the remote role's calls", () => {
 });
 
 describe("the one settings list (G1)", () => {
+  test("private entry is user only, on a paired phone or app window", () => {
+    expect(allowedEvents("remote").has("secret_prompts_changed")).toBe(true);
+    for (const id of ["secret.pending", "secret.submit"]) {
+      const spec = MOSS_METHODS.get(id)!;
+      expect([spec.roles, spec.windowOnly, spec.userOnly]).toEqual([["app", "remote"], true, true]);
+    }
+  });
+
   const SETTINGS = ["settings.list", "settings.choices", "settings.set"];
 
   test("the phone reaches only settings.list, settings.choices and settings.set of the settings calls, and hears settings_changed", () => {

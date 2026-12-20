@@ -277,7 +277,7 @@ public struct CardsScreen: View {
         .cardViewport(model)
         .background(Color(uiColor: .systemGroupedBackground))
         .overlay {
-            if !model.loaded { ProgressView("Loading").controlSize(.large) }
+            if !model.loaded { DaybreakConnecting(loading: "Checking requests", retry: { await model.load() }) }
             else if model.cards.isEmpty && !model.loadFailed {
                 ContentUnavailableView("Nothing needs you", systemImage: "checkmark.circle", description: Text("When a bot or an agent needs your answer, it shows here."))
             }

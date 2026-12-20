@@ -51,7 +51,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
     cardFrame: async () => undefined, onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
-    botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, appearance: async () => ({ theme: "system" as const }), setAppearance: async () => false, appIcon: async () => "auto", setAppIcon: async () => true, notifications: async () => ({ waiting: true as const }), setNotification: async () => ({ ok: false as const, why: "no" }), relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
+    botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, appearance: async () => ({ theme: "system" as const }), setAppearance: async () => false, appIcon: async () => "auto", setAppIcon: async () => true, notifications: async () => ({ waiting: true as const }), setNotification: async () => ({ ok: false as const, why: "no" }), relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), submitSecret: async () => false, pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
     setPermission: async () => false, signIn: async () => ({ ok: false, why: "no" }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "no" }), accountSignOut: async () => ({ ok: false, why: "no" }),
     botRecord: async () => ({ waiting: true }), botInstructions: async () => ({ waiting: true }), editBot: async () => false, models: async () => ({ waiting: true }),
     setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), openTerms: async () => false, setDefaultModel: async () => ({ ok: false, why: "no" }), skipSetup: async () => false, sandbox: async () => ({ waiting: true }), setUpSandbox: async () => ({ waiting: true }), screenGrants: async () => ({ waiting: true }), askScreenGrants: async () => ({ waiting: true }), cliPath: async () => ({ waiting: true }), setCliPath: async () => ({ waiting: true }),
@@ -71,6 +71,23 @@ async function draw(v: MossView, page: ConversationPage | { waiting: true }) {
 }
 
 describe("MOSS's window", () => {
+  test("a private entry goes to the card alone and clears the password field", async () => {
+    const prompt = { request: crypto.randomUUID(), bot: "juniper", name: "calendar", purpose: "Read upcoming events", replacing: false };
+    const r = await draw(view({ secretPrompts: [prompt] }), { bot: "juniper", hasMore: false, messages: [] });
+    const field = r.container.querySelector('input[type="password"]') as HTMLInputElement;
+    const value = crypto.randomUUID();
+    let received = false;
+    window.moss!.submitSecret = async (id, text) => { received = id === prompt.request && text === value; return true; };
+    const before = sent.length;
+    fireEvent.input(field, { target: { value } });
+    await act(async () => { fireEvent.submit(field.form!); });
+    expect(received).toBe(true);
+    expect(field.value.length).toBe(0);
+    expect(sent.length).toBe(before);
+    expect(r.container.innerHTML.includes(value)).toBe(false);
+    r.unmount();
+  });
+
   test("\"Open in MOSS\": the bot the engine asked the window to show is the one drawn, at load and while open", async () => {
     pendingBot = { bot: "kite" };
     const r = await draw(view(), { bot: "kite", hasMore: false, messages: [] });

@@ -1,0 +1,60 @@
+package com.waifucave.moss.phone.model
+
+import com.waifucave.moss.phone.client.EngineClient
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+sealed interface SessionEdit {
+    data class Title(val value: String) : SessionEdit {
+        init { require(value.isNotBlank() && value.length <= 200) }
+    }
+    data class Pinned(val value: Boolean) : SessionEdit
+    data class Archived(val value: Boolean) : SessionEdit
+}
+
+fun SessionRow.edited(edit: SessionEdit) = when (edit) {
+    is SessionEdit.Title -> copy(title = edit.value.trim())
+    is SessionEdit.Pinned -> copy(pinned = edit.value)
+    is SessionEdit.Archived -> copy(archived = edit.value)
+}
+
+data class PatchLine(val kind: String, val text: String)
+data class FileChange(val path: String, val status: String, val added: Int, val removed: Int,
+    val lines: List<PatchLine>, val from: String? = null, val binary: Boolean = false, val tooLarge: Boolean = false)
+data class SessionChanges(val files: List<FileChange>, val notice: String? = null)
+data class FolderItem(val name: String, val folder: Boolean)
+class SessionFilePage(val entries: List<FolderItem>? = null, val data: ByteArray? = null, val next: Long? = null,
+                      val size: Long? = null, val modified: Long? = null)
+
+fun childPath(path: String, name: String): String {
+    require(name.isNotEmpty() && name != "." && name != ".." && name.none { it == '/' || it == '\\' || it == '\u0000' })
+    return (if (path.isEmpty()) name else "$path/$name").also { require(it.length <= 4096) }
+}
+
+class PreviewTooLarge : Exception()
+
+/** Keep only one file in memory. Refuse mixed revisions and non-advancing reads. */
+suspend fun EngineClient.readSessionFile(id: String, path: String): ByteArray {
+    var bytes: ByteArray? = null
+    var stamp: Long? = null
+    var offset = 0
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val page = sessionFiles(id, path, offset.toLong())
+        val size = requireNotNull(page.size)
+        if (size > 32L * 1024 * 1024) throw PreviewTooLarge()
+        val chunk = requireNotNull(page.data)
+        val modified = requireNotNull(page.modified)
+        require(size >= offset && chunk.size <= size - offset && (stamp == null || stamp == modified))
+        stamp = modified
+        val target = bytes ?: ByteArray(size.toInt()).also { bytes = it }
+        require(target.size.toLong() == size)
+        chunk.copyInto(target, offset)
+        offset += chunk.size
+        if (page.next == null) {
+            require(offset == target.size)
+            return target
+        }
+        require(chunk.isNotEmpty() && page.next == offset.toLong() && offset < target.size)
+    }
+}

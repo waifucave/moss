@@ -113,6 +113,7 @@ export const MOSS_CODE_QUIRKS: AgentQuirks = {
 export const MOSS_CODE_READ_ONLY_MODE = { option: "mode", values: ["plan"] } as const;
 
 export interface MossCodeDeps {
+  execTool?(bot?: string): boolean;
   clock: Clock;
   /** The base options of a session on the embedded runtime (lane A's `embeddedSessionOptions`): the brand on the MOSS
    *  home, an allow-listed environment, the embedded spawn hook, no settings files. */
@@ -331,9 +332,10 @@ export class MossCodeBackend implements AgentBackend {
 
   async start(spec: AcpStartSpec): Promise<AcpAgentSession> {
     const readRules = this.#deps.readRules;
-    if (readRules === undefined) return this.#startOnce(spec);
+    if (readRules === undefined && this.#deps.execTool === undefined) return this.#startOnce(spec);
     // The signature before the start: rules that change between the two make one restart too many, never one too few.
-    let signature = readRules()?.signature;
+    const currentSignature = () => JSON.stringify([readRules?.()?.signature, this.#deps.execTool?.(spec.bot) === true]);
+    let signature = currentSignature();
     let current = await this.#startOnce(spec);
     // What the host did to the session since it started (the level, the read-only switch, an option), kept so a restart
     // gives the new runtime the same.
@@ -354,14 +356,14 @@ export class MossCodeBackend implements AgentBackend {
       current = next;
       attach(next);
       for (const redo of applied.values()) await redo().catch(() => { /* a switch the new runtime refuses is the host's to see next time */ });
-      this.#deps.log?.(`moss-code ${id}: started again for the person's changed read rules`);
+      this.#deps.log?.(`moss-code ${id}: started again for changed read rules or tool type`);
     };
     const remember = (key: string, redo: () => Promise<void>) => { applied.set(key, redo); };
     return new Proxy(current, {
       get(_target, prop) {
         if (prop === "prompt") {
           return async (input: Parameters<AcpAgentSession["prompt"]>[0]) => {
-            const now = readRules()?.signature;
+            const now = currentSignature();
             // Only between turns: a turn that is running is the session's own to refuse (a conflict), and goes on.
             if (now !== signature && current.state() !== "prompting" && current.state() !== "cancelling" && current.state() !== "stopped") {
               await restart();
@@ -485,7 +487,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "level" | "sessionRouting" | "background">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -597,15 +599,18 @@ export class MossCodeBackend implements AgentBackend {
     // session's sandbox as drawn below; served by an in-process server under their plain names.
     let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
     const shellTools = deps.windowsShell?.({ sessionId: spec.shellSession, root: spec.root, sandbox: () => sessionSandbox!, served: spec.served === true, ...(spec.bot === undefined ? {} : { bot: spec.bot }) });
-    const servedTools = [...(shellTools ?? []), ...(routing?.tools ?? [])];
+    const servedTools = [...(shellTools ?? []), ...(routing?.tools ?? [])].filter((t) =>
+      !spec.coordinating || ["Bash", "PowerShell", "exec_command", "write_stdin"].includes(t.name));
+    const nativeTools = spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : MOSS_CODE_TOOLS;
     const shellServer = servedTools.length === 0 ? undefined : coreToolsServer(() => servedTools);
     const options: Options = {
       ...base,
-      tools: [...(shellTools === undefined ? MOSS_CODE_TOOLS : MOSS_CODE_TOOLS.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined ? [] : [ASK_USER_QUESTION_TOOL])],
+      tools: [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined ? [] : [ASK_USER_QUESTION_TOOL])],
       // Every MCP tool the bridge doesn't flag starts deferred (a plugin tool set "on demand"), and the bridge's `Glossary` loads
       // it in the turn (the runtime's load key in its result), as a bot's does; the flagged ones (always on, `anthropic/alwaysLoad`) are up front.
-      toolSearchEnabled: true,
-      hostToolSearch: GLOSSARY.name,
+      ...(spec.served !== true && deps.execTool?.(spec.bot) === true
+        ? { execTool: true, toolSearchEnabled: false }
+        : { toolSearchEnabled: true, hostToolSearch: GLOSSARY.name }),
       abortController: abort,
       hooks,
       // An empty allow list is the runtime's "anywhere": the fence always names at least the root.

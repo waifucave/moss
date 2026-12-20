@@ -369,3 +369,29 @@ fn a_routine_notification_has_no_visible_words_but_a_result_stays_a_reply() {
     event["type"] = json!("routine_result");
     assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::Routine { .. }));
 }
+
+#[test]
+fn projects_are_ordinary_coding_sessions_and_existing_report_events() {
+    for id in ["lead", "review"] {
+        let mut row = json!({
+            "id": id, "kind": "coding", "computer": "Studio", "root": "home/Studio/store",
+            "status": "idle", "startedAt": 1, "updatedAt": 2, "level": "ask"
+        });
+        let plain = engine::session_row(&row).unwrap();
+        row["project"] = json!({ "id": "lead", "name": "Store" });
+        if id == "review" {
+            row["startedBy"] = json!({ "kind": "session", "session": "lead" });
+        }
+        let changed = json!({ "type": "session_changed", "session": row, "ts": 2 });
+        assert_eq!(engine::session_row(&changed["session"]).unwrap(), plain);
+        assert_eq!(plain.kind, SessionKind::Coding);
+        assert!(plain.parent.is_none());
+    }
+    let mut report = fixture("agent_finished");
+    report["sessionId"] = json!("lead");
+    report["agent"] = json!("review");
+    report["transcript"] = json!("agents/review/acp.ndjson");
+    let item = engine::session_item(&report).unwrap();
+    assert_eq!(item.session, "lead");
+    assert!(matches!(item.kind, ItemKind::AgentFinished { agent: Some(id), end: AgentEnd::EndTurn, .. } if id == "review"));
+}

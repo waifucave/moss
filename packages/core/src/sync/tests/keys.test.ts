@@ -478,3 +478,22 @@ describe("the person's keys across his environments", () => {
     expect(items).toEqual(["core/exa-api-key", "core/openai:default", `plugin:${PLUGIN}/imap-password`]);
   });
 });
+
+test("conversation secrets travel with provider keys and removals, unrelated core items stay here", async () => {
+  const w = await world(["Studio", "Laptop"]);
+  await w.link("Studio", "Laptop");
+  const a = w.get("Studio"), b = w.get("Laptop");
+  const ref = { owner: { kind: "core" as const }, name: "chat-secret:calendar" };
+  const local = { ...ref, name: "unrelated" };
+  const value = crypto.randomUUID();
+  w.tick();
+  await a.contract.set(local, value);
+  await a.contract.set(ref, value);
+  await waitFor(() => b.sync.stream.meta("named:" + ref.name) !== undefined);
+  expect((await b.contract.get(ref))?.value.reveal() === value).toBe(true);
+  expect(await b.contract.get(local)).toBeNull();
+  w.tick();
+  await a.contract.delete(ref);
+  await waitFor(() => b.sync.stream.meta("named:" + ref.name)?.deleted === true);
+  expect(await b.contract.get(ref)).toBeNull();
+});

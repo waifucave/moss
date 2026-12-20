@@ -77,7 +77,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "appearance" | "defaultModel" | "toolRows"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -112,6 +112,16 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
   let starting = false;
   // The stored keys, from each plugin's own sign-ins: asked again only when a sign-in changed.
   let keys: Promise<{ pluginId: string; index: number; name: string }[]> | undefined;
+  // A plugin's shown fields (`plugin.settings.get`, with or without a bot): read once and kept across the builds
+  // a burst of answers settles into, instead of re-reading the plugin's file and re-walking its manifest on every
+  // build. Cleared when a settings or plugin event says a value may have moved, and for that plugin after a set
+  // through the list's own setters. A failed read is never kept.
+  const viewsCache = new Map<string, Promise<unknown>>();
+  let appearanceCache: ReturnType<NonNullable<SettingsListWiringOptions["appearance"]>> | undefined;
+  const viewsKey = (params: unknown): string => {
+    const p = params as { id?: unknown; bot?: unknown } | null;
+    return `${typeof p?.id === "string" ? p.id : ""}\0${typeof p?.bot === "string" ? p.bot : ""}`;
+  };
 
   const node = () => {
     const n = o.node();
@@ -120,15 +130,35 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
   };
   const name = (r: PluginRecord): string => (typeof r.name === "string" ? r.name : r.name.en);
   const sources: SettingsSources = {
-    ...(o.appearance ? { appearance: o.appearance } : {}),
+    ...(o.appearance ? { appearance: () => (appearanceCache ??= o.appearance!()) } : {}),
     ...(o.toolRows ? { toolRows: o.toolRows } : {}),
+    toolType: o.toolType, setToolType: o.setToolType,
     ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
     self() {
       const s = node().registry.self();
       return { name: s.name, device: s.device, os: s.os, level: s.level };
     },
     mainName: () => o.node()?.registry.list().find((c) => c.isMain)?.name,
-    call: (method, params) => o.dispatch(method, params),
+    call: (method, params) => {
+      if (method === "plugin.settings.get") {
+        const key = viewsKey(params);
+        const hit = viewsCache.get(key);
+        if (hit !== undefined) return hit;
+        const asked = o.dispatch(method, params);
+        viewsCache.set(key, asked);
+        void asked.catch(() => { if (viewsCache.get(key) === asked) viewsCache.delete(key); });
+        return asked;
+      }
+      if (method === "plugin.settings.set") {
+        const done = o.dispatch(method, params);
+        const id = (params as { id?: unknown } | null)?.id;
+        void done.then(() => {
+          if (typeof id === "string") for (const k of [...viewsCache.keys()]) if (k.startsWith(`${id}\0`)) viewsCache.delete(k);
+        }, () => undefined);
+        return done;
+      }
+      return o.dispatch(method, params);
+    },
     setLevel: (level, proof) => node().registry.setLevel(node().registry.self().name, level, { via: proof }),
     attach: () => o.attach(),
     setAttach: (mode) => o.setAttach(mode),
@@ -208,10 +238,20 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     list,
     heard(type) {
       if (type === "plugin_auth_changed" || type === "plugin_changed" || type === "plugin_removed") keys = undefined;
+      // A plugin's own settings or lifecycle may have moved its shown fields or the appearance snapshot: read them again.
+      // Other rebuilds (tool permissions, a bot record, the level) reuse the cached views.
+      if (type === "plugin_settings_changed" || type === "plugin_changed" || type === "plugin_removed" || type === "plugin_found") {
+        viewsCache.clear();
+        appearanceCache = undefined;
+      }
       if (HEARD.has(type)) changed();
       else if (REGISTRY_EVENTS.has(type) && o.node() !== undefined && registryKey() !== lastRegistry) changed();
     },
-    settingsChanged: changed,
+    settingsChanged: () => {
+      viewsCache.clear();
+      appearanceCache = undefined;
+      changed();
+    },
     async linksUp(l, store) {
       if (links === l || starting) return;
       starting = true;
@@ -242,6 +282,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     linksDown() {
       keys = undefined;
       lastRegistry = undefined;
+      list.stop();
       list.invalidate();
       offLink?.();
       offLink = undefined;

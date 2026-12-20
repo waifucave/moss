@@ -234,7 +234,7 @@ import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { defaultEffortFor, recommended, setNoDefaultModelContext } from "./default-model";
-import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, type Settings } from "./settings";
+import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -272,6 +272,10 @@ import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
 import { SemverVersion, SETTINGS_LIST_FEATURE, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { SecretPrompts } from "./settings-list/secret-prompts";
+import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
+import { fencedPath } from "./computers/fenced-executor";
+import { managesSettings, settingsTools, type SettingsTools } from "./settings-list/bot-tools";
 import { settingsListMethods } from "./settings-list/rpc";
 import { settingsListWiring } from "./settings-list/wiring";
 import { deviceRelayMethods } from "./devices/relay";
@@ -4042,11 +4046,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     plugins: () => partsRegistry?.registry.list() ?? [],
     attach: () => computersModeFrom(settings),
+    toolType: (bot) => toolTypeFrom(settings, bot),
+    setToolType: async (value, bot) => writeSettings((s) => ({
+      ...s, toolTypes: { ...s.toolTypes, ...(bot === undefined ? { coding: value } : { bots: { ...s.toolTypes?.bots, [bot]: value } }) },
+    })),
     setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
     emit: (event) => void mossServer?.coreEvent(event),
     now: () => Date.now(),
     log: (line) => console.error(line),
   });
+  const secretPrompts = new SecretPrompts(contractSecrets, () => {
+    void mossServer?.coreEvent({ type: "secret_prompts_changed", ts: Date.now() });
+  });
+  Object.assign(mossLaneHandlers, laneMethodHandlers(secretPrompts.methods(device => mayStartSessions(ownDevices?.get(device)))));
   settingsChangeListeners.add(() => settingsListWire.settingsChanged());
   Object.assign(mossLaneHandlers, laneMethodHandlers(settingsListMethods(() => settingsListWire.list)));
   // D: which plugins may notify the user (Settings), the user's own choice, read at each `notify.send`.
@@ -5434,6 +5446,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // How a session that starts now picks its computer (the person's `computers.mode`, the one reader, live): each session
       // records its own at its start.
       shellMode: () => computersModeFrom(settings),
+      execTool: (bot) => toolTypeFrom(settings, bot) === "script",
       // Lane D's bot-side inputs (daemon-parts.ts `botSideOptions`): a plugin's model only where the user holds its
       // key (§6.1), from the same stored credentials the provider fill reads (`credentialPresenceFrom`), else the bot
       // falls back to the user's default and nothing asks; the routines' secrets and the user's time zone; and the
@@ -5607,18 +5620,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const ff = winFileFence(ctx);
           return botSandbox(withBotKeyReads(withSecretReads(sandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
         };
+        const commandSpawner: import("./bots/approved-run").ApprovedRunnerOptions["spawner"] = async (job) => {
+          await sandboxLookOf(approvedCtxOf(job));
+          return winSpawner ?? await approvedRunFence(fence, approvedReach(job), personReads, hostOs(), { signal: job.signal }).then(({ fence: held, note }) => ({
+            spawner: fencedSpawner({ fence: held, onPutAway: (e) => void engineNotices.add(putAwayNotice(e)), onHeldChange: (e) => void engineNotices.add(heldChangeNotice(e)) }), ...(note === undefined ? {} : { note }),
+          }));
+        };
         const approvedRuns: ApprovedRuns = {
           runner: approvedRunner({
             mossHome, userHome: fence.home, os: hostOs(), log: (line) => console.error(line),
             caller: (job) => ({ kind: "session", sessionId: job.sessionId, sessionKind: "bot", ...(job.bot === undefined ? {} : { bot: job.bot }) }) as BotSessionContext["caller"],
             // Linux looks for the places its read-deny patterns name first, without blocking the engine; a stop ends that too.
             // The reach's look for repositories made first off the loop (`sandboxLookOf`): the draws below walk nothing.
-            spawner: async (job) => {
-              await sandboxLookOf(approvedCtxOf(job));
-              return winSpawner ?? await approvedRunFence(fence, approvedReach(job), personReads, hostOs(), { signal: job.signal }).then(({ fence: held, note }) => ({
-                spawner: fencedSpawner({ fence: held, onPutAway: (e) => void engineNotices.add(putAwayNotice(e)), onHeldChange: (e) => void engineNotices.add(heldChangeNotice(e)) }), ...(note === undefined ? {} : { note }),
-              }));
-            },
+            spawner: commandSpawner,
             ...(winSpawner === undefined ? {} : { windows: (job: { sessionId: string; bot: string | undefined }) => ({ sandbox: approvedReach(job) }) }),
           }),
           here: () => main.self,
@@ -5641,12 +5655,41 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const liveTasks = new Map<string, number>();
         // Read once now, so a settings file that can't be read is told to the person at each start, not at the first bot's turn.
         try { personReads(); } catch (err) { console.error(`person-reads: ${(err as Error).message}`); }
+        const granted = (ctx: BotSessionContext) => ctx.kind === "bot" && managesSettings(side()?.bots.records?.get(ctx.botId));
+        const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"]) => {
+          if (!granted(ctx) || !broker) return [];
+          const deps: SettingsTools = {
+            bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, granted: () => granted(ctx),
+            list: settingsListWire.list, routines: () => side()?.routines,
+            request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
+            dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),
+            step: async params => {
+              const app = mossServer?.connections().find(c => c.role === "app" && c.program === "moss");
+              if (!app) return { ok: false };
+              return mossServer!.ask(app, "app.setupStep", params, 45_000);
+            },
+          };
+          return [...settingsTools(deps), secretsTool(deps, {
+            prompts: secretPrompts, computer: ctx.computer, blocked: () => dangerousDomainsAdded() ?? [],
+            async command(command, variable, value, signal) {
+              const job = { sessionId: ctx.sessionId, bot: ctx.botId, signal };
+              const made = await commandSpawner(job);
+              const spawner = "run" in made ? made : made.spawner;
+              if (signal.aborted || !granted(ctx)) throw Error();
+              return spawner.run({
+                ...privateCommand(command, variable, value), who: { caller: ctx.caller }, cwd: ctx.paths.scratch,
+                env: { PATH: fencedPath(hostOs()), HOME: fence.home, LANG: "en_US.UTF-8", TERM: "dumb" },
+                signal, timeoutMs: 120000, ...(winSpawner ? { shell: "bash", sandbox: approvedReach(job) } : {}),
+              });
+            },
+          })];
+        };
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
           // The card of a command outside the sandbox says the person's read rules won't hold for it, when they have some.
           readRulesHeld: () => { try { return personReads().held.length > 0; } catch { return false; } },
           // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
           // and lane C's RequestAccess.
-          hostTools: (ctx) => [...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])],
+          hostTools: (ctx) => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])],
           // The file tools' paths: one builder, shared with the tests of `botPathsJudge` (lane XC's C). Its run-later place
           // (the coordinator's ruling): what the session's sandbox write-denies (the runtime refuses it to the file tools
           // too), or, at every level and wherever it is, a run-later name, a `.git`, a git directory or a PATH folder.
@@ -5905,6 +5948,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         const makeDriver = botDriverFactory({
         home: mossHome,
+        execTool: (bot) => toolTypeFrom(settings, bot) === "script",
         readRules: personReads,
         ...(localNetwork === undefined ? {} : { localNetwork }),
         ...(sessionMounts === undefined ? {} : { mounts: sessionMounts }),
@@ -5940,8 +5984,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           tasks: (ctx, live) => { if (live > 0) liveTasks.set(ctx.sessionId, live); else liveTasks.delete(ctx.sessionId); },
         },
         // The core tools (lane D's, lane K's Agent and TaskStop), and lane C's `RequestAccess` where a broker can raise its cards.
+        settingsGranted: granted,
         coreTools: (ctx, origin) => [
           ...baseTools(ctx, origin),
+          ...setupTools(ctx, () => origin() ?? "bot"),
           ...(broker === undefined ? [] : [requestAccessTool({
             broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, writableReady: sandboxLookOf, mossHome,
             pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),

@@ -19,7 +19,7 @@ public struct ScreenDisplaysScreen: View {
         Form {
             switch model.state {
             case .loading:
-                HStack { Spacer(); ProgressView(); Spacer() }
+                DaybreakConnecting(loading: "Opening displays", compact: true, retry: { await model.load() })
             case .loaded(let displays):
                 Section {
                     ForEach(displays) { d in
@@ -114,7 +114,7 @@ public struct ScreenWatchScreen: View {
                 Text(words).font(.callout).multilineTextAlignment(.center).foregroundStyle(.white).padding(24)
             }
         case .starting where model.framesShown == 0:
-            ProgressView().controlSize(.large).tint(.white)
+            DaybreakConnecting(loading: "Opening the screen", compact: true, retry: { model.retry() }).environment(\.colorScheme, .dark)
         default:
             picture
         }

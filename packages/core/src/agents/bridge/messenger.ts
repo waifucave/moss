@@ -202,7 +202,11 @@ export class EngineSessionMessenger implements SessionMessenger {
       to = me.parent;
     } else {
       if (input.data.to.trim() === me.id) return { refused: reachRefusal(me, me, wrote)! };
-      const hit = resolveSessionTo(input.data.to, reachable);
+      // ProjectMessage already names a member by exact id. A stopped one is absent from title
+      // resolution, but still goes through the reach, resume and delivery checks below.
+      const member = views.get(input.data.to);
+      const hit = me.project?.id === me.id && member?.project?.id === me.id
+        ? { session: member.id } : resolveSessionTo(input.data.to, reachable);
       if ("error" in hit) return { refused: hit.error };
       to = hit.session;
     }

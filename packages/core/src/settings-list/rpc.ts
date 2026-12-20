@@ -46,6 +46,7 @@ export function mountSettingsLink(
     return l;
   };
   const offs = [
+    transport.handle("settings.setSecret", (raw, from) => guard(from).peerSet(raw, from, true)),
     transport.handle("settings.set", (raw, from) => guard(from).peerSet(raw, from)),
     transport.handle("settings.choices", (raw, from) => guard(from).peerChoices(raw)),
   ];

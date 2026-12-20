@@ -153,6 +153,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // person's own press, in a folder they picked in main's dialog (a pick token, `agentStart`), with no prompt.
   "agent.backends": read(SESSIONS_READ),
   "agent.start": press(SESSIONS_START),
+  "agent.finishProject": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   // What a start page offers before a session exists (spec revision 20, §9.5): the models and efforts of an agent, and what
   // the person started last (the folders never reach the page: `ui.pick {recent}` gives them as tokens).
   // "Open in MOSS" (spec revision 20, §9.5): the person's press opens a place in the other program (this app is MOSS Code; the
@@ -947,14 +948,15 @@ export function homeTreePathOf(path: string, computer: string, home: string = ho
   return `home/${computer}/${rel.split(sep).join("/")}`;
 }
 
-/** `agent.start` from a part (the shell's page that starts a session): `{ backend, root: <pick token> }` and nothing
- *  else. The token is the one `ui.pick` issued this part for this use, spent here; the folder is the person's pick in
+/** `agent.start` from a part: a backend and a folder pick, optionally with a model, effort, prompt or project name.
+ *  The token is the one `ui.pick` issued this part for this use, spent here; the folder is the person's pick in
  *  main's dialog, inside their home, never a path from the page; the computer is this one (main's own listing). The
  *  session starts with no prompt (the agent starts with the person's first message). The page gets back the session's
  *  id only. */
 async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ session: string }> {
   const raw = obj(r.params);
-  for (const k of Object.keys(raw)) if (!["backend", "root", "model", "effort", "prompt"].includes(k)) throw r.refuse(`a part starts a session with a backend, a folder, a model, an effort and a first message, not ${k.slice(0, 40)}`);
+  for (const k of Object.keys(raw)) if (!["backend", "root", "model", "effort", "prompt", "projectName"].includes(k)) throw r.refuse(`a part starts a session with a backend, a folder, a model, an effort, a project name and a first message, not ${k.slice(0, 40)}`);
+  if (raw.projectName !== undefined && (typeof raw.projectName !== "string" || !raw.projectName.trim() || raw.projectName.length > 120 || /[\r\n]/.test(raw.projectName))) throw r.refuse("Give the project a short name.");
   if (raw.model !== undefined && (typeof raw.model !== "string" || raw.model.length === 0 || raw.model.length > 200)) throw r.refuse("which model?");
   if (raw.effort !== undefined && (typeof raw.effort !== "string" || !/^[a-z][a-z0-9-]{0,31}$/.test(raw.effort))) throw r.refuse("which effort?");
   // A first message is the person's own words to the session: the part needs the right to send one as well as to start.
@@ -987,6 +989,7 @@ async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ 
   if (root === undefined) throw r.refuse("a session works in a folder of this environment's home: pick one inside it");
   const got = obj(await r.request("agent.start", {
     backend: raw.backend, computer: self.name, root,
+    ...(raw.projectName === undefined ? {} : { projectName: raw.projectName.trim() }),
     ...(raw.model === undefined ? {} : { model: raw.model }), ...(raw.effort === undefined ? {} : { effort: raw.effort }), ...(raw.prompt === undefined ? {} : { prompt: raw.prompt }),
   }));
   if (typeof got.session !== "string") throw r.refuse("the session didn't start");

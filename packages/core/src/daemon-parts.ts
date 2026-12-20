@@ -135,6 +135,7 @@ export interface DaemonBotsInput {
   defaultModel: BotSideOptions["defaultModel"];
   /** The person's stored `computers.mode`, read live (settings.ts `computersModeFrom`). */
   shellMode?: BotSideOptions["shellMode"];
+  execTool?: (bot?: string) => boolean;
   hasKeyFor?: BotSideOptions["hasKeyFor"];
   /** Whether a model can be set as a bot's (`bot.setUserLayer`; models-list.ts `modelOffer`). */
   modelOffer?: BotSideOptions["modelOffer"];
@@ -733,6 +734,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // The book keeps the device (a name only where no device was known).
             attachedOf: (session: string) => { const at = attachments.get(session); return at === undefined ? undefined : (n.registry.byDevice(at) ?? n.registry.get(at))?.device; },
             mossCode: {
+              execTool: b.execTool,
               // A coding session recorded as attached gets the door (agents/moss-code/routing.ts): the same one a bot's calls meet.
               routing: routingFactory,
               baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn, readRules }, s),
@@ -922,6 +924,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           awaiting: (id) => s.bots.awaitingConversation(id),
           history: (id, o) => s.host.history(id, o),
           length: (id) => s.host.length(id),
+          ...(treeOf && replyWiring ? { access: {
+            tree: treeOf, self: runner.self,
+            refused: (v, path) => replyRefusal(replyWiring, replyCallerOf(v.id, v.kind, v.bot), v.bot, path),
+          } } : {}),
           localFolder: (root) => {
             if (treeOf === undefined) return { reason: "This environment has no folder tree, so the session's folder can't be read." };
             let at: { computer: string; path: string };

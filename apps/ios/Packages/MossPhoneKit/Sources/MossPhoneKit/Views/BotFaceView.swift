@@ -46,6 +46,7 @@ public struct BotFaceView: View {
         copy.railPortrait = true
         return copy
     }
+    private let initialElapsed: Double
     let tracksScroll: Bool
     @State private var onScreen = false
     @Environment(\.colorScheme) private var scheme
@@ -67,7 +68,8 @@ public struct BotFaceView: View {
     }
 
     nonisolated static let canvasScale: CGFloat = 1.12
-    public init(name: String, face: BotFaceSpec?, mood: Mood = .idle, size: CGFloat, tracksScroll: Bool = true) {
+    public init(name: String, face: BotFaceSpec?, mood: Mood = .idle, size: CGFloat, tracksScroll: Bool = true, initialElapsed: Double = 0) {
+        self.initialElapsed = initialElapsed
         self.tracksScroll = tracksScroll
         self.name = name; self.face = face; self.mood = mood; self.size = size
     }
@@ -119,9 +121,10 @@ public struct BotFaceView: View {
         guard playback.active else { return }
         let id = key
         let interval = Self.frameInterval(mood: playback.mood)
+        // A still Daybreak pose can settle in the kit before its first paint.
         var last: Double?
         func draw(_ time: Double) async {
-            let dt = min(1.5, max(0, time - (last ?? time)))
+            let dt = last.map { min(1.5, max(0, time - $0)) } ?? (frame == nil || reduceMotion ? initialElapsed : 0)
             last = time
             guard let next = await FaceAnimator.shared.frame(key: id, look: playback.look, name: name,
                     face: face, mood: playback.mood.rawValue, size: playback.size,

@@ -235,6 +235,15 @@ class SessionsListModel(private val client: EngineClient) {
                 .map { (k, v) -> SessionGroup(k.ifEmpty { "No project" }, v.sortedByDescending { it.updatedAt }) }
                 .sortedWith(compareByDescending<SessionGroup> { it.sessions.firstOrNull()?.updatedAt ?: 0 }.thenBy { it.project })
         }
+    suspend fun organize(id: String, edit: SessionEdit) {
+        client.organizeSession(id, edit)
+        sessions = sessions.map { if (it.id == id) it.edited(edit) else it }
+    }
+
+    suspend fun changes(id: String) = client.sessionChanges(id)
+    suspend fun folder(id: String, path: String, offset: Long) = client.sessionFiles(id, path, offset)
+    suspend fun file(id: String, path: String) = client.readSessionFile(id, path)
+
     val needsYouCount: Int get() = sessions.sumOf { it.needsYou?.total ?: 0 }
 
     suspend fun load() {

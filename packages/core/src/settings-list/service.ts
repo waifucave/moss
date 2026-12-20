@@ -15,6 +15,7 @@
 // * A record about environment X that X didn't write is not applied. A record never holds a secret: an entry of kind
 //   `secret` carries only `set`.
 import { LINK_FEATURE_SETTINGS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, type SettingChoice } from "@waifucave/moss-protocol";
+import { changePolicy } from "./change-policy";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
@@ -91,8 +92,13 @@ export function entryFor(e: SettingsRecordEntry, caller: SettingsCaller, asOf: n
   return { ...rest, change, asOf };
 }
 
-const PeerSetParams = z.object({ id: z.string().min(1).max(300), value: z.union([z.boolean(), z.number().finite(), z.string().max(8192), z.null()]), confirmed: z.boolean().optional() });
+const PeerSetParams = z.object({ id: z.string().min(1).max(300), value: z.union([z.boolean(), z.number().finite(), z.string().max(8192), z.null()]), confirmed: z.boolean().optional(), byBot: z.boolean().optional() });
 const PeerChoicesParams = z.object({ list: z.string().min(1).max(64) });
+
+/** How long a burst of `heard` events settles before the background rebuild: listings answer one after another
+ *  at start-up, and rebuilding the whole list (every plugin's fields, every bot's entries) behind each answer
+ *  chained build after build for tens of seconds. A read in the settle window still builds at once. */
+const HEARD_SETTLE_MS = 250;
 
 export class SettingsList {
   readonly #o: SettingsListOptions;
@@ -101,10 +107,16 @@ export class SettingsList {
   #building: Promise<OwnSetting[]> | undefined;
   #again = false;
   #stateKey: string | undefined;
+  #heardTimer: ReturnType<typeof setTimeout> | undefined;
 
   invalidate(): void {
     this.#stateKey = undefined;
     if (this.#building) this.#again = true;
+  }
+
+  /** Stops the settled background rebuild (the wiring's stop). An explicit read still builds. */
+  stop(): void {
+    if (this.#heardTimer !== undefined) { clearTimeout(this.#heardTimer); this.#heardTimer = undefined; }
   }
 
   constructor(o: SettingsListOptions) {
@@ -118,8 +130,9 @@ export class SettingsList {
   }
 
   /** Builds this environment's list again and publishes it when it changed. One build at a time; a call during one
-   *  builds once more after it. */
+   *  builds once more after it. An explicit refresh supersedes a settled `heard` rebuild still pending. */
   refresh(): Promise<OwnSetting[]> {
+    this.stop();
     this.invalidate();
     return this.#read();
   }
@@ -127,6 +140,7 @@ export class SettingsList {
   // Readers share work. Only an invalidation during a build schedules another pass.
   #read(): Promise<OwnSetting[]> {
     if (this.#building) return this.#building;
+    this.stop();
     this.#building = (async () => {
       try {
         let own: OwnSetting[];
@@ -151,9 +165,18 @@ export class SettingsList {
     return this.#building;
   }
 
-  /** A handler's value may have changed (one of its events): build again, without waiting. */
+  /** A handler's value may have changed (one of its events): the record is stale at once (a read rebuilds it
+   *  now), and the background rebuild waits for the burst to settle — one build per burst of answers, not one
+   *  chained behind each. While a build runs the settle restarts instead of queueing another pass behind it. */
   heard(): void {
-    void this.refresh().catch((e: unknown) => this.#o.log?.(`[settings list] build: ${e instanceof Error ? e.message : String(e)}`));
+    this.#stateKey = undefined;
+    if (this.#heardTimer !== undefined) clearTimeout(this.#heardTimer);
+    this.#heardTimer = setTimeout(() => {
+      this.#heardTimer = undefined;
+      if (this.#building !== undefined) { this.heard(); return; }
+      void this.refresh().catch((e: unknown) => this.#o.log?.(`[settings list] build: ${e instanceof Error ? e.message : String(e)}`));
+    }, HEARD_SETTLE_MS);
+    this.#heardTimer.unref?.();
   }
 
   #take(own: OwnSetting[]): void {
@@ -233,22 +256,27 @@ export class SettingsList {
   }
 
   /** One change, for this caller, on the environment that owns the setting. */
-  async set(caller: SettingsCaller, p: { computer: string; id: string; value: SettingValue; confirmed?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
+  async set(caller: SettingsCaller, p: { computer: string; id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean; secretOnly?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
     const c = this.#find(p.computer);
     if (c.self) return this.setHere(caller, p);
     this.#reachable(c);
-    const r = (await this.#o.request(c.device, "settings.set", { id: p.id, value: p.value, ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) })) as { entry?: unknown };
+    const r = (await this.#o.request(c.device, p.secretOnly ? "settings.setSecret" : "settings.set", { id: p.id, value: p.value, ...(p.byBot ? { byBot: true } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) })) as { entry?: unknown };
     const entry = SettingsEntry.safeParse(r?.entry);
     if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`);
     return { applied: true, entry: entry.data };
   }
 
   /** One change on this environment. The who-may-change rule (who.ts), the value, then the owning handler. */
-  async setHere(caller: SettingsCaller, p: { id: string; value: SettingValue; confirmed?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
+  async setHere(caller: SettingsCaller, p: { id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean; secretOnly?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
     // Judged on the list as it is now (a fresh build), never on a value kept from before.
     const found = (await this.refresh()).find((o) => o.entry.id === p.id);
     if (found === undefined) throw new ContractError("not_found", `There is no setting ${p.id} on ${this.#self().name}`);
     const e = found.entry;
+    if (p.secretOnly && e.kind !== "secret") throw new ContractError("refused", "Choose a secret field.");
+    // A cached record can lag a local change. Judge a raise again at its destination.
+    if (p.byBot && !p.confirmed && e.id === "computer.level" && changePolicy["computer.level"](e, p.value)) {
+      throw new ContractError("refused", "The level changed. Read it again before raising it.");
+    }
     const chosen = e.choices?.find((x) => x.value === p.value);
     const toConfirm = chosen?.confirm === true && e.value !== p.value;
     const why = refusalOf(toRule(e.rule), caller, { title: e.title, ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}), toConfirm, ...(e.hereLine !== undefined ? { hereLine: e.hereLine } : {}) });
@@ -291,10 +319,10 @@ export class SettingsList {
 
   /** `settings.set` over the link, from another of the person's environments (its engine already checked its own caller:
    *  the person's press there, from its app, its terminal or a phone paired with it). Judged here as that environment. */
-  peerSet(raw: unknown, from: string): Promise<{ applied: true; entry: SettingsEntry }> {
+  peerSet(raw: unknown, from: string, secretOnly = false): Promise<{ applied: true; entry: SettingsEntry }> {
     const p = PeerSetParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "settings.set takes an id and a value");
-    return this.setHere({ kind: "peer", device: from }, p.data);
+    return this.setHere({ kind: "peer", device: from }, { ...p.data, secretOnly });
   }
 
   async peerChoices(raw: unknown): Promise<{ choices: SettingChoice[] }> {

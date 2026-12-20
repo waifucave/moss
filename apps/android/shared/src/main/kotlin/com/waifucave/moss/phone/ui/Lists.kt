@@ -150,7 +150,8 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
             LazyColumn(Modifier.fillMaxSize().testTag("bot-rail"), state = rail, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 4.dp)) {
                 items(rows, key = { it.id }) { row ->
-                    val waiting = cards.cards.any { (it.bot == row.id || it.session == row.bot.mainSession) && cards.note(it) == null }
+                    val privateEntry = LocalPrivateRequests.current?.pending?.any { it.bot == row.id } == true
+                    val waiting = privateEntry || cards.cards.any { (it.bot == row.id || it.session == row.bot.mainSession) && cards.note(it) == null }
                     var menu by remember { mutableStateOf(false) }
                     val active = row.id == selectedId
                     val mood = moodOf(row, waiting)
@@ -166,7 +167,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                         }
                     }.clip(CircleShape)
                         .combinedClickable(onClick = { select(row.bot) }, onLongClick = { menu = true })
-                        .semantics { contentDescription = row.bot.name + ", " + mood.name; selected = active }
+                        .semantics { contentDescription = row.bot.name + ", " + mood.name + if (privateEntry) ", Private entry requested" else ""; selected = active }
                         .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
                         BotFace(row.bot.name, row.bot.face, mood, 40.dp, onRail = true)
                         if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
@@ -222,7 +223,9 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
         }
     }) {
         Box(Modifier.fillMaxSize().openPanel(drawer) { scope.launch { drawer.open() } }) {
-            content { scope.launch { drawer.open() } }
+            CompositionLocalProvider(LocalEntryCovered provides (drawer.isOpen || drawer.isAnimationRunning)) {
+                content { scope.launch { drawer.open() } }
+            }
         }
     }
 }
@@ -288,7 +291,9 @@ fun BotsScreen(
     var query by remember { mutableStateOf("") }
     val searching = query.isNotBlank()
 
+    val privatePrompts = LocalPrivateRequests.current?.pending.orEmpty()
     val waiting = buildSet {
+        privatePrompts.forEach { add(it.bot) }
         for (card in cards.cards) if (cards.note(card) == null) {
             val b = card.bot
             if (b != null) add(b) else model.rows.firstOrNull { it.bot.mainSession == card.session }?.let { add(it.id) }
@@ -353,7 +358,7 @@ fun BotsScreen(
                 }
             }
             when {
-                !model.loaded -> Loading(Modifier.align(Alignment.Center))
+                !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
                 model.rows.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.SentimentSatisfied, "No bots yet", "Make a bot on your environment and it shows here.",
                     modifier = Modifier.align(Alignment.Center))
                 searching && !reading && !incomplete && found.isEmpty() && matches.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
@@ -498,9 +503,12 @@ fun SessionsScreen(
     var newest by remember { mutableStateOf(true) }
     var showSearch by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
-    val rows = model.groups.flatMap { it.sessions }.filter { row ->
+    var archived by remember { mutableStateOf(false) }
+    var restoreFailed by remember { mutableStateOf(false) }
+    var restoring by remember { mutableStateOf(false) }
+    val rows = model.sessions.filter { it.bot == null && it.parent == null && (it.archived == true) == archived }.filter { row ->
         (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty()).any { it.contains(q, true) })
-    }.sortedWith(compareBy<SessionRow> {
+    }.sortedWith(compareByDescending<SessionRow> { it.pinned }.thenBy {
         when {
             order != "Priority" -> 0
             it.id in waiting || it.badge == SessionBadge.needsYou -> 0
@@ -509,7 +517,9 @@ fun SessionsScreen(
             else -> 3
         }
     }.thenBy { if (newest) -it.updatedAt else it.updatedAt }.thenBy { it.id })
-    val groups = if (order == "By project") rows.groupBy { it.computer to it.root }.values.toList() else listOf(rows)
+    val byProject = order == "By project" && !archived
+    val pinned = if (byProject) rows.filter { it.pinned } else emptyList()
+    val groups = if (byProject) rows.filterNot { it.pinned }.groupBy { it.computer to it.root }.values.toList() else listOf(rows)
     val duplicates = groups.mapNotNull { it.firstOrNull()?.project }.groupingBy { it }.eachCount()
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
@@ -519,7 +529,10 @@ fun SessionsScreen(
         if (drawer.isOpen && client != null) try { hosts = client.codeDirectory().environments }
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { hosts = emptyList() }
     }
-    androidx.activity.compose.BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+    fun back() {
+        if (archived) { archived = false; query = ""; restoreFailed = false } else scope.launch { drawer.close() }
+    }
+    androidx.activity.compose.BackHandler(drawer.isOpen) { back() }
     DrawerFeedback(drawer)
     val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
@@ -534,8 +547,8 @@ fun SessionsScreen(
                         ProfileButton(onSettings)
                     }, top = {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { scope.launch { drawer.close() } }
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text("MOSS Code", style = MossType.title) }
+                            RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { back() }
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text(if (archived) "Archived" else "MOSS Code", style = MossType.title) }
                             Box {
                                 RoundButton(Icons.Filled.MoreHoriz, "Session list actions") { more = true }
                                 DropdownMenu(more, { more = false }) {
@@ -549,6 +562,9 @@ fun SessionsScreen(
                                     DropdownMenuItem({ Text("Newest first") }, { newest = !newest; more = false },
                                         trailingIcon = { if (newest) Icon(Icons.Filled.Check, null) })
                                     if (cards.waitingCount > 0) DropdownMenuItem({ Text("Needs you (" + cards.waitingCount + ")") }, { more = false; onBell() })
+                                    DropdownMenuItem({ Text(if (archived) "Sessions" else "Archived") }, {
+                                        more = false; archived = !archived; query = ""; environment = null; restoreFailed = false
+                                    })
                                     DropdownMenuItem({ Text("Settings") }, { more = false; onSettings() })
                                 }
                             }
@@ -567,9 +583,14 @@ fun SessionsScreen(
                                 if (reconnecting) item("reconnecting") { ReconnectingLine() }
                                 else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
                             }
-                            if (order == "By project" && rows.isNotEmpty()) item { GroupHeading("Projects", Modifier.padding(start = SIDE, top = 12.dp)) }
+                            if (restoreFailed) item { Text("Couldn’t restore the session. Try again.", color = c.destructive, modifier = Modifier.padding(SIDE)) }
+                            if (pinned.isNotEmpty()) {
+                                item { GroupHeading("Pinned", Modifier.padding(start = SIDE, top = 12.dp)) }
+                                items(pinned, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
+                            }
+                            if (byProject && groups.isNotEmpty()) item { GroupHeading("Projects", Modifier.padding(start = SIDE, top = 12.dp)) }
                             for (group in groups) {
-                                if (order == "By project") item {
+                                if (byProject) item {
                                     val first = group.first()
                                     Row(Modifier.fillMaxWidth().padding(start = SIDE, end = 12.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Outlined.FolderOpen, null)
@@ -583,13 +604,27 @@ fun SessionsScreen(
                                         }
                                     }
                                 }
-                                items(group, key = { it.id }) { s -> SessionListRow(s, order == "By project", s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
+                                items(group, key = { it.id }) { s ->
+                                    SessionListRow(s, byProject, s.id in waiting, if (archived) null else bar, s.id == selectedSession) {
+                                        if (!archived) { scope.launch { drawer.close() }; onOpen(s) }
+                                        else if (!restoring) scope.launch {
+                                            restoring = true
+                                            try {
+                                                model.organize(s.id, com.waifucave.moss.phone.model.SessionEdit.Archived(false))
+                                                archived = false; query = ""; restoreFailed = false
+                                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                            catch (_: Exception) { restoreFailed = true }
+                                            finally { restoring = false }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                     when {
-                        !model.loaded -> Loading(Modifier.align(Alignment.Center))
-                        model.groups.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.Terminal, "No sessions", "Start one here, or on your environment.",
+                        !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
+                        archived && rows.isEmpty() && !restoreFailed -> Text("No archived sessions", modifier = Modifier.align(Alignment.Center))
+                        !archived && model.groups.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.Terminal, "No sessions", "Start one here, or on your environment.",
                             "New session" to onNew, Modifier.align(Alignment.Center))
                         searching && q.isNotEmpty() && rows.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
                             modifier = Modifier.align(Alignment.Center))
@@ -636,7 +671,7 @@ private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, ba
         Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = if (bar != null) ({ menu = true }) else null)
             .clearAndSetSemantics {
                 selected = current
-                contentDescription = "${s.title ?: "Untitled"}. ${s.computer}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) "Needs you" else s.badge.text}"
+                contentDescription = (if (s.archived == true) "Restore " else if (s.pinned) "Pinned. " else "") + "${s.title ?: "Untitled"}. ${s.computer}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) "Needs you" else s.badge.text}"
                 role = Role.Button
                 if (bar != null && (onBar || !bar.isFull)) customActions = listOf(CustomAccessibilityAction(barLabel) { barToggle(); true })
             }
@@ -645,7 +680,10 @@ private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, ba
     ) {
         FadingText(s.title ?: "Untitled", MossType.body, c.text, maxLines = if (largeText()) 3 else 1, modifier = Modifier.weight(1f).testTag("name"))
         Spacer(Modifier.width(12.dp))
-        SessionMark(if (needs) SessionBadge.needsYou else s.badge)
+        if (s.archived == true) Text("Restore", color = c.text) else {
+            if (s.pinned) Icon(Icons.Filled.PushPin, null, tint = c.secondary, modifier = Modifier.size(18.dp))
+            SessionMark(if (needs) SessionBadge.needsYou else s.badge)
+        }
     }
     if (bar != null) DropdownMenu(menu, { menu = false }) {
         DropdownMenuItem({ Text(barLabel) }, enabled = onBar || !bar.isFull, onClick = { menu = false; barToggle() })

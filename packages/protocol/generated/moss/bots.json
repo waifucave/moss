@@ -62,6 +62,9 @@
                   "type": "string",
                   "maxLength": 32
                 },
+                "manageSettings": {
+                  "type": "boolean"
+                },
                 "visualAnswers": {
                   "type": "boolean"
                 },
@@ -419,6 +422,9 @@
                 "type": "string",
                 "maxLength": 32
               },
+              "manageSettings": {
+                "type": "boolean"
+              },
               "visualAnswers": {
                 "type": "boolean"
               },
@@ -672,6 +678,12 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "manageSettings": {
+                "type": [
+                  "boolean",
+                  "null"
                 ]
               },
               "visualAnswers": {
@@ -1056,6 +1068,9 @@
               "effort": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "manageSettings": {
+                "type": "boolean"
               },
               "visualAnswers": {
                 "type": "boolean"
@@ -1917,6 +1932,9 @@
               "effort": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "manageSettings": {
+                "type": "boolean"
               },
               "visualAnswers": {
                 "type": "boolean"

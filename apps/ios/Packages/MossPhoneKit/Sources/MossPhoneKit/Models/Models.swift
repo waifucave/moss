@@ -237,6 +237,7 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var needsYou: NeedsYou?
     public var waiting: SessionWaiting?
     public var archived: Bool?
+    public var pinned: Bool?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
     /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
@@ -246,11 +247,11 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public init(id: String, kind: String = "coding", bot: String? = nil, parent: String? = nil, computer: String,
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
-                needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, icon: String? = nil, level: String? = nil) {
+                needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, pinned: Bool? = nil, icon: String? = nil, level: String? = nil) {
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou
-        self.waiting = waiting; self.archived = archived; self.icon = icon; self.level = level
+        self.waiting = waiting; self.archived = archived; self.pinned = pinned; self.icon = icon; self.level = level
     }
 
     public var motion: SessionMotion { sessionMotion(status: status, waiting: waiting) }
@@ -556,6 +557,7 @@ public enum EngineEvent: Hashable, Sendable {
     /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
     case noticesChanged([EngineNotice], gone: Bool)
     /// Settings of one environment changed (`settings_changed`): re-read `settings.list`.
+    case secretPromptsChanged
     case settingsChanged(computer: String, ids: [String])
     /// The active host changed (switched, added, removed, or revoked); `nil` when no host remains paired.
     case hostChanged(PairedComputer?)

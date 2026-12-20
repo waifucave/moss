@@ -136,6 +136,9 @@
                   "default": true,
                   "type": "boolean"
                 },
+                "canOrchestrate": {
+                  "type": "boolean"
+                },
                 "computers": {
                   "maxItems": 256,
                   "type": "array",
@@ -335,6 +338,11 @@
             "type": "string",
             "maxLength": 32
           },
+          "projectName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
           "definition": {
             "type": "string",
             "maxLength": 128
@@ -363,6 +371,44 @@
         },
         "required": [
           "session"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "agent.finishProject": {
+      "doc": "Finish coordination on an idle project. Keep the lead conversation and leave each member running as an independent coding session.",
+      "owner": "K",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
         ],
         "additionalProperties": false
       }

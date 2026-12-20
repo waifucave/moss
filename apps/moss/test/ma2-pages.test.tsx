@@ -88,9 +88,10 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l), setAttachMode: (m) => engine.setAttachMode(m),
     retryEngine: async () => {}, appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
+    setBotToolType: (bot, value) => engine.setBotToolType(bot, value),
     notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
-    pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),
+    submitSecret: (id, value) => engine.submitSecret(id, value), pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),
     setPermission: (s, t, p) => engine.setPermission(s, t, p),
     signIn: (p, i, k) => engine.signIn(p, i, k), signOut: (p, i) => engine.signOut(p, i), renewHere: (id) => engine.renewHere(id),
     accountSignIn: (p) => startAccountSignIn(engine, p, (url) => { opened.push(url); }), accountSignOut: () => engine.accountSignOut(),
@@ -387,6 +388,19 @@ describe("Settings", () => {
     engine.notification("core.event", { type: "settings_changed", ids: ["computers.mode"] });
     await act(async () => { r.rerender(draw()); });
     await until(() => callsOf(e, "settings.list").length === 2);
+    r.unmount();
+  });
+
+  test("a bot's model tab reads and writes its Tool type through the settings list", async () => {
+    const { e, engine } = await setup();
+    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
+    const r = render(h(BotPanel, { bot, onClose: () => {} }));
+    await botTab(r, "model");
+    const group = () => r.container.querySelector('[role=radiogroup][aria-label="Tool type"]');
+    expect(group()?.querySelector("[aria-checked=true]")?.textContent).toBe("Normal tools");
+    await act(async () => { fireEvent.click([...group()!.querySelectorAll("button")].find((b) => b.textContent === "Script tool")!); });
+    await until(() => group()?.querySelector("[aria-checked=true]")?.textContent === "Script tool");
+    expect(callsOf(e, "settings.set")).toEqual([{ computer: "Studio", id: "bot:juniper.toolType", value: "script" }]);
     r.unmount();
   });
 
@@ -917,6 +931,19 @@ describe("Settings", () => {
     r = await open();
     await settle();
     expect(r.container.querySelector("[data-speed-picker]")).toBeNull();
+    r.unmount();
+  });
+
+  test("granting one bot settings and saved secret use edits only that bot", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
+    await botTab(r, "instructions");
+    const toggle = r.getByRole("switch", { name: "Manage settings and use saved secrets" }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    await act(async () => { fireEvent.click(toggle); });
+    await until(() => toggle.checked);
+    expect(callsOf(e, "bot.edit")).toEqual([{ id: "juniper", patch: { manageSettings: true } }]);
+    expect(e.bots.get("kite")?.manageSettings).toBeUndefined();
     r.unmount();
   });
 

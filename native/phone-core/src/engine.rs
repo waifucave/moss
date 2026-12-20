@@ -277,6 +277,8 @@ pub struct SessionRow {
     /// shows it read only. Set by `set_session_level`.
     #[uniffi(default = None)]
     pub level: Option<String>,
+    #[uniffi(default = false)]
+    pub pinned: bool,
 }
 
 /// `SessionIcon`: `^[a-z][a-z0-9-]{0,31}$`.
@@ -323,6 +325,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         needs_you: get(v, "needsYou").map(|n| NeedsYou { cards: int(n, "cards").unwrap_or(0), questions: int(n, "questions").unwrap_or(0) }),
         waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0) }),
         archived: boolean(v, "archived").unwrap_or(false),
+        pinned: boolean(v, "pinned").unwrap_or(false),
         icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),
         level: value(v, "level", 16).filter(|l| SESSION_LEVELS.contains(&l.as_str())),
         id,
@@ -2188,4 +2191,57 @@ impl SessionItem {
         self.id.len() + self.session.len() + 32 + kind
             + self.action.as_ref().map_or(0, |a| a.call_id.len() + opt(&a.parent_call_id) + opt(&a.name) + 2)
     }
+}
+
+/// Only public prompt metadata crosses back to a phone. An entered value is
+/// never a field of this record, an event, or a method result.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SecretPrompt {
+    pub request: String,
+    pub bot: String,
+    pub name: String,
+    pub purpose: String,
+    pub replacing: bool,
+}
+
+fn request_uuid(s: &str) -> bool {
+    s.len() == 36 && s.bytes().enumerate().all(|(i, b)| match i {
+        8 | 13 | 18 | 23 => b == b'-',
+        14 => matches!(b, b'1'..=b'8'),
+        19 => matches!(b, b'8' | b'9' | b'a' | b'b' | b'A' | b'B'),
+        _ => b.is_ascii_hexdigit(),
+    })
+}
+
+pub fn secret_pending_of(r: &Value) -> Result<Vec<SecretPrompt>, CoreError> {
+    let rows = r.get("prompts").and_then(Value::as_array).ok_or_else(|| CoreError::protocol("invalid secret.pending response"))?;
+    let mut seen = std::collections::HashSet::new();
+    let mut prompts = Vec::new();
+    for row in rows {
+        let Some(request) = raw_str(row, "request").filter(|s| request_uuid(s)) else { continue };
+        if !seen.insert(request) {
+            return Err(CoreError::protocol("duplicate private request"));
+        }
+        let Some(bot) = raw_str(row, "bot").filter(|s| is_bot_id(s)) else { continue };
+        let Some(name) = value(row, "name", 96) else { continue };
+        let Some(purpose) = raw_str(row, "purpose").filter(|s| !s.trim().is_empty() && s.encode_utf16().count() <= 500) else { continue };
+        let Some(replacing) = boolean(row, "replacing") else { continue };
+        prompts.push(SecretPrompt { request: request.into(), bot: bot.into(), name, purpose: sealed_escape(purpose, false), replacing });
+    }
+    Ok(prompts)
+}
+
+pub async fn secret_pending(c: &impl Caller) -> Result<Vec<SecretPrompt>, CoreError> {
+    secret_pending_of(&c.call_json("secret.pending", json!({})).await?)
+}
+
+pub async fn secret_submit(c: &impl Caller, request: &str, value: String) -> Result<bool, CoreError> {
+    if !request_uuid(request) || value.is_empty() || value.encode_utf16().count() > 8192 {
+        return Err(CoreError::invalid("invalid private entry"));
+    }
+    let mut params = json!({ "request": request });
+    params["value"] = Value::String(value);
+    // Discard all remote error strings and data, even from a misbehaving peer.
+    let r = c.call_json("secret.submit", params).await.map_err(|_| CoreError::refused("private entry not confirmed"))?;
+    boolean(&r, "saved").ok_or_else(|| CoreError::protocol("invalid secret.submit response"))
 }

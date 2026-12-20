@@ -209,6 +209,8 @@ export interface SettingsModalProps {
   relay?: RelayChoice;
   /** How agents reach other environments (`computers.mode` from the one settings list); none: no row. */
   attach?: SettingsAttachEntry;
+  toolType?: SettingsAttachEntry;
+  onSetToolType?: (value: string) => void;
   /** The person's pick of how agents reach other environments, through the one settings list. */
   onSetAttach?: (value: string) => void;
   /** The relay plugins installed: listed, not offered (the links take no relay plugin yet). */

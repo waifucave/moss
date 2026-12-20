@@ -319,6 +319,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const [botsRun, setBotsRun] = useState<string>();
   const [shard, setShard] = useState<{ computer: string; value: ReturnType<typeof readShard> }>();
   const [attachRev, setAttachRev] = useState(0);
+  const [toolType, setToolType] = useState<typeof attach>();
   useEffect(() => core?.on("moss.settings.invalidate", () => setAttachRev((n) => n + 1)), [core]);
   useEffect(() => {
     if (core === undefined) return;
@@ -333,6 +334,11 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
           : holder ? `Bots running on ${name ?? "another environment"}` : undefined);
         const design = mine?.entries?.find((x) => x.id === SHARD_ID);
         setShard(mine && design?.change === "yes" ? { computer: mine.computer, value: readShard(design.value) } : undefined);
+        const type = mine?.entries?.find((x) => x.id === "coding.toolType");
+        setToolType(mine && type?.choices && typeof type.value === "string" ? { computer: mine.computer, entry: {
+          title: type.title, help: type.help, value: type.value, change: type.change,
+          choices: type.choices.map((c) => ({ value: String(c.value), title: c.title })),
+        } } : undefined);
         const e = mine?.entries?.find((x) => x.id === "computers.mode");
         if (mine === undefined || e === undefined || !Array.isArray(e.choices)) return;
         setAttach({ computer: mine.computer, entry: { title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: typeof e.value === "string" ? e.value : "", choices: e.choices.map((c) => ({ value: String(c.value), title: c.title })), change: e.change } });
@@ -582,6 +588,14 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         },
       } } : {})}
       {...(attach ? { attach: attach.entry } : {})}
+      {...(core && toolType ? { toolType: toolType.entry, onSetToolType: (value: string) => {
+        const id = "coding.toolType";
+        if (!beginSave(id)) return;
+        void pairCall("settings.set", { computer: toolType.computer, id, value }).then(
+          (r) => { endSave(id, r?.applied === true); setAttachRev((n) => n + 1); },
+          () => endSave(id, false),
+        );
+      } } : {})}
       {...(core && attach
         ? {
             onSetAttach: (value: string) => {

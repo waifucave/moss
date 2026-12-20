@@ -93,6 +93,7 @@ public enum LinkEvent: Sendable {
     /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
     case noticeChanged([EngineNotice], gone: Bool)
     /// Settings of one environment changed (`settings_changed`).
+    case secretPromptsChanged
     case settingsChanged(computer: String, ids: [String])
     /// A card whose hash didn't match: not shown, never signed.
     case tamperedCard
@@ -166,6 +167,9 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func createBot(name: String, model: String?) async throws -> Bot
     func sessionConnections() async throws -> [SessionConnection]
     func environmentStates() async throws -> [CodeEnvironment]
+    func changes(session: String) async throws -> SessionChanges
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
+    func organize(session: String, edit: SessionEdit) async throws
     func sessions() async throws -> [SessionRow]
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
     func stop(session: String) async throws
@@ -203,6 +207,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     /// The features the paired environment named in `protocol.hello` (for example `"settings.list"`).
     func features() -> [String]
     /// `settings.list`, `settings.choices` and `settings.set`.
+    func secretPending() async throws -> [PrivatePrompt]
+    func secretSubmit(request: String, value: String) async throws -> Bool
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
@@ -218,6 +224,9 @@ public extension ConnectionLink {
     func activities(kind: String) async throws -> [PhoneActivity] { throw NotAvailableYet("activity.list") }
     func sessionConnections() async throws -> [SessionConnection] { [] }
     func environmentStates() async throws -> [CodeEnvironment] { [] }
+    func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
+    func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
@@ -232,6 +241,8 @@ public extension ConnectionLink {
     func noticesDismiss(id: String?) async throws {}
     /// A link that doesn't report features or settings reads as an older MOSS.
     func features() -> [String] { [] }
+    func secretPending() async throws -> [PrivatePrompt] { [] }
+    func secretSubmit(request: String, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func settingsList(computer: String?) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }

@@ -227,8 +227,16 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const projects: SidebarProject[] = [];
   for (const s of sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && !leftTheList(x))) {
     const path = s.root ?? `home/${s.computer}`;
-    let project = projects.find((p) => p.path === path);
-    if (!project) projects.push((project = { id: path, name: folderName(path), path, sessions: [] }));
+    const id = s.pinned ? "moss:pinned" : s.project ? `project:${s.project.id}` : path;
+    let project = projects.find((p) => p.id === id);
+    if (!project) {
+      project = s.pinned
+        ? { id, path: id, sessions: [], name: "Pinned" }
+        : { id, path, sessions: [], name: folderName(path), ...(s.project ? { lead: s.project.id, name: `Project · ${s.project.name}` } : {}) };
+      if (s.pinned) projects.unshift(project);
+      else projects.push(project);
+    }
+    if (!s.pinned && s.id === project.lead) project.path = path;
     const { mood } = sessionShardState({
       status: s.status,
       failure: s.failure,
@@ -236,16 +244,19 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       activity: sessionActivity.get(s.id),
       environmentOff: offlineComputers.has(s.computer),
     });
-    project.sessions.push({
+    const row: SidebarProject["sessions"][number] = {
       id: s.id,
-      title: s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
+      title: project.lead === s.id ? "Main agent" : s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
       status: s.status === "idle" && s.failure === undefined ? "idle" : agentStatus(s),
       mood,
       ...(s.needsYou ? { needsYou: s.needsYou } : {}),
       ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
       computer: s.computer,
-    });
+    };
+    if (s.id === project.lead) project.sessions.unshift(row);
+    else project.sessions.push(row);
   }
+  projects.sort((a, b) => Number(!!b.lead) - Number(!!a.lead));
 
   // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view) and the link being down.
   const shownId = props.route.route === "agent" ? props.route.params.session : undefined;

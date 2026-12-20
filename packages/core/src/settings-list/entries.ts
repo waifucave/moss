@@ -30,6 +30,8 @@ export interface OwnSetting {
 type AppearancePlugin = { pluginId: string; name?: unknown; themes: { id: string }[]; locales: { lang: string }[] };
 
 export interface SettingsSources {
+  toolType?(bot?: string): "normal" | "script";
+  setToolType?(type: "normal" | "script", bot?: string): Promise<void>;
   appearance?(): AppearancePlugin[];
   defaultModel?(): string | undefined;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
@@ -173,6 +175,21 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"]) =>
     out.push({ entry, ...(set ? { set } : {}) });
 
+  const putToolType = (bot?: string) => {
+    if (!s.toolType || !s.setToolType) return;
+    put({
+      id: bot === undefined ? "coding.toolType" : `bot:${bot}.toolType`,
+      section: bot === undefined ? "devices" : `bot:${bot}`, title: "Tool type",
+      help: "Normal tools are called directly. Script tool lets MOSS combine calls in JavaScript. Changes apply on the next turn.",
+      apps: bot === undefined ? CODE : MOSS, kind: "choice",
+      choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }],
+      value: s.toolType(bot), belongs: bot === undefined ? "person" : { bot }, rule: "open",
+    }, async (value) => {
+      if (value !== "normal" && value !== "script") throw new ContractError("invalid", "Unknown tool type.");
+      await s.setToolType!(value, bot);
+    });
+  };
+
   const yieldTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
   point("settings list: reading environment settings");
   const ui = await quiet(() => s.call("ui.settings", {}) as Promise<UiSettings>);
@@ -233,6 +250,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   }, async (value) => {
     await s.setAttach(value as "attached" | "by-folder");
   });
+  putToolType();
 
   // ---- Appearance
   put({ id: "ui.appearance", section: "appearance", title: "Light or dark", apps: BOTH, kind: "choice", choices: [{ value: "light", title: "Light" }, { value: "dark", title: "Dark" }, { value: "system", title: "System" }], value: ui?.appearance ?? "system", belongs: "computer", rule: "open" }, async (value) => {
@@ -256,7 +274,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   for (const pluginId of s.pluginsWithSettings()) {
     await yieldTurn();
     point("settings list: reading plugin fields");
-    const views = (await quiet(() => s.call("plugin.settings.get", { id: pluginId }) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
+    const views = (await quiet(() => during("settings list: reading plugin fields", () => s.call("plugin.settings.get", { id: pluginId })) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
     for (const v of views) {
       if (v.hidden === true) continue;
       if (v.scope === "bot") {
@@ -346,13 +364,14 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
       value: bot.face?.material ?? "flat", belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { face: { material: value } } });
     });
+    putToolType(bot.id);
     put({ id: `bot:${bot.id}.visualAnswers`, section, title: `${name}: visual answers`, help: "Buttons, charts and forms in its replies.", apps: MOSS, kind: "toggle", value: bot.visualAnswers !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { visualAnswers: value } });
     });
     for (const [pluginId, fields] of botFields) {
       await yieldTurn();
       point("settings list: reading bot fields");
-      const views = (await quiet(() => s.call("plugin.settings.get", { id: pluginId, bot: bot.id }) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
+      const views = (await quiet(() => during("settings list: reading bot fields", () => s.call("plugin.settings.get", { id: pluginId, bot: bot.id })) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
       for (const v of views) {
         if (v.scope !== "bot" || v.hidden === true || !fields.some((f) => f.key === v.key) || v.asks === true) continue;
         const field = pluginField(v);

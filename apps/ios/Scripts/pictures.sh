@@ -74,6 +74,8 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-projects|layout-list-menu) test=testProjects ;;
       layout-effort|layout-advanced) test=testEffort ;;
       layout-plus) test=testPlus ;;
+      layout-changes) test=testChanges ;;
+      layout-files) test=testFiles ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
     esac
@@ -120,10 +122,26 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
   [ -s "$f" ] && echo "@@RECORDED $pre-$name-$ap" || echo "@@FAIL record $pre-$name-$ap"
 }
 
+picture_failure=0
 for AP in light dark; do
   picture_tests=(); picture_names=()
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
+  shoot $AP moss $MOSS daybreak-welcome -screen home -scenario unpaired
+  shoot $AP moss $MOSS daybreak-pair -screen pairScan
+  shoot $AP moss $MOSS daybreak-reaching -screen home -scenario threeHosts -settingsTab daybreak-reaching
+  shoot $AP moss $MOSS daybreak-waiting -screen home -scenario threeHosts -settingsTab daybreak-waiting
+  shoot $AP moss $MOSS daybreak-unavailable -screen home -scenario threeHosts -settingsTab daybreak-unavailable
+  shoot $AP moss $MOSS daybreak-offline -screen home -scenario threeHosts -settingsTab daybreak-offline
+  shoot $AP code $CODE daybreak-welcome -screen home -scenario unpaired
+  shoot $AP code $CODE daybreak-pair -screen pairScan
+  shoot $AP code $CODE daybreak-reaching -screen home -scenario threeHosts -settingsTab daybreak-reaching
+  shoot $AP code $CODE daybreak-waiting -screen home -scenario threeHosts -settingsTab daybreak-waiting
+  shoot $AP code $CODE daybreak-unavailable -screen home -scenario threeHosts -settingsTab daybreak-unavailable
+  shoot $AP code $CODE daybreak-offline -screen home -scenario threeHosts -settingsTab daybreak-offline
   # MOSS
+  # Fake metadata only. No value is entered and the secure field stays unfocused.
+  shoot $AP moss $MOSS private-entry -screen conversation -scenario privateEntry -open alpha
+  shoot $AP moss $MOSS private-rail -screen conversation -scenario privateEntry -open wren -rail
   shoot $AP moss $MOSS home -screen home
   shoot $AP moss $MOSS native-row -screen conversation -scenario quiet -open wren -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE native-row -screen home -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
@@ -148,6 +166,13 @@ for AP in light dark; do
     shoot $AP code $CODE layout-advanced
     shoot $AP code $CODE layout-session-menu
     shoot $AP code $CODE layout-list-menu
+    # A comparison checkout can predate the two session panels.
+    if [ "$LABEL" = after ] || grep -q 'func testChanges(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+      shoot $AP code $CODE layout-changes
+    fi
+    if [ "$LABEL" = after ] || grep -q 'func testFiles(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+      shoot $AP code $CODE layout-files
+    fi
   fi
   shoot $AP code $CODE chat-home -screen home
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
@@ -322,7 +347,7 @@ for AP in light dark; do
   shoot $AP code $CODE thinking-open -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop
   shoot $AP code $CODE thinking-largest -screen session -open c1 -scenario thinking -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE thinking-open-largest -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
-  code_pictures "$AP" || exit 1
+  code_pictures "$AP" || picture_failure=1
 done
 
 # XCTest's press is synchronous. Sample it with simctl while the finger is held,
@@ -392,3 +417,4 @@ for F in "$OUT"/*.png "$OUT"/*.mp4; do
 done
 echo "@@MANIFEST $LABEL $N pictures"
 echo "@@DONE"
+exit "$picture_failure"

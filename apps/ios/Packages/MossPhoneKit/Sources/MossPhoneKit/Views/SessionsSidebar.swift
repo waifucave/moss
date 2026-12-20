@@ -25,6 +25,8 @@ struct SessionsSidebar: View {
     @State private var newestFirst = true
     @State private var selected: String?
     @Environment(\.searchOpensAtLaunch) private var searchOpens
+    @State private var archived = false
+    @State private var restoreFailed = false
     @State private var query = ""
     @State private var searching = false
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
@@ -40,7 +42,8 @@ struct SessionsSidebar: View {
     }
 
     private var matching: [SessionRow] {
-        Self.filter(model.groups, query).flatMap(\.sessions)
+        let old = model.sessions.filter { $0.archived == true && $0.bot == nil && $0.parent == nil }
+        return Self.filter(archived ? [SessionGroup(project: "", sessions: old)] : model.groups, query).flatMap(\.sessions)
             .filter { selected == nil || $0.computer == selected }
     }
 
@@ -78,10 +81,13 @@ struct SessionsSidebar: View {
                     list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sessions")
                 } else { list }
             }
-                .navigationTitle("Sessions").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle(archived ? "Archived" : "Sessions")
+                .alert("Couldn’t restore the session", isPresented: $restoreFailed) { Button("OK") {} }.navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Back", systemImage: "chevron.backward", action: onClose)
+                        Button("Back", systemImage: "chevron.backward") {
+                            if archived { archived = false; query = "" } else { onClose() }
+                        }
                             .accessibilityIdentifier("sessions-back")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
@@ -106,6 +112,11 @@ struct SessionsSidebar: View {
                                 }
                             }
                             Section("Manage") {
+                                Button(archived ? "Sessions" : "Archived", systemImage: "archivebox") {
+                                    archived.toggle()
+                                    selected = nil
+                                    query = ""
+                                }
                                 Button("Add an environment", systemImage: "link.badge.plus", action: onAddEnvironment)
                                 Button("Settings", systemImage: "gearshape", action: onSettings)
                                     .accessibilityIdentifier("rail-settings")
@@ -156,7 +167,7 @@ struct SessionsSidebar: View {
     private var list: some View {
         let waiting = waiting
         let rows = order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
-        let visible = order == .project ? groups(rows) : []
+        let visible = order == .project ? groups(rows.filter { $0.pinned != true }) : []
         let counts = Dictionary(grouping: visible, by: \.project)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -167,7 +178,7 @@ struct SessionsSidebar: View {
                 if model.loadFailed || model.connection != .connected {
                     UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } })
                 }
-                if !model.loaded { ProgressView("Loading").frame(maxWidth: .infinity) }
+                if !model.loaded { DaybreakConnecting(loading: "Opening sessions", compact: true, retry: { await model.load() }) }
                 else if rows.isEmpty {
                     if !query.isEmpty { ContentUnavailableView.search(text: query) }
                     else { ContentUnavailableView("No sessions", systemImage: "terminal") }
@@ -176,8 +187,16 @@ struct SessionsSidebar: View {
                         sessionButton(row, waiting: waiting.contains(row.id))
                     }
                 } else {
-                    Text("Projects").font(.headline).accessibilityAddTraits(.isHeader)
-                        .padding(.leading, 24).padding(.bottom, 14)
+                    if rows.first?.pinned == true {
+                        Text("Pinned").font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 24)
+                        ForEach(rows.filter { $0.pinned == true }) { row in
+                            sessionButton(row, waiting: waiting.contains(row.id))
+                        }
+                    }
+                    if !visible.isEmpty {
+                        Text("Projects").font(.headline).accessibilityAddTraits(.isHeader)
+                            .padding(.leading, 24).padding(.bottom, 14)
+                    }
                     ForEach(visible) { group in
                         project(group, duplicate: (counts[group.project]?.count ?? 0) > 1)
                         ForEach(group.sessions) { row in
@@ -197,8 +216,21 @@ struct SessionsSidebar: View {
     }
 
     private func sessionButton(_ row: SessionRow, waiting: Bool) -> some View {
-        Button { onPick(row) } label: {
-            SessionListRow(session: row, waiting: waiting, grouped: order == .project)
+        Button {
+            if archived {
+                Task {
+                    do {
+                        try await model.organize(row.id, .archived(false))
+                        archived = false
+                    } catch { restoreFailed = true }
+                }
+            } else { onPick(row) }
+        } label: {
+            HStack {
+                SessionListRow(session: row, waiting: waiting, grouped: order == .project && row.pinned != true)
+                if archived { Label("Restore", systemImage: "arrow.uturn.backward").font(.callout) }
+                else if row.pinned == true { Image(systemName: "pin.fill").foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
+            }
         }
         .buttonStyle(.plain).padding(.horizontal, 24)
         .accessibilityAddTraits(row.id == current ? .isSelected : [])

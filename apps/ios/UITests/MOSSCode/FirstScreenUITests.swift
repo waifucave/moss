@@ -26,6 +26,47 @@ final class FirstScreenCodeUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'list-row' AND label BEGINSWITH %@", title)).firstMatch
     }
 
+    func testRenamePinArchiveAndRestore() {
+        let app = launch(["-screen", "session", "-scenario", "codeLayout", "-open", "c1"])
+        let more = app.buttons["session-more"]
+        func choose(_ label: String) {
+            XCTAssertTrue(more.waitForExistence(timeout: 20))
+            more.tap()
+            let action = app.buttons[label].firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 10))
+            action.tap()
+        }
+        choose("Rename")
+        let alert = app.alerts["Rename session"]
+        let field = alert.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Weekend work")
+        let name = field.value as? String ?? "Weekend work"
+        XCTAssertTrue(name.contains("Weekend work"))
+        alert.buttons["Save"].tap()
+        let title = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'session-title' AND label == %@", name)
+        ).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        choose("Pin")
+        app.buttons["sidebar-open"].tap()
+        XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: 10))
+        row(app, name).tap()
+        choose("Unpin")
+        choose("Archive")
+        XCTAssertTrue(app.buttons["sessions-more"].waitForExistence(timeout: 10))
+        XCTAssertFalse(row(app, name).exists)
+        app.buttons["sessions-more"].tap()
+        app.buttons["Archived"].tap()
+        let old = row(app, name)
+        XCTAssertTrue(old.waitForExistence(timeout: 10))
+        XCTAssertTrue(old.label.contains("Restore"))
+        old.tap()
+        XCTAssertTrue(app.navigationBars["Sessions"].waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, name).waitForExistence(timeout: 10))
+    }
+
     func testThePanelHasTheSystemBarAndHostMenu() {
         let app = launch(["-screen", "sessions", "-scenario", "threeHosts"])
         XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 30))
@@ -40,16 +81,17 @@ final class FirstScreenCodeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Sessions"].exists)
         XCTAssertTrue(app.buttons["sessions-back"].isHittable)
         XCTAssertTrue(app.buttons["All"].isSelected)
-        let tabs = app.segmentedControls["phone-tabs"]
+        let tabs = app.descendants(matching: .any).matching(identifier: "sidebar").firstMatch.segmentedControls["phone-tabs"]
         XCTAssertTrue(tabs.isHittable)
         XCTAssertGreaterThan(tabs.frame.minY, app.windows.firstMatch.frame.height * 0.7)
         app.buttons["sessions-more"].tap()
-        let settings = app.buttons["rail-settings"]
+        let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 10) && settings.isHittable)
-        let hosts = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'rail-host-'"))
-        XCTAssertEqual(hosts.count, 3)
+        for name in ["Studio", "Workstation", "Laptop"] {
+            XCTAssertTrue(app.buttons[name].firstMatch.exists, "Missing environment " + name)
+        }
         // Another host: its sessions, and the panel closes.
-        app.buttons["rail-host-workstation"].tap()
+        app.buttons["Workstation"].firstMatch.tap()
         XCTAssertTrue(plus.waitForNonExistence(timeout: 10), "the panel closed")
         XCTAssertFalse(row(app, "Fix the flaky pairing test").exists)
     }
@@ -75,7 +117,7 @@ final class FirstScreenCodeUITests: XCTestCase {
         let more = app.buttons["sessions-more"]
         XCTAssertTrue(more.waitForExistence(timeout: 30))
         more.tap()
-        let profile = app.buttons["rail-settings"]
+        let profile = app.buttons["Settings"].firstMatch
         XCTAssertTrue(profile.waitForExistence(timeout: 30))
         profile.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))

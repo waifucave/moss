@@ -113,7 +113,8 @@ private struct BotFiles: View {
             }
         }
         .overlay {
-            if !model.loaded || fetching || paging { ProgressView() }
+            if !model.loaded { DaybreakConnecting(loading: "Opening files", retry: { await model.load() }) }
+            else if fetching || paging { ProgressView() }
             else if replies.isEmpty && cursor == nil && (scanned || !model.hasEarlier) {
                 ContentUnavailableView(model.errorText ?? "No files", systemImage: "folder")
             }

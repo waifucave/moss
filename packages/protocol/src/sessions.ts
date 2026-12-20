@@ -130,6 +130,8 @@ export const SessionIcon = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 export type SessionIcon = z.infer<typeof SessionIcon>;
 
 export const SessionView = z.object({
+  /** A coding project's id is its lead session's id. Members are independent coding sessions. */
+  project: z.object({ id: SessionId, name: utf16(120, 1) }).optional(),
   id: SessionId,
   kind: SessionKind,
   bot: BotId.optional(),
@@ -181,6 +183,7 @@ export const SessionView = z.object({
   rebasedAt: Timestamp.optional(),
   /** The user put this session in the archive: the sidebar's lists leave it out (the Archive page is where it lives). Absent: not archived. */
   archived: z.boolean().optional(),
+  pinned: z.boolean().optional(),
   // The session graph (spec revision 20, §9.5; session-graph.ts, lane CG). `parent` and `bot` above stay as they are.
   /** Who started it: the person, a bot, another session or a routine. The engine's, set at the start. Absent on a session
    *  from before revision 20 (read it as `parent`/`bot` say: a bot's agent was its bot's; a coding session the person's). */
@@ -494,6 +497,18 @@ export const SESSIONS_METHODS = {
     result: SessionDiff,
     doc: "A coding session's or an agent's changes in its folder, read only: the working tree against HEAD (untracked files as added), per file with its hunks, bounded per file and in total. A folder that isn't a git repository, or isn't on this computer, answers no files and a notice. A plugin's own connection (a layer) also needs the capability files, since the diff carries file contents.",
   }),
+  sessionFiles: defineMethod({
+    name: "session.files", owner: "D", roles: ["remote"], userOnly: true,
+    params: z.object({ id: SessionId, path: utf16(4096), offset: z.number().int().nonnegative() }),
+    result: z.object({
+      entries: z.array(z.object({ name: utf16(255, 1), folder: z.boolean() })).max(500).optional(),
+      data: utf16(700000).optional(),
+      next: z.number().int().nonnegative().optional(),
+      size: z.number().int().nonnegative().optional(),
+      modified: z.number().int().nonnegative().optional(),
+    }),
+    doc: "Lists one folder or reads one bounded part of a file under a coding session root for a paired phone. Paths are relative to the session. No links are followed.",
+  }),
   sessionOutputs: defineMethod({
     name: "session.outputs", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     params: z.object({ id: SessionId, limit: z.number().int().min(1).max(100).optional() }),
@@ -572,6 +587,16 @@ export const SESSIONS_METHODS = {
     params: z.object({ id: SessionId, level: Level, confirmed: z.literal(true).optional() }),
     result: z.object({ ok: z.literal(true), applies: z.enum(["now", "at-turn-end"]) }),
     doc: "Sets the approval level of a coding session (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic` needs `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+  }),
+  sessionOrganize: defineMethod({
+    name: "session.organize", owner: "D", roles: ["app", "remote"], userOnly: true,
+    params: z.object({ id: SessionId, edit: z.union([
+      z.object({ title: utf16(200, 1) }).strict(),
+      z.object({ pinned: z.boolean() }).strict(),
+      z.object({ archived: z.boolean() }).strict(),
+    ]) }),
+    result: Ok,
+    doc: "Rename, pin or archive a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",
   }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,

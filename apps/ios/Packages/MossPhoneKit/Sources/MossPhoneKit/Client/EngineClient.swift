@@ -43,6 +43,9 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `session.list`.
     func sessionConnections() async throws -> [SessionConnection]
     func environmentStates() async throws -> [CodeEnvironment]
+    func changes(session: String) async throws -> SessionChanges
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
+    func organize(session: String, edit: SessionEdit) async throws
     func sessions() async throws -> [SessionRow]
     /// `session.history`.
     func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage
@@ -111,6 +114,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func noticesDismiss(id: String?) async throws
 
     /// `settings.list`: every environment's settings list (or one's). Throws `SettingsNotOffered` on an older MOSS.
+    func secretPending() async throws -> [PrivatePrompt]
+    func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
@@ -153,6 +158,21 @@ public struct LevelChange: Equatable, Sendable {
     public var appliesWhenTurnEnds: Bool
     public init(appliesWhenTurnEnds: Bool = false) { self.appliesWhenTurnEnds = appliesWhenTurnEnds }
 }
+public struct SessionEditUnavailable: Error, Sendable { public init() {} }
+
+public enum SessionEdit: Sendable, Encodable {
+    case title(String), pinned(Bool), archived(Bool)
+
+    public func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .title(let title): try value.encode(["title": title])
+        case .pinned(let pinned): try value.encode(["pinned": pinned])
+        case .archived(let archived): try value.encode(["archived": archived])
+        }
+    }
+}
+
 public struct RoutineListUnavailable: Error, Sendable { public init() {} }
 
 /// A computer whose MOSS does not let a phone set the approval level yet (an older engine refuses the call).
@@ -171,6 +191,9 @@ public extension EngineClient {
     func botMoods() async -> [String: String] { [:] }
     func sessionConnections() async throws -> [SessionConnection] { [] }
     func environmentStates() async throws -> [CodeEnvironment] { [] }
+    func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
+    func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
@@ -197,6 +220,8 @@ public extension EngineClient {
     func noticesSeen(id: String?) async throws {}
     func noticesDismiss(id: String?) async throws {}
     /// A client that doesn't offer the one settings list reads as an older MOSS.
+    func secretPending() async throws -> [PrivatePrompt] { [] }
+    func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }

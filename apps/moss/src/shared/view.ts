@@ -84,6 +84,7 @@ export interface MossView {
   setupWaits?: true;
   /** A pairing under way (Settings, Devices), as the engine's steps have it, and how many times the devices changed (the page reads
    *  its list again when this moves). Absent until the person starts a pairing, and until a device changes. */
+  secretPrompts?: import("@waifucave/moss-protocol").SecretPrompt[];
   pairing?: PairingRow;
   devicesRev?: number;
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
@@ -110,6 +111,7 @@ export interface RelayRow {
 /** A pairing of this computer with another device (spec §8.1): the code this computer shows (and the text a phone scans) with the time
  *  it stops working, then the step the engine's add card is at. The joining window shows the words for comparison. */
 export interface PairingRow {
+  bot?: string;
   joined?: true;
   /** The short code to enter on the other device, when the engine has one. */
   code?: string;
@@ -371,10 +373,13 @@ export interface BotSetting {
 /** A bot's own record for its Edit view (the person's: name, model, effort, face pins). The instructions' text is read on
  *  its own (`botInstructions`). */
 export interface BotRecordRow {
+  toolType?: Exclude<SettingsView["attach"], "waiting" | undefined>;
   id: string;
   name: string;
   model?: string;
   effort?: string;
+  manageSettings?: boolean;
+  isDefault?: boolean;
   /** The "visual answers" switch: absent reads as on. */
   visualAnswers?: boolean;
   face?: BotFace;
@@ -387,6 +392,7 @@ export interface BotEdit {
   instructions?: string;
   model?: string | null;
   effort?: string | null;
+  manageSettings?: boolean | null;
   /** `null` is on again (the switch's default). */
   visualAnswers?: boolean | null;
   face?: BotFace | null;
@@ -507,8 +513,10 @@ export interface MossBridge {
   /** How agents reach other environments (`computers.mode`, through the one settings list): the person's own pick in
    *  Settings. Absent on an older main process. */
   setAttachMode?(mode: string): Promise<boolean>;
+  setBotToolType?(bot: string, value: string): Promise<boolean>;
   /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. Only the host approves.
    *  The joining window shows the words for comparison. The engine's why on a refusal. */
+  submitSecret(request: string, value: string | null): Promise<boolean>;
   pairBegin(): Promise<{ ok: true } | { ok: false; why: string }>;
   pairJoin(code: string): Promise<{ ok: true } | { ok: false; why: string }>;
   pairCancel(): Promise<boolean>;

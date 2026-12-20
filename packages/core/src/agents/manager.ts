@@ -54,7 +54,8 @@ import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
 import { ContractError, isContractError } from "../contracts/common";
 import { secretReadPlaces, type Fence, type SandboxPolicy } from "../contracts/fence";
-import { RESUMABLE_STOP_REASONS, type SessionDriver, type SessionHost, type TurnInput } from "../contracts/session-host";
+import { prepareMemberFiles } from "../runtime-sdk/project-keys";
+import { RESUMABLE_STOP_REASONS, type SessionSpec, type SessionDriver, type SessionHost, type TurnInput } from "../contracts/session-host";
 import type { Tree } from "../contracts/tree";
 import type { AcpStartSpec, AgentWire } from "./backend";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
@@ -64,7 +65,8 @@ import type { BridgeHandlers } from "./bridge/handlers";
 import { BRIDGE_ENV } from "./bridge/server";
 import { exposureOf, listChangeModeOf } from "./exposure";
 import { withVisualAnswers } from "../bots/visual-answers";
-import { NO_PLUGIN_TOOLS, BRIDGE_OWN_TOOLS, bridgeInstructions, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
+import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
+import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, bridgeInstructions, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
@@ -231,11 +233,13 @@ export interface AgentSessionHooks {
 
 /** Who asks for an agent: a bot from one of its sessions, or the user (a coding session, `moss code`). */
 export type AgentCaller =
+  | { kind: "project"; session: string }
   | { kind: "bot"; bot: string; session: string; origin: TurnOrigin; level?: Level }
   | { kind: "user"; device: string; sentAt?: number; clientMessageId: string };
 
 export interface AgentRequest {
   caller: AgentCaller;
+  projectName?: string;
   backend: string;
   /** The task: the agent's first prompt. A coding session may start without one. */
   prompt: string;
@@ -610,8 +614,18 @@ export class AgentManager {
     };
   }
 
+  async finishProject(id: string): Promise<void> {
+    const host = this.#o.host;
+    if (!host.finishProject || host.get(id)?.computer !== this.#o.computer) throw new ContractError("refused", "Finish this project on its original environment.");
+    await host.finishProject(id);
+  }
+
   async start(req: AgentRequest): Promise<{ sessionId: string; transcript: string }> {
-    const computer = req.computer ?? this.#o.computer;
+    const folder = req.caller.kind === "project" ? this.#o.tree.resolve(req.root) : undefined;
+    const computer = req.computer ?? (folder?.area === "home" ? folder.computer : this.#o.computer);
+    if (req.projectName !== undefined && computer !== this.#o.computer) {
+      throw new ContractError("refused", "Start a project on the environment that holds its folder.");
+    }
     // On another computer, that computer's backends, root, fence and level apply (remote.ts).
     if (computer !== this.#o.computer) return this.#startRemote(req, computer);
     const backend = this.#o.backends().find((b) => b.id === req.backend);
@@ -622,31 +636,36 @@ export class AgentManager {
     if (backend.quirks.placement !== "local") {
       throw new ContractError("refused", `${req.backend} runs in its vendor's cloud, which doesn't start yet: whether MOSS's bridge reaches a cloud session, and what the root folder means there, are still to be settled`);
     }
+    const lead = req.caller.kind === "project" ? this.#o.host.get(req.caller.session) : undefined;
+    if (req.projectName !== undefined && (req.caller.kind !== "user" || !canOrchestrate(backend))) throw new ContractError("refused", "Choose an agent that accepts project tools.");
+    if (req.caller.kind === "project" && (!projectLead(lead) || backend.userStartable === false || lead.computer !== computer)) throw new ContractError("refused", "Choose a coding agent on the project environment.");
     const rootPath = await this.#rootPathAsync(req.root);
     // A root a bot names (model text) holds to `botRootRefusal`: a folder of the user's own, never their whole home.
-    if (req.caller.kind === "bot") {
+    if (req.caller.kind !== "user") {
       // The folder as the bot named it against the home as written, and where it really is against the home as it
       // really is (`rootPath`, the real path, is that same folder's).
       const why = await botRootRefusalOnDiskAsync(this.#rootAsAsked(req.root), this.#o.userHome, hostOsOf());
-      if (why !== undefined) throw new ContractError("refused", `an agent a bot starts works in a folder of your own inside your home; ${req.root.slice(0, 200)} ${why}`);
+      if (why !== undefined) throw new ContractError("refused", `${req.caller.kind === "bot" ? "an agent a bot starts" : "a project member"} works in a folder of your own inside your home; ${req.root.slice(0, 200)} ${why}`);
     }
 
     const id = `agent_${randomBytes(9).toString("base64url")}`;
+    const project = req.projectName === undefined ? lead?.project : { id, name: req.projectName };
     const bot = req.caller.kind === "bot" ? req.caller.bot : undefined;
     const parent = req.caller.kind === "bot" ? req.caller.session : undefined;
     const level = req.caller.kind === "bot" ? req.caller.level : undefined;
-    const transcript = new AgentTranscript(this.#o.home, id, bot);
+    const openMember = lead && this.#o.host.openMember?.bind(this.#o.host);
+    const transcript = new AgentTranscript(this.#o.home, id, bot, undefined, { prepared: !!openMember });
     const startedAt = this.#o.clock.now();
     const who = { ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }) };
     const definition = definitionOf(req);
     const visual = req.visual === true && req.caller.kind === "user" ? { visual: true as const } : {};
     const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: backend.id, pluginId: backend.pluginId, computer, root: req.root, startedAt, ...who, ...(level === undefined ? {} : { level }), ...definition, ...visual };
-    writeAgentRecord(this.#o.home, daemon);
+    if (!openMember) writeAgentRecord(this.#o.home, daemon);
     const record: AgentRecordFile = {
       v: 1, sessionId: id, backend: backend.id, computer, root: req.root, startedAt, ...who,
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
     };
-    transcript.writeRecord(record);
+    if (!openMember) transcript.writeRecord(record);
     const entry = this.#entry(id, backend, transcript, record, daemon, rootPath);
     if (req.title !== undefined) entry.title = req.title.slice(0, 120);
     // MOSS's own coding agent records how its calls pick their computer when it is first made, and, attached, where it starts:
@@ -655,17 +674,28 @@ export class AgentManager {
     const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
     // Only a coding session has its own level; a bot's agent follows its bot and its computer, as ever.
     const startLevel = bot === undefined ? this.#o.levelOf?.(computer) : undefined;
-    this.#o.host.open({
+    const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
+      ...(project ? { project } : {}),
+      ...(lead ? { startedBy: { kind: "session" as const, session: lead.id } } : {}),
       ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }),
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
       ...(shellMode === undefined ? {} : { shellMode }), ...(attachedComputer === undefined ? {} : { attachedComputer }),
       ...(startLevel === undefined ? {} : { level: startLevel }),
-    }, entry.driver);
+    };
+    if (openMember) {
+      try {
+        await openMember(spec, entry.driver, (meta) => prepareMemberFiles({ home: this.#o.home, daemon, record, meta }));
+      } catch (err) {
+        await entry.driver.stop();
+        throw err;
+      }
+    } else this.#o.host.open(spec, entry.driver);
     try {
       // A coding session the user opens with no prompt waits for their first message; the agent starts with it.
       if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
+      else if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
       else if (req.prompt.length > 0) await this.#o.host.sendUser(id, { text: req.prompt, device: req.caller.device, clientMessageId: req.caller.clientMessageId, sentAt: req.caller.sentAt ?? this.#o.clock.now() });
       // The person opened a coding session and has typed nothing: the agent starts now, while they write, so the first
       // message doesn't pay for it. Only where no card is needed (a start that would ask waits for the message, as ever),
@@ -682,6 +712,10 @@ export class AgentManager {
   /** `Agent` on another computer (remote.ts): that computer opens the agent first, checking its backend and root, so a
    *  refusal reaches the bot at once; then the session opens here, as for a local agent. */
   async #startRemote(req: AgentRequest, computer: string): Promise<{ sessionId: string; transcript: string }> {
+    const lead = req.caller.kind === "project" ? this.#o.host.get(req.caller.session) : undefined;
+    if (req.caller.kind === "project" && (!projectLead(lead) || lead.computer !== this.#o.computer)) {
+      throw new ContractError("refused", "Start members from this project's main session.");
+    }
     const peers = this.#peers;
     if (!peers) throw new ContractError("refused", `this environment has no link to ${computer} yet, so the agent can't run there`);
     const loc = this.#o.tree.resolve(req.root);
@@ -700,12 +734,13 @@ export class AgentManager {
     // A bot's agent has none.
     const startLevel = bot === undefined ? this.#o.levelOf?.(computer) : undefined;
     const chosen = startLevel !== undefined && (LEVELS as readonly string[]).includes(startLevel) ? (startLevel as Level) : undefined;
-    const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who, ...(level === undefined ? {} : { level }), ...(chosen === undefined ? {} : { chosen }), ...definition, ...visual };
+    const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who, ...(lead ? { projectMember: true } : {}), ...(level === undefined ? {} : { level }), ...(chosen === undefined ? {} : { chosen }), ...definition, ...visual };
     const record: AgentRecordFile = {
       v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who,
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
     };
-    const r = this.#remoteEntry(peers, daemon, record);
+    const openMember = lead && this.#o.host.openMember?.bind(this.#o.host);
+    const r = this.#remoteEntry(peers, daemon, record, !!openMember);
     try {
       await r.driver.open();
     } catch (err) {
@@ -713,17 +748,29 @@ export class AgentManager {
       throw err;
     }
     // The record as it stands after the open (the plugin there pinned).
-    writeAgentRecord(this.#o.home, r.daemon);
-    r.transcript.writeRecord(record);
+    if (!openMember) {
+      writeAgentRecord(this.#o.home, r.daemon);
+      r.transcript.writeRecord(record);
+    }
     this.#remote.set(id, r);
-    this.#o.host.open({
+    const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: req.backend, root: req.root, ...who,
+      ...(lead?.project ? { project: lead.project, startedBy: { kind: "session" as const, session: lead.id } } : {}),
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
       ...(startLevel === undefined ? {} : { level: startLevel }),
-    }, r.driver);
+    };
+    if (openMember) {
+      try {
+        await openMember(spec, r.driver, (meta) => prepareMemberFiles({ home: this.#o.home, daemon: r.daemon, record, meta }));
+      } catch (err) {
+        await r.driver.stop();
+        throw err;
+      }
+    } else this.#o.host.open(spec, r.driver);
     try {
-      if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
+      if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
+      else if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
       else if (req.prompt.length > 0) await this.#o.host.sendUser(id, { text: req.prompt, device: req.caller.device, clientMessageId: req.caller.clientMessageId, sentAt: req.caller.sentAt ?? this.#o.clock.now() });
     } catch (err) {
       await this.#o.host.stop(id, "failed to start").catch(() => {});
@@ -732,14 +779,14 @@ export class AgentManager {
     return { sessionId: id, transcript: r.transcript.treeWirePath };
   }
 
-  #remoteEntry(peers: AgentPeers, daemon: DaemonAgentRecord, record: AgentRecordFile): RemoteAgentEntry {
+  #remoteEntry(peers: AgentPeers, daemon: DaemonAgentRecord, record: AgentRecordFile, preparing = false): RemoteAgentEntry {
     const id = daemon.sessionId;
     const r: RemoteAgentEntry = {
       id, computer: daemon.computer, device: "", backend: daemon.backend, root: daemon.root,
       ...(daemon.bot === undefined ? {} : { bot: daemon.bot }), ...(daemon.parent === undefined ? {} : { parent: daemon.parent }),
       ...(daemon.level === undefined ? {} : { level: daemon.level }),
       ...(record.model === undefined ? {} : { model: record.model }), ...(record.effort === undefined ? {} : { effort: record.effort }),
-      transcript: new AgentTranscript(this.#o.home, id, daemon.bot),
+      transcript: new AgentTranscript(this.#o.home, id, daemon.bot, undefined, { prepared: preparing }),
       record, daemon,
       driver: undefined as unknown as RemoteAgentEntry["driver"],
       promptOf: (input) => promptOf(input, (id) => this.#o.host.get(id)?.title),
@@ -753,7 +800,8 @@ export class AgentManager {
       pinned: (pluginId) => {
         if (r.daemon.pluginId === pluginId) return;
         r.daemon = { ...r.daemon, pluginId };
-        writeAgentRecord(this.#o.home, r.daemon);
+        // At the first open the member worker saves this pin with the rest of the record.
+        if (!preparing || this.#remote.has(id)) writeAgentRecord(this.#o.home, r.daemon);
       },
       gone: () => {
         if (this.#remote.get(id) !== r) return;
@@ -765,6 +813,13 @@ export class AgentManager {
     };
     r.driver = peers.driver(r);
     return r;
+  }
+
+  /** A member brief names its folder by model text. Check the same folder and backend rules on the environment that holds it. */
+  async checkPeerMember(root: string, backend: string): Promise<void> {
+    if (this.#o.backends().find((b) => b.id === backend)?.userStartable === false) throw new ContractError("refused", "Choose a coding agent.");
+    const why = await botRootRefusalOnDiskAsync(this.#rootAsAsked(root), this.#o.userHome, hostOsOf());
+    if (why) throw new ContractError("refused", `A project member works in a folder inside your home. ${why}`);
   }
 
   /** B: opens an agent another computer's bot places here (`agent.open`): this computer's backend, root, fence and
@@ -1595,9 +1650,11 @@ export class AgentManager {
     e.toolsUntold = undefined;
     const attachedText = this.#attachedInstructionOf(e, e.bridgeTools);
     const door = instructionDoorOf(e.backend.id, e.backend.quirks);
+    const coordinating = projectLead(this.#o.host.get(e.id));
     const spec: AcpStartSpec = {
       // Only a bridge carrying plugin tools can start a background child.
-      ...(e.background && view.tools.some((t) => !BRIDGE_OWN_TOOLS.some((own) => own.name === t.name)) ? { background: e.background } : {}),
+      ...(e.background && view.tools.some((t) => !BRIDGE_OWN_TOOLS.some((own) => own.name === t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
+      ...(coordinating ? { coordinating: true } : {}),
       sessionId: e.id,
       ...(e.bot === undefined ? {} : { bot: e.bot }),
       root: e.rootPath,
@@ -1607,7 +1664,7 @@ export class AgentManager {
       // same text on every start, so the agent's cached prefix holds (a system-prompt append, or the first message's preamble).
       // The essentials, with (for a harness whose door is the system prompt) what an attached session does; Codex's goes in its own
       // session config (`attachedInstruction`), and a harness with no door has it in the group's description (`#bridgeView`).
-      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(withVisualAnswers(bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true)),
+      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(withVisualAnswers(coordinating ? view.instructions : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true)),
       ...(attachedText !== undefined && door === "codex-config" ? { attachedInstruction: attachedText } : {}),
       bridge: {
         name: e.serverName,
@@ -2130,6 +2187,14 @@ export class AgentManager {
           const why = err instanceof Error ? err.message : String(err);
           return { content: [{ type: "text", text: `Not run: ${why}.` }], isError: true };
         }
+        const lead = this.#o.host.get(id);
+        if (projectLead(lead) && !checkTools.has(c.tool)) {
+          // A MOSS lead keeps its listed plugin tools on their normal judged path, including
+          // their background children. Project calls always stay on the member-only path.
+          if (!e.background || !e.bridgeTools.includes(c.tool) || projectTools.some((t) => t.name === c.tool)) {
+            return projectCall(this.#o.host, this, lead, c.tool, c.input);
+          }
+        }
         const signal = e.driver.currentSignal();
         const group = this.#groupFor(e);
         if (group !== undefined && group.has(c.tool)) {
@@ -2153,17 +2218,18 @@ export class AgentManager {
       },
       sendMessage: async (id, m) => {
         await this.#holdForBridge(id);
+        if (projectLead(this.#o.host.get(id))) throw new ContractError("refused", "Use ProjectMessage.");
         return this.agentMessage(id, m.text, m.to);
       },
       // What `SendMessage` would deliver to, from this session: the same messenger, the same rule. An agent run here for another
       // computer's bot has none of this computer's sessions to list (its sends go to that computer, which checks where they may go).
       listSessions: async (id) => {
         const e = this.#entries.get(id);
-        return { sessions: e === undefined || e.peer !== undefined ? [] : this.#messenger.reachable(id) };
+        return { sessions: e === undefined || e.peer !== undefined || projectLead(this.#o.host.get(id)) ? [] : this.#messenger.reachable(id) };
       },
       glossary: async (id, q) => {
         const e = this.#entries.get(id);
-        if (!this.#o.glossary || e === undefined) return { results: [], loaded: [] };
+        if (!this.#o.glossary || e === undefined || (!e.background && projectLead(this.#o.host.get(id)))) return { results: [], loaded: [] };
         const r = await this.#o.glossary(id, q, this.#facts(e));
         // An agent whose list can change holds an on-demand tool back until it is loaded: the load puts it on the list, which
         // the agent then takes (live, or at its next turn). Every other agent's loads are the runtime's (`load`) or nothing.
@@ -2182,6 +2248,16 @@ export class AgentManager {
    *  the instructions. The one place that list is made: `bridge.tools` and a session's start both read it. */
   async #bridgeView(e: Entry | undefined, id = e?.id ?? ""): Promise<{ tools: BridgeToolDef[]; instructions: string }> {
     const source = this.#o.pluginTools ?? NO_PLUGIN_TOOLS;
+    if (e && projectLead(this.#o.host.get(id))) {
+      const checks = this.#groupFor(e)?.defs().filter((t) => checkTools.has(t.name)) ?? [];
+      const plugin = e.background ? (await source.tools(id, this.#facts(e)).catch(() => []))
+        .filter((t) => t.name !== "run_tool" && !projectTools.some((p) => p.name === t.name)) : [];
+      e.shows.listed(plugin);
+      return {
+        tools: [...projectTools, ...checks, ...(e.background ? [GLOSSARY, ...plugin] : [])],
+        instructions: projectInstructions(this.#o.backends(), e.root),
+      };
+    }
     const facts = e === undefined ? undefined : this.#facts(e);
     const plugin = await source.tools(id, facts).catch(() => []);
     e?.shows.listed(plugin);

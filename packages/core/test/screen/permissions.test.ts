@@ -270,7 +270,11 @@ describe("screen.permissions and screen.ask", () => {
       expect([role, allowedMethods(role).has("screen.permissions")]).toEqual([role, false]);
       expect([role, allowedMethods(role).has("screen.ask")]).toEqual([role, false]);
     }
-    expect(allowedMethods("remote").size).toBe(73); // 71, session.setConfig for an offered mode, and session.replyFile (reply files)
+    expect(allowedMethods("remote").has("session.organize")).toBe(true);
+    expect(allowedMethods("remote").has("session.files")).toBe(true);
+    expect(allowedMethods("remote").has("secret.pending")).toBe(true);
+    expect(allowedMethods("remote").has("secret.submit")).toBe(true);
+    expect(allowedMethods("remote").size).toBe(77); // The prior 73, session.organize and session.files, and the two private entry calls (secret.pending and secret.submit).
   });
 
   test("permissions reads and never asks; ask asks once and answers what macOS then says", async () => {

@@ -114,6 +114,7 @@ private sealed class Item {
     data class Divider(val key: String, val text: String) : Item()
     data class Msg(val m: ChatMessage, val gapAbove: Dp) : Item()
     data class CardItem(val card: Card) : Item()
+    data class Private(val prompt: SecretPrompt) : Item()
     data object Status : Item()
 }
 
@@ -135,6 +136,9 @@ fun ConversationScreen(
     onRoutines: (Bot) -> Unit = {}, onBotSettings: (Bot) -> Unit = {},
     onBell: (() -> Unit)? = null,
     onNewSession: (() -> Unit)? = null,
+    sessions: com.waifucave.moss.phone.vm.SessionsListModel? = null,
+    onArchived: () -> Unit = {},
+    privateClient: com.waifucave.moss.phone.client.EngineClient? = null,
 ) {
     val c = MossTheme.colors
     val now = nowMs()
@@ -164,6 +168,10 @@ fun ConversationScreen(
             is ConversationModel.Source.OfSession -> card.session == s.session.id
         }
     }
+    if (waitingCards.isEmpty() && model.messages.isEmpty() && !model.gone && (!model.firstRead || model.initialLoadFailed)) {
+        Connecting(loading = "Opening the conversation", failed = model.initialLoadFailed, retry = { model.load() })
+        return
+    }
     val speaker = when (val s = model.source) {
         is ConversationModel.Source.OfBot -> s.bot.name
         is ConversationModel.Source.OfSession -> AgentLook.of(s.session.backend).name
@@ -180,6 +188,10 @@ fun ConversationScreen(
     var expandedActions by remember(model) { mutableStateOf(emptySet<String>()) }
     val visible = remember(model.messages, expandedActions) { visibleActions(model.messages, expandedActions) }
     val bot = botRow?.bot ?: (model.source as? ConversationModel.Source.OfBot)?.bot
+    val requests = LocalPrivateRequests.current
+    val privatePrompts = requests?.pending.orEmpty().filter { it.bot == bot?.id }
+    val entrySecure = secureEntryWindow(privatePrompts.isNotEmpty())
+    val hostView = androidx.compose.ui.platform.LocalView.current
     val mood = when {
         botRow?.activity != null -> botRow.activity
         bot?.state == BotState.thinking -> FaceMood.thinking
@@ -204,6 +216,7 @@ fun ConversationScreen(
         }
         waitingCards.forEach { add(Item.CardItem(it)) }
         if (busy) add(Item.Status)
+        privatePrompts.forEach { add(Item.Private(it)) }
     }
     val list = rememberLazyListState()
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
@@ -319,7 +332,9 @@ fun ConversationScreen(
                 Box(Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = list, modifier = Modifier.fillMaxSize().dismissOnDown(taps = true, drags = !imeOpen || android.os.Build.VERSION.SDK_INT < 30) {
-                        closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
+                        if (!hostView.hasPrivateFocus()) {
+                            closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
+                        }
                     }
                         .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier).testTag("conversation-list"),
                     contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 16.dp),
@@ -338,7 +353,7 @@ fun ConversationScreen(
                         )
                     }
                     items(rows, key = {
-                        when (it) { is Item.Divider -> it.key; is Item.Msg -> "m-" + it.m.id; is Item.CardItem -> "c-" + it.card.id; Item.Status -> "status" }
+                        when (it) { is Item.Divider -> it.key; is Item.Msg -> "m-" + it.m.id; is Item.CardItem -> "c-" + it.card.id; is Item.Private -> "private-" + it.prompt.request; Item.Status -> "status" }
                     }) { item ->
                         when (item) {
                             is Item.Divider -> Text(item.text, style = MossType.footnote, color = c.secondary,
@@ -358,6 +373,9 @@ fun ConversationScreen(
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) },
                                 modifier = Modifier.testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
+                            is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
+                                PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
+                            }
                             Item.Status -> TurnBubble(model.turnLine ?: "${bot?.name ?: "Session"} is ${mood.name}",
                                 afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user)
                         }
@@ -425,7 +443,7 @@ fun ConversationScreen(
         )
     }
     if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
-    else ConversationHeader(model, onBack, onNewSession, onBrowser = { model.watchModel()?.let(onBrowser) })
+    else ConversationHeader(model, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) })
     if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
     }
     }
@@ -513,11 +531,16 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
 private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
 
 @Composable
-private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, create: (() -> Unit)?, onBrowser: () -> Unit) {
+private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
-    val session = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session ?: return
+    val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session ?: return
+    val session = sessions?.sessions?.firstOrNull { it.id == original.id } ?: original
     var menu by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
+    var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
+    if (sessions != null) key(session.id) {
+        SessionActionPanel(session, sessions, action, onArchived) { action = null }
+    }
     Row(Modifier.fillMaxWidth().height(sessionHeaderHeight()).background(c.background.copy(alpha = .95f))
         .padding(horizontal = 16.dp).testTag("session-top"), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -533,11 +556,21 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, cre
             DropdownMenu(menu, { menu = false }) {
                 if (create != null) DropdownMenuItem({ Text("New session") }, leadingIcon = { Icon(Icons.Filled.Add, null) },
                     onClick = { menu = false; create() })
+                if (sessions != null) {
+                    DropdownMenuItem({ Text(if (session.pinned) "Unpin" else "Pin") }, { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
+                    DropdownMenuItem({ Text("Rename") }, { menu = false; action = CodeAction.Rename })
+                }
                 DropdownMenuItem({ Text("Copy session ID") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = {
                     menu = false
                     context.getSystemService(android.content.ClipboardManager::class.java)
                         ?.setPrimaryClip(android.content.ClipData.newPlainText("Session ID", session.id))
                 })
+                if (sessions != null) {
+                    DropdownMenuItem({ Text("Archive", color = c.destructive) }, { menu = false; action = CodeAction.Archive })
+                    HorizontalDivider()
+                    DropdownMenuItem({ Text("Changes") }, { menu = false; action = CodeAction.Changes })
+                    DropdownMenuItem({ Text("Files") }, { menu = false; action = CodeAction.Files })
+                }
             }
         }
     }

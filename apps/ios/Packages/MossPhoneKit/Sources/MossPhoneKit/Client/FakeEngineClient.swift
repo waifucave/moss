@@ -11,6 +11,7 @@ public actor FakeEngineClient: EngineClient {
         case idle
         /// Paired, and nothing waits for the person (no cards): the plain list.
         case quiet
+        case privateEntry
         case codeLayout
         case replyFiles
         case paleRail
@@ -108,6 +109,7 @@ public actor FakeEngineClient: EngineClient {
     private var hostRecords: [String: HostRecord] = [:]
     private var activeHostID: String?
     private var nextHostSeq = 2
+    private var sharedPhone: Bool
     private var paired: PairedComputer?
     private var botList: [Bot]
     private var summaryList: [BotSummary]
@@ -122,6 +124,7 @@ public actor FakeEngineClient: EngineClient {
     private var statusLines: [String: String] = [:]               // by session id
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     private let clock: @Sendable () -> Int64
+    private var privatePrompts: [PrivatePrompt] = []
     private var scenario: Scenario
     private var connection: ConnectionState = .connected
     private var otherAppInstalled = true
@@ -143,8 +146,9 @@ public actor FakeEngineClient: EngineClient {
     public func setFail(_ f: Failure?) { failNext = f }
 
     private let waitForComputer: Bool
-    public init(scenario: Scenario = .idle, waitForComputer: Bool = false, previewGlow: Bool = false, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
+    public init(scenario: Scenario = .idle, sharedPhone: Bool = false, waitForComputer: Bool = false, previewGlow: Bool = false, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
         self.clock = clock
+        self.sharedPhone = sharedPhone
         self.scenario = scenario
         self.waitForComputer = waitForComputer
         botList = SampleData.bots
@@ -215,6 +219,12 @@ public actor FakeEngineClient: EngineClient {
                 sessionList[i].computer = "Notebook"
                 sessionList[i].status = .prompting
             }
+        case .privateEntry:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            privatePrompts = [PrivatePrompt(request: "dc17303e-9097-4657-b9b5-e428853bf249", bot: "alpha",
+                                            name: "Weather service key", purpose: "Check tomorrow’s forecast for your morning summary.", replacing: false)]
+            conversations["s_alpha"] = [ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -474,6 +484,7 @@ public actor FakeEngineClient: EngineClient {
     }
 
     private func clearActiveFields() {
+        privatePrompts = []
         activeHostID = nil
         paired = nil
         botList = []
@@ -490,6 +501,16 @@ public actor FakeEngineClient: EngineClient {
         answeredElsewhereIDs = []
         efforts = [:]
         models = [:]
+    }
+
+    public func joinSharedEnvironments() async {
+        guard sharedPhone, paired == nil else { return }
+        sharedPhone = false
+        let host = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        paired = host
+        activeHostID = host.id
+        hostOrder = [host.id]
+        hostRecords[host.id] = snapshotActive(id: host.id, paired: host)
     }
 
     public var pairedComputer: PairedComputer? { paired }
@@ -633,6 +654,31 @@ public actor FakeEngineClient: EngineClient {
         return [CodeEnvironment(name: paired.name, state: connection == .connected ? "online" : "offline")]
     }
 
+    public func changes(session: String) async throws -> SessionChanges {
+        try await maybeFail()
+        let lines = [SessionChanges.Line(kind: "del", text: "let delay = 2"), SessionChanges.Line(kind: "add", text: "let delay = 4")]
+        return SessionChanges(files: [.init(path: "Sources/Retry.swift", status: "modified", from: nil, added: 1, removed: 1,
+                                             hunks: [.init(header: "@@ -1 +1 @@", lines: lines)], tooLarge: nil, binary: nil)], notice: nil)
+    }
+    public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
+        try await maybeFail()
+        if path == "Sources/Retry.swift" {
+            let bytes = Data("let delay = 4".utf8)
+            return SessionFilePage(entries: nil, data: bytes, size: bytes.count, modified: 1, next: nil)
+        }
+        let entry = SessionFilePage.Entry(name: path.isEmpty ? "Sources" : "Retry.swift", folder: path.isEmpty)
+        return SessionFilePage(entries: [entry], data: nil, size: nil, modified: nil, next: nil)
+    }
+    public func organize(session: String, edit: SessionEdit) async throws {
+        try await maybeFail()
+        guard let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionEditUnavailable() }
+        switch edit {
+        case .title(let title): sessionList[i].title = title
+        case .pinned(let pinned): sessionList[i].pinned = pinned
+        case .archived(let archived): sessionList[i].archived = archived
+        }
+        emit(.sessionChanged(sessionList[i]))
+    }
     public func sessions() async throws -> [SessionRow] { try await maybeFail(); return sessionList }
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
         try await maybeFail()
@@ -1089,6 +1135,17 @@ public actor FakeEngineClient: EngineClient {
     public func setSettingsEnvironments(_ list: [SettingsComputerList]) { settingsEnvironments = list }
     public func setSettingsChoices(_ list: String, _ choices: [SettingChoice]) { settingsChoicesByList[list] = choices }
     public func setNextSettingsRefusal(_ words: String?) { nextSettingsRefusal = words }
+    public func secretPending() async throws -> [PrivatePrompt] { privatePrompts }
+    public func setPrivatePrompts(_ prompts: [PrivatePrompt]) {
+        privatePrompts = prompts
+        emit(.secretPromptsChanged)
+    }
+    public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
+        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192 else { return false }
+        setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
+        return true
+    }
+
     public func emitSettingsChanged(computer: String, ids: [String]) { emit(.settingsChanged(computer: computer, ids: ids)) }
 
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {

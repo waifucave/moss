@@ -1,11 +1,13 @@
 // The tab the shell ships: a session's live tab (`main` keyed `agent`, and `panel` keyed `agent` for a coding agent
 // opened in the panel): the conversation over the composer. MOSS Code's window has no bot's tab (spec §9.4, G8).
+import { useEffect, useState } from "react";
 import type { BotRef } from "./local";
 import type { EntryProps, SessionView } from "@waifucave/moss-plugin-sdk";
 import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 import { Spot, useApprovals, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useLoad } from "./data";
 import { S } from "./strings";
+import { ProjectHeader } from "./ProjectHeader";
 import { BotTab } from "./Window";
 
 /** Who speaks in an agent's transcript: its backend, or its bot for a side thread. */
@@ -38,7 +40,13 @@ export function AgentTab({ props }: EntryProps<{ route?: string; params?: { sess
   const id = props.params?.session ?? props.session;
   const api = usePluginApi();
   const nameOf = useBackendNames();
-  const session = useLoad(() => (id && api.sessions?.get ? api.sessions.get(id) : Promise.reject(new Error("no session"))), [api, id]);
+  const initial = useLoad(() => (id && api.sessions?.get ? api.sessions.get(id) : Promise.reject(new Error("no session"))), [api, id]);
+  const [latest, setLatest] = useState<SessionView>();
+  useEffect(() => {
+    if (!initial?.project || initial.id !== id) return;
+    return api.sessions?.watch?.((s) => { if (s.id === id) setLatest(s); });
+  }, [api, id, initial]);
+  const session = latest && latest.id === id ? latest : initial;
   if (!id || !session) return <div className="cl-shell-empty" role="status">{S.loading}</div>;
   const at = { bot: speaker(session, nameOf), session: id, sessionKind: session.kind };
   const inPanel = props.app === "agent";
@@ -49,6 +57,7 @@ export function AgentTab({ props }: EntryProps<{ route?: string; params?: { sess
       {/* The tab's top corner (spec revision 20, §9.5): small controls plugins add (the canvas's switch back to the start page), given the session, its kind and `navigate`. In `main` only. */}
       {!inPanel && <div className="cl-agent-tab__corner"><Spot name="session.corner" props={{ session: id, kind: session.kind, sessionKind: session.kind, ...(props.navigate !== undefined ? { navigate: props.navigate } : {}) }} /></div>}
       <BotTab
+        header={!inPanel && session.project && <ProjectHeader session={session} open={(session) => props.navigate?.({ route: "agent", params: { session } })} />}
         conversation={<Spot name="conversation" props={{ ...at, waitingStatus: true }} />}
         composer={
           <>

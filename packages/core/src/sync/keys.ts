@@ -34,11 +34,18 @@ import type { SecretStore } from "../contracts/secret-store";
 import type { NoticeInput } from "../engine-notices/store";
 import { ConflictNotifier } from "./conflict-notices";
 import type { KeyFrom, KeyItemId, KeyOrigins, KeyRenewsOn } from "./key-origin";
-import { heldNames, isApiKeyMaterial, isProviderKeySlot, keyItemDisplayName, keyItemKind, keyItemOf, keyRecordId, namedKeyNames, rotationItemOf, sentenceWithNames, signInRecordIdOf, type KeyItemDeps } from "./key-items";
+import { isConversationKey, heldNames, isApiKeyMaterial, isProviderKeySlot, keyItemDisplayName, keyItemKind, keyItemOf, keyRecordId, namedKeyNames, rotationItemOf, sentenceWithNames, signInRecordIdOf, type KeyItemDeps } from "./key-items";
 import { RecordStream, type RecordFrom, type RecordLimits, type RecordMeta, type RecordSource } from "./record-stream";
 
 /** How often the synced items are looked at again (and missing versions pulled). */
 export const KEY_SCAN_MS = 5 * 60_000;
+// Only this reserved subset of the core store participates. Other core and device items stay local.
+function syncedRecord(ref: import("../contracts/secret-store").SecretRef) {
+  if (ref.owner.kind === "core" && isConversationKey(ref.name)) return "named:" + ref.name;
+  if (ref.owner.kind === "plugin") return keyRecordId({ store: "plugin", pluginId: ref.owner.pluginId, name: ref.name });
+  return undefined;
+}
+
 export const KEYS_PREFIX = "keys:";
 const PREFETCH_MS = 2_000;
 
@@ -342,8 +349,8 @@ export class KeySync {
         if (c.status.state !== "locked") void this.stream.scan().then(() => this.stream.catchUp()).catch(() => undefined);
         return;
       }
-      if (c.meta.ref.owner.kind !== "plugin") return;
-      const id = keyRecordId({ store: "plugin", pluginId: c.meta.ref.owner.pluginId, name: c.meta.ref.name });
+      const id = syncedRecord(c.meta.ref);
+      if (!id) return;
       this.#source.noteSynced(id, c.deleted || c.meta.synced);
       if (this.#source.accepts(id)) void this.stream.changed(id);
     }));
@@ -493,7 +500,7 @@ class KeySource implements RecordSource<string> {
     const item = keyItemOf(id);
     if (!item || keyItemKind(item, this.deps) !== "key") return false;
     // A plugin secret kept to this computer (`synced: false`) is never read, sent or written by the sync.
-    return item.store === "plugin" ? !this.#unsynced.has(id) : namedKeyNames().includes(item.name);
+    return item.store === "plugin" || isConversationKey(item.name) ? !this.#unsynced.has(id) : namedKeyNames().includes(item.name);
   }
 
   /** What the contract store says of a plugin secret's `synced` flag (a removed item forgets it). */
@@ -525,8 +532,8 @@ class KeySource implements RecordSource<string> {
     const metas = await this.#o.contract.list();
     this.#unsynced.clear();
     for (const m of metas) {
-      if (m.ref.owner.kind !== "plugin") continue;
-      const id = keyRecordId({ store: "plugin", pluginId: m.ref.owner.pluginId, name: m.ref.name });
+      const id = syncedRecord(m.ref);
+      if (!id) continue;
       this.noteSynced(id, m.synced);
       if (this.accepts(id)) ids.push(id);
     }
@@ -541,6 +548,7 @@ class KeySource implements RecordSource<string> {
     const item = keyItemOf(id);
     if (!item) return undefined;
     if (item.store === "named") {
+      if (isConversationKey(item.name)) return (await this.#o.contract.get({ owner: { kind: "core" }, name: item.name }))?.value.reveal();
       const text = await this.#o.named.get(item.name);
       if (!text) return undefined;
       // Read as unreadable, never as removed: the stream leaves the record as it is (no removal goes anywhere).
@@ -558,14 +566,16 @@ class KeySource implements RecordSource<string> {
     // A provider slot that holds a sign-in's material here is neither overwritten nor removed by another computer's key.
     if (await this.#holdsOther(item)) return;
     if (value === undefined) return this.remove(item);
-    if (item.store === "named") await this.#o.named.set(item.name, value);
+    if (item.store === "named" && isConversationKey(item.name)) await this.#o.contract.set({ owner: { kind: "core" }, name: item.name }, value);
+    else if (item.store === "named") await this.#o.named.set(item.name, value);
     else await this.#o.contract.set({ owner: { kind: "plugin", pluginId: item.pluginId }, name: item.name }, value);
   }
 
   /** Removes a synced item here; never a provider slot that holds something other than an API key now. */
   async remove(item: KeyItemId): Promise<void> {
     if (await this.#holdsOther(item)) return;
-    if (item.store === "named") await this.#o.named.delete(item.name);
+    if (item.store === "named" && isConversationKey(item.name)) await this.#o.contract.delete({ owner: { kind: "core" }, name: item.name });
+    else if (item.store === "named") await this.#o.named.delete(item.name);
     else await this.#o.contract.delete({ owner: { kind: "plugin", pluginId: item.pluginId }, name: item.name });
   }
 

@@ -19,6 +19,8 @@ export interface DaemonAgentRecord {
   pluginId?: string;
   bot?: string;
   parent?: string;
+  /** Model-named member folder, including when a peer reopens it. */
+  projectMember?: true;
   computer: string;
   /** The root's tree path. */
   root: string;

@@ -1759,3 +1759,52 @@ button.cl-tab--start[data-selected] {
 .cl-first-project .day-model .day-options button { width:100%; }
 .cl-first-project .day-model button[aria-pressed=true]::after { content:"✓"; }
 .cl-first-project .day-summary::after { content:"⌄"; }
+
+/* The roster stays above the conversation. Leave room for the canvas switch at the right. */
+.cl-window__content .cl-agent-tab[data-place="main"] > .cl-bot-tab:has(.cl-project) > .cl-bot-tab__conversation {
+  --cl-inset-top: 0px;
+}
+.cl-project {
+  display: flex;
+  align-items: center;
+  gap: var(--moss-space-s);
+  margin: 0 56px 0 16px;
+  min-height: 44px;
+  padding: 6px 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: var(--moss-font-size-caption);
+  color: var(--moss-color-text-muted);
+}
+.cl-project-members {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: var(--moss-space-s);
+  overflow-x: auto;
+  min-width: 0;
+}
+.cl-project-confirm { flex: 1; min-width: 140px; white-space: normal; }
+.cl-project button {
+  border: 1px solid var(--moss-color-hairline-raised);
+  background: var(--moss-color-surface);
+  border-radius: var(--moss-radius-medium);
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+.cl-project button:hover { background: var(--moss-color-hover); }
+.cl-project-member {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 2px 6px;
+  text-align: left;
+  flex: 0 0 220px;
+}
+.cl-project-member small {
+  grid-column: 2 / -1;
+  font-size: inherit;
+  color: var(--moss-color-text-muted);
+}

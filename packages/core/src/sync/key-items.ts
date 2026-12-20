@@ -73,12 +73,16 @@ export function isSignInItem(item: KeyItemId, deps: KeyItemDeps = {}): boolean {
 }
 
 /** THE allow list: `key` (the keys stream's), `sign-in` (the sign-in stream's), or undefined (never synced). */
+export function isConversationKey(name: string): boolean {
+  return /^chat-secret:[A-Za-z0-9._-]{1,96}$/.test(name);
+}
+
 export function keyItemKind(item: KeyItemId, deps: KeyItemDeps = {}): KeyItemKind | undefined {
   if (!SECRET_NAME_RE.test(item.name)) return undefined;
   if (item.store === "named") {
     if (item.name === ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME) return undefined;
     if (NAMED_SIGN_IN_NAMES.includes(item.name) || isMcpSignInName(item.name)) return "sign-in";
-    if (isProviderKeySlot(item.name) || TOOL_KEY_NAMES.includes(item.name)) return "key";
+    if (isConversationKey(item.name) || isProviderKeySlot(item.name) || TOOL_KEY_NAMES.includes(item.name)) return "key";
     return undefined;
   }
   if (!isAnyPluginId(item.pluginId)) return undefined;
