@@ -61,6 +61,15 @@ final class SettingsTabsTests: XCTestCase {
         XCTAssertTrue(code.search("  ").isEmpty)
     }
 
+    func testBotSettingsBelongOnlyToThatBot() async {
+        let (_, model) = await make(app: .moss)
+        XCTAssertFalse(model.appSections.contains { $0.id.hasPrefix("bot:") })
+        XCTAssertFalse(model.search("visual").contains { $0.tabID.hasPrefix("bot:") })
+        XCTAssertEqual(model.botTabs("alpha").map(\.id), ["look", "conversation"])
+        XCTAssertEqual(model.botTabs("alpha").flatMap(\.entries).map(\.id), ["bot:alpha.name", "bot:alpha.material", "bot:alpha.visualAnswers"])
+        XCTAssertTrue(model.botTabs("luna").flatMap(\.entries).isEmpty)
+    }
+
     func testAChangeOnATabsPageReachesTheEngine() async throws {
         let (client, code) = await make(app: .code)
         let entry = code.sections.first { $0.id == "appearance" }!.entries.first { $0.id == "ui.appearance" }!

@@ -9,9 +9,9 @@ struct RoundButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(.primary)
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .glassEffect(.regular.interactive(), in: .circle)
                 .overlay(alignment: .topTrailing) {
                     if badge > 0 {
@@ -159,5 +159,27 @@ struct NeedsYouSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
         }
+    }
+}
+
+/// Shared settings and picker rows. List retains system search, swipe actions and VoiceOver navigation.
+struct PhoneList<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        List {
+            content()
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 7, leading: 22, bottom: 7, trailing: 22))
+                .listSectionSeparator(.hidden)
+        }
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 48)
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemBackground))
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .tint(Theme.accent)
     }
 }

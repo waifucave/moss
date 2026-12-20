@@ -52,7 +52,7 @@ struct ThinkingRow: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .frame(minHeight: 32, alignment: .leading)
+                .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -80,7 +80,10 @@ struct ThinkingRow: View {
                 .padding(.bottom, 4)
             }
         }
+        .padding(.horizontal, 16)
+        .padding(.bottom, open && canOpen ? 7 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 

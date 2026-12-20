@@ -1,66 +1,159 @@
 import SwiftUI
+import UIKit
 
-/// The top of a bot's conversation, in the spirit of a call screen's: the bot's own live face large and centred, its name
-/// on a glass capsule that overlaps the face's foot, a round glass Back at the left and, only while the bot has a tab
-/// open that the phone may watch, a round Browser button at the right. The conversation scrolls under it (it is a
-/// `safeAreaBar`, so the system's soft scroll edge effect softens what passes beneath, as in Messages: no band or fade of
-/// our own, so text stays fully readable right up to the face and the capsule). The face is the bot's, drawn from its own
-/// record, in the plain theme; it holds still under Reduce Motion (`BotFaceView`).
-struct BotTopBar: View {
+struct BotControls {
     let bot: Bot
-    let onBack: () -> Void
-    let onBrowser: (() -> Void)?
+    let activity: String?
+    let routines: () -> Void
+    let settings: () -> Void
+    let open: () -> Void
+    let bell: () -> Void
+    let notices: () -> Void
+    let count: Int
+    let hasNotices: Bool
+}
 
+struct SessionControls {
+    let row: SessionRow
+    let open: () -> Void
+    let create: () -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var sessionControls: SessionControls? = nil
+    @Entry var botControls: BotControls? = nil
+}
+
+/// The face and side controls share a centre line; the capsule defines the reading edge.
+struct BotTopBar: View {
+    let bot: Bot?
+    let session: SessionControls?
+    let waiting: Bool
+    let working: Bool
+    let edge: TranscriptHeaderEdge
+    let mood: BotFaceView.Mood
+    let onBrowser: (() -> Void)?
+    let siteIcon: String?
+    @Environment(\.botControls) private var controls
     static let faceSize: CGFloat = 64
 
     var body: some View {
         ZStack(alignment: .top) {
-            HStack(spacing: 0) {
-                RoundButton(symbol: "chevron.left", label: "Back", action: onBack)
-                    .accessibilityIdentifier("bot-top-back")
-                Spacer(minLength: 0)
+            if let bot {
+                VStack(spacing: -10) {
+                    BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize, tracksScroll: false)
+                    Text(bot.name)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .fadesWhenLong(wrapLines: 1)
+                        .padding(.horizontal, 16).padding(.vertical, 6)
+                        .background { HeaderCapsule(edge: edge) }
+                }
+                // One element named for the bot: the face and the capsule are its picture.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(bot.name)
+                .contentShape(Rectangle())
+                .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture()).onEnded { action in
+                    switch action {
+                    case .first: controls?.settings()
+                    case .second: controls?.routines()
+                    }
+                })
+                .accessibilityAddTraits([.isHeader, .isButton])
+                .accessibilityHint("Tap for routines. Hold for bot settings.")
+                .accessibilityAction { controls?.routines() }
+                .accessibilityAction(named: "Bot settings") { controls?.settings() }
+                .accessibilityIdentifier("bot-top-name")
+                .padding(.horizontal, onBrowser == nil ? 52 : 100)
+            } else if let session {
+                let row = session.row
+                let subtitle = [AgentLook.of(row.backend).name, row.model].compactMap { $0 }.joined(separator: " · ")
+                VStack(spacing: -10) {
+                    SessionShard(row: row, waiting: waiting, working: working, size: Self.faceSize)
+                    SessionTitle(title: row.title ?? "Session", subtitle: subtitle)
+                        .padding(.horizontal, 16).padding(.vertical, 6)
+                        .background { HeaderCapsule(edge: edge) }
+                }
+                .padding(.horizontal, onBrowser == nil ? 52 : 100)
+            }
+
+            HStack(spacing: 8) {
+                if let controls {
+                    RoundButton(symbol: "chevron.backward.2", label: "Open the side panel", action: controls.open)
+                        .accessibilityIdentifier("drawer-open")
+                        .railBaseline("top")
+                } else if let session {
+                    RoundButton(symbol: "chevron.backward.2", label: "Open the side panel", action: session.open)
+                        .accessibilityIdentifier("sidebar-open")
+                }
+                Spacer()
                 if let onBrowser {
-                    RoundButton(symbol: "safari", label: "Browser", action: onBrowser)
+                    Button(action: onBrowser) { SiteMark(icon: siteIcon).frame(width: 44, height: 44) }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .accessibilityLabel("Browser")
                         .accessibilityIdentifier("browser-button")
                 }
+                if let controls {
+                    RoundButton(symbol: "bell", label: controls.count > 0 ? "\(controls.count) need you" : "Notices",
+                                badge: controls.count, action: controls.bell)
+                        .accessibilityIdentifier("bell")
+                        .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
+                } else if let session {
+                    RoundButton(symbol: "square.and.pencil", label: "New session", action: session.create)
+                        .accessibilityIdentifier("new-session")
+                }
             }
-            .frame(height: Self.faceSize)
-            VStack(spacing: -16) {
-                BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: Self.faceSize)
-                Text(bot.name)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .fadesWhenLong(wrapLines: 1)
-                    .padding(.horizontal, 16).padding(.vertical, 6)
-                    .glassEffect(.regular, in: .capsule)
-            }
-            // One element named for the bot: the face and the capsule are its picture.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(bot.name)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("bot-top-name")
+            .padding(.top, (Self.faceSize - 44) / 2)
         }
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
-        .padding(.top, 4).padding(.bottom, 6)
+        .padding(.top, -6).padding(.bottom, 6)
         // The element's frame is the bar itself (the inset the conversation keeps clear).
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("bot-top")
+        .accessibilityIdentifier(bot == nil ? "session-top" : "bot-top")
     }
 }
 
-/// A bot's conversation hides the system bar and draws `BotTopBar` in its place; any other conversation is unchanged.
-struct BotTopChrome: ViewModifier {
-    let bot: Bot?
-    let onBack: () -> Void
-    let onBrowser: (() -> Void)?
+/// Register the actual glass capsule, the lowest element of the header, with the transcript.
+@MainActor
+final class TranscriptHeaderEdge {
+    let interaction = UIScrollEdgeElementContainerInteraction()
+    init() { interaction.edge = .top }
+}
 
-    func body(content: Content) -> some View {
-        if let bot {
-            content
-                .toolbar(.hidden, for: .navigationBar)
-                .safeAreaBar(edge: .top, spacing: 0) { BotTopBar(bot: bot, onBack: onBack, onBrowser: onBrowser) }
-        } else {
-            content
+private struct HeaderCapsule: UIViewRepresentable {
+    let edge: TranscriptHeaderEdge
+
+    func makeUIView(context: Context) -> UIView {
+        let container = UIView()
+        let capsule = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+        capsule.frame = container.bounds
+        capsule.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(capsule)
+        container.isUserInteractionEnabled = false
+        container.addInteraction(edge.interaction)
+        return container
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+struct ChatHeader: View {
+    @Environment(\.pageBounds) private var bounds
+    @State private var topClearance: CGFloat = 0
+    let bar: BotTopBar
+    let reconnecting: Bool
+
+    var body: some View {
+        let safe = bounds
+        VStack(spacing: 0) {
+            bar
+            if reconnecting { ReconnectingBar() }
         }
+        .padding(.top, topClearance)
+        .onGeometryChange(for: CGFloat.self, of: { geo in
+            safe.isEmpty ? 0 : max(0, safe.minY - geo.frame(in: .global).minY)
+        }) { topClearance = $0 }
     }
 }

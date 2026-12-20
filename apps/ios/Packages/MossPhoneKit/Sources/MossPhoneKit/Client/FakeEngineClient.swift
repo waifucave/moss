@@ -11,6 +11,8 @@ public actor FakeEngineClient: EngineClient {
         case idle
         /// Paired, and nothing waits for the person (no cards): the plain list.
         case quiet
+        case replyFiles
+        case headerFade
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         /// Not paired yet.
@@ -137,9 +139,11 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var failNext: Failure?
     public func setFail(_ f: Failure?) { failNext = f }
 
-    public init(scenario: Scenario = .idle, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
+    private let waitForComputer: Bool
+    public init(scenario: Scenario = .idle, waitForComputer: Bool = false, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
         self.clock = clock
         self.scenario = scenario
+        self.waitForComputer = waitForComputer
         botList = SampleData.bots
         summaryList = SampleData.summaries
         sessionList = SampleData.sessions
@@ -148,6 +152,21 @@ public actor FakeEngineClient: EngineClient {
         conversations["s_alpha"] = SampleData.conversation(for: "alpha")
         for s in SampleData.sessions { conversations[s.id] = SampleData.sessionMessages(for: s.id) }
         switch scenario {
+        case .headerFade:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = [
+                ChatMessage(id: "header", role: .user, text: String(repeating: "A line of text.\n", count: 60), at: SampleData.now)
+            ]
+        case .replyFiles:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = [
+                ChatMessage(id: "s_alpha#1", role: .bot, text: "", at: SampleData.now - 2000,
+                            files: [ChatReplyFile(n: 0, name: "Notes.txt", picture: false, state: "ok")]),
+                ChatMessage(id: "s_alpha#2", role: .bot, text: "", at: SampleData.now - 1000,
+                            files: [ChatReplyFile(n: 0, name: "Sketch.png", picture: true, state: "too_large")])
+            ]
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -473,7 +492,7 @@ public actor FakeEngineClient: EngineClient {
         return PairingProposal(pairingId: "pair_\(pairingDials)", computer: name, words: ["maple", "orbit", "velvet", "canyon"])
     }
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
-        if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if waitForComputer || scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
         if let f = failNext { failNext = nil; throw f }
         saveActiveToRecord()
         let isFirst = hostOrder.isEmpty
@@ -516,6 +535,13 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Bots
 
+    public func routines(bot: String) async throws -> [PhoneRoutine] {
+        try await maybeFail()
+        guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return [] }
+        return [PhoneRoutine(id: "morning", bot: bot, name: "Morning summary", state: "active", triggers: [.init(summary: "Every day at 9 AM")]),
+                PhoneRoutine(id: "weekly", bot: bot, name: "Weekly review", state: "paused", triggers: [.init(summary: "Fridays at 4 PM")])]
+    }
+
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }
     public func botSummaries() async throws -> [BotSummary] { try await maybeFail(); return summaryList }
     public func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage {
@@ -544,6 +570,17 @@ public actor FakeEngineClient: EngineClient {
     }
 
     // MARK: Sessions
+
+    public func sessionConnections() async throws -> [SessionConnection] {
+        guard scenario == .tabBar else { return [] }
+        return [SessionConnection(from: .init(session: "c1"), to: .init(session: "c2")),
+                SessionConnection(from: .init(session: "c2"), to: .init(session: "c5"))]
+    }
+
+    public func environmentStates() async throws -> [CodeEnvironment] {
+        guard let paired else { return [] }
+        return [CodeEnvironment(name: paired.name, state: connection == .connected ? "online" : "offline")]
+    }
 
     public func sessions() async throws -> [SessionRow] { try await maybeFail(); return sessionList }
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {

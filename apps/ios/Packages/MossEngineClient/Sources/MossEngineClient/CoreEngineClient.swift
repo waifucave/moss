@@ -55,6 +55,22 @@ public actor CoreEngineClient: EngineClient {
     private var oldestSeq: [String: Int64] = [:]
     /// What the status line and the message roles need: which sessions are bots' and their bots' names.
     private var botOfSession: [String: Bot] = [:]
+    private var activity: [String: PhoneActivity] = [:]
+    private var activityKind: String { app == .moss ? "bots" : "sessions" }
+    private var lastFinished: [String: UInt64] = [:]
+
+    private func receive(_ item: PhoneActivity, live: Bool) {
+        guard item.subject.kind == activityKind else { return }
+        let id = item.subject.id
+        let old = activity[id]
+        if let old, old.since > item.since || old == item { return }
+        activity[id] = item
+        if app == .moss, old?.state != item.state { emit(.activity(item)) }
+        // An initial list, a replayed state and streamed fragments are silent.
+        if live, item.state == "done", let old, ["thinking", "working", "asking", "listening"].contains(old.state) {
+            emit(.answerFinished)
+        }
+    }
     /// Creates whose answer never came (a timeout after the call went out): matched against the lists before another goes.
     private var unsureBots: [(name: String, model: String?, before: Set<String>)] = []
     private var unsureStarts: [(request: StartRequest, before: Set<String>, at: Int64)] = []
@@ -165,6 +181,7 @@ public actor CoreEngineClient: EngineClient {
         pinned = []
         oldestSeq = [:]
         botOfSession = [:]
+        activity = [:]; lastFinished = [:]
         unsureBots = []
         unsureStarts = []
         offers = [:]
@@ -261,6 +278,7 @@ public actor CoreEngineClient: EngineClient {
         case .cardResolved(let id, _):
             shelf.resolve(id)
             emit(.cardResolved(id: id))
+        case .activity(let item): receive(item, live: true)
         case .botChanged(let b):
             botOfSession[b.mainSession] = b
             emit(.botChanged(b))
@@ -271,10 +289,13 @@ public actor CoreEngineClient: EngineClient {
         case .sessionItem(let session, let seq, let item):
             sessionItem(item, seq: seq, session: session)
         case .botRemoved(let id):
+            if app == .moss { activity[id] = nil }
             // Its sessions are no longer followed: a reconnect doesn't attach them again.
             for (s, b) in botOfSession where b.id == id { botOfSession[s] = nil; unfollow(s) }
             emit(.botRemoved(id: id))
         case .sessionRemoved(let id):
+            if app == .code { activity[id] = nil }
+            lastFinished[id] = nil
             botOfSession[id] = nil
             unfollow(id)
             emit(.sessionRemoved(id: id))
@@ -313,7 +334,15 @@ public actor CoreEngineClient: EngineClient {
         case .turnStarted(let seqs):
             emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
             emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
-        case .turnEnded: emit(.statusLine(subject: session, line: nil))
+        case .turnEnded:
+            emit(.statusLine(subject: session, line: nil))
+            // Older hosts have no activity feed. Only use the numbered end event
+            // for those conversations, never an empty status line on reconnect.
+            if (bot != nil) == (app == .moss), activity[bot?.id ?? session] == nil,
+               !EarlierShown.isShown(seq), seq > (lastFinished[session] ?? 0) {
+                lastFinished[session] = seq
+                emit(.answerFinished)
+            }
         case .turnAborted(let note):
             emit(.statusLine(subject: session, line: nil))
             emit(.message(subject: session, note))
@@ -419,6 +448,9 @@ public actor CoreEngineClient: EngineClient {
         thinkingSaid = [:]; thinkingOrder = []
         if let bots = try? await c.bots() { for b in bots { botOfSession[b.mainSession] = b; emit(.botChanged(b)) } }
         if let sums = try? await c.botSummaries() { for s in sums { emit(.botSummaryChanged(s)) } }
+        let snapshot = try? await c.activities(kind: activityKind)
+        guard conn === c else { return }
+        for item in snapshot ?? [] { receive(item, live: false) }
         let rows = (try? await c.sessions()) ?? []
         for r in rows { emit(.sessionChanged(r)) }
         for s in attachOrder {
@@ -507,16 +539,27 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
+    // Only the active slot owns a link. A disconnected inactive slot says nothing
+    // about whether that computer is reachable.
+    private var activeReachability: Bool? {
+        guard let conn, !storeLocked else { return nil }
+        switch conn.state() {
+        case .connecting: return nil
+        case .up: return true
+        case .down, .closed, .revoked, .unpaired: return false
+        }
+    }
+
     public func hosts() async -> [PairedHost] {
         do {
             let idx = try await ensureIndex()
             return idx.slots.map { slot in
-                PairedHost(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId)
+                PairedHost(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil)
             }
         } catch LinkError.storageNotAvailable {
             if let idx = hostIndex, !idx.slots.isEmpty {
                 return idx.slots.map { slot in
-                    PairedHost(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId)
+                    PairedHost(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil)
                 }
             }
             if let c = computer {
@@ -649,8 +692,13 @@ public actor CoreEngineClient: EngineClient {
         } catch let e as LinkError {
             await pending.core.shutdown()
             if !pending.prefix.isEmpty { try? factory.wipePrefix(pending.prefix) }
-            if case .refused = e { throw PairingError.wordsDoNotMatch }
-            throw PairingError.unreachable
+            switch e {
+            case .timeout: throw PairingError.expired
+            case .refused(let reason) where reason.localizedCaseInsensitiveContains("expired"): throw PairingError.expired
+            case .refused(let reason) where reason.localizedCaseInsensitiveContains("computer ended") || reason.localizedCaseInsensitiveContains("computer cancelled"): throw PairingError.computerDeclined
+            case .refused: throw PairingError.wordsDoNotMatch
+            default: throw PairingError.unreachable
+            }
         } catch {
             await pending.core.shutdown()
             if !pending.prefix.isEmpty { try? factory.wipePrefix(pending.prefix) }
@@ -718,6 +766,17 @@ public actor CoreEngineClient: EngineClient {
 
     // MARK: Bots and sessions
 
+    public func botMoods() async -> [String: String] {
+        app == .moss ? activity.mapValues(\.state) : [:]
+    }
+
+    public func routines(bot: String) async throws -> [PhoneRoutine] {
+        let c = try await link()
+        let list = try await c.routines(bot: bot)
+        guard conn === c else { throw RoutineListUnavailable() }
+        return list.filter { $0.bot == bot }
+    }
+
     public func bots() async throws -> [Bot] {
         let bots = try await link().bots()
         for b in bots { botOfSession[b.mainSession] = b }
@@ -730,6 +789,17 @@ public actor CoreEngineClient: EngineClient {
         if botOfSession.values.first(where: { $0.id == bot }) == nil { _ = try? await bots() }
         let main = botOfSession.values.first { $0.id == bot }?.mainSession
         return try await page(c, bot: bot, session: main ?? bot, before: before, limit: limit, botSession: true)
+    }
+
+    public func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
+        let c = try await link()
+        let page = try await c.conversation(bot: bot, beforeSeq: cursor, limit: 60)
+        let next = page.items.map(\.seq).filter { !EarlierShown.isShown($0) }.min().flatMap { Int64(exactly: $0) }
+        let messages = page.items.compactMap { item -> ChatMessage? in
+            guard case .message(let message) = item.item, message.role != .thinking, message.role != .note else { return nil }
+            return role(message, botSession: true)
+        }
+        return (messages, page.hasMore ? next : nil)
     }
 
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
@@ -750,7 +820,9 @@ public actor CoreEngineClient: EngineClient {
         if bot != nil, sid != session { await follow(c, sid) }
         // The page goes on before the oldest place in the log (a record shown as set aside has none).
         let placed = p.items.map(\.seq).filter { !EarlierShown.isShown($0) }
-        if let low = placed.min() { oldestSeq[sid] = min(oldestSeq[sid] ?? Int64(low), Int64(low)) }
+        if let low = placed.min() {
+            oldestSeq[sid] = before == nil ? Int64(low) : min(oldestSeq[sid] ?? Int64(low), Int64(low))
+        }
         var messages = messages(of: p, botSession: botSession)
         // An answer whose question is in a page not read yet: the log is read back a little (at most two pages, once per
         // call) for the question's words, so the answer's caption can name it.
@@ -812,6 +884,18 @@ public actor CoreEngineClient: EngineClient {
         catch LinkError.rpc(let code, let words, _) where code != -32603 && code != -32700 { throw SettingsRefused(words: words) }
     }
 
+    public func sessionConnections() async throws -> [SessionConnection] {
+        let c = try await link()
+        let connections = try await c.sessionConnections()
+        guard conn === c else { throw CancellationError() }
+        return connections
+    }
+    public func environmentStates() async throws -> [CodeEnvironment] {
+        let c = try await link()
+        let states = try await c.environmentStates()
+        guard conn === c else { throw CancellationError() }
+        return states
+    }
     public func sessions() async throws -> [SessionRow] { try await link().sessions() }
 
     // MARK: Sending
@@ -914,7 +998,7 @@ public actor CoreEngineClient: EngineClient {
         if r.computer.isEmpty { r.computer = computer?.name ?? "" }
         let c = try await link()
         // An earlier start of the same folder whose answer never came: looked for first, never a second session blindly.
-        if let i = unsureStarts.firstIndex(where: { $0.request.root == r.root && $0.request.backend == r.backend }) {
+        if let i = unsureStarts.firstIndex(where: { $0.request.computer == r.computer && $0.request.root == r.root && $0.request.backend == r.backend }) {
             let u = unsureStarts[i]
             let rows = try await c.sessions()
             if let made = Self.started(u.request, in: rows, before: u.before, since: u.at) { unsureStarts.remove(at: i); return made }
@@ -938,7 +1022,7 @@ public actor CoreEngineClient: EngineClient {
     }
     /// A session this request made: new since `before`, in its folder with its agent, started at or after the call (a minute's skew).
     static func started(_ r: StartRequest, in rows: [SessionRow], before: Set<String>, since: Int64) -> String? {
-        rows.first { !before.contains($0.id) && $0.root == r.root && $0.backend == r.backend && $0.startedAt >= since - 60_000 }?.id
+        rows.first { !before.contains($0.id) && $0.computer == r.computer && $0.root == r.root && $0.backend == r.backend && $0.startedAt >= since - 60_000 }?.id
     }
 
     // MARK: Composer

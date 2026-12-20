@@ -15,16 +15,18 @@ public struct ViewableTab: Identifiable, Hashable, Sendable {
     public var owner: Owner
     public var title: String
     public var url: String
+    public var icon: String?
     public var width: Int
     public var height: Int
     /// The person holds the tab in the computer's browser view: the bot's commands are refused meanwhile.
     public var heldByUser: Bool
-    public init(id: String, computer: String, owner: Owner, title: String, url: String, width: Int = 1280, height: Int = 800, heldByUser: Bool = false) {
+    public init(id: String, computer: String, owner: Owner, title: String, url: String, width: Int = 1280, height: Int = 800, heldByUser: Bool = false, icon: String? = nil) {
         self.id = id; self.computer = computer; self.owner = owner; self.title = title; self.url = url
-        self.width = width; self.height = height; self.heldByUser = heldByUser
+        self.width = width; self.height = height; self.heldByUser = heldByUser; self.icon = icon
     }
     /// What the screen names it by: its title, else its address's host.
     public var name: String {
+        if let file = URL(string: url), file.isFileURL, !file.lastPathComponent.isEmpty { return file.lastPathComponent }
         if !title.isEmpty { return title }
         return URL(string: url)?.host ?? "Browser tab"
     }

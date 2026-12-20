@@ -2,7 +2,7 @@ import SwiftUI
 import VisionKit
 import AVFoundation
 
-/// First run: scan the code shown on the computer, check the four words, confirm. The same screen in both apps.
+/// First run: scan the code shown on the computer, show the four words and wait for the computer. The same screen in both apps.
 public struct PairingScreen: View {
     @Bindable var model: PairingModel
     let appName: String
@@ -28,7 +28,7 @@ public struct PairingScreen: View {
             .navigationTitle("Pair with your computer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let onCancel {
+                if let onCancel, model.canDismiss {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") {
                             Task {
@@ -41,6 +41,10 @@ public struct PairingScreen: View {
             }
         }
         .tint(Theme.accent)
+        .interactiveDismissDisabled(!model.canDismiss)
+        .onChange(of: model.step) { _, step in
+            if case .paired(let computer) = step { onPaired(computer) }
+        }
     }
 
     private var scanStep: some View {
@@ -99,43 +103,19 @@ public struct PairingScreen: View {
     }
 
     private func wordsStep(_ p: PairingProposal) -> some View {
-        VStack(spacing: 22) {
-            Text("Do these four words match the ones on \(p.computer)?")
-                .font(.title3.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 24)
-            VStack(spacing: 10) {
-                ForEach(Array(p.words.enumerated()), id: \.offset) { i, w in
-                    HStack {
-                        Text("\(i + 1)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary).frame(width: 22)
-                        Text(w).font(.system(.title2, design: .rounded, weight: .medium))
-                        Spacer()
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-            }
-            .padding(.horizontal, 32)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("The four words: \(p.words.joined(separator: ", "))")
-            Text("Only confirm if all four are the same.").font(.footnote).foregroundStyle(.secondary)
+        VStack(spacing: 20) {
+            Text("Waiting for \(p.computer)").font(.title2.weight(.semibold))
+            Text("Check these four words and confirm on your computer.")
+                .foregroundStyle(Theme.subtle)
+            Text(p.words.joined(separator: "  "))
+                .font(.system(.title2, design: .rounded, weight: .medium))
+                .accessibilityLabel("The four words: \(p.words.joined(separator: ", "))")
+            ProgressView().accessibilityLabel("Waiting for confirmation")
         }
-        .padding(.top, 20).padding(.bottom, 16)
+        .multilineTextAlignment(.center)
+        .padding(24)
         .scrollable()
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                Button { Task { await model.confirm() } } label: { Text("They match").frame(maxWidth: .infinity).foregroundStyle(Color(uiColor: .systemBackground)) }
-                    .buttonStyle(.borderedProminent).tint(Theme.accent).controlSize(.large)
-                // An opaque fill of its own, the size and shape of the large bordered button it replaces: the bordered
-                // fill is see-through, and over the bar's material the audit can't read the label against it.
-                Button { Task { await model.cancel() } } label: {
-                    Text("They don't match").font(.body).foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Theme.quietButtonFill, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(UndimmedButtonStyle())
-            }
-            .padding(.horizontal, 24).padding(.vertical, 12).background(.bar)
-        }
+        .task(id: p.pairingId) { await model.confirm() }
     }
 
     private func pairedStep(_ c: PairedComputer) -> some View {

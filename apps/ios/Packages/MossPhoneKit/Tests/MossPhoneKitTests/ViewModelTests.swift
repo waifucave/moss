@@ -211,6 +211,33 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(m.note(for: card), .answeredElsewhere)
     }
 
+    func testReplySendsOneBoundedQuoteAndPreservesItOnFailure() async {
+        let c = fake()
+        let bot = SampleData.bots[0]
+        let m = ConversationModel(source: .bot(bot), client: c)
+        let quote = MessageQuote("First line\n\nSecond line")
+        m.reply = quote
+        m.draft = "My reply"
+        await m.send()
+        let sent = await c.sent
+        XCTAssertEqual(sent.first?.text, "> First line Second line\n\nMy reply")
+        let parts = MessageQuote.split(sent.first?.text ?? "")
+        XCTAssertEqual(parts.quote, quote.excerpt)
+        XCTAssertEqual(parts.body, "My reply")
+        XCTAssertNil(m.reply)
+        XCTAssertEqual(MessageQuote(String(repeating: "a", count: 250)).excerpt.count, 200)
+        XCTAssertNil(MessageQuote.split("> literal").quote)
+        let failed = ConversationModel(source: .bot(bot), client: fake(.sendFails))
+        failed.reply = quote
+        failed.draft = "Still here"
+        await failed.send()
+        XCTAssertEqual(failed.reply, quote)
+        XCTAssertEqual(failed.draft, "Still here")
+        let id = failed.failedSend?.id
+        await failed.retry()
+        XCTAssertEqual(failed.failedSend?.id, id)
+    }
+
     func testFailedSendKeepsTextAndRetryUsesTheSameId() async {
         let c = FakeEngineClient(scenario: .sendFails)
         var n = 0
@@ -243,6 +270,31 @@ final class ViewModelTests: XCTestCase {
         let s = SessionsListModel(client: c)
         await s.load()
         XCTAssertTrue(s.groups.isEmpty)
+    }
+
+    func testNewSessionUsesTheSelectedComputerAndFolder() async {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.load()
+        m.environment = "Workstation"
+        m.pickedFolder = "home/Workstation/project"
+        let id = await m.start()
+        XCTAssertNotNil(id)
+        let requests = await c.started
+        XCTAssertEqual(requests.last?.computer, "Workstation")
+        XCTAssertEqual(requests.last?.root, "home/Workstation/project")
+    }
+
+    func testCanvasLinksAndRoutineDatesDecodeFromEngineRecords() throws {
+        let decoder = JSONDecoder()
+        let session = try decoder.decode(SessionConnection.self, from: Data(#"{"from":{"end":"session","session":"a"},"to":{"session":"b"},"count":3}"#.utf8))
+        XCTAssertEqual(session.from.session, "a")
+        XCTAssertEqual(session.to.session, "b")
+        let person = try decoder.decode(SessionConnection.self, from: Data(#"{"from":{"end":"user"},"to":{"session":"b"}}"#.utf8))
+        XCTAssertNil(person.from.session)
+        let routine = try decoder.decode(PhoneRoutine.self, from: Data(#"{"id":"r","name":"Report","bot":"a","state":"active","triggers":[],"lastRunAt":1234}"#.utf8))
+        XCTAssertEqual(routine.lastRunAt, 1234)
+        XCTAssertNil(routine.nextRunAt)
     }
 
     func testNewSessionPreselectsLastUsedAndStarts() async throws {

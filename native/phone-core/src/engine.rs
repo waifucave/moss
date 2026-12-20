@@ -1523,6 +1523,22 @@ pub struct WatchableTab {
     pub loading: bool,
     /// The person holds the tab in the computer's browser view: the bot's commands are refused meanwhile.
     pub held_by_user: bool,
+    /// An inline site image from the computer. A viewer never fetches a URL for it.
+    pub icon: Option<String>,
+}
+
+fn is_tab_icon(s: &str) -> bool {
+    if s.len() > 16 * 1024 {
+        return false;
+    }
+    let Some((kind, body)) = s.strip_prefix("data:image/").and_then(|v| v.split_once(";base64,")) else {
+        return false;
+    };
+    let data = body.trim_end_matches('=');
+    matches!(kind, "png" | "x-icon" | "vnd.microsoft.icon" | "svg+xml" | "gif" | "webp" | "jpeg")
+        && !data.is_empty()
+        && body.len() - data.len() <= 2
+        && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/'))
 }
 
 pub fn watchable_tab(v: &Value) -> Option<WatchableTab> {
@@ -1547,6 +1563,7 @@ pub fn watchable_tab(v: &Value) -> Option<WatchableTab> {
         height: side("height"),
         loading: boolean(v, "loading").unwrap_or(false),
         held_by_user: boolean(v, "heldByUser").unwrap_or(false),
+        icon: raw_str(v, "icon").filter(|s| is_tab_icon(s)).map(str::to_owned),
     })
 }
 

@@ -14,6 +14,8 @@ public final class PairingModel {
         case failed(PairingError)
     }
     public private(set) var step: Step = .scanning
+    public private(set) var joining = false
+    public var canDismiss: Bool { !joining && step != .checking }
     @ObservationIgnored private let client: EngineClient
     /// The app this is: a link made for the other one is told to open there.
     public let app: PhoneApp
@@ -71,9 +73,11 @@ public final class PairingModel {
         catch { step = .failed(.unreachable) }
     }
 
-    /// The person says the four words match what the computer shows.
+    /// The phone joins once. The computer alone presents the decision.
     public func confirm() async {
-        guard case .confirming(let p) = step else { return }
+        guard !joining, case .confirming(let p) = step else { return }
+        joining = true
+        defer { joining = false }
         do { step = .paired(try await client.confirmPairing(p)) }
         catch let e as PairingError { step = .failed(e) }
         catch { step = .failed(.unreachable) }
@@ -81,6 +85,7 @@ public final class PairingModel {
 
     /// The words do not match, or the person backs out.
     public func cancel() async {
+        guard canDismiss else { return }
         if case .confirming(let p) = step { await client.cancelPairing(p) }
         step = .scanning
     }
@@ -92,6 +97,7 @@ public extension PairingError {
         switch self {
         case .unreadableCode: return "That isn't a MOSS pairing code. Scan the code your computer shows."
         case .expired: return "That code has expired. Show a new one on your computer."
+        case .computerDeclined: return "The computer declined or ended pairing. Show a new code to try again."
         case .wordsDoNotMatch: return "The words didn't match, so nothing was paired."
         case .unreachable: return "Can't reach your computer. Is it on and nearby?"
         case .openInOtherApp(let other): return "That code is for \(other.displayName). Open \(other.displayName) on this phone to pair it."

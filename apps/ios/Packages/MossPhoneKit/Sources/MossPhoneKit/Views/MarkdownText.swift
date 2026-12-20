@@ -58,9 +58,9 @@ struct MarkdownBlockView: View {
                 Text(verbatim: String(block.text.characters))
                     .font(.system(.footnote, design: .monospaced))
                     .fixedSize(horizontal: true, vertical: true)
-                    .padding(10)
+                    .padding(.horizontal, 16).padding(.vertical, 11)
             }
-            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .padding(.leading, quoted)
             .overlay(alignment: .leading) { quoteBar }
             .accessibilityElement(children: .ignore)

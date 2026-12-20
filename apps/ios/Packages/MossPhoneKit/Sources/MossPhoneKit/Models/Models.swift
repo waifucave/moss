@@ -500,10 +500,39 @@ public struct PairingProposal: Hashable, Sendable {
     public init(pairingId: String, computer: String, words: [String]) { self.pairingId = pairingId; self.computer = computer; self.words = words }
 }
 
-public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, unreachable, openInOtherApp(PhoneApp) }
+public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, computerDeclined, unreachable, openInOtherApp(PhoneApp) }
+
+/// Only the state and identity from the engine's activity feed.
+public struct PhoneActivity: Decodable, Hashable, Sendable {
+    public struct Subject: Decodable, Hashable, Sendable {
+        public let kind: String
+        public let id: String
+    }
+    public let subject: Subject
+    public let state: String
+    public let since: Int64
+}
+
+public struct PhoneRoutine: Identifiable, Decodable, Sendable {
+    public struct Trigger: Decodable, Sendable {
+        public let summary: String
+        public init(summary: String) { self.summary = summary }
+    }
+    public let id, bot, name, state: String
+    public let triggers: [Trigger]
+    public let lastRunAt: Int64?
+    public let nextRunAt: Int64?
+    public let pausedWhy: String?
+    public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil) {
+        self.id = id; self.bot = bot; self.name = name; self.state = state
+        self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
+    }
+}
 
 /// What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use).
 public enum EngineEvent: Hashable, Sendable {
+    case activity(PhoneActivity)
+    case answerFinished
     case botChanged(Bot)
     case botSummaryChanged(BotSummary)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.

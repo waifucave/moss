@@ -366,7 +366,10 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         case .settingsChanged(let computer, let ids): return .settingsChanged(computer: computer, ids: ids)
         case .tamperedCard: return .tamperedCard
         case .messageDropped: return .messageDropped
-        case .notification(let method, let json): return .notification(method: method, paramsJSON: json)
+        case .notification(let method, let json):
+            if method == "core.event", let change = try? JSONDecoder().decode(ActivityChange.self, from: Data(json.utf8)),
+               change.type == "activity_changed" { return .activity(change.activity) }
+            return .notification(method: method, paramsJSON: json)
         case .down(let reason): return .down(reason: reason)
         case .unpaired: return .unpaired
         case .revoked: return .revoked
@@ -399,6 +402,26 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { try await c.replyFile(session: session, seq: seq, n: n) }
     }
 
+    private struct ActivityChange: Decodable { let type: String; let activity: PhoneActivity }
+    private struct ActivityList: Decodable { let activity: [PhoneActivity] }
+    private struct RoutineList: Decodable { let routines: [PhoneRoutine] }
+
+    // These two read-only methods use the core's existing remote call transport.
+    func activities(kind: String) async throws -> [PhoneActivity] {
+        // Subscribe separately on every connection. Older hosts may reject this
+        // area without interrupting the mandatory card and conversation streams.
+        _ = try await mapped { try await c.call(method: "events.subscribe", paramsJson: #"{"areas":["activity"]}"#) }
+        let params = String(decoding: try JSONEncoder().encode(["kind": kind]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "activity.list", paramsJson: params) }
+        return try JSONDecoder().decode(ActivityList.self, from: Data(json.utf8)).activity
+    }
+
+    func routines(bot: String) async throws -> [PhoneRoutine] {
+        let params = String(decoding: try JSONEncoder().encode(["bot": bot]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "routine.list", paramsJson: params) }
+        return try JSONDecoder().decode(RoutineList.self, from: Data(json.utf8)).routines.filter { $0.bot == bot }
+    }
+
     func bots() async throws -> [MossPhoneKit.Bot] { try await mapped { try await c.bots().map(Records.bot) } }
     func botSummaries() async throws -> [MossPhoneKit.BotSummary] { try await mapped { try await c.botSummaries().map(Records.summary) } }
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
@@ -419,6 +442,16 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { Records.settingsEntry(try await c.settingsSet(computer: computer, id: id, value: Records.coreSettingValue(value), confirmed: confirmed)) }
     }
     func createBot(name: String, model: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model)) } }
+    private struct Links: Decodable { let pairs: [SessionConnection] }
+    private struct Computers: Decodable { let computers: [CodeEnvironment] }
+    func sessionConnections() async throws -> [SessionConnection] {
+        let json = try await mapped { try await c.call(method: "session.links", paramsJson: "{}") }
+        return try JSONDecoder().decode(Links.self, from: Data(json.utf8)).pairs
+    }
+    func environmentStates() async throws -> [CodeEnvironment] {
+        let json = try await mapped { try await c.call(method: "computer.list", paramsJson: "{}") }
+        return try JSONDecoder().decode(Computers.self, from: Data(json.utf8)).computers
+    }
     func sessions() async throws -> [MossPhoneKit.SessionRow] { try await mapped { try await c.sessions().map(Records.session) } }
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
         try await mapped { Records.page(try await c.history(session: session, before: beforeSeq, limit: limit)) }
@@ -516,7 +549,7 @@ extension Records {
         case .session(let id): owner = .session(id)
         case .plugin, .user, .other: owner = .other
         }
-        return MossPhoneKit.ViewableTab(id: t.id, computer: t.computer, owner: owner, title: t.title, url: t.url, width: Int(t.width), height: Int(t.height), heldByUser: t.heldByUser)
+        return MossPhoneKit.ViewableTab(id: t.id, computer: t.computer, owner: owner, title: t.title, url: t.url, width: Int(t.width), height: Int(t.height), heldByUser: t.heldByUser, icon: t.icon)
     }
 }
 

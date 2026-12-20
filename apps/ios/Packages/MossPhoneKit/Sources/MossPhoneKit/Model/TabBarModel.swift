@@ -112,7 +112,10 @@ public final class TabBarModel {
     /// The sessions the bar may hold: not archived, not a bot's thread, not a child.
     private var eligible: [SessionRow] { sessions.sessions.filter { $0.archived != true && $0.bot == nil && $0.parent == nil } }
 
+    /// Fixed destination tabs only follow the conversation open in Home.
+    @ObservationIgnored var fixedDestinations = false
     private var barRows: [SessionRow] {
+        if fixedDestinations { return [] }
         if edited {
             let byID = Dictionary(eligible.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             return Array(storedIDs.compactMap { byID[$0] }.prefix(Self.maxItems))
