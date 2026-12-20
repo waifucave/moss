@@ -232,7 +232,14 @@ jobs:
           (cd .craft-work/pdfcraft && cargo check -p pdfcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -60
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
-          (cd .craft-work/pdfcraft && cargo test -p pdfcraft-ui-egui --lib moss::tests 2>&1 | tail -30) || true
+          python3 -c "
+          p = '.craft-work/pdfcraft/crates/ui-egui/src/lib.rs'
+          s = open(p).read()
+          pat = '#[cfg(test)]\\nmod moss_toolbar_fit_tests;\\n'
+          open(p, 'w').write(s.replace(pat, '', 1) if s.count(pat) > 1 else s)
+          print('deduped fit mod in derivation tree')
+          "
+          (cd .craft-work/pdfcraft && cargo test -p pdfcraft-ui-egui --lib moss::tests 2>&1 | tail -60) || true
           echo "==MOSS-TEST-DONE"
       - name: PdfCraft accent resolution (follow-up 9)
         if: inputs.targets == 'b2-look-pdf9'
