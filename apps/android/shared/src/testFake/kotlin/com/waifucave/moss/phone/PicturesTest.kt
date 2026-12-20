@@ -60,6 +60,10 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    code("project-list", FakeLaunch.of(Screen.search, Scenario.projects)),
+    code("project-lead", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5")),
+    code("project-approval", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c2")),
+    Picture("code-project-canvas", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "Canvas"),
     moss("77-private-entry", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     Picture("code-64-changes", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-changes"),
     Picture("code-65-files", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-files"),

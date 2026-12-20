@@ -232,12 +232,25 @@ class SessionsListModel(private val client: EngineClient) {
         get() {
             val visible = sessions.filter { it.archived != true && it.bot == null && it.parent == null }
             return visible.groupBy { it.project }
-                .map { (k, v) -> SessionGroup(k.ifEmpty { "No project" }, v.sortedByDescending { it.updatedAt }) }
+                .map { (k, v) -> SessionGroup(k.ifEmpty { "No folder" }, v.sortedByDescending { it.updatedAt }) }
                 .sortedWith(compareByDescending<SessionGroup> { it.sessions.firstOrNull()?.updatedAt ?: 0 }.thenBy { it.project })
         }
     suspend fun organize(id: String, edit: SessionEdit) {
         client.organizeSession(id, edit)
         sessions = sessions.map { if (it.id == id) it.edited(edit) else it }
+    }
+
+    suspend fun memberActivity(id: String): String? = try { client.memberActivity(id) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+
+    suspend fun finishProject(id: String) {
+        client.finishProject(id)
+        // The confirmation is authoritative even when the next list refresh is delayed.
+        sessions = sessions.map { row ->
+            if (row.codingProject?.id != id) row else row.copy(codingProject = null,
+                status = if (row.isProjectLead) SessionStatus.stopped else row.status)
+        }
+        load()
     }
 
     suspend fun changes(id: String) = client.sessionChanges(id)

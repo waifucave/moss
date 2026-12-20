@@ -665,7 +665,7 @@ fun MossCodeApp(
                                                 if (active != null) {
                                                     val model = remember(active) { bar.conversation(active.session, sample?.sendsOnOpen) }
                                                     ConversationScreen(model, cards, onBack = open, preset = launch.composer,
-                                                        sessions = sessions, onArchived = {
+                                                        sessions = sessions, onOpenSession = { selectOnBar(stack, it) }, onArchived = {
                                                             openedSessions.entries.removeAll { it.value.id == active.session.id }
                                                             if (stack.lastOrNull() == active) stack.removeAt(stack.lastIndex)
                                                         },

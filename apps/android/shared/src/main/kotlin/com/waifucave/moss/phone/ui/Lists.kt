@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.CodeEnvironment
+import com.waifucave.moss.phone.model.projectGroups
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
@@ -499,7 +500,7 @@ fun SessionsScreen(
     val q = query.trim().lowercase()
     var environment by remember { mutableStateOf<String?>(null) }
     var hosts by remember { mutableStateOf(emptyList<CodeEnvironment>()) }
-    var order by remember { mutableStateOf("By project") }
+    var order by remember { mutableStateOf("By folder") }
     var newest by remember { mutableStateOf(true) }
     var showSearch by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
@@ -507,7 +508,7 @@ fun SessionsScreen(
     var restoreFailed by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
     val rows = model.sessions.filter { it.bot == null && it.parent == null && (it.archived == true) == archived }.filter { row ->
-        (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty()).any { it.contains(q, true) })
+        (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty(), row.codingProject?.name.orEmpty()).any { it.contains(q, true) })
     }.sortedWith(compareByDescending<SessionRow> { it.pinned }.thenBy {
         when {
             order != "Priority" -> 0
@@ -517,9 +518,11 @@ fun SessionsScreen(
             else -> 3
         }
     }.thenBy { if (newest) -it.updatedAt else it.updatedAt }.thenBy { it.id })
-    val byProject = order == "By project" && !archived
-    val pinned = if (byProject) rows.filter { it.pinned } else emptyList()
-    val groups = if (byProject) rows.filterNot { it.pinned }.groupBy { it.computer to it.root }.values.toList() else listOf(rows)
+    val byFolder = order == "By folder" && !archived
+    val projects = if (archived) emptyList() else projectGroups(rows)
+    val rest = if (archived) rows else rows.filter { it.codingProject == null }
+    val pinned = if (byFolder) rest.filter { it.pinned } else emptyList()
+    val groups = if (byFolder) rest.filterNot { it.pinned }.groupBy { it.computer to it.root }.values.toList() else listOf(rest)
     val duplicates = groups.mapNotNull { it.firstOrNull()?.project }.groupingBy { it }.eachCount()
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
@@ -555,7 +558,7 @@ fun SessionsScreen(
                                     DropdownMenuItem({ Text("New session") }, { more = false; onNew() })
                                     DropdownMenuItem({ Text(if (showSearch) "Close search" else "Search") }, { more = false; showSearch = !showSearch; query = "" })
                                     HorizontalDivider()
-                                    listOf("Priority", "By project", "By time").forEach { sort ->
+                                    listOf("Priority", "By folder", "By time").forEach { sort ->
                                         DropdownMenuItem({ Text(sort) }, { more = false; order = sort },
                                             trailingIcon = { if (order == sort) Icon(Icons.Filled.Check, null) })
                                     }
@@ -588,9 +591,29 @@ fun SessionsScreen(
                                 item { GroupHeading("Pinned", Modifier.padding(start = SIDE, top = 12.dp)) }
                                 items(pinned, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
-                            if (byProject && groups.isNotEmpty()) item { GroupHeading("Projects", Modifier.padding(start = SIDE, top = 12.dp)) }
+                            if (projects.isNotEmpty()) item { GroupHeading("Projects", Modifier.padding(start = SIDE, top = 12.dp)) }
+                            for (group in projects) {
+                                item("project/" + group.project.id) {
+                                    val lead = group.lead
+                                    Row(Modifier.fillMaxWidth().clickable(enabled = lead != null) {
+                                        if (lead != null) { scope.launch { drawer.close() }; onOpen(lead) }
+                                    }.testTag("project-" + group.project.id).padding(horizontal = SIDE).heightIn(min = 50.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.Groups, null)
+                                        Spacer(Modifier.width(10.dp))
+                                        NameText(group.project.name, MossType.name, c.text, Modifier.weight(1f))
+                                    }
+                                }
+                                items(group.rows, key = { it.id }) { row ->
+                                    SessionListRow(row, true, row.id in waiting, bar, row.id == selectedSession) {
+                                        scope.launch { drawer.close() }
+                                        onOpen(row)
+                                    }
+                                }
+                            }
+                            if (byFolder && groups.isNotEmpty()) item { GroupHeading("Folders", Modifier.padding(start = SIDE, top = 12.dp)) }
                             for (group in groups) {
-                                if (byProject) item {
+                                if (byFolder) item {
                                     val first = group.first()
                                     Row(Modifier.fillMaxWidth().padding(start = SIDE, end = 12.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Outlined.FolderOpen, null)
@@ -605,7 +628,7 @@ fun SessionsScreen(
                                     }
                                 }
                                 items(group, key = { it.id }) { s ->
-                                    SessionListRow(s, byProject, s.id in waiting, if (archived) null else bar, s.id == selectedSession) {
+                                    SessionListRow(s, byFolder, s.id in waiting, if (archived) null else bar, s.id == selectedSession) {
                                         if (!archived) { scope.launch { drawer.close() }; onOpen(s) }
                                         else if (!restoring) scope.launch {
                                             restoring = true
@@ -662,6 +685,7 @@ private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, ba
     val onBar = bar?.isOnBar(s.id) == true
     val barLabel = if (onBar) "Remove from bar" else "Add to bar"
     val barToggle = { if (onBar) bar?.remove(s.id) else bar?.add(s.id); Unit }
+    val title = if (s.isProjectLead && grouped) "Main agent" else s.title ?: "Untitled"
     val needs = waiting || s.badge == SessionBadge.needsYou
     val look = AgentLook.of(s.backend)
     Box {
@@ -671,14 +695,14 @@ private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, ba
         Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = if (bar != null) ({ menu = true }) else null)
             .clearAndSetSemantics {
                 selected = current
-                contentDescription = (if (s.archived == true) "Restore " else if (s.pinned) "Pinned. " else "") + "${s.title ?: "Untitled"}. ${s.computer}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) "Needs you" else s.badge.text}"
+                contentDescription = (if (s.archived == true) "Restore " else if (s.pinned) "Pinned. " else "") + "$title. ${s.computer}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) "Needs you" else s.badge.text}"
                 role = Role.Button
                 if (bar != null && (onBar || !bar.isFull)) customActions = listOf(CustomAccessibilityAction(barLabel) { barToggle(); true })
             }
             .heightIn(min = 50.dp).padding(start = if (grouped) 56.dp else SIDE, end = SIDE, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FadingText(s.title ?: "Untitled", MossType.body, c.text, maxLines = if (largeText()) 3 else 1, modifier = Modifier.weight(1f).testTag("name"))
+        FadingText(title, MossType.body, c.text, maxLines = if (largeText()) 3 else 1, modifier = Modifier.weight(1f).testTag("name"))
         Spacer(Modifier.width(12.dp))
         if (s.archived == true) Text("Restore", color = c.text) else {
             if (s.pinned) Icon(Icons.Filled.PushPin, null, tint = c.secondary, modifier = Modifier.size(18.dp))

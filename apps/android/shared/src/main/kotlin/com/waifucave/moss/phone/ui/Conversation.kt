@@ -136,6 +136,7 @@ fun ConversationScreen(
     onRoutines: (Bot) -> Unit = {}, onBotSettings: (Bot) -> Unit = {},
     onBell: (() -> Unit)? = null,
     onNewSession: (() -> Unit)? = null,
+    onOpenSession: (SessionRow) -> Unit = {},
     sessions: com.waifucave.moss.phone.vm.SessionsListModel? = null,
     onArchived: () -> Unit = {},
     privateClient: com.waifucave.moss.phone.client.EngineClient? = null,
@@ -311,7 +312,11 @@ fun ConversationScreen(
     // Code answers use the entire column, including their bubble.
     val replyStyle = ReplyStyle.of(model.kind)
     val side = if (bot == null) 24.dp else 22.dp
-    val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight()
+    val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
+    val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
+    val showProject = sessions != null && row?.codingProject != null
+    val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight() +
+        (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp)
     val appCtx = LocalContext.current
     CompositionLocalProvider(LocalReplyInterface provides reply) {
     // Both headers float over the transcript.
@@ -443,7 +448,10 @@ fun ConversationScreen(
         )
     }
     if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
-    else ConversationHeader(model, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) })
+    else if (row != null) Column(if (showProject) Modifier.background(c.background) else Modifier) {
+        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) })
+        if (showProject && sessions != null) ProjectMembers(row, sessions, cards, onOpenSession)
+    }
     if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
     }
     }
@@ -531,10 +539,8 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
 private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
 
 @Composable
-private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit) {
+private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
-    val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session ?: return
-    val session = sessions?.sessions?.firstOrNull { it.id == original.id } ?: original
     var menu by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
     var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
@@ -546,7 +552,7 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit, cre
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Open the side panel", onClick = onBack)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            NameText(session.title ?: "Session", MossType.name, c.text, Modifier.testTag("session-title"))
+            NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: session.title ?: "Session", MossType.name, c.text, Modifier.testTag("session-title"))
             NameText(listOf(session.computer, session.project).filter { it.isNotBlank() }.joinToString(" • "),
                 MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
         }
