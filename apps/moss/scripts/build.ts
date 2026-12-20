@@ -53,6 +53,7 @@ cpSync(join(root, "src", "window", "index.html"), join(windowOut, "index.html"))
 // MOSS's app-icon family (build/family, drawn by scripts/make-app-icons.py): shipped beside the built main
 // process so the running app can wear one (src/main/app-icon.ts).
 cpSync(join(root, "build", "family"), join(out, "main", "app-icons"), { recursive: true });
+if (testBuild) cpSync(join(root, "../desktop/src/core/menu.css"), join(windowOut, "code-menu.css"));
 cpSync(join(root, "src", "window", "window.css"), join(windowOut, "window.css"));
 // The pages' own styles (lane MA2's: the side panel, Plugins and Settings), after the window's.
 cpSync(join(root, "src", "window", "pages.css"), join(windowOut, "pages.css"));

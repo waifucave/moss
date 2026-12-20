@@ -115,28 +115,13 @@
   }
 }
 
-/* The menu always uses the dark HUD material, independent of the full window's theme. */
+/* The system popover determines contrast and clips the only material. */
 .menu-bar-panel {
-  --text: #fff;
-  --muted: #fffc;
-  --faint: #fff9;
-  --surface: #393939;
-  --bot-bg: #ffffff19;
-  --user-bg: var(--menu-edge);
-  --user-text: var(--text);
-  --bot-text: var(--text);
-  --hover: #ffffff1a;
-  --line: #ffffff20;
-  --link: var(--text);
-  --menu-top: #36363666;
-  --menu-bottom: #24242450;
-  --menu-edge: #ffffff30;
-  --menu-fill: #ffffff1e;
-  --menu-glint: #ffffff38;
-  --menu-shadow: #0005;
-  --menu-hover: #fff3;
-  --menu-note: #ffffff18;
-  --menu-key: #fff2;
+  --menu-fill: color-mix(in srgb, currentColor 8%, transparent);
+  --menu-key: color-mix(in srgb, currentColor 10%, transparent);
+  --menu-hover: color-mix(in srgb, currentColor 14%, transparent);
+  --menu-glint: color-mix(in srgb, currentColor 12%, transparent);
+  --menu-note: var(--menu-fill);
 }
 
 * { box-sizing: border-box; }
@@ -444,16 +429,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 /* The native window carries the material and alpha. Keep one layout as its frame changes. */
 .menu-window body { background: transparent; }
 .menu-bar-panel {
-  color-scheme: dark; color: var(--text); width: 340px; padding: 3px 9px 9px; text-align: center;
-  background: linear-gradient(160deg, var(--menu-top), var(--menu-bottom)); border: 1px solid var(--menu-edge); border-radius: 28px;
+  color: var(--text); width: 340px; padding: 4px 10px 10px; text-align: center;
+  background: transparent;
   transform-origin: top left; position: relative; overflow: hidden;
 }
 .menu-window .menu-bar-panel { transform: scale(calc(100vw / 340px)); }
 .menu-bar-panel button { color: inherit; }
 .menu-face { margin: -1px auto -9px; width: 44px; height: 44px; filter: drop-shadow(0 0 15px color-mix(in srgb, var(--tint) 75%, transparent)); }
 .menu-face canvas { display: block; }
-.menu-full.icon-button, .menu-name, .menu-field, .menu-bots {
-  background: var(--menu-fill); box-shadow: inset 0 1px 1px var(--menu-glint), 0 1px 2px var(--menu-shadow); border: 0;
+.menu-full.icon-button, .menu-name {
+  background: var(--menu-fill); box-shadow: inset 0 0 0 1px var(--menu-glint); border: 0;
 }
 .menu-full.icon-button { position: absolute; right: 9px; top: 9px; border-radius: 50%; width: 36px; height: 36px; }
 .menu-name { height: 28px; border-radius: 16px; padding: 0 12px; max-width: 210px; position: relative; font-size: 15px; font-weight: 600; }
@@ -461,8 +446,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-bots button { display: flex; justify-content: center; padding: 5px 12px; width: 100%; background: none; border: none; }
 .menu-bots button:hover, .menu-name:hover, .menu-full:hover { background: var(--menu-hover); }
 .menu-bots span, .menu-name span { display: block; overflow: hidden; white-space: nowrap; padding-right: 8px; margin-right: -8px; mask-image: linear-gradient(to left, transparent, black 8px); }
-.menu-field { margin-top: 12px; padding: 6px 6px 0; border-radius: 20px; text-align: left; }
-.menu-tip { display: flex; align-items: flex-start; gap: 7px; padding: 6px 7px; border-radius: 14px; background: var(--menu-note); color: var(--faint); font-size: 13px; line-height: 21px; }
+.menu-field { margin-top: 12px; padding: 6px 6px 0; text-align: left; }
+.menu-tip { display: flex; align-items: flex-start; gap: 7px; padding: 6px 7px; color: var(--muted); font-size: 13px; line-height: 21px; }
 .menu-tip strong { color: var(--text); }
 .menu-tip kbd { display: inline-block; font: inherit; line-height: 19px; text-align: center; min-width: 20px; border-radius: 5px; background: var(--menu-key); margin-right: 2px; }
 .menu-tip button { border: none; background: none; padding: 0; text-decoration: underline; }
@@ -482,4 +467,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-thinking { background: var(--bot-bg); border-radius: 14px; padding: 3px 9px; letter-spacing: 3px; align-self: flex-start; }
 .menu-setting { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid var(--line); }
 .menu-setting select { color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 4px; }
-.solid-panel .menu-bar-panel { background: var(--surface); }
+.solid-panel .menu-bar-panel { background: var(--surface); border-radius: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .menu-face { transition: opacity 75ms ease-out; }
+}
+.menu-travelling .menu-face { opacity: 0; }

@@ -518,7 +518,9 @@ const HANDLE_CHECK = (which: string, y: number, from: number, by: number) => `((
 
 export const SCENES: readonly Scene[] = [
   { name: "menu-bar", go: { menu: "fern" } },
-  { name: "menu-bar-history", go: { menu: "maple" } },
+  { name: "menu-bar-code", go: { menu: "code" } },
+  { name: "menu-bar-flight", go: { menu: "flight" } },
+  { name: "menu-bar-marks", go: { menu: "marks" } },
   { name: "menu-bar-card", go: { menu: "juniper" } },
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
@@ -800,7 +802,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               await win.webContents.executeJavaScript(HANDLE_CHECK(scene.pointer, at.y, at.width, by)).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: ${String(err)}`); });
             }
           }
-          const image = await win.webContents.capturePage(scene.go.menu ? { x: 0, y: 0, width: 340, height: 620 } : undefined);
+          const image = await win.webContents.capturePage(scene.go.menu === "flight" ? { x: 0, y: 0, width: 720, height: 750 } : scene.go.menu === "marks" ? { x: 0, y: 0, width: 720, height: 440 } : scene.go.menu ? { x: 0, y: 0, width: 480, height: scene.go.menu === "fern" ? 240 : 570 } : undefined);
           if (theme === "dark") {
             // Check the actual capture, including after reloads and Settings reads. Sample across the
             // window so a glyph, face or floating panel cannot stand in for the background.

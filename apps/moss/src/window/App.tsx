@@ -1,6 +1,7 @@
 // MOSS's window (spec §6.10, the owner's picture of 2026-11-16): the bots on the left, the selected bot's one
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted anywhere in it. What it shows comes from MOSS's main process as plain data (shared/view.ts).
+import { MenuPreview } from "./MenuPreview";
 import { MenuPanel } from "./MenuPanel";
 import { startConnection } from "@waifucave/moss-plugin-sdk/daybreak";
 import { autoOpenBot } from "./auto-open";
@@ -199,7 +200,7 @@ export function App() {
     setListeningBot((cur) => (on ? botId : cur === botId ? undefined : cur));
   }, [botId]);
   if (typeof __MOSS_TEST_BUILD__ === "string" && menuScene) {
-    return <div style={{ background: "#393735", width: 340, height: 620 }}><MenuPanel key={menuScene} preview={menuScene} /></div>;
+    return <MenuPreview key={menuScene} scene={menuScene} />;
   }
   return (
     <div inert={waiting && !settings} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
