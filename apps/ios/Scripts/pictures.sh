@@ -385,10 +385,10 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
         marker="$container/tmp/moss-native-row-hold-$appearance"
         if [ -n "$container" ] && [ -f "$marker" ]; then
           cp "$container/tmp/moss-native-rest-$appearance.png" "$OUT/$prefix-native-rest-$appearance.png" || picture_failure=1
-          sleep 3
+          sleep 1.5
           if [ -f "$marker" ]; then
             xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-hold-$appearance.png" || picture_failure=1
-            sleep 1
+            sleep 2
             if [ -f "$marker" ]; then
               xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-held-$appearance.png" || picture_failure=1
             fi
