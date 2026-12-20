@@ -40,7 +40,7 @@ export const PROGRAM_KEY_LOST = "device.programKey.lost";
 
 /** What MOSS shows while its key waits on the lost-key card (apps/moss answer-key.ts says it). */
 export function lostKeyWaitingWords(program: Program): string {
-  return `${NAMES[program]} can't confirm your answers on this computer: its key was lost or changed. Approve the card on another of your devices, or run \`moss device key reset ${program}\` in a terminal.`;
+  return `${NAMES[program]} can't confirm your answers on this environment: its key was lost or changed. Approve the card on another of your devices, or run \`moss device key reset ${program}\` in a terminal.`;
 }
 
 const REFUSED: Record<string, string> = {
@@ -64,8 +64,8 @@ export function programKeyMethods(deps: ProgramKeyMethodsDeps): Record<string, M
       kind: "change", change: "answer-key-lost", origin: "user", computers: [asked.computer], effect: "other", waitsForUser: true,
       fields: {
         title: { type: "text", text: `${NAMES[program]}'s new key was accepted from your terminal` },
-        what: { type: "text", text: `Your terminal let ${NAMES[program]} register a new answer key on this computer. If you didn't run moss device key reset here, remove this environment from your devices on another one.` },
-        detail: { type: "rows", rows: [{ label: "Computer", value: asked.computer, name: true }, { label: "New key", value: answerKeyWords(input.publicKey).join(" ") }] },
+        what: { type: "text", text: `Your terminal let ${NAMES[program]} register a new answer key on this environment. If you didn't run moss device key reset here, remove this environment from your devices on another one.` },
+        detail: { type: "rows", rows: [{ label: "Environment", value: asked.computer, name: true }, { label: "New key", value: answerKeyWords(input.publicKey).join(" ") }] },
       },
       options: [{ id: "ok", kind: "approve", label: "OK" }],
     } as Parameters<typeof asked.broker.request>[0]).catch(() => undefined);
@@ -101,7 +101,7 @@ export function programKeyMethods(deps: ProgramKeyMethodsDeps): Record<string, M
         fields: {
           title: { type: "text", text: `Accept ${NAMES[program]}'s new key on this environment?` },
           what: { type: "text", text: `${NAMES[program]} on this environment has a new answer key. Approve only if you reinstalled ${NAMES[program]} or cleared its data here.` },
-          detail: { type: "rows", rows: [{ label: "Computer", value: asked.computer, name: true }, { label: "New key", value: answerKeyWords(input.publicKey).join(" ") }] },
+          detail: { type: "rows", rows: [{ label: "Environment", value: asked.computer, name: true }, { label: "New key", value: answerKeyWords(input.publicKey).join(" ") }] },
         },
         options: [{ id: "approve", kind: "approve", label: "Accept the new key" }, { id: "deny", kind: "deny", label: "Keep the old key" }],
       } as Parameters<typeof asked.broker.request>[0], { signal: ctl.signal });

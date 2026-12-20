@@ -549,7 +549,7 @@ final class ViewModelTests: XCTestCase {
         let plugin = AskedQuestion.State.answeredByPlugin("acme.tools").status
         XCTAssertEqual(plugin?.title, "Answered by a plugin"); XCTAssertEqual(plugin?.detail, "acme.tools")
         XCTAssertEqual(AskedQuestion.State.withdrawn.status?.title, "Withdrawn")
-        XCTAssertEqual(AskedQuestion.State.engineStopped.status?.title, "Ended: your computer stopped")
+        XCTAssertEqual(AskedQuestion.State.engineStopped.status?.title, "Ended: your environment stopped")
         let unknown = AskedQuestion.State.closed.status?.title
         XCTAssertEqual(unknown, "Closed")
         XCTAssertNotEqual(unknown, "Answered"); XCTAssertNotEqual(unknown, "Withdrawn")

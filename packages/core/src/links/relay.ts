@@ -237,7 +237,7 @@ export function askAboutNewProgramKeys(o: { registry: FileDeviceRegistry; openCa
       fields: {
         title: { type: "text", text: `Accept a new key for ${PROGRAM_NAMES[program]}?` },
         what: { type: "text", text: `${PROGRAM_NAMES[program]} on the environment below has a new answer key. Compare the four words with what its Settings show. If you didn't reinstall it there or clear its data, say no.` },
-        detail: { type: "rows", rows: [{ label: "Computer", value: name, name: true }, { label: "Key", value: answerKeyWords(key.publicKey).join(" "), name: true }] },
+        detail: { type: "rows", rows: [{ label: "Environment", value: name, name: true }, { label: "Key", value: answerKeyWords(key.publicKey).join(" "), name: true }] },
       },
     };
     void (async () => {

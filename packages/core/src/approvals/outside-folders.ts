@@ -188,7 +188,7 @@ const SAY: Record<OutsideRule, (shown: string, extra?: string) => string> = {
   "home-or-above": (s) => `${s} is the person's home or a folder above it: shell commands never get write access to a whole home, only to a folder inside it.`,
   "root-or-disk": (s) => `${s} is a disk's top or a root, not a project folder: shell commands never get write access to a whole disk or volume, only to a folder inside one.`,
   "system": (s) => `${s} is, or holds, a system folder: shell commands never get write access to it.`,
-  "other-account": (s) => `${s} belongs to another account on this computer: shell commands never get write access to it.`,
+  "other-account": (s) => `${s} belongs to another account on this environment: shell commands never get write access to it.`,
   "moss-home": (s) => `${s} is, or holds, MOSS's own folder: shell commands never get write access to it.`,
   "path-folder": (s, e) => `${s} is, or holds, a folder your shells run programs from${e === undefined ? "" : ` (${e})`}: shell commands never get write access to it.`,
   "protected-place": (s, e) => `${s} ${e ?? "holds a place that runs later or keeps secrets"}: shell commands never get write access to it.`,
@@ -320,7 +320,7 @@ function windowsVerdict(real: string, deps: OutsideDeps, shown: string): Outside
   if (!scanned(at)) rules.push("scan-cut");
   if (rules.length === 0) return { ok: true };
   const say = [
-    rules.includes("network-share") ? "It is on a network share: other computers may run files from it." : undefined,
+    rules.includes("network-share") ? "It is on a network share: other environments may run files from it." : undefined,
     rules.includes("scan-cut") ? "It is too large for MOSS to check fully: a git repository kept under another name, or a hooks folder a repository's settings point to, past what MOSS looked through, isn't protected." : undefined,
   ].filter((x): x is string => x !== undefined).join(" ");
   return { ok: true, card: { rules, say } };

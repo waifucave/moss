@@ -80,7 +80,7 @@ public struct AskedQuestion: Hashable, Sendable {
             case .answeredByPlugin(let id): return ("Answered by a plugin", "puzzlepiece.extension", id)
             case .skipped: return ("Skipped", "forward", nil)
             case .withdrawn: return ("Withdrawn", "xmark.circle", nil)
-            case .engineStopped: return ("Ended: your computer stopped", "power", nil)
+            case .engineStopped: return ("Ended: your environment stopped", "power", nil)
             case .closed: return ("Closed", "circle.slash", nil)
             }
         }

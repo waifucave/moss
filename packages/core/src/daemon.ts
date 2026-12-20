@@ -5793,6 +5793,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           },
           // What the user set for this tool in Settings (Tools), read live from the connector store at each call.
           log: (line) => console.error(`[approvals] ${line}`),
+          resultTitle: command => {
+            const row = pluginMcp?.toolListing().find(s => command.startsWith(`mcp__${s.server}__`));
+            return row?.tools.find(t => command === `mcp__${row.server}__${t.name}`)?.title;
+          },
           toolSetting: (_ctx, tool) => toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], tool, (server, name) => toolSettings.availabilityOf(server, name)),
           seenUrl: (ctx, url) => seenUrls.seen(ctx.sessionId, url),
           fetchBudget: (ctx, url) => seenUrls.take(ctx.sessionId, url),

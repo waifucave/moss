@@ -12,6 +12,8 @@ export interface HereJudgeOp {
   paths: readonly string[];
   /** The command, for the card. */
   command: string;
+  /** Only saveFiles supplies this, on the holder. The first path is the destination folder, the rest its generated files. */
+  resultFolder?: string;
   /** The command's judgement: the level and its one card. After it, each landing entry meets the per-path refusals. */
   top: boolean;
 }

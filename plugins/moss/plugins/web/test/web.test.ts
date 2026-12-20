@@ -41,6 +41,7 @@ describe("the web plugin", () => {
     });
     expect(m.host.entry).toBe("host/index.ts");
     expect(WEB_TOOLS.map((t) => t.name)).toEqual(["WebSearch", "WebFetch"]);
+    expect(WEB_TOOLS.map((t) => t.title)).toEqual(["Web search", "Web fetch"]);
   });
 
   test("the MCP server answers initialize, tools/list and tools/call", async () => {

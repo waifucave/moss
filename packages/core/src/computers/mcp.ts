@@ -48,7 +48,7 @@ import type { CoreTree, TreeDirectory } from "../tree/tree";
 /** A tool as the MCP host lists it. */
 export interface McpToolDef {
   /** A plugin tool's own title, plain and bounded (`runtime-sdk/tool-display.ts`): display only, never sent to the
-   *  model and never what a card or a rule names it by. A remote listing's tools never take one (`mcp-listing.ts`). */
+   *  model. A save card can display it, but a rule always uses the served name. A remote listing's tools never take one (`mcp-listing.ts`). */
   title?: string;
   name: string;
   description?: string;
@@ -374,7 +374,7 @@ async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: 
     folder = typeof folderOf === "string" ? folderOf : folderOf();
     const realFolder = holder.realPathOf(folder.replace(/\/+$/, ""), as);
     const reals = [realFolder, ...files.map((c, k) => joinPath(realFolder, savedFileName(callId, k, c)))];
-    await here.judge({ effect: "write", paths: reals, top: true });
+    await here.judge({ effect: "write", paths: reals, resultFolder: realFolder, top: true });
   }
   const call = as.kind === "session" && !scratchOnly ? { as, ...(here === undefined ? {} : { here }) } : { as, approved: true };
   for (const c of result.content ?? []) {
@@ -531,7 +531,7 @@ export class McpRouter {
           saveTo = folder.replace(/\/+$/, "");
         }
       }
-      target = saveTo ? this.#o.tree.resolve(saveTo).computer : self;
+      target = saveTo ? this.#o.tree.resolve(saveTo, ctx.as).computer : self;
     }
     const c = this.#o.directory.get(target);
     if (!c) throw new ContractError("not_found", `no environment ${target}`);
