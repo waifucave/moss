@@ -6,11 +6,11 @@ import MossEngineCore
 
 @main
 struct MOSSApp: App {
-    // The computer's bots may open tabs on this phone: the host serves them, and its sheet opens over the app.
-    #if MOSS_REAL_ENGINE
+    #if MOSS_PHONE_PUSH
     @UIApplicationDelegateAdaptor(PhonePushDelegate.self) private var pushDelegate
     @Environment(\.scenePhase) private var phase
     #endif
+    // The computer's bots may open tabs on this phone: the host serves them, and its sheet opens over the app.
     private let phoneBrowser: PhoneBrowserHost
     private let engine: (any EngineClient)?
     init() {
@@ -21,14 +21,16 @@ struct MOSSApp: App {
         // or a scenario and run on the fake.
         let client = MossEngine.client(app: .moss, phoneBrowser: host.backend)
         engine = client
+        #if MOSS_PHONE_PUSH
         PhonePushDelegate.attach(client)
+        #endif
         #else
         engine = nil
         #endif
     }
     var body: some Scene {
         WindowGroup { MossRoot(engine: engine).phoneBrowserSheet(phoneBrowser)
-            #if MOSS_REAL_ENGINE
+            #if MOSS_PHONE_PUSH
             .onChange(of: phase, initial: true) { _, value in PhonePushDelegate.active(value == .active) }
             #endif
         }

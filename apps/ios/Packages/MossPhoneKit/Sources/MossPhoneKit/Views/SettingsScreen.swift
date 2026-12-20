@@ -608,6 +608,14 @@ struct SettingEntryRow: View {
                 EmptyView()
             }
 
+            // The environment may already have registered another phone. This build
+            // still needs push setup, even when the shared list has no setup row.
+            if entry.id == "push.enabled", model.entry(id: "push.setup") == nil,
+               Bundle.main.object(forInfoDictionaryKey: "MossPushEnvironment") == nil {
+                Text("Notifications need a set-up step")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtle)
+            }
             if let hereLine {
                 Text(hereLine)
                     .font(.footnote)

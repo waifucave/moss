@@ -169,6 +169,24 @@ jobs:
           done
           [ "$FOUND" = 0 ] && echo "both Release builds run on the real client only"
           exit $FOUND
+      - name: Both regular Release apps keep their original signing requirements
+        if: always()
+        working-directory: apps/ios
+        run: |
+          python3 Scripts/check-push-products.py off "$RUNNER_TEMP/dd-rel/Build/Products/Release-iphonesimulator"
+      - name: Both opt-in Release apps embed their APNs extension and share its keychain group
+        if: always()
+        working-directory: apps/ios
+        run: |
+          "$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" generate --spec project-real-push.yml
+          mkdir -p MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+          cp Packages/MossPhoneKit/Package.resolved MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          # Separate products prevent an extension left by one build from satisfying the other.
+          for S in MOSS MOSSCode; do
+            xcodebuild -project MOSSPhone.xcodeproj -scheme "$S" -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-push-rel" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation ARCHS=arm64 build 2>&1 | grep -E "error:|Undefined symbol|ld: |BUILD (SUCCEEDED|FAILED)"
+            test ${PIPESTATUS[0]} -eq 0
+          done
+          python3 Scripts/check-push-products.py on "$RUNNER_TEMP/dd-push-rel/Build/Products/Release-iphonesimulator"
       - name: Logs
         if: always()
         run: |

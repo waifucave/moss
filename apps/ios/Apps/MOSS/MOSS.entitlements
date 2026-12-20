@@ -2,8 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>aps-environment</key>
-	<string>$(MOSS_APS_ENV)</string>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:moss.waifucave.com</string>
@@ -12,7 +10,6 @@
 	<array>
 		<string>$(AppIdentifierPrefix)com.waifucave.moss.ios</string>
 		<string>$(AppIdentifierPrefix)com.waifucave.moss.pairing</string>
-		<string>$(AppIdentifierPrefix)com.waifucave.moss.ios.push</string>
 	</array>
 </dict>
 </plist>
