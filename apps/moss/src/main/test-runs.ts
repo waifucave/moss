@@ -645,6 +645,31 @@ export const SCENES: readonly Scene[] = [
 
 /** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only === "openui-transcript") return [{
+    name: only, go: { bot: "maple", panel: false, strip: false },
+    run: `(async () => {
+      for (let i = 0; i < 80; i++) {
+        if (document.querySelector('[data-bubble="bot"] .cl-conv-ui__table') && document.querySelector('.cl-conv-ui__button[data-variant="primary"]:enabled')) return;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw new Error("The visual reply did not render");
+    })()`,
+  }, {
+    name: "openui-choices", go: { bot: "fern", panel: false, strip: false },
+    run: `(async () => {
+      for (let i = 0; i < 80; i++) {
+        const radio = document.querySelector('.cl-conv-ui input[value="brisk"]:enabled');
+        const coffee = document.querySelector('.cl-conv-ui input[value="coffee"]:enabled');
+        if (radio && coffee) {
+          if (!radio.checked) radio.click();
+          if (!coffee.checked) coffee.click();
+          return;
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw new Error("The walk options did not render");
+    })()`,
+  }];
   if (only === "face-asleep") return [
     { name: "face-asleep-panel", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: FACE_CHECK },
     { name: "face-asleep-list", go: { bot: "onyx", botPanel: false, panel: false, strip: false } },
