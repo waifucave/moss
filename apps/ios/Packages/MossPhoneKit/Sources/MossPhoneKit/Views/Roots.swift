@@ -21,6 +21,7 @@ public struct AppLaunch {
         if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, let s = Screen(rawValue: args[i + 1]) { l.screen = s }
         if let i = args.firstIndex(of: "-scenario"), i + 1 < args.count {
             switch args[i + 1] {
+            case "paleRail": l.scenario = .paleRail
             case "seenSpacing": l.scenario = .seenSpacing
             case "headerFade": l.scenario = .headerFade
             case "replyFiles": l.scenario = .replyFiles
@@ -405,6 +406,7 @@ public struct MossRoot: View {
             }
         }
         .tint(Theme.accent)
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
         .onChange(of: scenePhase) { _, phase in
@@ -801,8 +803,7 @@ public struct MossCodeRoot: View {
             }
         }
         .tint(Theme.accent)
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
         .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
@@ -860,3 +861,4 @@ public struct MossCodeRoot: View {
         }
     }
 }
+

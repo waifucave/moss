@@ -27,10 +27,21 @@ public struct BotFaceView: View {
     @State private var key = UUID().uuidString
     @State private var frame: FaceAnimator.Frame?
     private var firstFrame: FaceAnimator.Frame?
+    private var railPortrait = false
+
+    /// A pale custom colour can meet white paper. Follow the actual silhouette,
+    /// never the button bounds, and leave the bot’s colour and its eyes untouched.
+    nonisolated static func needsContour(_ color: String?, dark: Bool) -> Bool {
+        guard let color, color.count == 7, color.first == "#", let rgb = UInt32(color.dropFirst(), radix: 16) else { return false }
+        let r = Double((rgb >> 16) & 255), g = Double((rgb >> 8) & 255), b = Double(rgb & 255)
+        let brightness = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+        return dark ? brightness < 0.20 : brightness > 0.85
+    }
 
     func prepared(_ pose: FaceAnimator.Frame?) -> Self {
         var copy = self
         copy.firstFrame = pose
+        copy.railPortrait = true
         return copy
     }
     let tracksScroll: Bool
@@ -73,11 +84,16 @@ public struct BotFaceView: View {
                                 dark: scheme == .dark, size: size,
                                 playing: !Self.paused(reduceMotion: reduceMotion, onScreen: onScreen && !drawerPaused, active: scenePhase == .active),
                                 active: scenePhase == .active)
+        let outline = railPortrait && Self.needsContour(face?.color, dark: playback.dark)
         Canvas { context, bounds in
             guard let frame = frame ?? firstFrame else { return }
             let scale = min(bounds.width, bounds.height) / 1000
             context.scaleBy(x: scale, y: scale)
             context.concatenate(frame.transform)
+            if outline {
+                let unit = max(0.001, scale * hypot(frame.transform.a, frame.transform.b))
+                context.stroke(frame.body, with: .color(.primary.opacity(0.58)), lineWidth: 2 / unit)
+            }
             if let glow = frame.glow {
                 glow.fill(frame.body, in: context)
                 context.clip(to: frame.body)

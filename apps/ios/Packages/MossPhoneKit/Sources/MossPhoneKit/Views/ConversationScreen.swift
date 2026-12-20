@@ -62,7 +62,7 @@ public struct ConversationScreen: View {
 
     public var body: some View {
         let lastAnswer = model.kind == .codingSession ? model.messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
-        let newestUser = model.messages.last { $0.role == .user }?.id
+        let seenID = model.seenMessageID
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
           // arrived after the scroll view took its first position would sit below the fold, heading first.
@@ -93,7 +93,7 @@ public struct ConversationScreen: View {
                                 .accessibilityAddTraits(.isHeader)
                         }
                         MessageRow(message: m, botName: speaker,
-                                   mark: m.delivery?.visible(in: model.kind, newest: m.id == newestUser),
+                                   mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
                                    answered: answeredText, onOpenReplyFile: { f in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         })
@@ -180,8 +180,6 @@ public struct ConversationScreen: View {
                 }
             }
             // Messages pass under the bars as the system does it: the top and bottom scroll edge effects blur what is beneath the title and the composer.
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
             // Let the scroll view resize in the keyboard transaction. Expanding cards keep their top.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
             .defaultScrollAnchor(followsEnd ? .bottom : .top, for: .sizeChanges)
@@ -267,6 +265,8 @@ public struct ConversationScreen: View {
                 // The composer's bar, named for the contrast audit: conversation text scrolled under it is half-covered by
                 // design (its own elements are audited like any other).
                 .accessibilityElement(children: .contain)
+                // Keep VoiceOver on the actual bar after the multiline editor folds.
+                .contentShape(.accessibility, Rectangle())
                 .accessibilityIdentifier("chrome-composer")
                 .railBaseline("bottom")
                 #if DEBUG
@@ -275,6 +275,7 @@ public struct ConversationScreen: View {
             }
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { composerHeight = $0 }
         }
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
             // While the person reads further up: an arrow back to the end, centred over the composer. Three dots while the
             // bot thinks, "Answer" once its answer is ready.
             .overlay(alignment: .bottom) {

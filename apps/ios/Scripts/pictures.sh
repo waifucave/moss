@@ -159,6 +159,7 @@ for AP in light dark; do
   # The opening transcript, the face rail, search, and a switch between bots.
   shoot $AP moss $MOSS first-bar -screen home
   shoot $AP moss $MOSS first-empty -screen home -scenario empty
+  shoot $AP moss $MOSS pale-rail -screen home -scenario paleRail -rail
   shoot $AP moss $MOSS first-rail-one -screen home -rail
   shoot $AP moss $MOSS first-rail-three -screen home -scenario threeHosts -rail
   shoot $AP moss $MOSS first-search -screen home -searchOpen
@@ -285,6 +286,7 @@ for AP in light dark; do
   shoot $AP code $CODE controls-resting-accept-edits -screen session -open c1 -scenario composerControls
   shoot $AP code $CODE controls-focused -screen session -open c2 -scenario composerControls -focus
   # MOSS Code's composer at rest (the bots' compact pill) and opened (its two rows).
+  shoot $AP code $CODE composer-rest-draft -screen session -open c2 -scenario composerControls -draft "Save my changes"
   shoot $AP code $CODE composer-rest -screen session -open c2 -scenario composerControls
   shoot $AP code $CODE composer-open -screen session -open c2 -scenario composerControls -focus
   # Opened with text (the send button shows), with a file, the plus menu over the keyboard, the widest level's amber shield, and the
@@ -345,6 +347,34 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
     grep -E "Test Case|error:|Executed [0-9]+ tests" "$DD/row-hold-$prefix.log" | tail -10
     [ -s "$OUT/$prefix-native-hold-light.png" ] || echo "IW $prefix hold not captured"
   done
+fi
+
+# Record the same real tap and interactive dismissal measured by the UI test.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *keyboard-motion* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/KeyboardMotionUITests/testMessageAndComposerMoveTogether \
+    > "$DD/keyboard-motion.log" 2>&1 &
+  test_pid=$!
+  while kill -0 "$test_pid" 2>/dev/null; do
+    container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data 2>/dev/null || true)"
+    flag="$container/tmp/moss-keyboard-measurement"
+    if [ -n "$container" ] && [ -f "$flag" ]; then
+      xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$OUT/moss-keyboard-motion-light.mp4" >/dev/null 2>&1 &
+      video_pid=$!
+      for i in $(seq 1 60); do
+        [ -f "$flag" ] && kill -0 "$test_pid" 2>/dev/null || break
+        sleep 1
+      done
+      kill -INT "$video_pid" 2>/dev/null || true
+      wait "$video_pid" || true
+      break
+    fi
+    sleep 0.5
+  done
+  wait "$test_pid" || echo "IW keyboard motion test failed"
+  grep -E 'IW keyboard |IW frame |Test Case|error:' "$DD/keyboard-motion.log" | cut -c1-400
 fi
 
 # Print every PNG in the log, in the format decode-pictures.py reads.

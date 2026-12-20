@@ -1,7 +1,7 @@
 import XCTest
 
 /// MOSS Code's composer rests as the bots' compact pill and opens into its two rows (the model and effort, the approval level)
-/// once it is tapped; it stays open while it holds text and closes again when it is empty and loses focus. The heights are
+/// once tapped. Closing it retains the draft in the same one-row pill. The heights are
 /// printed with the prefix `IW ` (the one the workflow's log filter keeps).
 final class ComposerCompactUITests: XCTestCase {
     private var running: XCUIApplication?
@@ -30,6 +30,25 @@ final class ComposerCompactUITests: XCTestCase {
         w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
         _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 5)
         print("IW keyboard after the drag: \(app.keyboards.firstMatch.exists ? "up" : "down")")
+    }
+
+    func testRestoredDraftStartsInTheCompactRow() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-open", "c2", "-scenario", "composerControls", "-draft", "Save my changes", "-stillMotion"]
+        app.launch()
+        running = app
+        let bar = app.descendants(matching: .any)["chrome-composer"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 30))
+        XCTAssertTrue(bar.buttons["Send"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["composer-model"].exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        let rest = steady(bar)
+        print("IW restored Code draft bar \(rest)")
+        XCTAssertEqual(rest.height, 60, accuracy: 1)
+        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        field.tap()
+        XCTAssertTrue(app.buttons["composer-model"].waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(steady(bar).height, rest.height + 30)
     }
 
     func testTheComposerRestsCompactAndOpensOnATap() {

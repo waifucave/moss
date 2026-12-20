@@ -3,6 +3,8 @@ import MossEngineClient
 import MossEngineCore
 import MossPhoneKit
 import Security
+import SwiftUI
+import UIKit
 import XCTest
 
 /// Lane IW's proof, hosted in the app (so the Keychain entitlement is the app's own and the Keychain is real): the app's
@@ -53,6 +55,32 @@ class EngineFlowTests: XCTestCase {
         }
         XCTFail("timed out: \(what)")
         throw Harness.Failure(description: "timed out: \(what)")
+    }
+
+    /// Draw only the isolated harness conversation. Never capture the pairing or keychain screens.
+    @MainActor
+    private func receiptPicture(_ name: String, conversation: ConversationModel, cards: CardsModel) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: ConversationScreen(model: conversation, cards: cards))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(500))
+        let view = try XCTUnwrap(host.view)
+        view.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: view.bounds.size, format: format).image { _ in
+            view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+        }
+        let bytes = try XCTUnwrap(image.pngData())
+        let encoded = bytes.base64EncodedString()
+        print("IW receipt begin \(name) \(bytes.count)")
+        for offset in stride(from: 0, to: encoded.count, by: 220) {
+            print("IW receipt data \(encoded.dropFirst(offset).prefix(220))")
+        }
+        print("IW receipt end \(name)")
     }
 
     @MainActor
@@ -135,12 +163,49 @@ class EngineFlowTests: XCTestCase {
         }
         conversation.start()
         try await eventually("the conversation loaded") { conversation.errorText == nil && conversation.offers != nil }
+        // Subscribe before sending. Replay each actual transport event through the same reducer,
+        // so an acknowledgement arriving in the same display frame cannot hide a missing transition.
+        let receiptEvents = await client.events()
+        let evidence = ConversationModel(source: conversation.source, client: client)
         let expected = app == .moss ? "Reply: Hello from the phone" : "Coding reply"
         conversation.draft = "Hello from the phone"
         let sent = await conversation.send()
         XCTAssertTrue(sent, conversation.errorText ?? "")
         try await eventually("the reply") { conversation.messages.contains { $0.text == expected } }
         XCTAssertTrue(conversation.messages.contains { $0.role == .user && $0.text == "Hello from the phone" })
+
+        if app == .moss {
+            let first = try XCTUnwrap(conversation.messages.last { $0.role == .user })
+            try await eventually("first receipt on the newest message") { conversation.seenMessageID == first.id }
+            try await receiptPicture("first", conversation: conversation, cards: cards)
+            try await eventually("first turn finished") { !conversation.isRunning }
+            conversation.draft = "A second message"
+            let sentAgain = await conversation.send()
+            XCTAssertTrue(sentAgain)
+            try await eventually("second receipt replaces the first") {
+                guard let last = conversation.messages.last(where: { $0.role == .user }) else { return false }
+                return last.id != first.id && conversation.seenMessageID == last.id
+                    && conversation.messages.contains { $0.text == "Reply: A second message" }
+            }
+            let second = try XCTUnwrap(conversation.seenMessageID)
+            var transitions = [String]()
+            // The real screen already saw the second acknowledgement, so these events are buffered.
+            for await event in receiptEvents {
+                let previous = evidence.seenMessageID
+                evidence.apply(event)
+                let current = evidence.seenMessageID
+                if previous != current {
+                    transitions.append(current == first.id ? "first" : current == second ? "second" : current == nil ? "none" : "other")
+                }
+                if current == second { break }
+                if case .message(_, let m) = event, m.text == "Reply: A second message" { break }
+            }
+            print("IW receipt live transitions \(transitions)")
+            XCTAssertEqual(transitions, ["first", "none", "second"])
+            try await receiptPicture("second", conversation: conversation, cards: cards)
+        } else {
+            XCTAssertNil(conversation.seenMessageID)
+        }
 
         if app == .code, let sid = codingSession {
             // An icon the person picks goes to the real engine and comes back on the session's row; clearing it leaves none,

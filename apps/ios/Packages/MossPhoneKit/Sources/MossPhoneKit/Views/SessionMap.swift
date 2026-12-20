@@ -22,7 +22,7 @@ struct SessionMap: View {
     let client: any EngineClient
     let open: (SessionRow) -> Void
     @Environment(\.phoneTabRow) private var tabRow
-    @State private var links = [SessionConnection]()
+    @State private var links = CanvasLinks()
     @State private var fit = 0
 
     private var rows: [SessionRow] {
@@ -49,7 +49,7 @@ struct SessionMap: View {
                         context.stroke(path, with: .color(Theme.subtle), style: StrokeStyle(lineWidth: 2, dash: dashed ? [5, 4] : []))
                     }
                     for row in blocks { connect(row.parent, row.id, dashed: false) }
-                    for link in links { connect(link.from.session, link.to.session, dashed: true) }
+                    for link in links.pairs { connect(link.from.session, link.to.session, dashed: true) }
                 }
                 ForEach(blocks) { row in
                     Button { open(row) } label: {
@@ -85,7 +85,25 @@ struct SessionMap: View {
                 Button("Fit all", systemImage: "arrow.up.left.and.arrow.down.right") { fit += 1 }
             }
         }
-        .task(id: blocks.map(\.id)) { links = (try? await client.sessionConnections()) ?? [] }
+        .task {
+            // Subscribe first so a transient link crossing during the snapshot is replayed over it.
+            let stream = await client.events()
+            await refreshLinks()
+            for await event in stream {
+                guard !Task.isCancelled else { break }
+                switch event {
+                case .sessionLink(let pair): links.received(pair)
+                case .sessionRemoved(let id): links.remove(id)
+                case .eventsMissed, .connection(.connected): await refreshLinks()
+                default: break
+                }
+            }
+        }
+    }
+
+    private func refreshLinks() async {
+        guard let snapshot = try? await client.sessionConnections(), !Task.isCancelled else { return }
+        links.replace(snapshot)
     }
 }
 
