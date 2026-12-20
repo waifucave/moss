@@ -618,7 +618,7 @@ export async function stagePluginArtifacts(dir: string, target: ShipTarget, o: S
       await fetchDeclared(unitDir, decl, o.get, { ...(o.sleep !== undefined ? { sleep: o.sleep } : {}), ...(o.log !== undefined ? { log: o.log } : {}) });
       // Stage the editor's built-in title reporter before signing and measuring the server.
       if (decl.into === "server" && unitDir === join(import.meta.dir, "../../plugins/vscode")) {
-        cpSync(join(unitDir, "scripts/tab-title"), join(unitDir, "server/extensions/moss-tab-title"), { recursive: true });
+        cpSync(join(import.meta.dir, "editor-tab-title"), join(unitDir, "server/extensions/moss-tab-title"), { recursive: true });
       }
       staged.push({ folder: `${unit.base}${decl.into}`, kind: "fetch" });
       for (const [p, e] of Object.entries(decl.executables ?? {})) executables.push(declaredExecutable(`${unit.base}${decl.into}/${p}`, e));
