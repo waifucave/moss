@@ -73,12 +73,10 @@ fun SettingsScreen(
 
     if (!settingsFollowed) LaunchedEffect(model) { model.run() }
     var previewShard by remember { mutableStateOf(false) }
-    if (previewShard) AlertDialog(
-        onDismissRequest = { previewShard = false },
-        title = { Text("Shard") },
-        text = { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PersonalShard(null, 168.dp) } },
-        confirmButton = { TextButton(onClick = { previewShard = false }) { Text("Done") } },
-    )
+    if (previewShard) {
+        ShardCreator(model) { previewShard = false }
+        return
+    }
     val resumed = inFront()
     var wasInFront by remember(model) { mutableStateOf(resumed) }
     LaunchedEffect(model, resumed) {

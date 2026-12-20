@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.ui.ShardDesign
+import com.waifucave.moss.phone.ui.readShard
+import com.waifucave.moss.phone.ui.wire
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -318,10 +321,25 @@ class SettingsModel(
         }
 
     private val shardId = "plugin:moss/shell.appearance.shard"
-    val shardText: String?
-        get() = environments.firstOrNull { it.isSelf }?.entries?.firstOrNull {
-            it.id == shardId && it.shown(PhoneApp.code) && it.belongs == SettingBelongs.Person
-        }?.let { (it.value as? SettingValue.Text)?.value }
+    private val shardOwner get() = environments.firstOrNull { app == PhoneApp.code && it.isSelf }
+    private fun isShard(entry: SettingsEntry) = entry.id == shardId && entry.shown(PhoneApp.code) &&
+        entry.belongs == SettingBelongs.Person && entry.knownKind == SettingKind.text
+    private val shardEntry get() = shardOwner?.entries?.firstOrNull(::isShard)
+    val shardText: String? get() = (shardEntry?.value as? SettingValue.Text)?.value
+    val canSaveShard: Boolean get() = shardOwner?.let { it.online && !it.older } == true && shardEntry?.change == SettingChange.yes
+
+    internal suspend fun saveShard(design: ShardDesign, expected: ShardDesign): Boolean {
+        val owner = shardOwner ?: return false
+        if (!canSaveShard || readShard(shardText) != expected) return false
+        val wire = design.wire() ?: return false
+        return try {
+            val saved = client.settingsSet(owner.computer, shardId, SettingValue.Text(wire), false)
+            val text = (saved.value as? SettingValue.Text)?.value ?: return false
+            if (shardOwner?.device != owner.device || !isShard(saved) || readShard(text) != design) return false
+            replace(saved, owner.computer)
+            true
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    }
 
     val appSections: List<SettingsSectionGroup>
         get() = sections.filterNot { it.id.startsWith("bot:") }.mapNotNull { section ->

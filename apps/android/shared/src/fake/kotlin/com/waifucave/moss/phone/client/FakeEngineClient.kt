@@ -126,6 +126,8 @@ class FakeEngineClient(
         value = SettingValue.Text(choices.first()), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes)
     private var settingsEnvironments = SampleData.settingsEnvironments.map { env ->
         if (scenario != Scenario.quiet || !env.isSelf) env else env.copy(entries = env.entries + listOf(
+            SettingsEntry("plugin:moss/shell.appearance.shard", "appearance", "Shard", apps = listOf("moss-code"), kind = "text",
+                value = SettingValue.Text("session-5"), belongs = SettingBelongs.Person, change = SettingChange.yes),
             SettingsEntry("bot:alpha.name", "bot:alpha", "Alpha: name", apps = listOf("moss"), kind = "text",
                 value = SettingValue.Text("Alpha"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             trait("shape", "drop", "ball", "dome", "tile"),
@@ -384,6 +386,7 @@ class FakeEngineClient(
     /** Tests: a live record as the engine sends it, changing nothing stored. */
     fun hear(session: String, m: ChatMessage) = emit(EngineEvent.Message(session, m))
     /** Tests: events went past before they were read (the core's `Lagged`). */
+    fun linkSessions(from: String, to: String) = emit(EngineEvent.SessionLink(from, to))
     fun missEvents() = emit(EngineEvent.EventsMissed)
 
     // Pairing

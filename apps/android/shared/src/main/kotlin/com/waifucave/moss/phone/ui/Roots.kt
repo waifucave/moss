@@ -507,6 +507,7 @@ fun MossCodeApp(
                 val computerName = activeHost?.name?.takeIf { it.isNotEmpty() } ?: rememberComputerName(client, sample, true)
                 val owners = rememberOwners(client, true)
                 val newSession = remember(computerName) { NewSessionModel(client, computerName) }
+                var projectStart by remember { mutableStateOf<NewSessionModel?>(null) }
                 val notices = remember { NoticesModel(client) }
                 // The tab bar: kept at the root so the sessions on it stay followed (and their conversations kept) as the person moves between them.
                 val barStore = remember(hostID) {
@@ -551,6 +552,10 @@ fun MossCodeApp(
                 val places = rememberSaveableStateHolder()
                 val browserState = remember { CodeBrowserState() }
                 val openedSessions = remember { mutableMapOf<PhoneTab, SessionRow>() }
+                fun startProject(row: SessionRow) {
+                    projectStart = NewSessionModel(client, row.computer).also { it.typedFolder = row.root.orEmpty() }
+                    stack.add(CodeDest.NewSession)
+                }
                 fun changeTab(next: PhoneTab) {
                     val current = stack.last() as? CodeDest.Session
                     if (current != null) {
@@ -620,7 +625,8 @@ fun MossCodeApp(
                                         SessionsScreen(sessions, cards, computerName,
                                             onSettings = { reopenSettings = true; stack.add(CodeDest.Settings) },
                                             onBell = { stack.add(CodeDest.NeedsYou) },
-                                            onNew = { stack.add(CodeDest.NewSession) },
+                                            onNew = { projectStart = null; stack.add(CodeDest.NewSession) },
+                                            onProject = ::startProject, client = client,
                                             onOpen = { selectOnBar(stack, it) }, notices = notices,
                                             onNotices = { stack.add(CodeDest.Notices) }, bar = bar,
                                             selectedSession = shownSession,
@@ -634,12 +640,13 @@ fun MossCodeApp(
                                                 if (active != null) {
                                                     val model = remember(active) { bar.conversation(active.session, sample?.sendsOnOpen) }
                                                     ConversationScreen(model, cards, onBack = open, preset = launch.composer,
+                                                        onNewSession = { projectStart = null; stack.add(CodeDest.NewSession) },
                                                         startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
                                                         onBrowser = { stack.add(CodeDest.Browser(it)) })
                                                 } else if (page == PhoneTab.Home) {
-                                                    CodeHome(newSession, open, { startHomeSession() }, { stack.add(CodeDest.NewSession) },
+                                                    CodeHome(newSession, open, { startHomeSession() }, { projectStart = null; stack.add(CodeDest.NewSession) },
                                                         pending = awaitingRow != null, starting = starting)
-                                                } else CodeBrowser(page, browserState, sessions, client, open) { selectOnBar(stack, it) }
+                                                } else CodeBrowser(page, browserState, sessions, client, open, ::startProject) { selectOnBar(stack, it) }
                                             }
                                         }
                                     }
@@ -661,10 +668,13 @@ fun MossCodeApp(
                                         sampleCode = sample?.pairCode,
                                     )
                                     CodeDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
-                                    CodeDest.NewSession -> NewSessionScreen(newSession, onStarted = { id ->
+                                    CodeDest.NewSession -> NewSessionScreen(projectStart ?: newSession, onStarted = { id ->
                                         stack.removeAt(stack.lastIndex)
-                                        startHomeSession(id)
-                                    }, onCancel = { stack.removeAt(stack.lastIndex) })
+                                        if (projectStart != null) { projectStart = null; scope.launch {
+                                            sessions.load()
+                                            sessions.sessions.firstOrNull { it.id == id }?.let { selectOnBar(stack, it) }
+                                        } } else startHomeSession(id)
+                                    }, onCancel = { projectStart = null; stack.removeAt(stack.lastIndex) })
                                 }
                             }
                     }

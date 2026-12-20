@@ -26,6 +26,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -120,7 +121,7 @@ private const val CANVAS_SCALE = 1.12f
  * pictures. Decorative to TalkBack: the row or button it sits in names the bot.
  */
 @Composable
-fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, size: Dp, modifier: Modifier = Modifier) {
+fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, size: Dp, modifier: Modifier = Modifier, onRail: Boolean = false) {
     val bot = remember(name, face) { FaceLooks.get(name, face) }
     val outline = remember(bot) {
         Path().apply {
@@ -205,6 +206,9 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
             }) {
                 if (paint == null) drawPath(outline, fillColor(pose.fill))
                 else paint.draw(this, outline, pose.fill)
+                if (onRail && !dark && fillColor(pose.fill).luminance() > .65f) {
+                    drawPath(outline, Color.Black.copy(alpha = .3f), style = androidx.compose.ui.graphics.drawscope.Stroke(.75.dp.toPx() / factor))
+                }
                 for (eye in pose.eyes) {
                     eyePath.reset()
                     var i = 0

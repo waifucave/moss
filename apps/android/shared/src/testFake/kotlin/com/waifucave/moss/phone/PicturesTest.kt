@@ -56,6 +56,10 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
+    Picture("code-62-shard-creator", true, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), press = "Shard"),
+    Picture("code-63-shard-places", true, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), press = "shard-places"),
+    Picture("code-60-session-actions", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "Session actions"),
+    Picture("code-61-list-actions", true, FakeLaunch.of(Screen.search, scenario = Scenario.longNames).still(), press = "Session list actions"),
     Picture("code-58-selected-session", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "Open the side panel"),
     code("59-working-dots", FakeLaunch.of(Screen.session, scenario = Scenario.midTurn, openID = "c1")),
     code("55-empty-home", FakeLaunch.of(scenario = Scenario.quiet)),
@@ -343,11 +347,16 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         picture.waitFor?.let { text -> compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
         picture.press?.let {
             when (it) {
+                "shard-places" -> {
+                    compose.onNodeWithTag("settings-shard").performClick()
+                    compose.onNodeWithTag("shard-shape-egg").performClick()
+                    compose.onNodeWithTag("shard-creator").performTouchInput { swipeUp() }
+                }
                 "swipe-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { swipeLeft() }
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
+                "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
                 else -> compose.onNodeWithText(it).performClick()
             }
             compose.waitForIdle()

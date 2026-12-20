@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.model.CodeEnvironment
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
@@ -115,7 +120,7 @@ private fun BottomSearch(query: String, prompt: String, change: (String) -> Unit
 
 private val PanelCorners = RoundedCornerShape(24.dp)
 @Composable
-private fun panelColor() = if (MossTheme.colors.dark) Color(0xff171717) else Color(0xffeeeeee)
+private fun panelColor() = MossTheme.colors.background
 
 @Composable
 private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,
@@ -141,9 +146,9 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
         }
     }
     Box(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 8.dp).clipToBounds()) {
-        Box(Modifier.fillMaxSize().fadingEdges(rail, top = 60.dp, bottom = 60.dp)) {
+        Box(Modifier.fillMaxSize().padding(vertical = 52.dp).clipToBounds()) {
             LazyColumn(Modifier.fillMaxSize().testTag("bot-rail"), state = rail, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 56.dp)) {
+                contentPadding = PaddingValues(vertical = 4.dp)) {
                 items(rows, key = { it.id }) { row ->
                     val waiting = cards.cards.any { (it.bot == row.id || it.session == row.bot.mainSession) && cards.note(it) == null }
                     var menu by remember { mutableStateOf(false) }
@@ -163,7 +168,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                         .combinedClickable(onClick = { select(row.bot) }, onLongClick = { menu = true })
                         .semantics { contentDescription = row.bot.name + ", " + mood.name; selected = active }
                         .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
-                        BotFace(row.bot.name, row.bot.face, mood, 40.dp)
+                        BotFace(row.bot.name, row.bot.face, mood, 40.dp, onRail = true)
                         if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
                         if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(7.dp))
                         DropdownMenu(menu, { menu = false }) {
@@ -315,7 +320,7 @@ fun BotsScreen(
                     windowInsets = WindowInsets(0, 0, 0, 0),
                     actions = { TextButton(onClick = dismiss) { Text("Done") } })
             }) { padding, state ->
-                LazyColumn(Modifier.fillMaxSize().testTag("bots-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
+                LazyColumn(Modifier.fillMaxSize().testTag("bots-list"), state = state, contentPadding = padding) {
                     if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
                     if (model.loadFailed || model.connection != ConnectionState.Connected) {
                         if (reconnecting) item("reconnecting") { ReconnectingLine() }
@@ -476,40 +481,85 @@ fun SessionsScreen(
     bar: TabBarModel? = null,
     startOpen: Boolean = false,
     selectedSession: String? = null,
+    client: EngineClient? = null, onProject: (SessionRow) -> Unit = {},
     shortcuts: (@Composable (() -> Unit) -> Unit)? = null,
     conversation: (@Composable (() -> Unit) -> Unit)? = null,
 ) {
     val c = MossTheme.colors
-    val now = nowMs()
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     val searching = query.isNotBlank()
     if (bar == null) LaunchedEffect(model) { model.run() }
     val waiting = cards.cards.filter { cards.note(it) == null }.mapNotNull { it.session }.toSet()
     val q = query.trim().lowercase()
-    val groups = if (q.isEmpty()) model.groups else model.groups.mapNotNull { g ->
-        val hit = g.sessions.filter { (it.title ?: "").lowercase().contains(q) || g.project.lowercase().contains(q) || (it.branch ?: "").lowercase().contains(q) }
-        if (hit.isEmpty()) null else SessionGroup(g.project, hit)
-    }
+    var environment by remember { mutableStateOf<String?>(null) }
+    var hosts by remember { mutableStateOf(emptyList<CodeEnvironment>()) }
+    var order by remember { mutableStateOf("By project") }
+    var newest by remember { mutableStateOf(true) }
+    var showSearch by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    val rows = model.groups.flatMap { it.sessions }.filter { row ->
+        (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty()).any { it.contains(q, true) })
+    }.sortedWith(compareBy<SessionRow> {
+        when {
+            order != "Priority" -> 0
+            it.id in waiting || it.badge == SessionBadge.needsYou -> 0
+            it.badge == SessionBadge.failed -> 1
+            it.badge == SessionBadge.running || it.badge == SessionBadge.waiting -> 2
+            else -> 3
+        }
+    }.thenBy { if (newest) -it.updatedAt else it.updatedAt }.thenBy { it.id })
+    val groups = if (order == "By project") rows.groupBy { it.computer to it.root }.values.toList() else listOf(rows)
+    val duplicates = groups.mapNotNull { it.firstOrNull()?.project }.groupingBy { it }.eachCount()
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
 
     val drawer = rememberDrawerState(if (startOpen || conversation == null) DrawerValue.Open else DrawerValue.Closed)
+    LaunchedEffect(drawer.isOpen, client, model.connection) {
+        if (drawer.isOpen && client != null) try { hosts = client.codeDirectory().environments }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { hosts = emptyList() }
+    }
     androidx.activity.compose.BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     DrawerFeedback(drawer)
     val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
         modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
-        ModalDrawerSheet(modifier = Modifier.padding(bottom = LocalTabSpace.current).fillMaxWidth(.88f).clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
+        ModalDrawerSheet(modifier = Modifier.padding(bottom = LocalTabSpace.current).fillMaxWidth().clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
 
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {
                     ListWithTop(bottom = {
-                        BottomSearch(query, "Search sessions") { query = it }
+                        if (showSearch) BottomSearch(query, "Search sessions") { query = it }
                         if (drawer.isOpen) shortcuts?.invoke { scope.launch { drawer.close() } }
                         ProfileButton(onSettings)
                     }, top = {
-                        TopBar(cards.waitingCount, "New session", null, onBell, onNew, panelColor())
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { scope.launch { drawer.close() } }
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text("MOSS Code", style = MossType.title) }
+                            Box {
+                                RoundButton(Icons.Filled.MoreHoriz, "Session list actions") { more = true }
+                                DropdownMenu(more, { more = false }) {
+                                    DropdownMenuItem({ Text("New session") }, { more = false; onNew() })
+                                    DropdownMenuItem({ Text(if (showSearch) "Close search" else "Search") }, { more = false; showSearch = !showSearch; query = "" })
+                                    HorizontalDivider()
+                                    listOf("Priority", "By project", "By time").forEach { sort ->
+                                        DropdownMenuItem({ Text(sort) }, { more = false; order = sort },
+                                            trailingIcon = { if (order == sort) Icon(Icons.Filled.Check, null) })
+                                    }
+                                    DropdownMenuItem({ Text("Newest first") }, { newest = !newest; more = false },
+                                        trailingIcon = { if (newest) Icon(Icons.Filled.Check, null) })
+                                    if (cards.waitingCount > 0) DropdownMenuItem({ Text("Needs you (" + cards.waitingCount + ")") }, { more = false; onBell() })
+                                    DropdownMenuItem({ Text("Settings") }, { more = false; onSettings() })
+                                }
+                            }
+                        }
+                        LazyRow(contentPadding = PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item { FilterChip(environment == null, { environment = null }, label = { Text("All") }, shape = CircleShape, border = null) }
+                            items((hosts + model.sessions.map { CodeEnvironment(it.computer, null) }).distinctBy { it.name }) { host ->
+                                FilterChip(environment == host.name, { environment = host.name }, label = { Text(host.name) },
+                                    leadingIcon = { StatusDot(host.state ?: "Unknown") }, shape = CircleShape, border = null)
+                            }
+                        }
                     }) { padding, state ->
                         LazyColumn(Modifier.fillMaxSize().testTag("sessions-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
                             if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
@@ -517,9 +567,23 @@ fun SessionsScreen(
                                 if (reconnecting) item("reconnecting") { ReconnectingLine() }
                                 else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
                             }
-                            for (g in groups) {
-                                item("h-" + g.project) { GroupHeading(g.project, Modifier.padding(start = SIDE + 4.dp, end = SIDE, top = 18.dp, bottom = 2.dp)) }
-                                items(g.sessions, key = { it.id }) { s -> SessionListRow(s, now, s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
+                            if (order == "By project" && rows.isNotEmpty()) item { GroupHeading("Projects", Modifier.padding(start = SIDE, top = 12.dp)) }
+                            for (group in groups) {
+                                if (order == "By project") item {
+                                    val first = group.first()
+                                    Row(Modifier.fillMaxWidth().padding(start = SIDE, end = 12.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.FolderOpen, null)
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            NameText(first.project.ifBlank { "No folder" }, MossType.name, c.text)
+                                            if ((duplicates[first.project] ?: 0) > 1) NameText(first.computer, MossType.footnote, c.secondary)
+                                        }
+                                        if (!first.root.isNullOrBlank()) IconButton(onClick = { onProject(first) }) {
+                                            Icon(Icons.Outlined.Edit, "New session in " + first.project, tint = c.secondary)
+                                        }
+                                    }
+                                }
+                                items(group, key = { it.id }) { s -> SessionListRow(s, order == "By project", s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
                         }
                     }
@@ -527,7 +591,7 @@ fun SessionsScreen(
                         !model.loaded -> Loading(Modifier.align(Alignment.Center))
                         model.groups.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.Terminal, "No sessions", "Start one here, or on your environment.",
                             "New session" to onNew, Modifier.align(Alignment.Center))
-                        searching && q.isNotEmpty() && groups.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
+                        searching && q.isNotEmpty() && rows.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
                             modifier = Modifier.align(Alignment.Center))
                     }
                 }
@@ -546,16 +610,25 @@ fun SessionsScreen(
 }
 
 @Composable
-private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabBarModel?, current: Boolean, onOpen: () -> Unit) {
+internal fun SessionMark(badge: SessionBadge) {
+    val c = MossTheme.colors
+    when (badge) {
+        SessionBadge.needsYou, SessionBadge.failed -> Icon(Icons.Filled.Error, badge.text, tint = c.destructive, modifier = Modifier.size(18.dp))
+        SessionBadge.running, SessionBadge.waiting -> StatusDot(badge.text)
+        SessionBadge.stopped -> StatusDot("Stopped")
+        SessionBadge.none -> Unit
+    }
+}
+
+@Composable
+private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, bar: TabBarModel?, current: Boolean, onOpen: () -> Unit) {
     val c = MossTheme.colors
     var menu by remember { mutableStateOf(false) }
     val onBar = bar?.isOnBar(s.id) == true
     val barLabel = if (onBar) "Remove from bar" else "Add to bar"
     val barToggle = { if (onBar) bar?.remove(s.id) else bar?.add(s.id); Unit }
-    val large = largeText()
     val needs = waiting || s.badge == SessionBadge.needsYou
     val look = AgentLook.of(s.backend)
-    val detail = listOfNotNull(look.name, s.computer, s.model, s.branch).joinToString(" · ")
     Box {
     if (current) Box(Modifier.align(Alignment.CenterStart).size(4.dp, 30.dp)
         .background(c.text, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp)).testTag("selected-session-edge"))
@@ -567,31 +640,12 @@ private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabB
                 role = Role.Button
                 if (bar != null && (onBar || !bar.isFull)) customActions = listOf(CustomAccessibilityAction(barLabel) { barToggle(); true })
             }
-            .padding(horizontal = SIDE, vertical = 13.dp),
+            .heightIn(min = 50.dp).padding(start = if (grouped) 56.dp else SIDE, end = SIDE, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusDot(if (needs) "Needs you" else s.badge.text.ifEmpty { "Idle" })
+        FadingText(s.title ?: "Untitled", MossType.body, c.text, maxLines = if (largeText()) 3 else 1, modifier = Modifier.weight(1f).testTag("name"))
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            if (large) {
-                FadingText(s.title ?: "Untitled", style = MossType.name, color = c.text, maxLines = 3)
-                Text(TimeText.stamp(s.updatedAt, now), style = MossType.line, color = c.secondary)
-            } else Row(verticalAlignment = Alignment.CenterVertically) {
-                NameText(s.title ?: "Untitled", MossType.name, c.text, Modifier.weight(1f).testTag("name"))
-                Spacer(Modifier.width(8.dp))
-                Text(TimeText.stamp(s.updatedAt, now), style = MossType.line, color = c.secondary)
-            }
-            Spacer(Modifier.height(2.dp))
-            if (large) {
-                if (needs) NeedsYouTag()
-                else if (s.badge != SessionBadge.none) Text(s.badge.text, style = MossType.line, fontWeight = FontWeight.Medium, color = c.text)
-                FadingText(detail, style = MossType.line, color = c.secondary, maxLines = 3)
-            } else Row(verticalAlignment = Alignment.CenterVertically) {
-                if (needs) { NeedsYouTag(); Spacer(Modifier.width(6.dp)) }
-                else if (s.badge != SessionBadge.none) { Text(s.badge.text, style = MossType.line, fontWeight = FontWeight.Medium, color = c.text); Spacer(Modifier.width(6.dp)) }
-                FadingText(detail, style = MossType.line, color = c.secondary, maxLines = 1)
-            }
-        }
+        SessionMark(if (needs) SessionBadge.needsYou else s.badge)
     }
     if (bar != null) DropdownMenu(menu, { menu = false }) {
         DropdownMenuItem({ Text(barLabel) }, enabled = onBar || !bar.isFull, onClick = { menu = false; barToggle() })

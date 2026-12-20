@@ -381,6 +381,7 @@ class PairingException(val error: PairingError) : Exception(error.name)
 sealed class EngineEvent {
     data object AnswerFinished : EngineEvent()
     data object DirectoryChanged : EngineEvent()
+    data class SessionLink(val from: String, val to: String) : EngineEvent()
     data class Activity(val row: BotActivity) : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()

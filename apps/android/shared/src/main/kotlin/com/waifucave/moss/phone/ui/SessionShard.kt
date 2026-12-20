@@ -53,10 +53,20 @@ private fun ShardPolygon.clip(n: ShardPoint, q: ShardPoint, gap: Double): ShardP
     }
 }
 
-private val shapeNames = listOf("disc", "egg", "tile", "dome", "pebble", "lozenge")
+internal val shapeNames = listOf("disc", "egg", "tile", "dome", "pebble", "lozenge")
 
 internal data class ShardDesign(val seed: String = personalShardSeed(), val shape: String? = null,
                                 val pieces: Int? = null, val seam: String? = null)
+
+internal fun ShardDesign.wire(): String? {
+    val json = org.json.JSONObject().put("seed", seed)
+    shape?.let { json.put("shape", it) }
+    pieces?.let { json.put("pieces", it) }
+    seam?.let { json.put("seam", it) }
+    return json.toString().takeIf { it.length <= 8192 && readShard(it) == this }
+}
+
+internal fun ShardDesign.actualShape() = shape ?: Rng("v1/$seed/shape").pick(shapeNames)
 
 internal val LocalShard = compositionLocalOf { ShardDesign() }
 
@@ -254,9 +264,19 @@ private fun ShardPolygon.path() = Path().also { path ->
     path.close()
 }
 
+private fun ShardDesign.seamColor() = seam?.let(::hex) ?: seam(Rng("v1/$seed/seam"))
+
+@Composable
+internal fun codeAccent(): Color {
+    val design = LocalShard.current
+    val color = remember(design) { design.seamColor() }
+    // A blue seam stays in the design itself. Keep action colours warm.
+    return if (color.blue > color.red && color.blue > color.green) Color(0xffe76f81) else color
+}
+
 internal class ShardGeometry(id: String, cut: String, design: ShardDesign = ShardDesign(id)) {
     private val key = "v1/$id"
-    val color = design.seam?.let { Color(0xff000000L or it.drop(1).toLong(16)) } ?: seam(Rng("$key/seam"))
+    val color = design.seamColor()
     val back: ShardPolygon
     val parts: List<Pair<ShardPolygon,ShardPoint>>
     init {
@@ -299,20 +319,21 @@ private class Shard(design: ShardDesign, cut: String) {
 internal fun personalShardSeed() = "session-5"
 
 @Composable
-internal fun PersonalShard(row: SessionRow?, size: Dp, working: Boolean = false) {
+internal fun PersonalShard(row: SessionRow?, size: Dp, working: Boolean = false, preview: ShardMood? = null) {
     val still = LocalStill.current || LocalInspectionMode.current || animationsOff()
     val cut = when { !still || size.value >= 56 -> "full"; size.value >= 32 -> "mid"; size.value >= 20 -> "small"; else -> "tiny" }
     val design = LocalShard.current
     val shard = remember(design, cut) { Shard(design, cut) }
     val ink = MossTheme.colors.text
-    val asleep = row?.motion == SessionMotion.ended
-    val active = !asleep && (row?.needsYou?.total ?: 0) == 0 && row?.motion == SessionMotion.running
+    val asleep = preview == ShardMood.Asleep || row?.motion == SessionMotion.ended
+    val active = preview == ShardMood.Thinking || !asleep && (row?.needsYou?.total ?: 0) == 0 && row?.motion == SessionMotion.running
     var wasBusy by remember(row?.id) { mutableStateOf(false) }
-    var done by remember(row?.id) { mutableStateOf(false) }
+    var finished by remember(row?.id) { mutableStateOf(false) }
+    val done = preview == ShardMood.Done || (preview == null && finished)
     LaunchedEffect(row?.id,active,working,asleep,still) {
-        done = wasBusy && !active && !working && !asleep && !still
+        finished = wasBusy && !active && !working && !asleep && !still
         wasBusy = active || working
-        if (done) { delay(3400); done = false }
+        if (finished) { delay(3400); finished = false }
     }
     var time by remember(row?.id,active,working,asleep,still,done) { mutableDoubleStateOf(0.0) }
     var visible by remember { mutableStateOf(false) }
@@ -320,7 +341,7 @@ internal fun PersonalShard(row: SessionRow?, size: Dp, working: Boolean = false)
     if (visible && !still && front) LaunchedEffect(row?.id,active,working,asleep,done) {
         val start = android.os.SystemClock.uptimeMillis()
         while (true) {
-            delay(if (active || working || done) 65L else 350L)
+            delay(if (active || working || done) 33L else 250L)
             time = (android.os.SystemClock.uptimeMillis()-start)/1000.0
         }
     }
@@ -346,7 +367,7 @@ internal fun PersonalShard(row: SessionRow?, size: Dp, working: Boolean = false)
                     still -> 0.0 to 0.0
                     asleep -> 4*wave(7.5) to 0.0
                     done -> {
-                        val phase = t / 3.4
+                        val phase = (t % 3.4) / 3.4
                         val k = (1 - phase / .15).coerceIn(0.0,1.0).pow(2)
                         (65*k - 3*((.22-phase)/.07).coerceIn(0.0,1.0)) to 8*k
                     }

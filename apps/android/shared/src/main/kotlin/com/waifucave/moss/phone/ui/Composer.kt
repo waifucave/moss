@@ -125,14 +125,14 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         if (model.quote != null) { focus.requestFocus(); keyboard?.show() }
     }
     val offers = model.offers ?: ComposerOffers()
-    val hasRows = twoRow || ComposerRules.rows(offers, true).isNotEmpty()
+    val hasRows = if (twoRow) offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft)
 
     LaunchedEffect(presetOpen) { if (presetOpen) { withFrameNanos { }; focus.requestFocus() } }
 
     val plus: @Composable () -> Unit = {
         Box(
-            Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { onPicker(!pickerOpen) }
+            Modifier.size(44.dp).clip(CircleShape).clickable(enabled = hasRows, role = Role.Button) { onPicker(!pickerOpen) }
                 .semantics { contentDescription = "Add to message" }.testTag("composer-plus"),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.Add, null, tint = c.text, modifier = Modifier.size(24.dp).alpha(if (pickerOpen) 0f else 1f)) }
@@ -142,7 +142,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             if (model.draft.isEmpty()) FadingText(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 2, modifier = Modifier.fillMaxWidth().testTag("composer-hint"),
                 textAlign = if (expanded) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.Center)
             BasicTextField(
-                model.draft, { model.draft = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
+                model.draft, { model.draft = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(if (twoRow) codeAccent() else c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onFocusChanged {
                     focused = it.isFocused
@@ -175,10 +175,10 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     }) {
         model.quote?.let { QuoteStrip(it) { model.replyTo(null) } }
         if (model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()) StagedStrip(model)
-        ComposerFrame(tall, field, { if (hasRows) plus() else Spacer(Modifier.width(44.dp)) }, trailing) {
+        ComposerFrame(tall, field, { if (hasRows || twoRow) plus() else Spacer(Modifier.width(44.dp)) }, trailing) {
             val group = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))
             ModelEffortChip(group?.base?.shortName ?: group?.title ?: "Model and effort", offers.effort,
-                onClick = { onControls(Controls.MODEL) }, modifier = Modifier.weight(1f))
+                onClick = { onControls(if (offers.efforts.size > 1) Controls.SLIDER else Controls.MODEL) }, modifier = Modifier.weight(1f))
             LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { onControls(Controls.LEVEL) })
         }
     }
@@ -190,7 +190,7 @@ internal fun ComposerFrame(tall: Boolean, field: @Composable (Modifier) -> Unit,
     val c = MossTheme.colors
     val shape = RoundedCornerShape(24.dp)
     Column(
-        Modifier.padding(horizontal = 22.dp).padding(bottom = if (LocalTabSpace.current > 0.dp) 10.dp else 12.dp)
+        Modifier.padding(horizontal = if (tall) 12.dp else 22.dp).padding(bottom = if (LocalTabSpace.current > 0.dp) 10.dp else 12.dp)
             .fillMaxWidth()
             .shadow(6.dp, shape, ambientColor = c.text.copy(alpha = 0.25f), spotColor = c.text.copy(alpha = 0.25f))
             .background(c.softButton, shape)
@@ -274,12 +274,12 @@ private enum class Page { rows, effort, model, plugins }
  * commands, Effort, and Model in a coding session. A row is shown only when offered.
  */
 @Composable
-fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val offers = model.offers ?: ComposerOffers()
-    var page by remember { mutableStateOf(Page.rows) }
+    var page by remember(open) { mutableStateOf(Page.rows) }
     val camera = remember { hasCamera(context) } || LocalStill.current
 
     fun stage(bmp: Bitmap) {
@@ -314,6 +314,26 @@ fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modi
         scope.launch { model.stageFile(name, size) { resolver.openInputStream(uri)?.use { it.readBytes() } } }
     }
 
+    if (!open) return
+    if (model.kind == ConversationKind.codingSession) {
+        Box(modifier) {
+            DropdownMenu(true, onClose, modifier = Modifier.widthIn(min = 224.dp), shape = RoundedCornerShape(24.dp), containerColor = c.card) {
+                if (offers.pictures && camera) DropdownMenuItem({ Text("Camera") }, { onClose(); takePhoto() }, leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) })
+                if (offers.pictures) DropdownMenuItem({ Text("Photos") }, {
+                    onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }, leadingIcon = { Icon(Icons.Outlined.Image, null) })
+                if (offers.files) DropdownMenuItem({ Text("Files") }, { onClose(); pickFile.launch(arrayOf("*/*")) }, leadingIcon = { Icon(Icons.Outlined.AttachFile, null) })
+                offers.commands.forEach { command ->
+                    DropdownMenuItem({ Text(command.title) }, { scope.launch { model.run(command) }; onClose() }, leadingIcon = { Icon(Icons.Outlined.Extension, null) })
+                }
+                offers.modes.forEach { mode ->
+                    DropdownMenuItem({ Text(mode.name) }, { scope.launch { model.setMode(mode) }; onClose() },
+                        leadingIcon = { Icon(if (mode.selected) Icons.Filled.Check else Icons.Outlined.Bolt, null) })
+                }
+            }
+        }
+        return
+    }
     Column(
         modifier.widthIn(max = 300.dp).fillMaxWidth()
             .shadow(16.dp, RoundedCornerShape(32.dp), ambientColor = c.text.copy(alpha = 0.3f), spotColor = c.text.copy(alpha = 0.3f))

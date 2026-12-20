@@ -217,7 +217,7 @@ fun GroupHeading(text: String, modifier: Modifier = Modifier) {
 fun Modifier.cardSurface(c: MossColors, radius: Dp = 18.dp): Modifier =
     this.background(c.card, RoundedCornerShape(radius)).border(0.5.dp, c.stroke, RoundedCornerShape(radius))
 
-/** A translucent edge over scrolling content, with no solid toolbar or divider. */
+/** Keep scrolling text behind the Material app bar. */
 @Composable
 internal fun Modifier.softTop(surface: Color = MossTheme.colors.background): Modifier =
-    background(Brush.verticalGradient(0f to surface, .48f to surface.copy(alpha = .94f), 1f to Color.Transparent))
+    background(surface)

@@ -10,6 +10,32 @@ data class CodeDirectory(
     val linksAvailable: Boolean = false,
 )
 
+private val sessionId = Regex("[A-Za-z0-9._:-]{1,128}")
+
+fun liveSessionLink(source: String?, kind: String?, from: String?, to: String?): EngineEvent.SessionLink? {
+    if (source != "session" || kind !in listOf("message", "spawn", "report")) return null
+    if (from == null || to == null || from == to || !sessionId.matches(from) || !sessionId.matches(to)) return null
+    return EngineEvent.SessionLink(from, to)
+}
+
+/** The live stream carries directed links. Only the renderer combines reciprocal lines. */
+internal class CanvasLinks {
+    var pairs: List<Pair<String, String>> = emptyList()
+        private set
+
+    fun snapshot(directory: CodeDirectory) {
+        if (directory.linksAvailable) pairs = directory.pairs.asSequence()
+            .filter { (a, b) -> a != b && sessionId.matches(a) && sessionId.matches(b) }.distinct().take(1024).toList()
+    }
+
+    fun receive(event: EngineEvent.SessionLink) {
+        val pair = event.from to event.to
+        pairs = listOf(pair) + pairs.asSequence().filterNot { it == pair }.take(1023).toList()
+    }
+
+    fun remove(id: String) { pairs = pairs.filterNot { it.first == id || it.second == id } }
+}
+
 data class CanvasBlock(val key: String, val title: String, val row: SessionRow?, val parent: String?,
     val bot: Bot? = null, val agent: AgentRow? = null, val effort: String? = null)
 data class CanvasLine(val from: String, val to: String, val peer: Boolean)
