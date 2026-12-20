@@ -27,7 +27,11 @@ function run(cmd: string[]): void {
 
 run(["bun", "gallery/build.ts", join(out, "site")]);
 run(["node", "node_modules/playwright/cli.js", "install", "--with-deps", "chromium"]);
-run(["node", "gallery/shoot.mjs", join(out, "site"), join(out, "png")]);
+// Keep the runner's evidence even if one of the checked stories fails. The
+// original exit status still fails the gallery after the pictures are printed.
+const shot = spawnSync("node", ["gallery/shoot.mjs", join(out, "site"), join(out, "png")],
+  { cwd: pkg, stdio: "inherit", env: { ...process.env } });
+process.exitCode = shot.status ?? 1;
 
 // The job's artifact can't be downloaded, so the screens the owner looks at (the main computer can't be reached; a send the engine refused; a choice it refused) are also
 // printed into the log, in the format of pictures-code.yml's PRINT_PICTURES: a manifest, then per picture a BEGIN line
@@ -54,6 +58,7 @@ for (const theme of ["light", "dark"]) {
 }
 for (const theme of ["light", "dark"]) {
   const folder = join(out, "png", theme);
+  if (!existsSync(folder)) continue;
   for (const name of readdirSync(folder).filter(n => n.startsWith("daybreak--") && n.endsWith(".png"))) {
     shown.push({ name: theme + "_" + name, path: join(folder, name) });
   }

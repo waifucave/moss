@@ -212,6 +212,12 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     const opened = new Set<string>();
     let repair: string | undefined;
     let picker: Root | undefined;
+    const replaceList = (message: string) => {
+      if (!host.contains(list)) return;
+      unmountCreator(host);
+      picker = undefined;
+      list.replaceChildren(el("p", {}, message));
+    };
     const show = () => {
       if (!host.contains(list)) return;
       if (!picker) {
@@ -249,7 +255,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
           (call("welcome.setup") as Promise<SetupView>).catch(() => undefined),
         ]);
       } catch (err) {
-        if (mine === newestDraw) list.replaceChildren(el("p", {}, t("welcome.failed", { error: message(err) })));
+        if (mine === newestDraw) replaceList(t("welcome.failed", { error: message(err) }));
         return;
       }
       if (mine !== newestDraw) return;
@@ -257,12 +263,12 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
         // Asked again after each pause while this page is here; a newer draw starts afresh. After the last try the text stays.
         if (attempt < rereadWaits.length) {
           again = setTimeout(() => { again = undefined; if (mine === newestDraw && list.isConnected) void draw(attempt + 1); }, rereadWaits[attempt]);
-        } else list.replaceChildren(el("p", {}, t("welcome.failed", { error: lost })));
+        } else replaceList(t("welcome.failed", { error: lost }));
         return;
       }
       setup = state;
       if (providers.length === 0) {
-        list.replaceChildren(el("p", {}, t("welcome.none")));
+        replaceList(t("welcome.none"));
         return;
       }
       const ready = providers.filter(isAdded).length;
@@ -280,7 +286,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     const provider = (p: ProviderView, alone: boolean): HTMLElement => {
       const isReady = isAdded(p);
       const open = alone || opened.has(p.id);
-      const head = el("button", { type: "button", class: "moss-page__item-head", "aria-expanded": String(open), "data-moss-open": p.id }, el("span", {}, p.name, el("span", { class: "moss-page__how", "data-moss-how": p.id }, how(p))), isReady ? el("span", { class: "moss-page__ok" }, t("welcome.signed-in")) : null);
+      const head = el("button", { type: "button", class: "moss-page__item-head", "aria-expanded": String(open), "data-moss-open": p.id }, el("span", {}, p.name, el("span", { class: "moss-page__how", "data-moss-how": p.id }, how(p))), isReady ? el("span", { class: "moss-page__ok" }, "Added") : null);
       head.addEventListener("click", () => {
         if (opened.has(p.id)) opened.delete(p.id);
         else opened.add(p.id);

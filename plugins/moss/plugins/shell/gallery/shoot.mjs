@@ -572,7 +572,7 @@ page.on("console", (m) => {
   problems.push(`console error: ${m.text()} (${m.location().url})`);
 });
 
-await page.goto(pathToFileURL(join(site, "index.html")).href);
+await page.goto(pathToFileURL(join(site, "index.html")).href + "?shoot");
 try {
   await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
 } catch (e) {
@@ -634,7 +634,7 @@ for (const [themeAt, theme] of themes.entries()) {
     const guide = frame.locator("iframe.guide-frame");
     if (id.startsWith("daybreak/") && await guide.count()) {
       await guide.evaluate((el, tone) => {
-        const url = new URL(el.src);
+        const url = new URL(el.dataset.source, document.baseURI);
         url.searchParams.set("theme", tone);
         el.src = url.href;
       }, theme);

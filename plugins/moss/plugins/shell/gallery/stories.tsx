@@ -112,7 +112,13 @@ const sizes = [
 
 function ConnectionPicture({ product, phase }: { product: Product; phase: Phase }) {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => connectionScreen(box.current!, product, phase, { environment: () => "Studio", retry: noop, settings: noop }, undefined, true), [product, phase]);
+  useEffect(() => {
+    const draw = () => connectionScreen(box.current!, product, phase, { environment: () => "Studio", retry: noop, settings: noop }, undefined, true);
+    let clear = draw();
+    const observer = new MutationObserver(() => { clear(); clear = draw(); });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => { observer.disconnect(); clear(); };
+  }, [product, phase]);
   return <div style={{ position: "relative", height: 510 }}><div ref={box} /></div>;
 }
 
