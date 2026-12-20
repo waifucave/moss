@@ -22,11 +22,18 @@ function Sheet({ mood }: { mood: Mood }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const canvas = ref.current!;
-    const context = canvas.getContext?.("2d");
-    if (!context) return; // The DOM-only gallery test has no canvas backend.
-    const ctx = context;
+    let visible = false;
     function draw() {
-      const dark = document.documentElement.dataset.theme === "dark";
+      const theme = document.documentElement.dataset.theme;
+      if (!visible || canvas.dataset.drawn === theme) return;
+      const ctx = canvas.getContext("2d")!;
+      const dark = theme === "dark";
+      // Pose each body once, then compare exactly the same frame across all finishes.
+      const poses = bots.map(bot => {
+        const life = wake(bot, mood);
+        for (let i = 0; i < 82; i++) step(bot, life, 1 / 30);
+        return { bot, life };
+      });
       const surface = dark ? "#1c1b19" : "#fcfbf7";
       ctx.setTransform(2, 0, 0, 2, 0, 0);
       ctx.fillStyle = surface;
@@ -38,9 +45,7 @@ function Sheet({ mood }: { mood: Mood }) {
         const y = 44 + row * 128;
         ctx.font = "500 15px system-ui";
         ctx.fillText(finish === "metal" ? "Metal study" : finish[0]!.toUpperCase() + finish.slice(1), 20, y + 65);
-        bots.forEach((bot, column) => {
-          const life = wake(bot, mood);
-          for (let i = 0; i < 82; i++) step(bot, life, 1 / 30);
+        poses.forEach(({ bot, life }, column) => {
           for (const size of [120, 24]) {
             const small = size === 24;
             const view = { x: 114 + column * 170 + (small ? 121 : 0), y: y + (small ? 82 : 0), size, dark, surface };
@@ -49,12 +54,18 @@ function Sheet({ mood }: { mood: Mood }) {
           }
         });
       });
+      canvas.dataset.drawn = theme;
     }
-    draw();
+    // Only the shard that scrolls a sheet into view needs to paint it.
+    const visibility = new IntersectionObserver(entries => {
+      visible = entries.some(entry => entry.isIntersecting);
+      draw();
+    });
+    visibility.observe(canvas);
     const observer = new MutationObserver(draw);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     canvas.addEventListener("measure-materials", measure);
-    return () => { observer.disconnect(); canvas.removeEventListener("measure-materials", measure); };
+    return () => { visibility.disconnect(); observer.disconnect(); canvas.removeEventListener("measure-materials", measure); };
   }, [mood]);
   return <canvas ref={ref} width={1600} height={1648} style={{ display: "block", width: 800, height: 824 }} aria-label={`Bot materials, ${mood}`} />;
 }

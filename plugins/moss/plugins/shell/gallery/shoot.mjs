@@ -9,6 +9,7 @@
 // below the bar's bottom, and a point at each sealed button's centre must reach that button and nothing
 // else. In `PINNED`, the transcript goes on past the card, so at its end the card must be pinned just
 // below the bar. Each screen is shot scrolled to its end.
+import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -639,6 +640,9 @@ for (const [themeAt, theme] of themes.entries()) {
     shotCount++;
     const frame = page.locator(`[data-story="${id}"] .g-frame`);
     await frame.scrollIntoViewIfNeeded();
+    if (id.startsWith("materials/")) {
+      await frame.locator(`canvas[data-drawn="${theme}"]`).waitFor({ state: "visible", timeout: 5000 });
+    }
     const guide = frame.locator("iframe.guide-frame");
     if (id.startsWith("daybreak/") && await guide.count()) {
       await guide.evaluate((el, tone) => {
@@ -844,6 +848,14 @@ for (const [themeAt, theme] of themes.entries()) {
     const shot = frameBox
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, animations: "disabled", caret: "hide" })
       : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+    // Keep the measured sheets in the job log even if another story fails before artifact upload.
+    if (id.startsWith("materials/")) {
+      const name = `${theme}_${id.replaceAll("/", "--")}.png`;
+      console.log(`@@BEGIN bot-materials ${name} ${shot.length} ${createHash("sha256").update(shot).digest("hex")}`);
+      const data = shot.toString("base64");
+      for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
+      console.log(`@@END bot-materials ${name}`);
+    }
     await done?.release();
     if (frameBox && focusEdges.has(id)) {
       // The DRAWN result: in the picture itself, the column of pixels at the panel's edge (inside its hairline) must differ from the panel's own ground

@@ -184,8 +184,11 @@ describe("the gallery", () => {
     // shortcuts are in the panel's row. No plugin has a button of its own in the bar, and there is no "Other panels".
     const toggles = (story: Element) => [...story.querySelectorAll(".cl-window__toggles .cl-panel-toggles .cl-panel-toggle:not(.cl-panel-toggle--slot)")].map((b) => b.getAttribute("aria-label"));
     const OPEN_PANEL = ["screen/panel-options-1024", "screen/panel-options-1440", "screen/panel-tabs-1024", "screen/panel-tabs-1440"];
+    // Index the sections once. Repeating a whole-gallery walk for each screen and kind
+    // made this check quadratic as the gallery gained stories. IDs are checked for uniqueness above.
+    const frames = new Map([...root!.querySelectorAll("[data-story]")].map(el => [el.getAttribute("data-story"), el] as const));
     for (const story of screenStories) {
-      const frame = root!.querySelector(`[data-story="${story.id}"]`)!;
+      const frame = frames.get(story.id)!;
       const kind = frame.querySelector(".cl-panel-toggles")?.getAttribute("data-kind");
       expect([story.id, frame.querySelector(".cl-panel-toggles--own, [data-own-menu]") === null]).toEqual([story.id, true]);
       if (PAGES.includes(story.id)) {
@@ -211,7 +214,7 @@ describe("the gallery", () => {
     for (const el of root!.querySelectorAll("[data-subject]")) for (const sel of ([] as string[]).concat(JSON.parse(el.getAttribute("data-subject")!))) expect([el.getAttribute("data-story"), sel, el.querySelector(sel) !== null]).toEqual([el.getAttribute("data-story"), sel, true]);
     // Every screen names one.
     for (const story of screenStories) expect([story.id, story.subject !== undefined]).toEqual([story.id, true]);
-    const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
+    const kinds = (k: string) => screenStories.filter((s) => frames.get(s.id)!.querySelector(`.cl-panel-toggles[data-kind="${k}"]`)).length;
     expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 124]); // with the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles), and the session window's two (a session window and the main window beside it, two sizes)
   });
 
