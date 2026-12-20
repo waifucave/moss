@@ -15,7 +15,6 @@ public struct SettingsScreen: View {
     let onDone: () -> Void
     @Environment(\.nowMs) private var nowOverride
     @State private var helpEntry: SettingsEntry?
-    @State private var previewShard = false
     @State private var showingAddHost = false
     @State private var addHostModel: PairingModel?
     @State private var path: [SettingsPage] = []
@@ -52,17 +51,17 @@ public struct SettingsScreen: View {
                                   onHelp: { helpEntry = $0 }, onDone: onDone)
                 } else { firstPage }
             }
-                .navigationDestination(isPresented: $previewShard) { ShardCreator(model: model) }
                 .navigationDestination(for: SettingsPage.self) { page in
                     switch page {
                     case .phone: phonePage
+                    case .shard: ShardCreator(model: model)
                     case .tab(let id, let focus): tabPage(id, focus: focus)
                     }
                 }
         }
         .onAppear {
             // For pictures and tests (Debug): open at one tab.
-            if model.app == .code, opensAt == "shard" { previewShard = true; return }
+            if model.app == .code, opensAt == "shard", path.isEmpty { path = [.shard]; return }
             if bot == nil, let opensAt, !opensAt.hasPrefix("bot:"), path.isEmpty { path = [opensAt == "phone" ? SettingsPage.phone : SettingsPage.tab(opensAt, focus: nil)] }
         }
         .confirmationDialog("Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
@@ -160,15 +159,14 @@ public struct SettingsScreen: View {
     }
 
     private var shardRow: some View {
-        Button { previewShard = true } label: {
+        NavigationLink(value: SettingsPage.shard) {
             HStack(spacing: 14) {
                 ShardFrame(size: 28, time: nil).environment(\.personalShard, model.shardDesign)
                 Text("Shard")
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(Theme.subtle)
-            }.frame(minHeight: 44)
+            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Shard")
         .accessibilityIdentifier("settings-shard")
     }

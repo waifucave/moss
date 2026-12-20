@@ -81,16 +81,17 @@ final class FirstScreenCodeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Sessions"].exists)
         XCTAssertTrue(app.buttons["sessions-back"].isHittable)
         XCTAssertTrue(app.buttons["All"].isSelected)
-        let tabs = app.segmentedControls["phone-tabs"]
+        let tabs = app.descendants(matching: .any).matching(identifier: "sidebar").firstMatch.segmentedControls["phone-tabs"]
         XCTAssertTrue(tabs.isHittable)
         XCTAssertGreaterThan(tabs.frame.minY, app.windows.firstMatch.frame.height * 0.7)
         app.buttons["sessions-more"].tap()
-        let settings = app.buttons["rail-settings"]
+        let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 10) && settings.isHittable)
-        let hosts = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'rail-host-'"))
-        XCTAssertEqual(hosts.count, 3)
+        for name in ["Studio", "Workstation", "Laptop"] {
+            XCTAssertTrue(app.buttons[name].firstMatch.exists, "Missing environment " + name)
+        }
         // Another host: its sessions, and the panel closes.
-        app.buttons["rail-host-workstation"].tap()
+        app.buttons["Workstation"].firstMatch.tap()
         XCTAssertTrue(plus.waitForNonExistence(timeout: 10), "the panel closed")
         XCTAssertFalse(row(app, "Fix the flaky pairing test").exists)
     }
@@ -116,7 +117,7 @@ final class FirstScreenCodeUITests: XCTestCase {
         let more = app.buttons["sessions-more"]
         XCTAssertTrue(more.waitForExistence(timeout: 30))
         more.tap()
-        let profile = app.buttons["rail-settings"]
+        let profile = app.buttons["Settings"].firstMatch
         XCTAssertTrue(profile.waitForExistence(timeout: 30))
         profile.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))

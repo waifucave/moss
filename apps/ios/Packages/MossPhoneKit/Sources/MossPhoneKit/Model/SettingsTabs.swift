@@ -6,6 +6,7 @@ import Foundation
 public enum SettingsPage: Hashable, Sendable {
     /// This phone's own things: the hosts (switch, add, remove), this phone's pairing, Screen, Unpair and About.
     case phone
+    case shard
     /// One section of the engine's list, opened at its top or at one setting (`focus`, from a search).
     case tab(String, focus: String?)
 }
