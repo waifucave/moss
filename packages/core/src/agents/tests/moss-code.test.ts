@@ -76,7 +76,11 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const opened: boolean[] = [];
     const w = make(spawn, {
       execTool: (bot) => bot === undefined && script,
-      query: (args) => { opened.push(args.options.execTool === true); return sdkQuery(args); },
+      query: (args) => {
+        expect(Array.isArray(args.options.tools) && args.options.tools.includes("exec")).toBe(script);
+        opened.push(args.options.execTool === true);
+        return sdkQuery(args);
+      },
     });
     const { sessionId } = await w.manager.start({
       caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },

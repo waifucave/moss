@@ -2268,7 +2268,7 @@ export class BotSessionDriver implements SessionDriver {
       // With its end hook, so each command's links end with its spawn (`sandboxForEnded`), not only with the runtime.
       ...(perCommand !== undefined ? { spawnClaudeCodeProcess: (o: Parameters<SpawnClaudeCodeProcess>[0]) => this.#d.spawn(o, { sandboxFor: perCommand.sandboxFor, ...(perCommand.ended === undefined ? {} : { sandboxForEnded: perCommand.ended }) }) } : {}),
       systemPrompt,
-      tools: [...BOT_BUILTIN_TOOLS],
+      tools: this.#builtExec ? [...BOT_BUILTIN_TOOLS, "exec"] : [...BOT_BUILTIN_TOOLS],
       // `Glossary` finds and loads what isn't loaded (the agent SDK's `hostToolSearch`); `Glob` and `Grep` start
       // on-demand (§6.7 [D]), as do plugin tools their manifest doesn't preload.
       ...(this.#builtExec ? { execTool: true, toolSearchEnabled: false } : {

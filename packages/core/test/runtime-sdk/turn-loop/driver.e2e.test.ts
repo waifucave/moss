@@ -153,7 +153,11 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     const ctx = context(home, "winter-test/echo", { shellMode: "attached" });
     const driver = new BotSessionDriver(ctx, deps(home, spawn, {
       execTool: (bot) => bot === "luna" && script,
-      query: (args) => { opened.push(args.options.execTool === true); return sdkQuery(args); },
+      query: (args) => {
+        expect(Array.isArray(args.options.tools) && args.options.tools.includes("exec")).toBe(script);
+        opened.push(args.options.execTool === true);
+        return sdkQuery(args);
+      },
     }));
     try {
       for (const value of [false, true, true, false]) {

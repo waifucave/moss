@@ -608,12 +608,14 @@ export class MossCodeBackend implements AgentBackend {
       !spec.coordinating || ["Bash", "PowerShell", "exec_command", "write_stdin"].includes(t.name));
     const nativeTools = spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : MOSS_CODE_TOOLS;
     const shellServer = servedTools.length === 0 ? undefined : coreToolsServer(() => servedTools);
+    // The runtime's capability switch and its explicit built-in list must both offer exec.
+    const script = spec.served !== true && deps.execTool?.(spec.bot) === true;
     const options: Options = {
       ...base,
-      tools: [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined ? [] : [ASK_USER_QUESTION_TOOL])],
+      tools: [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined ? [] : [ASK_USER_QUESTION_TOOL]), ...(script ? ["exec"] : [])],
       // Every MCP tool the bridge doesn't flag starts deferred (a plugin tool set "on demand"), and the bridge's `Glossary` loads
       // it in the turn (the runtime's load key in its result), as a bot's does; the flagged ones (always on, `anthropic/alwaysLoad`) are up front.
-      ...(spec.served !== true && deps.execTool?.(spec.bot) === true
+      ...(script
         ? { execTool: true, toolSearchEnabled: false }
         : { toolSearchEnabled: true, hostToolSearch: GLOSSARY.name }),
       abortController: abort,
