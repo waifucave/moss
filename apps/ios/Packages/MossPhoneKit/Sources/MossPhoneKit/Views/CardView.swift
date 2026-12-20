@@ -69,7 +69,7 @@ public struct CardView: View {
                 }
             } else if !card.drawnWhole {
                 // A field this phone doesn't know how to draw: what the person would approve isn't all on screen.
-                Label("Answer this one on your computer: it carries something this phone can't show.", systemImage: "desktopcomputer")
+                Label("Answer on another environment. This phone can’t show the whole card.", systemImage: "desktopcomputer")
                     .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
             } else {
                 // Why the buttons wait, in one line, never silently: what is approved is what was on screen.
@@ -137,7 +137,7 @@ public struct CardView: View {
                 let open = opened.contains(name) || rows.count <= Card.Cut.items
                 ForEach(Array((open ? rows : Array(rows.prefix(Card.Cut.items))).enumerated()), id: \.offset) { _, r in
                     (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
-                        Text(Sealed.visible(r.label)).foregroundStyle(Theme.subtle)
+                        Text(name == "rule" && r.label == "computers" ? "Environments" : Sealed.visible(r.label)).foregroundStyle(Theme.subtle)
                         if !typeSize.isAccessibilitySize { Spacer(minLength: 12) }
                         Text(Sealed.visible(r.value)).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                     }.font(.callout)
@@ -202,7 +202,7 @@ public struct CardView: View {
         }
     }
     /// The desktop's words for each field (its sealed page's `FIELD_TITLES`); `rule` has none there, so it says what it is.
-    static let labels = ["command": "Command", "computer": "Computer", "risk": "Risk", "reason": "Why", "source": "From", "host": "Site",
+    static let labels = ["command": "Command", "computer": "Environment", "risk": "Risk", "reason": "Why", "source": "From", "host": "Site",
                          "paths": "Files", "detail": "Everything it sends", "expires": "Expires", "rule": "What Always would save",
                          "children": "Allow covers the ticked ones"]
 

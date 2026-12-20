@@ -249,7 +249,11 @@ fun CardView(
                     is SealedValue.Rows -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val open = expanded.contains(name)
                         value.rows.forEach { r ->
-                            val label = if (open) Sealed.visible(r.label) else Sealed.cutLines(r.label, 120, 1).shown
+                            val label = when {
+                                name == "rule" && r.label == "computers" -> "Environments"
+                                open -> Sealed.visible(r.label)
+                                else -> Sealed.cutLines(r.label, 120, 1).shown
+                            }
                             val v = if (open) Sealed.visible(r.value) else Sealed.cutLines(r.value, ROW_CHARS, ROW_LINES).shown
                             if (large) Column {
                                 Text(label, style = MossType.body, color = c.secondary)

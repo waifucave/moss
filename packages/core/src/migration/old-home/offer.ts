@@ -36,7 +36,7 @@ export type OfferOutcome = "not-fresh" | "no-old-home" | "already-chosen" | "fre
 export const OFFER_TEXT = {
   offer: {
     title: `Bring your data over from ${OLD}?`,
-    what: `MOSS found ${OLD}'s data on this computer: your bots, conversations, memory, routines, plugins and settings.`,
+    what: `MOSS found ${OLD}'s data on this environment: your bots, conversations, memory, routines, plugins and settings.`,
     detail: [
       `Bring my data over: MOSS copies it. ${OLD}'s own folder is left exactly as it is, so ${OLD} keeps working and stays your way back.`,
       "Start fresh: MOSS starts empty, and won't ask again.",
