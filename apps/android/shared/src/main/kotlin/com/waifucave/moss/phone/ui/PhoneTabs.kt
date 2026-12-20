@@ -1,20 +1,10 @@
 package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.outlined.*
@@ -43,9 +33,6 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
     val c = MossTheme.colors
     val show = enabled && !WindowInsets.isImeVisible
     val haptic = LocalHapticFeedback.current
-    val still = LocalStill.current || animationsOff()
-    val index = tabs.indexOf(selected).coerceAtLeast(0)
-    val progress by animateFloatAsState(index.toFloat(), if (still) snap() else tween(220), label = "Tab selection")
     Box(Modifier.fillMaxSize().background(c.background)) {
         val space = if (show) 48.dp else 0.dp
         CompositionLocalProvider(LocalTabSpace provides space) {
@@ -55,25 +42,27 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().height(58.dp)
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(
                     0f to c.background.copy(alpha = 0f), .38f to c.background.copy(alpha = .94f), 1f to c.background)))
-            BoxWithConstraints(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 2.dp)
-                .widthIn(max = 258.dp).fillMaxWidth().height(46.dp).testTag("phone-tabs")) {
-                val slot = maxWidth / tabs.size
-                Box(Modifier.offset { IntOffset((progress * slot.toPx()).roundToInt(), 0) }
-                    .width(slot).height(44.dp).padding(horizontal = 4.dp)
-                    .background(c.barPill, CircleShape))
-                Row(Modifier.fillMaxSize().selectableGroup()) {
-                    tabs.forEach { tab ->
-                        val active = tab == selected
-                        Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
-                            .testTag("tab-" + tab.name)
-                            .selectable(selected = active, role = Role.Tab, onClick = {
-                                if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                select(tab)
-                            }).semantics { contentDescription = tab.title },
-                            contentAlignment = Alignment.Center) {
-                            Icon(tab.icon, null, tint = if (active) c.text else c.secondary, modifier = Modifier.size(25.dp))
-                        }
-                    }
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                    .widthIn(max = 258.dp).fillMaxWidth().height(48.dp).testTag("phone-tabs"),
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    val active = tab == selected
+                    SegmentedButton(
+                        selected = active,
+                        onClick = {
+                            if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            select(tab)
+                        },
+                        modifier = Modifier.testTag("tab-" + tab.name),
+                        shape = SegmentedButtonDefaults.itemShape(index, tabs.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = c.barPill, inactiveContainerColor = c.background,
+                            activeContentColor = c.text, inactiveContentColor = c.secondary,
+                            activeBorderColor = c.stroke, inactiveBorderColor = c.stroke,
+                        ),
+                        icon = {},
+                    ) { Icon(tab.icon, tab.title, modifier = Modifier.size(24.dp)) }
                 }
             }
         }
