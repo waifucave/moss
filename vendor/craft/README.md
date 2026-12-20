@@ -146,8 +146,9 @@ LightCraft `0001-page-palette.patch` paints the host's palette over its tokens (
 light pins in both appearances) and carries the theme over its own `lightcraft:theme` message; the hosted library
 starts empty. `0002-host-and-chrome.patch` leaves out its own top bar in the hosted page and removes the upstream
 names and links. `0003`/`0004` are its text-ink and toolbar-fit tests (run by craft-build), and
-`0005-names-out.patch` removes the old strings' entries from its locale tables, and `0006-names-out.patch` the
-About dialog's last two. Its web build is
+`0005-names-out.patch` removes the old strings' entries from its locale tables, `0006-names-out.patch` the
+About dialog's last two, `0007-names-out.patch` the what's-new sentence, and `0008-theme-listener.patch` makes
+its bridge hear the `lightcraft:theme` event. Its web build is
 upstream's `cargo xtask web` (wasm-bindgen), staged like the Trunk builds.
 
 ## What ships, and the credit
