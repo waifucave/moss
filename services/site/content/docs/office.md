@@ -9,6 +9,8 @@ MOSS Code has three Office panels beside a session: **Documents** for `.docx`, *
 
 An editor is fetched the first time you use it: its panel shows a **Get the editor** button with the size and where it comes from, and nothing downloads until you press it. After that it starts with the panel.
 
+Open two files in the same editor to switch between them in separate tabs. Each tab takes its file’s name.
+
 ## Opening and saving
 
 Open a file from the Files panel's preview (**Open in Sheets**, for example), with **Open…** in the panel, or by asking a bot, which can open and edit the same document through the panel. A file opened with **Open…** is read-only: its Save goes to Save as.

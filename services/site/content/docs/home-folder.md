@@ -22,7 +22,7 @@ MOSS's engine keeps everything in one folder in your home: `~/.moss` (on Windows
 | `settings.json` | Your settings |
 | `logs/` | MOSS's logs: the engine's `daemon.log`, and a log per plugin |
 
-There are a few more folders MOSS uses for itself, such as `run/` and `runtimes/`. A project can also hold settings of its own, in `.moss/settings.json` inside the project's folder.
+There are a few more folders MOSS uses for itself, such as `run/` and `runtimes/`. A session’s folder can have its own settings in `.moss/settings.json`.
 
 ## Where your keys are
 
