@@ -76,6 +76,18 @@ final class FaceFrameTests: XCTestCase {
         XCTAssertNotEqual(before, after, "the new colour is drawn")
     }
 
+    func testDarkSleepingFacesKeepTheirEyesVisible() throws {
+        let engine = FaceEngine.shared
+        defer { engine.drop(key: "t-sleep") }
+        for (color, expected) in [("lime", "rgb(146,180,61)"), ("#000000", "rgb(120,120,122)")] {
+            engine.make(key: "t-sleep", name: "Onyx", face: BotFaceSpec(color: color), mood: "asleep")
+            _ = engine.pose(key: "t-sleep", dt: 1.5, px: 44, dark: true)
+            let pose = try XCTUnwrap(engine.pose(key: "t-sleep", dt: 1.5, px: 44, dark: true))
+            XCTAssertEqual(pose.fill, expected)
+            XCTAssertEqual(pose.eyes.count, 2)
+        }
+    }
+
     func testCapsuleAndUnknownEyes() throws {
         let engine = FaceEngine.shared
         defer { engine.drop(key: "t-eyes") }

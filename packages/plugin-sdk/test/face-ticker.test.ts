@@ -191,11 +191,7 @@ describe("demand-driven shared face ticker", () => {
     fakeDoc = makeFakeDoc();
     ioCallback = null;
     (globalThis as Record<string, unknown>).document = fakeDoc;
-    (globalThis as Record<string, unknown>).window = {
-      devicePixelRatio: 1,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    };
+    (globalThis as Record<string, unknown>).window = Object.assign(new EventTarget(), { devicePixelRatio: 1 });
     (globalThis as Record<string, unknown>).IntersectionObserver = class {
       constructor(cb: (entries: { target: Element; isIntersecting: boolean }[]) => void) {
         ioCallback = cb;
@@ -212,6 +208,28 @@ describe("demand-driven shared face ticker", () => {
     (globalThis as Record<string, unknown>).window = origWin;
     (globalThis as Record<string, unknown>).IntersectionObserver = origIO;
     (globalThis as Record<string, unknown>).ResizeObserver = origRO;
+  });
+
+  test("a window resize refreshes a still sleeper once even when the canvas stays 44px", () => {
+    const ticker = createFaceTicker(currentClock, 12);
+    const c = makeFakeCanvas();
+    ticker.mount(c.el, "Onyx", { mood: "asleep", calm: true, dark: true });
+    setIntersecting([{ el: c.el, visible: true }]);
+    currentClock.advance(2000);
+    const before = c.draws;
+    expect(before).toBeGreaterThan(0);
+    window.dispatchEvent(new Event("resize"));
+    currentClock.advance(100);
+    expect(c.draws).toBe(before);
+    window.dispatchEvent(new Event("resize"));
+    const preview = makeFakeCanvas(34);
+    ticker.mount(preview.el, "Juniper", { mood: "idle", calm: true });
+    setIntersecting([{ el: preview.el, visible: true }]);
+    currentClock.advance(2000);
+    expect(preview.drawTimes.at(-1)).toBe(c.drawTimes.at(-1));
+    expect(c.draws).toBe(before + 1);
+    expect(ticker.stats().mode).toBe("stopped");
+    ticker.dispose();
   });
 
   test("draws 0 frames when document is hidden or paused by main process, and resumes when visible again", () => {

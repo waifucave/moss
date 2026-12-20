@@ -20,6 +20,17 @@ import kotlin.math.abs
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LivingBotsTest {
+    @Test fun darkSleepingFacesKeepTheirEyesVisible() {
+        for ((color, expected) in listOf("lime" to "rgb(146,180,61)", "#000000" to "rgb(120,120,122)")) {
+            val bot = LivingBots.makeBot("Onyx", color = color)
+            val life = LivingBots.wake(bot, "asleep")
+            repeat(90) { LivingBots.step(bot, life, 1.0 / 30) }
+            val pose = LivingBots.poseOf(bot, life, 44.0, dark = true)
+            assertEquals(expected, pose.fill)
+            assertEquals(2, pose.eyes.size)
+        }
+    }
+
     @Test fun capsuleAndUnknownEyes() {
         val bot = LivingBots.makeBot("MOSS", eyes = "capsule")
         val life = LivingBots.wake(bot).apply { yaw = 0.0; pitch = -0.15 }
