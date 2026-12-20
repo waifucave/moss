@@ -459,6 +459,18 @@ mod tests {
         let selected = def.pins.light.get(craft::theme::ColorToken::StateSelected).expect("state.selected pinned");
         assert_eq!(solid, selected, "accent.solid takes the neutral selected fill");
         assert_eq!(def.seeds.accent, def.seeds.neutral, "the accent seed is neutral");
+        let appearance = craft::theme::Appearance {
+            mode: craft::theme::Mode::Light,
+            contrast: craft::theme::Contrast::Standard,
+            size: craft::theme::Size::Comfortable,
+            text_size: craft::theme::TextSize::Small,
+            reduced_motion: false,
+        };
+        let sizes = craft::theme::AppSizes::default();
+        let ui = craft::ui::style::UiTokens::of_theme(&def, appearance, None, &sizes);
+        assert_eq!(ui.tokens().color.accent.solid, selected, "the resolved accent.solid is the neutral selected fill");
+        let text_pin = def.pins.light.get(craft::theme::ColorToken::TextNormal).expect("text.normal pinned");
+        assert_eq!(ui.tokens().color.accent.text, text_pin, "the resolved accent.text is the host text colour");
     }
 }
 `);
