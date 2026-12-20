@@ -44,7 +44,7 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
   // A scroll event records the reader's position before a later render changes scrollHeight.
   const following = useRef(true);
   const lastTop = useRef(0);
-  const [jump, setJump] = useState<"end" | "answer" | undefined>(undefined);
+  const [, setJump] = useState<"end" | "answer" | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
   /** Where paging back goes on from (the engine's `before`), and whether anything is older. */
   const more = useRef<{ before?: number; hasMore: boolean; loading: boolean; gen: number }>({ hasMore: false, loading: false, gen: 0 });
@@ -58,11 +58,6 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
     }
   }, []);
   const dock = useConversationDock(!props.compact, followEnd);
-  const jumpToEnd = () => {
-    following.current = true;
-    setJump(undefined);
-    followEnd();
-  };
   useLayoutEffect(() => {
     following.current = true;
     setJump(undefined);
@@ -212,7 +207,6 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
   useEffect(() => { if (replied !== undefined && replied !== runKey) setReplied(undefined); }, [runKey, replied]);
   const phrase = replied === runKey ? undefined : bot.mood === "asking" ? MOOD_WORDS.asking : statusPhrase({ state: bot.mood, ...(bot.tool !== undefined ? { tool: bot.tool } : {}), ...(bot.detail !== undefined ? { detail: bot.detail } : {}), ...(bot.title !== undefined ? { title: bot.title } : {}) });
   const showing = phrase !== undefined;
-  const busy = showing && (bot.mood === "thinking" || bot.mood === "working");
   useLayoutEffect(followEnd, [showing, followEnd]);
   const cardIds = props.cards.map((c) => c.id).join(",");
   useLayoutEffect(() => {
@@ -277,13 +271,7 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
         <div />
       </div>
       {!props.compact && <ConversationEdge />}
-      {jump && !props.compact && <div className="conversation__return">
-        <button type="button" className="jump-end" data-jump={busy ? "busy" : jump} onClick={jumpToEnd}
-          aria-label={busy ? "Jump to latest activity" : jump === "answer" ? "Jump to answer" : "Jump to latest message"}>
-          {busy ? <TurnDots /> : jump === "answer" ? "Answer" : null}
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11m-5-5 5 5 5-5" /></svg>
-        </button>
-      </div>}
+      {/* No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator"). */}
       <Composer dock={dock} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );

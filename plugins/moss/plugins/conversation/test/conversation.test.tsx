@@ -160,7 +160,7 @@ describe("the view", () => {
     expect(onLoadEarlier).toHaveBeenCalledTimes(1);
   });
 
-  test("a reader who scrolled up keeps their place and gets Jump to latest; a follower is kept at the bottom", () => {
+  test("a reader who scrolled up keeps their place with no jump button; a follower is kept at the bottom", () => {
     const items = [user(at(0, 1, 0), "one")];
     const { container, rerenderWith } = renderView({ items });
     const viewport = container.querySelector(".cl-conv__viewport") as HTMLElement;
@@ -172,35 +172,13 @@ describe("the view", () => {
     // Following: new output scrolls to the bottom.
     rerenderWith({ items: [...items, bot(at(0, 1, 1), "two")] });
     expect(scrollTop).toBe(1600);
-    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
 
-    // The reader scrolls up: new output leaves them there and offers the pill.
+    // The reader scrolls up: new output leaves them there. No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator").
     scrollTop = 200;
     fireEvent.scroll(viewport);
     rerenderWith({ items: [...items, bot(at(0, 1, 1), "two"), bot(at(0, 1, 2), "three")] });
     expect(scrollTop).toBe(200);
-    const jump = screen.getByRole("button", { name: "Jump to latest" });
-    // The pill sits below the scrolling area, never over the conversation.
-    expect(jump.closest(".cl-conv__footer")).toBeTruthy();
-    expect(jump.closest(".cl-conv__viewport")).toBeNull();
-
-    fireEvent.click(jump);
-    expect(scrollTop).toBe(1600);
     expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
-  });
-
-  test("starting at the top shows the pill when there is more below", () => {
-    const { container } = render(<div />);
-    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
-    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 3000 });
-    try {
-      renderView({ items: [user(at(0, 1, 0), "one")], initialFollow: false });
-      expect(screen.getByRole("button", { name: "Jump to latest" })).toBeTruthy();
-    } finally {
-      if (original) Object.defineProperty(HTMLElement.prototype, "scrollHeight", original);
-      else delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
-    }
-    expect(container).toBeTruthy();
   });
 });
 

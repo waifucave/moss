@@ -191,6 +191,13 @@
 /* The footer is one line whatever the names' lengths or the room (a side panel leaves about 380 px): a pill never wraps.
    Whole parts give way first (Composer.tsx, `data-drop`): the effort word, then the computer's name; the full text is in the
    tooltips. Only then do the mode and the model fade over their last 24 px (docs/brand.md, the fade), never an "…". */
+/* A page's own "button { font: inherit }" (the app window's .moss-page button, 0-1-1) outranks the class above and drew the model
+   picker at the body size beside the level's label size: the pill's size holds at a higher rank (the owner, 2026-12-20: the model
+   the same size as the level). */
+.cl-composer .cl-composer__pill {
+  font-size: var(--moss-font-size-label);
+}
+
 .cl-composer__pill > svg {
   flex: none;
 }

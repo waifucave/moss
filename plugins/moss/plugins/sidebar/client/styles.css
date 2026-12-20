@@ -313,6 +313,12 @@
   gap: 2px;
 }
 
+/* A folder's sessions sit one step in from the folder's name (the owner, 2026-12-20: "add some indentation to the sessions in
+   the folder"); the row's highlight still spans the full width. */
+.cl-sidebar__sessions .cl-sidebar__row {
+  padding-left: 24px;
+}
+
 .cl-sidebar__agent {
   display: flex;
   align-items: center;

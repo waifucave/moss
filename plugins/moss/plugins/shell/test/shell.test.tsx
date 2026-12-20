@@ -1147,20 +1147,15 @@ describe("the session tabs in the top bar", () => {
     expect(selectedId()).toBe("code-0");
   });
 
-  test("the session's status is one quiet line at the bottom of the transcript, never in the bar; the panel toggles stay as they were", async () => {
+  test("a session in main has no status line over the composer and none in the bar; the panel toggles stay as they were", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } });
-    await waitFor(() => expect(document.querySelector(".cl-agent-tab[data-place=\"main\"] .cl-bot-tab__composer .cl-agent-tab__status")).not.toBeNull());
-    const line = document.querySelector(".cl-agent-tab__status")!;
-    expect(line.textContent).toContain("Waiting for you");
-    // Only the dot and the state word: the composer names the agent and the computer.
-    expect(line.textContent).toBe("Waiting for you");
-    expect(document.querySelector(".cl-window__bar .cl-agent-tab__status")).toBeNull();
+    await waitFor(() => expect(document.querySelector(".cl-agent-tab[data-place=\"main\"] .cl-bot-tab__composer")).not.toBeNull());
+    expect(document.querySelector(".cl-agent-tab__status")).toBeNull();
     expect(document.querySelector(".cl-window__bar")!.textContent).not.toContain("Waiting for you");
     // The toggles are the last thing in the bar, in their own toolbar, with nothing else in it.
     const bar = document.querySelector(".cl-window__bar")!;
     const toolbar = bar.querySelector(".cl-window__toggles")!;
     expect(bar.lastElementChild).toBe(toolbar);
-    expect(toolbar.querySelector(".cl-agent-tab__status")).toBeNull();
     expect(toolbar.firstElementChild?.classList.contains("cl-panel-toggles")).toBe(true);
     expect(toggles()).toContain("Terminal");
   });
@@ -1177,22 +1172,19 @@ describe("the session tabs in the top bar", () => {
     expect(seeds()).toEqual(["Garden", "Garden"]);
   });
 
-  test("a turn blocked on a card reads Waiting for you, in the line and on the tab's mark, though the engine keeps it at prompting; after the answer the engine's word returns", async () => {
+  test("a turn blocked on a card shows needs-you on the tab's mark, though the engine keeps it at prompting; after the answer the mark clears", async () => {
     const working = [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The panels", backend: "Codex", startedAt: 5, status: "prompting" })];
     const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], working);
-    const line = () => document.querySelector(".cl-agent-tab__status")?.textContent ?? null;
     const shard = () => document.querySelector('.cl-tab[data-tab="code-1"] [data-shard="session-5"]');
     const badge = () => shard()?.querySelector("[data-shard-badge]")?.getAttribute("data-status") ?? null;
-    await waitFor(() => expect(line()).toBe("Working"));
-    expect(shard()?.getAttribute("data-mood")).toBe("thinking");
+    await waitFor(() => expect(shard()?.getAttribute("data-mood")).toBe("thinking"));
     expect(badge()).toBeNull();
     act(() => approvals.set([card("c-wait", { session: "code-1" })]));
     await act(() => settle(20));
-    expect(line()).toBe("Waiting for you");
     expect(badge()).toBe("needs-you");
+    expect(document.querySelector(".cl-agent-tab__status")).toBeNull();
     act(() => approvals.set([]));
     await act(() => settle(20));
-    expect(line()).toBe("Working");
     expect(shard()?.getAttribute("data-mood")).toBe("thinking");
     expect(badge()).toBeNull();
   });

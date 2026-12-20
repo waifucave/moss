@@ -250,7 +250,7 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
-  test("reading history keeps the scroll position until a jump or the person's own message", async () => {
+  test("reading history keeps the scroll position while replies arrive, with no jump button; the person's own message goes to the end", async () => {
     messageTo = []; viewTo = [];
     const current = (mood: "idle" | "thinking") => view({ bots: [{ id: "juniper", name: "Juniper", mood, unread: false }] });
     const r = await draw(current("idle"), { bot: "juniper", hasMore: false, messages: [] });
@@ -260,27 +260,20 @@ describe("MOSS's window", () => {
       clientHeight: { value: 500 }, scrollHeight: { value: 2000 },
       scrollTop: { get: () => top, set: (y: number) => { top = Math.min(y, 1500); } },
     });
-    const button = () => r.container.querySelector<HTMLButtonElement>("[data-jump]");
     const send = async (id: string, from: "bot" | "user") => {
       await act(async () => { for (const f of messageTo) f("juniper", { from, id, text: id, at: Date.now() }); });
     };
     fireEvent.scroll(log);
     top = 800;
     fireEvent.scroll(log);
-    expect(button()?.dataset.jump).toBe("end");
+    // No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator").
+    expect(r.container.querySelector("[data-jump]")).toBeNull();
     await act(async () => { for (const f of viewTo) f(current("thinking")); });
-    expect(button()?.querySelector("[data-turn-dots]")).toBeTruthy();
     await send("a1", "bot");
     expect(top).toBe(800);
-    expect(button()?.textContent).toBe("Answer");
-    fireEvent.click(button()!);
-    expect(top).toBe(1500);
-    expect(button()).toBeNull();
-    top = 900;
-    fireEvent.scroll(log);
+    expect(r.container.querySelector("[data-jump]")).toBeNull();
     await send("u1", "user");
     expect(top).toBe(1500);
-    expect(button()).toBeNull();
     r.unmount();
   });
 

@@ -19,7 +19,7 @@ import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/m
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
-import { devCopyLineScript, devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
+import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
 import { bringWindowForward, needsYouShown, OwnChangeNotifier } from "./needs-you";
 import { NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
@@ -587,11 +587,9 @@ async function openWindow(): Promise<BrowserWindow> {
   win.on("show", () => { if (headless) log("window: shown while headless"); });
   if (devIcon.window !== undefined) win.setIcon(join(app.getAppPath(), devIcon.window));
   else applyAppIcon();
-  // The dev copy says which commit it runs (the title bar draws no title on macOS): its title kept, and one plain line.
+  // The dev copy says which commit it runs (the title bar draws no title on macOS): its title kept (no line drawn in the window: the owner, 2026-12-20, "remove this bottom strip").
   if (devCopy?.mark !== undefined) {
     win.on("page-title-updated", (event) => event.preventDefault());
-    const line = devCopyTitle(identity.productName, devCopy);
-    win.webContents.on("did-finish-load", () => { void win.webContents.executeJavaScript(devCopyLineScript(line)).catch(() => undefined); });
   }
   await win.loadURL(`${APP_SCHEME}://app/index.html`);
   return win;

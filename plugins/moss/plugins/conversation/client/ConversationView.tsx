@@ -14,7 +14,7 @@ import { SessionShard } from "@waifucave/moss-plugin-sdk/ui";
 import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
-import { IconArrowDown, IconMoss } from "./icons";
+import { IconMoss } from "./icons";
 import { AgentReport } from "./messages/AgentReport";
 import { ApprovalMessage } from "./messages/ApprovalMessage";
 import { BotMessage } from "./messages/BotMessage";
@@ -360,7 +360,7 @@ export function ConversationView(props: ConversationViewProps) {
     el.scrollTop = el.scrollHeight;
     pinnedTop.current = el.scrollTop;
   };
-  const [showJump, setShowJump] = useState(false);
+  const [, setShowJump] = useState(false);
   const growth = `${items.length}:${streamingText(items)?.length ?? -1}:${turn?.running ? turn.phase ?? "on" : "off"}`;
   useLayoutEffect(() => {
     const el = viewport.current;
@@ -467,13 +467,6 @@ export function ConversationView(props: ConversationViewProps) {
     else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(true);
     if (hasLater && onLoadLater && nearEnd(el)) onLoadLater();
   };
-  const jump = () => {
-    const el = viewport.current;
-    if (!el) return;
-    toBottom(el);
-    following.current = true;
-    setShowJump(false);
-  };
 
   const status = workingText(turn, bot.name, units[units.length - 1]);
   // The card that keeps its words when the stack's room is short: the one the person opened, else the oldest still waiting.
@@ -569,11 +562,7 @@ export function ConversationView(props: ConversationViewProps) {
         <span className="cl-conv__announce" role="status">
           {status ?? ""}
         </span>
-        {showJump && (
-          <button type="button" className="cl-conv__jump" aria-label={S.jumpToLatest} title={S.jumpToLatest} onClick={jump}>
-            <IconArrowDown />
-          </button>
-        )}
+        {/* No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator"). */}
       </div>
     </div>
     </AccentContext.Provider>
