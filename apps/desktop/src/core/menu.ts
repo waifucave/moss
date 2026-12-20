@@ -1,4 +1,4 @@
-import { sessionButton } from "./menu-row";
+import { sessionButton, watchSessionList } from "./menu-row";
 import { botLiveSVG, botSVG } from "../../../../packages/plugin-sdk/src/ui/shards/shard-bots";
 import { codeShard, shardMood, type CodeMenuBridge, type CodeRow } from "../code-menu";
 
@@ -22,7 +22,6 @@ function face() {
   const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   if (image.getAttribute("src") !== src) image.setAttribute("src", src);
   image.alt = mood === "asking" ? "Waiting for you" : mood;
-  image.parentElement!.toggleAttribute("data-asking", mood === "asking");
 }
 face();
 setTimeout(() => { greeting = false; face(); }, 480);
@@ -39,6 +38,8 @@ async function open(id?: string) {
 }
 get("#new").onclick = () => void open();
 
+const list = get("#running");
+watchSessionList(list);
 let previous = "", reading = false;
 async function read() {
   if (reading || opening) return;
@@ -48,7 +49,6 @@ async function read() {
     const key = JSON.stringify(view);
     if (previous !== key) {
       previous = key;
-      const list = get("#running");
       const focused = rows.find((_, i) => list.children[i] === document.activeElement)?.id;
       rows = view.sessions;
       shard = codeShard(view.design);

@@ -516,9 +516,31 @@ const HANDLE_CHECK = (which: string, y: number, from: number, by: number) => `((
   if (Math.abs(w - ${from + by}) > 1) throw new Error("dragging the ${which} handle ${by} px made the column " + w + " px, not ${from + by}");
 })()`;
 
+// Inspect the same list controller and rows as Code. Return to the top for the picture.
+const MENU_LIST_CHECK = `(async () => {
+  const list = document.querySelector("#running");
+  const row = list.querySelector('[data-state="Needs you"]');
+  const title = row.querySelector("span");
+  const state = row.querySelector("em");
+  if (title.scrollWidth <= title.clientWidth || getComputedStyle(title).maskImage === "none") throw new Error("The long title needs a fade");
+  if (state.getBoundingClientRect().left - title.getBoundingClientRect().right < 15) throw new Error("The state needs a clear gap");
+  const check = more => {
+    const css = getComputedStyle(list);
+    if (css.scrollbarWidth !== "none") throw new Error("The resting list has a scrollbar");
+    if ((css.maskImage !== "none") !== more) throw new Error("The bottom fade does not match the remaining rows");
+  };
+  check(true);
+  list.scrollTop = list.scrollHeight;
+  await new Promise(resolve => setTimeout(resolve, 300));
+  check(false);
+  list.scrollTop = 0;
+  await new Promise(resolve => setTimeout(resolve, 300));
+  check(true);
+})()`;
+
 export const SCENES: readonly Scene[] = [
   { name: "menu-bar", go: { menu: "fern" } },
-  { name: "menu-bar-code", go: { menu: "code" } },
+  { name: "menu-bar-code", go: { menu: "code" }, run: MENU_LIST_CHECK },
   { name: "menu-bar-flight", go: { menu: "flight" } },
   { name: "menu-bar-marks", go: { menu: "marks" } },
   { name: "menu-bar-card", go: { menu: "juniper" } },
