@@ -66,8 +66,8 @@ interface Context {
   exit(token: Token): void;
 }
 
-export function replyMath(this: { data(): Record<string, unknown> }) {
-  const data = this.data();
+export function replyMath(this: { data(): object }) {
+  const data = this.data() as Record<string, unknown>;
   const syntax = (data.micromarkExtensions ??= []) as unknown[];
   const nodes = (data.fromMarkdownExtensions ??= []) as unknown[];
   syntax.push({ text: { 36: formula, 92: formula } });
