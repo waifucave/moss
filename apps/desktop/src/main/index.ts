@@ -576,10 +576,10 @@ async function ready(): Promise<void> {
   // One place at a time (lane RT): the island is given a card's frames only for a card the engine's router placed on it.
   // lane HS: the host's island draws only what the router placed on it (`card_placed`), never a card it hasn't placed yet
   // (one the router then puts in MOSS Code's window would be drawn twice).
-  runtime.cardSurfaceMayDraw = (cardId) => (program === "host" ? enginePlaces.get(cardId) !== undefined && islandMayDraw(enginePlaces.get(cardId), false) : islandMayDraw(enginePlaces.get(cardId), mainWindowFront(mainState())));
+  runtime.cardSurfaceMayDraw = (cardId) => !isOwnChange(cardId) && (program === "host" ? enginePlaces.get(cardId) !== undefined && islandMayDraw(enginePlaces.get(cardId), false) : islandMayDraw(enginePlaces.get(cardId), mainWindowFront(mainState())));
   // A part's Review on a plugin's card: the app's own page for that card, shown now (a fallback already up stays).
   runtime.onCardPage = async (cardId) => {
-    if (sealed.get(cardId) === undefined || !sealed.isPending(cardId)) return false;
+    if (isOwnChange(cardId) || sealed.get(cardId) === undefined || !sealed.isPending(cardId)) return false;
     const own = fallbacks.get(cardId);
     if (own?.win !== undefined && !own.win.isDestroyed()) {
       own.win.showInactive();
@@ -1610,7 +1610,10 @@ function placeCardNow(cardId: string): void {
   cardPlaces.set(cardId, now);
   if (cardPlaces.size > 256) cardPlaces.delete(cardPlaces.keys().next().value!);
   log(placeLine(cardId, now, before));
-  if (now === "window" && program === "code") notifyOwnChange(cardId);
+  if (isOwnChange(cardId)) {
+    if (program === "code" && ownChangeMayDraw(enginePlaces.get(cardId))) notifyOwnChange(cardId);
+    return;
+  }
   const own = fallbacks.get(cardId);
   const act = netMove(before, now, fallbacks.isOpen(cardId));
   if (act === "show-strip") {
@@ -1655,7 +1658,7 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);
   placeArrivedCard(card.id);
-  if (program === "code" && !hostOwnsScreen(hostStateNow)) notifyOwnChange(card.id);
+  if (program === "code" && !hostOwnsScreen(hostStateNow) && enginePlaces.get(card.id)?.kind === "elsewhere") notifyOwnChange(card.id);
   log(`card: a ${card.kind} card ${card.id} arrived${waiting ? " (waiting when the app connected)" : ""}`);
 }
 function cardWaitingAtConnect(c: unknown): void {
@@ -2164,10 +2167,9 @@ const tabFrames = new TabFrameSender((params) => pair?.client?.request("host.tab
 const heldOffFallbacks = new Set<string>();
 /** Whether this program keeps its own fallback card for a card (B1), from the router's placement and what it draws. */
 function fallbackHere(cardId: string): boolean {
-  // A pairing approval is never drawn as a floating card (nor on the island): only in a window's strip, or in Settings; when
-  // no window is in front, a silent notification tells the person to open MOSS Code instead of raising or opening the window.
-  // (A headless or test run has no window the router could place it in: its own card is drawn offscreen for the test's press, as before.)
-  if (!headless && isOwnChange(cardId) && !ownChangeMayDraw(enginePlaces.get(cardId))) return false;
+  // Both "strip" and timed fallback would create a separate BrowserWindow.
+  // Pairing uses only the embedded confirmation in MOSS or Code's Devices page.
+  if (isOwnChange(cardId)) return false;
   return fallbackMayDraw(enginePlaces.get(cardId), fallbackHereOf(mountNow, islandGone()));
 }
 

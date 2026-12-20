@@ -79,7 +79,7 @@ export function MenuPanel({ preview }: { preview?: string }) {
     if (ready && bot) api.menuAction?.({ select: bot.id });
   }, [ready, bot?.id, api]);
   if (!view || !prefs) return null;
-  const cards = view.cards.filter(c => !c.bot || c.bot === bot?.id);
+  const cards = view.cards.filter(c => !c.own && (!c.bot || c.bot === bot?.id));
   const mood = cards.length ? "asking" : view.botsRun?.state === "paused" ? "asleep" : bot?.mood ?? "idle";
   const tint = makeBot(bot?.name ?? "MOSS", bot?.face as Parameters<typeof makeBot>[1]).color;
   return <div className="menu-bar-panel" ref={box} style={{ "--tint": tint } as CSSProperties}>

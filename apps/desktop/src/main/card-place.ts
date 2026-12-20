@@ -370,9 +370,8 @@ export class PlacementBook {
   }
 }
 
-/** Whether a change the person made themselves (a device added, a level changed) may have an own fallback card in this program: only once the router has
- *  placed it in a window (its strip or its conversation). Never on the island, never `elsewhere` (no floating card: a notification tells the person to open the window), never
- *  before it is placed. */
+/** The Code window hosting a device confirmation in Settings. A placement
+ * in MOSS belongs to that app alone. Neither creates a fallback window. */
 export function ownChangeMayDraw(placed: CardPlacement | undefined): boolean {
-  return placed !== undefined && placed.kind !== "island" && placed.kind !== "elsewhere";
+  return (placed?.kind === "strip" || placed?.kind === "conversation") && placed.program === "code";
 }

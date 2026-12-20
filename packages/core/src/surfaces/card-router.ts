@@ -98,30 +98,33 @@ export class EngineCardRouter implements CardRouter {
   }
 
   #placeOf(card: RoutedCard): CardPlacement {
+    // Device confirmations belong to an embedded window. Both programs refresh
+    // presence every three seconds. Recency here would unmount the sealed frame
+    // on every heartbeat and restart its pointer-entry and settling checks.
+    if (card.own === true) {
+      const open = this.#pairingWindow();
+      return open === undefined ? { kind: "elsewhere" } : { kind: "strip", program: open.program, window: open.w.window };
+    }
     const f = this.#focused();
     if (f) {
       const s = f.w.showing;
       const shows = s !== null && ((s.kind === "session" && card.session !== undefined && s.id === card.session) || (s.kind === "bot" && card.bot !== undefined && s.id === card.bot));
       return { kind: shows ? "conversation" : "strip", program: f.program, window: f.w.window };
     }
-    // A pairing card stays off the island. An open window
-    // of the product (the newest report's first visible one) draws it in its strip; with none, it waits.
-    if (card.own === true) {
-      const open = this.#open();
-      return open === undefined ? { kind: "elsewhere" } : { kind: "strip", program: open.program, window: open.w.window };
-    }
     return this.#host ? { kind: "island" } : { kind: "elsewhere" };
   }
 
-  /** The newest report's first visible window, focused or not. */
-  #open(): { program: WindowProgram; w: WindowPresence } | undefined {
-    let found: { program: WindowProgram; w: WindowPresence; seq: number } | undefined;
-    for (const r of this.#reports.values()) {
-      if (found !== undefined && r.seq < found.seq) continue;
-      const w = r.report.windows.find((x) => x.visible);
-      if (w !== undefined) found = { program: r.program, w, seq: r.seq };
+  /** Prefer MOSS's visible window, then Code's main window (Devices).
+   * A focus change alone must not tear down the four-word comparison. */
+  #pairingWindow(): { program: WindowProgram; w: WindowPresence } | undefined {
+    let code: WindowPresence | undefined;
+    for (const { program, report } of this.#reports.values()) {
+      const w = report.windows.find(x => x.visible && x.window === "main");
+      if (!w) continue;
+      if (program === "moss") return { program, w };
+      code = w;
     }
-    return found;
+    return code && { program: "code", w: code };
   }
 
   #place(): void {

@@ -483,7 +483,8 @@ describe("the words for where a card is and where a press came from", () => {
 });
 
 describe("a change the person made themselves (a device added)", () => {
-  test("has its own fallback card only once a window has it: never on the island, never elsewhere (no floating card and the window is not opened), never before it is placed", () => {
+  test("only a placement inside Code belongs to its Devices page", () => {
+    expect(ownChangeMayDraw({ kind: "strip", program: "moss", window: "main" })).toBe(false);
     expect(ownChangeMayDraw(undefined)).toBe(false);
     expect(ownChangeMayDraw({ kind: "island" })).toBe(false);
     expect(ownChangeMayDraw({ kind: "elsewhere" })).toBe(false);
