@@ -390,7 +390,7 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
           <div className="ma2-pair__row">
             <button type="button" className="text-button" data-pair-begin onClick={() => run(bridge().pairBegin())}>Show a code</button>
             <form className="ma2-pair__row" onSubmit={(e) => { e.preventDefault(); if (code.trim() !== "") { run(bridge().pairJoin(code.trim())); setCode(""); } }}>
-              <input className="field" aria-label="Code from another device" placeholder="Code from another device" value={code} onChange={(e) => setCode(e.target.value)} data-pair-code />
+              <input className="field" autoComplete="off" type="password" maxLength={4096} aria-label="Code from another device" placeholder="Code from another device" value={code} onChange={(e) => setCode(e.target.value)} data-pair-code />
               <button type="submit" className="text-button" data-pair-join disabled={code.trim() === ""}>Join</button>
             </form>
           </div>

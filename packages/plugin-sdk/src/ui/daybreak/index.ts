@@ -1,4 +1,5 @@
 // Both desktop roots use this before plugin frames exist. Keep it independent of React and the engine.
+import { glowStops } from "../faces/materials";
 import * as face from "../faces/living-bots";
 import * as shard from "../shards/shard-bots";
 
@@ -26,26 +27,9 @@ export function previewShard(picture: HTMLImageElement, design: (shard.MakeOptio
   picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(still ? svg.replaceAll(/animation:([^";]+)/g, "animation:$1 paused") : svg);
 }
 
-// Replace with look.material = "glow" when the faces kit owns this finish.
-function iconGlow(bot: face.Bot, life: face.Life, dark: boolean, id: string) {
-  const surface = dark ? "#1c1b19" : "#fcfbf7";
-  const dim = life.dim * (dark ? .28 : .40);
-  const stops = [0, .58, 1].map((offset, i) => {
-    const channels = [1, 3, 5].map((at) => {
-      const c = parseInt(bot.color.slice(at, at + 2), 16);
-      const value = Math.round(i === 0 ? .81 * c : i === 1 ? c : c + .36 * (255 - c));
-      return Math.round(value + (parseInt(surface.slice(at, at + 2), 16) - value) * dim);
-    });
-    return `<stop offset="${offset}" stop-color="rgb(${channels.join(",")})"/>`;
-  });
-  const fill = `<defs><radialGradient id="${id}" cx=".57" cy=".38" r=".61">${stops.join("")}</radialGradient></defs>`;
-  return face.botSVG(bot, { size: 150, scale: 1.04, life, label: "", dark, surface })
-    .replace(/<path fill="[^"]+"/, `${fill}<path fill="url(#${id})"`);
-}
-
 let serial = 0;
 const sparks = [[86,64,5],[251,47,7],[288,97,3],[120,29,3],[59,122,2],[275,153,4]] as const;
-export function sunrise(host: HTMLElement, product: Product, reaction: Reaction, still = false, preview?: { name: string; look: face.BotOptions }): () => void {
+export function sunrise(host: HTMLElement, product: Product, reaction: Reaction, still = false, preview?: { name: string; look: face.BotOptions & { material?: "flat" | "glow" } }): () => void {
   const id = "dawn" + ++serial;
   const dark = document.documentElement.dataset.theme === "dark" ||
     (!document.documentElement.dataset.theme && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
@@ -84,7 +68,16 @@ export function sunrise(host: HTMLElement, product: Product, reaction: Reaction,
     const mood = faceMood[reaction];
     const life = face.wake(bot, mood);
     for (let i = 0; i < (mood === "thinking" ? 82 : mood === "stuck" ? 39 : 27); i++) face.step(bot, life, 1/30);
-    hero.innerHTML = preview ? face.botSVG(bot, { size: 150, scale: 1.04, life, label: "", dark: !!dark }) : iconGlow(bot, life, !!dark, id);
+    const glow = !preview || preview.look.material === "glow";
+    const body = glow && bot.colorName === "gold" ? { ...bot, color: "#F6A217" } : bot;
+    const surface = dark ? "#1c1b19" : "#fcfbf7";
+    const drawing = face.botSVG(body, { size: 150, scale: 1.04, life, label: "", dark: !!dark, surface });
+    hero.dataset.material = glow ? "glow" : "flat";
+    if (glow) {
+      const [core, fill, rim] = glowStops(face.poseOf(body, life, 150, { dark: !!dark, surface }).fill);
+      const gradient = `<defs><radialGradient id="${id}" cx=".57" cy=".38" r=".61"><stop stop-color="${core}"/><stop offset=".58" stop-color="${fill}"/><stop offset="1" stop-color="${rim}"/></radialGradient></defs>`;
+      hero.innerHTML = drawing.replace(/<path fill="[^"]+"/, `${gradient}<path fill="url(#${id})"`);
+    } else hero.innerHTML = drawing;
     const start = performance.now();
     let last = start;
     const tick = (now: number) => {
@@ -105,7 +98,7 @@ export function sunrise(host: HTMLElement, product: Product, reaction: Reaction,
     };
     if (!calm && typeof requestAnimationFrame === "function") frame = requestAnimationFrame(tick);
   }
-  if (!calm) hero.classList.add("day-rise");
+  if (!calm && !preview) hero.classList.add("day-rise");
   return () => { if (frame) cancelAnimationFrame(frame); art.remove(); };
 }
 
@@ -117,7 +110,7 @@ export function connectionScreen(host: HTMLElement, app: Product, phase: Phase, 
   scene.className = "day-scene";
   const title = document.createElement("h1");
   title.setAttribute("role", "status");
-  const name = actions.environment?.() || "this computer";
+  const name = actions.environment?.() || "this environment";
   title.textContent = ({ connecting: "Connecting", slow: "Finding " + name, failed: "Can’t reach " + name, connected: "Connected" })[phase];
   const body = document.createElement("div");
   body.className = "day-body";
@@ -195,7 +188,7 @@ export const levels = [
 export const paths = [
   ["sign", "Sign in", "Use an existing provider sign-in"],
   ["key", "Use an API key", "Your provider may charge for use"],
-  ["local", "On this computer", "Check for local models"],
+  ["local", "On this environment", "Check for local models"],
 ] as const;
 export function pathHint(path: string, local?: Record<string, number>) {
   if (path === "local") {

@@ -631,6 +631,17 @@ for (const [themeAt, theme] of themes.entries()) {
     shotCount++;
     const frame = page.locator(`[data-story="${id}"] .g-frame`);
     await frame.scrollIntoViewIfNeeded();
+    const guide = frame.locator("iframe.guide-frame");
+    if (id.startsWith("daybreak/") && await guide.count()) {
+      await guide.evaluate((el, tone) => {
+        const url = new URL(el.src);
+        url.searchParams.set("theme", tone);
+        el.src = url.href;
+      }, theme);
+      const child = frame.frameLocator("iframe.guide-frame");
+      await child.locator(`html[data-theme="${theme}"] body[data-ready]`).waitFor({ timeout: 15000 });
+      await child.locator("body").evaluate(async () => { await Promise.all([...document.images].map(img => img.decode())); });
+    }
     // No story is shot with the pointer over something (a tab shaded by hover would read as selected): it rests at the page corner.
     await page.mouse.move(0, 0);
     let tabsAt;

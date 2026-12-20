@@ -2498,8 +2498,8 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
     }
     state = { ready: false, dismissed: false };
   }
-  const incomplete = ["model", "level", "sandbox", "done"].includes(guideProgress.current ?? "");
-  if (!guideOpens(state) && !(state.ready && !state.dismissed && (guideProgress.shared || incomplete))) return;
+  // A checkpoint is a manual resume position. An update never reopens a ready home.
+  if (!guideOpens(state, guideProgress.shared)) return;
   // The engine's offer to copy an old install's home comes first: the guide waits until it is answered.
   const copyOffered = [...homeCopyCards].some((id) => cardArrived.has(id));
   if (copyOffered) {

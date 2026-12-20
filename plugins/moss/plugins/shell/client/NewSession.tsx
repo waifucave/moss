@@ -87,7 +87,7 @@ export function NewSession({ onStarted, firstProject, initialChoice, layout = "p
       if (!live) return;
       const here = ((c as { computers?: { name: string; link?: string }[] } | undefined)?.computers ?? []).find((x) => x.link === "self")?.name;
       const list = agentsHere(((b as { backends?: never[] } | undefined)?.backends ?? []), here);
-      setAgents(list);
+      setAgents(firstProject ? list.filter(a => a.installed) : list);
       setLast(last as RecentChoices | undefined);
       const lastAgent = firstProject ? "moss-code" : (last as { backend?: string } | undefined)?.backend;
       setAgent((was) => was ?? list.find((a) => a.installed && a.id === lastAgent)?.id ?? list.find((a) => a.installed)?.id);
@@ -146,9 +146,10 @@ export function NewSession({ onStarted, firstProject, initialChoice, layout = "p
         {firstProject && <div className="cl-first-sun"><SessionShard size={76} /></div>}
         <h1 className="cl-new-session__title">{firstProject ? "Where shall we work?" : S.newSession}</h1>
         <p className="cl-new-session__detail">{firstProject ? "Choose a folder you trust. Other agents may need their own sign-in." : S.newSessionDetail}</p>
+        {firstProject && <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />}
         <AgentList agents={agents} value={agent} onChange={setAgent} />
         {agent !== undefined && <ModelRow agent={agents?.find((a) => a.id === agent)?.name ?? agent} options={options[agent]} value={choice} onChange={(v) => setMade({ agent, ...v })} />}
-        <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />
+        {!firstProject && <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />}
         <div className="cl-new-session__actions">
           <StartButton disabled={!ready} onStart={() => void start()} />
         </div>

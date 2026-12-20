@@ -90,3 +90,34 @@ test("the model picker changes effort inline and Use this saves the live shard b
   await wait();
   host.remove();
 });
+
+test("provider terms gate the inline sign-in and the chosen approval level goes through the guide call", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const writes: unknown[] = [];
+  let connected = false;
+  const call = async (name: string, args?: unknown) => {
+    if (name === "welcome.setup") return { ready: connected, providers: connected ? ["studio"] : [], dismissed: true, default: { model: "studio/text" } };
+    if (name === "welcome.providers") return { providers: [{ id: "studio", name: "Studio", terms: { text: "Provider terms" }, auth: [{ index: 0, method: "oauth-pkce", state: connected ? "signed-in" : "signed-out" }] }] };
+    if (name === "welcome.signIn") { writes.push(args); connected = true; return { opened: false }; }
+    if (name === "welcome.models") return { models: [{ id: "studio/text", name: "Text", provider: "studio", providerName: "Studio" }] };
+    if (name === "welcome.level") { if (args) writes.push(args); return { level: "ask-risky" }; }
+    return undefined;
+  };
+  await showWelcome(host, k => k, call, () => {}, undefined, true);
+  const press = async (selector: string) => {
+    host.querySelector<HTMLElement>(selector)!.click();
+    await new Promise(resolve => setTimeout(resolve, 25));
+  };
+  expect(host.querySelector<HTMLButtonElement>("[data-moss-signin]")?.disabled).toBe(true);
+  await press("[data-moss-terms]");
+  await press("[data-moss-signin]");
+  await press("[data-moss-welcome=next]");
+  await press("[data-moss-welcome=next]");
+  await press(".day-choice:last-child");
+  await press("[data-moss-welcome=level]");
+  expect(writes).toEqual([{ id: "studio", index: 0 }, { level: "read-only" }]);
+  unmountCreator(host);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  host.remove();
+});

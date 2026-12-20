@@ -7,7 +7,7 @@ import type { ConversationPage, MossBridge, MossView } from "../src/shared/view"
 
 GlobalRegistrator.register();
 // The kit draws on a canvas, which happy-dom has none of: a 2D context that draws nothing.
-const noop = new Proxy({}, { get: () => () => undefined });
+const noop = new Proxy({}, { get: (_, key) => key === "createRadialGradient" ? () => ({ addColorStop() {} }) : () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
@@ -710,6 +710,58 @@ describe("the setup guide (2026-11-20)", () => {
       expect(r.container.querySelector("[data-setup-step]")).toBeNull();
       r.unmount();
     }
+  });
+
+  test("a ready home ignores every saved guide position on launch", async () => {
+    for (const checkpoint of ["level", "done", "face", "finished"]) {
+      const r = await withGuide(view({ firstRun: true, checkpoint, setup: { ...NOT_SET, ready: true, missing: [] } }), {});
+      expect(r.container.querySelector("[data-setup-step]")).toBeNull();
+      r.unmount();
+    }
+  });
+
+  test("the guide shows the device controls and saves the chosen face with the new bot", async () => {
+    const { SetupGuide } = await import("../src/window/setup/SetupGuide");
+    const writes: unknown[] = [];
+    const b = stub(view(), { waiting: true });
+    b.createBot = async (name, model, face) => { writes.push({ name, face }); return { ok: true, id: "pip" }; };
+    b.pairBegin = async () => { writes.push("begin"); return { ok: true }; };
+    window.moss = b;
+    const r = render(h(SetupGuide, { firstRun: true, setup: undefined, botName: "MOSS", initialStep: "done", onClose() {}, onDone() {} }));
+    const click = async (selector: string) => act(async () => { fireEvent.click(r.container.querySelector(selector)!); });
+    await click("[data-setup=devices]");
+    expect(r.container.querySelector("[data-pair-code]")?.getAttribute("type")).toBe("password");
+    expect(writes).toEqual([]);
+    await click("[data-pair-begin]");
+    await click("[data-setup=return]");
+    await click("[data-setup=create-choice]");
+    fireEvent.change(r.container.querySelector('[aria-label="Bot name"]')!, { target: { value: "Pip" } });
+    await click("[data-shape=drop]");
+    await click("[data-color=gold]");
+    await click("[data-eyes=calm]");
+    await click("[data-material=glow]");
+    expect(r.container.querySelector(".day-hero")?.getAttribute("data-material")).toBe("glow");
+    await click("[data-setup=create]");
+    expect(writes).toEqual(["begin", { name: "Pip", face: { shape: "drop", color: "gold", eyes: "calm", material: "glow" } }]);
+    r.unmount();
+  });
+
+  test("the guide requests only the chosen local approval level", async () => {
+    const { SetupGuide } = await import("../src/window/setup/SetupGuide");
+    const b = stub(view(), { waiting: true });
+    const writes: string[][] = [];
+    b.settings = async () => ({ account: "waiting", signIns: "waiting", devices: [], computers: [{ name: "Away", level: "read-only" }, { name: "Here", level: "ask-risky", self: true }] });
+    b.setLevel = async (name, level) => { writes.push([name, level]); return true; };
+    window.moss = b;
+    const r = render(h(SetupGuide, { firstRun: true, setup: undefined, botName: "MOSS", initialStep: "level", onClose() {}, onDone() {} }));
+    await act(async () => { await new Promise(res => setTimeout(res, 15)); });
+    const choices = r.container.querySelectorAll(".day-choice");
+    expect(choices.length).toBe(3);
+    fireEvent.click(choices[1]!);
+    expect(writes).toEqual([]);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-setup=level]")!); });
+    expect(writes).toEqual([["Here","ask"]]);
+    r.unmount();
   });
 
   test("the terms come before a provider's way in", async () => {
