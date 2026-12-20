@@ -12,7 +12,7 @@ if (!pageArg || !outArg) {
   console.error("usage: node shoot.mjs <page> <out>");
   process.exit(2);
 }
-const STORIES = ["scene", "project", "project-new", "shard-moods", "bots-busy", "new-agents", "wave", "still", "open", "bot", "plus", "plus-model", "plus-folder", "many", "empty", "focus", "corner"];
+const STORIES = ["scene", "project", "project-new", "shard-moods", "bots-busy", "new-agents", "wave", "still", "open", "bot", "plus", "plus-model", "plus-folder", "many", "empty", "focus"];
 const browser = await chromium.launch();
 const problems = [];
 for (const theme of ["light", "dark"]) {
@@ -22,7 +22,7 @@ for (const theme of ["light", "dark"]) {
     page.on("pageerror", (e) => problems.push(`${theme}/${story}: ${e.message}`));
     page.on("console", (m) => { if (m.type() === "error") problems.push(`${theme}/${story}: ${m.text()}`); });
     await page.goto(`${pathToFileURL(resolve(pageArg)).href}#story=${story}&theme=${theme}&bare=1&freeze=1`);
-    await page.waitForSelector(".cv, .cv-corner", { timeout: 20_000 });
+    await page.waitForSelector(".cv", { timeout: 20_000 });
     await page.waitForTimeout(story === "wave" ? 1_500 : 400);
     const shot = await page.screenshot({ path: join(resolve(outArg), theme, `${story}.png`) });
     // The same picture record as the shell, so both views can be reviewed if another story fails.

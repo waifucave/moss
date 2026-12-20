@@ -6,7 +6,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { SAMPLE_SESSION_SCENE, type SessionSceneStep } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { fakeCore, playSessionScene, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { CanvasBar, CanvasCorner, CanvasStart, type CanvasStartProps } from "../client/entry";
+import { CanvasBar, CanvasStart, type CanvasStartProps } from "../client/entry";
 import { BACKENDS, FOLDERS, LAST_LINES, manySessions, OPTIONS, RECENT } from "./fixtures";
 
 export interface Story {
@@ -271,16 +271,5 @@ export const STORIES: Story[] = [
   },
   { id: "closeup", title: "A running block, close", notes: "Claude Code's block while it runs, centred.", render: () => <World scene={PALETTE} at={9_500} live={false} params={{ session: "s_a" }} /> },
   { id: "closeup-gemini", title: "A two-colour agent running, close", render: () => <World scene={PALETTE} at={9_500} live={false} params={{ session: "s_g" }} /> },
-  { id: "focus", title: "From a tab's corner", notes: "The canvas opened for one session: its block centred.", render: () => <World scene={SAMPLE_SESSION_SCENE} at={9_500} live={false} params={{ session: "s_d" }} /> },
-  {
-    id: "corner", title: "The tab's corner switch", notes: "In a session tab's top corner, beside the shell's own controls.",
-    render: () => (
-      <div className="g-tab">
-        <span className="g-tab__title">Fix the login flow</span>
-        <TestLayer runtime={runtimeWith({ api: () => ({}) })} pluginId="moss/canvas" entry="canvas-corner" spot="session.corner">
-          <CanvasCorner props={{ session: "s_a", kind: "coding", navigate: () => undefined }} />
-        </TestLayer>
-      </div>
-    ),
-  },
+  { id: "focus", title: "From the fixed canvas tab", notes: "The canvas opened for one session: its block centred.", render: () => <World scene={SAMPLE_SESSION_SCENE} at={9_500} live={false} params={{ session: "s_d" }} /> },
 ];

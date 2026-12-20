@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SAMPLE_SESSION_SCENE, type SessionSceneStep } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { fakeCore, playSessionScene, runtimeWith, TestLayer, type FakeCore } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { CanvasBar, CanvasCorner, CanvasStart, type ShellRoute } from "../client/entry";
+import { CanvasBar, CanvasStart, type ShellRoute } from "../client/entry";
 import { BACKENDS, FOLDERS, LAST_LINES, OPTIONS, RECENT } from "../gallery/fixtures";
 
 afterEach(() => cleanup());
@@ -544,16 +544,10 @@ test("+ before the engine serves agent.recent: no folder dialog opens; the folde
   expect((within(panel).getByRole("button", { name: "Create session" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
-describe("the tab's corner", () => {
-  test("switches to the canvas with that session's block in view", () => {
-    const routes: ShellRoute[] = [];
-    render(
-      <TestLayer runtime={runtimeWith({ api: () => ({}) })} pluginId="moss/canvas" entry="canvas-corner" spot="session.corner">
-        <CanvasCorner props={{ session: "s_a", kind: "coding", navigate: (r) => routes.push(r) }} />
-      </TestLayer>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Show on the canvas" }));
-    expect(routes).toEqual([{ route: "start", params: { session: "s_a" } }]);
+describe("the fixed canvas tab", () => {
+  test("returning from an ended session reveals its folded block", async () => {
+    mount({ playedTo: 20_000, params: { session: "s_d" } });
+    await waitFor(() => expect(block("s_d")?.getAttribute("data-motion")).toBe("ended"));
   });
 
   test("the canvas opened for a session centres its block", async () => {
