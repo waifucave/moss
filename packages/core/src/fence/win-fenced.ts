@@ -1914,7 +1914,9 @@ export function winFencedSpawner(o: {
           try { if (m !== undefined) await liftDeadHolders([m], new Set([principal]), (p) => mine.has(p)); } finally { letGo(principal); }
         };
         if ((deps.startReapMs ?? 30_000) > 0) {
-          await reapAllConfirmed({ ownerSid: deps.ownerSid, leasesDir: deps.leasesDir, exec: async (argv) => ({ code: (await deps.exec(argv, { timeoutMs: 30_000 })).code }), readFile: deps.readFile, writeFile: deps.writeFile },
+          await reapAllConfirmed({ ownerSid: deps.ownerSid, leasesDir: deps.leasesDir, exec: async (argv) => ({ code: (await deps.exec(argv, { timeoutMs: 30_000 })).code }),
+            readFile: (path) => deps.readFileLater ? during("win fence: read reap confirmation", () => deps.readFileLater!(path)) : deps.readFile(path),
+            writeFile: deps.writeFile },
             asked.map((m) => m.principal), deps.startReapMs ?? 30_000, done);
           // The accounts whose word did not come: their stamps stay (said once each), and their locks are let go.
           for (const m of asked) if (mine.has(m.principal)) {
