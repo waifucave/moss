@@ -58,7 +58,7 @@ import { pathWithin } from "./fold";
 import { foldedSpelling, insideFolded, UNJUDGEABLE, type SpellingOptions } from "./spelling";
 import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { open as openAsync, readFile as readFileAsync } from "node:fs/promises";
+import { mkdir as mkdirAsync, open as openAsync, readFile as readFileAsync, rm as rmAsync } from "node:fs/promises";
 import { dirname, join, win32 } from "node:path";
 import { CWD_UNUSABLE_LINE, explainLauncherCwd, launcherNeverStarted } from "./win-launch-errors";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -90,7 +90,7 @@ import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registry
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { launcherProblemLater } from "./windows-launcher";
 import { findGitBash, gitBashSourcesFor, type GitBashSources } from "./git-bash";
-import { blocking, point } from "../loop-watch";
+import { blocking, during, point } from "../loop-watch";
 /** Whether the person (this process) can change a file's permissions (WRITE_DAC): the test for a moved store's credential file a
  *  deny can be stamped on. `fs.access(W_OK)` on Windows reads only the read-only attribute, never the ACL, so the file is opened
  *  for WRITE_DAC itself; only "access denied" is a no (`canChangePermissions`: a lock is tried again, then the stamp decides and a failed
@@ -2516,8 +2516,13 @@ export function winFencedSpawner(o: {
         // Rule 6: the command's home is a folder of its own inside its temp folder, made now and removed after it,
         // so what a tool keeps in its home (a git config, a cache) goes with the command too.
         runHome = win32.join(temp, `.moss-home-${randomBytes(6).toString("hex")}`);
-        const runHomeWhy = blocking("win fence: run home made", () => {
-          try { mkdirSync(win32.join(runHome!, "AppData", "Roaming"), { recursive: true }); mkdirSync(win32.join(runHome!, "AppData", "Local"), { recursive: true }); mkdirSync(commandRLibrary(runHome!), { recursive: true }); return null; }
+        const runHomeWhy = await during("win fence: run home made", async () => {
+          try {
+            await mkdirAsync(win32.join(runHome!, "AppData", "Roaming"), { recursive: true });
+            await mkdirAsync(win32.join(runHome!, "AppData", "Local"), { recursive: true });
+            await mkdirAsync(commandRLibrary(runHome!), { recursive: true });
+            return null;
+          }
           catch (e) { return e instanceof Error ? e.message : String(e); }
         });
         if (runHomeWhy !== null) return refuse(`its home folder ${runHome} can't be made (${runHomeWhy})`);
@@ -2891,7 +2896,11 @@ export function winFencedSpawner(o: {
         lease.release();
         heldNow.delete(lease.principal);
         letGoAtRemade(lease.principal, usedGen, releaseReads === null ? [] : [releaseReads]);
-        if (runHome !== null) { const gone = runHome; blocking("win fence: run home removed", () => { try { rmSync(gone, { recursive: true, force: true }); } catch { /* best effort: it is in the command's own temp */ } }); }
+        if (runHome !== null) {
+          const gone = runHome;
+          await during("win fence: run home removed", () => rmAsync(gone, { recursive: true, force: true }))
+            .catch(() => { /* best effort: it is in the command's own temp */ });
+        }
         point("win fence: command let go");
         // Rule 9: the principal's profile and hive go now, before another command takes it (the reset task, SYSTEM; it ends every process of the
         // account and checks that none remains before it writes the new generation). The account's stamps come off then.

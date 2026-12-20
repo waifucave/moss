@@ -12,10 +12,11 @@
 // It exists because a run on a 3-core runner lost its app (the daemon ends an app that doesn't answer `app.ping` for 15 s)
 // about one run in three, and nothing kept said whether the app or the runner stopped. Nothing here changes what a row
 // does; every command it runs reads state (`ps` names, never arguments or environments).
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cpus, loadavg } from "node:os";
+import { cpus, freemem, loadavg, totalmem } from "node:os";
+import { appendFile } from "node:fs/promises";
 
 export const diagnosing = (): boolean => process.env.GITHUB_ACTIONS === "true" || process.env.MOSS_ACCEPT_DIAGNOSE === "1";
 
@@ -216,11 +217,55 @@ export function watchAppStall(o: StallOptions): () => void {
   return stop;
 }
 
+/** Sample the engine's initial thread independently of both JavaScript loops.
+ *  Windows can report a page-in, a ready thread waiting for CPU, or an OS
+ *  wait even when no JavaScript span ran. Times line up with the loop log.
+ *  Read only the process this run started. No arguments or environment. */
+export function watchWindowsThread(pid: number, file: string): void {
+  if (process.platform !== "win32" || !Number.isSafeInteger(pid) || pid <= 0) return;
+  const script = `
+    $ErrorActionPreference = 'Stop'
+    $p = [Diagnostics.Process]::GetProcessById(${pid})
+    $t = $p.Threads | Sort-Object StartTime | Select-Object -First 1
+    $tid = $t.Id
+    while (!$p.HasExited) {
+      $p.Refresh()
+      $t = $p.Threads | Where-Object Id -eq $tid | Select-Object -First 1
+      if (!$t) { break }
+      $state = [string]$t.ThreadState
+      if ($state -eq 'Wait') { $state += '/' + [string]$t.WaitReason }
+      [Console]::WriteLine(('{0:o} {1} cpu_ms={2} rss_mib={3}' -f [DateTime]::UtcNow,$state,$t.TotalProcessorTime.TotalMilliseconds,[int]($p.WorkingSet64 / 1MB)))
+      Start-Sleep -Milliseconds 500
+    }`;
+  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+    windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
+  });
+  child.on("error", () => { /* diagnostics only */ });
+  child.stdout?.on("data", (chunk: Buffer) => { void appendFile(file, chunk).catch(() => undefined); });
+}
+
 /** Every 10 s, one line in `<logs>/runner.log`: the time, the load, the memory pressure and the three busiest processes (names only),
  *  so a row that failed at a moment can be read against how busy the machine was then. Returns a function that stops it. */
 export function startRunnerLog(logs: string): () => void {
   mkdirSync(logs, { recursive: true });
   const file = join(logs, "runner.log");
+  if (process.platform === "win32") {
+    // Git Bash's ps rejects procps flags. Launching it synchronously also
+    // blocks the acceptance app's heartbeat while Windows starts a process.
+    // Read system counters in place, and keep disk writes off the event loop.
+    let stopped = false;
+    const sample = async () => {
+      const busy = await cpuBusy();
+      if (stopped) return;
+      const mib = (bytes: number) => Math.round(bytes / 2 ** 20);
+      await appendFile(file, `${new Date().toISOString()} CPU ${Math.round(busy * 100)}% free ${mib(freemem())} of ${mib(totalmem())} MiB harness RSS ${mib(process.memoryUsage().rss)} MiB\n`);
+    };
+    const tick = () => { void sample().catch(() => { /* the run folder may already be gone */ }); };
+    tick();
+    const timer = setInterval(tick, 10_000);
+    timer.unref?.();
+    return () => { stopped = true; clearInterval(timer); };
+  }
   const line = (): void => {
     // macOS's ps sorts with -r; procps (Linux) with --sort.
     const busiest = run("ps", process.platform === "darwin" ? ["-A", "-r", "-o", "pcpu=,comm="] : ["-A", "--sort=-pcpu", "-o", "pcpu=,comm="], 3_000).split("\n").slice(0, 3).map((l) => l.trim().replace(/\/[^\s]*\//g, "")).join(" | ");

@@ -105,7 +105,7 @@ import { entryDifference } from "./entry-compare";
 import { holdCard } from "./hold-card";
 import { cardLogLines, loadNote, pressDiagnosisLine, recentIslandLines, sealedFrameLine, type PressSeen } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
-import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines } from "./stall-watch";
+import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines, watchWindowsThread } from "./stall-watch";
 import { helloTimedOutOnce, helloTimingLines, silenceReport } from "./ping-silences";
 // lane HS
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
@@ -657,6 +657,9 @@ function startChild(name: string, cmd: string, args: string[], env: Record<strin
   closeSync(fd);
   children.push({ name, proc });
   if (diagnosing() && /^daemon/.test(name)) proc.once("exit", () => printLoopLines(name, log, env.MOSS_HOME));
+  if (diagnosing() && process.platform === "win32" && env.MOSS_TEST_MOUNT_TRACE === "1" && proc.pid !== undefined && /^daemon/.test(name)) {
+    watchWindowsThread(proc.pid, join(logs, `thread-${name}.txt`));
+  }
   // On a CI runner: an app (one with a DevTools port) that stops answering for 2 s is looked at while it is stuck (stall-watch.ts).
   const port = /--remote-debugging-port=(\d+)/.exec(args.join(" "))?.[1];
   if (diagnosing() && port !== undefined && proc.pid !== undefined) watchAppStall({ name, pid: proc.pid, port: Number(port), logs, say, alive: () => alive(proc) });

@@ -146,7 +146,7 @@ export function spawnWinHelper(argv: readonly string[]): WinHelper {
     pid: child.pid,
     running: () => child.exitCode === null && child.signalCode === null,
     exit,
-    write: (b) => { try { child.stdin?.write(b); } catch { /* gone */ } },
+    write: (b) => { try { blocking("live folder helper: write to pipe", () => child.stdin?.write(b)); } catch { /* gone */ } },
     onData: (fn) => { child.stdout?.on("data", (b: Buffer) => fn(new Uint8Array(b))); },
     stderr: () => err,
     onLine: (fn) => { lineFns.push(fn); },
