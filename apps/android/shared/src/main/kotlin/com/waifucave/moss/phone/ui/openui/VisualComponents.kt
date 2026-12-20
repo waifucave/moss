@@ -328,7 +328,7 @@ fun VaButton(label: String, action: OpenUIActionPlan? = null, variant: VaButtonV
     val block = LocalVisualBlock.current
     val form = LocalVisualForm.current
     val trigger = LocalOpenUITrigger.current
-    val primary = (variant ?: if (form != null) VaButtonVariant.primary else VaButtonVariant.secondary) == VaButtonVariant.primary
+    val primary = (variant ?: if (form?.buttons == 1) VaButtonVariant.primary else VaButtonVariant.secondary) == VaButtonVariant.primary
     val on = block.pressable(label)
     // A primary button is filled with its own colour, else the card's accent, else the text's colour; a secondary one is
     // outlined in its own colour only. The fill determines the ink.
