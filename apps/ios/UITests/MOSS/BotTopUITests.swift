@@ -114,11 +114,11 @@ final class BotTopUITests: XCTestCase {
         XCTAssertGreaterThan(matching, 100, "the rendered face uses the saved mint colour")
     }
 
-    func testFaceTapOpensRoutinesAndHoldOpensSettings() throws {
+    func testFaceTapOpensRoutinesAndReturnsToChat() {
         let app = launch()
         let face = element(app, "bot-top-name")
         XCTAssertTrue(face.waitForExistence(timeout: 30))
-        face.tap()
+        face.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).tap()
         XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 10))
         let routine = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary'")).firstMatch
         XCTAssertTrue(routine.waitForExistence(timeout: 10))
@@ -126,7 +126,15 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 10))
         app.segmentedControls["phone-tabs"].buttons["Chat"].tap()
         XCTAssertTrue(app.navigationBars["Routines"].waitForNonExistence(timeout: 10))
-        face.press(forDuration: 0.8)
+        XCTAssertTrue(face.waitForExistence(timeout: 10))
+    }
+
+    func testHoldFaceChangesTheHeaderAndDrawerWithoutRelaunch() throws {
+        let app = launch()
+        let face = element(app, "bot-top-name")
+        XCTAssertTrue(face.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.scrollViews["conversation-transcript"].firstMatch.waitForExistence(timeout: 15))
+        face.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).press(forDuration: 0.8)
         let look = app.segmentedControls.buttons["Look"].firstMatch
         XCTAssertTrue(look.waitForExistence(timeout: 10))
         XCTAssertTrue(look.isSelected)
