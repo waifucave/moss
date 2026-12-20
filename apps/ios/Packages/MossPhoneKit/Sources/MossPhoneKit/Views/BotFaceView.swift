@@ -98,6 +98,7 @@ public struct BotFaceView: View {
     private func animate(_ playback: Playback) async {
         guard playback.active else { return }
         let id = key
+        let interval = Self.frameInterval(mood: playback.mood)
         var last: Double?
         func draw(_ time: Double) async {
             let dt = min(1.5, max(0, time - (last ?? time)))
@@ -107,29 +108,18 @@ public struct BotFaceView: View {
                     dark: playback.dark, dt: dt), !Task.isCancelled, id == key else { return }
             frame = next
             #if DEBUG
-            FaceProbe.shared.record(id: id, dt: dt, active: playback.playing)
+            FaceProbe.shared.record(id: id, dt: dt, active: playback.playing, interval: interval)
             #endif
         }
 
         // A still frame also warms the rail before its first reveal.
         await draw(CACurrentMediaTime())
         guard playback.playing, !Task.isCancelled else { return }
-        let interval = Self.frameInterval(mood: playback.mood)
-        if interval >= 0.5 {
-            var next = ContinuousClock.now
-            while !Task.isCancelled {
-                next = next.advanced(by: .seconds(interval))
-                do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
-                await draw(CACurrentMediaTime())
-                if next < ContinuousClock.now.advanced(by: .seconds(-interval)) { next = .now }
-            }
-        } else {
-            let subscription = UUID()
-            defer { FaceDisplayClock.shared.stop(subscription) }
-            for await time in FaceDisplayClock.shared.ticks(subscription) {
-                if Task.isCancelled { return }
-                await draw(time)
-            }
+        let subscription = UUID()
+        defer { FaceDisplayClock.shared.stop(subscription) }
+        for await time in FaceDisplayClock.shared.ticks(subscription, interval: interval) {
+            if Task.isCancelled { return }
+            await draw(time)
         }
     }
 

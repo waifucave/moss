@@ -76,36 +76,68 @@ actor FaceAnimator {
 
 }
 
-/// Only active faces subscribe. Slow frames replace a pending tick instead of
-/// queuing an ever-growing animation backlog on the phone.
+/// Keep the phase of a face across refresh-rate changes. A missed deadline produces
+/// one fresh pose, never a burst of stale poses on the next display callback.
+struct FaceCadence {
+    let interval: Double
+    private var next: Double?
+    init(interval: Double) { self.interval = interval }
+
+    mutating func due(_ timestamp: Double) -> Bool {
+        let deadline = next ?? timestamp
+        let elapsed = timestamp + 0.0005 - deadline
+        guard elapsed >= 0 else { return false }
+        next = deadline + (floor(elapsed / interval) + 1) * interval
+        return true
+    }
+}
+
 @MainActor
 final class FaceDisplayClock: NSObject {
     static let shared = FaceDisplayClock()
+    private final class Listener {
+        var cadence: FaceCadence
+        let stream: AsyncStream<Double>.Continuation
+        init(interval: Double, stream: AsyncStream<Double>.Continuation) {
+            cadence = FaceCadence(interval: interval)
+            self.stream = stream
+        }
+    }
     private var link: CADisplayLink?
-    private var listeners: [UUID: AsyncStream<Double>.Continuation] = [:]
+    private var listeners: [UUID: Listener] = [:]
 
-    func ticks(_ id: UUID) -> AsyncStream<Double> {
+    func ticks(_ id: UUID, interval: Double) -> AsyncStream<Double> {
         let (stream, continuation) = AsyncStream<Double>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        listeners[id] = continuation
+        listeners[id] = Listener(interval: interval, stream: continuation)
         if link == nil {
             let display = CADisplayLink(target: self, selector: #selector(tick(_:)))
-            display.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
             display.add(to: .main, forMode: .common)
             link = display
         }
+        updateRate()
         return stream
     }
 
-    func stop(_ id: UUID) {
-        listeners.removeValue(forKey: id)?.finish()
-        if listeners.isEmpty {
+    private func updateRate() {
+        guard let fastest = listeners.values.map({ $0.cadence.interval }).min() else {
             link?.invalidate()
             link = nil
+            return
         }
+        let fps = Float((1 / fastest).rounded())
+        link?.preferredFrameRateRange = CAFrameRateRange(minimum: min(30, fps), maximum: fps, preferred: fps)
+    }
+
+    func stop(_ id: UUID) {
+        listeners.removeValue(forKey: id)?.stream.finish()
+        updateRate()
     }
 
     @objc private func tick(_ display: CADisplayLink) {
-        for listener in listeners.values { listener.yield(display.targetTimestamp) }
+        let time = display.targetTimestamp
+        for listener in listeners.values where listener.cadence.due(time) {
+            listener.stream.yield(time)
+        }
     }
 }
 
@@ -122,12 +154,12 @@ final class FaceProbe {
     @ObservationIgnored private var late = 0
     @ObservationIgnored private var longest = 0.0
 
-    func record(id: String, dt: Double, active: Bool) {
+    func record(id: String, dt: Double, active: Bool, interval: Double) {
         guard enabled, active, dt > 0 else { return }
         counts[id, default: 0] += 1
         if dt < 0.45 {
             samples += 1
-            if dt > 0.0335 { late += 1 }
+            if dt > interval * 1.5 + 0.0005 { late += 1 }
             longest = max(longest, dt)
         }
         let now = CACurrentMediaTime()
