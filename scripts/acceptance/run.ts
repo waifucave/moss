@@ -141,7 +141,7 @@ import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
 import { EDITOR_LOOK_STEP, editorLookStep } from "./editor-look-step";
 import { MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
-import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep, withPreviewDeviceUnit } from "./preview-device-step";
+import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep, previewHardwareUnit } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
 import { SECOND_PROVIDER, SETUP_STEPS, setupUnit } from "./setup-step";
@@ -6660,7 +6660,6 @@ async function keyedSession(c: MossClient): Promise<string> {
 async function unitsRun(app: { exe: string; args: string[] }, allIds: readonly UnitId[]): Promise<void> {
   // The moss unit alone: its daemon is the home's first, with the records as the bots' source. Beside other units it is a
   // run of its own after them (shards.ts `homePlan`, `ownHome`): its own temp home, never the one they used.
-  if (allIds.length === 1 && allIds[0] === "preview-device") return withPreviewDeviceUnit(() => otherUnitsRun(app, allIds));
   if (allIds.length === 1 && allIds[0] === "moss") return mossRun(true);
   // The setup unit alone: a fresh home with no provider and no default model, both apps over it.
   if (allIds.length === 1 && allIds[0] === "setup") return setupRun(app);
@@ -10344,6 +10343,12 @@ try {
     console.error("acceptance: WARNING: the keychain search list differs from before the run");
     code = 2;
   }
+}
+// Keep the app's card, headless, log and cleanup checks intact before the hosted
+// Mac uses its limited memory for the Simulator and the just-approved helper.
+if (shardUnits?.includes("preview-device")) {
+  try { await previewHardwareUnit(); }
+  catch (err) { console.error("acceptance: preview hardware failed: " + why(err)); code = 1; }
 }
 // One row per step (a --cold-start run: the cold-start row alone); a step recorded twice reads FAIL (steps.ts).
 rows.splice(0, rows.length, ...finishTable(rows, STEPS, craftOut !== undefined ? [] : oldHalf ? oldHalfRowNumbers() : coldOnly ? stepNumber(FULL_STEPS, COLD_START_STEP) : stageOnly ? stepNumber(FULL_STEPS, STAGE_STEP) : workshopOnly ? stepNumber(FULL_STEPS, WORKSHOP_STEP) : tabFlashOnly ? stepNumber(FULL_STEPS, TAB_FLASH_STEP) : codeAdapterOnly ? stepNumber(FULL_STEPS, CODE_ADAPTER_STEP) : thirdPartyOnly ? stepNumber(FULL_STEPS, THIRD_PARTY_MODEL_STEP) : oauthOnly ? stepNumber(FULL_STEPS, OAUTH_SIGN_IN_STEP) : browserOnly ? stepNumber(FULL_STEPS, BROWSER_STEP) : routineOnly ? stepNumber(FULL_STEPS, SCHEDULED_ROUTINE_STEP) : botRecordsOnly ? stepNumber(FULL_STEPS, BOT_RECORDS_STEP) : installOnly ? [1, 2, 3, 4, 5] : manifestOnly ? [1, 2, 3, 4, stepNumber(FULL_STEPS, MANIFEST_FIELDS_STEP), FULL_STEPS.findIndex((x) => x.startsWith(CLI_PREFIX)) + 1] : onlyUi !== undefined ? uiRowNumbers(onlyUi) : appRowsOnly !== undefined ? appRowsOnly.map((n) => stepNumber(FULL_STEPS, n)) : undefined));

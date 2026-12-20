@@ -13,7 +13,7 @@ function tool(name: string, description: string, fields: Record<string, unknown>
   const properties = name === "PreviewDevices" ? {} : { udid: string, ...fields };
   return { name, description, inputSchema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false } };
 }
-const tools = [
+export const tools = [
   tool("PreviewDevices", "List available iOS simulators with their UDIDs and boot state."),
   tool("PreviewBoot", "Start a stopped iOS simulator and wait until ready."),
   tool("PreviewInstall", "Install a Simulator build using its absolute .app path on this Mac.", { path: string }),
