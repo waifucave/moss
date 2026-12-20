@@ -50,10 +50,10 @@ interface Rig {
   press(card: string, opts?: { fresh?: boolean | "none"; pressed?: boolean; frame?: string }): string;
 }
 
-async function rig(opts: { register?: boolean; surface?: "moss" | "code" } = {}): Promise<Rig> {
+async function rig(opts: { pairCard?: boolean; register?: boolean; surface?: "moss" | "code" } = {}): Promise<Rig> {
   const h = mkdtempSync(join(tmpdir(), "ma-"));
   homes.push(h);
-  const e = await startFakeEngine({ home: h });
+  const e = await startFakeEngine({ home: h, pairCard: opts.pairCard });
   closers.push(() => e.close());
   const client = (await dial(daemonEndpoint(h)))!;
   closers.push(() => client.close());
@@ -115,6 +115,26 @@ describe("MOSS's answer key", () => {
 });
 
 describe("a press on a card MOSS draws", () => {
+  test("a device confirmation keeps its original sealed frame over presence refreshes and accepts one settled press", async () => {
+    const r = await rig({ pairCard: true });
+    await r.engine.pairBegin("juniper");
+    await until(() => r.engine.view().cards.some(c => c.own));
+    const id = r.engine.view().cards.find(c => c.own)!.id;
+    const token = r.sealed.mint(id, OWN_ELEMENT, { parent: PARENT }, WIN)!.token;
+    expect(r.sealed.serve(token)?.windowId).toBe(WIN);
+    for (let tick = 0; tick < 30; tick++) {
+      await r.client.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "juniper" } }] });
+      expect(r.engine.view().cards.some(c => c.id === id)).toBe(true);
+      expect(r.sealed.windowOf(token)).toBe(WIN);
+    }
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    press1(r.sealed, token);
+    r.record.mouseDown(WIN);
+    r.record.frameSaw(WIN, FRAME);
+    expect(await go(r, token, "approve")).toEqual({ accepted: true });
+    expect(r.e.answered().filter(answer => answer.id === id)).toEqual([{ id, option: "approve", program: "moss" }]);
+  }, 10000);
+
   test("taken: the engine checks MOSS's signature and the card resolves", async () => {
     const r = await rig();
     expect(await go(r, r.press("card_juniper_book"))).toEqual({ accepted: true });
