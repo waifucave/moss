@@ -2560,3 +2560,9 @@ span.cl-conv-user__open {
   text-align: center;
   padding-block: 0.5em;
 }
+.cl-conv-formula {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  overflow-x: auto;
+}

@@ -36,3 +36,15 @@ test("copying math gives the original delimiters and TeX", () => {
   container.querySelector("math")!.dispatchEvent(event);
   expect(copied).toBe(text);
 });
+
+test("typeset replies beside a sealed frame leave it visible", async () => {
+  const { sealedProblems } = await import("../../../../../packages/plugin-sdk/src/ui/theme-lint/sealed");
+  const css = await Bun.file(new URL("../client/styles.css", import.meta.url)).text();
+  const { container } = render(<div className="cl-conv">
+    <MarkdownText text={"$x^2$"} />
+    <div data-sealed-card=""><div data-sealed="approval" /></div>
+    <MarkdownText text={"$$\\frac{x}{y}$$"} />
+  </div>);
+  expect(container.querySelectorAll("math")).toHaveLength(2);
+  expect(sealedProblems(container, css)).toEqual([]);
+});
