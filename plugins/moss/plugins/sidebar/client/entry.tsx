@@ -226,9 +226,13 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   // a code session too.
   const projects: SidebarProject[] = [];
   for (const s of sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && !leftTheList(x))) {
-    const path = s.root ?? `home/${s.computer}`;
+    const path = s.pinned ? "moss:pinned" : s.root ?? `home/${s.computer}`;
     let project = projects.find((p) => p.path === path);
-    if (!project) projects.push((project = { id: path, name: folderName(path), path, sessions: [] }));
+    if (!project) {
+      project = { id: path, name: s.pinned ? "Pinned" : folderName(path), path, sessions: [] };
+      if (s.pinned) projects.unshift(project);
+      else projects.push(project);
+    }
     const { mood } = sessionShardState({
       status: s.status,
       failure: s.failure,

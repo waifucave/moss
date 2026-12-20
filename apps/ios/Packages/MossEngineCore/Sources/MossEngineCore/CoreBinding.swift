@@ -122,7 +122,7 @@ enum Records {
         return MossPhoneKit.SessionRow(id: r.id, kind: kind, bot: r.bot, parent: r.parent, computer: r.computer, title: r.title, status: status,
                                        startedAt: r.startedAt, updatedAt: r.updatedAt, backend: r.backend, model: r.model, root: r.root, branch: r.branch,
                                        changes: r.changes.map { Int($0) }, needsYou: r.needsYou.map { MossPhoneKit.NeedsYou(cards: Int($0.cards), questions: Int($0.questions)) },
-                                       waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children)) }, archived: r.archived,
+                                       waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children)) }, archived: r.archived, pinned: r.pinned,
                                        icon: r.icon, level: r.level)
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
@@ -451,6 +451,11 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func environmentStates() async throws -> [CodeEnvironment] {
         let json = try await mapped { try await c.call(method: "computer.list", paramsJson: "{}") }
         return try JSONDecoder().decode(Computers.self, from: Data(json.utf8)).computers
+    }
+    func organize(session: String, edit: SessionEdit) async throws {
+        struct Request: Encodable { let id: String; let edit: SessionEdit }
+        let params = String(decoding: try JSONEncoder().encode(Request(id: session, edit: edit)), as: UTF8.self)
+        _ = try await mapped { try await c.call(method: "session.organize", paramsJson: params) }
     }
     func sessions() async throws -> [MossPhoneKit.SessionRow] { try await mapped { try await c.sessions().map(Records.session) } }
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {

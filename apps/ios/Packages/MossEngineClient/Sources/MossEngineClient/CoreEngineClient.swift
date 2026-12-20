@@ -901,6 +901,10 @@ public actor CoreEngineClient: EngineClient {
         guard conn === c else { throw CancellationError() }
         return states
     }
+    public func organize(session: String, edit: SessionEdit) async throws {
+        try await link().organize(session: session, edit: edit)
+    }
+
     public func sessions() async throws -> [SessionRow] { try await link().sessions() }
 
     // MARK: Sending

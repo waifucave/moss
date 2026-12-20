@@ -181,6 +181,7 @@ export const SessionView = z.object({
   rebasedAt: Timestamp.optional(),
   /** The user put this session in the archive: the sidebar's lists leave it out (the Archive page is where it lives). Absent: not archived. */
   archived: z.boolean().optional(),
+  pinned: z.boolean().optional(),
   // The session graph (spec revision 20, §9.5; session-graph.ts, lane CG). `parent` and `bot` above stay as they are.
   /** Who started it: the person, a bot, another session or a routine. The engine's, set at the start. Absent on a session
    *  from before revision 20 (read it as `parent`/`bot` say: a bot's agent was its bot's; a coding session the person's). */
@@ -572,6 +573,16 @@ export const SESSIONS_METHODS = {
     params: z.object({ id: SessionId, level: Level, confirmed: z.literal(true).optional() }),
     result: z.object({ ok: z.literal(true), applies: z.enum(["now", "at-turn-end"]) }),
     doc: "Sets the approval level of a coding session (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic` needs `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+  }),
+  sessionOrganize: defineMethod({
+    name: "session.organize", owner: "D", roles: ["app", "remote"], userOnly: true,
+    params: z.object({ id: SessionId, edit: z.union([
+      z.object({ title: utf16(200, 1) }).strict(),
+      z.object({ pinned: z.boolean() }).strict(),
+      z.object({ archived: z.boolean() }).strict(),
+    ]) }),
+    result: Ok,
+    doc: "Rename, pin or archive a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",
   }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,

@@ -21,6 +21,7 @@ enum CodeSessionOrder: String, CaseIterable {
             }
         }
         return rows.sorted { a, b in
+            if (a.pinned == true) != (b.pinned == true) { return a.pinned == true }
             if self == .priority, rank(a) != rank(b) { return rank(a) < rank(b) }
             if a.updatedAt == b.updatedAt { return a.id < b.id }
             return newestFirst ? a.updatedAt > b.updatedAt : a.updatedAt < b.updatedAt

@@ -277,6 +277,8 @@ pub struct SessionRow {
     /// shows it read only. Set by `set_session_level`.
     #[uniffi(default = None)]
     pub level: Option<String>,
+    #[uniffi(default = false)]
+    pub pinned: bool,
 }
 
 /// `SessionIcon`: `^[a-z][a-z0-9-]{0,31}$`.
@@ -323,6 +325,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         needs_you: get(v, "needsYou").map(|n| NeedsYou { cards: int(n, "cards").unwrap_or(0), questions: int(n, "questions").unwrap_or(0) }),
         waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0) }),
         archived: boolean(v, "archived").unwrap_or(false),
+        pinned: boolean(v, "pinned").unwrap_or(false),
         icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),
         level: value(v, "level", 16).filter(|l| SESSION_LEVELS.contains(&l.as_str())),
         id,

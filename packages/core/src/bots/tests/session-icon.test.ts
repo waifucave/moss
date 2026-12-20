@@ -45,6 +45,23 @@ async function setup() {
   return { home, clock, b, call, fails, events, off, iconOf };
 }
 
+test("a phone organizes code sessions, the app sees the changes and can restore them", async () => {
+  const s = await setup();
+  const id = "c_one";
+  for (const edit of [{ title: "  Plans  " }, { pinned: true }, { archived: true }]) {
+    await s.call(M.sessionOrganize, { id, edit }, thePhone);
+  }
+  const expected = { id, title: "Plans", pinned: true, archived: true };
+  expect(s.events.at(-1)).toMatchObject({ type: "session_changed", session: expected });
+  expect((await s.call(M.sessionGet, { id })).session).toMatchObject(expected);
+  for (const edit of [{ archived: false }, { pinned: false }]) await s.call(M.sessionOrganize, { id, edit });
+  expect((await s.call(M.sessionGet, { id }, thePhone)).session).toMatchObject({ pinned: false, archived: false });
+  for (const caller of [aBot, aPlugin]) await s.fails(M.sessionOrganize, { id, edit: { pinned: true } }, caller);
+  await s.fails(M.sessionOrganize, { id: "b_alpha", edit: { archived: true } }, thePhone);
+  await s.fails(M.sessionOrganize, { id, edit: { title: "   " } }, thePhone);
+  s.off();
+});
+
 describe("session.setIcon", () => {
   test("a phone sets an icon: session.list and session.get show it, and session_changed carries it; null clears it", async () => {
     const s = await setup();

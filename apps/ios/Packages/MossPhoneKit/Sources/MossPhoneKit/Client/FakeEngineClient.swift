@@ -633,6 +633,16 @@ public actor FakeEngineClient: EngineClient {
         return [CodeEnvironment(name: paired.name, state: connection == .connected ? "online" : "offline")]
     }
 
+    public func organize(session: String, edit: SessionEdit) async throws {
+        try await maybeFail()
+        guard let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionEditUnavailable() }
+        switch edit {
+        case .title(let title): sessionList[i].title = title
+        case .pinned(let pinned): sessionList[i].pinned = pinned
+        case .archived(let archived): sessionList[i].archived = archived
+        }
+        emit(.sessionChanged(sessionList[i]))
+    }
     public func sessions() async throws -> [SessionRow] { try await maybeFail(); return sessionList }
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
         try await maybeFail()

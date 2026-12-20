@@ -244,6 +244,8 @@ export interface SessionMeta {
   /** Who gave its title: the person, a spawn, or the engine's titler. A title with none (from before revision 20) is
    *  never replaced by the engine. */
   titleBy?: TitleSource;
+  pinned?: boolean;
+  archived?: boolean;
   /** This computer's records set aside when its copy forked from the computer running the session (`setAside`). */
   earlier?: EarlierLog[];
   /** Set when the session ends, so a start needn't read its log. */
@@ -1053,7 +1055,9 @@ export class DurableSessionHost implements SessionHost {
         existing.pending = [];
         this.#dropItems(existing, notes, UNFOLDED_NOTE_WHY);
       }
-      this.#patchMeta(existing, specPatchOf(spec));
+      const patch = specPatchOf(spec);
+      if (existing.meta.titleBy === "user") delete patch.title;
+      this.#patchMeta(existing, patch);
       this.#emitView(existing);
       this.#pump(existing);
       return this.#viewOf(existing);
@@ -1760,6 +1764,25 @@ export class DurableSessionHost implements SessionHost {
     if (!s) throw new ContractError("not_found", `no session ${id}`);
     if (this.#patchMeta(s, patch)) this.#emitView(s);
     return this.#viewOf(s);
+  }
+
+  /** List changes never stop a driver or discard a conversation. Publish only after the write succeeds. */
+  organize(id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean }): void {
+    const s = this.#sessions.get(id);
+    if (!s) throw new ContractError("not_found", "No such session");
+    if (s.meta.kind !== "coding" && s.meta.kind !== "agent") throw new ContractError("refused", "Choose a coding session");
+    const next = { ...s.meta };
+    if ("title" in edit) {
+      const title = titleText(edit.title, 200);
+      if (!title) throw new ContractError("refused", "Enter a title");
+      next.title = title;
+      next.titleBy = "user";
+    } else if ("pinned" in edit) next.pinned = edit.pinned;
+    else next.archived = edit.archived;
+    writeJsonAtomic(sessionMetaPath(this.#home, next.bot, id), next);
+    s.meta = next;
+    s.view = viewOfMeta(next, s.view.status, s.view.updatedAt, s.view.failure);
+    this.#emitView(s);
   }
 
   readonly #asleepListeners = new Set<() => void>();
@@ -3363,6 +3386,8 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.bot === undefined ? {} : { bot: meta.bot }),
     ...(meta.parent === undefined ? {} : { parent: meta.parent }),
     ...(meta.title === undefined ? {} : { title: meta.title }),
+    ...(meta.pinned === undefined ? {} : { pinned: meta.pinned }),
+    ...(meta.archived === undefined ? {} : { archived: meta.archived }),
     ...(meta.backend === undefined ? {} : { backend: meta.backend }),
     ...(meta.model === undefined ? {} : { model: meta.model }),
     ...(meta.effort === undefined ? {} : { effort: meta.effort }),

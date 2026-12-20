@@ -26,6 +26,45 @@ final class FirstScreenCodeUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'list-row' AND label BEGINSWITH %@", title)).firstMatch
     }
 
+    func testRenamePinArchiveAndRestore() {
+        let app = launch(["-screen", "session", "-scenario", "codeLayout", "-open", "c1"])
+        let more = app.buttons["session-more"]
+        func choose(_ label: String) {
+            XCTAssertTrue(more.waitForExistence(timeout: 20))
+            more.tap()
+            let action = app.buttons[label].firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 10))
+            action.tap()
+        }
+        choose("Rename")
+        let alert = app.alerts["Rename session"]
+        let field = alert.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Weekend work")
+        let name = field.value as? String ?? "Weekend work"
+        XCTAssertTrue(name.contains("Weekend work"))
+        alert.buttons["Save"].tap()
+        let title = app.descendants(matching: .any).matching(identifier: "session-title").firstMatch
+        XCTAssertTrue(title.wait(for: \.label, toEqual: name, timeout: 10))
+        choose("Pin")
+        app.buttons["sidebar-open"].tap()
+        XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: 10))
+        row(app, name).tap()
+        choose("Unpin")
+        choose("Archive")
+        XCTAssertTrue(app.buttons["sessions-more"].waitForExistence(timeout: 10))
+        XCTAssertFalse(row(app, name).exists)
+        app.buttons["sessions-more"].tap()
+        app.buttons["Archived"].tap()
+        let old = row(app, name)
+        XCTAssertTrue(old.waitForExistence(timeout: 10))
+        XCTAssertTrue(old.label.contains("Restore"))
+        old.tap()
+        XCTAssertTrue(app.navigationBars["Sessions"].waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, name).waitForExistence(timeout: 10))
+    }
+
     func testThePanelHasTheSystemBarAndHostMenu() {
         let app = launch(["-screen", "sessions", "-scenario", "threeHosts"])
         XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 30))

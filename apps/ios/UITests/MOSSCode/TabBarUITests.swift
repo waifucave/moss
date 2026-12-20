@@ -64,6 +64,7 @@ final class TabBarUITests: XCTestCase {
         let app = launch(["-screen", "home"])
         XCTAssertTrue(tab(app, "home").waitForExistence(timeout: 30))
         XCTAssertTrue(tab(app, "home").isSelected)
+        XCTAssertEqual(app.tabBars.count, 0, "The custom row is the only destination bar")
         XCTAssertFalse(app.scrollViews["conversation-transcript"].exists)
         let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
         field.tap()

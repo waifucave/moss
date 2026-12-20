@@ -642,6 +642,9 @@
                 "archived": {
                   "type": "boolean"
                 },
+                "pinned": {
+                  "type": "boolean"
+                },
                 "startedBy": {
                   "oneOf": [
                     {
@@ -1261,6 +1264,9 @@
                 "maximum": 9007199254740991
               },
               "archived": {
+                "type": "boolean"
+              },
+              "pinned": {
                 "type": "boolean"
               },
               "startedBy": {
@@ -2444,6 +2450,88 @@
         "required": [
           "ok",
           "applies"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.organize": {
+      "doc": "Rename, pin or archive a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "edit": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "title"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "pinned": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "pinned"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "archived": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "archived"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "edit"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
         ],
         "additionalProperties": false
       }
@@ -6023,6 +6111,9 @@
                 "maximum": 9007199254740991
               },
               "archived": {
+                "type": "boolean"
+              },
+              "pinned": {
                 "type": "boolean"
               },
               "startedBy": {

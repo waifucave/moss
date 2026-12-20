@@ -46,6 +46,7 @@ export type SessionView = {
   };
   rebasedAt?: number;
   archived?: boolean;
+  pinned?: boolean;
   startedBy?: {
     kind: "user";
   } | {
