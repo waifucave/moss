@@ -99,7 +99,8 @@ public struct ConversationScreen: View {
                                 if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
                             }
                             #endif
-                            .padding(.top, prev != nil && prev?.role != m.role ? 6 : 0)
+                            // A change of speaker gets a turn-sized gap (16 with the stack own 4); one speaker in a row stays close.
+                            .padding(.top, prev != nil && prev?.role != m.role ? 12 : 0)
                     }
                     ForEach(waitingCards) { card in
                         CardView(card: card, in: cards)
@@ -447,7 +448,7 @@ struct MessageRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     // An agent's report names the agent and how it ended ("Codex finished") above its words.
                     if let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
-                    MarkdownText(message.text, speaker: message.title ?? botName, renderFence: nestedFence).tint(Theme.link)
+                    MarkdownText(message.text, speaker: message.title ?? botName, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
                 }
                 .modifier(ReplyBubble(style: style))
             }
@@ -474,7 +475,7 @@ struct MessageRow: View {
                             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true)
                         }
                         MarkdownText(blocks: blocks, speaker: i == firstProse ? (message.title ?? botName) : nil, readAsOne: true,
-                                     renderFence: nested).tint(Theme.link)
+                                     renderFence: nested).hugging(style.hasBubble).tint(Theme.link)
                     }
                     .modifier(ReplyBubble(style: style))
                 case .visual(let code, let block):
