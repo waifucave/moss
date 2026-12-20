@@ -230,6 +230,10 @@ public struct ConversationScreen: View {
                     unseenAnswer = true
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                // The keyboard can finish resizing after the scroll view applies its size-change anchor.
+                if followsEnd && !userScrolling { proxy.scrollTo("end", anchor: .bottom) }
+            }
             .onChange(of: privateRequests) { old, new in
                 if followsEnd, new.count > old.count { proxy.scrollTo("end", anchor: .bottom) }
             }
@@ -252,7 +256,6 @@ public struct ConversationScreen: View {
                 Color.clear.frame(height: ChatRhythm.edge).allowsHitTesting(false)
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
-            .clipped()
 
             // Keep the jump target out of the reading area, even with a multiline composer.
             if !atEnd, !endVisible, model.loaded, cards.loaded {
@@ -303,6 +306,8 @@ public struct ConversationScreen: View {
                 #endif
             }
           }
+          // ChatHeader and PhoneBar measure the window insets. Keep keyboard avoidance active.
+          .ignoresSafeArea(.container, edges: .vertical)
           .animation(movement, value: atEnd)
         }
         .toolbar(.hidden, for: .navigationBar)
