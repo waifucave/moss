@@ -80,21 +80,16 @@ struct ComposerView: View {
     /// Drives the widen choreography off the keyboard's own notifications too: focus alone proved unreliable inside the
     /// keyboard-tracking safe-area bar.
     @State private var keyboardUp = false
-    @State private var compacted = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var isExpanded: Bool { focused || keyboardUp }
-    /// A coding session's composer carries a second row (the model and effort, the approval level) once it is opened.
     private var twoRow: Bool { model.kind == .codingSession }
-    /// A coding session's composer, once opened, stays open while it holds something or one of its panels shows; it rests as the
-    /// bots' compact pill only when it is empty and unfocused.
-    private var keptOpen: Bool {
-        twoRow && (!model.draft.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty || isPickerPresented
-                   || sliderOpen || showModelSheet || showPermissionSheet || showConfirmMock)
+    /// A restored draft or attachment is content, never a request to expand the field.
+    private var hasOpenPanel: Bool {
+        isPickerPresented || sliderOpen || showModelSheet || showPermissionSheet || showConfirmMock
     }
-    private var wide: Bool { isExpanded || (keptOpen && !compacted) }
+    private var wide: Bool { focused || keyboardUp || (twoRow && hasOpenPanel) }
     /// Only a coding session's composer grows taller when open (its second row). A bot keeps its row and width.
     private var tall: Bool { wide && twoRow }
     private var permission: PermissionLevel? { PermissionLevel.of(level: model.level) }
@@ -126,7 +121,7 @@ struct ComposerView: View {
             composerBody
         }
         .onChange(of: model.reply?.token, initial: true) { _, token in
-            if token != nil { compacted = false; focused = true }
+            if token != nil { focused = true }
         }
         .task {
             // Pictures only (a Debug build on the fake): none of this exists in a Release build.
@@ -194,7 +189,6 @@ struct ComposerView: View {
         .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { drag in
             let delta = drag.translation
             guard wide, delta.height > 36, delta.height > abs(delta.width) * 1.5 else { return }
-            compacted = true
             isPickerPresented = false
             sliderOpen = false
             refocusAfterSheet = false
@@ -204,24 +198,21 @@ struct ComposerView: View {
         // A tap on the conversation closes the open composer, as the downward swipe does.
         .onReceive(NotificationCenter.default.publisher(for: ComposerView.closeRequest)) { _ in
             guard wide || focused || keyboardUp else { return }
-            compacted = true
             isPickerPresented = false
             sliderOpen = false
             refocusAfterSheet = false
             focused = false
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
-        .onChange(of: focused) { _, active in if active { compacted = false } }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true; compacted = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            if focused { keyboardUp = true }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardUp = false
-            if !isPickerPresented && !showModelSheet && !showPermissionSheet && !sliderOpen {
-                compacted = true
-                focused = false
-            }
+            if !hasOpenPanel { focused = false }
         }
         .onChange(of: scenePhase) { _, phase in if phase != .active { isPickerPresented = false; sliderOpen = false } }
-        .onChange(of: isPickerPresented) { _, open in if open { compacted = false } else { page = .rows } }
+        .onChange(of: isPickerPresented) { _, open in if !open { page = .rows } }
         .onChange(of: showModelSheet || showPermissionSheet) { _, open in
             if !open, refocusAfterSheet { refocusAfterSheet = false; focused = true }
         }
