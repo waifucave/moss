@@ -398,6 +398,7 @@ public struct MossRoot: View {
             }
         }
         .tint(Theme.accent)
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
         .onChange(of: scenePhase) { _, phase in
@@ -741,8 +742,7 @@ public struct MossCodeRoot: View {
             }
         }
         .tint(Theme.accent)
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
         .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)

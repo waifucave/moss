@@ -176,8 +176,6 @@ public struct ConversationScreen: View {
                 }
             }
             // Messages pass under the bars as the system does it: the top and bottom scroll edge effects blur what is beneath the title and the composer.
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
             // Let the scroll view resize in the keyboard transaction. Expanding cards keep their top.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
             .defaultScrollAnchor(followsEnd ? .bottom : .top, for: .sizeChanges)
@@ -271,6 +269,7 @@ public struct ConversationScreen: View {
             }
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { composerHeight = $0 }
         }
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
             // While the person reads further up: an arrow back to the end, centred over the composer. Three dots while the
             // bot thinks, "Answer" once its answer is ready.
             .overlay(alignment: .bottom) {
