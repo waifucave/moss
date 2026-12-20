@@ -219,6 +219,8 @@ describe("demand-driven shared face ticker", () => {
     const before = c.draws;
     expect(before).toBeGreaterThan(0);
     window.dispatchEvent(new Event("resize"));
+    currentClock.advance(100);
+    expect(c.draws).toBe(before);
     window.dispatchEvent(new Event("resize"));
     currentClock.advance(2000);
     expect(c.draws).toBe(before + 1);

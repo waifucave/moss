@@ -310,8 +310,15 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
 
   // A window resize can replace the composited surface under a dialog without
   // changing the canvas dimensions. Settled faces have no next paint under
-  // reduced motion. Refresh once on the next frame, keeping the resting pose.
+  // reduced motion. Wait for the new layout to settle before refreshing once:
+  // a paint during the resize can itself be lost when the layers are replaced.
+  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
   function onWindowResize(): void {
+    if (resizeTimer !== undefined) clock.clearTimer(resizeTimer);
+    resizeTimer = clock.setTimer(refreshResting, 200);
+  }
+  function refreshResting(): void {
+    resizeTimer = undefined;
     const now = clock.now();
     for (const h of mounted) {
       if (!h.seen || !h.isCalm() || needsFullRate(h, now)) continue;
@@ -573,6 +580,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
   }
 
   function dispose(): void {
+    if (resizeTimer !== undefined) clock.clearTimer(resizeTimer);
     stopLoop();
     for (const h of [...mounted]) h.destroy();
     watcher?.disconnect();
