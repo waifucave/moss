@@ -932,6 +932,12 @@ class FakeEngineClient(
         answered.add(card.id to option.id)
         cardList.removeAll { it.id == card.id }
         emit(EngineEvent.CardResolved(card.id))
+        if (scenario == Scenario.projects) {
+            sessionList.firstOrNull { it.id == card.session }?.let { row ->
+                val remaining = NeedsYou(cardList.count { it.session == row.id }, row.needsYou?.questions ?: 0)
+                changeSession(row.copy(needsYou = remaining.takeIf { it.total > 0 }))
+            }
+        }
     }
 
     /** Raises a card as if the computer had just asked. */

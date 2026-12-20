@@ -526,7 +526,8 @@ fun MossCodeApp(
             val hostID = activeHost?.id ?: "default"
             key(hostEpoch, hostID) {
                 val sessions = remember { SessionsListModel(client) }
-                val cards = remember { CardsModel(client, PhoneApp.code) { sample?.now ?: System.currentTimeMillis() } }
+                // The sample's date is for expiry. The short delay after a card moves always uses elapsed time.
+                val cards = remember { CardsModel(client, PhoneApp.code, now = { sample?.now ?: System.currentTimeMillis() }) }
                 val settings = remember { SettingsModel(client, appVersion(context), PhoneApp.code).also { it.confirmingUnpair = launch.confirmUnpair } }
                 val scope = rememberCoroutineScope()
                 val computerName = activeHost?.name?.takeIf { it.isNotEmpty() } ?: rememberComputerName(client, sample, true)

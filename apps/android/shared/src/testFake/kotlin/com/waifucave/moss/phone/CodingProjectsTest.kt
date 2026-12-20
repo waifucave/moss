@@ -121,12 +121,21 @@ class ProjectScreensTest {
     }
 
     @Test fun openAMemberWithItsOwnCardAndReturnToLead() {
-        open(AppLaunch.Screen.search)
+        val fake = open(AppLaunch.Screen.search)
         compose.onNodeWithTag("project-c5").assertIsDisplayed().performClick()
         compose.onNodeWithTag("project-member-c2").assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Deny").assertIsDisplayed()
+        val deny = compose.onNodeWithContentDescription("Deny").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Allow").assertIsDisplayed()
+        // The animation clock and the model's tap delay both have to elapse.
+        val shown = System.nanoTime()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitUntil(5_000) { (System.nanoTime() - shown) / 1_000_000 >= ARM_MS }
+        deny.assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("card_9f8e7d6c" to "deny"), fake.answered)
         compose.onNodeWithTag("project-back").performClick()
+        compose.onNodeWithTag("project-members").performScrollToNode(hasTestTag("project-member-c2"))
         compose.onNodeWithTag("project-member-c2").assertIsDisplayed()
+        compose.onNodeWithText("Approval needed").assertDoesNotExist()
     }
 }
