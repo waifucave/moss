@@ -140,8 +140,8 @@ export class EngineCardRouter implements CardRouter {
 
   // lane HS: start
   /** Whether a window of the product is focused and visible now (by the same reports that place the cards). */
-  front(): boolean {
-    return this.#front;
+  front(program?: WindowProgram): boolean {
+    return program === undefined ? this.#front : this.#focused()?.program === program;
   }
 
   /** Hears each change of `front()`. */

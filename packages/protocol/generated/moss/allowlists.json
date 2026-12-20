@@ -705,6 +705,7 @@
       "notices.dismiss",
       "notices.list",
       "notices.seen",
+      "phone.push",
       "protocol.hello",
       "routine.list",
       "routine.runs",
