@@ -145,7 +145,8 @@ page and removes the upstream names and links, `0003-text-ink-tests.patch` is it
 the accent family neutral (selection, links and tool borders take the host's panel and text pins, never a hue
 derived from the accent seed), `0008-neutral-solid.patch` makes the solid pin itself the neutral selected fill
 (the host's solid may carry the system accent), and `0007-icons-one-ink.patch` draws tool icons in one ink, not
-each group's hue.
+each group's hue, and `0009-neutral-visuals.patch` pins egui's own selection, link and widget-state visuals to
+the host's selected fill and text colours (the resolved accent can still carry a hue).
 
 LightCraft `0001-page-palette.patch` paints the host's palette over its tokens (the photo's surround keeps the
 light pins in both appearances) and carries the theme over its own `lightcraft:theme` message; the hosted library

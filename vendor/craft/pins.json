@@ -120,7 +120,8 @@
         "0005-toolbar-fit-tests.patch": "735b565b9a4290c8b26c7871d14d8cdb98bf2129651b363687568304e75a1093",
         "0006-neutral-accent.patch": "753102442496c321efe84eefd86fa2dac86e9afd3a9506c78239e15d9d125424",
         "0007-icons-one-ink.patch": "c624fe97f3193eff12bb8bd041f03bc3fadfd017930a6b49429fd529ba3a2cf9",
-        "0008-neutral-solid.patch": "34b0d82c93ac4d7dc3fc1c39f51bcf8e8e31a9d55c8f48cb3dfa397a1a3b47e2"
+        "0008-neutral-solid.patch": "34b0d82c93ac4d7dc3fc1c39f51bcf8e8e31a9d55c8f48cb3dfa397a1a3b47e2",
+        "0009-neutral-visuals.patch": "41596fc7ba17d33f5f8d3edcf1b099a7adf3dc054046001c52c63f2bd43fba66"
       },
       "craftFonts": true
     },
