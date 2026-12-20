@@ -135,12 +135,17 @@ class ConversationModel(
         is Source.OfSession -> client.history(source.session.id, before, 60)
     }
 
+    var firstRead by mutableStateOf(false)
+        private set
+    val initialLoadFailed get() = messages.isEmpty() && errorText == UNREACHABLE_TEXT
+
     suspend fun load() {
         try {
             val p = page(null)
             sessionID = p.session
             messages = ChatMessage.named(foldQuestions(p.messages))
             hasEarlier = p.hasMore
+            firstRead = true
             errorText = null
             val s = source
             if (s is Source.OfBot) runCatching { client.markRead(s.bot.id) }

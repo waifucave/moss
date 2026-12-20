@@ -70,14 +70,32 @@ fun PairingScreen(
     appName: String,
     sampleCode: String? = null,
     onCancel: (() -> Unit)? = null,
+    welcome: Boolean = false,
     onPaired: (PairedComputer) -> Unit,
 ) {
     val waiting = model.step is PairingModel.Step.Confirming
     androidx.activity.compose.BackHandler(enabled = waiting) { /* The computer owns the pending decision. */ }
     LaunchedEffect(model, waiting) { if (waiting) model.confirm() }
-    val codeEntry = sampleCode == null
-    val c = MossTheme.colors
     val scope = rememberCoroutineScope()
+    val current = model.step
+    var first by remember(model) { mutableStateOf(welcome) }
+    LaunchedEffect(current) { if (current != PairingModel.Step.Scanning) first = false }
+    when (current) {
+        PairingModel.Step.Scanning -> {
+            FirstPair(model, appName, first, sampleCode, onCancel) { value -> scope.launch { model.scanned(value) } }
+            return
+        }
+        PairingModel.Step.Checking -> {
+            DaybreakPage(model.app, Daybreak.Reaching, "Checking the code", "Waiting for your environment.")
+            return
+        }
+        is PairingModel.Step.Paired -> {
+            LaunchedEffect(current) { onPaired(current.computer) }
+            return
+        }
+        else -> Unit
+    }
+    val c = MossTheme.colors
     Scaffold(
         containerColor = c.background,
         topBar = {
@@ -99,7 +117,7 @@ fun PairingScreen(
                     PrimaryButton("Go on") { scope.launch { model.goOn() } }
                     OutlinedButton(onClick = { model.declineLink() }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Cancel", color = c.text) }
                 }
-                is PairingModel.Step.Paired -> BottomButtons { PrimaryButton("Done") { onPaired(step.computer) } }
+                is PairingModel.Step.Paired -> Unit
                 is PairingModel.Step.Failed -> BottomButtons { PrimaryButton("Try again") { model.retry() } }
                 else -> {}
             }
@@ -110,46 +128,10 @@ fun PairingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when (val step = model.step) {
-                PairingModel.Step.Scanning, PairingModel.Step.Checking -> {
-                    Text("On your environment, open $appName and choose Pair a phone. Then point this camera at the code.",
-                        style = MossType.body, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
-                    Spacer(Modifier.height(20.dp))
-                    Box(
-                        Modifier.padding(horizontal = 32.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(28.dp))
-                            .background(c.softButton, RoundedCornerShape(28.dp))
-                            .semantics { contentDescription = "Camera for the pairing code" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (codeEntry) {
-                            // The real build: the live camera (asked for only now, after a line saying why); the field below stays.
-                            PairingCamera(active = step == PairingModel.Step.Scanning) { code -> scope.launch { model.scanned(code.trim()) } }
-                        } else {
-                            // The fake build's pictures never open a camera: a sample code stands in, as on the iPhone.
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Outlined.QrCodeScanner, null, tint = c.secondary, modifier = Modifier.size(64.dp))
-                                Spacer(Modifier.height(10.dp))
-                                Text("No camera here.", style = MossType.footnote, color = c.secondary)
-                                Spacer(Modifier.height(10.dp))
-                                FilledTonalButton(onClick = { scope.launch { model.scanned(sampleCode!!) } }) { Text("Use a sample code") }
-                            }
-                        }
-                        if (step == PairingModel.Step.Checking) CircularProgressIndicator(color = c.text)
-                    }
-                    if (codeEntry) {
-                        var code by remember { mutableStateOf("") }
-                        Spacer(Modifier.height(16.dp))
-                        OutlinedTextField(
-                            value = code, onValueChange = { code = it }, singleLine = true,
-                            label = { Text("Pairing code") },
-                            modifier = Modifier.padding(horizontal = 32.dp).fillMaxWidth().semantics { contentDescription = "Pairing code" },
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        FilledTonalButton(onClick = { scope.launch { model.scanned(code.trim()) } }, enabled = code.isNotBlank() && step == PairingModel.Step.Scanning) { Text("Pair") }
-                    }
-                }
+                PairingModel.Step.Scanning, PairingModel.Step.Checking -> Unit
                 is PairingModel.Step.Confirming -> Words(step.proposal)
                 PairingModel.Step.AskingLink -> Done(Icons.Outlined.QrCodeScanner, "Pair this phone with an environment?", "Go on only if this code is on your own environment's screen.")
-                is PairingModel.Step.Paired -> Done(Icons.Outlined.CheckCircle, "Paired with ${step.computer.name}", "This phone can now see $appName and answer cards from it.")
+                is PairingModel.Step.Paired -> Unit
                 is PairingModel.Step.Failed -> Done(Icons.Outlined.ErrorOutline, null, step.error.message)
             }
         }
@@ -227,7 +209,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(bottom = 24.dp)) {
             when {
                 model.loadFailed -> Group { UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.padding(16.dp)) }
-                model.loading -> Loading(Modifier.padding(top = 48.dp))
+                model.loading -> Loading(Modifier.padding(top = 48.dp)) { model.load() }
                 else -> {
                     SectionTitle("Agent")
                     Group {
@@ -336,7 +318,7 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp))
             Spacer(Modifier.height(16.dp))
             val o = model.options
-            if (model.loading) Loading()
+            if (model.loading) Loading { model.load() }
             else if (o != null && o.models.isNotEmpty()) {
                 // Each model once; a model with faster modes offers them as a Speed choice under it.
                 val groups = ModelGroup.groups(o.models)

@@ -196,14 +196,8 @@ fun EmptyState(icon: ImageVector?, title: String, text: String? = null, action: 
 }
 
 @Composable
-fun Loading(modifier: Modifier = Modifier) {
-    val c = MossTheme.colors
-    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (LocalStill.current) CircularProgressIndicator(progress = { 0.3f }, color = c.secondary, trackColor = c.softButton)
-        else CircularProgressIndicator(color = c.secondary)
-        Spacer(Modifier.height(10.dp))
-        Text("Loading", style = MossType.line, color = c.secondary)
-    }
+fun Loading(modifier: Modifier = Modifier, retry: suspend () -> Unit = {}) {
+    Connecting(modifier, compact = true, retry = retry)
 }
 
 /** A small grey heading over a group of rows. */

@@ -87,7 +87,8 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(horizontal = 22.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             when {
-                starting || model.loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                starting -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                model.loading -> Connecting(compact = true, loading = "Opening Home", retry = { model.load() })
                 pending -> TextButton(onClick = start) { Text("Session created. Try opening it again") }
                 model.loadFailed -> UnreachableNotice(null, null, { scope.launch { model.load() } })
                 else -> {
@@ -181,7 +182,7 @@ internal fun CodeBrowser(tab: PhoneTab, browser: CodeBrowserState, model: Sessio
             }
     }
     val loaded = directory
-    if (loaded == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loading() }
+    if (loaded == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loading { refresh++ } }
     else CodeBrowserPage(tab, model, loaded, bots, browser, open, pick) { refresh++ }
 }
 
@@ -198,7 +199,7 @@ private fun CodeBrowserPage(tab: PhoneTab, model: SessionsListModel, directory: 
     }) { pad ->
         Box(Modifier.fillMaxSize()) {
             when {
-                !model.loaded -> Loading(Modifier.align(Alignment.Center))
+                !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
                 model.loadFailed && model.sessions.isEmpty() -> UnreachableNotice(null, null, { refresh(); scope.launch { model.load() } })
                 tab == PhoneTab.Environments -> Environments(model.sessions, directory, browser, pad, pick)
                 else -> {

@@ -92,10 +92,10 @@ private enum class Access { Unasked, Granted, Denied, NoCamera }
 
 /**
  * The live camera, read for a pairing code. Camera access is explained first and asked for only when the person presses
- * Continue, and only when this is on screen. [active] is false while a code is being checked or the words are shown: the
+ * Scan a code, and only when this is on screen. [active] is false while a code is being checked or the words are shown: the
  * frames are then dropped, and each code found is delivered to [onCode] once (the next one only after [active] has been
  * false and true again). A phone with no camera, a refused permission or a camera that will not open shows a plain note;
- * the screen's paste field is always there.
+ * manual entry is always available.
  */
 @Composable
 fun PairingCamera(active: Boolean, onCode: (String) -> Unit) {
@@ -128,7 +128,7 @@ fun PairingCamera(active: Boolean, onCode: (String) -> Unit) {
             access == Access.Unasked -> {
                 Note("The camera is only used to read the code. Nothing is recorded.")
                 Spacer(Modifier.height(10.dp))
-                FilledTonalButton(onClick = { ask.launch(Manifest.permission.CAMERA) }) { Text("Continue") }
+                LaunchedEffect(Unit) { ask.launch(Manifest.permission.CAMERA) }
             }
             access == Access.Denied -> {
                 Note("Allow the camera in Settings to scan the code, or paste it below.")

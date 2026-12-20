@@ -234,14 +234,16 @@ fun MossApp(
     }
     PairingLinkEffect(links, paired, pairing, "MOSS")
 
-    MossTheme(dark) {
+    DaybreakHost(dark, Destination(PhoneApp.moss, client, activeHost, sample) {
+        applyHostChange(it, null, keepSettings = false)
+    }) {
         if (paired == null) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
-                Box(Modifier.fillMaxSize().background(MossTheme.colors.background))
+                Connecting(retry = { client.pairedComputer()?.let { applyHostChange(it, null, false) } })
             }
         } else if (paired == false) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
-                PairingScreen(pairing, "MOSS", sampleCode = sample?.pairCode) { computer ->
+                PairingScreen(pairing, "MOSS", sampleCode = sample?.pairCode, welcome = launch.screen == AppLaunch.Screen.home) { computer ->
                     applyHostChange(computer, null, keepSettings = false)
                 }
             }
@@ -316,7 +318,7 @@ fun MossApp(
                                     stack.add(MossDest.Conversation(bot, target))
                                 }
                                 if (!opened && (!bots.loaded || bots.rows.isNotEmpty())) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Loading() }
+                                    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Loading { bots.load() } }
                                 } else BotsScreen(bots, cards, computerName,
                                 botSettings = { stack.add(MossDest.Preferences(it)) },
                                 onSettings = { reopenSettings = true; stack.add(MossDest.Settings) }, onBell = { stack.add(MossDest.NeedsYou) },
@@ -486,14 +488,16 @@ fun MossCodeApp(
         }
     }
 
-    MossTheme(dark) {
+    DaybreakHost(dark, Destination(PhoneApp.code, client, activeHost, sample) {
+        applyHostChange(it, null, keepSettings = false)
+    }) {
         if (paired == null) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
-                Box(Modifier.fillMaxSize().background(MossTheme.colors.background))
+                Connecting(retry = { client.pairedComputer()?.let { applyHostChange(it, null, false) } })
             }
         } else if (paired == false) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
-                PairingScreen(pairing, "MOSS Code", sampleCode = sample?.pairCode) { computer ->
+                PairingScreen(pairing, "MOSS Code", sampleCode = sample?.pairCode, welcome = launch.screen == AppLaunch.Screen.home) { computer ->
                     applyHostChange(computer, null, keepSettings = false)
                 }
             }

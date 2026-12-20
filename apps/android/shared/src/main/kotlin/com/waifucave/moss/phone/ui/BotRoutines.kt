@@ -38,7 +38,7 @@ internal fun BotRoutines(bot: Bot, client: EngineClient, openPanel: () -> Unit) 
             item { NameText(bot.name, MossType.title, c.text) }
             when {
                 failed -> item { TextButton(onClick = { revision++ }) { Text("Couldn’t load routines. Try again") } }
-                rows == null -> item { Loading() }
+                rows == null -> item { Loading { revision++ } }
                 rows.isNullOrEmpty() -> item { Text("No routines", color = c.secondary) }
                 else -> {
                     items(rows.orEmpty(), key = { it.id }) { routine ->

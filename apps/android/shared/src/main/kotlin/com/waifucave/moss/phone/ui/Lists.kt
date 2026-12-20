@@ -348,7 +348,7 @@ fun BotsScreen(
                 }
             }
             when {
-                !model.loaded -> Loading(Modifier.align(Alignment.Center))
+                !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
                 model.rows.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.SentimentSatisfied, "No bots yet", "Make a bot on your environment and it shows here.",
                     modifier = Modifier.align(Alignment.Center))
                 searching && !reading && !incomplete && found.isEmpty() && matches.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
@@ -524,7 +524,7 @@ fun SessionsScreen(
                         }
                     }
                     when {
-                        !model.loaded -> Loading(Modifier.align(Alignment.Center))
+                        !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
                         model.groups.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.Terminal, "No sessions", "Start one here, or on your environment.",
                             "New session" to onNew, Modifier.align(Alignment.Center))
                         searching && q.isNotEmpty() && groups.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
