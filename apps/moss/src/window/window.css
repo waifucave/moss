@@ -249,6 +249,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .account__dot { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 700; }
 .account__name { flex: 1; }
 .face { display: block; flex: none; }
+/* A sleeping canvas can go several frames without a paint. Give it its own
+   layer so opening the settings scrim cannot drop it from the scrolling list. */
+.rows .face[data-mood="asleep"] { transform: translateZ(0); }
 
 /* ---- The middle ---- */
 .middle { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }

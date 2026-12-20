@@ -347,14 +347,11 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
 
   function mount(canvas: HTMLCanvasElement, who: string | Bot, options: FaceOptions = {}): Handle {
     ensureDocumentHooks();
-    const initialMood: Mood = options.mood ?? "idle";
-    // A long-resting accelerated canvas can be missing behind a dialog even
-    // when its pixels read back intact. Ask Chromium for a software bitmap
-    // for resting faces. Leave continuously animated faces on the default path.
-    const ctx = canvas.getContext("2d", { willReadFrequently: !isActiveMood(initialMood) });
+    const ctx = canvas.getContext("2d");
     const botFor = (w: string | Bot, o?: BotOptions): Bot =>
       typeof w === "object" && w !== null && "outline" in w ? w : makeBot(w, o ?? {});
     const now = clock.now();
+    const initialMood: Mood = options.mood ?? "idle";
     const initialBot = botFor(who, options);
     const labelled = canvas.hasAttribute("aria-label") || canvas.hasAttribute("aria-hidden");
     if (!canvas.hasAttribute("role") && !canvas.hasAttribute("aria-hidden")) canvas.setAttribute("role", "img");
