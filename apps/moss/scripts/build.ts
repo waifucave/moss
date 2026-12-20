@@ -1,3 +1,4 @@
+import { copyReplyMath } from "../../../scripts/reply-math";
 // Builds MOSS into out/ (electron-builder packages out/main and out/renderer, electron-builder.yml):
 //
 //   out/main/index.js        the main process, one ESM file for Electron's Node (electron stays external)
@@ -58,6 +59,7 @@ cpSync(join(root, "src", "window", "pages.css"), join(windowOut, "pages.css"));
 // The conversation parts MOSS reuses from MOSS Code's conversation (a reply's Markdown, a bot's question): its own stylesheet, copied
 // as it is, and the tokens it wears given MOSS's colours (parts.css, last).
 cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "conversation", "client", "styles.css"), join(windowOut, "conversation.css"));
+copyReplyMath(windowOut);
 // MOSS's Settings is MOSS Code's settings dialog (the settings plugin's SettingsModal): its stylesheet, copied as it is (settings.css),
 // before parts.css, which gives its tokens MOSS's values.
 cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "settings", "client", "styles.css"), join(windowOut, "settings.css"));

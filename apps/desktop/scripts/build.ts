@@ -1,3 +1,4 @@
+import { copyReplyMath } from "../../../scripts/reply-math";
 // Builds the app into out/ (electron-builder packages out/main and out/renderer, electron-builder.yml):
 //
 //   out/main/index.js            the main process, one ESM file for Electron's Node (electron stays external)
@@ -178,6 +179,7 @@ for (const id of modules) {
   for (const file of child?.css ?? []) css.push(`/* ${relative(repo, file)} */\n${readFileSync(file, "utf8")}`);
 }
 writeFileSync(join(layerOut, "moss.css"), css.join("\n"));
+copyReplyMath(layerOut);
 
 // ---- The screen add-on (macOS; native/input) ----
 // Built with clang alone: the few Node-API calls it makes are declared in its own source. Where it can't be built (no

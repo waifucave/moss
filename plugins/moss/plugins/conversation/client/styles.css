@@ -2545,3 +2545,18 @@ span.cl-conv-user__open {
     mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
 }
+
+@font-face {
+  font-family: "Reply Math";
+  src: url("reply-math.woff2") format("woff2");
+}
+.cl-conv-formula math, .cl-conv-formula-block math {
+  font-family: "Reply Math", math;
+  color: inherit;
+}
+.cl-conv-formula-block {
+  display: block;
+  overflow-x: auto;
+  text-align: center;
+  padding-block: 0.5em;
+}
