@@ -147,7 +147,7 @@ export function SidePanel(props: { bot: BotRow; kept?: Map<string, T.PanelTabs>;
   const views = model.tabs.map(t => {
     const file = files.find(f => fileKey(f) === t.kind);
     const content = t.kind === "screen" || t.kind.startsWith("picture-") ? (t.id === model.front ? screen : null)
-      : t.kind === "routines" ? <Routines bot={props.bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} {...(props.readAgain !== undefined ? { readAgain: props.readAgain } : {})} />
+      : t.kind === "routines" ? <Routines front={model.front === t.id} bot={props.bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} {...(props.readAgain !== undefined ? { readAgain: props.readAgain } : {})} />
       : t.kind === "memory" ? <Memory bot={id} name={name} />
       : t.kind === "bot-files" ? <section className="panel-files">
           <BotHome bot={id} />
@@ -245,7 +245,7 @@ const STATE_WORDS: Record<RoutineRow["state"], string> = {
 
 /** The bot's routines, each usable: run now, pause or resume, edit. A change is the person's own press (main checks it);
  *  the engine's why shows beside the routine when it refuses. */
-function Routines(props: { bot: BotRow; cardsKey?: string; readAgain?: number }) {
+function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readAgain?: number }) {
   const [routines, setRoutines] = useState<RoutineRow[] | "waiting" | undefined>(undefined);
   const [said, setSaid] = useState<{ id: string; words: string } | undefined>(undefined);
   const [editing, setEditing] = useState<string | undefined>(undefined);
@@ -257,7 +257,7 @@ function Routines(props: { bot: BotRow; cardsKey?: string; readAgain?: number })
     let live = true;
     void bridge().routines(id).then((r) => { if (live) setRoutines("waiting" in r ? "waiting" : r); });
     return () => { live = false; };
-  }, [id, reload, props.cardsKey, props.readAgain]);
+  }, [id, reload, props.cardsKey, props.readAgain, props.front]);
   // Back in the window (a routine file edited elsewhere meanwhile): read again.
   useEffect(() => {
     const again = (): void => setReload((n) => n + 1);

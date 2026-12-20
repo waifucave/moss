@@ -123,6 +123,9 @@ describe("the side panel", () => {
     expect(callsOf(e, "bot.home")).toEqual(["", "memory", "memory/MEMORY.md"].map(path => ({ bot: "juniper", path })));
     await click(r.container.querySelector("[data-bot-home] header button"));
     await until(() => !!r.container.querySelector('[data-home-entry="trips.md"]'));
+    const before = callsOf(e, "routine.list").length;
+    await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
+    await until(() => callsOf(e, "routine.list").length > before);
     r.unmount();
   });
 
