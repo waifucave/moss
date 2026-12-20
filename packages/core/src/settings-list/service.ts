@@ -95,6 +95,11 @@ export function entryFor(e: SettingsRecordEntry, caller: SettingsCaller, asOf: n
 const PeerSetParams = z.object({ id: z.string().min(1).max(300), value: z.union([z.boolean(), z.number().finite(), z.string().max(8192), z.null()]), confirmed: z.boolean().optional(), byBot: z.boolean().optional() });
 const PeerChoicesParams = z.object({ list: z.string().min(1).max(64) });
 
+/** How long a burst of `heard` events settles before the background rebuild: listings answer one after another
+ *  at start-up, and rebuilding the whole list (every plugin's fields, every bot's entries) behind each answer
+ *  chained build after build for tens of seconds. A read in the settle window still builds at once. */
+const HEARD_SETTLE_MS = 250;
+
 export class SettingsList {
   readonly #o: SettingsListOptions;
   #ownText: string | undefined;
@@ -102,10 +107,16 @@ export class SettingsList {
   #building: Promise<OwnSetting[]> | undefined;
   #again = false;
   #stateKey: string | undefined;
+  #heardTimer: ReturnType<typeof setTimeout> | undefined;
 
   invalidate(): void {
     this.#stateKey = undefined;
     if (this.#building) this.#again = true;
+  }
+
+  /** Stops the settled background rebuild (the wiring's stop). An explicit read still builds. */
+  stop(): void {
+    if (this.#heardTimer !== undefined) { clearTimeout(this.#heardTimer); this.#heardTimer = undefined; }
   }
 
   constructor(o: SettingsListOptions) {
@@ -119,8 +130,9 @@ export class SettingsList {
   }
 
   /** Builds this environment's list again and publishes it when it changed. One build at a time; a call during one
-   *  builds once more after it. */
+   *  builds once more after it. An explicit refresh supersedes a settled `heard` rebuild still pending. */
   refresh(): Promise<OwnSetting[]> {
+    this.stop();
     this.invalidate();
     return this.#read();
   }
@@ -128,6 +140,7 @@ export class SettingsList {
   // Readers share work. Only an invalidation during a build schedules another pass.
   #read(): Promise<OwnSetting[]> {
     if (this.#building) return this.#building;
+    this.stop();
     this.#building = (async () => {
       try {
         let own: OwnSetting[];
@@ -152,9 +165,18 @@ export class SettingsList {
     return this.#building;
   }
 
-  /** A handler's value may have changed (one of its events): build again, without waiting. */
+  /** A handler's value may have changed (one of its events): the record is stale at once (a read rebuilds it
+   *  now), and the background rebuild waits for the burst to settle — one build per burst of answers, not one
+   *  chained behind each. While a build runs the settle restarts instead of queueing another pass behind it. */
   heard(): void {
-    void this.refresh().catch((e: unknown) => this.#o.log?.(`[settings list] build: ${e instanceof Error ? e.message : String(e)}`));
+    this.#stateKey = undefined;
+    if (this.#heardTimer !== undefined) clearTimeout(this.#heardTimer);
+    this.#heardTimer = setTimeout(() => {
+      this.#heardTimer = undefined;
+      if (this.#building !== undefined) { this.heard(); return; }
+      void this.refresh().catch((e: unknown) => this.#o.log?.(`[settings list] build: ${e instanceof Error ? e.message : String(e)}`));
+    }, HEARD_SETTLE_MS);
+    this.#heardTimer.unref?.();
   }
 
   #take(own: OwnSetting[]): void {

@@ -199,6 +199,85 @@ describe("this environment's list", () => {
     expect(builds()).toBe(2);
   });
 
+  test("a burst of listings over many bots builds once, reads each plugin's fields once, and never stalls the loop near the limit", async () => {
+    const home = mkdtempSync(join(tmpdir(), "settings-burst-"));
+    const registry = new FakeComputerRegistry({ clock: new FakeClock(), self: { name: "Studio", device: SELF } });
+    void registry.setLevel("Studio", "ask-risky");
+    const P = 24, M = 8;
+    const plugins = Array.from({ length: P }, (_, i) => ({
+      id: `test/p${i}`, enabled: true, state: "running", name: `P${i}`,
+      manifest: { settings: { note: { type: "string", title: "Note" }, nick: { type: "string", title: "Nick", scope: "bot" } } },
+    }));
+    const bots = Array.from({ length: M }, (_, i) => ({ id: `bot${i}`, name: `Bot ${i}`, mainSession: `s${i}`, instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }));
+    // Each read does a little synchronous work (a file read and a manifest walk in the real handler): 12 ms here.
+    const busy = () => { const end = Date.now() + 12; while (Date.now() < end) { /* the handler's synchronous stretch */ } };
+    const getCalls: string[] = [];
+    let builds = 0;
+    const dispatch = async (method: string, params: unknown) => {
+      const p = params as { id?: string; bot?: string };
+      switch (method) {
+        case "ui.settings": builds++; return { appearance: "system" };
+        case "device.relay.get": return { mode: "n0" };
+        case "screen.permissions": return { available: true, screenRecording: false, accessibility: false };
+        case "plugin.ui": return { plugins: [] };
+        case "models.list": return { default: "m/test", models: [] };
+        case "tool.permissions": return { plugins: [] };
+        case "bot.records": return { bots };
+        case "plugin.settings.get": {
+          busy();
+          getCalls.push(`${p.id}|${p.bot ?? ""}`);
+          return { settings: p.bot
+            ? [{ key: "nick", type: "string", title: "Nick", scope: "bot", required: false, value: `n-${p.bot}`, set: true }]
+            : [{ key: "note", type: "string", title: "Note", scope: "account", required: false, value: "v", set: true }, { key: "nick", type: "string", title: "Nick", scope: "bot", required: false, set: false }] };
+        }
+        default: return {};
+      }
+    };
+    const wire = settingsListWiring({
+      home, node: () => ({ registry }), dispatch, plugins: () => plugins as never,
+      attach: () => undefined, setAttach: async () => {}, emit() {}, now: Date.now, log() {},
+    });
+    // The loop's own lateness, sampled on a 10 ms probe through the whole burst: the longest stall stays far
+    // under the 5 s main-thread limit (a build that re-read everything per answer chained for tens of seconds).
+    let maxLate = 0;
+    let due = Date.now() + 10;
+    const probe = setInterval(() => { const t = Date.now(); maxLate = Math.max(maxLate, t - due); due = t + 10; }, 10);
+    const settle = async (wantBuilds: number, wantGets: number) => {
+      const t0 = Date.now();
+      let last = "";
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 25));
+        const snapshot = `${builds}/${getCalls.length}`;
+        if (builds >= wantBuilds && getCalls.length >= wantGets && snapshot === last) return;
+        if (snapshot === last && builds >= wantBuilds) return;
+        last = snapshot;
+        if (Date.now() - t0 > 20_000) throw new Error(`builds never settled at ${snapshot} (want ${wantBuilds}/${wantGets})`);
+      }
+    };
+    try {
+      for (let i = 0; i < P; i++) {
+        wire.heard("plugin_changed");
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      await settle(1, P + P * M);
+      expect(builds).toBe(1);
+      expect(getCalls).toHaveLength(P + P * M);
+      expect(new Set(getCalls).size).toBe(P + P * M);
+      expect(maxLate).toBeLessThan(1_000);
+      // A later rebuild that only permissions move reuses the cached fields: no plugin is read again.
+      wire.heard("tool_settings_changed");
+      await settle(2, P + P * M);
+      expect(builds).toBe(2);
+      expect(getCalls).toHaveLength(P + P * M);
+      const [here] = await wire.list.list(app, "Studio");
+      expect(here!.entries.find((e) => e.id === "bot:bot0.plugin:test/p0.nick")?.value).toBe("n-bot0");
+    } finally {
+      clearInterval(probe);
+      wire.stop();
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   test("a change outside the event stream is checked before returning the record", async () => {
     const w = world();
     await w.list.list(app);
