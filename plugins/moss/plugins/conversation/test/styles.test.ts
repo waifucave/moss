@@ -33,6 +33,15 @@ describe("the conversation stylesheet", () => {
     expect(rules.some(r => r.prelude.includes("__stat") && r.declarations.some(d => d.property === "background"))).toBe(false);
   });
 
+  test("inline choices distinguish focus, a checked value and a control waiting on the turn", () => {
+    const rules = parseCss(css);
+    const has = (selector: string, key: string, value: string) => rules.some(r =>
+      r.prelude.includes(selector) && r.declarations.some(d => d.property === key && d.value === value));
+    expect(has(".cl-conv-ui__choice:has(input:focus-visible)", "outline-style", "solid")).toBe(true);
+    expect(has(".cl-conv-ui__choice:has(:checked)", "background", "var(--cl-conv-ui-wash)")).toBe(true);
+    expect(has(".cl-conv-ui__button:disabled", "cursor", "default")).toBe(true);
+  });
+
   test("the stock look keeps a run to its one line: the card parts a theme can show are hidden", () => {
     const rule = /\.cl-conv-tools__icon,\s*\.cl-conv-tools__detail,\s*\.cl-conv-tools__meta\s*\{\s*display:\s*none;\s*\}/;
     expect(rule.test(css)).toBe(true);

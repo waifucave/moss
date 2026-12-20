@@ -88,7 +88,7 @@
 .bubble--bot .cl-conv-ui .cl-conv-ui__table table { font-size: var(--moss-font-size-control); }
 .bubble--bot .cl-conv-ui .cl-conv-ui__table :is(th, td) { padding-block: 6px; }
 .bubble--bot .cl-conv-ui .cl-conv-ui__button { min-height: 32px; padding-block: 5px; }
-.bubble--bot .cl-conv-ui .cl-conv-ui__button[data-variant="secondary"]:not([data-accent]) { border: 0; }
+.bubble--bot .cl-conv-ui .cl-conv-ui__buttons:has([data-variant="primary"]) .cl-conv-ui__button[data-variant="secondary"]:not([data-accent]) { border: 0; }
 .bubble--bot .cl-conv-ui .cl-conv-ui__button[data-variant="secondary"]:enabled:hover { text-decoration: underline; }
 
 /* A question: as wide as a card, in the conversation where it was asked. */
