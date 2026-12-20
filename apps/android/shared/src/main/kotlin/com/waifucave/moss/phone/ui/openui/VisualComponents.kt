@@ -4,7 +4,6 @@ package com.waifucave.moss.phone.ui.openui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -85,7 +84,6 @@ import com.openui.lang.OpenUIValue
 import com.waifucave.moss.phone.ui.CardPalette
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.MossType
-import com.waifucave.moss.phone.ui.cardSurface
 import kotlin.math.roundToInt
 
 // MOSS's OpenUI Lang components, drawn natively: the desktop's catalogue (plugins/moss/plugins/conversation/client/openui/
@@ -116,10 +114,9 @@ enum class VaColor { gold, coral, sky, mint, violet, lagoon, lime, orchid, ember
 @Composable
 fun VaCard(children: OpenUIChildren, color: VaColor? = null) {
     // A card's own colour (by name) replaces the bot's for everything in it; with none, the bot's stands.
-    val c = MossTheme.colors
     val accent = color?.name ?: LocalCardAccent.current
     CompositionLocalProvider(LocalCardAccent provides accent) {
-        Column(Modifier.fillMaxWidth().cardSurface(c).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             for (child in children) child.Content()
         }
     }
@@ -132,7 +129,7 @@ fun VaCard(children: OpenUIChildren, color: VaColor? = null) {
 fun VaCardHeader(title: String, subtitle: String? = null) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text, modifier = Modifier.semantics { heading() })
+        Text(title, style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
         if (!subtitle.isNullOrEmpty()) Text(subtitle, style = MossType.line, color = c.secondary)
     }
 }
@@ -169,7 +166,7 @@ fun VaCallout(title: String, description: String? = null, variant: VaCalloutVari
         VaCalloutVariant.error -> c.destructive
     }
     Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(12.dp)).background(c.softButton).padding(12.dp)
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 2.dp)
             .semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -201,10 +198,9 @@ fun VaStat(label: String, value: VaScalar, color: VaColor? = null) {
     val c = MossTheme.colors
     // The figure wears its own colour, else the card's accent, else the text's colour.
     val figure = accentText(color?.name ?: LocalCardAccent.current, 3f)
-    Column(Modifier.background(c.softButton, RoundedCornerShape(12.dp)).padding(12.dp)
-        .semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = MossType.caption, color = c.secondary)
-        Text(value.words, style = MossType.title.copy(fontSize = 22.sp, lineHeight = 28.sp), color = figure)
+        Text(value.words, style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold), color = figure)
     }
 }
 
@@ -225,7 +221,7 @@ enum class VaDirection { row, column }
 @Composable
 fun VaStack(children: OpenUIChildren, direction: VaDirection? = null) {
     if (direction == VaDirection.row) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (child in children) child.Content()
         }
     } else {
@@ -241,7 +237,7 @@ fun VaStack(children: OpenUIChildren, direction: VaDirection? = null) {
 @Composable
 fun VaList(items: List<VaListItemComponent>, ordered: Boolean? = null) {
     val c = MossTheme.colors
-    Column(Modifier.fillMaxWidth().border(1.dp, c.stroke, RoundedCornerShape(12.dp)).padding(12.dp),
+    Column(Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.forEachIndexed { i, item ->
             if (i > 0) HorizontalDivider(color = c.stroke)
@@ -277,9 +273,9 @@ fun VaListItem(title: String, subtitle: String? = null, action: OpenUIActionPlan
     } else {
         val on = block.pressable(title)
         Row(
-            Modifier.fillMaxWidth().waiting(!on).clip(RoundedCornerShape(12.dp)).background(c.softButton)
+            Modifier.fillMaxWidth().waiting(!on)
                 .clickable(enabled = on, role = Role.Button) { block.press(title) { trigger.invoke(title, action, false) } }
-                .heightIn(min = 44.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                .heightIn(min = 44.dp).padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f)) { words() }
@@ -295,7 +291,7 @@ fun VaListItem(title: String, subtitle: String? = null, action: OpenUIActionPlan
 fun VaTable(headers: List<String>, rows: List<List<OpenUIValue>>) {
     val c = MossTheme.colors
     val columns = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)
-    Row(Modifier.fillMaxWidth().border(1.dp, c.stroke, RoundedCornerShape(12.dp)).horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         for (col in 0 until columns) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.Start) {
                 if (headers.isNotEmpty()) {
@@ -337,8 +333,8 @@ fun VaButton(label: String, action: OpenUIActionPlan? = null, variant: VaButtonV
     // A primary button is filled with its own colour, else the card's accent, else the text's colour; a secondary one is
     // outlined in its own colour only. The fill determines the ink.
     val fill = accentColour(color?.name ?: LocalCardAccent.current)
-    val outline = if (!primary) accentColour(color?.name) else null
-    val container = if (primary) (fill ?: c.inverse) else c.softButton
+    val outline = if (!primary) accentColour(color?.name) ?: c.stroke else null
+    val container = if (primary) (fill ?: c.inverse) else c.softButton.copy(alpha = 0f)
     val content = if (primary) (if (fill != null) CardPalette.inkFor(fill) else c.onInverse) else c.text
     Button(
         onClick = {
@@ -540,7 +536,7 @@ fun VaRadioGroup(name: String, options: List<VaOption>, value: OpenUIBinding<Str
             Row(
                 Modifier.fillMaxWidth().waiting(!on).heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (picked) (accentColour(LocalCardAccent.current) ?: c.text).copy(alpha = 0.10f) else c.card)
+                    .background(if (picked) (accentColour(LocalCardAccent.current) ?: c.text).copy(alpha = 0.10f) else c.card.copy(alpha = 0f))
                     .padding(horizontal = 10.dp)
                     .selectable(selected = picked, enabled = on, role = Role.RadioButton) { field.value = o.value; field.validate() },
                 verticalAlignment = Alignment.CenterVertically,
@@ -572,7 +568,7 @@ fun VaCheckBoxGroup(name: String, options: List<VaOption>, value: OpenUIBinding<
             Row(
                 Modifier.fillMaxWidth().waiting(!on).heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (checked) (accentColour(LocalCardAccent.current) ?: c.text).copy(alpha = 0.10f) else c.card)
+                    .background(if (checked) (accentColour(LocalCardAccent.current) ?: c.text).copy(alpha = 0.10f) else c.card.copy(alpha = 0f))
                     .padding(horizontal = 10.dp)
                     .toggleable(value = checked, enabled = on, role = Role.Checkbox) {
                         field.value = if (checked) ticked.filter { it != o.value } else ticked.filter { it != o.value } + o.value
