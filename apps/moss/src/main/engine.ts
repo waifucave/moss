@@ -23,7 +23,7 @@ import { QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import type {
-  Attachment, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, BotHomeView, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -1264,6 +1264,11 @@ export class MossEngine {
   async editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
     const r = await this.act<{ routine: RoutineView }>("routine.edit", { bot, id, patch }, "Changing a routine", 15_000);
     return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
+  }
+
+  async botHome(bot: string, path: string): Promise<BotHomeView> {
+    const r = await this.act<Exclude<BotHomeView, { why: string }>>("bot.home", { bot, path }, "Reading the bot's files");
+    return r.ok ? r.value : { why: r.why };
   }
 
   async memory(bot: string): Promise<MemoryFileRow[] | { waiting: true }> {

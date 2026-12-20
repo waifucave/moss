@@ -122,20 +122,27 @@ export type AimTrace = { first?: { x: number; y: number }; last?: { x: number; y
 
 /** What one shell document shows of the panel: the tab titled `title` (and whether it is in front), whether the panel and its options page show,
  *  the + menu's "More panels" item, and the options page's item titled `title`. */
-const PANEL_FACTS = (title: string, tabSel: string) => `(() => {
-  const t = JSON.stringify(${JSON.stringify(title)});
+// A numbered sibling has the same stable kind as the first tab. Resolve
+// the actual row once, so a close cannot hit Files or a same-named sibling.
+export const panelFacts = (title: string, panelId?: string) => `(() => {
+  const title = ${JSON.stringify(title)};
+  const id = ${JSON.stringify(panelId ?? null)};
   const q = (s) => document.querySelector(s);
-  const tab = q(${JSON.stringify(tabSel)});
+  const tabs = [...document.querySelectorAll('[data-panel-tab] [role=tab]')];
+  const row = tab => tab.closest('[data-panel-tab]');
+  const kind = tab => row(tab).getAttribute('data-panel-type');
+  const key = tab => row(tab).getAttribute('data-panel-tab');
+  const typed = tabs.filter(tab => kind(tab) === title);
+  const matches = id !== null ? tabs.filter(tab => key(tab) === id || (key(tab).startsWith(id + ':') && /^\\d+$/.test(key(tab).slice(id.length + 1))))
+    : typed.length ? typed : tabs.filter(tab => tab.title === title);
+  const tab = matches.find(tab => tab.getAttribute('aria-selected') === 'true') ?? matches[0];
   const option = [...document.querySelectorAll('[data-panel-option]')].find((e) => (e.innerText || '').trim() === ${JSON.stringify(title)});
-  return JSON.stringify({ tab: !!tab, front: !!tab && tab.getAttribute('aria-selected') === 'true', panel: !!q('.cl-panel'), button: !!q('button[data-panel-button]'), options: !!q('[data-panel-options]'), more: !!q('[data-more-panels]'), plus: !!q('button[aria-label="New tab"]'), option: !!option, t });
+  return JSON.stringify({ tab: tab && key(tab), front: !!tab && tab.getAttribute('aria-selected') === 'true', panel: !!q('.cl-panel'), button: !!q('button[data-panel-button]'), options: !!q('[data-panel-options]'), more: !!q('[data-more-panels]'), plus: !!q('button[aria-label="New tab"]'), option: !!option });
 })()`;
-type PanelFacts = { tab: boolean; front: boolean; panel: boolean; button: boolean; options: boolean; more: boolean; plus: boolean; option: boolean };
+type PanelFacts = { tab?: string; front: boolean; panel: boolean; button: boolean; options: boolean; more: boolean; plus: boolean; option: boolean };
 
 export async function setOwnPanel(cdp: Cdp, title: string, open: boolean, ms = 45_000, o: { aim?: AimTrace; panelId?: string } = {}): Promise<"bar" | "menu" | "already"> {
   // Files and the editor can both be called Budget.xlsx. Address the editor by its stable view id.
-  const pill = o.panelId === undefined ? "[data-panel-tab]" : `[data-panel-tab=${JSON.stringify(o.panelId)}]`;
-  const tabSel = `${pill} [role=tab]` + (o.panelId === undefined ? `[title=${JSON.stringify(title)}]` : "");
-  const closeSel = o.panelId === undefined ? `button.cl-panel-tabs__close[aria-label=${JSON.stringify(`Close ${title}`)}]` : `${pill} button.cl-panel-tabs__close`;
   const tried: string[] = [];
   const press = async (session: string, selector: string, text?: string): Promise<boolean> => {
     const c = await cdp.centerOf(session, selector, text).catch(() => undefined);
@@ -146,10 +153,13 @@ export async function setOwnPanel(cdp: Cdp, title: string, open: boolean, ms = 4
   };
   return until(`the ${title} panel ${open ? "opened" : "closed"} (its tab, else the options page)`, ms, async () => {
     for (const d of await treeDocs(cdp)) {
-      const raw = await cdp.evaluate(d.session, PANEL_FACTS(title, tabSel)).catch(() => null);
+      const raw = await cdp.evaluate(d.session, panelFacts(title, o.panelId)).catch(() => null);
       if (typeof raw !== "string") continue;
       const f = JSON.parse(raw) as PanelFacts;
       if (!f.button) continue; // not the shell's document
+      const pill = `[data-panel-tab=${JSON.stringify(f.tab)}]`;
+      const tabSel = `${pill} [role=tab]`;
+      const closeSel = `${pill} button.cl-panel-tabs__close`;
       if (open) {
         if (f.tab && f.front && f.panel) return "already" as const;
         if (f.tab) { if (await press(d.session, tabSel)) { tried.push("its tab"); return "bar" as const; } continue; }
@@ -171,7 +181,9 @@ export async function setOwnPanel(cdp: Cdp, title: string, open: boolean, ms = 4
 /** One press on an added panel's tab or option as it stands: false when it is nowhere to be found. */
 export async function pressOwnPanel(cdp: Cdp, title: string): Promise<boolean> {
   for (const d of await treeDocs(cdp)) {
-    const c = await cdp.centerOf(d.session, `[data-panel-tab] [role=tab][title=${JSON.stringify(title)}]`).catch(() => undefined);
+    const raw = await cdp.evaluate(d.session, panelFacts(title)).catch(() => null);
+    const id = typeof raw === "string" ? (JSON.parse(raw) as PanelFacts).tab : undefined;
+    const c = id === undefined ? undefined : await cdp.centerOf(d.session, `[data-panel-tab=${JSON.stringify(id)}] [role=tab]`).catch(() => undefined);
     if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; }
     const o = await cdp.centerOf(d.session, "[data-panel-option]", `=${title}`).catch(() => undefined);
     if (o !== undefined) { await cdp.click(d.session, o.x, o.y); return true; }
@@ -185,12 +197,15 @@ export const closeOwnPanel = (cdp: Cdp, title: string, ms?: number, panelId?: st
 /** Read the shell's tab separately from the editor header. A fallback glyph has no data-own-icon. */
 export async function checkEditorTab(ctx: ExampleCtx, plugin: string, key: string, file: string): Promise<void> {
   const { cdp } = ctx;
-  const selector = `[data-panel-tab="${plugin}#${key}"] [role=tab]`;
+  const id = JSON.stringify(plugin + "#" + key);
+  const prefix = JSON.stringify(plugin + "#" + key + ":");
+  const selector = `:is([data-panel-tab=${id}], [data-panel-tab^=${prefix}]) [role=tab]`;
   const icon = `/_t/${plugin}/assets/${key}.svg`;
   await until(`${file} on the ${key} tab with ${icon}`, 10_000, async () => {
     for (const d of await treeDocs(cdp)) {
       const ok = await cdp.evaluate(d.session, `(() => {
-        const tab = document.querySelector(${JSON.stringify(selector)});
+        const tabs = [...document.querySelectorAll(${JSON.stringify(selector)})];
+        const tab = tabs.find(t => t.getAttribute('aria-selected') === 'true') ?? tabs.find(t => t.title === ${JSON.stringify(file)});
         return tab?.title === ${JSON.stringify(file)} && tab.querySelector('[data-own-icon]')?.getAttribute('data-own-icon') === ${JSON.stringify(icon)};
       })()`).catch(() => false);
       if (ok === true) return true;

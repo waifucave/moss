@@ -189,6 +189,8 @@ export interface ProviderRow {
   auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; help?: string }[];
 }
 
+export type BotHomeView = { entries: { name: string; folder: boolean }[] } | { text: string } | { why: string };
+
 export interface Attachment {
   /** The file's name as shown (its last path segment), never its contents. */
   name: string;
@@ -462,6 +464,7 @@ export interface MossBridge {
   /** Pauses, resumes or edits a routine (`routine.edit`), after the person's own press; the engine's why on a refusal. */
   editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }>;
   /** A bot's memory files and one file's text (`memory.list`, `memory.read`): read only. */
+  botHome(bot: string, path: string): Promise<BotHomeView>;
   memory(bot: string): Promise<MemoryFileRow[] | { waiting: true }>;
   memoryFile(bot: string, path: string): Promise<{ text: string } | { ok: false; why: string }>;
   pictures(bot: string): Promise<PictureRow[] | { waiting: true }>;

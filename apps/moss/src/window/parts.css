@@ -107,3 +107,7 @@
 .panel-files bdi { overflow-wrap: anywhere; }
 .window.has-panel:has(> .bot-tabs[data-full]) { grid-template-columns: var(--list-w) minmax(0, 1fr); }
 .window:has(> .bot-tabs[data-full]) > :is(.middle, .cl-panel-resizer) { display: none; }
+
+.panel-files [data-bot-home] header { display: flex; align-items: center; gap: 8px; }
+.panel-files [data-bot-home] h3 { flex: 1; min-width: 0; }
+.panel-files [data-bot-home] pre { max-height: none; user-select: text; }

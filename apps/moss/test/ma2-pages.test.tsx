@@ -79,7 +79,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     conversation: (b, before) => engine.conversation(b, before), onMessage: none,
     send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material) => engine.createBot(n, m, material), markRead: () => {},
     routines: (b) => engine.routines(b), routineInstructions: (b, id) => engine.routineInstructions(b, id), runRoutine: (id) => engine.runRoutine(id),
-    editRoutine: (b, id, p) => engine.editRoutine(b, id, p), memory: (b) => engine.memory(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
+    editRoutine: (b, id, p) => engine.editRoutine(b, id, p), botHome: (b, p) => engine.botHome(b, p), memory: (b) => engine.memory(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
     cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {},
     plugins: () => engine.plugins(), setAvailability: (s, t, a) => engine.setAvailability(s, t, a),
@@ -107,6 +107,28 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
 const callsOf = (e: FakeEngine, method: string) => e.calls().filter((c) => c.method === method).map((c) => c.params as Record<string, unknown>);
 
 describe("the side panel", () => {
+  test("Files browses the selected bot's home and displays file contents as plain text", async () => {
+    const { engine, e } = await setup();
+    const bot = engine.view().bots.find(b => b.id === "juniper")!;
+    const r = render(h(SidePanel, { bot, onClose: () => {} }));
+    await click(r.container.querySelector(".cl-panel-tabs__new"));
+    await click(r.container.querySelector("[data-panel-option=bot-files]"));
+    await until(() => !!r.container.querySelector("[data-home-entry=memory]"));
+    await click(r.container.querySelector("[data-home-entry=memory]"));
+    await until(() => !!r.container.querySelector('[data-home-entry="MEMORY.md"]'));
+    await click(r.container.querySelector('[data-home-entry="MEMORY.md"]'));
+    await until(() => !!r.container.querySelector("[data-bot-home] pre"));
+    expect(r.container.querySelector("[data-bot-home] pre")?.textContent).toContain("<b>not markup</b>");
+    expect(r.container.querySelector("[data-bot-home] b")).toBeNull();
+    expect(callsOf(e, "bot.home")).toEqual(["", "memory", "memory/MEMORY.md"].map(path => ({ bot: "juniper", path })));
+    await click(r.container.querySelector("[data-bot-home] header button"));
+    await until(() => !!r.container.querySelector('[data-home-entry="trips.md"]'));
+    const before = callsOf(e, "routine.list").length;
+    await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
+    await until(() => callsOf(e, "routine.list").length > before);
+    r.unmount();
+  });
+
   test("the bot's screen: live frames as inert pixels, the publisher beside them, the routines on their own tab", async () => {
     const { engine } = await setup();
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;

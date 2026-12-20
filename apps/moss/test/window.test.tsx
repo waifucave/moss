@@ -47,7 +47,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     retryEngine: async () => {}, view: async () => v, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
     send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {},
     routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
-    editRoutine: async () => ({ ok: false, why: "no" }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
+    editRoutine: async () => ({ ok: false, why: "no" }), botHome: async () => ({ entries: [] }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
     cardFrame: async () => undefined, onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
@@ -272,6 +272,8 @@ describe("MOSS's window", () => {
     const page = { bot: "juniper", hasMore: false, messages: [] };
     const running = (mood: "thinking" | "idle") => view({ bots: [{ id: "juniper", name: "Juniper", mood, unread: false }] });
     const r = await draw(running("thinking"), page);
+    const replies = () => [...r.container.querySelectorAll(".messages [data-bubble=bot]")].map(b => b.textContent);
+    expect(replies()).toEqual([]);
     expect(r.container.querySelector("[data-status-text]")?.textContent).toBe("Thinking");
     await act(async () => { for (const f of messageTo) f("juniper", { id: "m1", from: "bot", text: "Here you go.", at: Date.now() }); });
     expect(r.container.querySelector("[data-status-line]")).toBeNull();
@@ -279,6 +281,11 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector("[data-status-line]")).toBeNull();
     await act(async () => { for (const f of viewTo) f(running("thinking")); });
     expect(r.container.querySelector("[data-status-text]")?.textContent).toBe("Thinking");
+    const before = replies().length;
+    expect(before).toBe(1);
+    expect(r.container.querySelectorAll(".messages .bubble--bot")).toHaveLength(2);
+    await act(async () => { for (const f of messageTo) f("juniper", { id: "m2", from: "bot", text: "Frame published", at: Date.now() }); });
+    expect(replies().slice(before)).toEqual(["Frame published"]);
     r.unmount();
   });
 

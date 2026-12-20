@@ -446,6 +446,14 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         list[i] = r;
         return { routine: r };
       }
+      case "bot.home": {
+        const files = MEMORY[String(params.bot)] ?? {};
+        if (params.path === "") return { entries: [{ name: "memory", folder: true }] };
+        if (params.path === "memory") return { entries: Object.keys(files).map(name => ({ name, folder: false })) };
+        const text = files[String(params.path).slice("memory/".length)];
+        if (text === undefined) throw new RpcError(-32004, "No file.");
+        return { text };
+      }
       case "memory.list": {
         const files = MEMORY[String(params.bot)];
         if (files === undefined) return { entries: [] };
