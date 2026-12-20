@@ -113,7 +113,7 @@ export async function chromePictures(browser, site, out, shard) {
         under: rect(log).bottom - rect(input).bottom, gap: rect(input).top - rect(jump).bottom };
     });
     console.log(`CHROME_LAYOUT ${name} ${JSON.stringify(geometry)}`);
-    if (geometry.input > 769 || geometry.top <= 0 || geometry.under < -1 || geometry.gap < -1) throw new Error(`${name}: conversation layout`);
+    if (geometry.input > 769 || geometry.top <= 0 || Math.abs(geometry.under) > 1 || geometry.gap < -1) throw new Error(`${name}: conversation layout`);
     await page.locator(".jump-end, .cl-conv__jump").first().click();
     await page.waitForFunction(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");

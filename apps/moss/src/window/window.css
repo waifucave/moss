@@ -477,7 +477,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 /* Only the full conversation floats. The scroller keeps its full hit area and
    the final message clears the composer, including attachments and errors. */
 .conversation[data-floating] {
-  --cl-underlap: var(--cl-dock-height, 0px);
+  --cl-underlap: var(--cl-input-bottom, 0px);
   --cl-edge-display: block;
 }
 .conversation[data-floating] > .messages {
@@ -512,6 +512,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   backdrop-filter: blur(var(--cl-bar-softness));
   will-change: backdrop-filter;
 }
+.conversation[data-floating] .jump-end { --cl-control-weight: 92%; }
 .conversation[data-floating]:has(.card) {
   --cl-underlap: 0px;
   --cl-edge-display: none;
