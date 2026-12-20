@@ -1141,7 +1141,7 @@ impl Inner {
     }
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, CoreError> {
-        if method == "secret.submit" {
+        if matches!(method, "secret.submit" | "phone.push") {
             // Never wait for a dial or retry on a replacement transport.
             let live = self.session.borrow().clone().ok_or_else(|| CoreError::offline("private entry needs a live link"))?;
             return live.request(method, params, Some(Duration::from_secs(15))).await;
@@ -1417,7 +1417,7 @@ impl Connection {
 
     /// Calls a method the engine lets a `remote` client call; `params_json` and the answer are JSON.
     pub async fn call(&self, method: String, params_json: String) -> Result<String, CoreError> {
-        if method == "secret.submit" {
+        if matches!(method.as_str(), "secret.submit" | "phone.push") {
             return Err(CoreError::refused("use the typed private entry call"));
         }
         let params: Value = serde_json::from_str(&params_json).map_err(|_| CoreError::invalid("params aren't JSON"))?;
@@ -1569,6 +1569,14 @@ impl Connection {
             .map(|s| s.features.lock().unwrap_or_else(PoisonError::into_inner).clone())
             .unwrap_or_default()
     }
+    pub async fn register_push(&self, seed: Vec<u8>, token: String, environment: String) -> Result<crate::push::PushKey, CoreError> {
+        typed!(self, |i| crate::push::register(&*i, &i.computer, &i.identity.id, seed, token, environment))
+    }
+
+    pub async fn push_presence(&self, front: bool, off: bool) -> Result<(), CoreError> {
+        typed!(self, |i| crate::push::presence(&*i, front, off))
+    }
+
     pub async fn secret_pending(&self) -> Result<Vec<crate::engine::SecretPrompt>, CoreError> {
         typed!(self, |i| crate::engine::secret_pending(&*i))
     }

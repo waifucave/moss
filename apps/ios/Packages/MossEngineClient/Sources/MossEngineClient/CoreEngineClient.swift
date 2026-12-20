@@ -33,6 +33,44 @@ public actor CoreEngineClient: EngineClient {
         let link: PairingLink
     }
 
+    private var push: (any PhonePushBridge)?
+    private var front = false
+    public func enablePush(_ bridge: any PhonePushBridge) {
+        push = bridge
+        Task { await refreshPush() }
+    }
+
+    public func pushPresence(_ active: Bool) async {
+        front = active
+        if let push, let conn { await push.presence(conn, front: active, off: false) }
+    }
+
+    private func registerCurrent() async {
+        guard let push, let conn, let id = hostIndex?.activeId else { return }
+        await push.presence(conn, front: front, off: false)
+        await push.register(conn, host: id)
+    }
+
+    // A changed system token belongs to every pairing. Open inactive slots
+    // briefly, without selecting them or replacing the foreground connection.
+    public func refreshPush() async {
+        guard let push, let index = try? await ensureIndex() else { return }
+        await registerCurrent()
+        for slot in index.slots where slot.id != hostIndex?.activeId {
+            guard hostIndex?.slots.contains(slot) == true, let other = try? openCore(prefix: slot.prefix) else { continue }
+            if let peer = try? other.pairedComputers().last(where: { $0.app == linkApp }),
+               let link = try? await other.connect(computerId: peer.id, clientName: clientName, areas: []) {
+                for _ in 0..<50 where link.state() != .up {
+                    if Task.isCancelled || hostIndex?.activeId == slot.id { break }
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+                if link.state() == .up && hostIndex?.slots.contains(slot) == true { await push.register(link, host: slot.id) }
+                link.disconnect()
+            }
+            await other.shutdown()
+        }
+    }
+
     private var hostIndex: HostIndex?
     private var activePrefix = ""
     private var core: CoreLink?
@@ -264,6 +302,7 @@ public actor CoreEngineClient: EngineClient {
             up = true
             lastUp = now()
             emit(.connection(.connected))
+            Task { await registerCurrent() }
             await afterReconnect()
         case .connecting, .down, .unpaired:
             invalidatePrompts()
@@ -622,6 +661,10 @@ public actor CoreEngineClient: EngineClient {
         let removed = idx.slots.remove(at: pos)
         if let id = removed.environmentID { try? factory.withdrawInvitation(id) }
         let wasActive = idx.activeId == removed.id
+        if let push {
+            await push.remove(host: id, last: idx.slots.isEmpty)
+            if wasActive, let conn { await push.presence(conn, front: false, off: true) }
+        }
         DefaultsPinStore.clear(hostID: removed.id)
         DefaultsBarStore.clear(hostID: removed.id)
 
@@ -814,6 +857,7 @@ public actor CoreEngineClient: EngineClient {
     /// Unpairing leaves nothing of the pairing in the store, the device's own keys included: pairing again makes a new
     /// device. (The computer keeps its record of this phone until it revokes it there.)
     private func forgetEverything() async {
+        if let push { await push.remove(host: "", last: true) }
         if let activeCore = core {
             for c in (try? activeCore.pairedComputers()) ?? [] { try? activeCore.forgetComputer(c.id) }
         }

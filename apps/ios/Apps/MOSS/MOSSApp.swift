@@ -7,6 +7,10 @@ import MossEngineCore
 @main
 struct MOSSApp: App {
     // The computer's bots may open tabs on this phone: the host serves them, and its sheet opens over the app.
+    #if MOSS_REAL_ENGINE
+    @UIApplicationDelegateAdaptor(PhonePushDelegate.self) private var pushDelegate
+    @Environment(\.scenePhase) private var phase
+    #endif
     private let phoneBrowser: PhoneBrowserHost
     private let engine: (any EngineClient)?
     init() {
@@ -15,12 +19,18 @@ struct MOSSApp: App {
         #if MOSS_REAL_ENGINE
         // The real engine (project-real.yml): the phone core over the Keychain. Pictures and UI tests still pass a screen
         // or a scenario and run on the fake.
-        engine = MossEngine.client(app: .moss, phoneBrowser: host.backend)
+        let client = MossEngine.client(app: .moss, phoneBrowser: host.backend)
+        engine = client
+        PhonePushDelegate.attach(client)
         #else
         engine = nil
         #endif
     }
     var body: some Scene {
-        WindowGroup { MossRoot(engine: engine).phoneBrowserSheet(phoneBrowser) }
+        WindowGroup { MossRoot(engine: engine).phoneBrowserSheet(phoneBrowser)
+            #if MOSS_REAL_ENGINE
+            .onChange(of: phase, initial: true) { _, value in PhonePushDelegate.active(value == .active) }
+            #endif
+        }
     }
 }
