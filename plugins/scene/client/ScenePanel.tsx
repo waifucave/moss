@@ -56,7 +56,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   const [mode, setMode] = useState<Mode>("translate");
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(0);
-  const gpu = useMemo(() => webglAvailable(), []);
+  const [gpu, setGpu] = useState(webglAvailable);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<SceneGraph | undefined>(undefined);
@@ -125,7 +125,8 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
           },
         }, { editable: true });
       } catch {
-        view = undefined;
+        // The probe can succeed even when the real canvas cannot allocate its renderer.
+        setGpu(false);
       }
     }
     viewRef.current = view;
@@ -331,7 +332,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       {message !== null ? <p className="moss-scene__note" role="status">{message}</p> : null}
       <div className="moss-scene__view" ref={boxRef}>
         {gpu ? <canvas ref={canvasRef} aria-label={S.viewport} /> : <p className="moss-scene__hint">{S.noGpu}</p>}
-        {loading > 0 ? <p className="moss-scene__overlay" role="status">{S.loading(loading)}</p> : doc.nodes.length === 0 ? <p className="moss-scene__overlay">{S.empty}</p> : null}
+        {loading > 0 ? <p className="moss-scene__overlay" role="status">{S.loading(loading)}</p> : gpu && doc.nodes.length === 0 ? <p className="moss-scene__overlay">{S.empty}</p> : null}
       </div>
       <div className="moss-scene__side">
         <Tree

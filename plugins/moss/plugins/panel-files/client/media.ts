@@ -12,6 +12,9 @@ const TYPES: Readonly<Record<string, string>> = {
   xls: "application/vnd.ms-excel",
   ppt: "application/vnd.ms-powerpoint",
   pdf: "application/pdf",
+  // The scene plugin fills model/* and reads through scene-files, including for text-based models.
+  glb: "model/gltf-binary", gltf: "model/gltf+json", vrm: "model/vrm",
+  obj: "model/obj", stl: "model/stl", ply: "model/ply", fbx: "model/fbx", usdz: "model/vnd.usdz+zip",
 };
 
 /** The media type for a file's name, or undefined for a file the panel reads as text. */

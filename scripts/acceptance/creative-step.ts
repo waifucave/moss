@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { downloadNameFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
-import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
 
 export const CREATIVE_PDF_STEP = "creative: the PDF panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub and it starts; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
@@ -195,8 +195,10 @@ const dirtyDot = async (ctx: ExampleCtx, p: PanelSel): Promise<boolean> => inLay
 
 async function togglePanel(ctx: ExampleCtx, p: PanelSel, ms: number): Promise<string> {
   // One way to open or close an added panel (the bar's button, a plugin's own menu, or Other panels), by its title.
-  const press = (await isOpen(ctx, p)) ? closeOwnPanel : openOwnPanel;
-  return press(ctx.cdp, p.title, ms);
+  const action = (await isOpen(ctx, p))
+    ? closeOwnPanel(ctx.cdp, p.title, ms, `${PLUGIN_ID}#${p.key}`)
+    : openOwnPanel(ctx.cdp, p.title, ms);
+  return action;
 }
 
 async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
@@ -325,7 +327,10 @@ const guard = <T>(row: string, f: () => Promise<T>) => async (): Promise<T> => {
 };
 
 /** Waits until the panel's header names `name` (the panel's name moves only when the editor confirmed the open). */
-const named = (ctx: ExampleCtx, p: PanelSel, name: string) => until(`${name} in the ${p.title} panel`, 90_000, async () => ((await nameIn(ctx, p)) === name ? true : undefined));
+const named = async (ctx: ExampleCtx, p: PanelSel, name: string) => {
+  await until(`${name} in the ${p.title} panel`, 90_000, async () => ((await nameIn(ctx, p)) === name ? true : undefined));
+  await checkEditorTab(ctx, PLUGIN_ID, p.key, name);
+};
 
 /** The Files panel with the file selected in its tree (a real press). */
 async function selectInFiles(ctx: ExampleCtx, name: string): Promise<void> {
@@ -1090,6 +1095,7 @@ export async function creativeLibraryAddStep(ctx: ExampleCtx): Promise<string> {
     if (grew !== 2) fail(`the library grew by ${grew}, not 2 (before ${lib.before}, after ${photoCount(status1)})`);
     if (!same(bytesOf(jpgFile), sent.jpg) || !same(bytesOf(pngFile), sent.png)) fail("a photo on disk changed");
     out(`library originals_unchanged=true jpg_sha=${sha(sent.jpg)} png_sha=${sha(sent.png)}`);
+    await ctx.pictureOpenEditor?.("photos");
     return `creative ${osName()}: the Photo library's editor was fetched by the engine and started (${Math.round(ms / 1000)} s); the sentence "${lib.notice.slice(0, 60)}…" was shown; ${LIB_JPG} and ${LIB_PNG} were added (the library grew by ${grew}: ${lib.before} to ${photoCount(status1)}), the exposure edit reads 0.8, and both originals on disk are byte-identical`;
   })();
 }

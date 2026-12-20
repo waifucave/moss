@@ -1,7 +1,7 @@
 // The Creative plugin's components: the three panels (Vector, PDF, Design), each one editor parameterised by its app, and the Files
 // panel's preview of a file the plugin opens, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useEntry, useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { useEntry, useHoldAwake, usePluginApi, useTabTitle, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type CreativeApp } from "../shared/apps";
 import { findBundled } from "../../../vendor/craft/bundle";
 import { editorTheme } from "../../../vendor/craft/host-theme";
@@ -43,6 +43,7 @@ export function CreativePanel({ app, session, editor }: { app: CreativeApp; sess
     if (stage.current !== null) ed.attach(stage.current);
   }, [ed]);
   // The shell's "Close X? It has changes that aren't saved" follows the shown document's own report.
+  useTabTitle(view.name);
   useHoldAwake(view.dirty);
 
   const started = view.fetched === "ready" && view.editor !== "idle";

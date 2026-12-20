@@ -299,6 +299,21 @@ export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: tr
 
   const lines: string[] = [];
   const problems: string[] = [];
+  // Before any deliberate refusal below, check the fresh home's actual registry, including
+  // the client-only renderers and panel plugins which cannot be exercised by an MCP call.
+  const editors = ["creative", "media", "office", "scene", "scene-files", "mochi-maker", "preview",
+    "moss/vrm", "moss/live2d", "moss/character", "moss/alpha-figure", "moss/canvas",
+    "moss/panel", "moss/panel-files", "moss/panel-diff", "moss/panel-terminal"];
+  for (const id of editors) {
+    const { plugin } = await ctx.rpc.request<{ plugin: {
+      state: string; reason?: string; issues: { severity: string; code: string }[]; logTail: string[];
+    } }>("plugin.get", { id });
+    const errors = plugin.issues.filter((issue) => issue.severity === "error").map((issue) => issue.code);
+    const logged = plugin.logTail.filter((line) => /\b(?:error|fatal|uncaught exception)\b/i.test(line)).length;
+    const detail = `${id} ${plugin.state}, validation errors ${errors.join(", ") || "none"}, error lines ${logged}`;
+    console.error(`acceptance: ${detail}`);
+    if (plugin.state !== "running" || errors.length || logged) problems.push(`${detail} ${plugin.reason ?? ""}`);
+  }
   const from = ctx.requests().length;
   for (const tool of tools) {
     if (WEB.has(tool) && web !== true) {

@@ -117,7 +117,7 @@ import { BACKGROUND_IDS, writeBackground } from "./manifest-fields-step";
 import { checkPageReport } from "./layer-page-step";
 import { shellDoc, dumpFrames, failureShot, renderNewUser, treeDocs, treeText, UI_STEPS, uiSteps } from "./ui-steps";
 import { FIGURE_PACK_STEP, seedOldFigure } from "./figure-steps";
-import { craftPictures } from "./craft-pictures";
+import { craftPictures, pictureOpenEditor } from "./craft-pictures";
 import { parseEditors } from "./craft-pictures-lib";
 import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP, SIDEBAR_ITEMS, exampleNotesStep, exampleWeatherStep, callTurn, pluginListingLines, waitToolListed, type ExampleCtx } from "./example-steps";
 import { BUNDLED_TOOLS_STEP, bundledToolsStep } from "./bundled-tools-step";
@@ -4390,6 +4390,7 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
   // front first, so the engine places the card there. Unwritten, the app's state is as without the seam.
   const codeFront = join(root, "canvas-code-front");
   await canvasAppUnit({
+    home, requests: () => fake?.requests ?? [],
     root, logs, userHome, launchDir, keyedModel: KEYED_MODEL,
     driver: async () => (await appDriver()).client,
     installFixture: (c) => installFixture(c, "acceptance-canvas"),
@@ -6941,6 +6942,7 @@ function keyPresser(file: string): (key: string, modifiers: string[], type?: "do
 function exampleCtxFor(cdp: Cdp, rpc: MossClient, log: string, pickFile: string, appearanceFile?: string, frontFile?: string, pressKey?: ExampleCtx["pressKey"], windowFile?: string): ExampleCtx {
   return {
     cdp, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,
+    pictureOpenEditor(key) { return pictureOpenEditor(this, key); },
     // This app's own output and the home's app log, whichever it wrote to.
     appLog: () => `${readLog(log)}\n${readLog(join(home, "logs", "app.log"))}`,
     daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)),

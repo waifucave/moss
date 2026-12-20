@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 import { OUTSIDE_PROGRAM_LINE, downloadSizeWords } from "../../packages/plugin-sdk/src/manifest/validate";
 import { outsideProgramLabel } from "../../packages/plugin-sdk/src/manifest/servers";
 import { downloadFolder, downloadNameFolder, DOWNLOAD_FILES, DOWNLOAD_STAMP } from "../../packages/core/src/plugin-downloads/paths";
-import { fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, toCodingSession } from "./ui-steps";
 import { notOnLinux } from "./not-on-linux";
 import { buildPluginForShipping, hostShipTarget } from "../../packages/core/src/registry/ship";
@@ -356,6 +356,16 @@ async function fetchAndRead(ctx: ExampleCtx, parsed: { name: string; path: strin
   // The plugin has no path that runs the tool for its version (its host half only spawns the stream and runs boot/tap/swipe/type), and the row runs nothing itself.
   row("tool version=not shown");
   if (layout.length > 0) fail(`the unpacked layout differs from the manifest's (root ${d.root ?? "none"}, program ${parsed.path}): ${layout.join("; ")}`);
+  await closeOwnPanel(ctx.cdp, title, 30_000, `${COPY_ID}#${key}`);
+  await until("the device preview tab closed", 15_000, async () => {
+    for (const doc of await treeDocs(ctx.cdp)) {
+      if (await ctx.cdp.evaluate(doc.session, `!!document.querySelector('button[data-panel-button]') && !document.querySelector('[data-panel-tab="${COPY_ID}#${key}"]')`).catch(() => false)) return true;
+    }
+    return undefined;
+  });
+  const reopened = await openPanel(ctx, title, key);
+  if (reopened.state !== "ready" || reopened.problem !== "") fail(`device preview after reopening: ${JSON.stringify(reopened)}`);
+  row("panel reopened with the device bar and the installed tool");
   return `the engine fetched ${parsed.name} in ${ms} ms (the panel's state after: ${last?.state}), its stamp carries the pinned size ${d.size} and SHA-256, and ${parsed.path} is in the unpacked folder and executable`;
 }
 

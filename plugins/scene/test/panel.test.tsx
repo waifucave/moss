@@ -97,6 +97,28 @@ describe("the 3D panel", () => {
     expect(screen.getByText(/needs graphics acceleration/)).toBeTruthy();
   });
 
+  test("a successful WebGL probe followed by renderer failure leaves a message in both views", async () => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    let probes = 0;
+    try {
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string) {
+        if (this.isConnected || kind !== "webgl2") return null;
+        probes++;
+        return { getExtension: () => null };
+      } as typeof original;
+      const f = fakes();
+      mount(f);
+      render(<TestLayer runtime={runtimeWith({ api: () => f.api, context: { session: "s1" } })}><ModelPreview props={{ path: "home/Mac/t.obj", mediaType: "model/obj" }} /></TestLayer>);
+      await flush();
+      expect(probes).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText(/needs graphics acceleration/)).toHaveLength(2);
+      expect(document.querySelector(".moss-scene canvas")).toBeNull();
+      expect(screen.getByRole("tree")).toBeTruthy();
+    } finally {
+      HTMLCanvasElement.prototype.getContext = original;
+    }
+  });
+
   test("a bot's own panel uses the bot's scope", async () => {
     const f = fakes();
     mount(f, { bot: "b9" });
