@@ -130,11 +130,6 @@ function needsFullRate(h: FaceEntry, now: number): boolean {
   return false;
 }
 
-// Paint the last sleeping pose once before the ticker rests indefinitely.
-function needsStill(h: FaceEntry): boolean {
-  return h.life.mood === "asleep" && h.nextDrawAt !== Infinity && h.isCalm();
-}
-
 function restIntervalOf(h: FaceEntry): number {
   if (h.isCalm()) return Number.POSITIVE_INFINITY;
   return h.life.mood === "asleep" ? ASLEEP_INTERVAL_MS : IDLE_INTERVAL_MS;
@@ -185,7 +180,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
     for (const h of mounted) {
       if (!h.seen) continue;
       anySeen = true;
-      if (h.dirty || needsFullRate(h, now) || needsStill(h)) {
+      if (h.dirty || needsFullRate(h, now)) {
         wantRaf = true;
         break;
       }
@@ -252,7 +247,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
       const interval = restIntervalOf(h);
       const due =
         h.dirty ||
-        full || needsStill(h) ||
+        full ||
         (Number.isFinite(interval) &&
           (h.life.mood === "idle" ? idleSlotDue && now >= h.nextDrawAt - 8 : now >= h.nextDrawAt - 8));
       if (!due) continue;
@@ -361,7 +356,6 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
     const labelled = canvas.hasAttribute("aria-label") || canvas.hasAttribute("aria-hidden");
     if (!canvas.hasAttribute("role") && !canvas.hasAttribute("aria-hidden")) canvas.setAttribute("role", "img");
 
-    let still = false;
     const h: FaceEntry = {
       canvas,
       bot: initialBot,
@@ -480,37 +474,18 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
           ...(h.surface !== undefined ? { surface: h.surface } : {}),
           ...(h.eye !== undefined ? { eye: h.eye } : {}),
         }, options.material);
-        // Chromium can omit a dormant canvas behind a dialog while its backing
-        // pixels are intact. Hold the exact frame as replaced content until the
-        // next animation. Only a settled reduced-motion sleeper needs a snapshot.
-        if (!fullRate && h.life.mood === "asleep" && h.isCalm()) {
-          canvas.style.content = `url("${canvas.toDataURL()}")`;
-          still = true;
-        } else if (still) {
-          canvas.style.content = "";
-          still = false;
-        }
         return caughtBlink;
       },
       destroy() {
-        if (still) canvas.style.content = "";
         mounted.delete(h);
         handleOf.delete(canvas);
         watcher?.unobserve(canvas);
         resizer?.unobserve(canvas);
-        canvas.removeEventListener("contextrestored", onRestored);
         canvas.removeEventListener("click", onTap);
         if (mounted.size === 0) stopLoop();
       },
     };
 
-    // Restoring a 2D context clears its bitmap. A settled reduced-motion face
-    // has no next tick to replace it, so request one paint without restarting motion.
-    const onRestored = () => {
-      h.dirty = true;
-      schedule(clock.now());
-    };
-    canvas.addEventListener("contextrestored", onRestored);
     const onTap = () => h.poke();
     if (!labelled) canvas.setAttribute("aria-label", h.bot.seed);
     if (options.tap) canvas.addEventListener("click", onTap);

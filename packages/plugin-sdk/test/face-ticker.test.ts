@@ -114,20 +114,16 @@ function makeFakeCanvas(size = 44): FakeCanvas {
     clip: () => {},
     fillStyle: "",
   };
-  const events = new EventTarget();
   const canvas = {
     clientWidth: size,
     clientHeight: size,
     width: size,
     height: size,
     getContext: () => ctx,
-    style: { content: "" },
-    toDataURL: () => "data:image/png;base64,AAAA",
     hasAttribute: (k: string) => attrs.has(k),
     setAttribute: (k: string, v: string) => { attrs.set(k, v); },
-    addEventListener: events.addEventListener.bind(events),
-    removeEventListener: events.removeEventListener.bind(events),
-    dispatchEvent: events.dispatchEvent.bind(events),
+    addEventListener: () => {},
+    removeEventListener: () => {},
     getBoundingClientRect: () => ({ left: 0, top: 0, width: size, height: size }),
   };
   record.el = canvas as unknown as HTMLCanvasElement;
@@ -216,25 +212,6 @@ describe("demand-driven shared face ticker", () => {
     (globalThis as Record<string, unknown>).window = origWin;
     (globalThis as Record<string, unknown>).IntersectionObserver = origIO;
     (globalThis as Record<string, unknown>).ResizeObserver = origRO;
-  });
-
-  test("a sleeping reduced-motion face repaints once when its bitmap is restored", () => {
-    const ticker = createFaceTicker(currentClock);
-    const c = makeFakeCanvas();
-    const h = ticker.mount(c.el, "Onyx", { mood: "asleep", calm: true, dark: true });
-    setIntersecting([{ el: c.el, visible: true }]);
-    currentClock.advance(2000);
-    const before = c.draws;
-    expect(before).toBeGreaterThan(0);
-    expect(c.el.style.content).toContain("data:image/png");
-    c.el.dispatchEvent(new Event("contextrestored"));
-    currentClock.advance(2000);
-    expect(c.draws).toBe(before + 1);
-    expect(ticker.stats().mode).toBe("stopped");
-    h.setMood("working");
-    currentClock.advance(100);
-    expect(c.el.style.content).toBe("");
-    h.destroy();
   });
 
   test("draws 0 frames when document is hidden or paused by main process, and resumes when visible again", () => {

@@ -868,17 +868,36 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
                 opaque++;
                 if (data[i - 2] - data[i - 1] > 30) lime++;
               }
+              const layers = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+                .map(el => el.tagName + "." + el.classList[0]);
+              const css = getComputedStyle(c);
+              const detail = [r.x,r.y,r.width,r.height,css.visibility,css.opacity,css.display,css.filter,css.transform,css.clipPath,css.maskImage,c.checkVisibility(),layers];
               return { x: r.x + r.width / 4, y: r.y + r.height / 4, w: r.width / 2, h: r.height / 2,
-                coverage: opaque / (c.width * c.height), lime, still: c.style.content.startsWith("url") };
-            })()`) as { x: number; y: number; w: number; h: number; coverage: number; lime: number; still: boolean } | null;
+                coverage: opaque / (c.width * c.height), lime, detail };
+            })()`) as { x: number; y: number; w: number; h: number; coverage: number; lime: number; detail: unknown } | null;
             // Onyx is lime. Its green channel stands clear of the weakest channel
             // even through the settings backdrop. A bare sidebar is neutral.
             const channels = sample ? meanOf(image, image.getSize().width / size.width, sample) : [0, 0, 0];
             const green = channels[1]! - Math.min(channels[0]!, channels[2]!);
-            approvalReport += ` | Onyx canvas ${((sample?.coverage ?? 0) * 100).toFixed(1)}% opaque, ${sample?.lime ?? 0} lime pixels, still ${!!sample?.still}, captured green margin ${green.toFixed(1)}`;
+            approvalReport += ` | Onyx canvas ${((sample?.coverage ?? 0) * 100).toFixed(1)}% opaque, ${sample?.lime ?? 0} lime pixels, layers ${JSON.stringify(sample?.detail)}, captured green margin ${green.toFixed(1)}`;
             if (!sample || sample.coverage < 0.12 || green < 12) {
               scriptFailed = true;
               approvalReport += ", missing sleeping face";
+              if (sample) for (const change of ["wait", "redraw", "image", "row", "layer"]) {
+                await win.webContents.executeJavaScript(`(() => {
+                  const c = document.querySelector('${where} canvas[data-face="Onyx"]');
+                  const row = c.closest("button");
+                  if ("${change}" === "redraw") c.getContext("2d").drawImage(c,0,0);
+                  if ("${change}" === "image") {
+                    const img = new Image(44,44); img.src = c.toDataURL(); c.before(img); c.style.display = "none";
+                  }
+                  if ("${change}" === "row") row.style.backgroundColor = "lime";
+                  if ("${change}" === "layer") document.querySelector(".settings-layer").style.visibility = "hidden";
+                })()`);
+                await sleep(350);
+                const shot = await win.webContents.capturePage();
+                approvalReport += " " + change + "=" + meanOf(shot, shot.getSize().width / size.width, sample).map(Math.round);
+              }
             }
           }
           if (menuCard) {
