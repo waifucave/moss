@@ -59,6 +59,7 @@ final class CardGateUITests: XCTestCase {
 
     /// The path lines (`notes/file-N.md`, and the 15th `~/.ssh/authorized_keys`) wholly inside the band a person can see:
     /// from the navigation bar's bottom edge to the composer's top edge.
+    @MainActor
     private func visiblePaths(_ app: XCUIApplication) -> Set<String> {
         // A live element's exists, frame and label each query the app again. Take one snapshot
         // per scroll position so every path and both edges are measured in the same frame.
@@ -131,6 +132,7 @@ final class CardGateUITests: XCTestCase {
     /// The reviewer's case: in a conversation (opened at its bottom) a card at the foot lists 8 paths and 30 more, the
     /// 15th `~/.ssh/authorized_keys`. After "Show all 38" Allow stays disabled until the 15th path has been on screen and
     /// the list's end was reached.
+    @MainActor
     func testInAConversationAnOpenedListMustBeReadBeforeAllow() throws {
         let app = launch(["-screen", "conversation", "-scenario", "longCardChat", "-open", "alpha"])
         let show = app.buttons["showAll-paths"].firstMatch
@@ -171,6 +173,7 @@ final class CardGateUITests: XCTestCase {
 
     /// A list too long for opening to show the rest at once (120 paths): Allow is disabled right after opening, and enables
     /// only after the last line has been on screen, every line before it having been seen too.
+    @MainActor
     func testAHugeOpenedListIsNotReadByOpeningIt() throws {
         let app = launch(["-screen", "conversation", "-scenario", "hugeCardChat", "-open", "alpha"])
         let show = app.buttons["showAll-paths"].firstMatch
