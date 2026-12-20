@@ -24,7 +24,7 @@ What a command may write depends on the environment's [approval level](/docs/app
 | Level | Shell commands write to |
 | :- | :- |
 | **Ask** and **Ask before risky actions** (the default) | the bot's own folders, the session's folder and the temp folder |
-| **Accept edits** | those, and the folders at the top of your home, such as Documents, Downloads and your projects' folders; never `~/Library`, a dot-folder or the files at the top of your home |
+| **Accept edits** | those, and the folders at the top of your home, such as Documents, Downloads and your working folders; never `~/Library`, a dot-folder or the files at the top of your home |
 | **Fully automatic** | your whole home |
 
 At the default level, that's why a bot's commands run without asking: what they can change is already held in.

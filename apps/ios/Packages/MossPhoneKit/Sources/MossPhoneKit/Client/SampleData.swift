@@ -233,7 +233,7 @@ public enum SampleData {
     /// replies' (a bot's or a coding agent's).
     /// Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first.
     public static let notices: [EngineNotice] = [
-        EngineNotice(id: "n3", text: "A folder on another computer was not checked before it was shared.", names: "\"Laptop\" · \"/Users/sam/Projects/site\"", first: ago(600), at: ago(120)),
+        EngineNotice(id: "n3", text: "A folder on another environment was not checked before it was shared.", names: "\"Laptop\" · \"/Users/sam/Code/site\"", first: ago(600), at: ago(120)),
         EngineNotice(id: "n2", text: "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", first: ago(7200), at: ago(1800), count: 3),
         EngineNotice(id: "n1", text: "A file was moved aside because another computer changed it too.", names: "\"Laptop\" · \"notes.md\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
     ]
@@ -312,7 +312,7 @@ public enum SampleData {
     static let codeReview = [
         ChatMessage(id: "review-request", role: .user, text: "What should I check on the phone?", at: ago(640)),
         ChatMessage(id: "review-response", role: .agent, text: """
-        Start with the **folder picker**. Open a project you used yesterday, then return to the session list.
+        Start with the **folder picker**. Open a folder you used yesterday, then return to the session list.
 
         1. **Check the title.** A long name should fade before the buttons.
         2. **Change environments.** Only projects in the chosen environment should appear.
@@ -436,7 +436,7 @@ public enum SampleData {
              issuedAt: ago(600), expiresAt: now + 900_000, hash: String(repeating: "b", count: 64),
              fields: [
                 "title": .text("Delete a folder?"),
-                "what": .text("MOSS Code wants to remove the old form folder from the project."),
+                "what": .text("MOSS Code wants to remove the old form folder."),
                 "paths": .list(["src/settings/old-form/", "src/settings/old-form.test.ts"]),
                 "computer": .text(computerName),
                 "reason": .text("The settings page no longer uses it."),

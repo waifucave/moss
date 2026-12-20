@@ -258,7 +258,7 @@ export function controlPlaneDenialMessage(toolName: string, path: string, home?:
     return `cannot ${toolName} ${path}: MOSS's own state (its runtimes, plugins, approved rules, cache, agent definitions and directory trust) is never written by a tool — only by MOSS itself or by you`;
   }
   if (basename(path).toLowerCase() === "mcp.json") {
-    return `cannot ${toolName} ${path}: a project's MCP server list is changed with \`moss mcp add --scope project\` (or by editing it yourself), never by a tool`;
+    return `cannot ${toolName} ${path}: a folder's MCP server list is changed with \`moss mcp add --scope project\` (or by editing it yourself), never by a tool`;
   }
   return `cannot ${toolName} ${path}: the permission rules store can only be changed by answering an approval card (or editing it yourself)`;
 }

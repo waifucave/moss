@@ -75,5 +75,5 @@ export function describeDeadLegacyFiles(found: readonly DeadLegacyFile[], home: 
   const base = `legacy files: ${home} holds ${names} — copied from the legacy home and not read by MOSS (left untouched)`;
   if (mcp === undefined) return base;
   const n = mcp.mcpServers!;
-  return `${base}; mcp.json declares ${n} MCP server${n === 1 ? "" : "s"} that ${n === 1 ? "is" : "are"} NOT loaded — add one with \`moss mcp add\` (it lands in sdk/.moss.json), or, for a trusted project, in its .moss/mcp.json`;
+  return `${base}; mcp.json declares ${n} MCP server${n === 1 ? "" : "s"} that ${n === 1 ? "is" : "are"} NOT loaded — add one with \`moss mcp add\` (it lands in sdk/.moss.json), or, for a trusted folder, in its .moss/mcp.json`;
 }

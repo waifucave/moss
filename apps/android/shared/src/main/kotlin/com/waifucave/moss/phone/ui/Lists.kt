@@ -499,7 +499,7 @@ fun SessionsScreen(
     val q = query.trim().lowercase()
     var environment by remember { mutableStateOf<String?>(null) }
     var hosts by remember { mutableStateOf(emptyList<CodeEnvironment>()) }
-    var order by remember { mutableStateOf("By project") }
+    var order by remember { mutableStateOf("By folder") }
     var newest by remember { mutableStateOf(true) }
     var showSearch by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
@@ -517,7 +517,7 @@ fun SessionsScreen(
             else -> 3
         }
     }.thenBy { if (newest) -it.updatedAt else it.updatedAt }.thenBy { it.id })
-    val byProject = order == "By project" && !archived
+    val byProject = order == "By folder" && !archived
     val pinned = if (byProject) rows.filter { it.pinned } else emptyList()
     val groups = if (byProject) rows.filterNot { it.pinned }.groupBy { it.computer to it.root }.values.toList() else listOf(rows)
     val duplicates = groups.mapNotNull { it.firstOrNull()?.project }.groupingBy { it }.eachCount()
@@ -555,7 +555,7 @@ fun SessionsScreen(
                                     DropdownMenuItem({ Text("New session") }, { more = false; onNew() })
                                     DropdownMenuItem({ Text(if (showSearch) "Close search" else "Search") }, { more = false; showSearch = !showSearch; query = "" })
                                     HorizontalDivider()
-                                    listOf("Priority", "By project", "By time").forEach { sort ->
+                                    listOf("Priority", "By folder", "By time").forEach { sort ->
                                         DropdownMenuItem({ Text(sort) }, { more = false; order = sort },
                                             trailingIcon = { if (order == sort) Icon(Icons.Filled.Check, null) })
                                     }
@@ -588,7 +588,7 @@ fun SessionsScreen(
                                 item { GroupHeading("Pinned", Modifier.padding(start = SIDE, top = 12.dp)) }
                                 items(pinned, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
-                            if (byProject && groups.isNotEmpty()) item { GroupHeading("Projects", Modifier.padding(start = SIDE, top = 12.dp)) }
+                            if (byProject && groups.isNotEmpty()) item { GroupHeading("Folders", Modifier.padding(start = SIDE, top = 12.dp)) }
                             for (group in groups) {
                                 if (byProject) item {
                                     val first = group.first()

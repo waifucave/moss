@@ -89,7 +89,7 @@ final class CodeLayoutPictures: XCTestCase {
         try launch("sessions")
         try capture("layout-projects", when: app.buttons["New session in moss"])
         app.buttons["sessions-more"].tap()
-        try capture("layout-list-menu", when: item("By project"))
+        try capture("layout-list-menu", when: item("By folder"))
     }
 
     func testEffort() throws {

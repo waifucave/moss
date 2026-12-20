@@ -106,8 +106,8 @@
     },
     {
       "name": "project.write",
-      "lets": "Let its hooks and stdio MCP servers change files in the session's project folders (never `.git/hooks`, `.git/config` or a credential file); without it, those folders are read-only to them",
-      "ok": "changes files in your project folders",
+      "lets": "Let its hooks and stdio MCP servers change files in the session's working folders (never `.git/hooks`, `.git/config` or a credential file); without it, those folders are read-only to them",
+      "ok": "changes files in your working folders",
       "warns": true
     },
     {

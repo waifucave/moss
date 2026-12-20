@@ -50,7 +50,7 @@ describe("sdkHomeDoctorLines", () => {
     expect(text).toContain("migrated (Migration C complete");
     expect(text).toContain("settings split:");
     expect(text).toContain("untranslated rules: 1");
-    expect(text).toContain('approved rules: 2 project(s) still have "in this project" answers');
+    expect(text).toContain('approved rules: 2 folder(s) still have "in this folder" answers');
     expect(text).toContain("moss migrate-project");
     expect(text).toContain(`quarantined run roots: 1 kept`);
     expect(text).not.toContain("Bash(make)"); // counts and paths, never the rules themselves

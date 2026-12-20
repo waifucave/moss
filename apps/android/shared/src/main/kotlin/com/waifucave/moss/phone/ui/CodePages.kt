@@ -261,7 +261,7 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
             }
         }
         LazyColumn(Modifier.fillMaxSize().fadingEdges(list, top = 26.dp, bottom = LocalTabSpace.current).testTag("project-list"), state = list, contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = LocalTabSpace.current + 18.dp)) {
-            item { Text("Projects", style = MossType.title, modifier = Modifier.padding(vertical = 12.dp)) }
+            item { Text("Folders", style = MossType.title, modifier = Modifier.padding(vertical = 12.dp)) }
             if (groups.isEmpty()) item { Text("No sessions here yet.", color = c.secondary) }
             groups.forEach { (key, sessions) ->
                 val group = key.first + "\u0000" + key.second.orEmpty()

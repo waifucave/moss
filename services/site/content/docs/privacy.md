@@ -52,7 +52,7 @@ That also turns off [WebFetch](/docs/web-fetch/). Your environment contacts the 
 
 ## Updates come from GitHub
 
-Both apps check the project's releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no setting to turn this off. GitHub sees your IP address, and from the files asked for, the version you have.
+Both apps check MOSS releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no setting to turn this off. GitHub sees your IP address, and from the files asked for, the version you have.
 
 ## Paired devices
 

@@ -168,6 +168,6 @@ describe("formatMemoryList — empty + populated output shapes", () => {
 describe("formatDeleted — rm confirms", () => {
   test("names the fact and the scope it was deleted from", () => {
     expect(formatDeleted("captain", "user")).toBe('deleted memory fact "captain" (user scope)');
-    expect(formatDeleted("stack", "project")).toBe('deleted memory fact "stack" (project scope)');
+    expect(formatDeleted("stack", "project")).toBe('deleted memory fact "stack" (folder scope)');
   });
 });

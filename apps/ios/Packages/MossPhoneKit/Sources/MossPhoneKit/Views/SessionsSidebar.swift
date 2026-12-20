@@ -51,7 +51,7 @@ struct SessionsSidebar: View {
         let folders = Dictionary(grouping: rows) { Project.Location(computer: $0.computer, root: $0.root) }
         return folders.map { location, sessions in
             let name = sessions.first?.project ?? ""
-            return Project(id: location, project: name.isEmpty ? "No project" : name, sessions: sessions)
+            return Project(id: location, project: name.isEmpty ? "No folder" : name, sessions: sessions)
         }.sorted {
             let a = $0.sessions.first?.updatedAt ?? 0
             let b = $1.sessions.first?.updatedAt ?? 0
@@ -194,7 +194,7 @@ struct SessionsSidebar: View {
                         }
                     }
                     if !visible.isEmpty {
-                        Text("Projects").font(.headline).accessibilityAddTraits(.isHeader)
+                        Text("Folders").font(.headline).accessibilityAddTraits(.isHeader)
                             .padding(.leading, 24).padding(.bottom, 14)
                     }
                     ForEach(visible) { group in

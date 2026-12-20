@@ -101,7 +101,7 @@ export function formatMemoryList(facts: MemoryFactMetaLike[]): string[] {
 }
 
 /** `moss memory rm <name>`'s confirmation — mirrors memory_delete's own tool-result wording
- *  (`` `deleted memory fact "${name}" (${scope} scope)` ``). */
+ *  (`` `deleted memory fact "${name}" (${scope === "project" ? "folder" : scope} scope)` ``). */
 export function formatDeleted(name: string, scope: MemoryScope): string {
-  return `deleted memory fact "${name}" (${scope} scope)`;
+  return `deleted memory fact "${name}" (${scope === "project" ? "folder" : scope} scope)`;
 }

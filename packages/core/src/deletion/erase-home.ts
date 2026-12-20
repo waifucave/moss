@@ -145,7 +145,7 @@ export function writeEraseSignal(home: string): void {
 export const ERASE_KEEPS = [
   "the MOSS and MOSS Code apps themselves (uninstall them the usual way)",
   "the apps' own folders: their browser cookies and the key that signs your approvals",
-  "your projects, and the .moss folder inside a project you opened",
+  "your own folders, including any .moss folder inside them",
   "files your bots or agents wrote outside MOSS's folder",
   `the previous app's folder (~/${OLD_INSTALL_HOME_DIR}), if you had one`,
   "anything at your AI providers, plugins' services and waifucave (delete your account first for that)",
@@ -180,7 +180,7 @@ export function recogniseMossHome(home: string, userHome: string = homedir()): H
   }
   if (real === user || user.startsWith(real.endsWith(sep) ? real : real + sep)) return { ok: false, why: `${given} is your home folder or holds it` };
   if (otherInstallHome(real, userHome) !== undefined || otherInstallHome(given, userHome) !== undefined) return { ok: false, why: `${given} is another app's home` };
-  if (existsSync(join(real, ".git"))) return { ok: false, why: `${given} holds a .git folder: it looks like a project, not MOSS's home` };
+  if (existsSync(join(real, ".git"))) return { ok: false, why: `${given} holds a .git folder: it looks like a repository, not MOSS's home` };
   const dir = (name: string) => {
     try {
       return lstatSync(join(real, name)).isDirectory();

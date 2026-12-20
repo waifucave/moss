@@ -23,7 +23,7 @@ const brief = z.string().trim().min(1).max(SESSION_MESSAGE_MAX_CHARS);
 const create = z.strictObject({
   role: z.string().trim().min(1).max(120),
   brief,
-  folder: z.string().min(1).max(4096).optional().describe("Folder on this or a paired environment, home/<Environment>/path. Omit for the project folder."),
+  folder: z.string().min(1).max(4096).optional().describe("Folder on this or a paired environment, home/<Environment>/path. Omit to use the main agent's folder."),
   backend: z.string().min(1).max(128).optional().describe("Agent kind. Defaults to the project agent kind."),
   model: z.string().min(1).max(200).optional(),
 });

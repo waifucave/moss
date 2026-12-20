@@ -4690,10 +4690,10 @@ if (import.meta.main) {
   bg list <session> | bg peek <session> <taskId> | bg kill <session> <taskId>
   routines [list] | routines create "<spec>" [--policy auto|plan] -- <prompt>
     | routines delete <id> | routines enable <id> | routines disable <id>       legacy schedules (separate from Settings)
-  init                                            generate/update MOSS.md by surveying the project
+  init                                            generate/update MOSS.md by surveying the working folder
   migrate [--from <legacyHome>] [--status|--resume|--rollback] [--yes]        Migration B: copy a legacy home into this one
   migrate --cowork-schema --rollback [--home <dir>] [--yes]  roll back unused Cowork tables to v7; keep the SDK layout
-  migrate-project [dir] [--yes]                   convert one project's legacy instructions file / project dir to MOSS.md/.moss
+  migrate-project [dir] [--yes]                   convert a folder's legacy instructions and settings to MOSS.md/.moss
   -p "<prompt>" [--auto|--plan] [--trust|--no-trust] [--model <providerId>/<modelId>]   headless agent turn (asks for tool approval unless --auto/--plan; --model picks this one session's model; \`moss model\` lists them)`);
     if (unknown) process.exit(2);
   }

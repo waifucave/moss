@@ -1050,7 +1050,7 @@ function liveMcpServerNames(moss: { list(): ReadonlyArray<{ mcpServerNames?(): s
 function mcpScopeTarget(method: string, mossHome: string, p: { scope: McpScope; cwd?: string | undefined }): McpScopeTarget {
   if (p.scope === "user") return { home: mossHome, scope: "user" };
   if (p.cwd === undefined || p.cwd === "") {
-    throw new RpcFailure(ERR.INVALID_PARAMS, `${method}: the "${p.scope}" scope names a project — pass the project's cwd`, { code: "mcp_scope_needs_cwd" });
+    throw new RpcFailure(ERR.INVALID_PARAMS, `${method}: the "${p.scope}" scope needs a folder — pass its cwd`, { code: "mcp_scope_needs_cwd" });
   }
   return { home: mossHome, scope: p.scope, root: p.scope === "local" ? localScopeKeyFor(p.cwd) : projectScopeRootFor(p.cwd) };
 }
@@ -3710,7 +3710,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
                 saveAnswerEverywhere(mossHome, option.rule);
               } else {
                 const cwd = opts.store.meta(p.sessionId).cwd;
-                if (!cwd) throw new SavedAnswerRefused("the session has no project directory to save an \"in this project\" answer in");
+                if (!cwd) throw new SavedAnswerRefused("the session has no working folder to save an \"in this folder\" answer in");
                 const root = localScopeKeyFor(cwd); // review I5: the local tier's one key
                 // R.3 re-review B-2: the SAME trust the card offered this option under (`bridgeProjectTrustedFor`
                 // = `projectScopeTrusted`: a linked worktree of a trusted repo is trusted).

@@ -66,7 +66,7 @@ export const stories: Story[] = [
   {
     id: "sidebar/code",
     title: "The code sessions",
-    notes: "Sessions by project folder, each with its branch and changed files; a project folds; + starts a session in it; an empty project says so.",
+    notes: "Sessions by folder, each with its branch and changed files. Fold a folder or press + to start a session there.",
     width: 264,
     height: TALL,
     render: () => <Framed><SidebarDemo start={{ kind: "agent", agentId: "session-panels" }} initialFoldedProjects={[]} /></Framed>,

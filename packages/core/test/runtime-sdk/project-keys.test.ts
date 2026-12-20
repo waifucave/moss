@@ -235,7 +235,7 @@ describe("a slow or failing thread", () => {
     setProjectKeysWorkerEntryForTests(fixture(root, `self.onmessage = () => { throw new Error("its git was killed"); };\nself.postMessage({ ready: true });\n`));
     const said = await projectKeysForStart(cwd, { sessionId: "twice", log: () => {} }).then(() => "started", (e: Error) => e);
     expect(said).toBeInstanceOf(ProjectKeysRefusal);
-    expect((said as Error).message).toBe(`this session can't start: MOSS couldn't work out the project's keys for ${cwd} (its git was killed); nothing was written, and starting it again tries again`);
+    expect((said as Error).message).toBe(`this session can't start: MOSS couldn't work out the folder keys for ${cwd} (its git was killed); nothing was written, and starting it again tries again`);
     // Nothing kept: a caller that can't wait finds no start's keys for this session or folder (it works them out itself).
     const errors: string[] = [];
     const was = console.error;

@@ -42,7 +42,7 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 **Runs without asking:**
 
 - Reading files and searching.
-- Changing files in your own folders: Documents, Downloads, Desktop, a project folder.
+- Changing files in your own folders: Documents, Downloads, Desktop, or a folder you work in.
 - Searching the web, and reading a page whose address already came up in the conversation, in your own message or as a search result: up to 5 pages from one site, and 20 in all, in one turn.
 - Commands, inside the sandbox.
 - Messaging its own side threads and the agents it started, starting MOSS's own coding agent, and stopping an agent it started.
@@ -70,9 +70,9 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 
 Every command a bot runs goes through a sandbox: the Mac's own sandbox on macOS, bubblewrap on Linux, and a separate, restricted account on Windows.
 
-At the default level, a command can write only to the bot's own folders and the temporary folder, and can't reach the network. At **Ask before risky actions, edits allowed** it can also write to the ordinary folders of your home (Documents, Downloads, your projects, not `~/Library`, a dot-folder or the files at the top of the home), and the bot's file changes follow the same folders: a card for anywhere else. At **Fully automatic** it can write to your whole home.
+At the default level, a command can write only to the bot's own folders and the temporary folder, and can't reach the network. At **Ask before risky actions, edits allowed** it can also write to the ordinary folders of your home (Documents, Downloads, your working folders, not `~/Library`, a dot-folder or the files at the top of the home), and the bot's file changes follow the same folders: a card for anywhere else. At **Fully automatic** it can write to your whole home.
 
-**When a command needs more,** the bot asks for it on a card: *"Juniper wants write access to Projects for shell commands."* **Always allow** keeps that folder for that bot. A sensitive folder is never given to commands, and in the first release neither is the network.
+**When a command needs more,** the bot asks for it on a card: *"Juniper wants write access to Website for shell commands."* **Always allow** keeps that folder for that bot. A sensitive folder is never given to commands, and in the first release neither is the network.
 
 **Running one command outside the sandbox** always raises a card that shows the whole command and says plainly that it runs as you, with the network and everything your account can reach. There is no *Always allow* for it, and at **Read only** it is refused.
 

@@ -36,7 +36,7 @@ export const SEALED: SealedFixtures = {
     source: "Alpha · Bash",
     what: "Run a command that deletes the build folder and rebuilds the site",
     command: "rm -rf dist && bun run build",
-    risk: "Deletes files, inside the project only",
+    risk: "Deletes files, inside this folder only",
   },
   "ask-2": {
     source: "Screenshot pass · Computer use",
