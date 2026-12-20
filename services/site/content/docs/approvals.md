@@ -42,7 +42,7 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 **Runs without asking:**
 
 - Reading files and searching.
-- Changing files in your own folders: Documents, Downloads, Desktop, a project folder.
+- Changing files in your own folders: Documents, Downloads, Desktop, a folder you work in.
 - Searching the web, and reading a page whose address already came up in the conversation, in your own message or as a search result: up to 5 pages from one site, and 20 in all, in one turn.
 - Commands, inside the sandbox.
 - Messaging its own side threads and the agents it started, starting MOSS's own coding agent, and stopping an agent it started.
@@ -64,15 +64,15 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 - Changing the hooks or the settings of a repository that was already there (its `.git/hooks` and `.git/config`), which run later, outside any sandbox. This is about a bot's shell commands: at fully automatic git works freely there, and below it ordinary git (commit, branch, a new repository) needs no card. The bot's file tools (Write and Edit) are unchanged: they still never write inside a `.git`.
 - Changing a folder on your `PATH`, where a program runs the next time you type its name.
 
-**At every level, fully automatic included,** changes to MOSS's own settings, levels, permissions, plugins and trusted folders come to you on a card.
+The default bot can [change settings in conversation](/docs/settings/). Even at **Fully automatic**, a bot needs your approval to raise a level, set **Always allow** for a tool, loosen a read rule, pair a device, delete data through Settings or remove a key.
 
 ## The sandbox around commands
 
 Every command a bot runs goes through a sandbox: the Mac's own sandbox on macOS, bubblewrap on Linux, and a separate, restricted account on Windows.
 
-At the default level, a command can write only to the bot's own folders and the temporary folder, and can't reach the network. At **Ask before risky actions, edits allowed** it can also write to the ordinary folders of your home (Documents, Downloads, your projects, not `~/Library`, a dot-folder or the files at the top of the home), and the bot's file changes follow the same folders: a card for anywhere else. At **Fully automatic** it can write to your whole home.
+At the default level, a command can write only to the bot's own folders and the temporary folder, and can't reach the network. At **Ask before risky actions, edits allowed** it can also write to the ordinary folders of your home (Documents, Downloads, your work folders, not `~/Library`, a dot-folder or the files at the top of the home), and the bot's file changes follow the same folders: a card for anywhere else. At **Fully automatic** it can write to your whole home.
 
-**When a command needs more,** the bot asks for it on a card: *"Juniper wants write access to Projects for shell commands."* **Always allow** keeps that folder for that bot. A sensitive folder is never given to commands, and in the first release neither is the network.
+**When a command needs more,** the bot asks for it on a card: *"Juniper wants write access to Documents for shell commands."* **Always allow** keeps that folder for that bot. A sensitive folder is never given to commands, and in the first release neither is the network.
 
 **Running one command outside the sandbox** always raises a card that shows the whole command and says plainly that it runs as you, with the network and everything your account can reach. There is no *Always allow* for it, and at **Read only** it is refused.
 

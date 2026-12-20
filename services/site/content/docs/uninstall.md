@@ -21,7 +21,7 @@ It leaves:
 
 - the MOSS and MOSS Code apps themselves (step 3);
 - the apps' own folders: their browser cookies and the key that signs your approvals;
-- your projects, and the `.moss` folder inside a project you opened;
+- your work folders and the `.moss` folder inside each one you opened;
 - files your bots or agents wrote outside MOSS's folder;
 - anything at your AI providers, plugins' services and WaifuCave (step 1 is for that).
 

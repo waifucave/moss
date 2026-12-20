@@ -39,6 +39,6 @@ A wrapped MCP server, or a Claude Code plugin's hook, that runs on your environm
 
 MOSS turns a Claude Code plugin's skills and commands into skills, its agents into agent definitions, its MCP servers into MOSS's, its hooks into hooks and its settings into the plugin's settings. Parts MOSS has no place for yet, such as output styles, language servers and mods, stay in the folder unused, and the card that asks for your OK names them.
 
-## A project's own servers and skills
+## Servers and skills in a folder
 
-MCP servers and skills that a project defines for itself, in its own `.mcp.json` or skills folder, are not wrapped or installed. They load only while a bot or agent works inside that project, once you trust it.
+MCP servers and skills defined in a folder, in its own `.mcp.json` or skills folder, are not wrapped or installed. They load only while a bot or agent works inside that folder, once you trust it.

@@ -15,11 +15,13 @@
 2. In MOSS, [make a bot](services/site/content/docs/first-bot.md). Give it a name, choose [how it looks](services/site/content/docs/faces.md) and tell it what you need. Ask it to [compare web pages](services/site/content/docs/web-fetch.md) or [run a routine](services/site/content/docs/routines.md) and report only when something changes.
 3. In MOSS Code, [choose a folder and an agent](services/site/content/docs/moss-code.md). Each session shows its own activity with [your shard](services/site/content/docs/shard.md). Bots and coding agents can [attach files and pictures](services/site/content/docs/reply-files.md) to their replies.
 
+For a job that needs several coding sessions, [create a project](services/site/content/docs/projects.md) and ask the main agent to delegate the work. In MOSS, your first bot can [change settings](services/site/content/docs/settings.md) and [use saved secrets by name](services/site/content/docs/secrets.md). Enter keys and passwords only in the private card when a bot requests them.
+
 ## On iPhone and Android
 
 Both phone apps use a [shared core](native/phone-core). Open MOSS for your bots or MOSS Code for coding sessions. The work runs on your own environments. Keep the one you need awake and connected.
 
-[Pair a phone](services/site/content/docs/phones.md) by scanning the code and comparing four words. Confirm on the environment. To add another host or switch between them, open **Settings** → **This phone** → **Hosts**. The hosts stay separate.
+[Pair a phone](services/site/content/docs/phones.md) by scanning the code and comparing four words. Confirm on the environment. When you open the second app on the same phone, it joins automatically. To add another host or switch between them, open **Settings** → **This phone** → **Hosts**. The hosts stay separate.
 
 ## Your environments and data
 

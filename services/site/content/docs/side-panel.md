@@ -1,22 +1,27 @@
 ---
 title: The side panel
-description: Beside a bot's conversation, the side panel shows the bot's screen, live and watch only, and its routines. This page covers both.
+description: Take over a browser tab, check routines, browse the bot’s home folder and memory, or open files from replies.
 ---
 
-> **Not released yet.** This page describes MOSS as it is being built for the first release.
+> **Not released yet.** This page describes the apps in development.
 
-Open a bot's side panel with the button at the top right of its conversation. At its top are the bot's settings and a button to close it.
+In MOSS on macOS, Windows or Linux, open a conversation and press the side panel button at the top right. Press **+** in the tab row to choose a view.
 
-## Its screen
+## Screen
 
-When the bot uses a tool that shows its work, such as its browser, the panel shows that work live, marked **Live**, with the name of the tool showing it. It is **watch only**: clicking or scrolling on it does nothing, so you can't press anything in the bot's place by accident. Taking over a bot's screen comes in a later release.
+Watch the bot’s browser on **Screen**. When the panel says you can take over, click the page. The bot waits while you use that browser tab. Click **Give back** when you’re done. Other tool pictures marked **watch only** do not accept clicks or typing.
 
-With nothing to show, the panel says so: *Nothing on* the bot's *screen*.
+## Routines and memory
 
-The bot's browser works in the background, apart from yours: it doesn't open windows on your screen, and it doesn't share your browser's sign-ins.
+- **Routines** shows the schedule and state of each [routine](/docs/routines/). Run one now, pause or resume it, or edit it.
+- **Memory** shows [notes the bot keeps](/docs/memory/).
 
-{{picture moss-panel "Juniper's side panel: Juniper's screen, showing a live picture of a page in the MOSS Browser, watch only. Below it, Juniper's routines: Watch flight prices, every day at 7:00, on; Sort the travel inbox, weekdays at 9:00, on; Visa paperwork reminders, Mondays at 8:30, paused. At the top of the conversation, a strip: Kite needs you, with Kite's card asking to run a command that deletes two folders." "The side panel, with a card from another bot waiting in the strip above the conversation."}}
+## Files and reply documents
 
-## Its routines
+Open **Files** to browse the bot’s own home folder. Select a text file to preview it. This view is read-only. Use **Back** to go up a level or **Refresh** to check for changes.
 
-Below the screen, **Routines** lists the bot's routines, each with its schedule and whether it's on, with **Run now**, **Pause** or **Resume**, and **Edit**. [Routines](/docs/routines/) explains them.
+Under **Files from replies**, select a file to open its own tab. Open another to keep both available. Choose **Open file** to open the original or **Show in folder** to locate it.
+
+## Use the full window
+
+Choose **Fill the window with the panel** for more room. Choose **Back to the conversation and the panel** to see both again. If a question or card is waiting, answer it in the conversation first.
