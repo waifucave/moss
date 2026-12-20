@@ -66,8 +66,9 @@ final class CodeLayoutPictures: XCTestCase {
         try launch("session")
         app.buttons["session-more"].tap()
         item("Changes").tap()
-        let file = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Sources/Retry.swift")).firstMatch
+        let file = identified("changed-file")
         try ready(file)
+        XCTAssertEqual(file.label, "Sources/Retry.swift")
         file.tap()
         try capture("layout-changes", when: item("+ let delay = 4"))
         XCTAssertTrue(item("− let delay = 2").exists)

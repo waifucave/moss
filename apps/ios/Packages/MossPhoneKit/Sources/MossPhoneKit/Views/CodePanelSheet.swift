@@ -54,6 +54,9 @@ private struct SessionChangesList: View {
                                     }
                                 } icon: { Image(systemName: AttachmentSymbol.forName(file.path)) }
                             }
+                            .accessibilityLabel(file.path)
+                            .accessibilityValue("\(file.status), \(file.added) added, \(file.removed) removed")
+                            .accessibilityIdentifier("changed-file")
                         }
                     }
                 }
