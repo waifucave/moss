@@ -42,6 +42,7 @@
       "tellsConversationId": false
     },
     "sessions": {
+      "list": true,
       "load": {
         "supported": true,
         "replays": true

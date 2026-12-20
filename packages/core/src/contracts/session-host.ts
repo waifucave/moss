@@ -267,6 +267,7 @@ export type SessionRecord = SessionRecordBody & {
 };
 
 export interface SessionHost {
+  importCodingHistory?(id: string, device: string, messages: readonly { role: "user" | "assistant"; text: string }[]): void;
   open(spec: SessionSpec, driver: SessionDriver): SessionView;
   /** A freshly minted project member. Prepare its initial files before publishing it. */
   openMember?(spec: SessionSpec, driver: SessionDriver, prepare: (meta: unknown) => Promise<void>): Promise<void>;

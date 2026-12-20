@@ -506,6 +506,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "cli.path.set": { needs: ["app.settings"], gesture: true },
   "agent.backends": { needs: ["sessions.read"], gesture: false },
   "agent.start": { needs: ["sessions.start"], gesture: true },
+  "agent.listOutside": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "agent.adoptOutside": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.finishProject": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "app.openIn": { needs: ["shell.control"], gesture: true },
   "app.openSetup": { needs: ["app.settings"], gesture: true },
@@ -602,6 +604,8 @@ const WORST: Record<string, Worst> = {
   "cli.path.get": "read", // whether `moss` is on a new terminal's PATH: reads a few files (Windows: the user's Path)
   "cli.path.set": "user's permission press", // adds or removes MOSS's one line in the person's shell startup file (Windows: their Path): the person's own press in Settings
   "agent.backends": "read", // the coding agents plugins bring and which computers have them
+  "agent.listOutside": "user's permission press",
+  "agent.adoptOutside": "user's permission press",
   "agent.finishProject": "user's permission press", // ends idle coordination, keeping every session
   "agent.start": "starts a model turn", // a coding session in a folder the person picked in main's dialog; a first message too with user.send
   "app.openSetup": "main-owned dialog", // the app's own setup guide page; the part is told only that it opened
@@ -672,6 +676,8 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return { entry: "alpha#pin", session: "b_alpha", seq: 7 };
     case "app.openIn":
       return { what: { kind: "window" } };
+    case "agent.listOutside": return { backend: "opencode" };
+    case "agent.adoptOutside": return { token: "listed" };
     case "agent.finishProject":
       return { session: "s_code" };
     case "agent.start":
@@ -802,6 +808,12 @@ describe("the door, table by table: what each entry needs, with what press", () 
           const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
+          if (method === "agent.listOutside" || method === "agent.adoptOutside") {
+            expect([got, calls]).toEqual(["Saved agent sessions are available in MOSS Code's own session picker.", []]);
+            const own = route({ tree: { windowId: 1, pluginId: "moss/sidebar" }, method, params: paramsFor(method, THIRD, tokens), gesture, request: async () => "ok" });
+            expect(await routeCall(own.r).catch((e: Error) => e.message)).toEqual(gesture ? "ok" : expect.stringContaining("only right after"));
+            continue;
+          }
           // A third party cannot supply a pairing code, even when it holds devices.manage and a fresh press.
           if (SETTINGS_LIST_CALLS.has(method) || method === "device.pair.join") {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, `${method} is MOSS's own Settings page's`, []]);
@@ -831,7 +843,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],
       [SHELL_PART]: ["account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
-      "moss/sidebar": ["account.status", "computer.list", "session.delete"],
+      "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete"],
       "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list"],
       "moss/panel-diff": ["session.diff"],
       "moss/archive": ["archive.list", "archive.history"],

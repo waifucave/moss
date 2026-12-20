@@ -671,7 +671,9 @@ async function ready(): Promise<void> {
         const { heldBy, state } = parsed.data;
         return { ...settings, botsRun: { heldBy, paused: state === "unreachable" } };
       }
-      // An install or an update downloads (up to 30 minutes for a large one); everything else answers within 30 s.
+      // A local agent can wait for its normal start card, then replay a long conversation.
+      if (method === "agent.listOutside" || method === "agent.adoptOutside") return client.request(method, params ?? {}, 5 * 60_000);
+      // An install or an update downloads (up to 30 minutes for a large one).
       return client.request(method, params ?? {}, method === "plugin.install" || method === "plugin.update" ? 30 * 60_000 : 30_000);
     },
     // The Plugins page's picker (tree-calls.ts `ui.pick`): main's own dialog over the window; a headless test-marked or

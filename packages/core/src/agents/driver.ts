@@ -184,6 +184,11 @@ export class AgentDriver implements SessionDriver {
     return this.#origin !== undefined;
   }
 
+  /** Explicitly adopted history needs its load now. Report any refusal to the picker. */
+  async loadOutside(): Promise<void> {
+    await this.#ensure();
+  }
+
   /** Starts the agent now, before the first message, for a session opened and not typed into yet: the first message then
    *  finds it running. Never asks anything (the start fails where it would need a card) and never throws: a start that
    *  fails here is simply made again, as it always was, by the first turn. */

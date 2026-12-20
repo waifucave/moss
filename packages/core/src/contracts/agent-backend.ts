@@ -75,6 +75,8 @@ export interface AgentQuirks {
     replayKeepsToolCallIds: boolean;
     /** Cursor lists only the caller's session; Antigravity ignores the folder filter. MOSS keeps its own record. */
     listFiltersHonestly: boolean;
+    /** Opt into discovery and first-load history import over ACP. */
+    list?: boolean;
     close: boolean;
   };
   turns: {
@@ -252,6 +254,13 @@ export interface AgentSession {
   steer?(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome>;
 }
 
+export interface OutsideSession {
+  sessionId: string;
+  cwd: string;
+  title: string;
+  updatedAt?: number;
+}
+
 export interface AgentBackend {
   /** Its `agentBackends` entry's id. */
   readonly id: string;
@@ -260,6 +269,12 @@ export interface AgentBackend {
   readonly userStartable?: boolean;
   readonly quirks: AgentQuirks;
   detect(): Promise<AgentDetection>;
+  /** A discovery process gets neither a session bridge nor a prompt. */
+  listExternal?(spec: Pick<AgentStartSpec, "sessionId" | "root" | "fence"> & {
+    admitted: { path: string; version?: string; sha256?: string };
+    detected?: AgentDetection;
+    level: import("@waifucave/moss-protocol").Level;
+  }, setupDir: string): Promise<OutsideSession[]>;
   start(spec: AgentStartSpec): Promise<AgentSession>;
 }
 

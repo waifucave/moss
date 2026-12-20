@@ -101,6 +101,7 @@ type UsesResult = { ok: true; env: Record<string, string> } | { ok: false; found
 
 /** `AgentStartSpec`, plus what lane K's own backends read. */
 export interface AcpStartSpec extends AgentStartSpec {
+  importHistory?: import("./acp/outside").OutsideHistory;
   background?: import("./background").AgentBackground;
   coordinating?: boolean;
   /** The session runs at read-only: an agent that acts without asking must start in its read-only mode. */
@@ -391,7 +392,19 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     this.#opts.place(parts, { dir });
   }
 
+  async listExternal(spec: Pick<AcpStartSpec, "sessionId" | "root" | "fence" | "admitted" | "detected" | "level">, setupDir: string) {
+    const listing: import("./acp/outside").OutsideSession[] = [];
+    const process = await this.#launch({ ...spec, listing, setupDir });
+    await process.stop();
+    return listing;
+  }
+
   async start(spec: AcpStartSpec): Promise<AcpAgentSession> {
+    return this.#launch(spec);
+  }
+
+  async #launch(spec: Omit<AcpStartSpec, "bridge"> & ({ bridge: BridgeServer; listing?: never } |
+    { listing: import("./acp/outside").OutsideSession[]; setupDir: string; bridge?: never })): Promise<AcpAgentSession> {
     const mark = spec.mark ?? (() => {});
     const d = spec.detected ?? await this.detect();
     mark("backend.detect");
@@ -419,7 +432,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     const readOnly = spec.readOnly === true && this.quirks.marks.includes("unasked-actions");
     if (readOnly && !this.#opts.readOnlyMode) throw new ContractError("refused", `${this.id} acts without asking and has no read-only mode, so it can't start at read-only`);
     const cmd = this.command()!;
-    const wire = this.#opts.wire?.(spec.sessionId) ?? {};
+    const wire: AgentWire = spec.listing ? { setupDir: spec.setupDir } : this.#opts.wire?.(spec.sessionId) ?? {};
     // The fenced set, in the backend's own format, where its sandbox is admitted.
     const sandbox = this.admission(d.version);
     let setup: ReturnType<Extract<SandboxAdmission, { status: "protected" }>["writer"]> = {};
@@ -471,7 +484,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       command,
       args: [...prefix, ...cmd.acpArgs, ...(setup.args ?? [])],
       cwd: spec.root,
-      env: { ...this.#env(), ...usesEnv, ...harnessSessionEnv(this.id, setup.env ?? {}, this.#env(), { server: spec.bridge.name, bridge: spec.bridge, ...(spec.attachedInstruction === undefined ? {} : { instruction: spec.attachedInstruction }) }) },
+      env: { ...this.#env(), ...usesEnv, ...(spec.listing ? setup.env : harnessSessionEnv(this.id, setup.env ?? {}, this.#env(), { server: spec.bridge.name, bridge: spec.bridge, ...(spec.attachedInstruction === undefined ? {} : { instruction: spec.attachedInstruction }) })) },
       ...(wire.stderr ? { onStderr: wire.stderr } : {}),
     }, { ...(this.#opts.table ? { table: this.#opts.table } : {}), ...(job ? { job } : {}) });
     if (!proc.contained) throw new ContractError("refused", `${this.id} wasn't started: it couldn't be put in its job object`);
@@ -487,7 +500,9 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       // Codex takes our server from its config alone (`CODEX_CONFIG`, above): a server handed in at `session/new` cannot carry `omit_tools_from`,
       // and one of the same name there takes the config's entry's place, which leaves our tools deferred behind `tool_search` (measured:
       // codex-measure's every working row hands it in the config only, and the proof's first Codex run saw no tool of ours declared).
-      mcpServers: this.id === "codex" ? [] : [stdioServerOf(spec.bridge)],
+      mcpServers: spec.listing || this.id === "codex" ? [] : [stdioServerOf(spec.bridge)],
+      ...(spec.listing ? { listing: spec.listing } : {}),
+      ...(spec.importHistory ? { importHistory: spec.importHistory } : {}),
       ...(spec.instructions === undefined ? {} : { instructions: spec.instructions }),
       ...(meta ? { meta } : {}),
       ...(spec.reattach === undefined ? {} : { reattach: spec.reattach }),
