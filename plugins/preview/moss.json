@@ -73,7 +73,6 @@
       "preview": {
         "type": "host",
         "scope": "agents",
-        "perComputer": true,
         "when": {
           "os": [
             "macos"

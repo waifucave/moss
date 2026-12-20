@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bridgeShortName } from "../../packages/core/src/agents/plugin-reach";
-import { bundledServers, serverToolNamed } from "./bundled-tools-step";
+import { bundledServers, serverOf, serverToolNamed } from "./bundled-tools-step";
 
 const REPO_PLUGINS = join(import.meta.dir, "..", "..", "plugins");
 const SKY = "moss/opensky/opensky";
@@ -30,6 +30,13 @@ function fixture(built: boolean): string {
 const sky = (platform: string, roots: Parameters<typeof bundledServers>[1]) => bundledServers(platform, roots).find((s) => s.key === SKY);
 
 describe("the bundled servers the step calls", () => {
+  test("the preview agent bridge uses the top-level plugin prefix, including for shortened names", () => {
+    expect(serverOf("moss/opensky/opensky")).toBe("opensky");
+    expect(serverOf("preview/preview")).toBe("preview-preview");
+    const short = bridgeShortName("preview-preview", "PreviewScreenshot");
+    expect(serverToolNamed("mcp__moss_a1b2__" + short, serverOf("preview/preview"), "PreviewScreenshot")).toBe(true);
+  });
+
   test("preview tools belong to macOS coding sessions even though the panel has an off-Mac message", () => {
     const preview = (platform: string) => bundledServers(platform).find((s) => s.key === "preview/preview");
     expect(preview("darwin-arm64")).toEqual({ key: "preview/preview" });

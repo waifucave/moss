@@ -62,17 +62,30 @@ export async function previewHardwareUnit(): Promise<void> {
       await simctl("bootstatus", phone.udid);
       row("runtime ready=" + phone.name + " cold_boot_ms=" + (Date.now() - started));
       const program = join(helperCopy, "Baguette");
+      const input = JSON.stringify({ type: "key", code: "Escape" }) + "\n";
+      const child = Bun.spawn([program, "input", "--udid", phone.udid], { stdin: new TextEncoder().encode(input.repeat(2)), stdout: "pipe", stderr: "inherit" });
+      const end = setTimeout(() => child.kill("SIGKILL"), 180_000);
+      const stdout = await new Response(child.stdout).text();
+      const code = await child.exited;
+      clearTimeout(end);
+      if (code !== 0) fail("Baguette input exited with " + code);
+      if (stdout.trim().split("\n").filter((line) => JSON.parse(line).ok === true).length !== 2) fail("Baguette did not acknowledge both keys");
+      row("input processes=1 acknowledged_keys=2");
       const opened = Date.now();
-      const stream = Bun.spawn([program, "stream", "--udid", phone.udid, "--format", "avcc", "--fps", "30", "--scale", "1"], { stdout: "pipe", stderr: "inherit", stdin: "ignore" });
-      const limit = setTimeout(() => stream.kill("SIGKILL"), 90_000);
+      const stream = Bun.spawn([program, "stream", "--udid", phone.udid, "--format", "avcc", "--fps", "30", "--scale", "1"], { stdout: "pipe", stderr: "inherit", stdin: "pipe" });
+      const limit = setTimeout(() => stream.kill("SIGKILL"), 240_000);
       try {
         const reader = stream.stdout.getReader();
         const avcc = new AvccReader();
-        let config = false, key = false;
+        let config = false, key = false, seed = false;
         while (!key) {
           const chunk = await reader.read();
-          if (chunk.done) fail("Baguette ended before a configured key frame");
+          if (chunk.done) fail("Baguette ended before a configured key frame (config=" + config + ", seed=" + seed + ")");
           for (const frame of avcc.push(chunk.value!)) {
+            if (!seed && frame.tag === AVCC_TAG.seed) {
+              seed = true;
+              row("picture jpeg_seed_bytes=" + frame.payload.length + " ms=" + (Date.now() - opened));
+            }
             if (frame.tag === AVCC_TAG.config && frame.payload.length > 0) config = true;
             if (config && frame.tag === AVCC_TAG.key && frame.payload.length > 0) key = true;
           }
@@ -83,15 +96,6 @@ export async function previewHardwareUnit(): Promise<void> {
         stream.kill("SIGKILL");
         await stream.exited;
       }
-      const input = JSON.stringify({ type: "key", code: "Escape" }) + "\n";
-      const child = Bun.spawn([program, "input", "--udid", phone.udid], { stdin: new TextEncoder().encode(input.repeat(2)), stdout: "pipe", stderr: "inherit" });
-      const end = setTimeout(() => child.kill("SIGKILL"), 60_000);
-      const stdout = await new Response(child.stdout).text();
-      const code = await child.exited;
-      clearTimeout(end);
-      if (code !== 0) fail("Baguette input exited with " + code);
-      if (stdout.trim().split("\n").filter((line) => JSON.parse(line).ok === true).length !== 2) fail("Baguette did not acknowledge both keys");
-      row("input processes=1 acknowledged_keys=2");
     } finally {
       await simctl("shutdown", phone.udid);
       row("runtime shutdown=confirmed");

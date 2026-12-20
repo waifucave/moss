@@ -275,7 +275,11 @@ export function serverToolNamed(name: string, server: string, tool: string): boo
   return false;
 }
 
-const serverOf = (key: string): string => key.slice(key.lastIndexOf("/") + 1);
+// Only the built-in moss tree uses plain names. Other top-level plugins
+// use the engine's plugin-id/server namespace, including the preview bridge.
+export function serverOf(key: string): string {
+  return key.startsWith("moss/") ? key.slice(key.lastIndexOf("/") + 1) : key.replaceAll("/", "-");
+}
 
 /** The smoke, on the code session the run's window opens on (run.ts `uiRowRunners`): every bundled tool but Alpha's stage's,
  *  which is a bot's own (BOTS_ONLY).
