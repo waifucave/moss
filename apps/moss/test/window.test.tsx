@@ -1173,7 +1173,7 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
 
 test("the menu composer sends to the selected bot through the conversation bridge", async () => {
   const { MenuPanel } = await import("../src/window/MenuPanel");
-  const api = stub(view(), { bot: "kite", hasMore: false, messages: [] });
+  const api = stub(view(), { bot: "kite", hasMore: false, messages: [{ id: "1", from: "bot", text: "An earlier answer", at: Date.now() }] });
   const calls: string[] = [];
   api.menuPreferences = async () => ({ enabled: true, shortcut: "Command+Option+Shift+M", tip: true, selected: "juniper" });
   api.send = async (id, text) => { calls.push(id, text); return { ok: true }; };
@@ -1183,6 +1183,10 @@ test("the menu composer sends to the selected bot through the conversation bridg
   const find = (selector: string) => r.container.querySelector<HTMLElement>(selector)!;
   try {
     expect(find(".menu-name").textContent).toBe("Juniper");
+    // The panel is for sending: no messages are drawn in it, only the composer.
+    expect(r.container.querySelector(".bubble")).toBeNull();
+    expect(r.container.textContent).not.toContain("An earlier answer");
+    expect(find("textarea")).not.toBeNull();
     await act(async () => { fireEvent.click(find(".menu-name")); });
     await act(async () => { fireEvent.click(find(".menu-bots button:last-child")); });
     expect(find(".menu-name").textContent).toBe("Kite");

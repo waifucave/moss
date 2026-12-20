@@ -231,7 +231,9 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
     props.onFiles?.({ bot: id, files: messages.flatMap(m => m.from === "bot" ? (m.files ?? []).filter(f => f.seq !== undefined && f.n !== undefined) : []) });
   }, [messages, state, props.onFiles]);
   const all = withoutAnsweredCards(messages);
-  const shown = props.compact ? all.slice(-6) : all;
+  // The menu bar panel is a place to SEND from: the face, the name and the composer, no messages (the owner, 12-20).
+  // An answer lights the menu bar dot; the panel's own button opens the conversation.
+  const shown = props.compact ? [] : all;
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
   // A card in this bot's reply wears the bot's face colour: the faces kit's own bot for its name and pinned traits (the
   // colour the face shows). A colour pinned as a hex is none of the ten names, so its cards stay neutral.
@@ -257,7 +259,7 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
         </button>
       </header>}
       {props.strip}
-      <div className="messages" role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length}>
+      <div className="messages" role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length} {...(props.compact ? { style: { display: "none" }, "aria-hidden": true } : {})}>
         {older === "loading" ? <p className="messages__note" data-older-loading>Reading earlier messages…</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
         {state === "waiting" ? <p role="status" className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
