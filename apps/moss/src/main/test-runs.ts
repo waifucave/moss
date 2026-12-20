@@ -2,7 +2,7 @@
 // `__MOSS_TEST_BUILD__`, so a real build carries neither): the UI test's smoke (draw the window offscreen against the
 // test's engine, write what it drew, quit) and the renders for the owner (scene by scene, light and dark, two sizes,
 // PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
-import { cardFits, cardInk, cardLayout } from "./menu-card-probe";
+import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { app, nativeTheme, type BrowserWindow } from "electron";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -781,7 +781,10 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             const laidOut = await until(async () => cardFits(await cardLayout(win)), 10000);
             if (!laidOut) scriptFailed = true;
             approvalReport = laidOut ? ` | approval ready in ${Date.now() - start} ms` : " | approval layout timed out";
-            // Sample at the end of one opening interval, even on a cold renderer.
+            const composited = laidOut && await awaitMenuComposite(win);
+            if (!composited) scriptFailed = true;
+            approvalReport += composited ? `, composited in ${Date.now() - start} ms` : ", missing parent frame";
+            // Sample once after a full opening interval. A blank card fails the picture.
             await sleep(360);
           } else await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
           if (scene.jump) {
