@@ -139,6 +139,9 @@ for AP in light dark; do
   shoot $AP code $CODE daybreak-unavailable -screen home -scenario threeHosts -settingsTab daybreak-unavailable
   shoot $AP code $CODE daybreak-offline -screen home -scenario threeHosts -settingsTab daybreak-offline
   # MOSS
+  # Fake metadata only. No value is entered and the secure field stays unfocused.
+  shoot $AP moss $MOSS private-entry -screen conversation -scenario privateEntry -open alpha
+  shoot $AP moss $MOSS private-rail -screen conversation -scenario privateEntry -open wren -rail
   shoot $AP moss $MOSS home -screen home
   shoot $AP moss $MOSS native-row -screen conversation -scenario quiet -open wren -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE native-row -screen home -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL

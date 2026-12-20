@@ -38,6 +38,12 @@ public actor CoreEngineClient: EngineClient {
     private var core: CoreLink?
     private var conn: ConnectionLink?
     private var generation = 0
+    private var promptRevision = 0
+    private var issuedPrompts: Set<PrivatePrompt> = []
+    private func invalidatePrompts() {
+        promptRevision += 1
+        issuedPrompts.removeAll()
+    }
     private var computer: LinkComputer?
     /// The store couldn't be read (the Keychain before the first unlock): not "unpaired", only "not now".
     private var storeLocked = false
@@ -163,6 +169,7 @@ public actor CoreEngineClient: EngineClient {
     }
 
     private func disconnectActiveCore() async {
+        invalidatePrompts()
         conn?.disconnect()
         conn = nil
         generation += 1
@@ -259,8 +266,10 @@ public actor CoreEngineClient: EngineClient {
             emit(.connection(.connected))
             await afterReconnect()
         case .connecting, .down, .unpaired:
+            invalidatePrompts()
             if up { up = false; emit(.connection(.unreachable(since: lastUp))) }
         case .revoked:
+            invalidatePrompts()
             // The computer revoked this phone: nothing is dialled again. What that host's pairing kept goes; switch to another host or pair again.
             up = false
             emit(.connection(.unreachable(since: lastUp)))
@@ -302,6 +311,9 @@ public actor CoreEngineClient: EngineClient {
             emit(.sessionRemoved(id: id))
         case .noticeChanged(let notices, let gone):
             emit(.noticesChanged(notices, gone: gone))
+        case .secretPromptsChanged:
+            invalidatePrompts()
+            if app == .moss { emit(.secretPromptsChanged) }
         case .settingsChanged(let computer, let ids):
             emit(.settingsChanged(computer: computer, ids: ids))
         case .lagged:
@@ -919,6 +931,24 @@ public actor CoreEngineClient: EngineClient {
     public func notices() async throws -> [EngineNotice] { try await link().notices() }
     public func noticesSeen(id: String?) async throws { try await link().noticesSeen(id: id) }
     public func noticesDismiss(id: String?) async throws { try await link().noticesDismiss(id: id) }
+
+    public func secretPending() async throws -> [PrivatePrompt] {
+        guard app == .moss, let c = conn, c.state() == .up else { return [] }
+        promptRevision += 1
+        let ticket = promptRevision
+        let rows = try await c.secretPending()
+        guard ticket == promptRevision, conn === c, !Task.isCancelled else { throw PrivateEntryUnavailable() }
+        issuedPrompts = Set(rows)
+        return rows
+    }
+
+    public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
+        // Never dial, replay, or re-resolve the active environment for a save.
+        guard app == .moss, let c = conn, c.state() == .up, !value.isEmpty, value.utf16.count <= 8192,
+              issuedPrompts.remove(prompt) != nil else { throw PrivateEntryUnavailable() }
+        do { return try await c.secretSubmit(request: prompt.id, value: value) }
+        catch { throw PrivateEntryUnavailable() }
+    }
 
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
         let c = try await link()

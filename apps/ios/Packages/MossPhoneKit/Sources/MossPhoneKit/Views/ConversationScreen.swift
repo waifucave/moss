@@ -47,8 +47,13 @@ public struct ConversationScreen: View {
 
     private var botMood: BotFaceView.Mood {
         (topBot?.state ?? .idle).mood(
-            waiting: model.question != nil || waitingCards.contains { cards.note(for: $0) == nil },
+            waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
             working: model.turnLine != nil, activity: botControls?.activity)
+    }
+
+    private var privateRequests: [PrivatePrompt] {
+        guard let topBot else { return [] }
+        return cards.privateEntries.prompts.filter { $0.bot == topBot.id }
     }
 
     private var waitingCards: [Card] {
@@ -67,7 +72,7 @@ public struct ConversationScreen: View {
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
           // arrived after the scroll view took its first position would sit below the fold, heading first.
           Group {
-            if model.initialLoadFailed && waitingCards.isEmpty {
+            if model.initialLoadFailed && waitingCards.isEmpty && privateRequests.isEmpty {
                 DaybreakConnecting(failed: true, retry: { await model.load(); await cards.load() })
             } else if !(model.loaded && cards.loaded) {
                 DaybreakConnecting(loading: "Opening the conversation", retry: { await model.load(); await cards.load() })
@@ -118,6 +123,9 @@ public struct ConversationScreen: View {
                             .padding(.top, card.id == pending.first?.id ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
                             .id(card.id)
                     }
+                    if let topBot {
+                        PrivateEntryCards(bot: topBot, entries: cards.privateEntries)
+                    }
                     if busy {
                         HStack {
                             ThinkingDots()
@@ -153,7 +161,7 @@ public struct ConversationScreen: View {
             .accessibilityIdentifier("conversation-transcript")
             .safeAreaBar(edge: .top, spacing: 0) {
                 ChatHeader(bar: BotTopBar(bot: topBot, session: sessionControls,
-                    waiting: model.question != nil || waitingCards.contains { cards.note(for: $0) == nil },
+                    waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
                     working: model.turnLine != nil, edge: headerEdge, mood: botMood,
                     onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
                     siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
@@ -217,6 +225,9 @@ public struct ConversationScreen: View {
                 } else if !atEnd, last.role == .bot || last.role == .agent {
                     unseenAnswer = true
                 }
+            }
+            .onChange(of: privateRequests) { old, new in
+                if followsEnd, new.count > old.count { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: busy) { _, _ in
                 if followsEnd {

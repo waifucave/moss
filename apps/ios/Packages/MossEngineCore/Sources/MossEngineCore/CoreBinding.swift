@@ -382,6 +382,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         case .tamperedCard: return .tamperedCard
         case .messageDropped: return .messageDropped
         case .notification(let method, let json):
+            if method == "core.event", json == #"{"type":"secret_prompts_changed"}"# { return .secretPromptsChanged }
             if method == "core.event", let change = try? JSONDecoder().decode(ActivityChange.self, from: Data(json.utf8)),
                change.type == "activity_changed" { return .activity(change.activity) }
             return .notification(method: method, paramsJSON: json)
@@ -447,6 +448,17 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func noticesSeen(id: String?) async throws { try await mapped { _ = try await c.noticesSeen(id: id) } }
     func noticesDismiss(id: String?) async throws { try await mapped { _ = try await c.noticesDismiss(id: id) } }
     func features() -> [String] { c.features() }
+    func secretPending() async throws -> [PrivatePrompt] {
+        try await mapped {
+            try await c.secretPending().map {
+                PrivatePrompt(request: $0.request, bot: $0.bot, name: $0.name, purpose: $0.purpose, replacing: $0.replacing)
+            }
+        }
+    }
+    func secretSubmit(request: String, value: String) async throws -> Bool {
+        do { return try await c.secretSubmit(request: request, value: value) }
+        catch { throw PrivateEntryUnavailable() }
+    }
     func settingsList(computer: String?) async throws -> [MossPhoneKit.SettingsComputerList] {
         try await mapped { try await c.settingsList(computer: computer).map(Records.settingsComputer) }
     }

@@ -557,6 +557,7 @@ public enum EngineEvent: Hashable, Sendable {
     /// The engine's notices changed (`notice_changed`): each as it is now, or (`gone`) removed.
     case noticesChanged([EngineNotice], gone: Bool)
     /// Settings of one environment changed (`settings_changed`): re-read `settings.list`.
+    case secretPromptsChanged
     case settingsChanged(computer: String, ids: [String])
     /// The active host changed (switched, added, removed, or revoked); `nil` when no host remains paired.
     case hostChanged(PairedComputer?)

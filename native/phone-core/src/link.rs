@@ -321,7 +321,7 @@ struct Session {
 
 /// One frame waiting for the writer, holding its room in the queue until written or dropped.
 struct Job {
-    frame: Vec<u8>,
+    frame: zeroize::Zeroizing<Vec<u8>>,
     done: Option<oneshot::Sender<Result<(), CoreError>>>,
     _room: tokio::sync::OwnedSemaphorePermit,
 }
@@ -377,6 +377,7 @@ impl Session {
     /// Puts a frame in the writer's queue. `done` hears how its write went; a job whose `done` is gone before the
     /// writer reaches it (its caller stopped waiting) is dropped unsent. Refused when the queue has no room for it.
     fn enqueue(&self, frame: Vec<u8>, done: Option<oneshot::Sender<Result<(), CoreError>>>) -> Result<(), CoreError> {
+        let frame = zeroize::Zeroizing::new(frame);
         if frame.len() > SEND_FRAME_MAX {
             return Err(CoreError::refused("that is more than the link carries in one message (1 MiB)"));
         }
@@ -411,9 +412,17 @@ impl Session {
             }
         }
         let _unregister = Unregister(self, id);
-        let msg = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        let mut msg = json!({ "jsonrpc": "2.0", "id": id, "method": method });
+        msg["params"] = params;
+        let frame = serde_json::to_vec(&msg).map_err(|_| CoreError::protocol("could not encode request"))?;
+        if method == "secret.submit" {
+            if let Some(Value::String(value)) = msg.get_mut("params").and_then(|p| p.get_mut("value")) {
+                zeroize::Zeroize::zeroize(value);
+            }
+        }
+        drop(msg);
         let (done_tx, done_rx) = oneshot::channel();
-        self.enqueue(serde_json::to_vec(&msg).expect("JSON"), Some(done_tx))?;
+        self.enqueue(frame, Some(done_tx))?;
         done_rx.await.unwrap_or_else(|_| Err(CoreError::offline("the link dropped")))?;
         rx.await.unwrap_or_else(|_| Err(CoreError::offline("the link dropped")))
     }
@@ -987,6 +996,11 @@ impl Inner {
             Some("session_changed") => params.get("session").and_then(crate::engine::session_row).map(|session| ConnEvent::SessionChanged { session }),
             Some("session_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_session_id(i)).map(|id| ConnEvent::SessionRemoved { id: id.to_string() }),
             Some("notice_changed") => crate::engine::notice_change(&params).map(|(notices, gone)| ConnEvent::NoticeChanged { notices, gone }),
+            // Project the invalidation onto the existing notification channel.
+            // No untrusted extra fields enter the event queue.
+            Some("secret_prompts_changed") => Some(ConnEvent::Notification {
+                method: "core.event".into(), params_json: r#"{"type":"secret_prompts_changed"}"#.into(),
+            }),
             Some("settings_changed") => crate::engine::settings_change(&params).map(|(computer, ids)| ConnEvent::SettingsChanged { computer, ids }),
             _ => None,
         };
@@ -1127,6 +1141,11 @@ impl Inner {
     }
 
     async fn call(&self, method: &str, params: Value) -> Result<Value, CoreError> {
+        if method == "secret.submit" {
+            // Never wait for a dial or retry on a replacement transport.
+            let live = self.session.borrow().clone().ok_or_else(|| CoreError::offline("private entry needs a live link"))?;
+            return live.request(method, params, Some(Duration::from_secs(15))).await;
+        }
         let s = self.session(DIAL_TIMEOUT + HELLO_TIMEOUT).await?;
         let t = self.options.call_timeout_ms;
         s.request(method, params, (t > 0).then(|| Duration::from_millis(t))).await
@@ -1398,6 +1417,9 @@ impl Connection {
 
     /// Calls a method the engine lets a `remote` client call; `params_json` and the answer are JSON.
     pub async fn call(&self, method: String, params_json: String) -> Result<String, CoreError> {
+        if method == "secret.submit" {
+            return Err(CoreError::refused("use the typed private entry call"));
+        }
         let params: Value = serde_json::from_str(&params_json).map_err(|_| CoreError::invalid("params aren't JSON"))?;
         let inner = self.inner.clone();
         crate::runtime::spawn(async move { inner.call(&method, params).await.map(|v| v.to_string()) }).await
@@ -1547,6 +1569,14 @@ impl Connection {
             .map(|s| s.features.lock().unwrap_or_else(PoisonError::into_inner).clone())
             .unwrap_or_default()
     }
+    pub async fn secret_pending(&self) -> Result<Vec<crate::engine::SecretPrompt>, CoreError> {
+        typed!(self, |i| crate::engine::secret_pending(&*i))
+    }
+
+    pub async fn secret_submit(&self, request: String, value: String) -> Result<bool, CoreError> {
+        typed!(self, |i| crate::engine::secret_submit(&*i, &request, value))
+    }
+
     /// `settings.list`: every environment's settings (or one's). Refused as not offered when the engine's hello lacks `"settings.list"`.
     pub async fn settings_list(&self, computer: Option<String>) -> Result<Vec<crate::engine::SettingsComputerList>, CoreError> {
         let inner = self.inner.clone();
