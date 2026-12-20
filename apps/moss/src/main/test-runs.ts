@@ -645,6 +645,14 @@ export const SCENES: readonly Scene[] = [
 
 /** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  // The dedicated fixture has a saved capsule face. The shape row previews it on every body.
+  if (only === "face-capsule") return [{
+    name: only, go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false },
+    run: `(async () => {
+      await ${FACE_CHECK};
+      if (!document.querySelector("[data-bot-panel] [data-eyes=capsule][aria-checked=true]")) throw new Error("Capsule eyes were not selected");
+    })()`,
+  }];
   return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-")) : SCENES.filter((x) => x.name.startsWith(only));
 }
 

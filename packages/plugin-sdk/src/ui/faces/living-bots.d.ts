@@ -2,7 +2,7 @@
 
 export type Shape = 'ball' | 'drop' | 'dome' | 'bowl' | 'pill' | 'loaf' | 'tile' | 'peak' | 'gem' | 'cup';
 export type Mood = 'idle' | 'listening' | 'thinking' | 'working' | 'asking' | 'stuck' | 'done' | 'asleep';
-export type Eyes = 'round' | 'tall' | 'dot' | 'calm';
+export type Eyes = 'round' | 'tall' | 'dot' | 'calm' | 'capsule';
 export type Temper = 'steady' | 'restless' | 'slow' | 'bright';
 export type ColorName = 'gold' | 'coral' | 'sky' | 'mint' | 'violet' | 'lagoon' | 'lime' | 'orchid' | 'ember' | 'iris';
 

@@ -76,6 +76,20 @@ final class FaceFrameTests: XCTestCase {
         XCTAssertNotEqual(before, after, "the new colour is drawn")
     }
 
+    func testCapsuleAndUnknownEyes() throws {
+        let engine = FaceEngine.shared
+        defer { engine.drop(key: "t-eyes") }
+        func eyes(_ kind: String?) throws -> [[Double]] {
+            engine.make(key: "t-eyes", name: "MOSS", face: BotFaceSpec(eyes: kind), mood: "idle")
+            return try XCTUnwrap(engine.pose(key: "t-eyes", dt: 0, px: 64, dark: false)).eyes
+        }
+        let original = try eyes(nil)
+        XCTAssertEqual(try eyes("future"), original)
+        let capsule = try eyes("capsule")
+        XCTAssertEqual(capsule.count, 2)
+        XCTAssertNotEqual(capsule, original)
+    }
+
     func testAFrameHasTheWholePose() throws {
         let engine = FaceEngine.shared
         engine.make(key: "t-whole", name: "MOSS", face: BotFaceSpec(shape: "cup", color: "coral"), mood: "idle")

@@ -391,7 +391,7 @@ export function sizeWords(bytes: number): string {
 
 const SHAPE_WORDS: Record<Shape, string> = { ball: "Ball", drop: "Drop", dome: "Dome", bowl: "Bowl", pill: "Pill", loaf: "Loaf", tile: "Tile", peak: "Peak", gem: "Gem", cup: "Cup" };
 
-const EYES_WORDS: Record<Eyes, string> = { round: "Round", tall: "Tall", dot: "Dots", calm: "Calm" };
+const EYES_WORDS: Record<Eyes, string> = { round: "Round", tall: "Tall", dot: "Dots", calm: "Calm", capsule: "Capsule" };
 const TEMPER_WORDS: Record<Temper, string> = { steady: "Steady", restless: "Restless", slow: "Slow", bright: "Bright" };
 
 /** The face: its four traits (shape, colour, eyes, temper, §6.9, the controller's ruling of 2026-11-17), each row its real options with

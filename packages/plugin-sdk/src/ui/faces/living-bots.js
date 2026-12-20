@@ -32,7 +32,7 @@ export const PALETTE = [
 ];
 export const SHAPES = ['ball', 'drop', 'dome', 'bowl', 'pill', 'loaf', 'tile', 'peak', 'gem', 'cup'];
 export const MOODS = ['idle', 'listening', 'thinking', 'working', 'asking', 'stuck', 'done', 'asleep'];
-export const EYES = ['round', 'tall', 'dot', 'calm'];
+export const EYES = ['round', 'tall', 'dot', 'calm', 'capsule'];
 export const TEMPERS = ['steady', 'restless', 'slow', 'bright'];
 
 const TAU = Math.PI * 2;
@@ -192,14 +192,17 @@ export function makeBot(name, options = {}) {
 
   const e = from('/eyes'), drawnEyes = e.pick(EYE_ODDS), faceY = 500 + (spec.face - my) * s;
   const kind = EYES.includes(options.eyes) ? options.eyes : drawnEyes;
-  const want = e.range(0.255, 0.3) * (kind === 'dot' ? 0.78 : 1);
-  const tall = kind === 'tall' ? e.range(1.22, 1.34) : kind === 'dot' ? 1 : e.range(1, 1.1);
-  const apart = kind === 'dot' ? e.range(0.44, 0.54) : e.range(0.38, 0.47);
+  // Icon 1: a ball of radius 42, eyes 10×20 and 9×18, centres 21 apart.
+  // Allow for the inset and projection when mapping the 10.5 offset to longitude.
+  const capsule = kind === 'capsule';
+  const want = capsule ? 5 / 42 : e.range(0.255, 0.3) * (kind === 'dot' ? 0.78 : 1);
+  const tall = capsule ? 2 : kind === 'tall' ? e.range(1.22, 1.34) : kind === 'dot' ? 1 : e.range(1, 1.1);
+  const apart = capsule ? 0.265 : kind === 'dot' ? e.range(0.44, 0.54) : e.range(0.38, 0.47);
   const rest = kind === 'calm' ? 1 - e.range(0.2, 0.28) : 1;
   // eye size goes by the width of the body over the whole height of the eye, so a pointed body gets eyes that suit it
   let size = widthAt(faceY) * want;
   for (let i = 0; i < 3; i++) size = (want * (widthAt(faceY - size * tall) + 2 * widthAt(faceY) + widthAt(faceY + size * tall))) / 4;
-  size = clamp(size, 318 * 0.17, Math.min(318 * 0.3, ay * 0.46));
+  size = clamp(size, capsule ? 318 * want * 0.8 : 318 * 0.17, Math.min(318 * 0.3, ay * 0.46));
   // two eyes of radius r need a clear half-width of g * r to sit side by side without touching
   const g = Math.sqrt(1 + (1.06 / Math.sin(apart)) ** 2);
   // how far up and down the eyes may go before the body gets too narrow for them
@@ -419,18 +422,32 @@ export function eyeOf(B, S, side, boost = 1) {
   // in a tight spot the eyes get smaller, so they never touch each other or the edge
   const room = clamp(B.fitAt(y, tall) / (E.g * full), 0.3, 1);
   const r = full * room, hy = tall * room, fit = B.fitAt(y, hy);
-  return { x: 500 + x1 * Math.sqrt(Math.max(fit * fit - r * r, 0)), y, hx: r * fx, hy, r };
+  const scale = E.kind === 'capsule' && side > 0 ? 0.9 : 1;
+  return { x: 500 + x1 * Math.sqrt(Math.max(fit * fit - r * r, 0)), y, hx: r * fx * scale, hy: hy * scale, r: r * scale };
 }
 
 const EYE_POINTS = 48;
 
 /**
- * An eye is an oval. It closes by flattening into a soft bar, and the bar can bow: up for a smile, down for sleep.
+ * An eye is an oval or a capsule. It closes by flattening into a soft bar, and the bar can bow: up for a smile, down for sleep.
  * Writes its outline into out as x0, y0, x1, y1 ... around the point ox, oy.
  * hx, hy  half-width and half-height now;  bar  half the thickness it keeps when shut;  bend  how far the middle bows up.
  */
-function eyeOutline(hx, hy, bar, bend, ox, oy, out) {
+function eyeOutline(hx, hy, bar, bend, ox, oy, out, capsule) {
   const h = Math.max(hy, Math.min(bar, hx * 0.9)), e = 2 / (2 + 3 * clamp(1 - h / (0.55 * hx), 0, 1));
+  // Two semicircles including both endpoints leave a straight edge between them.
+  // Once the ends meet, continue through the usual oval to the bowed bar.
+  if (capsule && h > hx) {
+    const half = EYE_POINTS / 2;
+    for (let i = 0; i < EYE_POINTS; i++) {
+      const sign = i < half ? 1 : -1;
+      const a = (i % half) * Math.PI / (half - 1);
+      const x = sign * hx * Math.cos(a);
+      out[2 * i] = ox + x;
+      out[2 * i + 1] = oy + sign * (h - hx + hx * Math.sin(a)) - bend * (1 - (x * x) / (hx * hx));
+    }
+    return out;
+  }
   for (let i = 0; i < EYE_POINTS; i++) {
     const a = (i / EYE_POINTS) * TAU, c = Math.cos(a), sn = Math.sin(a);
     const x = hx * Math.sign(c) * Math.pow(Math.abs(c), e);
@@ -496,7 +513,7 @@ export function render(ctx, B, S, view) {
     for (const side of [-1, 1]) {
       const p = eyeNow(B, S, side, boostFor(px));
       if (!p) continue;
-      eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y, scratch);
+      eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y, scratch, B.eye.kind === 'capsule');
       ctx.beginPath();
       ctx.moveTo(scratch[0], scratch[1]);
       for (let i = 2; i < scratch.length; i += 2) ctx.lineTo(scratch[i], scratch[i + 1]);
@@ -519,7 +536,7 @@ export function poseOf(B, S, px = 96, view = {}) {
   if (px >= 12) {
     for (const side of [-1, 1]) {
       const p = eyeNow(B, S, side, boostFor(px));
-      if (p) eyes.push(eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y, new Array(EYE_POINTS * 2)));
+      if (p) eyes.push(eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y, new Array(EYE_POINTS * 2), B.eye.kind === 'capsule'));
     }
   }
   return { fill: b.fill, outline: B.outline, foot: B.foot, x: b.x, y: b.y, roll: b.roll, sx: b.sx, sy: b.sy, eyes };

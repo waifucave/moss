@@ -249,14 +249,14 @@ describe("a bot as engine data", () => {
     await b.bots.createBot({ name: "Alpha", model: "acme/large" }, { kind: "default" });
     const make = b.side.tools("b_alpha").find((t) => t.name === MAKE_BOT_TOOL)!;
     expect(make).toBeDefined();
-    const running = make.run({ name: "Scout", instructions: "Find things.", face: { shape: "drop" } });
+    const running = make.run({ name: "Scout", instructions: "Find things.", face: { shape: "drop", eyes: "capsule" } });
     const card = await press(broker, clock, "approve");
     expect(JSON.stringify(card.fields)).toContain("alpha");
     expect(JSON.stringify(card.fields)).toContain("Find things.");
     expect(JSON.stringify(card.fields)).toContain("acme/large");
     expect(await running).toMatchObject({ isError: false });
     expect(b.bots.get("scout")).toMatchObject({ id: "scout", model: "acme/large", state: "idle" });
-    expect(b.bots.records!.get("scout")).toMatchObject({ madeBy: { kind: "bot", id: "alpha" }, face: { shape: "drop" } });
+    expect(b.bots.records!.get("scout")).toMatchObject({ madeBy: { kind: "bot", id: "alpha" }, face: { shape: "drop", eyes: "capsule" } });
     expect(b.bots.records!.instructions("scout")).toBe("Find things.");
     // Its own conversation is open.
     expect(b.host.get("b_scout")).toMatchObject({ kind: "bot", bot: "scout" });

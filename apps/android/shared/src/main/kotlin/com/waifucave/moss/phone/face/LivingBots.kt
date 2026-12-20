@@ -27,7 +27,7 @@ object LivingBots {
     )
     val SHAPES = listOf("ball", "drop", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup")
     val MOODS = listOf("idle", "listening", "thinking", "working", "asking", "stuck", "done", "asleep")
-    val EYES = listOf("round", "tall", "dot", "calm")
+    val EYES = listOf("round", "tall", "dot", "calm", "capsule")
     val TEMPERS = listOf("steady", "restless", "slow", "bright")
     const val INK = "#1B1D2B"
 
@@ -201,14 +201,16 @@ object LivingBots {
 
         val e = from("/eyes"); val drawnEyes = e.pick(EYE_ODDS); val faceY = 500 + (spec.face - my) * s
         val kind = if (eyes != null && eyes in EYES) eyes else drawnEyes
-        val want = e.range(0.255, 0.3) * (if (kind == "dot") 0.78 else 1.0)
-        val tall = if (kind == "tall") e.range(1.22, 1.34) else if (kind == "dot") 1.0 else e.range(1.0, 1.1)
-        val apart = if (kind == "dot") e.range(0.44, 0.54) else e.range(0.38, 0.47)
+        // Icon 1: radius 42, eyes 10×20 and 9×18, centres 21 apart (as in the kit).
+        val capsule = kind == "capsule"
+        val want = if (capsule) 5.0 / 42 else e.range(0.255, 0.3) * (if (kind == "dot") 0.78 else 1.0)
+        val tall = if (capsule) 2.0 else if (kind == "tall") e.range(1.22, 1.34) else if (kind == "dot") 1.0 else e.range(1.0, 1.1)
+        val apart = if (capsule) 0.265 else if (kind == "dot") e.range(0.44, 0.54) else e.range(0.38, 0.47)
         val rest = if (kind == "calm") 1 - e.range(0.2, 0.28) else 1.0
         // eye size goes by the width of the body over the whole height of the eye, so a pointed body gets eyes that suit it
         var size = probe.widthAt(faceY) * want
         for (i in 0 until 3) size = (want * (probe.widthAt(faceY - size * tall) + 2 * probe.widthAt(faceY) + probe.widthAt(faceY + size * tall))) / 4
-        size = clamp(size, 318 * 0.17, min(318 * 0.3, ay * 0.46))
+        size = clamp(size, if (capsule) 318 * want * 0.8 else 318 * 0.17, min(318 * 0.3, ay * 0.46))
         // two eyes of radius r need a clear half-width of g * r to sit side by side without touching
         val g = sqrt(1 + (1.06 / sin(apart)).pow(2))
         // how far up and down the eyes may go before the body gets too narrow for them
@@ -432,13 +434,26 @@ object LivingBots {
         // in a tight spot the eyes get smaller, so they never touch each other or the edge
         val room = clamp(B.fitAt(y, tall) / (E.g * full), 0.3, 1.0)
         val r = full * room; val hy = tall * room; val fit = B.fitAt(y, hy)
-        return EyeNow(500 + x1 * sqrt(max(fit * fit - r * r, 0.0)), y, r * fx, hy, r)
+        val scale = if (E.kind == "capsule" && side > 0) 0.9 else 1.0
+        return EyeNow(500 + x1 * sqrt(max(fit * fit - r * r, 0.0)), y, r * fx * scale, hy * scale, r * scale)
     }
 
-    /** An eye is an oval that closes by flattening into a soft bar, and the bar can bow. As x0, y0, x1, y1 ... */
-    private fun eyeOutline(hx: Double, hy: Double, bar: Double, bend: Double, ox: Double, oy: Double): DoubleArray {
+    /** An oval or capsule closes by flattening into a soft bar, and the bar can bow. As x0, y0, x1, y1 ... */
+    private fun eyeOutline(hx: Double, hy: Double, bar: Double, bend: Double, ox: Double, oy: Double, capsule: Boolean): DoubleArray {
         val out = DoubleArray(EYE_POINTS * 2)
         val h = max(hy, min(bar, hx * 0.9)); val e = 2 / (2 + 3 * clamp(1 - h / (0.55 * hx), 0.0, 1.0))
+        // Join the semicircles with straight sides until the ends meet.
+        if (capsule && h > hx) {
+            val half = EYE_POINTS / 2
+            for (i in 0 until EYE_POINTS) {
+                val sign = if (i < half) 1.0 else -1.0
+                val a = (i % half) * Math.PI / (half - 1)
+                val x = sign * hx * cos(a)
+                out[2 * i] = ox + x
+                out[2 * i + 1] = oy + sign * (h - hx + hx * sin(a)) - bend * (1 - (x * x) / (hx * hx))
+            }
+            return out
+        }
         for (i in 0 until EYE_POINTS) {
             val a = (i.toDouble() / EYE_POINTS) * TAU; val cc = cos(a); val sn = sin(a)
             val x = hx * cc.sign * abs(cc).pow(e)
@@ -479,7 +494,7 @@ object LivingBots {
         val eyes = ArrayList<DoubleArray>()
         if (px >= 12) for (side in intArrayOf(-1, 1)) {
             val p = eyeNow(B, S, side, boostFor(px)) ?: continue
-            eyes.add(eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y))
+            eyes.add(eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y, B.eye.kind == "capsule"))
         }
         return Pose(fill, B.outline, B.foot, 500 + B.ax * 0.05 * sin(S.yaw), B.foot - S.hop * HOP, S.roll,
             (1 - sq * 0.72) * (1 - 0.05 * abs(sin(Y))), (1 + sq) * (1 + breath), eyes)

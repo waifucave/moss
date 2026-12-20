@@ -718,6 +718,16 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("the Face tab saves capsule eyes and shows them selected", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
+    await until(() => r.container.querySelector("[data-eyes=capsule]") !== null);
+    await click(r.container.querySelector("[data-eyes=capsule]"));
+    await until(() => r.container.querySelector("[data-eyes=capsule][aria-checked=true]") !== null);
+    expect(callsOf(e, "bot.edit")[0]).toMatchObject({ id: "juniper", patch: { face: { eyes: "capsule" } } });
+    r.unmount();
+  });
+
   test("the Face tab changes material on the same bot", async () => {
     const { e, engine } = await setup();
     const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
@@ -738,7 +748,8 @@ describe("Settings", () => {
     expect((page.querySelector("input[aria-label=\"The bot's name\"]") as HTMLInputElement).value).toBe("Juniper");
     expect(page.querySelectorAll("[data-shape]").length).toBe(10);
     expect(page.querySelectorAll("[data-color]").length).toBe(10);
-    expect(page.querySelectorAll("[data-eyes]").length).toBe(4);
+    expect(page.querySelectorAll("[data-eyes]").length).toBe(5);
+    expect(page.querySelector("[data-eyes=capsule]")?.getAttribute("aria-label")).toBe("Capsule");
     expect(page.querySelectorAll("[data-temper]").length).toBe(4);
     // Each row its real options, one of them selected: no "From the name", no line restating the traits.
     for (const group of ["Shape", "Colour", "Eyes", "Temper"]) expect([group, page.querySelectorAll(`[role=radiogroup][aria-label=${group}] [aria-checked=true]`).length]).toEqual([group, 1]);
