@@ -509,8 +509,8 @@ async function botSaid(s: UnitState, text: string, ms = 120_000): Promise<string
  *  approved with a real press where MOSS draws it, until a new reply holding `reply` is drawn. The cards' kinds. */
 async function turnInMoss(s: UnitState, name: string, session: string, text: string, reply: string, ms = 150_000): Promise<{ said: string; cards: string[] }> {
   const before = await cardIds(s.c);
-  // The working dots also wear .bubble--bot. They can disappear between
-  // counting the previous turn and reading the new one, hiding its reply.
+  // The dots while a turn finishes also wear bubble--bot. Only messages
+  // carry data-bubble, and a disappearing status line must not move this cursor.
   const from = await s.w.eval<number>("document.querySelectorAll('.messages [data-bubble=bot]').length");
   await sendInMoss(s, name, text);
   const cards: string[] = [];

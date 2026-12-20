@@ -292,7 +292,14 @@ function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readA
             <span className={`chip${r.paused ? " chip--paused" : " chip--on"}`}>{STATE_WORDS[r.state]}</span>
             {r.pausedWhy !== undefined ? <span className="routine__why">{r.pausedWhy}</span> : null}
             {editing === r.id ? (
-              <RoutineForm bot={id} routine={r} onDone={(words) => { setEditing(undefined); setSaid(words === undefined ? undefined : { id: r.id, words }); setReload((n) => n + 1); }} />
+              <RoutineForm bot={id} routine={r} onDone={(saved) => {
+                // Edit can reopen before the follow-up list arrives. Seed it from
+                // the engine's save response so the old model cannot come back.
+                if (saved) setRoutines((rows) => Array.isArray(rows) ? rows.map((row) => row.id === saved.id ? saved : row) : rows);
+                setEditing(undefined);
+                setSaid(saved ? { id: r.id, words: "Saved." } : undefined);
+                setReload((n) => n + 1);
+              }} />
             ) : (
               <span className="routine__actions">
                 <button type="button" className="text-button" data-routine-run disabled={r.state !== "active" || busy === r.id} onClick={() => void run(r)}>Run now</button>
@@ -313,7 +320,7 @@ function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readA
  *  now (`routine.get`), so a save never writes over words the person couldn't see. Only what changed is sent. The
  *  model rows are the bot settings' own (`BotPanel`'s ModelRows): a base model once, its faster modes as Speed,
  *  and its effort levels when it lists them; no model picked runs on the bot's own model. */
-function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (words?: string) => void }) {
+function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?: RoutineRow) => void }) {
   const r = props.routine;
   const [name, setName] = useState(r.name);
   const [schedule, setSchedule] = useState(r.scheduleSpec ?? "");
@@ -355,7 +362,7 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (words?:
     setSaving(true);
     const out = await bridge().editRoutine(props.bot, r.id, patch);
     setSaving(false);
-    if (out.ok) props.onDone("Saved.");
+    if (out.ok) props.onDone(out.routine);
     else setWhy(out.why);
   };
   return (
