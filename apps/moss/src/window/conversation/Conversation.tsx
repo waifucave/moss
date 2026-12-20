@@ -17,6 +17,7 @@ import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/c
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { colourName, type ColourName } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
+import { conversationChrome, ConversationEdge, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
@@ -56,6 +57,7 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
       lastTop.current = el.scrollTop;
     }
   }, []);
+  const dock = useConversationDock(!props.compact, followEnd);
   const jumpToEnd = () => {
     following.current = true;
     setJump(undefined);
@@ -242,7 +244,7 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
   useEffect(() => { if (turnLive) { clearTimeout(pressTimer.current); pressing.current = false; } }, [turnLive]);
   useEffect(() => () => clearTimeout(pressTimer.current), []);
   return (
-    <main className="conversation" data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
+    <main className="conversation" style={props.compact ? undefined : conversationChrome()} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
       {!props.compact && <header className="conversation__head">
         <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={36} surface="header" />
         <div className="conversation__who">
@@ -272,6 +274,7 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}>•••</div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
         <div />
       </div>
+      {!props.compact && <ConversationEdge />}
       {jump && !props.compact && <div className="conversation__return">
         <button type="button" className="jump-end" data-jump={busy ? "busy" : jump} onClick={jumpToEnd}
           aria-label={busy ? "Jump to latest activity" : jump === "answer" ? "Jump to answer" : "Jump to latest message"}>
@@ -279,7 +282,7 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v11m-5-5 5 5 5-5" /></svg>
         </button>
       </div>}
-      <Composer compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      <Composer dock={dock} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
 }
@@ -598,7 +601,7 @@ export function kindOf(name: string): string {
   return ext.toUpperCase();
 }
 
-function Composer(props: { compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
+function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
   useEffect(() => {
@@ -687,7 +690,7 @@ function Composer(props: { compact?: boolean; bot: BotRow; waitsOnCard: boolean;
     void bridge().dropAttachments(dropped).then(take);
   };
   return (
-    <div className="composer" data-composer onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+    <div ref={props.dock} className="composer" data-composer onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
       {images.length > 0 || files.length > 0 ? (
         <div className="composer__files">

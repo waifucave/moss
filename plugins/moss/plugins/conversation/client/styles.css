@@ -38,6 +38,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding-top: var(--cl-inset-top, 0px);
+  scroll-padding-bottom: var(--cl-underlap, 0px);
+  margin-bottom: calc(0px - var(--cl-underlap, 0px));
   isolation: isolate;
   /* Its size is its pane's, never what it holds, and nothing inside it lays out anything outside it: a streamed word
      or a card's growth lays out the scroller alone, not the window around it (each pass in a narrow window laid out the
@@ -55,9 +57,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-l);
-  max-width: 800px;
+  max-width: calc(var(--cl-reading-width, 728px) + 72px);
   margin: 0 auto;
-  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px var(--moss-space-l);
+  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px calc(var(--moss-space-l) + var(--cl-underlap, 0px));
 }
 
 /* Every waiting card, in order, is one stack pinned just below the bar: it is the first thing in the view and stays there while the
@@ -79,7 +81,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-s);
-  max-width: 800px;
+  max-width: calc(var(--cl-reading-width, 728px) + 72px);
   max-height: calc(100cqh - var(--cl-inset-top, 0px) - 120px);
   margin: var(--cl-inset-top, 0px) auto calc(var(--moss-space-xl) + var(--moss-space-xs));
   /* Reserve the corner control's width on the right without changing the stack's
@@ -336,6 +338,9 @@
 }
 
 .cl-conv__footer {
+  height: var(--cl-jump-height, auto);
+  align-items: var(--cl-jump-align, stretch);
+  z-index: 1;
   position: relative;
   box-sizing: border-box;
   flex: 0 0 auto;
@@ -355,7 +360,7 @@
 
 .cl-conv__notice > p {
   box-sizing: border-box;
-  max-width: 800px;
+  max-width: calc(var(--cl-reading-width, 728px) + 72px);
   margin: 0 auto;
   padding: var(--moss-space-xs) 36px;
   color: var(--moss-color-danger);
@@ -372,7 +377,8 @@
   padding: 6px 12px;
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--moss-radius-round);
-  background: var(--moss-color-control);
+  background: color-mix(in srgb, var(--moss-color-control) var(--cl-control-cover, 100%), transparent);
+  backdrop-filter: var(--cl-control-blur, none);
   color: var(--moss-color-text);
   font-size: var(--moss-font-size-label);
   cursor: pointer;

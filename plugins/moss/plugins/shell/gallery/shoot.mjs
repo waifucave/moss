@@ -15,6 +15,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { ownsPosition, parseShard } from "./shard.mjs";
+import { chromePictures } from "./chrome-pictures.mjs";
 import { actOf, checkFloat, checkHandle, frames, keepFades, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
@@ -594,6 +595,12 @@ async function openGallery(only) {
   return page;
 }
 
+const shard = parseShard(process.env.MOSS_GALLERY_SHARD);
+try {
+  await chromePictures(browser, site, out, shard);
+} catch (error) {
+  problems.push(`conversation materials: ${error.stack ?? error}`);
+}
 const page = await openGallery();
 const overview = page;
 const interactive = new Map();
@@ -626,7 +633,6 @@ const focusEdges = new Set(await page.$$eval("[data-story] [data-focus-edge]", (
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
 console.log(`${ids.length} stories`);
 // CI shares the work between legs (MOSS_GALLERY_SHARD=i/n, shard.mjs): this run shoots and checks only the (theme, story) pairs it owns.
-const shard = parseShard(process.env.MOSS_GALLERY_SHARD);
 // The card-stack stories also take real presses. Keep the two themes of each
 // stack on the same page so the restore press is checked on the next visit.
 for (const [position, id] of ids.entries()) {

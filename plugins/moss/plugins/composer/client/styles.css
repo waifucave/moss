@@ -12,7 +12,7 @@
   flex-direction: column;
   gap: var(--moss-space-xs);
   width: 100%;
-  max-width: 832px;
+  max-width: calc(var(--cl-input-width, 768px) + 64px);
   margin: 0 auto;
   padding: 0 var(--moss-space-xxl);
   color: var(--moss-composer-text);
@@ -35,7 +35,19 @@
   padding: 7px 6px 7px 5px;
   border: 1px solid var(--moss-composer-rim);
   border-radius: var(--moss-composer-radius);
-  background: var(--moss-composer-background);
+  z-index: 0;
+}
+
+/* Only the empty paint below the editor samples the backdrop. */
+.cl-composer__box::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--moss-composer-background) var(--cl-control-cover, 100%), transparent);
+  backdrop-filter: var(--cl-control-blur, none);
 }
 
 /* The field shows its focus on the box around it. */

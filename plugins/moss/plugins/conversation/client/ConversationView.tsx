@@ -6,11 +6,9 @@
 // through `renderMessageExtra` (`conversation.message.extra`). The runtime entry (`entry.tsx`) points
 // all three at <Spot>s, each falling back to this view's own drawing.
 //
-// Nothing in this view may overlap the conversation's own content: an approval card's sealed buttons
-// count a click only while nothing covers them (spec §5.5), so the "Jump to latest" pill lives in a
-// strip below the scrolling area rather than over it. The window's translucent title bar does sit over
-// the view's top (`--cl-inset-top`): a card that starts waiting is brought into view below it, and while
-// it waits it pins below it rather than scroll under it (styles.css).
+// The jump button stays outside the scroller. The shell can float it above the composer in
+// the main session, but while an approval waits the footer keeps its own row. Sealed buttons
+// must stay clear of both the footer and the title bar (spec §5.5).
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { SessionShard } from "@waifucave/moss-plugin-sdk/ui";
 import type { MessageContext, MessageSpotProps } from "./context";
@@ -466,6 +464,7 @@ export function ConversationView(props: ConversationViewProps) {
     if (!el) return;
     following.current = isAtBottom(el) || (following.current && pinnedTop.current >= 0 && el.scrollTop >= pinnedTop.current - 1);
     if (following.current) setShowJump(false);
+    else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(true);
     if (hasLater && onLoadLater && nearEnd(el)) onLoadLater();
   };
   const jump = () => {
