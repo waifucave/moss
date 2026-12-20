@@ -69,14 +69,14 @@ final class BotTopEdgeUITests: XCTestCase {
                 let shot = XCUIScreen.main.screenshot()
                 let image = try XCTUnwrap(Pixels(shot.image))
                 let scale = CGFloat(image.w) / app.windows.firstMatch.frame.width
-                let x = name.frame.midX
+                let title = name.frame
                 var coral = 0
                 var words = [Double]()
                 for dx in -18...18 {
                     for dy in -16...16 {
-                        let column = Int((x + CGFloat(dx)) * scale)
+                        let column = Int((title.midX + CGFloat(dx)) * scale)
                         if image.redness(column, Int((centre.midY + CGFloat(dy)) * scale)) > 95 { coral += 1 }
-                        words.append(image.luma(column, Int((name.frame.maxY - 16 + CGFloat(dy)) * scale)))
+                        words.append(image.luma(column, Int((title.maxY - 16 + CGFloat(dy)) * scale)))
                     }
                 }
                 print("IW header pixels dark=\(dark) keyboard=\(keyboard) coral=\(coral)")
