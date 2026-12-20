@@ -7,6 +7,19 @@ final class ReplyStyleTests: XCTestCase {
         XCTAssertFalse(style.hasBubble)
         XCTAssertEqual(style.sideMargin, 16)
     }
+    func testMessageSpacingAndStructuredReplies() {
+        let base = ChatRhythm.sameSpeaker
+        XCTAssertEqual(base + ChatRhythm.extra(after: .bot, before: .bot), 4)
+        XCTAssertEqual(base + ChatRhythm.extra(after: .user, before: .user), 4)
+        XCTAssertEqual(base + ChatRhythm.extra(after: .bot, before: .user), 16)
+        XCTAssertEqual(base + ChatRhythm.extra(after: .user, before: .question), 16)
+        XCTAssertEqual(base + ChatRhythm.extra(after: .note, before: .bot), 8)
+        XCTAssertEqual(ChatRhythm.endGap, 16)
+        XCTAssertFalse(ChatRhythm.wide(Markdown.blocks("A plain reply.")))
+        XCTAssertTrue(ChatRhythm.wide(Markdown.blocks("- First\n- Second")))
+        XCTAssertTrue(ChatRhythm.wide(Markdown.blocks("```swift\nlet n = 1\n```")))
+    }
+
     func testBotRepliesShareTheComposerMargins() {
         let bot = ReplyStyle.of(.bot)
         XCTAssertTrue(bot.hasBubble)

@@ -198,6 +198,9 @@ public final class ConversationModel {
             if messages.isEmpty { Task { await self.load() } } else { reread() }
         case .delivered(let subject, let id, let mark) where subject == sessionID:
             if let i = messages.firstIndex(where: { $0.id == id }) { messages[i].delivery = mark }
+            if rereading, let i = heardWhileRereading.firstIndex(where: { $0.id == id }) {
+                heardWhileRereading[i].delivery = mark
+            }
         case .statusLine(let subject, let line) where subject == sessionID:
             turnLine = line
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.

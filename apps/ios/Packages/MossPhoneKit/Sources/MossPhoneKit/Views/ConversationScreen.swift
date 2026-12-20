@@ -22,6 +22,7 @@ public struct ConversationScreen: View {
     /// Whether the conversation was at its end before the area below it last changed size (see `.onScrollGeometryChange`).
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var atEnd = true
+    @State private var endVisible = false
     @State private var composerHeight: CGFloat = 0
     private var movement: Animation? { reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2) }
     /// An answer that finished while the person was reading further up.
@@ -60,6 +61,7 @@ public struct ConversationScreen: View {
     }
 
     public var body: some View {
+        let newestUser = model.messages.last { $0.role == .user }?.id
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
           // arrived after the scroll view took its first position would sit below the fold, heading first.
@@ -73,7 +75,7 @@ public struct ConversationScreen: View {
                 // row when the conversation opens: the first page is 60 messages and each "Show earlier messages" adds 60
                 // more. Its cost with several pages loaded is not measured yet; the lazy stack, with the settle rule made
                 // to hold for it, is a follow-up of its own.
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
                     if model.hasEarlier {
                         Button("Show earlier messages") { Task { await model.loadEarlier() } }
                             .font(.footnote).frame(maxWidth: .infinity)
@@ -83,12 +85,15 @@ public struct ConversationScreen: View {
                     }
                     ForEach(Array(model.messages.enumerated()), id: \.element.id) { i, m in
                         let prev = i > 0 ? model.messages[i - 1] : nil
-                        if prev == nil || m.at - (prev?.at ?? 0) > 30 * 60_000 {
+                        let divider = prev == nil || m.at - (prev?.at ?? 0) > 30 * 60_000
+                        if divider {
                             Text(TimeText.divider(at: m.at, now: nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000)))
                                 .font(.footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity).padding(.vertical, 6)
                                 .accessibilityAddTraits(.isHeader)
                         }
-                        MessageRow(message: m, botName: speaker, answered: answeredText, onOpenReplyFile: { f in
+                        MessageRow(message: m, botName: speaker,
+                                   mark: m.delivery?.visible(in: model.kind, newest: m.id == newestUser),
+                                   answered: answeredText, onOpenReplyFile: { f in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         })
                             .modifier(MessageActions(message: m, model: model))
@@ -99,30 +104,31 @@ public struct ConversationScreen: View {
                                 if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
                             }
                             #endif
-                            // A change of speaker gets a turn-sized gap (16 with the stack own 4); one speaker in a row stays close.
-                            .padding(.top, prev != nil && prev?.role != m.role ? 12 : 0)
+                            .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role))
                     }
-                    ForEach(waitingCards) { card in
+                    let pending = waitingCards
+                    ForEach(pending) { card in
                         CardView(card: card, in: cards)
-                            .padding(.top, 6)
+                            .padding(.top, card.id == pending.first?.id ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
                             .id(card.id)
                     }
                     if busy {
                         HStack {
                             ThinkingDots()
-                                .padding(.horizontal, 16).padding(.vertical, 15)
+                                .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 16)
                                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                             Spacer()
                         }
-                        .padding(.top, 4)
+                        .padding(.top, pending.isEmpty ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(model.turnLine ?? "\(speaker) is \(botMood.rawValue)")
                         .accessibilityIdentifier(topBot == nil ? "session-turn-dots" : "bot-turn-dots")
                         .id("status")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
-                    Color.clear.frame(height: 10).id("end")
+                    Color.clear.frame(height: ChatRhythm.endGap - ChatRhythm.sameSpeaker).id("end")
                         .onScrollVisibilityChange(threshold: 0.5) { visible in
+                            endVisible = visible
                             if visible {
                                 atEnd = true
                                 unseenAnswer = false
@@ -155,7 +161,7 @@ public struct ConversationScreen: View {
             .scrollDismissesKeyboard(.interactively)
             // Keep the reading position through safe-area changes. Only scrolling can leave the end.
             .onScrollGeometryChange(for: Bool.self) { $0.chatAtEnd } action: { _, end in
-                guard userScrolling else { return }
+                guard end || userScrolling else { return }
                 atEnd = end
                 if end { unseenAnswer = false }
             }
@@ -268,7 +274,7 @@ public struct ConversationScreen: View {
             // While the person reads further up: an arrow back to the end, centred over the composer. Three dots while the
             // bot thinks, "Answer" once its answer is ready.
             .overlay(alignment: .bottom) {
-                if !atEnd, model.loaded, cards.loaded {
+                if !atEnd, !endVisible, model.loaded, cards.loaded {
                     JumpToEnd(kind: jumpKind) {
                         leftInitialPosition = true
                         atEnd = true; unseenAnswer = false
@@ -396,12 +402,39 @@ enum ReplyStyle: Equatable {
 extension EnvironmentValues {
     @Entry var replyStyle: ReplyStyle = .bubbles
 }
+enum ChatRhythm {
+    static let sameSpeaker: CGFloat = 4
+    static let endGap: CGFloat = 16
+    static let horizontal: CGFloat = 15
+    static let vertical: CGFloat = 11
+
+    /// The stack supplies four points. A note separates groups without taking a turn.
+    static func extra(after previous: MessageRole?, before next: MessageRole) -> CGFloat {
+        guard let previous else { return 0 }
+        if previous == .note || next == .note { return 4 }
+        return (previous == .user) == (next == .user) ? 0 : 12
+    }
+
+    static func wide(_ blocks: [MarkdownBlock]) -> Bool {
+        blocks.contains { block in
+            if block.listDepth > 0 { return true }
+            switch block.style {
+            case .code, .tableRow, .rule: return true
+            default: return false
+            }
+        }
+    }
+}
+
 private struct ReplyBubble: ViewModifier {
     let style: ReplyStyle
+    let wide: Bool
+    @Environment(\.pageBounds) private var bounds
     func body(content: Content) -> some View {
         if style.hasBubble {
-            content.padding(.horizontal, 16).padding(.vertical, 11)
+            content.padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.68, alignment: .leading)
         } else {
             content.padding(.vertical, 4)
         }
@@ -410,9 +443,12 @@ private struct ReplyBubble: ViewModifier {
 
 private struct BubbleColumn: ViewModifier {
     let outgoing: Bool
+    @Environment(\.pageBounds) private var bounds
+    @Environment(\.replyStyle) private var style
     func body(content: Content) -> some View {
         if outgoing {
-            HStack(spacing: 0) { Spacer(minLength: 64); content }
+            let gutter = style.hasBubble && !bounds.isEmpty ? max(0, bounds.width * 0.29 - 2 * style.sideMargin) : 64
+            HStack(spacing: 0) { Spacer(minLength: gutter); content }
         } else {
             content
         }
@@ -422,6 +458,7 @@ private struct BubbleColumn: ViewModifier {
 struct MessageRow: View {
     let message: ChatMessage
     let botName: String
+    let mark: Delivery?
     /// The question a message answers, by call id: its text, for the answer bubble's caption.
     var answered: [String: String] = [:]
     /// A reply file was tapped: fetch it whole and show the share sheet.
@@ -450,7 +487,7 @@ struct MessageRow: View {
                     if let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
                     MarkdownText(message.text, speaker: message.title ?? botName, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
                 }
-                .modifier(ReplyBubble(style: style))
+                .modifier(ReplyBubble(style: style, wide: ChatRhythm.wide(Markdown.cachedBlocks(message.text))))
             }
             if let f = message.file { FileCard(file: f) }
             if !message.files.isEmpty { ReplyFilesRow(message: message, onOpen: onOpenReplyFile) }
@@ -477,7 +514,7 @@ struct MessageRow: View {
                         MarkdownText(blocks: blocks, speaker: i == firstProse ? (message.title ?? botName) : nil, readAsOne: true,
                                      renderFence: nested).hugging(style.hasBubble).tint(Theme.link)
                     }
-                    .modifier(ReplyBubble(style: style))
+                    .modifier(ReplyBubble(style: style, wide: ChatRhythm.wide(blocks)))
                 case .visual(let code, let block):
                     visualSlot(code: code, block: block, messageID: message.id, context: context)
                 }
@@ -492,7 +529,7 @@ struct MessageRow: View {
         switch message.role {
         case .user:
             let parts = style.hasBubble ? MessageQuote.split(message.text) : (quote: nil, body: message.text)
-            VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: .trailing, spacing: ChatRhythm.sameSpeaker) {
                 if let id = message.answersQuestion {
                     // The person's answer to (or skip of) a question asked above: said so, never read as a plain message.
                     Label((answered[id] ?? message.answersQuestionText).map { "Answer to: \($0)" } ?? "Answer to a question", systemImage: "arrowshape.turn.up.left")
@@ -500,16 +537,19 @@ struct MessageRow: View {
                 }
                 if let quote = parts.quote { QuoteStrip(text: quote) }
                 Text(parts.body)
-                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
                     // In a bot's conversation the person's bubble wears the bot's face colour (black words, as every fill of the ten has);
                     // a coding session has no face colour and keeps the neutral bubble.
                     .foregroundStyle(visual?.accent == nil ? Theme.userBubbleText : CardPalette.ink)
                     .background(visual?.accent.map { CardPalette.color($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                if let mark = message.delivery { DeliveryMarkView(mark: mark) }
+                if let mark {
+                    DeliveryMarkView(mark: mark)
+                        .padding(.trailing, mark == .taken ? ChatRhythm.horizontal : 0)
+                }
             }
 
             .accessibilityElement(children: .combine)
-            .accessibilityLabel((parts.quote.map { "Replying to \($0). " } ?? "") + (message.answersQuestion == nil ? "You: \(parts.body)" : "Your answer: \(parts.body)") + (message.delivery.map { ". \($0.label)" } ?? ""))
+            .accessibilityLabel((parts.quote.map { "Replying to \($0). " } ?? "") + (message.answersQuestion == nil ? "You: \(parts.body)" : "Your answer: \(parts.body)") + (mark.map { ". \($0.label)" } ?? ""))
         case .bot, .agent:
             if let visual, let segments = visualSegments, segments.contains(where: { if case .visual = $0 { return true }; return false }) {
                 drawnReply(segments, visual)
@@ -530,8 +570,8 @@ struct MessageRow: View {
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .accessibilityElement(children: .combine)
             } else {
-                Text(message.text).font(.footnote).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 4)
+                Text(message.text).font(.footnote).foregroundStyle(Theme.subtle)
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
         case .question:
             if let q = message.question { AskedQuestionRow(question: q, asker: botName) }
@@ -579,7 +619,7 @@ struct FileCard: View {
             Spacer(minLength: 8)
             Image(systemName: "arrow.down.circle").font(.title3).foregroundStyle(.secondary).accessibilityHidden(true)
         }
-        .padding(12)
+        .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
         .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
         .accessibilityElement(children: .ignore)
@@ -604,7 +644,7 @@ struct ReplyFilesRow: View {
         return "\(f.name) · \(fmt.string(fromByteCount: size))"
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
             if let caption = message.replyCaption {
                 Text(caption).font(.footnote).foregroundStyle(.secondary)
             }
@@ -623,7 +663,7 @@ struct ReplyFilesRow: View {
                             Spacer(minLength: 8)
                             Image(systemName: "arrow.down.circle").foregroundStyle(.secondary)
                         }
-                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
                         .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
                     }
@@ -711,7 +751,7 @@ struct AskedQuestionRow: View {
                     }
                 }
             }
-            .padding(12)
+            .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.botBubble.opacity(0.6))
             // The phone's own footer, apart from the bot's box: how the question ended.
@@ -726,22 +766,20 @@ struct AskedQuestionRow: View {
                 } else { Label("Waiting for your answer below", systemImage: "questionmark.bubble").font(.footnote) }
             }
             .foregroundStyle(Theme.subtle)
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(uiColor: .secondarySystemGroupedBackground))
             .accessibilityIdentifier("questionStatus")
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
-        .padding(.trailing, 32)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(asker) asked: \(question.parts.map(\.text).joined(separator: " ")). \(question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? "Waiting for your answer")")
     }
 }
 
 
-/// A small muted line under the person's bubble: "Queued", or "Not delivered: <why>" with the danger tone on the first
-/// words only. It is read with the bubble (the row's label names it); "Not delivered" is a status.
+/// The bubble’s accessibility label reads the same status, once. Only a fault uses the danger colour.
 struct DeliveryMarkView: View {
     let mark: Delivery
     var body: some View {

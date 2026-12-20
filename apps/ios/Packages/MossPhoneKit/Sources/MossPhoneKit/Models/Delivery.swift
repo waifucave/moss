@@ -1,8 +1,8 @@
 import Foundation
 
-/// What a person must see on their own message when it waits for the next turn or was dropped (the desktop's
-/// `conversation/client/project.ts` and `messages/DeliveryMark.tsx`). The four words live here, in one place.
+/// Wording for the engine’s delivery events.
 public enum DeliveryWords {
+    public static let seen = "Seen"
     public static let queued = "Queued"
     public static let notDelivered = "Not delivered"
     public static let notRun = "Not run"
@@ -15,10 +15,17 @@ public enum DeliveryWords {
     public static func agentNotStarted(backend: String, reason: String) -> String { "\(backend) wasn't started: \(reason)" }
 }
 
-/// A mark on the person's own message: it waits for the next turn, or it was dropped. No mark: nothing is drawn.
+/// A missing mark is unknown. Only an explicit acknowledgement means taken.
 public enum Delivery: Hashable, Sendable {
     case queued
+    case taken
     case notDelivered(why: String?)
+
+    /// Keep queued and failure information on its original row, even after another send.
+    func visible(in kind: ConversationKind, newest: Bool) -> Delivery? {
+        if self == .taken && (kind != .bot || !newest) { return nil }
+        return self
+    }
 
     /// The person's own Stop dropped it (the engine's `why`, trimmed, is `STOPPED_BEFORE_RUN_WHY`).
     private var stopped: Bool {
@@ -29,14 +36,14 @@ public enum Delivery: Hashable, Sendable {
     /// The leading words: "Not delivered", or "Not run" for a Stop; `nil` for Queued. Only "Not delivered" is in danger tone (`danger`).
     public var word: String? {
         switch self {
-        case .queued: return nil
+        case .queued, .taken: return nil
         case .notDelivered: return stopped ? DeliveryWords.notRun : DeliveryWords.notDelivered
         }
     }
     /// What follows the word, after ": ".
     public var detail: String? {
         switch self {
-        case .queued: return nil
+        case .queued, .taken: return nil
         case .notDelivered(let why):
             if stopped { return DeliveryWords.stoppedBeforeRunText }
             return why.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
@@ -50,6 +57,7 @@ public enum Delivery: Hashable, Sendable {
     /// The whole line, as it is read aloud.
     public var label: String {
         switch self {
+        case .taken: return DeliveryWords.seen
         case .queued: return DeliveryWords.queued
         case .notDelivered: return [word, detail].compactMap { $0 }.joined(separator: ": ")
         }
@@ -67,7 +75,7 @@ public struct MarkChange: Hashable, Sendable {
 }
 
 /// The marks of one conversation's messages over the log's events, in the desktop's rules (`DeliveryLog`, `apps/moss/src/main/engine.ts`):
-/// a message that arrived `queued` is Queued; `taken` and a `turn_started` naming it clear any earlier mark; `waiting` makes it Queued;
+/// a message that arrived `queued` is Queued; `taken` and a `turn_started` naming it replace earlier marks with explicit acknowledgement; `waiting` makes it Queued;
 /// `not_delivered` drops it with the engine's why. Messages are named by the seq of the event they were first shown as. What each event
 /// said is kept, by message, whether or not the message is shown: the latest event by its own seq wins, whichever page of the log it was
 /// read with, and a message read again from an older page never gets back a mark a newer event settled.
@@ -96,15 +104,15 @@ public struct DeliveryTracker: Sendable {
         return shown[seq] ?? nil
     }
 
-    /// A turn started (event `at`) with these messages: no mark stays on them.
+    /// A turn started (event `at`) with exactly these messages. An empty list acknowledges nothing.
     public mutating func turnStarted(_ seqs: [UInt64], at: UInt64) -> [MarkChange] {
-        seqs.compactMap { (s: UInt64) -> MarkChange? in apply(s, at: at, mark: nil) }
+        seqs.compactMap { (s: UInt64) -> MarkChange? in apply(s, at: at, mark: .taken) }
     }
 
     public mutating func delivery(_ seqs: [UInt64], _ change: DeliveryChange, why: String?, at: UInt64) -> [MarkChange] {
         seqs.compactMap { (s: UInt64) -> MarkChange? in
             switch change {
-            case .taken: return apply(s, at: at, mark: nil)
+            case .taken: return apply(s, at: at, mark: .taken)
             case .waiting: return apply(s, at: at, mark: .queued)
             case .notDelivered:
                 let w = why.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }

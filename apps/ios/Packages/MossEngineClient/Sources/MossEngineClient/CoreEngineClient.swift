@@ -381,7 +381,7 @@ public actor CoreEngineClient: EngineClient {
     private func withMark(_ m: ChatMessage, seq: UInt64, session: String) -> ChatMessage {
         guard m.role == .user else { return m }
         var out = m
-        out.delivery = trackers[session, default: DeliveryTracker()].message(seq: seq, queued: m.delivery != nil)
+        out.delivery = trackers[session, default: DeliveryTracker()].message(seq: seq, queued: m.delivery == .queued)
         return out
     }
 
@@ -401,7 +401,7 @@ public actor CoreEngineClient: EngineClient {
         var marks = trackers[p.session] ?? DeliveryTracker()
         for i in p.items {
             switch i.item {
-            case .message(let m) where m.role == .user: marks.message(seq: i.seq, queued: m.delivery != nil)
+            case .message(let m) where m.role == .user: marks.message(seq: i.seq, queued: m.delivery == .queued)
             case .turnStarted(let seqs): _ = marks.turnStarted(seqs, at: i.seq)
             case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, at: i.seq)
             default: break
