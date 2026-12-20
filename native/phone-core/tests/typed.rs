@@ -383,7 +383,10 @@ fn projects_are_ordinary_coding_sessions_and_existing_report_events() {
             row["startedBy"] = json!({ "kind": "session", "session": "lead" });
         }
         let changed = json!({ "type": "session_changed", "session": row, "ts": 2 });
-        assert_eq!(engine::session_row(&changed["session"]).unwrap(), plain);
+        let mut decoded = engine::session_row(&changed["session"]).unwrap();
+        assert_eq!(decoded.project_id.take().as_deref(), Some("lead"));
+        assert_eq!(decoded.project_name.take().as_deref(), Some("Store"));
+        assert_eq!(decoded, plain);
         assert_eq!(plain.kind, SessionKind::Coding);
         assert!(plain.parent.is_none());
     }
@@ -394,4 +397,15 @@ fn projects_are_ordinary_coding_sessions_and_existing_report_events() {
     let item = engine::session_item(&report).unwrap();
     assert_eq!(item.session, "lead");
     assert!(matches!(item.kind, ItemKind::AgentFinished { agent: Some(id), end: AgentEnd::EndTurn, .. } if id == "review"));
+}
+
+#[test]
+fn malformed_membership_leaves_the_session_readable() {
+    for project in [json!({"id":"bad id","name":"Store"}), json!({"id":"s1","name":" "}),
+        json!({"id":"s1","name":"a".repeat(121)}), json!({"id":"s1","name":"a\u{202e}b"}), Value::Null] {
+        let row = engine::session_row(&json!({"id":"s1","kind":"coding","project":project})).unwrap();
+        assert_eq!((row.project_id, row.project_name), (None, None));
+    }
+    assert!(engine::backend(&json!({"id":"codex","userStartable":true,"canOrchestrate":true})).unwrap().can_orchestrate);
+    assert!(!engine::backend(&json!({"id":"codex","userStartable":true})).unwrap().can_orchestrate);
 }

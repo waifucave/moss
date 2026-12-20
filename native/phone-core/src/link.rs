@@ -1618,6 +1618,14 @@ impl Connection {
     pub async fn start_session(&self, request: crate::engine::StartRequest) -> Result<String, CoreError> {
         typed!(self, |i| crate::engine::start_session(&*i, request))
     }
+
+    pub async fn start_project(&self, request: crate::engine::StartRequest, name: String) -> Result<String, CoreError> {
+        typed!(self, |i| crate::engine::start_project(&*i, request, &name))
+    }
+
+    pub async fn finish_project(&self, session: String) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::finish_project(&*i, &session))
+    }
     /// `models.list` (a session's, or the user's).
     pub async fn models(&self, session: Option<String>) -> Result<crate::engine::ModelsList, CoreError> {
         typed!(self, |i| crate::engine::models_list(&*i, session))

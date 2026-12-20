@@ -279,6 +279,10 @@ pub struct SessionRow {
     pub level: Option<String>,
     #[uniffi(default = false)]
     pub pinned: bool,
+    #[uniffi(default = None)]
+    pub project_id: Option<String>,
+    #[uniffi(default = None)]
+    pub project_name: Option<String>,
 }
 
 /// `SessionIcon`: `^[a-z][a-z0-9-]{0,31}$`.
@@ -306,7 +310,16 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         "failed" => SessionStatus::Failed,
         x => SessionStatus::Other { value: other(x) },
     };
+    // Membership is additive. A malformed pair never hides an otherwise readable session.
+    let project = get(v, "project").filter(|_| kind == SessionKind::Coding).and_then(|p| {
+        let lead = raw_str(p, "id").filter(|id| is_session_id(id))?;
+        let name = value(p, "name", 120).filter(|s| !s.trim().is_empty())?;
+        Some((lead.to_owned(), name))
+    });
+    let (project_id, project_name) = project.unzip();
     Some(SessionRow {
+        project_id,
+        project_name,
         kind,
         bot: raw_str(v, "bot").filter(|b| is_bot_id(b)).map(str::to_string),
         parent: raw_str(v, "parent").filter(|p| is_session_id(p)).map(str::to_string),
@@ -876,6 +889,8 @@ pub struct AgentBackend {
     pub placement: String,
     pub user_startable: bool,
     pub computers: Vec<BackendComputer>,
+    #[uniffi(default = false)]
+    pub can_orchestrate: bool,
 }
 
 pub fn backend(v: &Value) -> Option<AgentBackend> {
@@ -886,6 +901,7 @@ pub fn backend(v: &Value) -> Option<AgentBackend> {
         protocol: raw_str(v, "protocol").map(other).unwrap_or_default(),
         placement: raw_str(v, "placement").map(other).unwrap_or_default(),
         user_startable: boolean(v, "userStartable").unwrap_or(false),
+        can_orchestrate: boolean(v, "canOrchestrate") == Some(true) && boolean(v, "userStartable") == Some(true),
         computers: arr(v, "computers")
             .iter()
             .filter_map(|c| {
@@ -1454,7 +1470,31 @@ pub async fn recent_start(c: &impl Caller) -> Result<RecentStart, CoreError> {
 }
 
 pub async fn start_session(c: &impl Caller, s: StartRequest) -> Result<String, CoreError> {
+    start(c, s, None).await
+}
+
+pub async fn start_project(c: &impl Caller, s: StartRequest, name: &str) -> Result<String, CoreError> {
+    let name = name.trim();
+    if name.is_empty() || name.encode_utf16().count() > 120 || name.chars().any(unshown) {
+        return Err(CoreError::invalid("Choose a short project name."));
+    }
+    start(c, s, Some(name)).await
+}
+
+pub async fn finish_project(c: &impl Caller, session: &str) -> Result<(), CoreError> {
+    need_session(session)?;
+    let r = c.call_json("agent.finishProject", json!({ "session": session })).await?;
+    if boolean(&r, "ok") != Some(true) {
+        return Err(CoreError::protocol("The environment did not confirm finishing the project."));
+    }
+    Ok(())
+}
+
+async fn start(c: &impl Caller, s: StartRequest, name: Option<&str>) -> Result<String, CoreError> {
     let mut p = json!({ "backend": s.backend, "computer": s.computer, "root": s.root });
+    if let Some(name) = name {
+        p["projectName"] = json!(name);
+    }
     for (k, v) in [("model", s.model), ("effort", s.effort), ("prompt", s.prompt)] {
         if let Some(v) = v {
             p[k] = json!(v);
@@ -2146,6 +2186,8 @@ impl SessionRow {
             + opt(&self.branch)
             + opt(&self.icon)
             + opt(&self.level)
+            + opt(&self.project_id)
+            + opt(&self.project_name)
             + 64
     }
 }
