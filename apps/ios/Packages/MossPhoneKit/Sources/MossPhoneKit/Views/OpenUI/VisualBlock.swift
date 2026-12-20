@@ -16,6 +16,7 @@ struct VisualBlock<Fallback: View>: View {
     var send: (String) async -> Bool
     /// The colour a card in a bot's reply wears: one of the ten names, or nil (an agent's reply, or a face colour pinned as a hex).
     var accent: String? = nil
+    var inset: CGFloat = 0
     @ViewBuilder var fallback: () -> Fallback
 
     @State private var gate = VisualPressGate()
@@ -37,7 +38,7 @@ struct VisualBlock<Fallback: View>: View {
             case .content: HugWidth(minimum: VisualWidth.contentMin) { drawn(gate) }.frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            fallback()
+            fallback().padding(.horizontal, inset)
         }
     }
 
@@ -52,6 +53,7 @@ struct VisualBlock<Fallback: View>: View {
                 canOpen: true,
                 press: { text, run in gate.press(text, run) }))
             .onChange(of: live) { gate.turnChanged() }
+            .padding(.horizontal, inset)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(VisualStrings.region)
     }
@@ -84,12 +86,12 @@ extension EnvironmentValues {
 
 /// The drawn block for one `openui-lang` fence of the reply `messageID`, or its plain code.
 @MainActor
-func visualSlot(code: String, block: MarkdownBlock, messageID: String, context: ReplyInterfaceContext) -> some View {
+func visualSlot(code: String, block: MarkdownBlock, messageID: String, context: ReplyInterfaceContext, inset: CGFloat = 0) -> some View {
     VisualBlock(code: code,
                 live: context.running && context.newestReplyID == messageID,
                 canSend: context.canPress,
                 send: context.send,
-                accent: context.accent) {
+                accent: context.accent, inset: inset) {
         MarkdownBlockView(block: block)
     }
 }
