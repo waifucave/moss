@@ -767,6 +767,19 @@ describe("events and notes", () => {
     expect(onOpenFile).toHaveBeenCalledWith("bots/alpha/agents/agent-island.jsonl");
   });
 
+  test("a bot reply that writes up a routine carries the quiet way to open its run, with no other text", () => {
+    const onOpenThread = mock((_id: string) => undefined);
+    renderView({
+      items: [
+        { id: "b1", kind: "bot", at: 1, text: "Rain at 3 today.", threadId: "side-9" },
+      ],
+      onOpenThread,
+    });
+    expect(screen.getByText("Rain at 3 today.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open run" }));
+    expect(onOpenThread).toHaveBeenCalledWith("side-9");
+  });
+
   test("a long report starts folded", () => {
     renderView({ items: EVENTS });
     const more = screen.getByRole("button", { name: "Show more" });

@@ -143,6 +143,35 @@ describe("routine.edit: the file", () => {
     engine.stop();
   });
 
+  test("model and effort are set in its file, changed, and taken out again; the rest of the file stays as it was", async () => {
+    const home = tempHome();
+    const path = write(home, "brief", "id: r_brief001\nname: Brief # kept\nlevel: ask\ntriggers:\n  - schedule: \"0 8 * * *\"");
+    const { engine } = engineOn(home, new FakeClock());
+    await engine.start();
+    const view = await engine.edit("r_brief001", "alpha", { model: "anthropic/claude-sonnet-5-5", effort: "high" });
+    expect(view).toMatchObject({ model: "anthropic/claude-sonnet-5-5", effort: "high" });
+    let text = readFileSync(path, "utf8");
+    expect(text).toContain('model: "anthropic/claude-sonnet-5-5"');
+    expect(text).toContain('effort: "high"');
+    expect(text).toContain("level: ask");
+    const changed = await engine.edit("r_brief001", "alpha", { model: "openai/gpt-5" });
+    expect(changed).toMatchObject({ model: "openai/gpt-5", effort: "high" });
+    expect(readFileSync(path, "utf8")).toContain('model: "openai/gpt-5"');
+    const cleared = await engine.edit("r_brief001", "alpha", { model: null, effort: null });
+    expect(cleared.model).toBeUndefined();
+    expect(cleared.effort).toBeUndefined();
+    text = readFileSync(path, "utf8");
+    expect(text).not.toContain("model:");
+    expect(text).not.toContain("effort:");
+    // An empty model is refused and the file is untouched.
+    const before = readFileSync(path, "utf8");
+    expect(code(await engine.edit("r_brief001", "alpha", { model: "  " }).catch((e: unknown) => e))).toBe("invalid");
+    expect(readFileSync(path, "utf8")).toBe(before);
+    // A file whose model is not text doesn't read as a routine at all.
+    expect(parseRoutine("---\nid: r_brief001\nname: Brief\nmodel: 5\ntriggers: []\n---\nx\n", "brief").ok).toBe(false);
+    engine.stop();
+  });
+
   test("a schedule that doesn't read, or empty instructions, are refused as the tool refuses them; the file is untouched", async () => {
     const home = tempHome();
     const path = write(home, "brief", "id: r_brief001\nname: Brief\ntriggers:\n  - schedule: every 1h");

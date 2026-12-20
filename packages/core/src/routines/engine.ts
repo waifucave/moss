@@ -1,6 +1,7 @@
 // The routine engine (spec §7). Owner: lane D. It reads this computer's routine files, keeps them live, fires their
 // triggers, and runs each fire in a side thread of the routine's bot (`BotService.runSideThread`), whose short result
-// goes to the bot's main conversation on the computer running it (the host forwards it there, wherever that is).
+// goes to the bot's main conversation on the computer running it as a notification it writes up (the host forwards
+// it there, wherever that is), on the model its file names when it names one.
 //
 // * **Live:** the files are read at start, on every change the folder watch sees, and once a minute besides. A new,
 //   changed or deleted file takes effect at once. A file without an id gets one written into it.
@@ -818,6 +819,7 @@ export class RoutineEngine {
       const run = await this.#o.bots.runSideThread(l.bot, {
         routine: id, name: l.routine.name, text: extra === undefined ? l.routine.body : `${l.routine.body.trimEnd()}\n\n${extra}`,
         computer: this.#o.computer, level: l.level, ...(onSession === undefined ? {} : { onSession }),
+        ...(l.routine.model === undefined ? {} : { model: l.routine.model }), ...(l.routine.effort === undefined ? {} : { effort: l.routine.effort }),
       });
       this.#state.lastRunAt[id] = run.startedAt;
       this.#saveState();
@@ -892,6 +894,8 @@ export class RoutineEngine {
       triggers: l.routine.triggers.map((t) => (t.type === "webhook" && !this.webhooksAvailable() ? { type: "webhook", summary: WEBHOOK_NOT_AVAILABLE_NOTE } : triggerSummary(t))),
       level: l.level, state: l.state,
       ...(l.state === "paused" && this.#state.pausedWhy?.[l.routine.id] !== undefined ? { pausedWhy: this.#state.pausedWhy[l.routine.id]!.slice(0, 300) } : {}),
+      ...(l.routine.model === undefined ? {} : { model: l.routine.model }),
+      ...(l.routine.effort === undefined ? {} : { effort: l.routine.effort }),
       ...(last === undefined ? {} : { lastRunAt: last }),
       ...(l.state === "active" && l.nextRunAt !== undefined ? { nextRunAt: l.nextRunAt } : {}),
     };

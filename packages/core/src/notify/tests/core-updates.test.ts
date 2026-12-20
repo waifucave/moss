@@ -101,13 +101,28 @@ describe("the core's own updates reach the notifier plugins", () => {
       expect((await updates()).map((u) => u.kind)).toEqual(["message", "agent-finished", "routine-result"]);
       expect((await updates()).map((u) => u.unseen)).toEqual([1, 2, 3]);
 
+      // A routine report given as a notification: no routine-result update for the raw report; the bot's
+      // write-up turn ending is the message update.
+      await sessions.deliver("b_alpha", { from: "routine", routine: "daily2", name: "Daily2", sideThread: "s2", text: "ok", failed: false, notify: true });
+      await endTurn();
+      await until("the write-up's message update", 10_000, async () => ((await updates()).filter((u) => u.kind === "message").length === 2 ? true : undefined));
+      expect((await updates()).map((u) => u.kind)).toEqual(["message", "agent-finished", "routine-result", "message"]);
+
+      // A routine report the bot deliberately leaves quiet (its turn ends saying nothing): no message update.
+      await sessions.deliver("b_alpha", { from: "routine", routine: "daily3", name: "Daily3", sideThread: "s3", text: "nothing new", failed: false, notify: true });
+      await until("the quiet turn running", 10_000, () => (driver.running ? true : undefined));
+      driver.end({});
+      await flush();
+      await Bun.sleep(200);
+      expect((await updates()).map((u) => u.kind)).toEqual(["message", "agent-finished", "routine-result", "message"]);
+
       // The user's next message: every notifier is told to clear, and the count starts again.
       await sessions.sendUser("b_alpha", { text: "back", device: "d1", sentAt: clock.now(), clientMessageId: "c2" } as never);
       await until("the clear", 10_000, async () => ((await seen()).some((u) => u.cleared === true) ? true : undefined));
       await endTurn();
       await sessions.deliver("b_alpha", { from: "plugin", pluginId: "somebody", text: "again" });
       await endTurn();
-      await until("the count starting again", 10_000, async () => ((await updates()).filter((u) => u.kind === "message").at(-1)?.unseen === 1 && (await updates()).filter((u) => u.kind === "message").length === 2 ? true : undefined));
+      await until("the count starting again", 10_000, async () => ((await updates()).filter((u) => u.kind === "message").at(-1)?.unseen === 1 && (await updates()).filter((u) => u.kind === "message").length === 3 ? true : undefined));
     } finally {
       notices.close();
       service.close();

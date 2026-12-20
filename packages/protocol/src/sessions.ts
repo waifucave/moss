@@ -258,6 +258,9 @@ export const RoutineView = z.object({
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),
+  /** The model its file names for its runs, and its effort; absent: its bot's own model (and effort). */
+  model: utf16(256).optional(),
+  effort: utf16(128).optional(),
   lastRunAt: Timestamp.optional(),
   nextRunAt: Timestamp.optional(),
 });
@@ -813,6 +816,10 @@ export const SESSIONS_METHODS = {
         instructions: utf16(60_000, 1).optional(),
         /** `paused: true` in its file, or taken out (resume). */
         paused: z.boolean().optional(),
+        /** The model its runs go on (`model:` in its file), or null to take it out and run on its bot's own model. */
+        model: utf16(256, 1).nullable().optional(),
+        /** The effort its runs go on at (`effort:` in its file), or null to take it out. */
+        effort: utf16(128, 1).nullable().optional(),
       }).strict(),
     }),
     result: z.object({ routine: RoutineView }),
@@ -950,12 +957,22 @@ export const AgentFinishedEvent = sessionEvent("agent_finished", {
   usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
   ...delivered,
 });
-/** A routine run's short result, posted into the bot's main conversation (§7). */
+/** A routine run's short result, posted into the bot's main conversation (§7) when its bot could not write it up
+ *  (the conversation stopped or failed, or its turn on the report failed): the one form the person is shown as it is. */
 export const RoutineResultEvent = sessionEvent("routine_result", {
   routine: utf16(128), name: utf16(200), sideThread: SessionId, text: utf16(100_000),
   /** The run didn't finish well: an error, a timeout, a refusal, or it was stopped or cut off (lane G's notifier shows
    *  only these when the user asks for routine failures). */
   failed: z.boolean(),
+  ...delivered,
+});
+/** A routine run's report given to its bot as a notification (§7): the bot takes a turn on it and tells the person
+ *  in its own words, so clients do not draw this; it stays in the bot's context and the session's log. Older clients
+ *  that don't know the type don't draw it either. `at` is when the run ended. */
+export const RoutineNotificationEvent = sessionEvent("routine_notification", {
+  routine: utf16(128), name: utf16(200), sideThread: SessionId, text: utf16(100_000),
+  failed: z.boolean(),
+  at: Timestamp.optional(),
   ...delivered,
 });
 /** How a bot's command that waited for the person stands (lead L10, M16): `allowed` (a command outside the sandbox the
@@ -1011,7 +1028,7 @@ export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp, 
 export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState });
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
-  BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
+  BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
   MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
@@ -1087,7 +1104,12 @@ export const SESSIONS_EVENTS = {
   routineResult: defineEvent({
     type: "routine_result", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: RoutineResultEvent,
     fixture: { type: "routine_result", seq: 15, sessionId: "s_alpha", ts: 1781270003000, routine: "r_morning", name: "Morning brief", sideThread: "s_side_9", text: "3 new issues, no failed deploys.", failed: false },
-    doc: "A routine run's result in the main conversation.",
+    doc: "A routine run's result in the main conversation, shown as it is when its bot could not write it up.",
+  }),
+  routineNotification: defineEvent({
+    type: "routine_notification", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: RoutineNotificationEvent,
+    fixture: { type: "routine_notification", seq: 21, sessionId: "s_alpha", ts: 1781270003000, routine: "r_morning", name: "Morning brief", sideThread: "s_side_9", text: "3 new issues, no failed deploys.", failed: false, at: 1781270003000 },
+    doc: "A routine run's report to its bot, not drawn: the bot writes it up for the person; a routine_result follows only when it cannot.",
   }),
   note: defineEvent({
     type: "note", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: NoteEvent,

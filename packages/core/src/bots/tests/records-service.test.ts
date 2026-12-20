@@ -124,6 +124,47 @@ describe("a bot as engine data", () => {
     await b.shutdown();
   });
 
+  test("a routine run the bot leaves quiet changes neither its last line nor its unread state; one with news does", async () => {
+    const home = tempDir();
+    const clock = new FakeClock();
+    const b = await recordsBoot(home, clock);
+    const call = methods(b);
+    await b.bots.createBot({ name: "Nova", instructions: "You are Nova." }, { kind: "user" });
+    await b.host.sendUser("b_nova", user("hi Nova"));
+    await flush();
+    const d = b.drivers.for("b_nova");
+    d.emit({ type: "assistant_message", text: "Hi! I'm Nova." });
+    d.end({ text: "Hi! I'm Nova." });
+    await flush();
+    const before = ((await call("bot.summaries", {})).summaries as { id: string; last?: { text: string; from: string; at: number }; unread: boolean }[])[0]!;
+    await call("bot.markRead", { id: "nova", at: before.last!.at });
+    // A run with nothing for the person: the bot ends its turn saying nothing.
+    const quiet = b.bots.runSideThread("nova", { routine: "r_watch", name: "Release watch", text: "Check for new releases." });
+    await flush();
+    b.drivers.made.at(-1)!.driver.end({ text: "No new releases found." });
+    expect(await quiet).toMatchObject({ outcome: "done" });
+    await flush();
+    b.drivers.for("b_nova").end({});
+    await flush();
+    const afterQuiet = ((await call("bot.summaries", {})).summaries as { id: string; last?: { text: string; from: string; at: number }; unread: boolean }[])[0]!;
+    expect(afterQuiet).toEqual({ id: "nova", last: before.last, unread: false });
+    // A run with news: the bot's written reply is its new last line, unread.
+    const news = b.bots.runSideThread("nova", { routine: "r_watch", name: "Release watch", text: "Check for new releases." });
+    await flush();
+    b.drivers.made.at(-1)!.driver.end({ text: "Model X was released today." });
+    expect(await news).toMatchObject({ outcome: "done" });
+    await flush();
+    const nd = b.drivers.for("b_nova");
+    clock.advance(60_000);
+    nd.emit({ type: "assistant_message", text: "Model X was released today." });
+    nd.end({ text: "Model X was released today." });
+    await flush();
+    const afterNews = ((await call("bot.summaries", {})).summaries as { id: string; last?: { text: string; from: string; at: number }; unread: boolean }[])[0]!;
+    expect(afterNews.last?.text).toBe("Model X was released today.");
+    expect(afterNews.unread).toBe(true);
+    await b.shutdown();
+  });
+
   test("its instructions are read fresh at each turn: the bot's own Write reaches its next turn; the person's edit too", async () => {
     const home = tempDir();
     const b = await recordsBoot(home);

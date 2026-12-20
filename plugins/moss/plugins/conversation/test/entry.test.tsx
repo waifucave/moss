@@ -142,6 +142,38 @@ describe("project", () => {
     expect(p.items.slice(6).map((i) => (i.kind === "note" ? i.text : ""))).toEqual(["Blocked: a write to package-lock.json", "Asked to use Bash: rm -rf build", "Denied"]);
   });
 
+  test("a routine report given as a notification is not drawn; the bot's written reply carries its run", () => {
+    const p = project([
+      ev("routine_notification", { routine: "weather", name: "Weather", sideThread: "t1", text: "Rain at 3, raw report", failed: false, at: 5 }),
+      ev("turn_started"),
+      ev("assistant_message", { text: "Rain at 3 today." }),
+      ev("turn_completed", { stopReason: "end_turn" }),
+    ]);
+    expect(p.items.map((i) => i.kind)).toEqual(["bot"]);
+    expect(p.items[0]).toMatchObject({ kind: "bot", text: "Rain at 3 today.", threadId: "t1" });
+    expect(JSON.stringify(p.items)).not.toContain("raw report");
+    // A notification its turn never wrote up carries no run into the next turn's reply.
+    const unwritten = project([
+      ev("routine_notification", { routine: "weather", name: "Weather", sideThread: "t1", text: "raw", failed: true }),
+      ev("turn_started"),
+      ev("turn_completed", { stopReason: "error" }),
+      ev("assistant_message", { text: "unrelated" }),
+    ]);
+    expect(unwritten.items.map((i) => i.kind)).toEqual(["note", "bot"]);
+    expect(unwritten.items[1]).not.toHaveProperty("threadId");
+    // A quiet turn (the bot deliberately says nothing for a nothing-new report) draws no bubble at all.
+    const quiet = project([
+      ev("routine_notification", { routine: "watch", name: "Release watch", sideThread: "t9", text: "No new releases.", failed: false }),
+      ev("turn_started"),
+      ev("assistant_delta", { delta: "" }),
+      ev("assistant_message", { text: "" }),
+      ev("turn_completed", { stopReason: "end_turn" }),
+    ]);
+    expect(quiet.items).toEqual([]);
+    expect(quiet.turn.running).toBe(false);
+    expect(quiet.items.some((i) => i.kind === "bot")).toBe(false);
+  });
+
   test("a tool's hint is its command's first line, a path, a URL or a query", () => {
     expect(toolHint(JSON.stringify({ command: "a\nb" }))).toBe("a");
     expect(toolHint(JSON.stringify({ url: "https://x.example" }))).toBe("https://x.example");

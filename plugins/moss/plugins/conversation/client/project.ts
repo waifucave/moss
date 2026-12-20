@@ -4,7 +4,8 @@
 //   assistant_message, thinking_delta and thinking_block, tool_call and tool_result, question_asked and
 //   question_resolved, turn_completed, session_titled; and approval_requested and approval_resolved, which only old
 //   sessions from the app MOSS replaces hold (the archive), drawn as notes since no sealed card exists for them;
-// - MOSS's session events (`sessions.ts`): bot_message, agent_message, session_message, agent_finished, routine_result, note,
+// - MOSS's session events (`sessions.ts`): bot_message, agent_message, session_message, agent_finished, routine_result
+//   (only when its bot could not write the run up), routine_notification (never drawn: the bot's reply carries it), note,
 //   plugin_message;
 // - the cards (`approvals.ts`): card_pending and card_resolved, for this session's cards. A card carries no text; the
 //   view places its sealed frames.
@@ -12,7 +13,7 @@
 import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
 import { S } from "./strings";
 import type {
-  AgentReportItem, ApprovalItem, ApprovalState, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
+  AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
   ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
 } from "./types";
 
@@ -137,6 +138,22 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   let failedWhy: string | undefined;
   /** The messages that can carry a delivery mark, by the seq of the event each was first shown as. */
   const marked = new Map<number, ConversationItem & { delivery?: Delivery }>();
+  /** Routine runs whose report arrived as a notification (not drawn): the bot's next written reply carries the
+   *  quiet way to open its run, so its side thread stays reachable from the words that replace the result. */
+  const pendingThreads: string[] = [];
+  const takeThread = (item: BotItem): void => {
+    if (item.threadId === undefined && pendingThreads.length > 0) item.threadId = pendingThreads.shift();
+  };
+  /** A turn that ended saying nothing (a routine's report deliberately left quiet) leaves no bubble behind:
+   *  its empty streaming item goes, files-bearing ones stay. */
+  const pruneEmpty = (item: BotItem): boolean => {
+    if (item.text.trim() !== "" || item.files !== undefined) return false;
+    const at = items.indexOf(item);
+    if (at >= 0) items.splice(at, 1);
+    byId.delete(item.id);
+    if (streaming === item.id) streaming = undefined;
+    return true;
+  };
   /** A message as the log first showed it: its `disposition` (the protocol's `MessageDisposition`; this view reads core events as plain
    *  records, as it does every other field, and imports no protocol type). `queued` is the only one that marks; later events change the mark (`turn_started`, `message_delivery`). */
   const mark = <T extends ConversationItem & { delivery?: Delivery }>(item: T, seq: number | undefined, e: CoreEvent): T => {
@@ -176,8 +193,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "assistant_delta": {
         const delta = str(e.delta) ?? "";
         const open = streaming ? byId.get(streaming) : undefined;
-        if (open && open.kind === "bot") open.text += delta;
-        else streaming = add({ id: `s${++streams}`, kind: "bot", at, text: delta, streaming: true }).id;
+        if (open && open.kind === "bot") { open.text += delta; takeThread(open); }
+        else if (delta.trim() !== "") {
+          const item = add<BotItem>({ id: `s${++streams}`, kind: "bot", at, text: delta, streaming: true });
+          takeThread(item);
+          streaming = item.id;
+        }
         turn = { running: true, phase: "working" };
         break;
       }
@@ -190,7 +211,11 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           delete open.streaming;
           if (seq !== undefined) open.seq = seq;
           if (files !== undefined) open.files = files;
-        } else if (text || files !== undefined) add({ id: `m${key}`, kind: "bot", at, text, ...(seq !== undefined ? { seq } : {}), ...(files !== undefined ? { files } : {}) });
+          if (!pruneEmpty(open)) takeThread(open);
+        } else if (text.trim() !== "" || files !== undefined) {
+          const item = add<BotItem>({ id: `m${key}`, kind: "bot", at, text, ...(seq !== undefined ? { seq } : {}), ...(files !== undefined ? { files } : {}) });
+          takeThread(item);
+        }
         streaming = undefined;
         break;
       }
@@ -320,11 +345,14 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       }
       case "turn_completed": {
+        // A notification this turn never wrote up carries no run link into the next turn's reply.
+        pendingThreads.length = 0;
         failedNote = undefined;
         const open = streaming ? byId.get(streaming) : undefined;
         if (open && open.kind === "bot") {
           delete open.streaming;
           if (e.stopReason === "aborted") open.interrupted = true;
+          pruneEmpty(open);
         }
         streaming = undefined;
         for (const it of items) if (it.kind === "tool" && (it.call.status === "running" || it.call.status === "waiting")) it.call.status = "interrupted";
@@ -385,6 +413,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           ...(str(e.text) ? { report: str(e.text)! } : {}),
           ...(str(e.transcript) ? { transcriptPath: str(e.transcript)! } : {}),
         }), seq, e);
+        break;
+      }
+      case "routine_notification": {
+        // The bot's report, not the person's: never drawn. Its run waits for the bot's written reply to carry.
+        const thread = str(e.sideThread);
+        if (thread) pendingThreads.push(thread);
         break;
       }
       case "routine_result": {

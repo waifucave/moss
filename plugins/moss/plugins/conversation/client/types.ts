@@ -62,6 +62,8 @@ export interface BotItem extends ItemBase {
   interrupted?: boolean;
   /** The `seq` of the `assistant_message` that finished it, in the session's log: how a message action (MOSS Voice's speak, say) names it. */
   seq?: number;
+  /** The side thread of a routine whose report this reply writes up (its notification is not drawn): its run opens from here. */
+  threadId?: string;
   /** The pictures its Markdown images named, checked by the engine: drawn under the text. */
   files?: ReplyFileView[];
 }

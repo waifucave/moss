@@ -139,7 +139,8 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: "The turn ended with an error.", at, failed: true };
-  // A routine's run posts its short result into the bot's conversation (§7): a note naming the routine.
+  // A routine's raw result, shown only when its bot could not write its notification up (§7): a note naming the
+  // routine. The notification itself (`routine_notification`) is never drawn here: the bot's own reply follows it.
   if (e.type === "routine_result" && typeof e.text === "string") {
     const name = typeof e.name === "string" ? e.name.slice(0, 200) : "A routine";
     // A failed run says so and why (the engine's words: "The run failed (<why>): …"); a run that ended with no words still says it failed.
@@ -361,6 +362,12 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (schedule !== undefined) out.schedule = schedule;
   if (instructions !== undefined) out.instructions = instructions;
   if (typeof p.paused === "boolean") out.paused = p.paused;
+  const model = text(p.model, 256);
+  if (model !== undefined) out.model = model;
+  else if (p.model === null) out.model = null;
+  const effort = text(p.effort, 128);
+  if (effort !== undefined) out.effort = effort;
+  else if (p.effort === null) out.effort = null;
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
@@ -373,6 +380,8 @@ export function routineRowOf(x: RoutineView): RoutineRow {
   return {
     id: x.id, name: x.name, schedule: scheduleOf(x), paused: x.state !== "active", state: x.state,
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}),
+    ...(x.model !== undefined ? { model: x.model } : {}),
+    ...(x.effort !== undefined ? { effort: x.effort } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : {}),
     ...(x.nextRunAt !== undefined ? { nextRunAt: x.nextRunAt } : {}),
   };

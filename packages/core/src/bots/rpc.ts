@@ -614,7 +614,7 @@ export const PeerSessionDeliverParams = z.object({
     z.object({ from: z.literal("agent"), agent: SessionId, text: utf16(100_000, 1), depth: z.number().int().nonnegative().max(1_000).optional() }),
     // Another session's message (§9.5): judged as `link.session.deliver` judges it (`sessionDeliveryCheck`).
     z.object({ from: z.literal("session"), session: SessionId, text: utf16(100_000, 1), depth: z.number().int().nonnegative().max(1_000).optional() }),
-    z.object({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200, 1), sideThread: SessionId, text: utf16(100_000) }),
+    z.object({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200, 1), sideThread: SessionId, text: utf16(100_000), failed: z.boolean().optional(), notify: z.boolean().optional(), at: z.number().int().nonnegative().optional(), note: utf16(500).optional() }),
     z.object({
       from: z.literal("task-notification"), agent: SessionId, backend: utf16(128, 1),
       stopReason: z.enum(["end_turn", "refusal", "cancelled", "stopped", "stalled", "sign-in", "crashed", "error"]),
