@@ -256,7 +256,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   for (const pluginId of s.pluginsWithSettings()) {
     await yieldTurn();
     point("settings list: reading plugin fields");
-    const views = (await quiet(() => s.call("plugin.settings.get", { id: pluginId }) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
+    const views = (await quiet(() => during("settings list: reading plugin fields", () => s.call("plugin.settings.get", { id: pluginId })) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
     for (const v of views) {
       if (v.hidden === true) continue;
       if (v.scope === "bot") {
@@ -352,7 +352,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
     for (const [pluginId, fields] of botFields) {
       await yieldTurn();
       point("settings list: reading bot fields");
-      const views = (await quiet(() => s.call("plugin.settings.get", { id: pluginId, bot: bot.id }) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
+      const views = (await quiet(() => during("settings list: reading bot fields", () => s.call("plugin.settings.get", { id: pluginId, bot: bot.id })) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
       for (const v of views) {
         if (v.scope !== "bot" || v.hidden === true || !fields.some((f) => f.key === v.key) || v.asks === true) continue;
         const field = pluginField(v);

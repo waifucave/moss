@@ -25,6 +25,7 @@ import { pluginPath } from "./storage";
 import { readJsonOrKeepAside } from "../paths";
 import { randomUUID } from "node:crypto";
 import { listenerArg, stringArg, type ApiHandlers } from "./router";
+import { blocking } from "../../loop-watch";
 import { onCardYes, type CardYesOutput } from "../card-yes";
 import { titleWithName } from "../../approvals/title-name";
 
@@ -306,7 +307,8 @@ export class PluginSettings {
     const stored = new Set((this.#o.secrets && fields.some(([, f]) => f.type === "secret")
       ? await this.#o.secrets.list({ kind: "plugin", pluginId }) : []).map((m) => m.ref.name));
     const manifest = this.#o.registry.get(pluginId)?.manifest;
-    return fields.map(([key, f]) => {
+    // The mapping itself (each field's templated check walks the manifest): named, so a slow read says so in the loop records.
+    return blocking("plugin settings: views", () => fields.map(([key, f]) => {
       const scope = f.scope ?? "account";
       // Its title and description as the manifest has them (a language map included); an enum's choices and a number's
       // bounds, for a control; `asks` when the value feeds what the plugin runs or reaches (`settingTemplated`), so the
@@ -323,7 +325,7 @@ export class PluginSettings {
       const set = slot !== undefined && Object.hasOwn(slot, key);
       const value = set ? slot[key] : f.default;
       return { ...base, ...(value === undefined ? {} : { value }), set };
-    });
+    }));
   }
 
   /** What the plugin's own UI layer reads of its settings (`plugin.layer.call`'s `settings.get`): a field's value in
