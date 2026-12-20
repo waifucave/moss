@@ -60,14 +60,40 @@ final class CardGateUITests: XCTestCase {
     /// The path lines (`notes/file-N.md`, and the 15th `~/.ssh/authorized_keys`) wholly inside the band a person can see:
     /// from the navigation bar's bottom edge to the composer's top edge.
     private func visiblePaths(_ app: XCUIApplication) -> Set<String> {
-        let top = topBarFrame(app).maxY
-        let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
-        let bottom = composer.exists ? composer.frame.minY : app.windows.firstMatch.frame.maxY
-        let lines = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'notes/file-' OR label == '~/.ssh/authorized_keys'"))
+        // A live element's exists, frame and label each query the app again. Take one snapshot
+        // per scroll position so every path and both edges are measured in the same frame.
+        let window: XCUIElementSnapshot
+        do {
+            window = try app.windows.firstMatch.snapshot()
+        } catch {
+            XCTFail("Could not read the card window: \(error)")
+            return []
+        }
+        var pending = [window]
+        var header: CGRect?
+        var navigationBar: CGRect?
+        var composer: CGRect?
+        var paths: [(String, CGRect)] = []
+        while let node = pending.popLast() {
+            if node.identifier == "bot-top" { header = node.frame }
+            if node.identifier == "chrome-composer" { composer = node.frame }
+            if node.elementType == .navigationBar { navigationBar = node.frame }
+            if node.elementType == .staticText {
+                let label = node.label
+                if label.hasPrefix("notes/file-") || label == "~/.ssh/authorized_keys" {
+                    paths.append((label, node.frame))
+                }
+            }
+            pending.append(contentsOf: node.children)
+        }
+        guard let top = (header ?? navigationBar)?.maxY else {
+            XCTFail("Missing the bar above the card")
+            return []
+        }
+        let bottom = composer?.minY ?? window.frame.maxY
         var seen = Set<String>()
-        for e in lines.allElementsBoundByIndex where e.exists {
-            let f = e.frame
-            if f.minY >= top - 1 && f.maxY <= bottom + 1 { seen.insert(e.label) }
+        for (label, frame) in paths where !frame.isEmpty && frame.minY >= top - 1 && frame.maxY <= bottom + 1 {
+            seen.insert(label)
         }
         return seen
     }
