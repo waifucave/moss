@@ -28,6 +28,8 @@ export interface ShellRoute {
 }
 
 export interface CanvasStartProps {
+  firstChoice?: { model?: string; effort?: string };
+  clearFirstChoice?: () => void;
   route?: string;
   /** `session`: the block to bring into view (the corner's switch). */
   params?: { session?: string };
@@ -129,7 +131,7 @@ export function CanvasStart({ props }: { props: CanvasStartProps }) {
         // together, and a `ui.pick` that doesn't know `dialog: false` would open the folder dialog on a press of +.
         const recent = call("agent.recent", {});
         return {
-          recent: recent.catch(() => undefined),
+          recent: props.firstChoice?.model ? Promise.resolve({ backend: "moss-code", ...props.firstChoice }) : recent.catch(() => undefined),
           folders: recent.then(
             () => call("ui.pick", { kind: "folder", use: "agent.start", recent: true, dialog: false }).then((r) => (r as { recent?: FolderToken[] } | undefined)?.recent, () => undefined),
             () => undefined,
@@ -139,7 +141,11 @@ export function CanvasStart({ props }: { props: CanvasStartProps }) {
       starter={{
         options: (agent) => call("agent.options", { backend: agent }).catch(() => undefined) as never,
         pickFolder: () => call("ui.pick", { kind: "folder", use: "agent.start" }).then(pickedOf),
-        start: (params) => call("agent.start", params).then((r) => (r as { session?: string } | undefined)?.session),
+        start: async (params) => {
+          const result = await call("agent.start", params) as { session?: string } | undefined;
+          if (result?.session && props.firstChoice) props.clearFirstChoice?.();
+          return result?.session;
+        },
       }}
       {...(props.params?.session !== undefined ? { focus: props.params.session } : {})}
       {...(kept !== undefined ? { view: kept } : {})}

@@ -670,41 +670,13 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("the guide's relay page: what a relay is for, n0's public relays on by default, the person's own server, none; a relay plugin the links don't take is not listed", async () => {
+  test("the guide leaves relay selection to Devices and never changes it", async () => {
     const { e } = await setup();
-    const r = render(h(SetupGuide, { setup: undefined, botName: "Alpha", initialStep: "relay", onClose: () => {}, onDone: () => {} }));
-    await until(() => r.container.querySelector("[data-setup-relay=n0] input") !== null);
-    const text = r.container.textContent ?? "";
-    expect(text).toContain("a relay carries their traffic");
-    expect(text).toContain("never sees what your devices say");
-    // n0's relays are the choice until another is saved; saving needs a change.
-    expect((r.container.querySelector("[data-setup-relay=n0] input") as HTMLInputElement).checked).toBe(true);
-    expect((r.container.querySelector("[data-setup=relay-save]") as HTMLButtonElement).disabled).toBe(true);
-    // An installed relay plugin the links don't take yet is not listed: no "coming later" line (the owner, 2026-12-16).
-    await settle(200);
-    expect(r.container.querySelector("[data-setup-relay='plugin:moss/relay-cloudflare']")).toBeNull();
-    expect(r.container.textContent).not.toContain("Coming in a later version");
-    // The person's own server: its address, saved through the engine's relay method.
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-setup-relay=custom] input")!); });
-    await act(async () => { fireEvent.change(r.container.querySelector("[data-setup-relay-url]")!, { target: { value: "http://not-https.example.test" } }); });
+    const r = render(h(SetupGuide, { setup: undefined, botName: "MOSS", initialStep: "face", onClose() {}, onDone() {} }));
     await settle();
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-setup=relay-save]")!); });
-    await until(() => (r.container.querySelector("[data-setup-relay-note]")?.textContent ?? "").includes("https://"));
-    expect(callsOf(e, "device.relay.set")[0]).toEqual({ mode: "custom", url: "http://not-https.example.test" });
-    await act(async () => { fireEvent.change(r.container.querySelector("[data-setup-relay-url]")!, { target: { value: "https://relay.example.test" } }); });
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-setup=relay-save]")!); });
-    await until(() => r.container.querySelector("[data-setup-relay-note]")?.textContent === "Saved.");
-    expect(callsOf(e, "device.relay.set")[1]).toEqual({ mode: "custom", url: "https://relay.example.test" });
-    // No relay at all, then back to n0's: each saved.
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-setup-relay=off] input")!); });
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-setup=relay-save]")!); });
-    await until(() => callsOf(e, "device.relay.set").length === 3);
-    expect(callsOf(e, "device.relay.set")[2]).toEqual({ mode: "off" });
+    expect(r.container.querySelector("[data-setup=relay]")).toBeNull();
+    expect(callsOf(e, "device.relay.set")).toEqual([]);
     r.unmount();
-    // Opened again, the page shows what the engine has kept.
-    const again = render(h(SetupGuide, { setup: undefined, botName: "Alpha", initialStep: "relay", onClose: () => {}, onDone: () => {} }));
-    await until(() => (again.container.querySelector("[data-setup-relay=off] input") as HTMLInputElement | null)?.checked === true);
-    again.unmount();
   });
 
   test("the Face tab changes material on the same bot", async () => {

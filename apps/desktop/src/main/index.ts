@@ -2437,7 +2437,6 @@ const pageDeps = {
     else await shell.openExternal(url);
   },
   // The guide finished: the window lands on the coding side, a new code session when there's none (the shell's own act).
-  siblingSetup: () => guideProgress.shared,
   checkpoint: (step?: unknown) => {
     if (guideProgress.current !== "finished") guideProgress.save(step);
     return guideProgress.current;
@@ -2445,8 +2444,8 @@ const pageDeps = {
   welcomeDone: (first?: { model: string; effort?: string }) => {
     guideProgress.save("finished");
     if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
-      runtime.rootPartMessage(mainWindow.id, { type: "shell-act", act: { kind: "go", target: { side: "code" } } });
-      runtime.rootPartMessage(mainWindow.id, { type: "command", name: "first-project", ...(first ? { args: first } : {}) });
+      runtime.rootPartMessage(mainWindow.id, { type: "shell-act", act: { kind: "go", target: { page: "start" } } });
+      if (first) runtime.rootPartMessage(mainWindow.id, { type: "command", name: "setup-model", args: first });
     }
   },
   page: () => corePage,
@@ -2499,7 +2498,7 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
     state = { ready: false, dismissed: false };
   }
   // A checkpoint is a manual resume position. An update never reopens a ready home.
-  if (!guideOpens(state, guideProgress.shared)) return;
+  if (!guideOpens(state) || guideProgress.current === "finished") return;
   // The engine's offer to copy an old install's home comes first: the guide waits until it is answered.
   const copyOffered = [...homeCopyCards].some((id) => cardArrived.has(id));
   if (copyOffered) {

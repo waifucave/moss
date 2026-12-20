@@ -71,8 +71,8 @@ export interface ShellStart {
 }
 
 export interface ShellProps {
-  /** The setup guide asked for the first folder and agent, in the shell's regular dialog layer. */
-  closeFirstProject?: () => void;
+  /** Only the first new session gets the model and effort just picked in setup. */
+  clearFirstChoice?: () => void;
   firstChoice?: { model?: string; effort?: string };
   /** The window has a system material behind it (lane E): the sidebar lets it through. */
   translucent?: boolean;
@@ -697,12 +697,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       key="start"
       name="main"
       spotKey="start"
-      props={{ route: "start", params: shown.params, navigate, ...underBar }}
-      fallback={<NewSession key="new" onStarted={(id) => navigate({ route: "agent", params: { session: id } })} />}
+      props={{ route: "start", params: shown.params, navigate, ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
+      fallback={<NewSession key="new" initialChoice={props.firstChoice} onStarted={(id) => { props.clearFirstChoice?.(); navigate({ route: "agent", params: { session: id } }); }} />}
       stopped={(
         <div className="cl-start-stopped" data-start-stopped="">
           <p className="cl-start-stopped__note" role="status">{S.startStopped}</p>
-          <NewSession key="new" onStarted={(id) => navigate({ route: "agent", params: { session: id } })} />
+          <NewSession key="new" initialChoice={props.firstChoice} onStarted={(id) => { props.clearFirstChoice?.(); navigate({ route: "agent", params: { session: id } }); }} />
         </div>
       )}
     />
@@ -841,16 +841,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       side={side}
       panelFull={panelFull}
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
-      dialog={props.closeFirstProject ? (
-        <section className="cl-first-project" role="dialog" aria-modal="true" aria-label="First session">
-          <NewSession layout="panel" firstProject onSkip={props.closeFirstProject} initialChoice={props.firstChoice} onStarted={session => {
-            props.closeFirstProject?.();
-            navigate({ route: "agent", params: { session } });
-          }} />
-        </section>
-      ) : dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
+      dialog={dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
       cardPending={cardPending}
-      onCloseDialog={props.closeFirstProject ?? closeDialog}
+      onCloseDialog={closeDialog}
       status={status}
     >
       {main}

@@ -833,3 +833,16 @@ describe("Keys and sign-ins on the runtime", () => {
     expect(screen.getByText("screenshot")).toBeTruthy();
   });
 });
+
+test("the setup join closes only after the matching host confirms and never confirms here", async () => {
+  const { core, closed } = await mount({ section: "devices", item: "setup-join" });
+  fireEvent.change(screen.getByLabelText("Code from another device"), { target: { value: "fixture" } });
+  fireEvent.click(screen.getByRole("button", { name: "Join" }));
+  await act(() => settle());
+  expect(closed()).toBe(0);
+  await act(async () => { core.emit("pairing_changed", { pairingId: "other", step: "done" }); await settle(); });
+  expect(closed()).toBe(0);
+  await act(async () => { core.emit("pairing_changed", { pairingId: "p2", step: "done" }); await settle(); });
+  expect(closed()).toBe(1);
+  expect(core.calls.some(c => c.method === "device.pair.confirm" || c.method === "app.openSetup")).toBe(false);
+});
