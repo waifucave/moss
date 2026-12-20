@@ -412,6 +412,23 @@ edit("apps/lightcraft-web/src/host.rs", [
   ['for kind in ["lightcraft:open", "lightcraft:cmd"] {', 'for kind in ["lightcraft:open", "lightcraft:cmd", "lightcraft:theme"] {'],
 ]);
 
+// --- 0009: paint the host theme when it arrives (the editor applies its theme only on a kind change) ---
+edit("apps/lightcraft-web/src/web.rs", [
+  [`                Incoming::Theme { theme, dark } => {
+                    if lightcraft_ui_egui::moss::receive(&theme, dark).is_some() {
+                        ctx.request_repaint();
+                    }
+                }`,
+   `                Incoming::Theme { theme, dark } => {
+                    if lightcraft_ui_egui::moss::receive(&theme, dark).is_some() {
+                        // The editor re-applies its theme only when the kind changes, so a host theme
+                        // that arrives after the first application would never paint: apply it here.
+                        lightcraft_ui_egui::theme::apply_kind(&ctx, if dark { lightcraft_ui_egui::theme::ThemeKind::Charcoal } else { lightcraft_ui_egui::theme::ThemeKind::Silver });
+                        ctx.request_repaint();
+                    }
+                }`],
+]);
+
 if (misses.length > 0) {
   console.log("[light-diff] MISSES:");
   for (const m of misses) console.log(`[light-diff] ${m}`);
