@@ -7,13 +7,13 @@
 // Each row prints what happened (a link that was never seen down is said so) and asserts only that the command works in the end, under ten minutes:
 // a measurement, not a limit. Runs where the sidecar is built (CI's link job), POSIX only (SIGSTOP: Windows skips, and says so).
 import { afterEach, describe, expect, test } from "bun:test";
-import { createSocket } from "node:dgram";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SystemClock } from "../../clock/system-clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { deviceView } from "../../devices/rpc";
+import { boundLinkPort } from "../link-port";
 import { type DeviceLinks, startDeviceLinks } from "../node";
 
 const BIN = process.env.MOSS_LINK_BIN ?? join(import.meta.dir, "../../../../../native/link/target/release/moss-link");
@@ -38,11 +38,11 @@ async function waitFor(cond: () => boolean, ms: number, what: string): Promise<v
   }
 }
 
-async function freePort(): Promise<number> {
-  const sock = createSocket("udp4");
-  await new Promise<void>((r) => sock.bind(0, "127.0.0.1", () => r()));
-  const port = sock.address().port;
-  await new Promise<void>((r) => sock.close(() => r()));
+// Let the endpoint own the port from allocation onwards. A probe that closes
+// its socket before either side starts can hand both sides the same port.
+function boundPort(links: DeviceLinks): number {
+  const port = boundLinkPort(links.localAddresses().direct);
+  if (port === undefined) throw new Error("no bound loopback address");
   return port;
 }
 
@@ -73,10 +73,11 @@ async function pair(o: { staleDirectory?: boolean; noDirectory?: boolean } = {})
   };
   const a = side("Alpha");
   const b = side("Beta");
-  a.port = await freePort();
-  b.port = await freePort();
-  const la = await start(a, `127.0.0.1:${a.port}`);
-  const lb = await start(b, `127.0.0.1:${b.port}`);
+  const la = await start(a, "127.0.0.1:0");
+  const lb = await start(b, "127.0.0.1:0");
+  a.port = boundPort(la);
+  b.port = boundPort(lb);
+  expect(a.port).not.toBe(b.port);
   // Paired as a person pairs: A's QR, B's join, the four words confirmed on both.
   const view = await la.pairing.begin();
   const joined = await lb.pairing.join(view.qr!);
@@ -245,8 +246,8 @@ describe.skipIf(!built || process.platform === "win32")("an environment that com
       const goneAt = Date.now();
       await w.b.links!.close();
       await waitFor(() => rec.events.some((e) => !e.up), 60_000, "Alpha reading the link down");
-      w.b.port = await freePort();
-      const lb = await w.start(w.b, `127.0.0.1:${w.b.port}`);
+      const lb = await w.start(w.b, "127.0.0.1:0");
+      expect(boundPort(lb)).not.toBe(w.b.port);
       lb.transport.handle("who", () => "beta");
       await measure("Beta on another address", mode, w.a.links!, peer, rec, goneAt, Date.now());
     }, CASE_LIMIT_MS);

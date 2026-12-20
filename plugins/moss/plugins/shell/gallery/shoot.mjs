@@ -270,8 +270,8 @@ async function checkLayers(page, id) {
 /** The most (of 255) that a pixel just outside a layer's edge may differ from the ground (the same pixels with the list's text hidden): a text pixel there would be a line meeting the edge hard. */
 const EDGE_GROUND = 24;
 
-/** Pixel check of two bands, in a screen that has a pinned card: the 6 px just below the card's bottom edge (its list-facing side), and the 6 px of the
- *  bar just above its rule. Each is shot as it is and again with the list's text hidden (the ground); no pixel may differ by more than EDGE_GROUND. */
+/** Compare the full bar with and without lettering, and each card edge
+ *  with and without the transcript behind it, at their own pixel limits. */
 async function checkEdgePixels(page, id) {
   const geo = await page.evaluate((id) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
@@ -282,7 +282,7 @@ async function checkEdgePixels(page, id) {
     for (const u of units) u.scrollTop = 0;
     const v = viewport.getBoundingClientRect();
     const b = bar.getBoundingClientRect();
-    const bands = [{ what: "the whole bar above its rule (the list's text under it)", x: v.left, y: b.top, w: v.width, h: Math.max(4, b.height - 2), hide: ".cl-conv__unit", limit: 6 }];
+    const bands = [{ what: "the whole bar above its rule (the list's text under it)", x: v.left, y: b.top, w: v.width, h: Math.max(4, b.height - 2), hide: ".cl-conv__unit", inkOnly: true, limit: 6 }];
     for (const u of units) {
       const card = u.querySelector(".cl-conv-approval__card") ?? u;
       const r = card.getBoundingClientRect();
@@ -342,12 +342,17 @@ async function checkEdgePixels(page, id) {
       continue;
     }
     const normalShot = normal;
-    await page.evaluate(([id, hide]) => {
+    await page.evaluate(([id, hide, inkOnly]) => {
       const st = document.createElement("style");
       st.setAttribute("data-edge-ground", "");
-      st.textContent = `[data-story="${id}"] ${hide} { visibility: hidden !important }`;
+      // For the bar, remove lettering alone. Removing the whole card would
+      // also remove the surface colour sampled by ultra-thin glass.
+      const selector = `[data-story="${id}"] ${hide}`;
+      st.textContent = inkOnly
+        ? `${selector}, ${selector} * { -webkit-text-fill-color: transparent !important; text-shadow: none !important }`
+        : `${selector} { visibility: hidden !important }`;
       document.head.append(st);
-    }, [id, band.hide]);
+    }, [id, band.hide, band.inkOnly]);
     const ground = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
     await page.evaluate(() => document.querySelectorAll("[data-edge-ground]").forEach((e) => e.remove()));
     const max = await page.evaluate(async ([a, b]) => {
@@ -412,15 +417,15 @@ async function checkTabRule(page, id) {
   return { has: true, ...res };
 }
 
-/** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. No
- *  pixel of the bar may differ by more than a trace between the two: what scrolls under the bar does not read through it. */
+/** Scroll a heavy 14 px ink line by its own height. Keep the amount of ink
+ *  constant so a diffuse tint is distinct from a line you can follow through
+ *  the glass. Check every channel of every pixel in the strip. */
 async function checkBarBacking(page, id) {
   const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
   if ((await bar.count()) === 0) return { has: false };
   const box = await bar.boundingBox();
   if (!box) return { has: false };
   const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
-  const without = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
   await page.evaluate((id) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
     const bar = story.querySelector(".cl-window__bar");
@@ -429,7 +434,15 @@ async function checkBarBacking(page, id) {
     line.setAttribute("data-bar-probe", "");
     line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:var(--moss-color-text)`;
     main.append(line);
+    line.style.top = (bar.offsetTop + (bar.offsetHeight - 28) / 2) + "px";
   }, id);
+  const firstLine = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+  await page.evaluate(() => {
+    const line = document.querySelector("[data-bar-probe]");
+    const top = line.getBoundingClientRect().top;
+    line.style.top = (parseFloat(line.style.top) + 14) + "px";
+    if (Math.abs(line.getBoundingClientRect().top - top - 14) > 0.5) throw new Error("the bar probe did not move one line");
+  });
   const withLine = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
@@ -447,10 +460,10 @@ async function checkBarBacking(page, id) {
     let max = 0;
     for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
     return max;
-  }, [without.toString("base64"), withLine.toString("base64")]);
+  }, [firstLine.toString("base64"), withLine.toString("base64")]);
   return { has: true, worst, frost };
 }
-/** The most a line under the bar may change the bar's pixels (of 255): a trace, never a readable line. */
+/** The most a scrolling line under the bar may change the bar's pixels (of 255): a trace, never a readable line. */
 const BAR_TRACE = 8;
 
 /** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
@@ -769,7 +782,7 @@ for (const [themeAt, theme] of themes.entries()) {
       const backing = await checkBarBacking(page, id);
       if (backing.has) {
         if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE})`);
-        else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255 (backdrop-filter: ${backing.frost})`);
+        else console.log(`  ${theme}/${id}: bar backing, a line moving under the bar changes at most ${backing.worst} of 255 (backdrop-filter: ${backing.frost})`);
         if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
       }
     }

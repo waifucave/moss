@@ -1368,8 +1368,8 @@ async function statusRow(s: UnitState): Promise<string> {
  *  system's own blur and saturation of the real desktop (the owner's screen judges that). */
 const GLASS_MIN = 95;
 const MAIN_MAX = 8;
-/** The most what passes beneath the bar may change the bar, per channel mean (of 255): the render's bar-backing limit
- *  (apps/moss/src/main/test-runs.ts BAR_PROBE_TOLERANCE). A dark bubble read through a see-through bar changes it by far more. */
+/** Maximum ink contrast in any channel under the bar. Ultra-thin glass
+ *  intentionally takes the bubble's colour, but its letters must disappear. */
 const BAR_TRACE_MAX = 8;
 const GLASS_ALPHA_MAX = 150;
 /** Measure the same conversation twice. The old layout kept the editor below the log.
@@ -1533,12 +1533,41 @@ async function glassRow(s: UnitState): Promise<string> {
       if (!/blur/.test(u.frost)) x.fail(`the bar over the message isn't frosted (backdrop-filter: ${u.frost})`);
       if (!/rgba\(.*, 0?\.\d+\)/.test(u.tint)) x.fail(`the bar's tint is opaque (${u.tint}): it is no longer frosted glass`);
       const img = await shoot(`moss-glass-bar-${which}`);
-      const lum = (x0: number, y0: number) => { const row = img.rows[Math.round(y0 * u.dpr)]!; const i = Math.round(x0 * u.dpr) * img.bpp; return (row[i]! + row[i + 1]! + row[i + 2]!) / 3; };
-      const y = u.bar.bottom - 6;
-      const over = lum(u.box.x + u.box.w / 2, y);
-      const empty = lum(u.box.x - 40 < 4 ? u.box.x + u.box.w + 40 : u.box.x - 40, y);
-      if (Math.abs(over - empty) > BAR_TRACE_MAX) x.fail(`in ${which}, the message beneath the bar can be read through it (the bar over the message ${over.toFixed(0)}, over nothing ${empty.toFixed(0)}: more than ${BAR_TRACE_MAX} of 255 apart; picture: logs/moss-glass-bar-${which}.png)`);
-      notes.push(`${which}: the message ${u.over}% under the bar (${u.frost}, ${u.tint}), the bar ${over.toFixed(0)} over it and ${empty.toFixed(0)} beside it`);
+      // Compare the exact same pixels with the lettering removed, keeping
+      // the bubble, its geometry and its background unchanged. Repeat without
+      // blur as a positive control: the sample must actually contain text.
+      const capture = async (plain: boolean, ink: boolean) => {
+        await w.eval(`(() => {
+          const bar = document.querySelector('.conversation__head');
+          const bubble = document.querySelector('[data-glass-under] .bubble');
+          if (${plain}) bar.style.setProperty("backdrop-filter", "none", "important");
+          else bar.style.removeProperty("backdrop-filter");
+          if (${ink}) bubble.style.removeProperty("-webkit-text-fill-color");
+          else bubble.style.setProperty("-webkit-text-fill-color", "transparent", "important");
+          return true;
+        })()`);
+        await sleep(250);
+        return shoot(`moss-glass-bar-${which}-${plain ? "plain" : "frost"}-${ink ? "ink" : "fill"}`);
+      };
+      const difference = (a: typeof img, b: typeof img) => {
+        let peak = 0;
+        for (let y = Math.ceil(Math.max(u.bar.top, u.box.top) * u.dpr); y < Math.floor(u.bar.bottom * u.dpr); y++) {
+          const left = a.rows[y]!, right = b.rows[y]!;
+          for (let x = Math.ceil(u.box.x * u.dpr); x < Math.floor((u.box.x + u.box.w) * u.dpr); x++) {
+            for (let c = 0; c < 3; c++) peak = Math.max(peak, Math.abs(left[x * a.bpp + c]! - right[x * b.bpp + c]!));
+          }
+        }
+        return peak;
+      };
+      try {
+        const trace = difference(img, await capture(false, false));
+        const control = difference(await capture(true, false), await capture(true, true));
+        if (control <= BAR_TRACE_MAX) x.fail(`in ${which}, the unblurred bar did not expose the test lettering (${control} of 255)`);
+        if (trace > BAR_TRACE_MAX) x.fail(`in ${which}, lettering shows through the bar (${trace} of 255, maximum ${BAR_TRACE_MAX})`);
+        notes.push(`${which}: the message ${u.over}% under the bar (${u.frost}, ${u.tint}), maximum ink contrast ${control} unblurred, ${trace} frosted`);
+      } finally {
+        await w.eval(`(() => { document.querySelector('.conversation__head').style.removeProperty("backdrop-filter"); document.querySelector('[data-glass-under] .bubble').style.removeProperty("-webkit-text-fill-color"); return true; })()`);
+      }
     }
     // Distinguish real sampling from a translucent fill with an ignored filter.
     // The high-frequency stripes behind each surface should disappear with blur.

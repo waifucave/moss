@@ -4875,12 +4875,12 @@ async function computersRun(): Promise<void> {
     };
 
     /** Both computers at `level`, each set on its own terminal, and both seen at it on Alpha. */
-    const bothAt = async (level: string) => {
+    const bothAt = async (level: string, ready?: () => Promise<boolean>) => {
       await ta.t.request("computer.setLevel", { name: "Alpha", level });
       await tb.t.request("computer.setLevel", { name: "Beta", level });
       await until(`Alpha and Beta at ${level} on Alpha`, 60_000, async () => {
         const at = async (name: string) => (await c.request<{ computer: { level?: string } }>("computer.get", { name }).catch(() => undefined))?.computer.level;
-        return (await at("Alpha")) === level && (await at("Beta")) === level ? true : undefined;
+        return (await at("Alpha")) === level && (await at("Beta")) === level && (!ready || await ready()) ? true : undefined;
       });
     };
 
@@ -6027,8 +6027,16 @@ async function computersRun(): Promise<void> {
     await mstep(MOUNT_LIFE_STEP, async () => {
       // Beta running (a row before this one may have stopped it: on Windows the folder-forget row does).
       await betaRunning();
-      await bothAt("automatic");
+      // Returning the shell to Alpha can itself outlast a link change on a
+      // busy Windows runner. The online half starts with both live registries
+      // agreeing, not merely a running process and a cached permission level.
+      const linked = async (client: MossClient, name: string) => {
+        const got = await client.request<{ computer: { state: string } }>("computer.get", { name }).catch(() => undefined);
+        return got?.computer.state === "online";
+      };
+      const bothOnline = async () => (await Promise.all([linked(c, "Beta"), linked(betaApp, "Alpha")])).every(Boolean);
       await toOwnFolder();
+      await bothAt("automatic", bothOnline);
       const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
       if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r0?.text.slice(0, 300) ?? "no result"})`);
       const alphaFrom = readLog(alpha.log).length;
@@ -6063,10 +6071,8 @@ async function computersRun(): Promise<void> {
         betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
         opened.push(betaApp);
         tb = await terminal(betaHome);
-        await until("Beta online on Alpha again", 120_000, async () => {
-          const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
-          return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
-        }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+        await until("Alpha and Beta online again", 120_000, async () => await bothOnline() ? true : undefined)
+          .catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
         const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
         if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
         return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again (Alpha's link lines: ${alphaLinksSince(alphaFrom)}; ${await diskSaid()})`;

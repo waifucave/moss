@@ -499,6 +499,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   will-change: backdrop-filter;
   box-shadow: 0 2px var(--cl-bar-edge) color-mix(in srgb, var(--bg) 84%, transparent);
 }
+/* Composite the small active canvases separately from the glass behind them.
+   Resting faces need no layer of their own. */
+.face:is([data-mood="thinking"], [data-mood="working"]), [data-turn-dots] {
+  transform: translateZ(0);
+}
 .conversation[data-floating]:has(> .conversation__return) {
   --cl-edge-rise: 78px;
   --cl-edge-stop: 38px;
