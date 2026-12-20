@@ -62,6 +62,18 @@ reset() {
 }
 start() { "$core" autostart enable >/dev/null 2>&1; }
 secret_set() { printf 'dummy-key-%s\n' "$1" | "$core" credentials set openai 2>&1 | tail -2; }
+# The unfiltered list covers enabled plugins only, and even a signed-out row names its provider.
+# Read the slot we wrote through the running engine. Never print credential material or CLI errors.
+check_secret() {
+  local state
+  if ! state="$("$core" credentials list openai 2>/dev/null)"; then
+    row FAIL "$1" "could not query the OpenAI sign-in"
+  elif [ "$state" = "moss/model-openai  0  api-key  signed-in" ]; then
+    row ok "$1: $state"
+  else
+    row FAIL "$1" "OpenAI API key slot 0 did not report signed-in"
+  fi
+}
 log_has() { grep -qF -- "$1" "$home_dir/logs/daemon.log" 2>/dev/null; }
 no_value_anywhere() { ! { journalctl --user -u "$unit" --no-pager 2>/dev/null; cat "$home_dir"/logs/*.log 2>/dev/null; cat "$home_dir/notices.json" 2>/dev/null; } | grep -q 'dummy-key-'; }
 
@@ -71,9 +83,9 @@ echo "[hk] the pieces: $(systemctl --version | head -1); DISPLAY='${DISPLAY:-}';
 reset; t0="$(date '+%Y-%m-%d %H:%M:%S')"; start
 t="$(wait_answer 20)" && row ok "fresh: the engine answers its socket in $t s" || row FAIL "fresh: the engine did not answer ($t s)" "$(journalctl --user -u "$unit" -n 8 --no-pager 2>&1 | tail -8)"
 n="$(crashes_since "$t0")"; [ "$n" = 0 ] && row ok "fresh: no restart loop (0 crashes in the journal)" || row FAIL "fresh: $n restarts in the journal" "supervise crashed the engine"
-out="$(secret_set one)"; echo "[hk] credentials set: $out"
+secret_set one >/dev/null; check_secret "fresh: before the restart"
 systemctl --user restart "$unit"; t="$(wait_answer 20)" && row ok "fresh: the engine answers again after a restart in $t s" || row FAIL "fresh: no answer after a restart" ""
-"$core" credentials list 2>&1 | grep -q 'openai' && row ok "fresh: the secret saved is read back after the restart" || row FAIL "fresh: the secret is gone after a restart" "$("$core" credentials list 2>&1 | head -4)"
+check_secret "fresh: after the restart"
 [ "$(header_byte)" = 6 ] && row ok "fresh: the header records the choice (6: a key file chosen over a locked keyring, a fresh home)" || row FAIL "fresh: header byte is '$(header_byte)'" "expected 6"
 [ "$(stat -c %a "$home_dir/secrets.key" 2>/dev/null)" = 600 ] && row ok "fresh: the key file is the user's alone (600)" || row FAIL "fresh: key file mode $(stat -c %a "$home_dir/secrets.key" 2>&1)" ""
 no_value_anywhere && row ok "fresh: no secret value in the journal, the log or the notices" || row FAIL "fresh: a secret value is in a log" ""
@@ -87,7 +99,7 @@ desktop_open=no
 if keyring_open; then
   desktop_open=yes; start
   t="$(wait_answer 20)" && row ok "desktop: the engine answers in $t s" || row FAIL "desktop: no answer" "$(journalctl --user -u "$unit" -n 6 --no-pager 2>&1 | tail -6)"
-  secret_set two >/dev/null
+  secret_set two >/dev/null; check_secret "desktop: before locking"
   [ "$(header_byte)" = 2 ] && row ok "desktop: still the keyring (header 2: secret-service), no key file" || row FAIL "desktop: header byte '$(header_byte)'" "expected 2"
   [ ! -e "$home_dir/secrets.key" ] && row ok "desktop: no key file made" || row FAIL "desktop: a key file was made" ""
 else
@@ -126,7 +138,7 @@ if keyring_open; then
   else
     row ok "existing: after the unlock the notice went, within $((i*5)) s, with NO restart (main pid $pid_before -> $(systemctl --user show -p MainPID --value "$unit"); keyring replaced: $replaced)"
   fi
-  "$core" credentials list 2>&1 | grep -q 'openai' && row ok "existing: the secrets are readable after the unlock" || row FAIL "existing: the secret is not readable after the unlock" "$("$core" credentials list 2>&1 | head -3)"
+  check_secret "existing: after the unlock"
 else
   echo "[hk] existing: the rows after the unlock are not run (the harness's keyring is not open)"
 fi

@@ -2,7 +2,7 @@
 // Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
 // in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useHoldAwake, useTabTitle, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useHoldAwake, useRestartFrame, useTabTitle, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import type { EditorLike } from "./editor";
@@ -15,7 +15,8 @@ const mb = (n: number) => (n / 1_000_000).toFixed(1);
 /** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
 export function MediaPanel({ app, documentId, usedLast, session, editor }: { app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike }) {
   const api = usePluginApi();
-  const ed = useMemo(() => editor ?? editorFor(app), [editor, app]);
+  const restart = useRestartFrame();
+  const ed = useMemo(() => editor ?? editorFor(app, restart), [editor, app, restart]);
   const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
   useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);

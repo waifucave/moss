@@ -6,10 +6,11 @@ import { FilmEditor, type EditorLike } from "./editor";
 const editors = new Map<string, EditorLike>();
 
 /** The class that runs each app's editor. */
-const make = (app: MediaApp): EditorLike => (app.id === "effectcraft" ? new EffectEditor(app) : new FilmEditor(app));
+const make = (app: MediaApp, reload: () => void): EditorLike =>
+  app.id === "effectcraft" ? new EffectEditor(app, document, { reload }) : new FilmEditor(app, document, { reload });
 
-export function editorFor(app: MediaApp): EditorLike {
+export function editorFor(app: MediaApp, reload: () => void): EditorLike {
   let e = editors.get(app.id);
-  if (e === undefined) editors.set(app.id, (e = make(app)));
+  if (e === undefined) editors.set(app.id, (e = make(app, reload)));
   return e;
 }

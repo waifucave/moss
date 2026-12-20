@@ -1110,6 +1110,13 @@ export class UiRuntime {
 
   /** A fresh single-use URL for a child frame, after its layer stopped. */
   reload(frame: FrameRef, child: string): string | undefined {
+    // A document restarting itself must not navigate to its spent URL. Its parent
+    // alone receives the new address, through the usual guarded reload path.
+    const doc = this.requireDoc(frame);
+    if (doc.kind === "frame" && doc.id === child) {
+      this.sendFreshAddress(doc, "its editor requested a restart", true, true);
+      return undefined;
+    }
     const m = this.childOf(frame, child);
     if (m.kind !== "frame") return undefined;
     return this.reissue(m);
