@@ -30,30 +30,12 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSLocalNetworkUsageDescription: MOSS finds your own computers on your local network.
         NSCameraUsageDescription: MOSS uses the camera to read the pairing code shown on your computer, and to take a picture you choose to send. Nothing is recorded otherwise.
-        CFBundleIcons:
-          CFBundlePrimaryIcon:
-            CFBundleIconFiles: [AppIcon]
-          CFBundleAlternateIcons:
-            AppIcon2:
-              CFBundleIconFiles: [AppIcon2]
-              UIPrerendered: false
-            AppIcon3:
-              CFBundleIconFiles: [AppIcon3]
-              UIPrerendered: false
-            AppIcon4:
-              CFBundleIconFiles: [AppIcon4]
-              UIPrerendered: false
-            AppIcon5:
-              CFBundleIconFiles: [AppIcon5]
-              UIPrerendered: false
-            AppIcon6:
-              CFBundleIconFiles: [AppIcon6]
-              UIPrerendered: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.waifucave.moss.ios
         PRODUCT_NAME: MOSS
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon2 AppIcon3 AppIcon4 AppIcon5 AppIcon6"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
   MOSSCode:
     type: application

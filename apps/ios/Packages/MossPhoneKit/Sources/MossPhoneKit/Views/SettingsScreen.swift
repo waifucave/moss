@@ -876,39 +876,43 @@ extension EnvironmentValues {
     }
 }
 
-/// MOSS's app-icon faces (the alternate app icons AppIcon2...AppIcon6 beside the primary): shown in MOSS's
-/// Appearance tab only. iOS shows its own alert on every change, so this never changes the icon by itself.
+/// MOSS only. The choice is local to this phone, across all paired environments.
 private struct AppIconPickerRow: View {
-    @State private var selected: String? = UIApplication.shared.alternateIconName
-    private static let names: [String?] = [nil, "AppIcon2", "AppIcon3", "AppIcon4", "AppIcon5", "AppIcon6"]
+    private let icon = MossAppIcon.shared
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("App icon").font(.body)
-            HStack(spacing: 10) {
-                ForEach(Array(Self.names.enumerated()), id: \.offset) { index, name in
-                    Button {
-                        selected = name
-                        try? UIApplication.shared.setAlternateIconName(name)
-                    } label: {
+            Button { icon.select(0) } label: {
+                Label("Auto", systemImage: icon.choice == 0 ? "checkmark.circle.fill" : "circle")
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(icon.choice == 0 ? [.isSelected] : [])
+            .accessibilityIdentifier("app-icon-auto")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)], spacing: 8) {
+                ForEach(AppIconRotation.faces, id: \.self) { face in
+                    Button { icon.select(face) } label: {
                         VStack(spacing: 4) {
-                            Image("AppIconPreview\(index + 1)")
-                                .resizable()
-                                .scaledToFit()
+                            Image("AppIconPreview\(face)")
+                                .resizable().scaledToFit()
                                 .frame(width: 44, height: 44)
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
-                            if selected == name {
-                                Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(Theme.accent)
-                            } else {
-                                Image(systemName: "circle").font(.caption).foregroundStyle(Theme.subtle)
-                            }
+                            Image(systemName: icon.choice == face ? "checkmark.circle.fill" : "circle")
+                                .font(.caption).foregroundStyle(icon.choice == face ? Theme.accent : Theme.subtle)
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("App icon \(index + 1)")
-                    .accessibilityAddTraits(selected == name ? [.isSelected] : [])
+                    .accessibilityLabel("App icon \(face)")
+                    .accessibilityIdentifier("app-icon-\(face)")
+                    .accessibilityAddTraits(icon.choice == face ? [.isSelected] : [])
                 }
             }
+            if icon.failed {
+                Text("Couldn’t change the icon.").font(.footnote).foregroundStyle(Theme.subtle)
+            }
         }
+        .disabled(icon.changing)
         .padding(.vertical, 4)
     }
 }

@@ -228,6 +228,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # Settings as a first page of tabs, and two tabs' pages.
+  shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
   shoot $AP moss $MOSS settings-tab-alpha -screen conversation -open alpha -settingsTab bot
   for sample in idle-a idle-b thinking-a thinking-b asleep-a asleep-b; do
@@ -416,6 +417,24 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *keyboard-motion* ]]; then
   done
   wait "$test_pid" || echo "IW keyboard motion test failed"
   grep -E 'IW keyboard |IW frame |Test Case|error:' "$DD/keyboard-motion.log" | cut -c1-400
+fi
+
+# Capture the system notice and the app switch separately on the simulator.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-icon* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  plutil -extract CFBundleIcons.CFBundleAlternateIcons json -o - "$PROD/MOSS.app/Info.plist" || picture_failure=1
+  echo
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/AppIconPictures/testIconTiming \
+    > "$DD/icon-timing.log" 2>&1 || picture_failure=1
+  grep -E "IW icon|Test Case|error:" "$DD/icon-timing.log" | tail -25
+  container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)"
+  for name in picker background-home background-return inactive-home inactive-return launch manual; do
+    cp "$container/tmp/moss-icon-$name.png" "$OUT/moss-icon-$name.png" || picture_failure=1
+  done
+  container="$(xcrun simctl get_app_container "$SIM" "$MOSS" data)"
+  grep '^IW icon ' "$container/tmp/moss-icon-events.txt" || picture_failure=1
 fi
 
 # Print every PNG in the log, in the format decode-pictures.py reads.

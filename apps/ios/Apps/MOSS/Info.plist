@@ -8,64 +8,6 @@
 	<string>MOSS</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
-	<key>CFBundleIcons</key>
-	<dict>
-		<key>CFBundleAlternateIcons</key>
-		<dict>
-			<key>AppIcon2</key>
-			<dict>
-				<key>CFBundleIconFiles</key>
-				<array>
-					<string>AppIcon2</string>
-				</array>
-				<key>UIPrerendered</key>
-				<false/>
-			</dict>
-			<key>AppIcon3</key>
-			<dict>
-				<key>CFBundleIconFiles</key>
-				<array>
-					<string>AppIcon3</string>
-				</array>
-				<key>UIPrerendered</key>
-				<false/>
-			</dict>
-			<key>AppIcon4</key>
-			<dict>
-				<key>CFBundleIconFiles</key>
-				<array>
-					<string>AppIcon4</string>
-				</array>
-				<key>UIPrerendered</key>
-				<false/>
-			</dict>
-			<key>AppIcon5</key>
-			<dict>
-				<key>CFBundleIconFiles</key>
-				<array>
-					<string>AppIcon5</string>
-				</array>
-				<key>UIPrerendered</key>
-				<false/>
-			</dict>
-			<key>AppIcon6</key>
-			<dict>
-				<key>CFBundleIconFiles</key>
-				<array>
-					<string>AppIcon6</string>
-				</array>
-				<key>UIPrerendered</key>
-				<false/>
-			</dict>
-		</dict>
-		<key>CFBundlePrimaryIcon</key>
-		<dict>
-			<key>CFBundleIconFiles</key>
-			<array>
-				<string>AppIcon</string>
-			</array>
-		</dict>
-	</dict>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
