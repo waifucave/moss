@@ -178,14 +178,11 @@ final class BotTopEdgeUITests: XCTestCase {
         app.terminate()
     }
 
-    /// A message sent from another of the person's devices says nothing of which one (Alpha's "Great. Anything waiting on me?" came
-    /// from the laptop).
+    /// Both samples fit on one line at the 71% outgoing cap. A device caption would add a line.
     func testAMessageSaysNotWhichDeviceItCameFrom() {
-        // Both one-line messages of the person's, one sent here and one from the laptop: drawn alike, the same height (a "from" line
-        // under the laptop's would make it taller; the row's label is its own words, so the line is read from the frame).
-        let app = launch(["-scrollTop"], dark: false)
-        let here = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
-        let laptop = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Great. Anything waiting on me?'")).firstMatch
+        let app = launch(["-scenario", "seenSpacing", "-scrollTop"], dark: false)
+        let here = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'You: Save the outline'")).firstMatch
+        let laptop = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'You: Keep both drafts'")).firstMatch
         XCTAssertTrue(here.waitForExistence(timeout: 30) && laptop.waitForExistence(timeout: 10), "both messages are drawn")
         print("IW EDGES from-line: here \(here.frame.height) pt, from the laptop \(laptop.frame.height) pt")
         XCTAssertEqual(laptop.frame.height, here.frame.height, accuracy: 3, "a message from another device shows no \"from\" line")

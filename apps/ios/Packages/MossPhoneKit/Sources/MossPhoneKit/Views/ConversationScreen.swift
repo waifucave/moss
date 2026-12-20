@@ -261,6 +261,8 @@ public struct ConversationScreen: View {
                 // The composer's bar, named for the contrast audit: conversation text scrolled under it is half-covered by
                 // design (its own elements are audited like any other).
                 .accessibilityElement(children: .contain)
+                // Keep VoiceOver on the actual bar after the multiline editor folds.
+                .contentShape(.accessibility, Rectangle())
                 .accessibilityIdentifier("chrome-composer")
                 .railBaseline("bottom")
                 #if DEBUG

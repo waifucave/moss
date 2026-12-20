@@ -815,6 +815,7 @@ struct SessionTitle: View {
         .accessibilityLabel(title)
         .accessibilityValue(subtitle)
         .accessibilityAddTraits(.isHeader)
+        .contentShape(.accessibility, Rectangle())
         .accessibilityIdentifier("session-title")
     }
 }
