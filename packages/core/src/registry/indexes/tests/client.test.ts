@@ -192,7 +192,7 @@ describe("the https fetch: pinned, redirects by hand", () => {
     expect(seen).toEqual(["a.example", "b.example"]);
   });
 
-  test("refused: a redirect to a private address or this computer, a name that resolves privately, off https, too many hops", async () => {
+  test("refused: a redirect to a private address or this environment, a name that resolves privately, off https, too many hops", async () => {
     const { f } = net({ "a.example": [PUBLIC], "intranet.example": ["10.0.0.5"], "loop.example": [PUBLIC] }, {
       "a.example": (p) => new Response(null, { status: 302, headers: { location: p === "/to-lan" ? "https://intranet.example/x" : p === "/to-local" ? "https://127.0.0.1:8443/x" : p === "/to-http" ? "http://a.example/x" : "https://a.example/x" } }),
       "intranet.example": () => new Response("secret"),

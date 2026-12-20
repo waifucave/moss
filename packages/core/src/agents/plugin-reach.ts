@@ -152,7 +152,7 @@ export function agentCheckContext(s: AgentSessionFacts, level: BridgeCallContext
  *  makes its session, at the turn's origin. Without a check (no broker here) every call is refused. */
 export function agentToolJudge(check: ((ctx: BotSessionContext, origin: () => TurnOrigin | undefined) => CanUseTool) | undefined): AgentToolJudge {
   return async (session, call, c) => {
-    if (check === undefined) return { allowed: false, message: `${c.served} was refused: this computer has no approvals to judge it.` };
+    if (check === undefined) return { allowed: false, message: `${c.served} was refused: this environment has no approvals to judge it.` };
     const base = agentCheckContext(session, call.level);
     const decide = check(c.page === undefined ? base : ({ ...base, pageAsking: c.page } as BotSessionContext), () => call.origin);
     const r = await decide(c.served, c.input, {
@@ -662,7 +662,7 @@ export function lateAgentPlugins(deps: () => AgentPluginReachDeps | undefined, w
       settled: async (ms) => { await deps()?.settled?.(ms); },
       judge: async (s, ctx, call) => {
         const d = deps();
-        return d === undefined ? { allowed: false, message: `${call.served} was refused: this computer's approvals aren't running for agents yet; try again in a moment.` } : d.judge(s, ctx, call);
+        return d === undefined ? { allowed: false, message: `${call.served} was refused: this environment's approvals aren't running for agents yet; try again in a moment.` } : d.judge(s, ctx, call);
       },
       call: async (id, c, ctx) => {
         const d = deps();
@@ -679,7 +679,7 @@ export function lateAgentPlugins(deps: () => AgentPluginReachDeps | undefined, w
       const factory = deps()?.judgeHere;
       const judge = factory?.(ctx, origin, signal);
       return async (op) => {
-        if (!judge || deps()?.judgeHere !== factory) throw new ContractError("refused", "this computer's approvals aren't running for agents yet; try again in a moment.");
+        if (!judge || deps()?.judgeHere !== factory) throw new ContractError("refused", "this environment's approvals aren't running for agents yet; try again in a moment.");
         await judge(op);
       };
     },

@@ -1309,7 +1309,7 @@ export class LocalHolder implements Holder {
    *  calling bot's memory, for that bot's own sessions alone; for anyone else it names no computer. */
   #locate(path: string, as?: Caller): Located {
     const parts = splitTreePath(path);
-    if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+    if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Environment>/… or bots/<bot>/…)`);
     const segments = parts.rest === "" ? [] : parts.rest.split("/");
     for (const s of segments) checkSegment(s, this.os);
     // Lane B's alias rule (#187): on Windows a stream (`a.json::$DATA`) or a short 8.3 name (`MOSS~1`) is another
@@ -1322,7 +1322,7 @@ export class LocalHolder implements Holder {
     if (parts.area === "disk") {
       // Anywhere on this computer's disk, for another computer's file tools of a session attached here (`disk/<Computer>/…`): judged as
       // a command there is, by the same fence, rules and level (`#fenced`, the judge), and never for anyone else.
-      if (as?.kind !== "peer") throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+      if (as?.kind !== "peer") throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Environment>/… or bots/<bot>/…)`);
       const names = [this.#o.name(), ...(this.#o.aliases?.() ?? [])];
       if (!names.includes(parts.name)) throw new ContractError("not_found", `${parts.name} isn't this environment`);
       if (this.os === "windows") {
@@ -1690,7 +1690,7 @@ export class LocalHolder implements Holder {
     // Who may name the disk area is settled before any fence: only another computer's call gets a `disk/<Computer>/…` path, and the rest are told it isn't in the tree.
     if (call.as.kind !== "peer") {
       const disk = paths.find((p) => splitTreePath(p)?.area === "disk");
-      if (disk !== undefined) throw new ContractError("invalid", `${disk} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+      if (disk !== undefined) throw new ContractError("invalid", `${disk} isn't in the folder tree (home/<Environment>/… or bots/<bot>/…)`);
     }
     switch (call.as.kind) {
       case "user": case "core": case "peer": case "plugin":
@@ -1701,7 +1701,7 @@ export class LocalHolder implements Holder {
         if (isHereJudge(call.here) || call.approved === true) return;
         throw new ContractError("fenced", "a session reaches this environment's files through its own tools, judged at its level; this call wasn't", { computer: this.#o.name(), reason: "unjudged-session" });
       default:
-        throw new ContractError("refused", "this computer's holder serves no such caller", { computer: this.#o.name(), reason: "unknown-caller" });
+        throw new ContractError("refused", "this environment's holder serves no such caller", { computer: this.#o.name(), reason: "unknown-caller" });
     }
   }
 
@@ -2120,7 +2120,7 @@ export class LocalHolder implements Holder {
       case "peer":
         break;
       default:
-        throw new ContractError("refused", "this computer's holder serves no such caller");
+        throw new ContractError("refused", "this environment's holder serves no such caller");
     }
     // A mount's request under a write grant settled before its command (`mount-grants.ts`): the grant alone, never a
     // reviewer or a card; the fence and the peer floor have judged the paths already.

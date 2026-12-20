@@ -484,18 +484,18 @@ describe("the page that starts a session (spec §9.4)", () => {
     expect(stubText("conversation")).toContain('"name":"Codex"');
   });
 
-  test("a refusal (no folder of this computer's home, say) shows its reason and starts nothing", async () => {
+  test("a refusal (no folder of this environment's home, say) shows its reason and starts nothing", async () => {
     await mount({ route: { route: "start", params: {} } }, [], SESSIONS, undefined, {}, {
       "agent.backends": () => ({ backends: [{ id: "moss-code", name: "MOSS", computers: [{ computer: "Studio", installed: true }] }] }),
       "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }] }),
       "ui.pick": () => ({ token: "pick-1", name: "elsewhere" }),
-      "agent.start": () => { throw new Error("a session works in a folder of this computer's home"); },
+      "agent.start": () => { throw new Error("a session works in a folder of this environment's home"); },
     });
     fireEvent.click(screen.getByRole("button", { name: "Choose a folder…" }));
     await act(() => settle(20));
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     await act(() => settle(20));
-    expect(screen.getByRole("alert").textContent).toContain("a folder of this computer's home");
+    expect(screen.getByRole("alert").textContent).toContain("a folder of this environment's home");
     expect(stubText("sidebar")).toContain('"route":"start"');
   });
 });

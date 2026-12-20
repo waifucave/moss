@@ -312,7 +312,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     const name = shownName(c.name);
     // A computer made the main one from a terminal (lane XC 5c): said, OK only (making another one the main is the way back).
     const req = c.kind === "main"
-      ? changeCard("main-computer", terminalChangeWords(c), undefined, [{ label: "This computer", value: name, name: true }])
+      ? changeCard("main-computer", terminalChangeWords(c), undefined, [{ label: "This environment", value: name, name: true }])
       : changeCard("device-revoke", terminalChangeWords(c), still ? "Remove it if it isn't yours." : undefined, [
         { label: "The device", value: name, name: true },
       ], c.device);
@@ -441,7 +441,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
     [M.accountSignIn.name]: handler(M.accountSignIn, async (p, ctx) => {
       requireUser(ctx, "sign in");
-      if (!deps.account) throw new MethodError(ERR.INVALID_REQUEST, "accounts aren't set up on this computer");
+      if (!deps.account) throw new MethodError(ERR.INVALID_REQUEST, "accounts aren't set up on this environment");
       const { url, done } = await deps.account.startSignIn(p.provider);
       void done.catch(() => undefined);
       return { url };
@@ -456,11 +456,11 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     [M.mainGet.name]: handler(M.mainGet, () => ({ lease: withHeldBy(mustMain(deps).lease.state(), registry) })),
 
     [M.mainSet.name]: handler(M.mainSet, async (p, ctx): Promise<ChangeResult> => {
-      requireUser(ctx, "choose the main computer");
+      requireUser(ctx, "choose the main environment");
       const main = mustMain(deps);
       const d = registry.get(p.device);
       if (!d || d.revokedAt !== undefined) throw new MethodError(ERR.NOT_FOUND, `no device ${p.device}`);
-      if (!d.runsCore) throw new MethodError(ERR.INVALID_PARAMS, `${d.name} doesn't run MOSS's core, so it can't be the main computer`);
+      if (!d.runsCore) throw new MethodError(ERR.INVALID_PARAMS, `${d.name} doesn't run MOSS's core, so it can't be the main environment`);
       if (p.device !== registry.self().id) {
         // That computer's choice is its own: it shows its own card (any of the user's devices may answer it).
         try {
@@ -511,7 +511,7 @@ export function answerKeyMethods(deps: AnswerKeyMethodsDeps): Record<string, Met
   const usedHandOvers = new Map<string, number>();
   const live = (): FileDeviceRegistry => {
     const r = deps.registry();
-    if (r === undefined) throw new MethodError(ERR.RETRY, "this computer's device registry isn't open yet: try again in a moment");
+    if (r === undefined) throw new MethodError(ERR.RETRY, "this environment's device registry isn't open yet: try again in a moment");
     return r;
   };
   return {
@@ -536,7 +536,7 @@ export function answerKeyMethods(deps: AnswerKeyMethodsDeps): Record<string, Met
         const rotationSignature = fromBase64(p.rotation.signature);
         if (rotationSignature === null) throw new MethodError(ERR.INVALID_PARAMS, "device.answerKey.set: the hand-over's signature isn't base64");
         const r = deps.answerKeyRotation?.();
-        if (!r) throw new MethodError(ERR.RETRY, "replacing the answer key takes the approvals, which aren't running on this computer yet: try again in a moment");
+        if (!r) throw new MethodError(ERR.RETRY, "replacing the answer key takes the approvals, which aren't running on this environment yet: try again in a moment");
         // Each hand-over counts once while it could be taken: keyed on what it says (from, to, at) and on its signature's
         // bytes, never on a base64 spelling.
         const now = deps.clock.now();
@@ -594,14 +594,14 @@ export function answerKeyMethods(deps: AnswerKeyMethodsDeps): Record<string, Met
 export const MAIN_CHOOSE = "link.lease.choose";
 
 function mustMain(deps: Pick<DevicesMethodsDeps, "main">): NonNullable<DevicesMethodsDeps["main"]> {
-  if (!deps.main) throw new MethodError(ERR.INVALID_REQUEST, "there's no main computer on this daemon");
+  if (!deps.main) throw new MethodError(ERR.INVALID_REQUEST, "there's no main environment on this daemon");
   return deps.main;
 }
 
 const mainCard = (name: string): ApprovalRequest => ({
   kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer",
   // This computer's name is a row of its own, never a word inside the engine's title (the add card does the same).
-  fields: { title: { type: "text", text: "Make this computer the main computer?" }, detail: { type: "rows", rows: [{ label: "This computer", value: name, name: true }] } },
+  fields: { title: { type: "text", text: "Make this environment the main environment?" }, detail: { type: "rows", rows: [{ label: "This environment", value: name, name: true }] } },
 });
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */
@@ -622,7 +622,7 @@ async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCar
   }
   // After the person's yes the call has long answered: when the lease can't move here, the plain line says why.
   void opened.allowed.then((ok) => (ok ? main.coordinator.chooseSelf() : undefined)).catch((err: unknown) => {
-    log?.(`[devices] this computer couldn't become the main computer after the card's yes: ${err instanceof Error ? err.message : String(err)}`);
+    log?.(`[devices] this environment couldn't become the main environment after the card's yes: ${err instanceof Error ? err.message : String(err)}`);
   });
   return { applied: false, card: opened.card };
 }
@@ -646,7 +646,7 @@ export function mountMainChoiceRequests(o: {
 }): Unsubscribe {
   return o.transport.handle(MAIN_CHOOSE, async (_raw, from) => {
     const d = o.registry.get(from);
-    if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired computer asks");
+    if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired environment asks");
     const self = o.registry.self();
     return chooseHere(o.main, o.openCard, self.name, false, o.log, true);
   });

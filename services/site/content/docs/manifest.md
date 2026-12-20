@@ -50,7 +50,7 @@ Two more fields, `availability` and `built`, belong to MOSS's own plugins only. 
 | `process` | `"own"` runs a Bun plugin in a process of its own too, for one that keeps a secret from other plugins. |
 | `programs` | `true`, with `process: "own"`: it may start programs, inside its own sandbox. The OK card says so. |
 | `outside` | Programs (`programs`) it runs outside its sandbox, with your own access, and folders of yours (`read`) it reads. The OK card names each one with a warning, and a change to either list asks again. |
-| `start` | Where it starts at once: `each` computer, the `main` one or the `chosen` ones. Otherwise only when it is needed. |
+| `start` | Where it starts at once: `each` environment, the `main` one or the `chosen` ones. Otherwise only when it is needed. |
 | `declares` | Points it offers other plugins. |
 
 ## helper
@@ -87,7 +87,7 @@ Each setting is a key, with:
 | `type` | `string`, `number`, `boolean`, `enum`, `color` or `secret`. A secret goes to MOSS's secret store only. |
 | `title`, `description` | What Settings shows. |
 | `default`, `options`, `min`, `max` | Its first value, an `enum`'s choices, and a number's bounds. |
-| `scope` | `account`, the default, the same on all your computers; `device`, for this computer only; or `bot`, one value per bot. |
+| `scope` | `account`, the default, the same on all your environments; `device`, for this environment only; or `bot`, one value per bot. |
 | `required` | The plugin waits until it has a value. |
 | `hidden` | The plugin's own state, never listed in Settings. Not for a secret. |
 
@@ -104,8 +104,8 @@ Each setting is a key, with:
 | `commands` | Commands people run, each with a `name`, a `description`, a `handler` and, if you like, a `key` to press. |
 | `triggers` | New ways for a [routine](/docs/routines/) to start: a `type`, a `title`, the `fields` it asks for and a `handler`. |
 | `turns` | Turns of its own another plugin may take. |
-| `computerProviders` | A provider of cloud computers, with its sign-ins and a `handler`. Cloud computers are not in this release yet. |
-| `computer` | One cloud computer: its `provider`, `name`, `size`, `region` and, if you like, `image`. Not in this release yet. |
+| `computerProviders` | A provider of cloud environments, with its sign-ins and a `handler`. Cloud environments are not in this release yet. |
+| `computer` | One cloud environment: its `provider`, `name`, `size`, `region` and, if you like, `image`. Not in this release yet. |
 | `relays`, `notifiers`, `companions` | Services, each with an `id` and a `handler`. |
 | `themes` | Themes, each an `id` and a theme `file` ([Themes and window parts](/docs/window-parts/)). |
 | `locales` | Translations, each a language (`lang`) and a `file`. |

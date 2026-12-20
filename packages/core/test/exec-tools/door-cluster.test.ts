@@ -72,7 +72,7 @@ describe("through the real tree", () => {
     expect(seen.aborted).toEqual(["exec-s_alpha-e1-2"]);
   });
 
-  test_("MossExecTools over the door: a command and a patch land on the attached computer's disk, and a patch can't reach another computer", async () => {
+  test_("MossExecTools over the door: a command and a patch land on the attached environment's disk, and a patch can't reach another environment", async () => {
     const { door, laptop, studio } = await setup();
     writeFileSync(join(laptop.home, "proj", "a.txt"), "one\n");
     const exec = createMossExecTools({ local: () => async () => { throw new Error("nothing runs here"); }, patch: { tempDir: () => studio.home, home: studio.home }, engineStartId: "t1" });
@@ -99,7 +99,7 @@ describe("through the real tree", () => {
     expect(existsSync(join(studio.home, "x.txt"))).toBe(false);
   });
 
-  test_("an absolute path outside the attached computer's home: apply_patch gets the answer Write gets there", async () => {
+  test_("an absolute path outside the attached environment's home: apply_patch gets the answer Write gets there", async () => {
     const { door, laptop, studio } = await setup();
     const outside = join(dirname(laptop.home), "outside");
     mkdirSync(outside, { recursive: true });

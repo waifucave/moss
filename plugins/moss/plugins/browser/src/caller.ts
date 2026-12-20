@@ -86,7 +86,7 @@ export function actingFor(caller: Caller | undefined): Acting | { refused: strin
       const key = caller.sessionId !== undefined ? `session:${caller.sessionId}` : `peer:${caller.device}`;
       if (caller.bot !== undefined) return { owner: { kind: "bot", bot: caller.bot }, key };
       if (caller.sessionId !== undefined) return { owner: { kind: "session", session: caller.sessionId }, key };
-      return { refused: "The browser tool can't tell which session on the other computer is calling, so it won't touch any tab." };
+      return { refused: "The browser tool can't tell which session on the other environment is calling, so it won't touch any tab." };
     }
     case "user":
       return { owner: { kind: "user" }, key: "user" };

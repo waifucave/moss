@@ -137,7 +137,7 @@ const loseList = (home: string, streamToo = false) => {
   unlinkSync(join(home, "plugins-state", "synced.json"));
   if (streamToo) unlinkSync(join(home, "sync", "plugin-list.json"));
 };
-const caughtUpLine = (x: Computer) => x.logs.filter((l) => l.includes("none of your other computers answered"));
+const caughtUpLine = (x: Computer) => x.logs.filter((l) => l.includes("none of your other environments answered"));
 
 /** A and B linked (Gamma paired with both, never started), luna installed on A with Gamma opted out of it and nova beside
  *  it; B has both. Then B stops and its list file is lost. */
@@ -160,7 +160,7 @@ async function bLostItsList(streamToo = false) {
   return { w, a, b0 };
 }
 
-describe("an empty plugin list meets the other computers first", () => {
+describe("an empty plugin list meets the other environments first", () => {
   for (const streamToo of [false, true]) test(`a plugin removed on A while B's list was lost stays removed: B takes the removal, A does not get it back (${streamToo ? "the stream's own state lost too" : "only the list file lost"})`, async () => {
     const { w, a, b0 } = await bLostItsList(streamToo);
     await a.m["plugin.remove"]!({ id: "luna" }, APP);
@@ -199,11 +199,11 @@ describe("an empty plugin list meets the other computers first", () => {
     await b.sync.firstReading;
     await waitFor("nova in B's stream", () => b.sync.stream.meta("nova") !== undefined);
     console.log(`row: no link for ${Date.now() - t0} ms; log: ${JSON.stringify(caughtUpLine(b))}; nova in B's list=${b.sync.list.read("nova") !== undefined}`);
-    expect(caughtUpLine(b)).toEqual(["plugins sync: none of your other computers answered within 3 s; this computer's plugins go into the list without their records"]);
+    expect(caughtUpLine(b)).toEqual(["plugins sync: none of your other environments answered within 3 s; this environment's plugins go into the list without their records"]);
     expect(b.sync.list.read("nova")).toBeDefined();
   });
 
-  test("no other paired computer, or a list that has entries: no wait and no log line", async () => {
+  test("no other paired environment, or a list that has entries: no wait and no log line", async () => {
     const solo = await world(["Solo"], ["nova"]);
     const s = await solo.open("Solo", undefined, { firstCatchUpMs: 5_000 });
     await install(s, "nova");
@@ -251,7 +251,7 @@ describe("an empty plugin list meets the other computers first", () => {
     expect([b.sync.list.list(), b.sync.stream.ids(), caughtUpLine(b)]).toEqual([[], [], []]);
   });
 
-  test("the wait ends at once when every paired computer has answered, not after the grace or the bound", async () => {
+  test("the wait ends at once when every paired environment has answered, not after the grace or the bound", async () => {
     const w = await world(["Alpha", "Beta"], ["luna"]);
     const a = await w.open("Alpha");
     await install(a, "luna");
@@ -260,7 +260,7 @@ describe("an empty plugin list meets the other computers first", () => {
     await b.d.transport.connect(a.d.id);
     const t0 = Date.now();
     await b.sync.firstReading;
-    console.log(`row: the only other computer answered; the first reading came after ${Date.now() - t0} ms of a 20 s bound`);
+    console.log(`row: the only other environment answered; the first reading came after ${Date.now() - t0} ms of a 20 s bound`);
     expect(Date.now() - t0).toBeLessThan(5_000);
     expect(caughtUpLine(b)).toEqual([]);
   });
@@ -278,7 +278,7 @@ async function withIntervalsOf<T>(from: number, to: number, fn: () => Promise<T>
 }
 
 describe("the plugin list's own timer", () => {
-  test("a plugin-list change a linked computer missed while the link stayed up arrives at the next tick, with no link change", async () => {
+  test("a plugin-list change a linked environment missed while the link stayed up arrives at the next tick, with no link change", async () => {
     const w = await world(["Alpha", "Beta", "Gamma"], ["luna"]);
     const gamma = w.c.devices.get("Gamma")!.id;
     const a = await w.open("Alpha");

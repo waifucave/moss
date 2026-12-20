@@ -144,7 +144,7 @@ describe("plugin.auth", () => {
     expect([...await w.auth.signedInProviders()].sort()).toEqual(["acme", "acme-local"]);
   });
 
-  test("a cloud computer provider's sign-in covers no model provider: it neither signs a model in nor makes it need a key", async () => {
+  test("a cloud environment provider's sign-in covers no model provider: it neither signs a model in nor makes it need a key", async () => {
     const BOTH = rec("acme/both", "folder", { contributes: { models: [{ provider: "acme-both" }], computerProviders: [{ id: "acme-cloud", handler: "h", auth: [{ method: "api-key", secret: "cloud-token" }] }] } });
     const auth = createPluginAuth({
       registry: { get: (id) => (id === BOTH.id ? BOTH : undefined) }, host: { invoke: async () => undefined as never },

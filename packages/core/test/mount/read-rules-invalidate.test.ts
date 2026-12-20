@@ -28,7 +28,7 @@ const errno = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e ins
 const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await Bun.sleep(10); };
 
 describe("the invalidators", () => {
-  test("only the named computer's live mounts are told, each once; a removed one and one that throws change nothing for the others", () => {
+  test("only the named environment's live mounts are told, each once; a removed one and one that throws change nothing for the others", () => {
     const inv = new MountInvalidators();
     const told: string[] = [];
     const offA = inv.add("Beta", () => told.push("beta-1"));
@@ -79,7 +79,7 @@ describe("the invalidators", () => {
 });
 
 describe("two computers: a read rule added on Beta while Studio mounts it", () => {
-  test("Beta's engine tells Studio's; the live mounts of Beta drop what they kept; what is asked again is refused by Beta's judge; nothing from this computer itself or a computer that isn't paired changes anything", async () => {
+  test("Beta's engine tells Studio's; the live mounts of Beta drop what they kept; what is asked again is refused by Beta's judge; nothing from this environment itself or an environment that isn't paired changes anything", async () => {
     setMountSwitchForTest({ linux: true });
     const phone = await makePhone();
     cluster = new Cluster();

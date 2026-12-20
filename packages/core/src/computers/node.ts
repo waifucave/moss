@@ -246,7 +246,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   const botsRoot = join(o.mossHome, "bots");
   const bots = o.bots ?? (() => []);
   const fence = o.lease ? leaseFence(o.lease) : undefined;
-  if (!o.lease) o.log?.("computers: no lease yet (no group): acts between computers carry no fencing token, and none is judged");
+  if (!o.lease) o.log?.("computers: no lease yet (no group): acts between environments carry no fencing token, and none is judged");
   // J-M2: the local MCP servers ticked here, and which computers run each (spec §9.1).
   const ticks: McpTicks = o.mcp?.ticks ?? new FileMcpTicks(mcpTicksPath(o.mossHome), () => {}, (line) => o.log?.(`computers: ${line}`));
   const localServers = () => o.mcp?.localServers?.() ?? [];
@@ -412,7 +412,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   const remotes = new Map<string, RemoteHolder>();
   const holderFor = (name: string): Holder => {
     const c = registry.get(name);
-    if (!c) throw new ContractError("not_found", `no computer ${name}`);
+    if (!c) throw new ContractError("not_found", `no environment ${name}`);
     if (c.name === registry.self().name) return holder;
     let r = remotes.get(c.device);
     if (!r) {
@@ -425,7 +425,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   const directory = peers.directory();
   const where = (name: string) => {
     const c = registry.get(name);
-    if (!c) throw new ContractError("not_found", `no computer ${name}`);
+    if (!c) throw new ContractError("not_found", `no environment ${name}`);
     return { computer: c.name, device: c.name === registry.self().name ? null : c.device };
   };
   // The direct path (edit J8, review S1): this computer as the destination or the source of a move or copy.
@@ -513,7 +513,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   let cloud: CloudPoint | undefined;
   let offCloud: (() => void) | undefined;
   let offMain = () => {};
-  if (o.cloud && !o.lease) o.log?.("computers: no lease yet (no group): cloud computers wait for a main computer");
+  if (o.cloud && !o.lease) o.log?.("computers: no lease yet (no group): cloud environments wait for a main environment");
   if (o.cloud && o.lease) {
     const c = o.cloud;
     const authority = leaseAuthority(o.lease);

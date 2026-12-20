@@ -75,13 +75,13 @@ export async function runCommand(o: CommandRunnerOptions, params: { name: string
   // Another computer's call is never judged more loosely than a local one (lane XC). For it, as for a plugin, there is no
   // grant to read: a call made for a plugin over there runs nothing here.
   if (caller.kind === "peer" && caller.asKind === "plugin") {
-    throw new ContractError("refused", `${params.name} can't be run for another computer's plugin`);
+    throw new ContractError("refused", `${params.name} can't be run for another environment's plugin`);
   }
   // A call made for anything but its user (a session, the core, a relayed peer) runs a bot's own command only as that
   // bot, and only from the computer that runs it: the bot is the one the call names, checked against where it runs.
   if (caller.kind === "peer" && caller.asKind !== "user" && command.scope === "own-bot") {
     const bot = caller.bot;
-    if (bot === undefined) throw new ContractError("refused", `${params.name} is ${topOf(command.pluginId)}'s own: a call from another computer that names no bot doesn't run it`);
+    if (bot === undefined) throw new ContractError("refused", `${params.name} is ${topOf(command.pluginId)}'s own: a call from another environment that names no bot doesn't run it`);
     const runsIt = o.peerRunsBot?.(caller.device, bot) === true;
     if (!runsIt || !servesScope("own-bot", { kind: "bot", bot }, command.pluginId)) {
       throw new ContractError("refused", `${params.name} is ${topOf(command.pluginId)}'s own: only you and ${topOf(command.pluginId)} run it`);

@@ -146,7 +146,7 @@ describe("the session panels' reads", () => {
     }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
   }
 
-  test("session.diff: the session's folder here; another computer's, or no folder, says why; an unknown session is not found", async () => {
+  test("session.diff: the session's folder here; another environment's, or no folder, says why; an unknown session is not found", async () => {
     const dir = repo();
     const here = (await methods({ folder: dir })["session.diff"]!({ id: "s_code" }, USER)) as { files: unknown[] };
     expect(here.files.length).toBe(4);

@@ -382,9 +382,9 @@ export class KeySync {
     o.notices?.add({
       kind: "keys-held-revoked",
       text: sentenceWithNames(
-        "You removed a computer from your devices. It held copies of these keys and sign-ins: ",
+        "You removed an environment from your devices. It held copies of these keys and sign-ins: ",
         names,
-        ". If that computer is no longer yours, change these keys and sign out of these sign-ins at their providers.",
+        ". If that environment is no longer yours, change these keys and sign out of these sign-ins at their providers.",
       ),
       where: { computer: this.#treeName(device) },
     });
@@ -445,7 +445,7 @@ export class KeySync {
       this.#o.notices?.add({
         kind: "keys-removed-revoked",
         text: sentenceWithNames(
-          `This computer was removed from your devices on another of your computers, so the ${nSignIns > 0 ? "keys and sign-ins" : "keys"} it had from your other computers were removed here: `,
+          `This environment was removed from your devices on another of your environments, so the ${nSignIns > 0 ? "keys and sign-ins" : "keys"} it had from your other environments were removed here: `,
           names, ".",
         ),
         where: { computer: by },

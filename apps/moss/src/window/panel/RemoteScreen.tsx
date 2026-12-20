@@ -127,7 +127,7 @@ export function RemoteScreen(props: { computer: string; onClose: () => void; por
         </button>
       </header>
       <section className="screen ma2-screen" aria-label={`${name}'s screen`}>
-        {port === undefined ? <p className="muted" data-remote-note>This MOSS can't watch another computer's screen.</p> : null}
+        {port === undefined ? <p className="muted" data-remote-note>This MOSS can't watch another environment's screen.</p> : null}
         {port !== undefined && shown === undefined ? (
           <div data-remote-displays>
             {displays === undefined ? <p className="muted">Reading {name}'s displays…</p> : null}

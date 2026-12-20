@@ -322,7 +322,7 @@ export function unreachableFolder(path: string, stat: (p: string) => unknown = l
 /** Why a file tool can't reach a path this computer's privacy settings keep MOSS out of, and what the bot does next. */
 export function unreachableRefusal(tool: string, path: string, folder: string, os: Os): string {
   const where = os === "macos" ? "System Settings › Privacy & Security › Files and Folders (MOSS), or Full Disk Access" : "the folder's permissions";
-  return `${tool} was refused: this computer doesn't let MOSS into ${folder}, so nothing in it can be read or written (${path}). Ask the user to allow MOSS there (${where}), then try again; or save the file somewhere you can write, such as your scratch folder, and tell them where it is.`;
+  return `${tool} was refused: this environment doesn't let MOSS into ${folder}, so nothing in it can be read or written (${path}). Ask the user to allow MOSS there (${where}), then try again; or save the file somewhere you can write, such as your scratch folder, and tell them where it is.`;
 }
 
 /** The runtime's file tools that write a path, and the input key each names it under. */
@@ -771,7 +771,7 @@ export function botApprovalCheck(
           const spent = start.check === undefined ? undefined : start.take?.();
           return spent === undefined ? { behavior: "allow", updatedInput: input } : refuse(spent);
         }
-        return refuse(`Agent was refused: ${decision.by === "level" ? "this computer's level doesn't allow it" : decision.by === "expired" ? "no one answered its card in time" : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped" : "the person declined it"}.`);
+        return refuse(`Agent was refused: ${decision.by === "level" ? "this environment's level doesn't allow it" : decision.by === "expired" ? "no one answered its card in time" : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped" : "the person declined it"}.`);
       }
     }
     const req = botToolRequest(ctx, turnOrigin ?? "bot", tool, input, {
@@ -862,7 +862,7 @@ export function botApprovalCheck(
       const writes = WRITE_EFFECTS.includes(req.effect);
       for (const path of req.paths) {
         const v = opts.fence.check({ op: writes ? "write" : "read", path }, ctxFence);
-        if (!v.allowed) return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: that place is fenced on this computer (MOSS's own folder, or a file no bot ${writes ? "writes" : "reads"}).` };
+        if (!v.allowed) return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: that place is fenced on this environment (MOSS's own folder, or a file no bot ${writes ? "writes" : "reads"}).` };
       }
       const home = opts.mossHome === undefined ? undefined : realFolder(opts.mossHome);
       const inHome = home !== undefined && req.paths.every((p) => insideFolder(p, home));
@@ -870,7 +870,7 @@ export function botApprovalCheck(
       if (inHome && writes && opts.levelOf && !racing) {
         // Read-only stays absolute, the bot's own folders included: a routine's level, or its computer's now.
         const readOnly = ctx.level === "read-only" || (opts.levelOf(ctx.computer) ?? "read-only") === "read-only";
-        if (readOnly) return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: this computer's level doesn't allow it.` };
+        if (readOnly) return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: this environment's level doesn't allow it.` };
         // A write into a folder that isn't in the plugins folder yet: this bot is making it (the drop).
         if (opts.dropped !== undefined && ctx.botId !== undefined) {
           const plugins = join(home!, "plugins");
@@ -1033,7 +1033,7 @@ export function botApprovalCheck(
       // A file write runs with the real path its check judged and its card showed (agent SDK 0.0.77).
       return { behavior: "allow", updatedInput: withRealPaths(tool, input, req, hostTools) };
     }
-    const why = decision.by === "level" ? "this computer's level doesn't allow it"
+    const why = decision.by === "level" ? "this environment's level doesn't allow it"
       : decision.by === "expired" ? "no one answered its card in time"
       : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped"
       : decision.by === "fence" ? "a file written there runs or applies later outside any sandbox (shell start files, login items, coding agents' settings), so no bot writes there"
@@ -1189,7 +1189,7 @@ function messageKnown(
   // The session's title is a bot's or a model's own text: a row (a name), never a word of the engine's line. The level is the engine's.
   return {
     what: "SendMessage to another session",
-    source: [{ label: "Its title", value: target.label, name: true }, { label: "Its id", value: target.session }, { label: "Its level", value: theirs ?? "an unknown level" }, { label: "Its computer", value: target.computer }],
+    source: [{ label: "Its title", value: target.label, name: true }, { label: "Its id", value: target.session }, { label: "Its level", value: theirs ?? "an unknown level" }, { label: "Its environment", value: target.computer }],
     cardAlways: true,
   };
 }
@@ -1256,7 +1256,7 @@ export function botPathsJudge(
         // that the lower level wouldn't let through without asking doesn't land.
         const now = levelNow();
         if (now !== undefined && DECISION_RANK[levelDecision(now, "edit")] < rankAtTop) {
-          throw new ContractError("refused", `this computer's level changed to ${now} while the transfer ran; the rest wasn't written`);
+          throw new ContractError("refused", `this environment's level changed to ${now} while the transfer ran; the rest wasn't written`);
         }
         return;
       }
@@ -1274,7 +1274,7 @@ export function botPathsJudge(
         delete req.fields.detail;
         const d = await broker.request(req, signal === undefined ? {} : { signal });
         if (!d.allowed) {
-          throw new ContractError("refused", `The transfer was refused: ${d.by === "level" ? "this computer's level doesn't allow it" : d.by === "expired" ? "no one answered its card in time" : d.by === "withdrawn" || d.by === "cancelled" ? "the turn was stopped" : "the person declined it"}`);
+          throw new ContractError("refused", `The transfer was refused: ${d.by === "level" ? "this environment's level doesn't allow it" : d.by === "expired" ? "no one answered its card in time" : d.by === "withdrawn" || d.by === "cancelled" ? "the turn was stopped" : "the person declined it"}`);
         }
       }
       decided = true;

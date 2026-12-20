@@ -65,7 +65,7 @@ const peerCat = async (p: string) => {
   return r.kind === "exited" ? r.stdout + r.stderr : `${r.kind}: ${"reason" in r ? r.reason : ""}`;
 };
 
-describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bots, their children, a routine and another computer (the standard user's own task)", () => {
+describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bots, their children, a routine and another environment (the standard user's own task)", () => {
   beforeAll(() => {
     for (const d of [moss, home2, home3]) rmSync(d, { recursive: true, force: true });
     for (const d of [join(moss, "scratch", "bkbot"), join(moss, "scratch", "bkbotb"), join(moss, "bots", "bkbot", "memory"), join(moss, "bots", "bkbotb", "memory"), join(moss, "run"), home2, lit, pre, proj, open, ext, plain]) mkdirSync(d, { recursive: true });
@@ -106,7 +106,7 @@ describe.skipIf(!run)("the person's Read deny rules in the Windows shells of bot
     ["a bot's Bash", (p) => cat(bot, p)],
     ["a bot's child agent's Bash", (p) => cat(child, p)],
     ["a routine's (a bot session's) PowerShell", async (p) => (await botPs.run({ command: `try { Get-Content -LiteralPath ${q(p)} -ErrorAction Stop } catch { "refused: $($_.Exception.Message)" }` })).text],
-    ["a command another computer runs here", peerCat],
+    ["a command another environment runs here", peerCat],
   ];
 
   test("a ~/ literal on a home with a space and parentheses: every caller's control reads it, every caller is refused with the rule, and the rule removed reads again", async () => {

@@ -39,7 +39,7 @@ function ctx(over: Partial<ToolRunContext> = {}): ToolRunContext & { seen: strin
 }
 
 describe("fencedExecutor over a spawner", () => {
-  test("runs another computer's Bash as that peer, in its folder, with an environment built whole; output goes to the stream", async () => {
+  test("runs another environment's Bash as that peer, in its folder, with an environment built whole; output goes to the stream", async () => {
     const s = fake(() => ({ kind: "exited", code: 0, stdout: "hi\n", stderr: "warn\n", shell: "sh" }));
     process.env.LANE_J_DAEMON_ONLY = "never-in-a-child";
     try {
@@ -57,7 +57,7 @@ describe("fencedExecutor over a spawner", () => {
     }
   });
 
-  test("lane XC's C: any caller but another computer's is refused, fail closed, and nothing is spawned", async () => {
+  test("lane XC's C: any caller but another environment's is refused, fail closed, and nothing is spawned", async () => {
     const s = fake(() => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh" }));
     const exec = fencedExecutor({ spawner: s, home: "/Users/me", temp: "/private/tmp", os: "macos", peerSpawner: () => s });
     const callers: Caller[] = [
@@ -66,7 +66,7 @@ describe("fencedExecutor over a spawner", () => {
     ];
     for (const as of callers) {
       const r = await exec.run("Bash", { command: "echo hi > x" }, ctx({ as }));
-      expect([as.kind, r.isError, JSON.stringify(r.output).includes("runs only another computer's commands")]).toEqual([as.kind, true, true]);
+      expect([as.kind, r.isError, JSON.stringify(r.output).includes("runs only another environment's commands")]).toEqual([as.kind, true, true]);
     }
     expect(s.runs).toHaveLength(0);
     expect([...EXECUTOR_CALLERS]).toEqual(["peer"]);
@@ -84,7 +84,7 @@ describe("fencedExecutor over a spawner", () => {
     expect(existsSync(peerRoots[0]!)).toBe(false);
   });
 
-  test("another computer's call runs as that peer; a timeout asked for is capped", async () => {
+  test("another environment's call runs as that peer; a timeout asked for is capped", async () => {
     const s = fake(() => ({ kind: "exited", code: 3, stdout: "", stderr: "", shell: "sh" }));
     const r = await fencedExecutor({ spawner: fake(() => ({ kind: "refused", reason: "not this one" })), home: "/home/me", temp: temp("lane-j-exec-ptemp-"), os: "linux", peerSpawner: () => s }).run("Bash", { command: "false", cwd: "home/Studio", timeoutMs: 24 * 3600 * 1000 }, ctx({ as: PEER }));
     expect(r.isError).toBe(true);
@@ -98,7 +98,7 @@ describe("fencedExecutor over a spawner", () => {
     expect(await run(fake(() => ({ kind: "refused", reason: "no sandbox here" }), false))).toEqual({ output: { error: "refused: no sandbox here" }, isError: true });
     expect(await run(fake(() => ({ kind: "timeout", stdout: "part", stderr: "", shell: "sh" })))).toEqual({ output: { stdout: "part", stderr: "", code: null, timedOut: true, aborted: false }, isError: true });
     const throws: FencedSpawner = { available: true, run: async () => { throw new Error("sandbox-exec vanished"); } };
-    expect((await run(throws)).output).toEqual({ error: "this computer's fenced process failed to start: sandbox-exec vanished" });
+    expect((await run(throws)).output).toEqual({ error: "this environment's fenced process failed to start: sandbox-exec vanished" });
     const none = fake(() => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh" }));
     expect((await run(none, "Write")).isError).toBe(true);
     expect((await run(none, "Bash", { command: "" })).isError).toBe(true);
@@ -182,7 +182,7 @@ describe("through the daemon's parts (startDaemonParts), as the daemon wires it"
     return { node: parts.node!, userHome, home };
   }
 
-  test("lane XC's C: a bot's or a coding session's Bash on this computer's tree is refused by the tree; the daemon's spawner never runs it", async () => {
+  test("lane XC's C: a bot's or a coding session's Bash on this environment's tree is refused by the tree; the daemon's spawner never runs it", async () => {
     const s = fake(() => ({ kind: "exited", code: 0, stdout: "ok\n", stderr: "", shell: "sh" }));
     const { node } = await start(s);
     const name = node.registry.self().name;
@@ -204,7 +204,7 @@ describe("through the daemon's parts (startDaemonParts), as the daemon wires it"
 
   // Lane XC: the daemon hands no spawner, so the parts build `fencedSpawner` over their one MossFence for another
   // computer's calls; a session of this computer's never reaches it (lane XC's C).
-  test("given no spawner, the node still refuses this computer's own sessions' Bash on its tree; a fenced file stays unwritten", async () => {
+  test("given no spawner, the node still refuses this environment's own sessions' Bash on its tree; a fenced file stays unwritten", async () => {
     const { node, home } = await start();
     const name = node.registry.self().name;
     writeFileSync(join(home, "settings.json"), "orig");

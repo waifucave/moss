@@ -143,8 +143,8 @@ const sendFrom = (s: { methods: Record<string, (p: unknown, ctx: { caller: Calle
 const spoken = (s: { drivers: { made: { ctx: { sessionId: string }; driver: { turns: { input: unknown }[] } }[] } }, session: string) =>
   s.drivers.made.filter((m) => m.ctx.sessionId === session).flatMap((m) => m.driver.turns.map((t) => (t.input as { text: string }).text));
 
-describe("a record bot's definition on the person's two computers", () => {
-  test("a bot made on the computer running the bots is listed on the other, whose message to it is taken and runs there; the other's copy of its conversation is the runner's, record for record", async () => {
+describe("a record bot's definition on the person's two environments", () => {
+  test("a bot made on the environment running the bots is listed on the other, whose message to it is taken and runs there; the other's copy of its conversation is the runner's, record for record", async () => {
     const w = await computers();
     const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "You keep the notes." })).bot as { id: string; mainSession: string };
     await until("Nova listed on Laptop", () => listed(w.laptop, made.id));
@@ -160,7 +160,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(held.every((x) => (x as { copiedFrom?: string }).copiedFrom === w.studio.dev.id)).toBe(true);
   });
 
-  test("a bot made on the computer that doesn't run the bots takes the person's message there: it runs on the runner", async () => {
+  test("a bot made on the environment that doesn't run the bots takes the person's message there: it runs on the runner", async () => {
     const w = await computers();
     const made = (await w.laptop.call("bot.create", { name: "Made on the laptop", instructions: "You were made on the laptop." })).bot as { id: string; mainSession: string };
     await until("the bot on Studio", () => listed(w.studio, made.id));
@@ -184,7 +184,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(instructionsOn(w.studio, made.id)).toBe("Made while apart.");
   });
 
-  test("a rename and an edit of the instructions arrive on the other computer", async () => {
+  test("a rename and an edit of the instructions arrive on the other environment", async () => {
     const w = await computers();
     const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "First words." })).bot as { id: string };
     await until("Nova on Laptop", () => w.laptop.bots.records!.has(made.id));
@@ -199,7 +199,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(w.laptop.bots.records!.get(made.id)?.id).toBe(made.id);
   });
 
-  test("a bot's look, stored when it was made, is the same on the other computer, and a rename there keeps it on both", async () => {
+  test("a bot's look, stored when it was made, is the same on the other environment, and a rename there keeps it on both", async () => {
     const w = await computers();
     const made = (await w.studio.call("bot.create", { name: "Nova" })).bot as { id: string; face: Record<string, string> };
     expect(Object.keys(made.face).sort()).toEqual(["color", "eyes", "seed", "shape", "temper"]);
@@ -285,7 +285,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(instructionsOn(w.laptop, made.id)).toBe("Kept.");
   });
 
-  test("the same bot made on both before they met: the later one is kept, this computer's replaced instructions are kept in a file, and the person is told once, not twice (at the first meeting, a bot whose replaced instructions were kept gives one notice)", async () => {
+  test("the same bot made on both before they met: the later one is kept, this environment's replaced instructions are kept in a file, and the person is told once, not twice (at the first meeting, a bot whose replaced instructions were kept gives one notice)", async () => {
     const w = await computers({ linked: false });
     const s = (await w.studio.call("bot.create", { name: "Nova", instructions: "Studio's own words." })).bot as { id: string };
     await w.studio.sync.stream.changed(s.id);
@@ -303,7 +303,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(w.studio.notices.map((n) => n.kind)).toEqual(["bot-instructions-kept"]);
     console.log(`[first meeting] one notice, not two: Studio's notice: ${w.studio.notices[0]!.text}`);
     const n0 = w.studio.notices[0]!;
-    expect(n0.text).toBe("Nova was also set up on another of your computers, and its instructions from there are used now. The instructions this computer had for Nova are kept in the file shown.");
+    expect(n0.text).toBe("Nova was also set up on another of your environments, and its instructions from there are used now. The instructions this environment had for Nova are kept in the file shown.");
     expect(n0.text).not.toMatch(/Studio|Laptop|bots\//);
     expect(n0.where).toMatchObject({ bot: s.id, computer: "Laptop" });
     // The whole path on this computer, as the other notices' files are, so the person can find it.
@@ -325,7 +325,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(w.laptop.notices.map((n) => n.kind)).toEqual(["bot-sync-conflict"]);
   });
 
-  test("an instructions file that can't be read, or isn't there, is sent as nothing: neither computer's instructions are blanked", async () => {
+  test("an instructions file that can't be read, or isn't there, is sent as nothing: neither environment's instructions are blanked", async () => {
     const w = await computers();
     const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "Real words." })).bot as { id: string };
     await until("Nova on Laptop", () => instructionsOn(w.laptop, made.id) === "Real words.");
@@ -354,7 +354,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(state.includes("Real words.")).toBe(false);
   });
 
-  test("a bot made on the computer that doesn't run the bots is in its list at once, from its record; a message sent there before the runner opened its conversation waits for it, and reaches it once the runner did", async () => {
+  test("a bot made on the environment that doesn't run the bots is in its list at once, from its record; a message sent there before the runner opened its conversation waits for it, and reaches it once the runner did", async () => {
     const w = await computers({ linked: false });
     const made = (await w.laptop.call("bot.create", { name: "Apart", instructions: "Made apart." })).bot as { id: string; mainSession: string };
     // Listed at once, from its record, while the runner is out of reach.
@@ -397,7 +397,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(after.events.length).toBeGreaterThan(0);
   });
 
-  test("session.get on a bot listed before its conversation's copy arrives answers its conversation (kind bot, the runner's computer, its name)", async () => {
+  test("session.get on a bot listed before its conversation's copy arrives answers its conversation (kind bot, the runner's environment, its name)", async () => {
     const w = await computers({ linked: false });
     const made = (await w.laptop.call("bot.create", { name: "Apart", instructions: "Made apart." })).bot as { id: string; mainSession: string };
     const got = (await w.laptop.methods[SESSIONS_METHODS.sessionGet.name]!({ id: made.mainSession }, { caller: theApp })) as { session: Record<string, unknown> };
@@ -428,15 +428,15 @@ describe("a record bot's definition on the person's two computers", () => {
       .rejects.toMatchObject({ message: "no session no-such-session", data: { code: "not_found" } });
   });
 
-  test("a message to such a bot while the computer running the bots stays out of reach is answered as an asleep bot's, never as a missing conversation", async () => {
+  test("a message to such a bot while the environment running the bots stays out of reach is answered as an asleep bot's, never as a missing conversation", async () => {
     const w = await computers({ linked: false });
     const made = (await w.laptop.call("bot.create", { name: "Apart", instructions: "Made apart." })).bot as { id: string; mainSession: string };
     const err = await w.laptop.bots.awaitConversation(made.mainSession, 100).then(() => undefined, (e: unknown) => e as { code?: string; message: string });
     expect(err?.code).toBe("bot_asleep");
-    expect(err?.message).toBe(`can't reach Studio, the computer running ${made.id}; the draft is kept`);
+    expect(err?.message).toBe(`can't reach Studio, the environment running ${made.id}; the draft is kept`);
   });
 
-  test("a bot archived on one computer and brought back after the memory's sync made its folder again on the other comes back there too, its synced memory kept as it is", async () => {
+  test("a bot archived on one environment and brought back after the memory's sync made its folder again on the other comes back there too, its synced memory kept as it is", async () => {
     const w = await computers();
     const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "Kept across." })).bot as { id: string };
     await until("Nova on Laptop", () => w.laptop.bots.records!.has(made.id));
@@ -459,7 +459,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(w.laptop.notices).toEqual([]);
   });
 
-  test("a bot brought back on one computer where something other than synced memory was made again in its folder on the other: both are kept, the archive's copy aside, and the person told once", async () => {
+  test("a bot brought back on one environment where something other than synced memory was made again in its folder on the other: both are kept, the archive's copy aside, and the person told once", async () => {
     const w = await computers();
     const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "Kept across." })).bot as { id: string };
     await until("Nova on Laptop", () => w.laptop.bots.records!.has(made.id));
@@ -479,7 +479,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(w.laptop.notices.map((n) => n.kind)).toEqual(["bot-restored-aside"]);
   });
 
-  test("the default bot as the build made her never offers a version: one archived on a computer stays archived when a fresh computer pairs, and the fresh computer's archives too", async () => {
+  test("the default bot as the build made her never offers a version: one archived on an environment stays archived when a fresh environment pairs, and the fresh environment's archives too", async () => {
     const w = await computers({ linked: false, defaultBot: true });
     for (const c of [w.studio, w.laptop]) {
       await until(`${c.name}'s default bot`, () => c.bots.records!.has("alpha"));
@@ -505,7 +505,7 @@ describe("a record bot's definition on the person's two computers", () => {
     await until("alpha back on Laptop", () => w.laptop.bots.records!.has("alpha"));
   });
 
-  test("an untouched default bot the person archives while the computers are linked is archived on the other at once", async () => {
+  test("an untouched default bot the person archives while the environments are linked is archived on the other at once", async () => {
     const w = await computers({ defaultBot: true });
     for (const c of [w.studio, w.laptop]) await until(`${c.name}'s default bot`, () => c.bots.records!.has("alpha"));
     w.tick();
@@ -530,7 +530,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(w.laptop.notices).toEqual([]);
   });
 
-  test("a first meeting where this computer's stream held no version of its bot yet (its store was locked when the bot was made): the replaced instructions are kept, and the person told once", async () => {
+  test("a first meeting where this environment's stream held no version of its bot yet (its store was locked when the bot was made): the replaced instructions are kept, and the person told once", async () => {
     const locked = new MemorySecretStore({ locked: "locked by the test" });
     // Studio's clock a second ahead: its version is the later write whichever Laptop's stream hears first once it opens.
     const w = await computers({ secrets: { Laptop: locked }, ahead: { Studio: 1_000 } });
@@ -601,7 +601,7 @@ describe("ruling (a) after the first meeting, and the edges", () => {
     expect([...w.laptop.notices, ...w.studio.notices].filter((n) => n.kind !== "bot-sync-conflict")).toEqual([]);
   });
 
-  test("a bot's instructions changed on both computers while apart tell the person, and no copy is kept", async () => {
+  test("a bot's instructions changed on both environments while apart tell the person, and no copy is kept", async () => {
     const w = await computers();
     const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "In step." })).bot as { id: string };
     await until("Nova on Laptop", () => instructionsOn(w.laptop, made.id) === "In step.");
@@ -617,7 +617,7 @@ describe("ruling (a) after the first meeting, and the edges", () => {
     await until("Laptop takes the later edit", () => instructionsOn(w.laptop, made.id) === "Studio's later edit.");
     await until("Laptop is told", () => w.laptop.notices.length > 0);
     await Bun.sleep(300);
-    const text = "Your Nova was changed on two of your computers at about the same time; the one from the computer shown is kept.";
+    const text = "Your Nova was changed on two of your environments at about the same time; the one from the environment shown is kept.";
     console.log(`[apart] Laptop's notice: ${w.laptop.notices[0]!.text}`);
     expect(w.laptop.notices).toEqual([{ kind: "bot-sync-conflict", text, where: { bot: made.id, computer: "Studio" } }]);
     expect(text).not.toMatch(/Studio|Laptop/);
@@ -625,7 +625,7 @@ describe("ruling (a) after the first meeting, and the edges", () => {
     expect(existsSync(join(w.studio.home, "bots", made.id, KEPT_DIR))).toBe(false);
   });
 
-  test("a change made on one computer only tells nothing", async () => {
+  test("a change made on one environment only tells nothing", async () => {
     const w = await computers();
     const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "In step." })).bot as { id: string };
     await until("Nova on Laptop", () => instructionsOn(w.laptop, made.id) === "In step.");
@@ -701,13 +701,13 @@ describe("the record store's side", () => {
   test("a bot adopted where its memory's sync already made its folder keeps its own id, and the memory stays", async () => {
     const home = tempDir();
     mkdirSync(join(home, "bots", "nova", "memory"), { recursive: true });
-    writeFileSync(join(home, "bots", "nova", "memory", "notes.md"), "from the other computer");
+    writeFileSync(join(home, "bots", "nova", "memory", "notes.md"), "from the other environment");
     const store = new BotRecordStore({ home, clock: new FakeClock() });
     const v = store.adopt("nova", { name: "Nova", madeBy: { kind: "user" }, model: "acme/elsewhere", instructions: "Hers." });
     expect(v.id).toBe("nova");
     expect(store.list().map((x) => x.id)).toEqual(["nova"]);
     expect(store.record("nova")?.model).toBe("acme/elsewhere");
-    expect(readFileSync(join(home, "bots", "nova", "memory", "notes.md"), "utf8")).toBe("from the other computer");
+    expect(readFileSync(join(home, "bots", "nova", "memory", "notes.md"), "utf8")).toBe("from the other environment");
     expect(store.syncedInstructions("nova")).toBe("Hers.");
     // Taken again: an id held here is never adopted twice.
     expect(() => store.adopt("nova", { name: "Nova", madeBy: { kind: "user" }, instructions: "" })).toThrow();

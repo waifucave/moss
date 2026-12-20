@@ -109,7 +109,7 @@ export type KnownMcpPlugin = (plugin: string, name: string) => { server: string;
 /** Serves this computer's listing of the local servers ticked here to the paired computers. */
 export function serveMcpList(o: { transport: LinkTransport; mayCall: (device: string) => boolean; listing: () => readonly McpListing[] }): Unsubscribe {
   return o.transport.handle("mcp.list", (_raw, from) => {
-    if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+    if (!o.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
     return { servers: o.listing().slice(0, MCP_LIST_MAX_SERVERS) };
   });
 }
@@ -158,7 +158,7 @@ export function parseMcpList(raw: unknown, named: readonly string[], known: Know
       // Only what this computer doesn't know: a plugin it knows is the ordinary listing's (or left out there for a reason).
       if (here !== undefined) continue;
     } else if (here?.server !== server) {
-      log?.(`${server} was left out: ${here === undefined ? `this computer doesn't know ${plugin}'s server ${name}` : `${plugin}'s server ${name} is ${here.server} here`}`);
+      log?.(`${server} was left out: ${here === undefined ? `this environment doesn't know ${plugin}'s server ${name}` : `${plugin}'s server ${name} is ${here.server} here`}`);
       continue;
     }
     const tools: McpListing["tools"][number][] = [];

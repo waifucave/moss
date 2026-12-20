@@ -91,7 +91,7 @@ export class CorePluginHost implements PluginHost {
   /** Who waits for a plugin to have no call in flight (`whenIdle`). */
   readonly #idleWaiters = new Map<string, Set<() => void>>();
   #router: ApiRouter = async ({ path }) => {
-    throw new ContractError("refused", `no plugin API is served on this computer (${path})`);
+    throw new ContractError("refused", `no plugin API is served on this environment (${path})`);
   };
 
   constructor(o: CorePluginHostOptions) {

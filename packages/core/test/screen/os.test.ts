@@ -200,9 +200,9 @@ describe("a notice the helper sends while the watch goes on", () => {
 
   test("one notice event is one line on each viewer's control stream", async () => {
     const r = await rig(2);
-    r.say("this computer is locked or showing a Windows security prompt; the view comes back when it closes");
+    r.say("this environment is locked or showing a Windows security prompt; the view comes back when it closes");
     await until(() => r.notices().every((n) => n.length === 1));
-    expect(r.notices()).toEqual([["this computer is locked or showing a Windows security prompt; the view comes back when it closes"], ["this computer is locked or showing a Windows security prompt; the view comes back when it closes"]]);
+    expect(r.notices()).toEqual([["this environment is locked or showing a Windows security prompt; the view comes back when it closes"], ["this environment is locked or showing a Windows security prompt; the view comes back when it closes"]]);
   });
 
   test("the same text twice within 10 s is one line; after 10 s, or a different text, a new one; control characters are stripped", async () => {
@@ -317,7 +317,7 @@ describe("permissions and ask, per OS", () => {
 });
 
 describe("a Linux watch with no one signed in", () => {
-  test("the list and the watch are refused with 'no one is signed in to a desktop on this computer', and no helper is started", async () => {
+  test("the list and the watch are refused with 'no one is signed in to a desktop on this environment', and no helper is started", async () => {
     const f = new FakeHelper();
     const h = host({ os: "linux", spawn: f.spawn, desktop: async () => undefined }, "linux");
     expect(await h.displays()).toEqual({ displays: [], reason: NO_DESKTOP_SESSION });
@@ -354,7 +354,7 @@ describe("os on the display list", () => {
     expect(((await answer("darwin")) as { os: string }).os).toBe("macos");
   });
 
-  test("a computer with no helper still says what kind it is", async () => {
+  test("an environment with no helper still says what kind it is", async () => {
     expect(await answer("win32", "the screen helper isn't installed with this program")).toEqual({ displays: [], reason: "the screen helper isn't installed with this program", os: "windows" });
   });
 });

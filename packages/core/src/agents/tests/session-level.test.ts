@@ -18,7 +18,7 @@ const personStart = (w: World, prompt = "") =>
   w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, backend: "fake", prompt, root: "home/Studio/project1" });
 
 describe("a session's own approval level", () => {
-  test("a new coding session starts at its computer's level, recorded in its view", async () => {
+  test("a new coding session starts at its environment's level, recorded in its view", async () => {
     const w = make({ level: "ask-risky" });
     const r = await personStart(w);
     expect(w.host.get(r.sessionId)?.level).toBe("ask-risky");
@@ -33,7 +33,7 @@ describe("a session's own approval level", () => {
     expect(w.host.get(r.sessionId)?.level).toBeUndefined();
   });
 
-  test("idle: ask to accept-edits applies now, the view shows it, and the computer's later change leaves it alone", async () => {
+  test("idle: ask to accept-edits applies now, the view shows it, and the environment's later change leaves it alone", async () => {
     const w = make({ level: "ask" });
     const r = await personStart(w);
     expect(await w.manager.setLevel(r.sessionId, "accept-edits")).toBe("now");

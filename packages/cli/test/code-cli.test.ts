@@ -86,7 +86,7 @@ describe("moss code on the v1 cli path", () => {
       log: () => {}, error: (l) => lines.push(l), cwd: "/Users/me", home: "/Users/me", env: { MOSS_COMPUTER: "Studio" },
     });
     expect(code).toBe(1);
-    expect(lines).toEqual(["moss code: MOSS isn't running on this computer: start it, then try again"]);
+    expect(lines).toEqual(["moss code: MOSS isn't running on this environment: start it, then try again"]);
   });
 
   test("the engine is probed and the token read once, however many requests follow", async () => {

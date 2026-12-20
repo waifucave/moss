@@ -196,7 +196,7 @@ export const SESSIONS: SessionView[] = [
 const COMPUTERS: ComputerView[] = [
   computerView("Studio", { device: "dev_studio", level: "ask-risky", link: "self", isMain: true, agents: ["codex"] }),
   computerView("Laptop", { device: "dev_laptop", level: "ask", link: "lan", agents: ["opencode"] }),
-  computerView("Cloud computer", { device: "dev_cloud", os: "linux", hasDisplay: false, level: "automatic", link: "relay" }),
+  computerView("Cloud environment", { device: "dev_cloud", os: "linux", hasDisplay: false, level: "automatic", link: "relay" }),
 ];
 
 /** The devices, by the ids the conversation's fixtures use. */

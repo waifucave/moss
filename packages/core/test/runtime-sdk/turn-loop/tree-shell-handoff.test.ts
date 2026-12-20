@@ -48,7 +48,7 @@ async function threeComputers(): Promise<{ alpha: TestComputer; beta: TestComput
   return { alpha, beta, gamma, ran };
 }
 
-describeWithEmbeddedRuntime("a Bash call's leading cd picks the computer, and only that computer runs it", (spawn) => {
+describeWithEmbeddedRuntime("a Bash call's leading cd picks the environment, and only that environment runs it", (spawn) => {
   function driverOn(c: TestComputer) {
     const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
     const ctx: BotSessionContext & { bot: EffectiveBot } = {
@@ -98,7 +98,7 @@ describeWithEmbeddedRuntime("a Bash call's leading cd picks the computer, and on
     };
   }
 
-  test("a new line after the cd: the computer it names runs the call (one execution there, or a refusal before any launch), never the one before", async () => {
+  test("a new line after the cd: the environment it names runs the call (one execution there, or a refusal before any launch), never the one before", async () => {
     if (process.platform === "win32") return;
     const { alpha, beta, gamma, ran } = await threeComputers();
     const driver = driverOn(alpha);
@@ -187,7 +187,7 @@ describeWithEmbeddedRuntime("a Bash call's leading cd picks the computer, and on
     }
   }, 90_000);
 
-  test("a failed chain that names another computer's path names one computer as the one that ran it, in everything the model is told", async () => {
+  test("a failed chain that names another environment's path names one environment as the one that ran it, in everything the model is told", async () => {
     if (process.platform === "win32") return;
     const { alpha } = await threeComputers();
     const driver = driverOn(alpha);
@@ -253,7 +253,7 @@ describeWithEmbeddedRuntime("a Bash call's leading cd picks the computer, and on
     }
   }, 90_000);
 
-  test("what stays the session's own shell's (a line that doesn't start with a plain cd picks no computer): each, in a fresh session, runs nothing on Beta or Gamma", async () => {
+  test("what stays the session's own shell's (a line that doesn't start with a plain cd picks no environment): each, in a fresh session, runs nothing on Beta or Gamma", async () => {
     if (process.platform === "win32") return;
     const { alpha, ran } = await threeComputers();
     for (const command of [

@@ -124,7 +124,7 @@ export async function startPluginListSync(deps: PluginListSyncDeps): Promise<Plu
   const others = devices.list?.().filter((d) => isSyncComputer(d) && d.id !== self).map((d) => d.id) ?? [];
   let waiting = others.length > 0 && list.list().length === 0;
   // Code "busy", never "locked": a real locked store keeps its own stream lines. The two lines the wait causes name it.
-  const notReadable = () => new ContractError("busy", "this computer's plugin list is waiting for the others'");
+  const notReadable = () => new ContractError("busy", "this environment's plugin list is waiting for the others'");
   const source: RecordSource<SyncedPlugin> = {
     list: () => { if (waiting) throw notReadable(); return list.list(); },
     read: (id) => { if (waiting) throw notReadable(); return list.read(id); },
@@ -198,7 +198,7 @@ function firstMeeting(o: { stream: Pick<RecordStream<SyncedPlugin>, "catchUpFrom
       clearTimeout(timer);
       clearTimeout(grace);
       off();
-      if (say && answered.size === 0) o.log?.(`none of your other computers answered within ${o.ms / 1000} s; this computer's plugins go into the list without their records`);
+      if (say && answered.size === 0) o.log?.(`none of your other environments answered within ${o.ms / 1000} s; this environment's plugins go into the list without their records`);
       resolve();
     };
     const settle = () => {

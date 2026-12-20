@@ -44,7 +44,7 @@ describe("parseMcpList", () => {
     expect(lines.some((l) => l.includes("Render is listed twice"))).toBe(true);
   });
 
-  test("a newer computer's `exposed` and `bundled` are optional: a listing with them parses as one without, and they decide nothing", () => {
+  test("a newer environment's `exposed` and `bundled` are optional: a listing with them parses as one without, and they decide nothing", () => {
     const older = parseMcpList({ servers: [entry("blender")] }, ["blender"], known);
     const newer = parseMcpList({ servers: [entry("blender", { exposed: "blender", bundled: false })] }, ["blender"], known);
     expect(older).toHaveLength(1);
@@ -55,7 +55,7 @@ describe("parseMcpList", () => {
     expect(parseMcpList({ servers: [entry("blender", { bundled: "yes" })] }, ["blender"], known)).toEqual([]);
   });
 
-    test("a key must round-trip through mcp__<server>__<tool> and be the key this computer gives the plugin's server", () => {
+    test("a key must round-trip through mcp__<server>__<tool> and be the key this environment gives the plugin's server", () => {
     const names = ["foo__bar", "_x", "x_", "a_b", "Blender", "a--b", "-a", "../evil", "x".repeat(65)];
     for (const server of names) expect(parseMcpList({ servers: [entry(server, { plugin: "acme/x", name: server })] }, [server], () => ({ server }))).toEqual([]);
     // With a namespace for its server, every tool kept reads back as exactly that server and tool.
@@ -121,8 +121,9 @@ describe("a listing's readOnlyHint annotation", () => {
   });
 });
 
-describe("a plugin installed only on another computer (run_tool's listing)", () => {
-  test("parseMcpList's foreign list holds only the servers of plugins this computer doesn't know; the ordinary list is unchanged by them", () => {
+describe("a plugin installed only on another environment (run_tool's listing)", () => {
+  test("parseMcpList's foreign list holds only the servers of plugins this environment doesn't know; the ordinary list is unchanged by them", () => {
+
     const raw = { servers: [entry("blender"), { ...entry("forge"), plugin: "kit/forge" }] };
     const ordinary = parseMcpList(raw, ["blender", "forge"], known);
     expect(ordinary).toEqual(parseMcpList({ servers: [entry("blender")] }, ["blender", "forge"], known));
@@ -136,7 +137,7 @@ describe("a plugin installed only on another computer (run_tool's listing)", () 
 });
 
 describe("servedKinds", () => {
-  test("a missing scope serves no one; a scope is cut to this computer's record", () => {
+  test("a missing scope serves no one; a scope is cut to this environment's record", () => {
     expect([...servedKinds(undefined, undefined)]).toEqual([]);
     expect([...servedKinds(undefined, { scope: "both" })]).toEqual([]);
     expect([...servedKinds("both", undefined)]).toEqual(["bots", "agents"]);
@@ -216,7 +217,7 @@ describe("RemoteMcpListings: revokes and clashes", () => {
     expect([...r.listings.servers()]).toEqual([]);
   });
 
-  test("a paired computer's plugin this computer doesn't know is kept for run_tool only, and goes at the revoke", async () => {
+  test("a paired environment's plugin this environment doesn't know is kept for run_tool only, and goes at the revoke", async () => {
     const r = rig({ known: () => undefined });
     r.hello("studio");
     await r.answer([{ ...entry("blender"), plugin: "kit/blender" }]);
@@ -238,7 +239,7 @@ describe("RemoteMcpListings: revokes and clashes", () => {
     expect(r.listings.foreign()).toEqual([]);
   });
 
-  test("a key two computers give different plugins is listed from neither", async () => {
+  test("a key two environments give different plugins is listed from neither", async () => {
     const r = rig();
     r.hello("studio");
     await r.answer();
@@ -249,7 +250,7 @@ describe("RemoteMcpListings: revokes and clashes", () => {
   });
 });
 
-describe("a local server another computer runs", () => {
+describe("a local server another environment runs", () => {
   let cluster: Cluster | undefined;
   afterEach(() => cluster?.close());
 
@@ -327,7 +328,7 @@ describe("a local server another computer runs", () => {
     expect(await laptop.node.mcp!.run("blender", "Render", {}, { ...ctx, callId: "c2" }).then(() => "ok", (e: { code?: string }) => e.code)).toBe("not_installed");
   }, 30_000);
 
-  test("on two computers: the computer field lists both and the router reads it", async () => {
+  test("on two computers: the environment field lists both and the router reads it", async () => {
     const phone = await makePhone();
     const homes = { Studio: temp("lane-j-listing-s-"), Laptop1: temp("lane-j-listing-l-"), Mini: temp("lane-j-listing-m-") };
     // Each computer ran before (its record is there): no migration.
@@ -368,7 +369,7 @@ describe("a local server another computer runs", () => {
   }, 30_000);
 });
 
-describe("a plugin only another computer has, reached with run_tool", () => {
+describe("a plugin only another environment has, reached with run_tool", () => {
   let cluster: Cluster | undefined;
   afterEach(() => cluster?.close());
 

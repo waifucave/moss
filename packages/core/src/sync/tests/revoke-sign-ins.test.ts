@@ -164,13 +164,13 @@ async function signInEverything(k: Computer): Promise<void> {
 const SIGN_IN_IDS = [`named:${CODEX}`, `named:${XAI}`, PLUGIN_ID, MCP_ID];
 const heldOn = (k: Computer) => SIGN_IN_IDS.every((id) => k.signIns.stream.meta(id) !== undefined);
 
-const HEAD = "You removed a computer from your devices. It held copies of these keys and sign-ins: ";
-const TAIL = ". If that computer is no longer yours, change these keys and sign out of these sign-ins at their providers.";
+const HEAD = "You removed an environment from your devices. It held copies of these keys and sign-ins: ";
+const TAIL = ". If that environment is no longer yours, change these keys and sign out of these sign-ins at their providers.";
 const held = (k: Computer) => k.notices.filter((n) => n.kind === "keys-held-revoked");
 const SIGN_IN_NAMES = ["Codex sign-in", "xAI sign-in", `${PLUGIN_NAME} sign-in`, `${MCP_NAME} MCP sign-in`];
 
 describe("the person removes a computer: what it held is told once", () => {
-  test("the notice names each kind of sign-in and a key, by display name; the computer is in `where`, no id or value in the sentence", async () => {
+  test("the notice names each kind of sign-in and a key, by display name; the environment is in `where`, no id or value in the sentence", async () => {
     const w = await world(["Studio", "Laptop"]);
     const studio = w.get("Studio");
     const laptop = w.get("Laptop");
@@ -187,8 +187,8 @@ describe("the person removes a computer: what it held is told once", () => {
     const leaks = [...DUMMIES, MCP_HEX, studio.d.id, laptop.d.id, "Laptop", PLUGIN].filter((v) => n.text.includes(v));
     expect(leaks).toEqual([]);
     expect([...n.text].length).toBeLessThanOrEqual(400);
-    ev("notices of the kind on the revoking computer", held(studio).length);
-    ev("names of the revoked computer, an id or a value in the sentence", leaks.length > 0);
+    ev("notices of the kind on the revoking environment", held(studio).length);
+    ev("names of the revoked environment, an id or a value in the sentence", leaks.length > 0);
   });
 
   test("with the stores locked at the revocation, the sign-ins and keys are still named (what the streams hold)", async () => {
@@ -293,7 +293,7 @@ const OTHER_MCP = "mcp-oauth:1111222233334444";
 const mcpToken = (access: string) => encodeMcpOAuthTokenRecord({ v: 1, kind: "mcp-oauth", serverUrl: "https://other.example/mcp", issuer: "https://auth.example", accessToken: access, refreshToken: DUMMIES[3]!, expiresAt: Date.now() + 3_600_000, generation: 1 });
 const removedNotice = (k: Computer) => k.notices.filter((n) => n.kind === "keys-removed-revoked");
 
-describe("the removed computer removes the sign-in copies another computer wrote", () => {
+describe("the removed environment removes the sign-in copies another environment wrote", () => {
   test("Codex, xAI, a plugin's sign-in with its renewal material and an MCP sign-in with its registration and secret are removed, with the key; nothing is left of their roles", async () => {
     const w = await world(["Studio", "Laptop"]);
     const studio = w.get("Studio");
@@ -309,14 +309,14 @@ describe("the removed computer removes the sign-in copies another computer wrote
     const roles = await Bun.file(join(laptop.home, "sync", "sign-in-roles.json")).text();
     expect(SIGN_IN_IDS.filter((id) => roles.includes(id))).toEqual([]);
     expect(laptop.signIns.source.refresherOf(`named:${CODEX}`)).toBeUndefined();
-    ev("sign-in items left on the removed computer", Object.values(await present(laptop)).filter(Boolean).length);
+    ev("sign-in items left on the removed environment", Object.values(await present(laptop)).filter(Boolean).length);
     ev("role entries left", SIGN_IN_IDS.filter((id) => roles.includes(id)).length);
     // The sign-in stream is closed: nothing of it answers or syncs here any more, and the router renews none of them.
     expect(await laptop.signIns.router.renew(`named:${CODEX}`, { force: true })).toBe("none");
     expect(laptop.grants.n).toBe(0);
   });
 
-  test("a sign-in only this computer ever wrote is kept (and still renewed here); the one it made as a key too", async () => {
+  test("a sign-in only this environment ever wrote is kept (and still renewed here); the one it made as a key too", async () => {
     const w = await world(["Studio", "Laptop"]);
     const studio = w.get("Studio");
     const laptop = w.get("Laptop");
@@ -339,7 +339,7 @@ describe("the removed computer removes the sign-in copies another computer wrote
     ev("own sign-ins kept", 2);
   });
 
-  test("the last writer isn't the test: a sign-in made elsewhere that this computer renewed last is removed, and one it made that another computer wrote last", async () => {
+  test("the last writer isn't the test: a sign-in made elsewhere that this environment renewed last is removed, and one it made that another environment wrote last", async () => {
     const w = await world(["Studio", "Laptop"]);
     const studio = w.get("Studio");
     const laptop = w.get("Laptop");
@@ -370,7 +370,7 @@ describe("the removed computer removes the sign-in copies another computer wrote
     ev("(c) made here, never written elsewhere: kept", (await laptop.mcp.read(OTHER_MCP)) !== null);
   });
 
-  test("a third computer linked to the removed one keeps its sign-ins: the removals make no version, and nothing the removed one does after reaches it", async () => {
+  test("a third environment linked to the removed one keeps its sign-ins: the removals make no version, and nothing the removed one does after reaches it", async () => {
     const w = await world(["Studio", "Laptop", "Third"]);
     const studio = w.get("Studio");
     const laptop = w.get("Laptop");
@@ -390,7 +390,7 @@ describe("the removed computer removes the sign-in copies another computer wrote
     await laptop.signIns.stream.changed(`named:${XAI}`);
     await Bun.sleep(200);
     expect(JSON.parse((await third.named.get(XAI))!).accessToken).toBe(DUMMIES[4]);
-    ev("third computer's sign-ins kept", Object.values(await present(third)).filter(Boolean).length);
+    ev("third environment's sign-ins kept", Object.values(await present(third)).filter(Boolean).length);
   });
 
   test("after it, handing over and claiming do nothing and no role on disk changes", async () => {
@@ -459,8 +459,8 @@ describe("the removed computer removes the sign-in copies another computer wrote
   });
 });
 
-describe("the removed computer's notice names the keys and the sign-ins it removed", () => {
-  test("one notice, kind and computer as before, with the keys and the sign-ins named", async () => {
+describe("the removed environment's notice names the keys and the sign-ins it removed", () => {
+  test("one notice, kind and environment as before, with the keys and the sign-ins named", async () => {
     const w = await world(["Studio", "Laptop"]);
     const studio = w.get("Studio");
     const laptop = w.get("Laptop");
@@ -474,7 +474,7 @@ describe("the removed computer's notice names the keys and the sign-ins it remov
     expect(laptop.notices.filter((n) => n.kind.startsWith("keys-"))).toHaveLength(1);
     expect(laptop.notices.find((n) => n.kind === "keys-removed-revoked")).toEqual({
       kind: "keys-removed-revoked",
-      text: `This computer was removed from your devices on another of your computers, so the keys and sign-ins it had from your other computers were removed here: OpenAI API key, Codex sign-in, xAI sign-in, ${PLUGIN_NAME} sign-in, ${MCP_NAME} MCP sign-in.`,
+      text: `This environment was removed from your devices on another of your environments, so the keys and sign-ins it had from your other environments were removed here: OpenAI API key, Codex sign-in, xAI sign-in, ${PLUGIN_NAME} sign-in, ${MCP_NAME} MCP sign-in.`,
       where: { computer: studio.d.registry.self().computer ?? "Studio" },
     });
   });
@@ -491,7 +491,7 @@ describe("the removed computer's notice names the keys and the sign-ins it remov
     await waitFor(() => laptop.keys.stream.meta(`plugin:${PLUGIN}:${secret}`) !== undefined);
     await w.revoke("Studio", "Laptop");
     await waitFor(() => removedNotice(laptop).length > 0);
-    expect(removedNotice(laptop)[0]!.text).toBe(`This computer was removed from your devices on another of your computers, so the keys it had from your other computers were removed here: ${name}.`);
+    expect(removedNotice(laptop)[0]!.text).toBe(`This environment was removed from your devices on another of your environments, so the keys it had from your other environments were removed here: ${name}.`);
   });
 
   test("only sign-ins removed: the notice is there, naming them", async () => {
@@ -503,7 +503,7 @@ describe("the removed computer's notice names the keys and the sign-ins it remov
     await waitFor(async () => (await laptop.named.get(CODEX)) !== null);
     await w.revoke("Studio", "Laptop");
     await waitFor(() => removedNotice(laptop).length > 0);
-    expect(removedNotice(laptop)[0]!.text).toBe("This computer was removed from your devices on another of your computers, so the keys and sign-ins it had from your other computers were removed here: Codex sign-in.");
+    expect(removedNotice(laptop)[0]!.text).toBe("This environment was removed from your devices on another of your environments, so the keys and sign-ins it had from your other environments were removed here: Codex sign-in.");
   });
 
   test("many names: as many as fit within the notice's limit, then \"and N more\", the end of the sentence whole", async () => {
@@ -519,7 +519,7 @@ describe("the removed computer's notice names the keys and the sign-ins it remov
     const text = removedNotice(laptop)[0]!.text;
     expect([...text].length).toBeLessThanOrEqual(400);
     expect(/, and \d+ more\.$/.test(text)).toBe(true);
-    ev("characters in the removed computer's notice", [...text].length);
+    ev("characters in the removed environment's notice", [...text].length);
   });
 });
 

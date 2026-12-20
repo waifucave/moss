@@ -118,7 +118,7 @@ describe("MOSS's coding agent for an outside ACP client (daemon side)", () => {
     expect(acp.map((l) => l.dir)).toEqual(["out", "in"]);
   });
 
-  test("the client's folder must be a folder of this computer's home, under the fence", async () => {
+  test("the client's folder must be a folder of this environment's home, under the fence", async () => {
     const s = setup();
     const err = async (cwd: string) => s.service.open({ ...s.conn, connId: Math.floor(Math.random() * 1e9) }, { cwd }).then(() => undefined, (e: unknown) => e);
     expect(isContractError(await err("project1"), "invalid")).toBe(true);

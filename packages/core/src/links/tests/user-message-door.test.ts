@@ -38,8 +38,8 @@ async function setup(opts: { updateGate?: Parameters<typeof peerSessionMethods>[
   return { b, studio, laptop, relay, send, userInputs, c };
 }
 
-describe("the person's message to a bot that runs on another computer", () => {
-  test("it is taken once at the computer running the bot, and a resend with the same id lands nothing new", async () => {
+describe("the person's message to a bot that runs on another environment", () => {
+  test("it is taken once at the environment running the bot, and a resend with the same id lands nothing new", async () => {
     const t = await setup();
     const first = await t.send("b_alpha", { text: "ship it", clientMessageId: "m-ship" });
     expect(first.seq).toBeGreaterThanOrEqual(0);
@@ -50,7 +50,7 @@ describe("the person's message to a bot that runs on another computer", () => {
     expect(t.userInputs("b_alpha")[0]).toMatchObject({ input: { text: "ship it", device: t.laptop.id, relayed: { by: t.laptop.id } } });
   });
 
-  test("a coding session this computer runs takes it too, once; a side thread refuses it in its own words; an unknown session is not found", async () => {
+  test("a coding session this environment runs takes it too, once; a side thread refuses it in its own words; an unknown session is not found", async () => {
     const t = await setup();
     const first = await t.send("s_code", { text: "hello", clientMessageId: "m-code" });
     expect((await t.send("s_code", { text: "hello", clientMessageId: "m-code" }))).toEqual(first);
@@ -73,7 +73,7 @@ describe("the person's message to a bot that runs on another computer", () => {
     expect(t.userInputs("b_alpha")).toHaveLength(0);
   });
 
-  test("while that computer restarts for an update it answers busy with its reason, and nothing is taken", async () => {
+  test("while that environment restarts for an update it answers busy with its reason, and nothing is taken", async () => {
     const gate = {
       register: () => () => {}, onReopen: () => () => {},
       beforeTurn() { throw Object.assign(new Error("MOSS is restarting for an update"), { code: "daemon_shutting_down", reason: "update-restarting", retry: true }); },
@@ -106,15 +106,15 @@ describe("the person's message to a bot that runs on another computer", () => {
     expect(b.host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "user")).toHaveLength(1);
   });
 
-  test("a computer on an older MOSS (it has the delivery door, not this one) is read as older: refused in plain words, never asleep", async () => {
+  test("an environment on an older MOSS (it has the delivery door, not this one) is read as older: refused in plain words, never asleep", async () => {
     const t = await setup({ door: false });
     stops.push(mountSessionDelivery(t.studio.transport, t.studio.registry, async () => ({ disposition: "folded", seq: 1 })));
     const err = await t.send("b_alpha", { text: "hi", clientMessageId: "m-old" }).catch((e: unknown) => e);
     expect(isContractError(err, "refused")).toBe(true);
-    expect((err as ContractError).message).toBe("Not delivered: Studio's MOSS is older and can't take a message from another computer; update MOSS on Studio, then send it again");
+    expect((err as ContractError).message).toBe("Not delivered: Studio's MOSS is older and can't take a message from another environment; update MOSS on Studio, then send it again");
   });
 
-  test("a computer with no doors up at all is still asleep, with the draft kept", async () => {
+  test("an environment with no doors up at all is still asleep, with the draft kept", async () => {
     const t = await setup({ door: false });
     const err = await t.send("b_alpha", { text: "hi", clientMessageId: "m-down" }).catch((e: unknown) => e);
     expect(isContractError(err, "bot_asleep")).toBe(true);
@@ -156,7 +156,7 @@ describe("the person's message to a bot that runs on another computer", () => {
       const link = {
         request: (method: string, _p: unknown, x?: { timeoutMs?: number }) => new Promise<never>((_r, reject) => {
           asked.push({ method, timeoutMs: x?.timeoutMs ?? -1 });
-          if (method === "peer.session.send") setTimeout(() => reject(new ContractError("not_found", "this computer serves no `peer.session.send`")), o.afterMs);
+          if (method === "peer.session.send") setTimeout(() => reject(new ContractError("not_found", "this environment serves no `peer.session.send`")), o.afterMs);
           else setTimeout(() => reject(new ContractError("timeout", "no answer")), x?.timeoutMs ?? 60_000);
         }),
       };
@@ -179,7 +179,7 @@ describe("the person's message to a bot that runs on another computer", () => {
       const t = noDoor({ afterMs: 560 });
       const err = await t.relay.sendUser("Studio", "b_alpha", { message, device: "devlaptop000000000", sentAt: 5 }).catch((e: unknown) => e);
       expect(isContractError(err, "bot_asleep")).toBe(true);
-      expect((err as Error).message).toBe("can't reach Studio, the computer running the bot");
+      expect((err as Error).message).toBe("can't reach Studio, the environment running the bot");
       expect(t.asked.map((a) => a.method)).toEqual(["peer.session.send"]);
     });
   });

@@ -87,7 +87,7 @@ describe("startRoutedCall", () => {
     await expect(again.input("late")).rejects.toThrow(TOOL_INPUT_CLOSED);
   });
 
-  test("input sent before the command is registered with its link waits for it, however long the person takes to answer that computer's card", async () => {
+  test("input sent before the command is registered with its link waits for it, however long the person takes to answer that environment's card", async () => {
     const { door, state } = setup();
     const run = await door.startRoutedCall(call, { onOutput: () => {}, signal: new AbortController().signal });
     await until(() => state.ctxs.length === 1);
@@ -117,7 +117,7 @@ describe("startRoutedCall", () => {
     expect(await run.done).toEqual({ kind: "answered", text: "the link to Beta was lost; its command was stopped there", isError: true });
   });
 
-  test("the call's signal is the one the tree cancels on, and a computer that is off is told as any call is", async () => {
+  test("the call's signal is the one the tree cancels on, and an environment that is off is told as any call is", async () => {
     const { door, state } = setup();
     const stop = new AbortController();
     await door.startRoutedCall(call, { onOutput: () => {}, signal: stop.signal });
@@ -142,7 +142,7 @@ describe("patchFiles", () => {
     writeText: async (p) => { written.push(p); }, remove: async (p) => { written.push(`rm ${p}`); },
   });
 
-  test("the attached computer's files come with its folder; a write there passes this computer's floor first", async () => {
+  test("the attached environment's files come with its folder; a write there passes this environment's floor first", async () => {
     const written: string[] = [];
     const { door } = setup({ files: () => files(written), floor: (p) => (p.endsWith(".git/hooks/pre-commit") ? "that runs later outside the sandbox" : undefined) });
     const got = await door.patchFiles({ callId: "p1", computer: "Beta", folder: "home/Beta/proj" }, new AbortController().signal);
@@ -154,7 +154,7 @@ describe("patchFiles", () => {
     expect(written).toEqual(["home/Beta/proj/a.txt", "rm home/Beta/proj/a.txt"]);
   });
 
-  test("a path that is on another computer is refused before anything is written: the patch is for the computer it was made for", async () => {
+  test("a path that is on another environment is refused before anything is written: the patch is for the environment it was made for", async () => {
     const written: string[] = [];
     const { door } = setup({ files: () => files(written) });
     const got = await door.patchFiles({ callId: "p4", computer: "Beta", folder: "home/Beta/proj" }, new AbortController().signal);
@@ -166,7 +166,7 @@ describe("patchFiles", () => {
     expect(written).toEqual([]);
   });
 
-  test("a path is read as a Write reads it: an absolute one is the attached computer's disk, a relative one the folder's, a tree path itself", async () => {
+  test("a path is read as a Write reads it: an absolute one is the attached environment's disk, a relative one the folder's, a tree path itself", async () => {
     const { door } = setup({ files: () => files([]) });
     const got = await door.patchFiles({ callId: "p5", computer: "Beta", folder: "home/Beta/proj" }, new AbortController().signal);
     if (got.kind !== "files") throw new Error("expected files");
@@ -178,7 +178,7 @@ describe("patchFiles", () => {
     expect(() => got.resolve("home/Beta/proj", "home/Alpha/x.txt")).toThrow('this patch is for Beta; home/Alpha/x.txt is where this session runs: to patch it, pass environment_id: "Alpha" for that call');
   });
 
-  test("without tree files, or for this computer, it says so", async () => {
+  test("without tree files, or for this environment, it says so", async () => {
     expect((await setup().door.patchFiles({ callId: "p2", computer: "Beta", folder: "home/Beta/proj" }, new AbortController().signal)).kind).toBe("denied");
     const { door } = setup({ files: () => files([]) });
     expect((await door.patchFiles({ callId: "p3", computer: "Alpha", folder: "home/Alpha/x" }, new AbortController().signal)).kind).toBe("local");

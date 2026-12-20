@@ -21,7 +21,7 @@ function deps(): CapabilityDeps {
 const keys = (d: CapabilityDeps) => Object.keys(buildCapabilitiesFor(SESSION, d)).filter((k) => k.startsWith("moss__computer"));
 
 describe("computer use is offered only where its worker can start", () => {
-  test("on a computer without the macOS sandbox no computer-use server is built, legacy or not", () => {
+  test("on an environment without the macOS sandbox no computer-use server is built, legacy or not", () => {
     expect(keys({ ...deps(), computerUseAvailable: () => false })).toEqual([]);
     expect(keys({ ...deps(), computerUseAvailable: () => false, legacyComputer: () => true })).toEqual([]);
   });

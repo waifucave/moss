@@ -350,7 +350,7 @@ export function lateAgentDoors(handlers: Record<string, MossHandler>): LateAgent
   let mounted: string[] = [];
   let offRevoke: (() => void) | undefined;
   const revoked = new Listeners<{ sessionId: string; connection?: number }>();
-  const notUp = () => new MossRpcError(ERR.RETRY, "MOSS's coding agent isn't running on this computer yet: try again in a moment");
+  const notUp = () => new MossRpcError(ERR.RETRY, "MOSS's coding agent isn't running on this environment yet: try again in a moment");
   return {
     codeAgent: {
       open: async (conn, p) => {
@@ -365,7 +365,7 @@ export function lateAgentDoors(handlers: Record<string, MossHandler>): LateAgent
     },
     bridge: {
       gate: {
-        accept: async (token, sessionId, pid) => (agents ? agents.moss.bridge.gate.accept(token, sessionId, pid) : { ok: false, reason: "no agents are running on this computer" }),
+        accept: async (token, sessionId, pid) => (agents ? agents.moss.bridge.gate.accept(token, sessionId, pid) : { ok: false, reason: "no agents are running on this environment" }),
         release: (sessionId, connection) => agents?.moss.bridge.gate.release(sessionId, connection),
         onRevoke: (fn) => revoked.add(fn),
       },
@@ -390,7 +390,7 @@ export function lateAgentDoors(handlers: Record<string, MossHandler>): LateAgent
  *  card: no call ever runs unasked. */
 export const refuseUntilApprovals: CanUseTool = async () => ({
   behavior: "deny",
-  message: "This computer can't ask you about this call yet (approval cards aren't wired here), so it was refused.",
+  message: "This environment can't ask you about this call yet (approval cards aren't wired here), so it was refused.",
 });
 
 export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonParts> {
@@ -465,10 +465,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     const lateApprovals = lateBroker(() => broker);
     const cloudCards = new CloudCardDesk(input.approvals ?? lateApprovals);
     const cloudPairer = input.cloud && links
-      ? new CloudPairer({ pairing: links.pairing, door: () => node?.cloud?.door(), log: (line) => log(`[computers] ${line}`) })
+      ? new CloudPairer({ pairing: links.pairing, door: () => node?.cloud?.door(), log: (line) => log(`[environments] ${line}`) })
       : undefined;
     if (cloudPairer) closers.push(cloudPairer.start());
-    if (links && nodeLinks && input.node !== false) blocking("parts: the computer node made", () => {
+    if (links && nodeLinks && input.node !== false) blocking("parts: the environment node made", () => {
       // ── The computer node's own parts (lane J, `computers/node-parts.ts`) ──
       // Its terminals' card for a paste of several lines (through the approval broker, once there is one; until then
       // such a paste is refused with a reason), the broker's own record of a card a level raise hands over
@@ -519,7 +519,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         answers: { devices: nodeLinks.devices, mossHome: input.mossHome, clock: input.clock },
         ...(input.canSign ? { canSign: input.canSign } : {}),
         ...(input.fileIdKey ? { fileIdKey: input.fileIdKey } : {}),
-        log: (line) => log(`[computers] ${line}`),
+        log: (line) => log(`[environments] ${line}`),
         ...(input.notices === undefined ? {} : { holderNotice: (text: string, about: HolderNoticeAbout) => {
           input.notices?.add({ kind: about.what === "unchecked" ? "peer-folder-unchecked" : "peer-folder-not-moved", text, where: { computer: about.computer, folder: about.folder, ...(about.file === undefined ? {} : { file: about.file }) } });
         } }),
@@ -554,13 +554,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         mossHome: input.mossHome,
         bots: () => side?.bots.botsRunHere() ?? [],
         botPlacement: (bot) => side?.bots.computerFor(bot),
-        log: (line) => log(`[computers] ${line}`),
+        log: (line) => log(`[environments] ${line}`),
       });
       closers.push(() => n.close());
       // The terminal panel's methods for this computer's app (lane J's `appTerminals`): the node's terminals, the paste
       // card with them, the output to the connection that opened each one.
       if (input.coreEvent) {
-        const panel = appTerminals({ terminals: n.terminals, coreEvent: input.coreEvent, log: (line) => log(`[computers] ${line}`) });
+        const panel = appTerminals({ terminals: n.terminals, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`) });
         Object.assign(input.handlers, panel.handlers);
         closers.push(() => panel.close());
       }
@@ -614,7 +614,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // The node's first pass over the cloud computer folders ran as the node started, before this broker was there, and
       // its cards were unanswered. Ask again now that the person can be asked (a folder written while the daemon was
       // off, a delete card a restart cut off). Later passes follow the registry and the lease on their own.
-      if (n.cloud) void n.cloud.sync().catch((err: unknown) => log(`[computers] cloud computers: ${err instanceof Error ? err.message : String(err)}`));
+      if (n.cloud) void n.cloud.sync().catch((err: unknown) => log(`[environments] cloud computers: ${err instanceof Error ? err.message : String(err)}`));
     });
     // The loop turns between the node and the bot side, and again before the browser: each part's making is its own stretch.
     await nextTurn();
@@ -770,7 +770,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           return { sessionHooks: () => made.manager.sessionHooks(), close: () => made.close() };
         };
       } else if (a) {
-        log("[agents] not started: they need this computer's node (its links), and the bot side");
+        log("[agents] not started: they need this environment's node (its links), and the bot side");
       }
       // What this computer delivers to sessions other computers run waits here until they answer (links/outbox.ts).
       const outbox = links ? deliveryOutbox(links, input.mossHome, runner.self, log) : undefined;
@@ -879,7 +879,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           // The person's choice is kept but waits for that computer's bot side: told as an engine notice (its name in `where`), cleared when the bots move.
           let waitingNotice: string | undefined;
           handle.setWaitingNotice({
-            raise: (computer) => { waitingNotice = input.notices?.add({ kind: "bots-stay", text: "The computer you chose can't run your bots yet, so they stay where they are. They move when it can.", where: { computer } })?.id; },
+            raise: (computer) => { waitingNotice = input.notices?.add({ kind: "bots-stay", text: "The environment you chose can't run your bots yet, so they stay where they are. They move when it can.", where: { computer } })?.id; },
             clear: () => { if (waitingNotice !== undefined) input.notices?.dismiss(waitingNotice); waitingNotice = undefined; },
           });
           closers.push(() => handle.setWaitingNotice(undefined));
@@ -922,7 +922,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           history: (id, o) => s.host.history(id, o),
           length: (id) => s.host.length(id),
           localFolder: (root) => {
-            if (treeOf === undefined) return { reason: "This computer has no folder tree, so the session's folder can't be read." };
+            if (treeOf === undefined) return { reason: "This environment has no folder tree, so the session's folder can't be read." };
             let at: { computer: string; path: string };
             try { at = treeOf.resolve(root); } catch (err) { return { reason: `The session's folder can't be read here (${err instanceof Error ? err.message : String(err)}).` }; }
             if (at.computer !== runner.self) return { reason: `The session's folder is on ${at.computer}, so its changes are shown there.` };
@@ -1006,7 +1006,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           computer: here,
           log: (line) => log(`[browser] ${line}`),
           deliver: (owner, delivered) => (owner.kind === "bot"
-            ? (s.bots.has(owner.bot) ? s.bots.deliverTo(owner.bot, delivered) : Promise.reject(new Error(`the bot ${owner.bot} isn't on this computer`)))
+            ? (s.bots.has(owner.bot) ? s.bots.deliverTo(owner.bot, delivered) : Promise.reject(new Error(`the bot ${owner.bot} isn't on this environment`)))
             : s.host.deliver(owner.session, delivered)),
         });
         const off = br.service.onEvent((e) => handback.tabEvent(e));
@@ -1196,7 +1196,7 @@ export function lateBroker(current: () => MossApprovalBroker | undefined): Pick<
   return {
     request: async (r, o) => {
       const b = current();
-      if (!b) throw new ContractError("refused", "the approval cards aren't up on this computer yet");
+      if (!b) throw new ContractError("refused", "the approval cards aren't up on this environment yet");
       return b.request(r, o);
     },
     get: (id) => current()?.get(id),
@@ -1224,7 +1224,7 @@ export function lateApprovalBroker(ready: Promise<MossApprovalBroker | undefined
         signal?.removeEventListener("abort", aborted);
         f();
       };
-      const timer = setTimeout(() => done(() => reject(new ContractError("busy", "approvals aren't running on this computer yet; try again in a moment"))), waitMs);
+      const timer = setTimeout(() => done(() => reject(new ContractError("busy", "approvals aren't running on this environment yet; try again in a moment"))), waitMs);
       timer.unref?.();
       const aborted = () => done(() => reject(signal?.reason ?? new ContractError("cancelled", "the request was cancelled")));
       if (signal?.aborted) return aborted();
@@ -1235,7 +1235,7 @@ export function lateApprovalBroker(ready: Promise<MossApprovalBroker | undefined
   return {
     request: async (r, o) => {
       const b = await brokerSoon(o?.signal);
-      if (!b) throw new ContractError("refused", "the approval cards aren't up on this computer");
+      if (!b) throw new ContractError("refused", "the approval cards aren't up on this environment");
       return b.request(r, o);
     },
     get: (id) => current?.get(id),

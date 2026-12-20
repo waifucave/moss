@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Desktop notifications",
-  "description": "Shows your computer's own notifications when a bot messages you, needs your OK or has a question, while MOSS is not in front. They say who and what happened, never what was said.",
+  "description": "Shows your environment's own notifications when a bot messages you, needs your OK or has a question, while MOSS is not in front. They say who and what happened, never what was said.",
   "engines": { "moss": "^1.0.0" },
   "host": { "entry": "host/index.ts", "runtime": "bun" },
   "capabilities": ["bots.read"],
@@ -27,7 +27,7 @@
     "sounds": {
       "type": "boolean",
       "title": { "en": "Play sounds" },
-      "description": { "en": "Let your computer play its notification sound. Off, the banners show silently." },
+      "description": { "en": "Let your environment play its notification sound. Off, the banners show silently." },
       "default": true
     }
   },

@@ -28,7 +28,7 @@ export function computerMethods(deps: ComputerMethodsDeps): Record<string, Metho
   const { registry } = deps;
   const must = (name: string) => {
     const c = registry.get(name);
-    if (!c) throw new MethodError(ERR.NOT_FOUND, `no computer ${name}`);
+    if (!c) throw new MethodError(ERR.NOT_FOUND, `no environment ${name}`);
     return c;
   };
   return {
@@ -41,18 +41,18 @@ export function computerMethods(deps: ComputerMethodsDeps): Record<string, Metho
 
     // Lane PW: the person's own terminal only (the server checks the role and `userOnly`; this checks the terminal again).
     [M.computerPeerFolders.name]: handler(M.computerPeerFolders, (_p, ctx) => {
-      if (!inTerminal(ctx)) throw new MethodError(ERR.UNAUTHORIZED, "only the person's own terminal on this computer lists these folders");
+      if (!inTerminal(ctx)) throw new MethodError(ERR.UNAUTHORIZED, "only the person's own terminal on this environment lists these folders");
       const list = deps.peerFolders === undefined ? [] : deps.peerFolders.unchecked();
       return { unchecked: (list ?? []).map((u) => ({ path: u.path, why: u.why, at: u.at })), readable: list !== null };
     }),
     [M.computerPeerFoldersClear.name]: handler(M.computerPeerFoldersClear, (p, ctx) => {
-      if (!inTerminal(ctx)) throw new MethodError(ERR.UNAUTHORIZED, "only the person's own terminal on this computer clears these folders");
+      if (!inTerminal(ctx)) throw new MethodError(ERR.UNAUTHORIZED, "only the person's own terminal on this environment clears these folders");
       return { cleared: deps.peerFolders?.clearUnchecked(p.path) ?? false };
     }),
 
     [M.computerSetLevel.name]: handler(M.computerSetLevel, async (p, ctx): Promise<ChangeResult> => {
-      requireUser(ctx, "change a computer's level");
-      if (!("name" in p)) throw new MethodError(ERR.INVALID_PARAMS, "computer.setLevel names the computer");
+      requireUser(ctx, "change an environment's level");
+      if (!("name" in p)) throw new MethodError(ERR.INVALID_PARAMS, "computer.setLevel names the environment");
       const c = must(p.name);
       if (levelAbove(p.level, c.level)) {
         if (!inTerminal(ctx)) {
@@ -66,7 +66,7 @@ export function computerMethods(deps: ComputerMethodsDeps): Record<string, Metho
     }),
 
     [M.computerRename.name]: handler(M.computerRename, async (p, ctx): Promise<ChangeResult> => {
-      requireUser(ctx, "rename a computer");
+      requireUser(ctx, "rename an environment");
       await registry.rename(must(p.name).name, p.to);
       return { applied: true };
     }),

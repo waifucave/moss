@@ -85,7 +85,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(transcript).toContain("moss-code");
   });
 
-  test("a MOSS coding session records how it picks its computer when it is first made, and, attached, where it starts: its delegating bot's computer", async () => {
+  test("a MOSS coding session records how it picks its environment when it is first made, and, attached, where it starts: its delegating bot's environment", async () => {
     const attached = make(spawn, { durableHost: true, shellMode: () => "attached", attachedOf: (session) => (session === "s_alpha" ? "dev_beta_0000" : undefined) });
     const r = await attached.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "A", prompt: "hello", model: MODEL });
     expect(attached.host.get(r.sessionId)).toMatchObject({ shellMode: "attached", attachedComputer: "dev_beta_0000" });
@@ -204,7 +204,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     for (const fn of listeners) fn();
   }, 60_000);
 
-  test("it lists as an ACP backend of this computer, sandboxed, at the SDK's version", async () => {
+  test("it lists as an ACP backend of this environment, sandboxed, at the SDK's version", async () => {
     const w = make(spawn);
     const methods = agentMethods({ manager: w.manager, backends: () => [new MossCodeBackend({ clock: { now: () => 0 } as never, defaultModel: () => MODEL, baseOptions: baseOptionsFor(w.mossHome, spawn), sandboxReady: SANDBOX_READY })], computer: "Studio", localDevice: () => "a".repeat(32) });
     const view = (await methods["agent.backends"]!({}, { caller: { kind: "user", client: "app" } })) as { backends: Record<string, unknown>[] };

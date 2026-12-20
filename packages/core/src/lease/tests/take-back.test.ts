@@ -51,8 +51,8 @@ async function pair(realBeta: boolean) {
 /** The person made Beta the main later: its claim reaches Alpha. */
 const claimBeta = async (w: Awaited<ReturnType<typeof pair>>) => (await w.beta.transport.connect(w.alpha.id)).notify(LEASE_LINK.main, { at: Date.now() + 1_000 });
 
-describe("after the bots were handed to a computer (no handshake)", () => {
-  test("a computer that says it can't run them after all (not ready when asked again): the holder takes them back", async () => {
+describe("after the bots were handed to an environment (no handshake)", () => {
+  test("an environment that says it can't run them after all (not ready when asked again): the holder takes them back", async () => {
     const w = await pair(false);
     let answers = 0;
     w.beta.transport.handle(LEASE_LINK.ready, () => ({ ready: ++answers === 1 }));
@@ -75,7 +75,7 @@ describe("after the bots were handed to a computer (no handshake)", () => {
     expect({ runs: w.a.lease.canAct(), unconfirmed: w.a.coordinator.handOverUnconfirmed() }).toEqual({ runs: false, unconfirmed: true });
   }, 40_000);
 
-  test("a computer that confirms it runs them ends the wait: nothing is asked, taken back or shown as paused", async () => {
+  test("an environment that confirms it runs them ends the wait: nothing is asked, taken back or shown as paused", async () => {
     const w = await pair(true);
     w.b!.setCanRun(() => true);
     await claimBeta(w).catch(() => undefined);
@@ -85,7 +85,7 @@ describe("after the bots were handed to a computer (no handshake)", () => {
     expect({ alpha: w.a.lease.canAct(), beta: w.b!.lease.canAct(), unconfirmed: w.a.coordinator.handOverUnconfirmed() }).toEqual({ alpha: false, beta: true, unconfirmed: false });
   }, 40_000);
 
-  test("the link drops while the hand-over is unconfirmed: the chosen computer, now a lost peer, starts them itself, and when the link returns the wait clears by itself", async () => {
+  test("the link drops while the hand-over is unconfirmed: the chosen environment, now a lost peer, starts them itself, and when the link returns the wait clears by itself", async () => {
     const w = await pair(true);
     w.b!.setCanRun(() => true);
     // A's hand-back cuts the link just before it releases, so B never hears the take and A never hears B say it runs them.
@@ -160,7 +160,7 @@ describe("after the bots were handed to a computer (no handshake)", () => {
     expect(both).toBe(0);
   }, 60_000);
 
-  test("a computer that holds the bots and is asked whether it is ready tells the asker it runs them (what confirms a hand-over whose announcement came too early)", async () => {
+  test("an environment that holds the bots and is asked whether it is ready tells the asker it runs them (what confirms a hand-over whose announcement came too early)", async () => {
     const w = await pair(true);
     w.b!.setCanRun(() => true);
     await w.b!.coordinator.chooseSelf();

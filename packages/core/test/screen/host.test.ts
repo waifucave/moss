@@ -92,7 +92,7 @@ describe("a viewer watches a display", () => {
     expect(s.helper.ops("start")).toHaveLength(1);
   });
 
-  test("the displays list is empty with a reason when there is no helper, and a watch is refused as not on this computer yet", async () => {
+  test("the displays list is empty with a reason when there is no helper, and a watch is refused as not on this environment yet", async () => {
     const transport = new FakeTransport();
     const host = new ScreenHost({ helper: { unavailable: "screen control isn't on Windows yet" }, transport });
     hosts.push(host);
@@ -100,7 +100,7 @@ describe("a viewer watches a display", () => {
     const refused = await host.watch({ device: A, display: 1 }).catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(ScreenError);
     expect((refused as ScreenError).code).toBe("unavailable");
-    expect((refused as ScreenError).message).toContain("not on this computer yet");
+    expect((refused as ScreenError).message).toContain("not on this environment yet");
     expect(transport.connected).toEqual([]);
   });
 
@@ -125,7 +125,7 @@ describe("a viewer watches a display", () => {
     expect(listed.reason).toContain("didn't start");
   });
 
-  test("a display this computer doesn't have is refused before anything is opened", async () => {
+  test("a display this environment doesn't have is refused before anything is opened", async () => {
     const s = setup();
     const refused = await s.host.watch({ device: A, display: 9 }).catch((e: unknown) => e);
     expect((refused as ScreenError).code).toBe("no_display");

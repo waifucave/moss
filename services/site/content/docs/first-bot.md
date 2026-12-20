@@ -18,7 +18,7 @@ Say hello, or give her a job straight away.
 3. Pick the model it should use, from the ones you have set up.
 4. Press **Make**.
 
-The bot's face is made from its name when you make it: a shape, a colour, a pair of eyes and a temper. It keeps those four, on every computer, even if you rename it. If you'd like a different look, you can change any of the four in the bot's settings.
+The bot's face is made from its name when you make it: a shape, a colour, a pair of eyes and a temper. It keeps those four, on every environment, even if you rename it. If you'd like a different look, you can change any of the four in the bot's settings.
 
 A new bot uses your default model unless you pick another. If no model is set up yet, MOSS says so, and you add one in Settings first.
 
@@ -44,7 +44,7 @@ Before a bot does something its level doesn't let it do alone, such as deleting 
 
 Ask in your own words: *"Every weekday at 9, sort my Downloads folder and tell me what you moved."* The bot writes itself a routine. Each time it runs, it works in a side thread of its own, so it never gets in the way of your conversation, and posts a short result into the conversation when it's done.
 
-A routine can also start when a webhook arrives. A routine runs at the level of the computer it runs on, unless you OK a higher one when the bot asks.
+A routine can also start when a webhook arrives. A routine runs at the level of the environment it runs on, unless you OK a higher one when the bot asks.
 
 ## The side panel
 
@@ -58,7 +58,7 @@ The button at the top right of the conversation opens the bot's side panel.
 
 ## Its memory
 
-Each bot keeps notes for itself in a memory folder of its own: an index file, `MEMORY.md`, that links to the rest. It reads and writes them like any other files; there is no special memory tool. Its memory goes with it to your other computers; its background agents' transcripts stay on the computer that ran them.
+Each bot keeps notes for itself in a memory folder of its own: an index file, `MEMORY.md`, that links to the rest. It reads and writes them like any other files; there is no special memory tool. Its memory goes with it to your other environments; its background agents' transcripts stay on the environment that ran them.
 
 You can read everything a bot keeps in its settings, on the **Memory** tab. To change what it remembers, tell it.
 
@@ -70,7 +70,7 @@ Open a bot's settings from the side panel's settings button, the settings button
 
 When you're done with a bot, **Archive** puts it away. Nothing is deleted: its conversation, memory and routines come back with it when you bring it back from Settings.
 
-To delete instead, open the bot's settings, on the **Archive and delete** tab: under **Delete**, **Delete the conversation with** and its name empties its conversation, and **Delete** and its name deletes the bot. A card says what goes and what stays before anything is deleted, and it can't be undone. Deleting removes it from this computer only: your other computers keep their copies until you delete it there too. [Archiving and deleting](/docs/archiving/#deleting) has more.
+To delete instead, open the bot's settings, on the **Archive and delete** tab: under **Delete**, **Delete the conversation with** and its name empties its conversation, and **Delete** and its name deletes the bot. A card says what goes and what stays before anything is deleted, and it can't be undone. Deleting removes it from this environment only: your other environments keep their copies until you delete it there too. [Archiving and deleting](/docs/archiving/#deleting) has more.
 
 ## Talking out loud
 

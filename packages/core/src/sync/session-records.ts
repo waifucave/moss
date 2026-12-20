@@ -184,7 +184,7 @@ export class SessionRecordSync {
             if (this.#firstSynced.has(v.peer)) return;
             this.#firstSynced.add(v.peer);
             const d = this.#o.registry.get(v.peer);
-            this.#log(`first sync with ${d?.computer ?? d?.name ?? "a paired computer"} done (${records} records, ${((Date.now() - began) / 1000).toFixed(1)} s)`);
+            this.#log(`first sync with ${d?.computer ?? d?.name ?? "a paired environment"} done (${records} records, ${((Date.now() - began) / 1000).toFixed(1)} s)`);
           }, (e: unknown) => this.#log(`catching up from ${v.peer}: ${errText(e)}`));
           void this.#sendAllLate();
         }
@@ -466,7 +466,7 @@ export class SessionRecordSync {
         }
       }
       const aside = this.#o.host.setAside(id, from, { from: peer });
-      this.#log(`session ${id}: its log here parted from ${peer}'s at ${from}; ${aside.length} record(s) set aside for the computer running it`);
+      this.#log(`session ${id}: its log here parted from ${peer}'s at ${from}; ${aside.length} record(s) set aside for the environment running it`);
       this.#forking.delete(id);
       // The writer's records from there.
       for (;;) {
@@ -519,7 +519,7 @@ export class SessionRecordSync {
             const runner = this.#o.registry.list().find((d) => d.computer === view.computer && d.runsCore && d.revokedAt === undefined);
             if (!runner) {
               // Kept here, shown in the conversation meanwhile; sent once a paired computer of that name is known.
-              this.#lateSaid(id, `session ${id}: what this computer set aside waits: no paired computer here is ${view.computer}, the one it names as running it`);
+              this.#lateSaid(id, `session ${id}: what this environment set aside waits: no paired environment here is ${view.computer}, the one it names as running it`);
               again = true;
               return;
             }
@@ -527,13 +527,13 @@ export class SessionRecordSync {
             try {
               link = await this.#o.transport.connect(runner.id);
             } catch (err) {
-              this.#lateSaid(id, `session ${id}: what this computer set aside waits: ${view.computer} can't be reached (${errText(err)}); sent when it can`);
+              this.#lateSaid(id, `session ${id}: what this environment set aside waits: ${view.computer} can't be reached (${errText(err)}); sent when it can`);
               again = true;
               return;
             }
             const r = await link.request<{ ok: boolean; reason?: string }>("sync.push", { stream: `${PREFIX}${id}`, late: true, earlierId: e.id, entries: records.map((rec) => this.#entry(rec, undefined)) });
             if (!r.ok) {
-              this.#lateSaid(id, `session ${id}: ${view.computer} didn't take what this computer set aside (${r.reason ?? "refused"}); trying again: ${lateRefusalWhy(r.reason)}; kept and shown here meanwhile`);
+              this.#lateSaid(id, `session ${id}: ${view.computer} didn't take what this environment set aside (${r.reason ?? "refused"}); trying again: ${lateRefusalWhy(r.reason)}; kept and shown here meanwhile`);
               again = true;
               return;
             }
@@ -544,7 +544,7 @@ export class SessionRecordSync {
       this.#lateTries.delete(id);
       this.#lateSaidLast.delete(id);
     } catch (err) {
-      this.#lateSaid(id, `session ${id}: sending what this computer set aside failed (${errText(err)}); trying again`);
+      this.#lateSaid(id, `session ${id}: sending what this environment set aside failed (${errText(err)}); trying again`);
       again = true;
     } finally {
       this.#sendingLate.delete(id);
@@ -585,8 +585,8 @@ export class SessionRecordSync {
       return { ok: false, reason };
     };
     const view = this.#o.host.get(id);
-    if (!view) return no("refused", "this computer doesn't hold that session");
-    if (view.computer !== this.#o.computer()) return no("not_runner", `this computer reads ${view.computer} as running it`);
+    if (!view) return no("refused", "this environment doesn't hold that session");
+    if (view.computer !== this.#o.computer()) return no("not_runner", `this environment reads ${view.computer} as running it`);
     const records: SessionRecord[] = [];
     for (const e of entries) {
       const r = e?.payload?.record;
@@ -594,7 +594,7 @@ export class SessionRecordSync {
       records.push(r);
     }
     const computer = this.#o.registry.get(from)?.computer;
-    if (computer === undefined) return no("refused", "the sender isn't a paired computer here");
+    if (computer === undefined) return no("refused", "the sender isn't a paired environment here");
     try {
       // The run's id names its one "Earlier on <computer>" note there, however many pages it comes in.
       this.#o.host.appendLate(id, records, { from, computer, ...(earlierId !== undefined && earlierId.length <= 128 ? { earlierId } : {}) });
@@ -617,7 +617,7 @@ export class SessionRecordSync {
   }
 
   #mustBeComputer(id: string): void {
-    if (!this.#isComputer(id)) throw new ContractError("refused", "only a paired computer syncs");
+    if (!this.#isComputer(id)) throw new ContractError("refused", "only a paired environment syncs");
   }
 
   #log(line: string): void {
@@ -629,7 +629,7 @@ export class SessionRecordSync {
  *  answers `refused` also when it runs the session but hasn't opened it yet: it takes them once it has. */
 function lateRefusalWhy(reason: string | undefined): string {
   switch (reason) {
-    case "not_runner": return "it reads another computer as running the session";
+    case "not_runner": return "it reads another environment as running the session";
     case "busy": return "a turn of the session is running there; they go in when it ends";
     case "not_found": return "it doesn't hold the session";
     case "invalid": return "it found them malformed";

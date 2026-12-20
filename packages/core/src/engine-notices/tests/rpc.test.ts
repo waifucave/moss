@@ -17,7 +17,7 @@ function setup() {
   homes.push(h);
   const store = new EngineNoticeStore({ home: h });
   store.add({ kind: "two-relays", text: "Two relays are on." });
-  store.add({ kind: "peer-folder-unchecked", text: "A folder of another computer was not checked.", where: { computer: "Studio", folder: "/Users/a/Docs", file: "/Users/a/Docs/plan.txt" } });
+  store.add({ kind: "peer-folder-unchecked", text: "A folder of another environment was not checked.", where: { computer: "Studio", folder: "/Users/a/Docs", file: "/Users/a/Docs/plan.txt" } });
   return { store, methods: noticeMethods({ store }) };
 }
 const call = (m: ReturnType<typeof setup>["methods"], name: string, caller: Caller, params: unknown = {}) => Promise.resolve(m[name]!(params, { caller }));
@@ -34,7 +34,7 @@ describe("who may call the notices", () => {
     }
   });
 
-  test("a paired computer's call (peer.call): web and peer are refused; a phone's own role is judged as every phone door is (the person's signed answer)", () => {
+  test("a paired environment's call (peer.call): web and peer are refused; a phone's own role is judged as every phone door is (the person's signed answer)", () => {
     for (const role of ["web", "peer"]) for (const m of NOTICE_METHODS) expect(peerCallVerdict(m, role, { kind: "user" })).toBe("refused");
     for (const m of NOTICE_METHODS) expect(peerCallVerdict(m, "remote", { kind: "user" })).toBe("needs-answer");
   });

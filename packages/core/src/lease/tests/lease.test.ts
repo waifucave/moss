@@ -39,7 +39,7 @@ describe("MainLease beyond the contract", () => {
     expect(lease.isStale(1, "group:g2")).toBe(false);
   });
 
-  test("a lease held by a group member this computer doesn't know reads as held, by no device it can name, never as lapsed", async () => {
+  test("a lease held by a group member this environment doesn't know reads as held, by no device it can name, never as lapsed", async () => {
     const clock = new FakeClock();
     const lease = new MainLease({
       self: "studio", clock,
@@ -215,7 +215,7 @@ describe("MainLease beyond the contract", () => {
     expect([studio.canAct(), studio.outlasting()]).toEqual([false, undefined]);
   });
 
-  test("another computer names the record's holder past its end only while the exception holds there, judged from the record's end on its own clock, less the margin", async () => {
+  test("another environment names the record's holder past its end only while the exception holds there, judged from the record's end on its own clock, less the margin", async () => {
     const clock = new FakeClock();
     const service = new MemoryLeaseService(clock);
     let linked = true;
@@ -241,7 +241,7 @@ describe("MainLease beyond the contract", () => {
     expect(laptop.outlasting()).toBeUndefined();
   });
 
-  test("a wake, a released record and a new tenure each end another computer's naming of the old holder", async () => {
+  test("a wake, a released record and a new tenure each end another environment's naming of the old holder", async () => {
     const clock = new FakeClock();
     const service = new MemoryLeaseService(clock);
     const studio = memoryLease(service, { self: "studio", clock, mayOutlast: () => true });

@@ -262,12 +262,12 @@ describe("the sidebar lists its sessions again when the first listing fails", ()
   });
 });
 
-describe("the link to the main computer", () => {
+describe("the link to the main environment", () => {
   const laptop = computerView("Laptop", { device: "d1", link: "self", isMain: false });
   const studio = (extra: Partial<ComputerView>) => computerView("Studio", { device: "d2", link: "lan", isMain: true, ...extra });
   const banner = () => screen.queryByText(/Paused: can't reach/);
 
-  test("the main computer offline shows its name, and the banner goes when it is back", async () => {
+  test("the main environment offline shows its name, and the banner goes when it is back", async () => {
     let push: (c: ComputerView) => void = () => undefined;
     await mount(undefined, { computers: [laptop, studio({ state: "offline" })], onComputers: (l) => { push = l; } });
     expect(banner()?.textContent).toContain("Studio");
@@ -295,7 +295,7 @@ describe("the link to the main computer", () => {
     expect(banner()).toBeNull();
   });
 
-  test("a single computer that is its own main shows none", async () => {
+  test("a single environment that is its own main shows none", async () => {
     await mount(undefined, { computers: [computerView("Studio", { device: "d1", link: "self", isMain: true })] });
     expect(banner()).toBeNull();
   });

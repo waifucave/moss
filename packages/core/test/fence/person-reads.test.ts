@@ -88,7 +88,7 @@ describe("what can't be held is said", () => {
     expect(linux.partial.map((p) => p.why)).toEqual(["linux-pattern", "plugins-unfenced"]);
     expect(linux.partial[0]!.rule).toBe("Read(**/.env)");
     expect(linux.partial[0]!.say).toContain("only inside the folders they can write");
-    expect(linux.partial[0]!.say).toContain("another of your computers");
+    expect(linux.partial[0]!.say).toContain("another of your environments");
     expect(linux.partial[1]!.say).toContain("plugins start");
     expect(rules(["Read(**/.env)"], { os: "macos" }).partial).toEqual([]);
   });
@@ -132,7 +132,7 @@ describe("the forms that name nothing, and the Windows commands", () => {
     const pat = d.partial.filter((p) => p.why === "windows-pattern");
     expect(pat.map((p) => p.rule)).toEqual(["Read(**/.env)"]);
     expect(pat[0]!.say).toContain("only inside the folders they can write");
-    expect(pat[0]!.say).toContain("a command another of your computers runs here");
+    expect(pat[0]!.say).toContain("a command another of your environments runs here");
     expect(rules(["Read(~/a/**)"], { os: "macos" }).partial.some((p) => p.why === "windows-pattern")).toBe(false);
     expect(rules([], { os: "windows" }).partial).toEqual([]);
     // A home called `pat (x)`: the place is the folder as it is (the runtime's mapping escaped the parentheses and its backslashes are separators too).

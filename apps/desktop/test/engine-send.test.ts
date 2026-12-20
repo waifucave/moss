@@ -5,7 +5,7 @@ import { ENGINE_SAID, engineSentence, requestUserSend } from "../src/main/ui/eng
 import { LayerError } from "../src/main/ui/runtime";
 import { RpcCallError } from "../src/main/protocol/client";
 
-const OLDER = "Not delivered: Studio's MOSS is older and can't take a message from another computer; update MOSS on Studio, then send it again";
+const OLDER = "Not delivered: Studio's MOSS is older and can't take a message from another environment; update MOSS on Studio, then send it again";
 const OFF = "Not delivered: Studio is off";
 
 /** A client whose `user.send` is refused as the engine answers it (the JSON-RPC code, the sentence, the contract code in `data`). */
@@ -22,16 +22,16 @@ async function sendError(client: Parameters<typeof requestUserSend>[0]): Promise
 }
 
 describe("the engine's refusal of a send", () => {
-  test("an older MOSS on the other computer is passed on as the engine's words", async () => {
+  test("an older MOSS on the other environment is passed on as the engine's words", async () => {
     const err = await sendError(refusing(-32600, OLDER, "refused"));
     expect(err).toBeInstanceOf(LayerError);
     expect(err.message).toBe(`${ENGINE_SAID}${OLDER}`);
   });
-  test("a computer that is off is passed on as the engine's words", async () => {
+  test("an environment that is off is passed on as the engine's words", async () => {
     const err = await sendError(refusing(-32013, OFF, "computer_offline"));
     expect(err.message).toBe(`${ENGINE_SAID}${OFF}`);
   });
-  test("a session another computer runs is passed on as the engine's words (send it there)", async () => {
+  test("a session another environment runs is passed on as the engine's words (send it there)", async () => {
     const ELSEWHERE = "Not delivered: Docs site study notes runs on Studio; send it there.";
     const err = await sendError(refusing(-32600, ELSEWHERE, "not_main"));
     expect(err.message).toBe(`${ENGINE_SAID}${ELSEWHERE}`);

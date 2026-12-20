@@ -57,8 +57,8 @@ function onceById() {
   return { taken, take };
 }
 
-describe("the outbox for other computers' sessions", () => {
-  test("a message to a session on the other computer is taken there, and the sender gets its answer", async () => {
+describe("the outbox for other environments' sessions", () => {
+  test("a message to a session on the other environment is taken there, and the sender gets its answer", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
     stops.push(() => c.close());
     const studio = c.devices.get("Studio")!;
@@ -75,7 +75,7 @@ describe("the outbox for other computers' sessions", () => {
     expect(outbox.waiting).toBe(0);
   });
 
-  test("a routine's result sent while the other computer is off is held, and arrives once when it comes back, in order", async () => {
+  test("a routine's result sent while the other environment is off is held, and arrives once when it comes back, in order", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
     stops.push(() => c.close());
     const studio = c.devices.get("Studio")!;
@@ -107,7 +107,7 @@ describe("the outbox for other computers' sessions", () => {
     expect(entries(dir)).toEqual([]);
   });
 
-  test("a message to a computer whose doors aren't up yet (it is starting) lands once they are, within the window", async () => {
+  test("a message to an environment whose doors aren't up yet (it is starting) lands once they are, within the window", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
     stops.push(() => c.close());
     const studio = c.devices.get("Studio")!;
@@ -172,7 +172,7 @@ describe("the outbox for other computers' sessions", () => {
     expect(sent).toEqual(["d_fixed0123456789"]);
   });
 
-  test("a held report is kept across a restart and goes when the computer is back; a stop is never kept", async () => {
+  test("a held report is kept across a restart and goes when the environment is back; a stop is never kept", async () => {
     const dir = tempDir();
     const away: DeliverySender = { deliver: async () => { throw new ContractError("offline", "away"); }, stop: async () => { throw new ContractError("offline", "away"); } };
     const first = new LinkOutbox({ dir, now: () => clock.now(), send: away, answerWaitMs: 500, offlineWindowMs: 50, retryFirstMs: 20 });
@@ -224,7 +224,7 @@ describe("the outbox for other computers' sessions", () => {
     expect(outbox.waiting).toBe(0);
   });
 
-  test("a session that ended there holds nothing back: the next message to that computer goes at once", async () => {
+  test("a session that ended there holds nothing back: the next message to that environment goes at once", async () => {
     const got: string[] = [];
     const send: DeliverySender = {
       deliver: async (_c, s, i) => {
@@ -304,7 +304,7 @@ describe("the outbox for other computers' sessions", () => {
     expect(ids[0]).toMatch(/^h_[A-Za-z0-9_-]{43}$/);
   });
 
-  test("a stop to a computer that stays off is refused at the window's end, saying the session may still be running there; a stop carries the copy's length", async () => {
+  test("a stop to an environment that stays off is refused at the window's end, saying the session may still be running there; a stop carries the copy's length", async () => {
     const seen: (number | undefined)[] = [];
     let open = false;
     const send: DeliverySender = {
@@ -342,7 +342,7 @@ describe("the outbox for other computers' sessions", () => {
     expect(entries(dir)).toHaveLength(1);
   });
 
-  test("a message whose session now runs here goes to this computer's own host", async () => {
+  test("a message whose session now runs here goes to this environment's own host", async () => {
     const send: DeliverySender = { deliver: async () => { throw new ContractError("offline", "away"); }, stop: async () => ({ stopped: false }) };
     const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, retryFirstMs: 20, answerWaitMs: 300 });
     stops.push(() => outbox.close());
@@ -360,7 +360,7 @@ describe("the outbox for other computers' sessions", () => {
     expect(local).toEqual(["b_alpha"]);
   });
 
-  test("TaskStop of a session on the other computer stops it there; a bot's conversation is never stopped from another computer", async () => {
+  test("TaskStop of a session on the other environment stops it there; a bot's conversation is never stopped from another environment", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
     stops.push(() => c.close());
     const studio = c.devices.get("Studio")!;
@@ -383,7 +383,7 @@ describe("the outbox for other computers' sessions", () => {
   });
 });
 
-describe("a computer that is off: a message fails, a report is held", () => {
+describe("an environment that is off: a message fails, a report is held", () => {
   /** Studio and Laptop on the in-memory network, Studio's door taking each delivery once by its id, and Laptop's outbox. */
   async function pair(o: { windowMs: number }) {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
@@ -404,7 +404,7 @@ describe("a computer that is off: a message fails, a report is held", () => {
     return { c, studio, r, dir, outbox, told };
   }
 
-  test("a message to a session on a computer that is off comes back Not delivered within the window and nothing is left in the outbox", async () => {
+  test("a message to a session on an environment that is off comes back Not delivered within the window and nothing is left in the outbox", async () => {
     const p = await pair({ windowMs: 2_000 });
     p.c.net.partition(p.studio.key.publicKey);
     const at = Date.now();
@@ -428,7 +428,7 @@ describe("a computer that is off: a message fails, a report is held", () => {
     expect(p.outbox.waiting).toBe(0);
   });
 
-  test("a message to a computer that comes back within the window lands once", async () => {
+  test("a message to an environment that comes back within the window lands once", async () => {
     const p = await pair({ windowMs: 5_000 });
     p.c.net.partition(p.studio.key.publicKey);
     const sent = p.outbox.deliver("Studio", "c_studio1", msg("hello again"));
@@ -442,7 +442,7 @@ describe("a computer that is off: a message fails, a report is held", () => {
     expect(entries(p.dir)).toEqual([]);
   });
 
-  test("a routine's result to an off computer is held past the window and delivered once when it returns", async () => {
+  test("a routine's result to an off environment is held past the window and delivered once when it returns", async () => {
     const p = await pair({ windowMs: 100 });
     p.c.net.partition(p.studio.key.publicKey);
     expect(await p.outbox.deliver("Studio", "b_alpha", routine("3 issues found"))).toEqual({ disposition: "queued", seq: 0, waitingFor: "Studio" });
@@ -459,7 +459,7 @@ describe("a computer that is off: a message fails, a report is held", () => {
     expect(p.told).toEqual([]);
   });
 
-  test("a finished agent's report to an off computer is held past the window and delivered once when it returns", async () => {
+  test("a finished agent's report to an off environment is held past the window and delivered once when it returns", async () => {
     const p = await pair({ windowMs: 100 });
     p.c.net.partition(p.studio.key.publicKey);
     const agentReport = { from: "task-notification", agent: "agent_abcdef", backend: "fake", stopReason: "end_turn", text: "The build passed.", transcript: "t", deliveryId: "engine:report:agent_abcdef:7" } as DeliveredInput;
@@ -475,7 +475,7 @@ describe("a computer that is off: a message fails, a report is held", () => {
     expect(p.r.taken.map((t) => t.text)).toEqual(["The build passed.", "The report of your agent."]);
   });
 
-  test("a message found on the drive at a start is refused only if its computer is off past the window; one for a computer that is on goes, and a report is held", async () => {
+  test("a message found on the drive at a start is refused only if its environment is off past the window; one for an environment that is on goes, and a report is held", async () => {
     const dir = tempDir();
     // Its engine stopped while its tries were out (a crash leaves them on the drive).
     const hang: DeliverySender = { deliver: () => new Promise<never>(() => {}), stop: () => new Promise<never>(() => {}) };
@@ -508,7 +508,7 @@ describe("a computer that is off: a message fails, a report is held", () => {
     expect(b.list().map((e) => e.session)).toEqual(["b_alpha"]);
   });
 
-  test("a message found on the drive at a start that waits on a busy lane for a computer that is on stays queued", async () => {
+  test("a message found on the drive at a start that waits on a busy lane for an environment that is on stays queued", async () => {
     const dir = tempDir();
     const busy: DeliverySender = { deliver: async () => { throw new ContractError("busy", "the copy hasn't arrived yet"); }, stop: async () => ({ stopped: true }) };
     const a = new LinkOutbox({ dir, now: () => clock.now(), send: busy, answerWaitMs: 50, retryFirstMs: 60_000 });
@@ -524,7 +524,7 @@ describe("a computer that is off: a message fails, a report is held", () => {
     expect(told).toEqual([]);
   });
 
-  test("an answer lost in flight, then the computer off past the window: Not confirmed, never Not delivered, and nothing is sent again when it returns", async () => {
+  test("an answer lost in flight, then the environment off past the window: Not confirmed, never Not delivered, and nothing is sent again when it returns", async () => {
     const r = onceById();
     let calls = 0;
     let back = false;
@@ -627,7 +627,7 @@ describe("a stop that waited", () => {
   });
 });
 
-describe("the link's doors take only a paired computer's own requests", () => {
+describe("the link's doors take only a paired environment's own requests", () => {
   /** The door's handler, called as the link would with an authenticated peer device. */
   function door(mount: (t: { handle(method: string, fn: (p: unknown, from: string) => unknown): () => void }) => () => void) {
     let fn: ((p: unknown, from: string) => unknown) | undefined;
@@ -641,7 +641,7 @@ describe("the link's doors take only a paired computer's own requests", () => {
   };
   const registry = { get: (id: string) => devices[id] as never };
 
-  test("a computer that isn't paired, a revoked one, a phone, or one naming another computer can't deliver or stop", async () => {
+  test("an environment that isn't paired, a revoked one, a phone, or one naming another environment can't deliver or stop", async () => {
     const taken: string[] = [];
     const deliver = door((t) => mountSessionDelivery(t, registry, async (s) => (taken.push(s), { disposition: "turn", seq: 0 })));
     const stop = door((t) => mountSessionStop(t, registry, async (s) => { taken.push(`stop ${s}`); }, { check: () => {} }));
@@ -657,7 +657,7 @@ describe("the link's doors take only a paired computer's own requests", () => {
   });
 });
 
-describe("the sending session's record of a report held for a computer", () => {
+describe("the sending session's record of a report held for an environment", () => {
   const sender = (o: { down: () => boolean; hang?: boolean }): DeliverySender => ({
     async deliver() {
       if (o.hang === true) return new Promise<never>(() => {});
@@ -707,8 +707,8 @@ describe("the sending session's record of a report held for a computer", () => {
   });
 });
 
-describe("a report held for a computer the person removed", () => {
-  test("is refused at its next try and the sender told; while the computer was only off, it waited", async () => {
+describe("a report held for an environment the person removed", () => {
+  test("is refused at its next try and the sender told; while the environment was only off, it waited", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
     stops.push(() => c.close());
     const studio = c.devices.get("Studio")!;
@@ -726,13 +726,13 @@ describe("a report held for a computer the person removed", () => {
     expect(outbox.waiting).toBe(1);
     await laptop.registry.revoke(studio.id);
     await until("given up", () => outbox.waiting === 0);
-    expect(told).toEqual(["Studio was removed from your computers"]);
+    expect(told).toEqual(["Studio was removed from your environments"]);
     expect(r.taken).toEqual([]);
   });
 });
 
 describe("what an outbox entry waits through", () => {
-  test("each try carries this computer's fence as it is then: a message written before the lease's epoch rose is taken", async () => {
+  test("each try carries this environment's fence as it is then: a message written before the lease's epoch rose is taken", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
     stops.push(() => c.close());
     const studio = c.devices.get("Studio")!;
@@ -839,7 +839,7 @@ describe("the person's own message, tried through the window and never kept", ()
   const off = () => Promise.reject(new ContractError("computer_offline", "Studio is off"));
   const lost = () => Promise.reject(new ContractError("timeout", "no answer"));
 
-  test("a computer that is off through the window is Not delivered, and nothing is written", async () => {
+  test("an environment that is off through the window is Not delivered, and nothing is written", async () => {
     const t = scripted([off]);
     const err = await t.outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
     expect((err as Error).message).toBe("Not delivered: Studio is off");
@@ -869,7 +869,7 @@ describe("the person's own message, tried through the window and never kept", ()
     expect(t.tries).toHaveLength(1);
   });
 
-  test("a session the receiver does not have is said as Not delivered, naming the computer", async () => {
+  test("a session the receiver does not have is said as Not delivered, naming the environment", async () => {
     const t = scripted([() => Promise.reject(new ContractError("not_found", "no session c_gone"))]);
     const err = await t.outbox.sendUser("Studio", "c_gone", params).catch((e: unknown) => e);
     expect((err as Error).message).toBe("Not delivered: Studio doesn't have that session");
@@ -898,7 +898,7 @@ describe("the person's own message, tried through the window and never kept", ()
     expect(t.tries).toHaveLength(1);
   });
 
-  test("a computer on an older MOSS, which takes the relay for a bot's conversation only, is said so", async () => {
+  test("an environment on an older MOSS, which takes the relay for a bot's conversation only, is said so", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
     stops.push(() => c.close());
     const studio = c.devices.get("Studio")!;
@@ -907,7 +907,7 @@ describe("the person's own message, tried through the window and never kept", ()
     const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }) });
     stops.push(() => outbox.close());
     const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
-    expect((err as Error).message).toBe("Not delivered: Studio's MOSS is older and can't take a message for c_studio1 from another computer; update MOSS on Studio, then send it again");
+    expect((err as Error).message).toBe("Not delivered: Studio's MOSS is older and can't take a message for c_studio1 from another environment; update MOSS on Studio, then send it again");
   });
 
   test("a slow dial and a request that hangs still answer within the limit, the request given only what the dial left", async () => {
@@ -936,9 +936,9 @@ describe("the person's own message, tried through the window and never kept", ()
     stops.push(() => outbox.close());
     return outbox;
   }
-  const olderWords = "Not delivered: Studio's MOSS is older and can't take a message for c_studio1 from another computer; update MOSS on Studio, then send it again";
+  const olderWords = "Not delivered: Studio's MOSS is older and can't take a message for c_studio1 from another environment; update MOSS on Studio, then send it again";
 
-  test("a computer with the delivery door and not the message door (an older MOSS) is read as older, in plain words", async () => {
+  test("an environment with the delivery door and not the message door (an older MOSS) is read as older, in plain words", async () => {
     const r = onceById();
     const outbox = await toStudio((studio) => stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take)));
     const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
@@ -946,7 +946,7 @@ describe("the person's own message, tried through the window and never kept", ()
     expect(isContractError(err, "refused")).toBe(true);
   });
 
-  test("a computer with no doors up is not read as older: Not delivered, starting or stopping, after the window", async () => {
+  test("an environment with no doors up is not read as older: Not delivered, starting or stopping, after the window", async () => {
     const outbox = await toStudio(() => {});
     const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
     expect((err as Error).message).toBe("Not delivered: Studio is starting or stopping");

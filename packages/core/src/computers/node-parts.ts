@@ -88,7 +88,7 @@ const cut = (s: string) => {
   return p.length > PRECIS_MAX ? `${p.slice(0, PRECIS_MAX - 1).join("")}…` : p.join("");
 };
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
-const who = (as: Caller) => (as.kind === "peer" ? `another of the user's computers (device ${as.device})` : `a ${as.kind} caller`);
+const who = (as: Caller) => (as.kind === "peer" ? `another of the user's environments (device ${as.device})` : `a ${as.kind} caller`);
 
 /** What the reviewer is shown for one call: a Bash command as a command, another tool as an external call (its name
  *  and a slice of its input), and a change to the folder tree as a write target (its paths and size, never its
@@ -119,7 +119,7 @@ export function peerReviewer(reviewer: SafetyReviewer | undefined, log?: (line: 
       const v = await reviewer.review(reviewInputFor(call));
       return v.verdict === "safe" ? "safe" : "risky";
     } catch (e) {
-      log?.(`the safety reviewer couldn't judge ${call.method} from another computer, so it needs the user's answer: ${e instanceof Error ? e.message : String(e)}`);
+      log?.(`the safety reviewer couldn't judge ${call.method} from another environment, so it needs the user's answer: ${e instanceof Error ? e.message : String(e)}`);
       return "unavailable";
     }
   };
@@ -151,7 +151,7 @@ export function nodeParts(o: {
 }): Pick<ComputerNodeOptions, "terminals" | "reviewer" | "cardRecord" | "executor" | "answers" | "askUser" | "peerEditRoots"> {
   const approvals = o.approvals;
   const holderNotice = o.holderNotice === undefined && o.log === undefined ? undefined : (text: string, about: HolderNoticeAbout) => {
-    o.log?.(`[computers] notice for the person here: ${text}`);
+    o.log?.(`[environments] notice for the person here: ${text}`);
     o.holderNotice?.(text, about);
   };
   const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");

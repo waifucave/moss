@@ -28,8 +28,8 @@ async function two() {
 }
 const ctx = { session: "s_alpha", sessionKind: "bot" as const, bot: "alpha", callId: "c1", cwd: "home/Studio", here: JUDGED };
 
-describe.skipIf(process.platform === "win32")("transfers and this computer's secret places", () => {
-  test("cp or mv out of .ssh, in any case or through a link, is refused and nothing lands on the other computer", async () => {
+describe.skipIf(process.platform === "win32")("transfers and this environment's secret places", () => {
+  test("cp or mv out of .ssh, in any case or through a link, is refused and nothing lands on the other environment", async () => {
     const { studio, laptop } = await two();
     symlinkSync(join(studio.home, ".ssh"), join(studio.home, "work", "keys"));
     const commands = [
@@ -52,7 +52,7 @@ describe.skipIf(process.platform === "win32")("transfers and this computer's sec
     expect(existsSync(join(studio.home, ".ssh", "id_probe"))).toBe(true);
   });
 
-  test("cp into .ssh from the other computer is refused, as is a write through a link to it; a folder without one copies", async () => {
+  test("cp into .ssh from the other environment is refused, as is a write through a link to it; a folder without one copies", async () => {
     const { studio, laptop } = await two();
     writeFileSync(join(laptop.home, "key.pub"), "ssh-ed25519 AAAA dummy\n");
     symlinkSync(join(studio.home, ".ssh"), join(studio.home, "work", "keys"));

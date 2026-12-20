@@ -142,7 +142,7 @@ interface Tab {
   stream?: Stream;
 }
 
-const SHOWN_REFUSED = "a headless computer's browser has no view to show a tab in, so a tab here is only ever headless (or resting)";
+const SHOWN_REFUSED = "a headless environment's browser has no view to show a tab in, so a tab here is only ever headless (or resting)";
 
 export class HeadlessBrowser implements AppTabPort {
   private readonly tabs = new Map<string, Tab>();
@@ -605,7 +605,7 @@ export class HeadlessBrowser implements AppTabPort {
 
   private async startStream(tab: Tab, name: string, maxKbps: number | undefined, codecs: StreamCodec[] | undefined, maxWidth?: number): Promise<void> {
     if (codecs !== undefined && !codecs.includes("jpeg")) {
-      throw new Error("a headless computer's browser streams JPEG frames only (no video encoder runs here)");
+      throw new Error("a headless environment's browser streams JPEG frames only (no video encoder runs here)");
     }
     if (tab.stream !== undefined) {
       if (tab.stream.name === name) return;

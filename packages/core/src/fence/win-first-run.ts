@@ -66,7 +66,7 @@ export function firstRunKind(d: FirstRunFactsDeps): { kind: FirstRunKind; why?: 
 
 /** The sentences, in plain words (the apps draw them as they are). */
 export const FIRST_RUN_SAY = {
-  missing: "Bots can't run commands on this computer yet. MOSS keeps their commands in a protected area, and setting that up needs your permission once. Windows will ask.",
+  missing: "Bots can't run commands on this environment yet. MOSS keeps their commands in a protected area, and setting that up needs your permission once. Windows will ask.",
   launcher: "MOSS was updated, and the part that keeps a bot's commands in their protected area changed. It has to be set up again, so Windows asks for your permission once more.",
   ports: "This update lets a bot's commands reach programs running on this computer. That needs the protected area set up again, so Windows asks for your permission once more.",
   ready: "Bots can run commands on this computer.",

@@ -6,7 +6,7 @@
 export const DESKTOP_SESSION_VARS = ["DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"] as const;
 
 /** Why a watch is refused when the user manager holds no desktop session. */
-export const NO_DESKTOP_SESSION = "no one is signed in to a desktop on this computer";
+export const NO_DESKTOP_SESSION = "no one is signed in to a desktop on this environment";
 
 export interface DesktopSession {
   /** Which display path the helper takes: X11, or Wayland through the desktop's portal. */

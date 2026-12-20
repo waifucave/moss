@@ -19,9 +19,9 @@ const MAX_TEXT = 100_000;
 const CACHE_MAX = 200;
 const PROGRESS_EVERY_MS = 5_000;
 
-export const ENGINE_DOWN = "MOSS isn't running on this computer: open MOSS, then try again";
+export const ENGINE_DOWN = "MOSS isn't running on this environment: open MOSS, then try again";
 
-const INSTRUCTIONS = "MOSS runs bots and coding agents on this person's computers. list_bots / list_agents show who is there. ask_bot sends a message to a bot and waits briefly for its reply. start_coding_task hands a job to a coding agent in a folder. A reply that is not ready yet comes back as a task id: call task_result with it (it can wait up to 50 seconds per call). Work that needs the person to answer a card waits for them in MOSS; you cannot answer it.";
+const INSTRUCTIONS = "MOSS runs bots and coding agents on this person's environments. list_bots / list_agents show who is there. ask_bot sends a message to a bot and waits briefly for its reply. start_coding_task hands a job to a coding agent in a folder. A reply that is not ready yet comes back as a task id: call task_result with it (it can wait up to 50 seconds per call). Work that needs the person to answer a card waits for them in MOSS; you cannot answer it.";
 
 interface Tool { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }
 
@@ -37,7 +37,7 @@ export const TOOLS: readonly Tool[] = [
   },
   {
     name: "list_agents",
-    description: "Lists the coding agents MOSS can start (id, name), the computers each is installed on, and the models it offers when known. Use an id and a computer with start_coding_task.",
+    description: "Lists the coding agents MOSS can start (id, name), the environments each is installed on, and the models it offers when known. Use an id and an environment with start_coding_task.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -57,9 +57,9 @@ export const TOOLS: readonly Tool[] = [
       type: "object",
       properties: {
         agent: str("The coding agent's id (see list_agents)."),
-        folder: str("Where it works: an absolute folder on the computer, or a MOSS folder path like home/<Computer>/projects/app."),
+        folder: str("Where it works: an absolute folder on the environment, or a MOSS folder path like home/<Environment>/projects/app."),
         prompt: str("The job, in full: the agent has no other context."),
-        computer: str("The computer to run on (see list_agents). Needed for an absolute folder path."),
+        computer: str("The environment to run on (see list_agents). Needed for an absolute folder path."),
         model: str("A model id the agent offers (optional)."),
         effort: str("Effort level the model offers (optional)."),
       },
@@ -130,7 +130,7 @@ const clampWait = (v: unknown, dflt: number): number => (typeof v === "number" &
 
 function errorSentence(err: unknown): string {
   const m = err instanceof Error ? err.message : String(err);
-  if (/MOSS isn't running on this computer/.test(m)) return ENGINE_DOWN;
+  if (/MOSS isn't running on this environment/.test(m)) return ENGINE_DOWN;
   const first = m.trim().split("\n")[0] ?? "";
   return (first || "something went wrong").slice(0, 400);
 }
@@ -243,9 +243,9 @@ export function createMcpServer(deps: McpServeDeps, write: (line: string) => voi
           const here = (b.computers ?? []).filter((c) => c.installed).map((c) => c.computer);
           const o = options[k];
           const models = o?.status === "fulfilled" ? (o.value.models ?? []).slice(0, 8).map((m) => m.id) : [];
-          return `${b.id} (${b.name}) - installed on: ${here.length > 0 ? here.join(", ") : "no computer"}${models.length > 0 ? `; models: ${models.join(", ")}` : ""}`;
+          return `${b.id} (${b.name}) - installed on: ${here.length > 0 ? here.join(", ") : "no environment"}${models.length > 0 ? `; models: ${models.join(", ")}` : ""}`;
         });
-        return reply(`Computers: ${computers.length > 0 ? computers.join(", ") : "none"}\n${lines.join("\n")}`);
+        return reply(`Environments: ${computers.length > 0 ? computers.join(", ") : "none"}\n${lines.join("\n")}`);
       }
       case "ask_bot": {
         const bot = need(args, "bot");
@@ -266,8 +266,8 @@ export function createMcpServer(deps: McpServeDeps, write: (line: string) => voi
         // relative one has no cwd to mean anything against.
         const tree = /^(home|bots)\//.test(folder);
         const tilde = /^~(?=[\\/]|$)/.test(folder);
-        if (!tree && !tilde && !folder.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(folder)) return reply("folder must be an absolute path on the computer, or a MOSS folder path like home/<Computer>/projects/app.", true);
-        if (!tree && !computer) return reply("Name the computer with the computer argument (list_agents shows them), or give the folder as home/<Computer>/...", true);
+        if (!tree && !tilde && !folder.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(folder)) return reply("folder must be an absolute path on the environment, or a MOSS folder path like home/<Environment>/projects/app.", true);
+        if (!tree && !computer) return reply("Name the environment with the environment argument (list_agents shows them), or give the folder as home/<Environment>/...", true);
         const home = deps.home ?? homedir();
         const r = await startAgentTask(td, {
           backend: agent, folder: tilde ? `${home}${folder.slice(1)}` : folder, prompt, cwd: "/", ...(deps.home ? { home: deps.home } : {}),

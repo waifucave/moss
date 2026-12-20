@@ -83,8 +83,8 @@ async function twoComputers(opts: { holder?: "Studio" | "Laptop"; main?: "Studio
   return { clock, authority, leases, studio: sides.Studio!, laptop: sides.Laptop! };
 }
 
-describe("the main computer (§6.4, the lease faked until H-M2)", () => {
-  test("the bots run on the lease's holder; every computer says so, and J's placement follows", async () => {
+describe("the main environment (§6.4, the lease faked until H-M2)", () => {
+  test("the bots run on the lease's holder; every environment says so, and J's placement follows", async () => {
     const { studio, laptop } = await twoComputers({ holder: "Studio" });
     expect(studio.bots.botsRunHere()).toEqual(["alpha"]);
     expect(laptop.bots.botsRunHere()).toEqual([]);
@@ -97,7 +97,7 @@ describe("the main computer (§6.4, the lease faked until H-M2)", () => {
     expect(studio.host.history("b_alpha").every((r) => r.epoch === 1)).toBe(true);
   });
 
-  test("a message sent on a computer that doesn't run the bot is relayed to the one that does", async () => {
+  test("a message sent on an environment that doesn't run the bot is relayed to the one that does", async () => {
     const { studio, laptop } = await twoComputers({ holder: "Studio" });
     const methods = sessionsMethods({ home: laptop.home, computer: "Laptop", bots: laptop.bots, host: laptop.host, clock: laptop.clock, localDevice: "devlaptop000000000" });
     await methods[M.sessionSend.name]!({ id: "b_alpha", message: msg("from the laptop") }, { caller: theUser });
@@ -122,7 +122,7 @@ describe("the main computer (§6.4, the lease faked until H-M2)", () => {
     expect(isContractError(err) && err.code).toBe("bot_asleep");
   });
 
-  test("when no computer runs the bot (this one is the main but has not started it), the message is refused in plain words, not with a code", async () => {
+  test("when no environment runs the bot (this one is the main but has not started it), the message is refused in plain words, not with a code", async () => {
     const clock = new FakeClock();
     const authority = new FakeLeaseAuthority({ clock, main: "devlaptop000000000" });
     // No handshake: the lease reports no scope (a fake stands for it).
@@ -131,7 +131,7 @@ describe("the main computer (§6.4, the lease faked until H-M2)", () => {
     const laptop = await boot({ home: tempDir(), plugins: await alpha(), clock, computer: "Laptop", main });
     const err = await thrown(laptop.bots.sendUserTo("alpha", { text: "hi", device: "devlaptop000000000", sentAt: clock.now(), clientMessageId: "h" }, msg("hi", "h")));
     expect(isContractError(err) && err.code).toBe("not_main");
-    expect(String((err as Error).message)).toContain("No computer is running alpha right now");
+    expect(String((err as Error).message)).toContain("No environment is running alpha right now");
     expect(String((err as Error).message)).not.toContain("-32018");
   });
 
@@ -156,7 +156,7 @@ describe("the main computer (§6.4, the lease faked until H-M2)", () => {
     expect(without.runner()).toBe("Laptop");
   });
 
-  test("a computer that lost the bots (the lease is handing over, the keeper named) names the keeper as the runner, and a message sent on it is answered once, by the keeper", async () => {
+  test("an environment that lost the bots (the lease is handing over, the keeper named) names the keeper as the runner, and a message sent on it is answered once, by the keeper", async () => {
     // Studio keeps the bots. Laptop's lease says it is handing over, and the keeper it expects is Studio.
     const { studio, laptop, clock } = await twoComputers({
       holder: "Studio",
@@ -664,7 +664,7 @@ describe("a restart's dormant agents", () => {
 });
 
 describe("lane K's agents on the bot side", () => {
-  test("its hooks feed ListAgents, session.setModel and the reattaching; it gets each computer's level and closes at shutdown", async () => {
+  test("its hooks feed ListAgents, session.setModel and the reattaching; it gets each environment's level and closes at shutdown", async () => {
     const home = tempDir();
     const clock = new FakeClock();
     const first = await boot({ home, plugins: await alpha(), clock });
@@ -787,7 +787,7 @@ describe("the new sessions methods", () => {
     await b.shutdown();
   });
 
-  test("peer.session.send: only from another computer, only for a bot this one runs, the user's turn only when signed", async () => {
+  test("peer.session.send: only from another environment, only for a bot this one runs, the user's turn only when signed", async () => {
     const clock = new FakeClock();
     const b = await boot({ home: tempDir(), plugins: await alpha(), clock });
     const { registry } = await FakeDeviceRegistry.create({ clock, name: "Studio" });
@@ -820,7 +820,7 @@ describe("the new sessions methods", () => {
       const params = { id, message: { ...m, clientMessageId: `m-${id}` }, device: phone.id, sentAt: clock.now() };
       // Not from a device its registry doesn't hold as a paired computer: nothing is written.
       const stranger = await thrown(peer(params, fromLaptop));
-      expect(stranger instanceof MethodError && stranger.message).toContain("comes only from a paired computer");
+      expect(stranger instanceof MethodError && stranger.message).toContain("comes only from a paired environment");
       expect(b.host.history(id).some((r) => r.type === "input")).toBe(false);
       await peer(params, fromDesk);
       expect(b.host.history(id).filter((r) => r.type === "input" && r.input.from === "user" && r.input.relayed?.by === desk.id)).toHaveLength(1);

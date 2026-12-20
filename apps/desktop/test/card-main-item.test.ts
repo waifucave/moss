@@ -128,9 +128,9 @@ describe("a card with no line of its own: the main item, the rest behind one con
   });
 
   test("a plugin's OK shows what it says it does; who wrote it is behind the control", () => {
-    const page = ownCardPage({ ...base, fields: { title: text("word-count"), what: { type: "list", items: ["It runs code on your computers.", "Its code reaches no host."] }, source: text("Written by Someone") } });
+    const page = ownCardPage({ ...base, fields: { title: text("word-count"), what: { type: "list", items: ["It runs code on your environments.", "Its code reaches no host."] }, source: text("Written by Someone") } });
     const { first, inside } = parts(page);
-    expect(first).toContain("<li>It runs code on your computers.</li>");
+    expect(first).toContain("<li>It runs code on your environments.</li>");
     expect(first).toContain("<li>Its code reaches no host.</li>");
     expect(first).not.toContain("Written by Someone");
     expect(inside).toContain("Written by Someone");
@@ -201,7 +201,7 @@ describe("the \"Always allow\" sentence is plain", () => {
   test("a file under the home reads as ~/…", () => {
     expect(ruleSentence(rule("file", "/Users/k/notes/a.md", "", "Delta"), undefined, "/Users/k")).toBe("Always allow: edits to ~/notes/a.md, for your own sessions, on Delta only.");
   });
-  test("a bot's rule still names the bot and every computer", () => {
+  test("a bot's rule still names the bot and every environment", () => {
     expect(ruleSentence(rule("command", "git status", "alpha", "Delta\nStudio"), "Alpha", "/Users/k")).toBe("Always allow: this exact command (git status), in any folder, for Alpha, on Delta, Studio only.");
   });
   test("the sentence keeps the shape the acceptance run reads", () => {

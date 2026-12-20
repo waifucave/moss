@@ -175,7 +175,7 @@ async function writeSignInParts(stores: SignInStores, ref: SignInRef, parts: Omi
     return;
   }
   const mcp = stores.mcp;
-  if (mcp === undefined) throw new ContractError("unsupported", "this computer keeps no MCP sign-ins");
+  if (mcp === undefined) throw new ContractError("unsupported", "this environment keeps no MCP sign-ins");
   if (parts === undefined) {
     await mcp.remove(ref.account);
     return;
@@ -202,7 +202,7 @@ export async function removeAllSignInItems(stores: SignInStores, ref: SignInRef)
     steps.push(() => stores.contract.delete(pluginOwn(ref.pluginId, ref.secret)), () => stores.contract.delete(oauthKeptRef(ref.pluginId, ref.secret)));
   } else {
     const mcp = stores.mcp;
-    if (mcp === undefined) throw new ContractError("unsupported", "this computer keeps no MCP sign-ins");
+    if (mcp === undefined) throw new ContractError("unsupported", "this environment keeps no MCP sign-ins");
     steps.push(() => mcp.remove(ref.account), () => mcp.remove(mcpClientOf(ref.account)), () => mcp.remove(mcpSecretOf(ref.account)));
   }
   let first: unknown;
@@ -323,7 +323,7 @@ export class SignInSource implements RecordSource<SignInValue> {
     const mac = this.#o.roles.mac(parts);
     const role = this.#o.roles.get(id);
     if (role === undefined || role.mac !== mac) {
-      if (role !== undefined && role.refresher !== this.#o.self) this.#o.log?.(`[signins] ${id} was signed in on this computer; it renews it from now on`);
+      if (role !== undefined && role.refresher !== this.#o.self) this.#o.log?.(`[signins] ${id} was signed in on this environment; it renews it from now on`);
       this.#o.roles.set(id, this.#o.self, mac);
       if (role?.refresher !== this.#o.self) this.#o.onRole?.(id);
     }

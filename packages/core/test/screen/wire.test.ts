@@ -228,7 +228,7 @@ describe("the screen area's schemas", () => {
     }
   });
 
-  test("the computer's lines to the viewer parse", () => {
+  test("the environment's lines to the viewer parse", () => {
     expect(ScreenControlEvent.safeParse({ ev: "cursor", x: 1, y: 2, shapeId: "arrow" }).success).toBe(true);
     expect(ScreenControlEvent.safeParse({ ev: "cursorShape", shapeId: "arrow", png: "AA==", hotspot: { x: 0, y: 0 } }).success).toBe(true);
     expect(ScreenControlEvent.safeParse({ ev: "other" }).success).toBe(false);

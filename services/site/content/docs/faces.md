@@ -7,7 +7,7 @@ description: A bot's name makes its face, and the face shows what the bot is doi
 
 ## A name makes a face
 
-Every bot is one flat shape in one colour, with two eyes. When you make a bot, its name sets four traits, and the same name always makes the same face. The bot keeps those four as its own, on every computer:
+Every bot is one flat shape in one colour, with two eyes. When you make a bot, its name sets four traits, and the same name always makes the same face. The bot keeps those four as its own, on every environment:
 
 | Trait | Choices |
 | :- | :- |

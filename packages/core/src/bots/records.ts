@@ -523,7 +523,7 @@ export class BotRecordStore implements BotRecords {
     if (this.#records.has(id) || this.#archive.has(id)) throw new ContractError("conflict", `a bot ${id} is already here`);
     const problem = tombstoneProblem(this.#home);
     if (problem !== undefined) throw new ContractError("failed", `the bot ${id} can't be taken now: ${problem}`);
-    if (isDeletedBot(this.#home, id)) throw new ContractError("refused", `the bot ${id} was deleted on this computer`);
+    if (isDeletedBot(this.#home, id)) throw new ContractError("refused", `the bot ${id} was deleted on this environment`);
     // A record file that isn't this bot's (one left as it is at the start) is never written over.
     if (existsSync(recordFile(this.#home, id))) throw new ContractError("conflict", `bots/${botSegment(id)}/bot.json is already there; ${id} is left as it is`);
     this.#write(this.#syncedRecord(id, value, this.#o.clock.now()), value.instructions);

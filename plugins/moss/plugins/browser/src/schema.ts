@@ -39,13 +39,13 @@ export interface BrowserArgs {
 }
 
 /** The one line an old call that still names a place gets: where a tab opens is the session's attach, never a field. */
-export const NO_PLACE_FIELD = "The Browser tool takes no computer: a new tab opens on the environment your session is attached to (this computer unless you attached elsewhere with attach_environment), and a tab stays where it was opened.";
+export const NO_PLACE_FIELD = "The Browser tool takes no computer: a new tab opens on the environment your session is attached to (this environment unless you attached elsewhere with attach_environment), and a tab stays where it was opened.";
 
 export const DESCRIPTION = [
   "Use the MOSS Browser: web pages in tabs of your own, drawn out of sight at 1280×800. The person can watch your tabs live and take one over; while they hold it, only tabs and screenshot work on it. You are told in your conversation when they take it and when they give it back (an idle conversation wakes for the give-back), and after it you must read the page again before acting.",
   "Pick a verb:",
   "• tabs: your open tabs.",
-  "• open: a new tab, on url if you give one, on the environment you are attached to (this computer unless you attached elsewhere with attach_environment; on a phone it runs in the phone's own web view, only while MOSS is open on it). Open once there, then navigate that tab instead of opening more.",
+  "• open: a new tab, on url if you give one, on the environment you are attached to (this environment unless you attached elsewhere with attach_environment; on a phone it runs in the phone's own web view, only while MOSS is open on it). Open once there, then navigate that tab instead of opening more.",
   "• close: close the tab you name with tab.",
   "• navigate (url), back, forward, reload: move a tab.",
   "• screenshot: a picture of the tab. The x and y that click and scroll take are this picture's pixels.",

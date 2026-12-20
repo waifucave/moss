@@ -23,7 +23,7 @@ async function click(broker: FakeApprovalBroker, card: Card, optionId: string, c
 describe("OK cards through the broker", () => {
   test("approve with the children checked runs them; deny refuses", async () => {
     const broker = new FakeApprovalBroker({ clock: new FakeClock() });
-    const cards = brokerOkCards(broker, (id) => ({ title: id, lines: [`${id} runs code on your computers.`], source: "Found on disk" }));
+    const cards = brokerOkCards(broker, (id) => ({ title: id, lines: [`${id} runs code on your environments.`], source: "Found on disk" }));
     const reg = new RegistryCore({ catalog: catalogPointDecl, store: memoryRegistryStore(), cards });
     reg.putAll([
       { id: "pack", manifest: m("Pack"), treeHash: "sha256:p", approved: false },
@@ -34,7 +34,7 @@ describe("OK cards through the broker", () => {
     const { card: cardId } = await reg.installed("pack", "app");
     const card = broker.cards().find((c) => c.id === cardId)!;
     expect(card).toMatchObject({ kind: "plugin-ok", pluginId: "pack", expiresAt: null, children: [{ id: "pack/a", checked: true }, { id: "pack/b", checked: true }] });
-    expect(card.fields.what).toEqual({ type: "list", items: ["pack runs code on your computers."] });
+    expect(card.fields.what).toEqual({ type: "list", items: ["pack runs code on your environments."] });
     expect(await click(broker, card, "approve", ["pack/b"])).toBe("accepted");
     await flush();
     expect(reg.list().filter((r) => r.id.startsWith("pack")).map((r) => [r.id, r.state])).toEqual([["pack", "running"], ["pack/a", "off"], ["pack/b", "running"]]);
@@ -47,7 +47,7 @@ describe("OK cards through the broker", () => {
     expect(reg.get("solo")?.state).toBe("refused");
   });
 
-  test("onApproved runs here for an approve of this computer's card, never for a deny or an OK that arrives by sync", async () => {
+  test("onApproved runs here for an approve of this environment's card, never for a deny or an OK that arrives by sync", async () => {
     const broker = new FakeApprovalBroker({ clock: new FakeClock() });
     const approved: string[] = [];
     const cards = brokerOkCards(broker, (id) => ({ title: id, lines: [], source: "Found on disk" }), (id) => approved.push(id));

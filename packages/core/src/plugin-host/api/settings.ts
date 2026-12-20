@@ -208,7 +208,7 @@ export class PluginSettings {
       }
       // Checked before the card is raised: a value the field refuses never reaches it.
       if (value !== null && value !== undefined) checkSettingValue(key, field, value);
-      if (this.#o.openCard === undefined) throw new ContractError("refused", `${key} decides where ${pluginId} sends its requests and keys; changing it needs a sealed card, and this computer's approval broker isn't running`);
+      if (this.#o.openCard === undefined) throw new ContractError("refused", `${key} decides where ${pluginId} sends its requests and keys; changing it needs a sealed card, and this environment's approval broker isn't running`);
       const n = this.#o.registry.get(pluginId)?.name;
       const name = typeof n === "string" ? n : pluginId;
       const opened = await this.#o.openCard({
@@ -232,7 +232,7 @@ export class PluginSettings {
       }
       return { applied: false, card: opened.card };
     }
-    if (this.#o.secrets === undefined) throw new ContractError("locked", "the credential store isn't open on this computer");
+    if (this.#o.secrets === undefined) throw new ContractError("locked", "the credential store isn't open on this environment");
     const ref = { owner: { kind: "plugin" as const, pluginId }, name: key };
     if (value === null || value === undefined) await this.#o.secrets.delete(ref);
     else if (typeof value !== "string" || value.length === 0 || value.length > 16_384) throw new ContractError("invalid", `${key}: a secret is a string of 1 to 16,384 characters`);

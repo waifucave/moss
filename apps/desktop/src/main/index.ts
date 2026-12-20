@@ -2294,7 +2294,7 @@ function answerKey(): AnswerKey {
     // `vaultChoice` says why): its restarts and updates register the same key, so the engine asks nothing.
     } else if (typeof __MOSS_TEST_BUILD__ === "string" || headless || (!app.isPackaged && devCopy === undefined)) answerKeyValue = new AnswerKey(memoryVault("none"), log);
     else if (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text") {
-      log("answer key: this computer's secret store is plain text (no Secret Service); the key stays in memory");
+      log("answer key: this environment's secret store is plain text (no Secret Service); the key stays in memory");
       answerKeyValue = new AnswerKey(memoryVault("none"), log);
     } else answerKeyValue = new AnswerKey(safeStorageVault(join(app.getPath("userData"), "answer-key"), safeStorage), log);
     // lane HS: the host registers and signs with its own program's key (ruling C), MOSS Code with the device's single key.

@@ -234,7 +234,7 @@ describe("the card that removes a device is never the removed device's", () => {
   };
   const phoneCaller = (device: string): Caller => ({ kind: "user", client: "ios", device }) as Caller;
 
-  test("the person removes app A's device at the computer: neither A nor B is sent the card, both are refused whatever way they answer, the computer's yes cuts A at once", async () => {
+  test("the person removes app A's device at the computer: neither A nor B is sent the card, both are refused whatever way they answer, the environment's yes cuts A at once", async () => {
     const net = new MemoryNetwork();
     const a = await computer(net, "Studio");
     const { A, B, C } = await withPhones(a);
@@ -256,7 +256,7 @@ describe("the card that removes a device is never the removed device's", () => {
     expect(a.registry.get(C.id)?.revokedAt).toBeUndefined();
   });
 
-  test("a phone's own request to remove a device: that same phone answers it; a second phone can't, nor the one it names; the computer still can", async () => {
+  test("a phone's own request to remove a device: that same phone answers it; a second phone can't, nor the one it names; the environment still can", async () => {
     const net = new MemoryNetwork();
     const a = await computer(net, "Studio");
     const { A, B, C } = await withPhones(a);
@@ -304,7 +304,7 @@ describe("the card that removes a device is never the removed device's", () => {
     expect(a.broker.answerableBy(fromApp.card, undefined)).toBe(true);
   });
 
-  test("a revoke from the terminal needs no card at all (the person's own act at that computer)", async () => {
+  test("a revoke from the terminal needs no card at all (the person's own act at that environment)", async () => {
     const net = new MemoryNetwork();
     const a = await computer(net, "Studio");
     const b = await computer(net, "Laptop");
@@ -396,7 +396,7 @@ describe("pairing's edges", () => {
   // The phone's way (native/phone-core/tests/engine.rs): the computer's pairing is begun by its app, the other device joins over the link with
   // no card of its own (a terminal-like joiner), confirms its side, and the computer's person then types wrong words.
   for (const joinerConfirmsFirst of [true, false]) {
-    test(`a remote joiner ${joinerConfirmsFirst ? "has confirmed" : "has not yet confirmed"} when the computer's person types wrong words: the pairing fails and NO add card is left, a press on it later adds nothing (through the daemon's opener)`, async () => {
+    test(`a remote joiner ${joinerConfirmsFirst ? "has confirmed" : "has not yet confirmed"} when the environment's person types wrong words: the pairing fails and NO add card is left, a press on it later adds nothing (through the daemon's opener)`, async () => {
       const net = new MemoryNetwork();
       const box: { broker?: FakeApprovalBroker } = {};
       // The daemon's own wiring (`openOnBroker`, ipc/device-links.ts), with the broker the computer is given a moment after.

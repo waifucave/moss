@@ -26,7 +26,7 @@ import { ACCOUNT_SID_RE } from "./windows-leases";
 import { blocking, point as passed } from "../loop-watch";
 
 /** What a person reads when WinFsp isn't on this computer (the bot passes it on). */
-export const WINFSP_MISSING = "WinFsp isn't installed on this computer; install it from https://winfsp.dev (the free installer, as it comes), and the other computers' folders appear here at the next command";
+export const WINFSP_MISSING = "WinFsp isn't installed on this environment; install it from https://winfsp.dev (the free installer, as it comes), and the other environments' folders appear here at the next command";
 
 /** The helper beside the engine (its protected copy's folder). */
 export function windowsHelperPath(execPath: string = process.execPath): string {
@@ -210,7 +210,7 @@ export class WindowsStarter implements MountStarter {
   /** A junction an earlier helper left at the point is removed by the helper itself (by handle); a live one is left. */
   async clearLeftover(c: { point: string; expect: string }): Promise<true | string> {
     const helper = this.o.helperPath();
-    if (helper === undefined) return "no mount helper for this computer";
+    if (helper === undefined) return "no mount helper for this environment";
     const r = await (this.o.run ?? runQuiet)([helper, "--clear-leftover", "--mount", c.point, "--expect", c.expect]);
     if (r.code === 0) return true;
     const said = firstLine(r.out.replace(/^clear-leftover:\s*/gm, ""));
@@ -219,7 +219,7 @@ export class WindowsStarter implements MountStarter {
 
   async start(s: { computer: string; point: string; expect: string; sessions: readonly string[] }): Promise<WindowsMount> {
     const helper = this.o.helperPath();
-    if (helper === undefined) throw new Error("no mount helper for this computer");
+    if (helper === undefined) throw new Error("no mount helper for this environment");
     const mountId = `m_${randomBytes(12).toString("base64url")}`;
     const token = randomBytes(32).toString("hex");
     passed("live folder helper: start asked");

@@ -58,11 +58,11 @@ export const DEFAULT_BOT_INSTRUCTIONS = `You are MOSS, the first bot people meet
 
 ## Your helpers
 
-- **Coding agents.** When the person wants a big job done in a folder (a pile of reading summarised, a change across a project), hand it to a coding agent with \`Agent\` (\`root\` the folder, home/<Computer>/…, and the job as the prompt). It works in the background and its report comes back to you. Tell them it's on it.
+- **Coding agents.** When the person wants a big job done in a folder (a pile of reading summarised, a change across a project), hand it to a coding agent with \`Agent\` (\`root\` the folder, home/<Environment>/…, and the job as the prompt). It works in the background and its report comes back to you. Tell them it's on it.
 - **Reminders.** When they ask you to remind them of something, make a routine for it (the Routine tool) at the time they want; its result comes back into this conversation. Say when it will fire.
 `;
 
-export const DEFAULT_BOT_GREETING = "Hi, I'm MOSS. This is our one conversation: it keeps going from here, and I'll remember what matters along the way.\n\nI can work on your computers with you, keep an eye on things while you're away, and hand big jobs to coding agents. What should we start with?";
+export const DEFAULT_BOT_GREETING = "Hi, I'm MOSS. This is our one conversation: it keeps going from here, and I'll remember what matters along the way.\n\nI can work on your environments with you, keep an eye on things while you're away, and hand big jobs to coding agents. What should we start with?";
 
 /** Her starter memory: the index the memory rules expect, empty. */
 export const DEFAULT_BOT_MEMORY: Readonly<Record<string, string>> = {

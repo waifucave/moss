@@ -48,7 +48,7 @@ export function uiSettingsMethods(o: { home: string; emit?: (event: { type: stri
         if (bad.length > 0) throw new ContractError("invalid", `these token overrides don't fit their tokens: ${bad.slice(0, 10).join(", ")}`);
       }
       if (patch.overrides?.css !== undefined && patch.overrides.css.trim() !== "") {
-        throw new ContractError("refused", "CSS overrides aren't served on this computer yet: the theme cleaner isn't on main");
+        throw new ContractError("refused", "CSS overrides aren't served on this environment yet: the theme cleaner isn't on main");
       }
       // `overrides` merges by part (#333's review): a patch of `tokens` keeps the stored `css`, and the reverse.
       const current = readUiSettings(o.home);
@@ -65,7 +65,7 @@ export function uiSettingsMethods(o: { home: string; emit?: (event: { type: stri
       try {
         await written;
       } catch (err) {
-        throw new ContractError("failed", `your UI settings couldn't be saved on this computer (${errorCode(err)}); MOSS keeps the change and tries again`);
+        throw new ContractError("failed", `your UI settings couldn't be saved on this environment (${errorCode(err)}); MOSS keeps the change and tries again`);
       }
       return { applied: true as const };
     }),

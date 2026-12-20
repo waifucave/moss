@@ -433,7 +433,7 @@ describe("Quit's question", () => {
     expect(quitQuestion(undefined).ask).toBe(false);
   });
 
-  test("bots with another computer to take them: Hand over and quit first", () => {
+  test("bots with another environment to take them: Hand over and quit first", () => {
     const q = quitQuestion({ bots: ["alpha", "luna"], routines: 2, agents: 1, canHandOver: true, safeMode: false });
     expect(q.ask).toBe(true);
     expect(q.detail).toContain("2 bots (alpha, luna), 2 routines and 1 agent");
@@ -441,7 +441,7 @@ describe("Quit's question", () => {
     expect(q.buttons.map((b) => b.label)).toEqual(["Hand over and quit", "Quit", "Cancel"]);
   });
 
-  test("with no other computer, it says the bots stay offline", () => {
+  test("with no other environment, it says the bots stay offline", () => {
     const q = quitQuestion({ bots: ["alpha"], routines: 0, agents: 0, canHandOver: false, safeMode: false });
     expect(q.detail).toContain("stay offline until this one is back");
     expect(q.buttons.map((b) => b.id)).toEqual(["quit", "cancel"]);

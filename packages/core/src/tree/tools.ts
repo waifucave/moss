@@ -295,11 +295,11 @@ export function transferParse(command: string, cwd: string): Transfer | { refuse
   if (unknown.length > 0) return { refused: `${verb} between environments takes -r, -a, -f, -p, -n, -i and -v; not ${unknown.map((f) => `-${f}`).join(", ")}` };
   if (verb === "mv" && ["r", "R", "a"].some((f) => flags.has(f))) return { refused: "mv takes no -r: it moves a folder as it is" };
   for (const o of operands) {
-    if (!o.quoted && o.text.startsWith("~")) return { refused: `${verb} between environments doesn't expand ~: write the path out (home/<Computer>/…)` };
+    if (!o.quoted && o.text.startsWith("~")) return { refused: `${verb} between environments doesn't expand ~: write the path out (home/<Environment>/…)` };
     if (!o.quoted && o.text.includes("$")) return { refused: `${verb} between environments doesn't expand $ variables: write the path out` };
     if (!o.quoted && /[{}]/.test(o.text)) return { refused: `${verb} between environments doesn't expand {…}: name each path` };
   }
-  if (operands.length < 2) return { refused: `${verb}: a source and a destination, as tree paths (home/<Computer>/…)` };
+  if (operands.length < 2) return { refused: `${verb}: a source and a destination, as tree paths (home/<Environment>/…)` };
   const to = operands.at(-1)!;
   if (!to.quoted && /[*?[]/.test(to.text)) return { refused: `${verb}: the destination can't be a pattern` };
   try {
@@ -447,7 +447,7 @@ export class TreeTools {
           // Not text (a NUL byte): said with the way that does copy it.
           const notTextHere = (e: unknown): never => {
             if (isContractError(e) && /is not a text file \(\d+ bytes\)$/.test(e.message)) {
-              throw new ContractError("invalid", `${e.message}. To copy it to another environment use Bash: cp ${path} home/<Computer>/…`, e.detail);
+              throw new ContractError("invalid", `${e.message}. To copy it to another computer use Bash: cp ${path} home/<Environment>/…`, e.detail);
             }
             throw e;
           };

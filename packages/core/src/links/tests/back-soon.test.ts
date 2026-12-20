@@ -167,7 +167,7 @@ async function measure(label: string, mode: Mode, from: DeviceLinks, peer: strin
   return { up: up === undefined ? undefined : up - t0, online, command };
 }
 
-describe.skipIf(!built || process.platform === "win32")("a computer that comes back is used again by itself (measured; prints the times)", () => {
+describe.skipIf(!built || process.platform === "win32")("an environment that comes back is used again by itself (measured; prints the times)", () => {
   for (const mode of ["by itself", "command first"] as const) {
     test(`Beta's engine restarts, the same address (${mode})`, async () => {
       const w = await pair();

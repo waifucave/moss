@@ -50,8 +50,8 @@ describe("downloads and the OK", () => {
   });
 });
 
-describe("the OK text for another computer", () => {
-  test("a check for another OS names that OS's downloads and the shared ones, never this computer's own", async () => {
+describe("the OK text for another environment", () => {
+  test("a check for another OS names that OS's downloads and the shared ones, never this environment's own", async () => {
     const root = join(mkdtempSync(join(tmpdir(), "moss-downloads-os-")), "office");
     mkdirSync(root, { recursive: true });
     writeFileSync(join(root, "moss.json"), manifest({ mac: { ...editor, title: "the Mac build", platform: "darwin-arm64" }, win: { ...editor, title: "the Windows build", platform: "windows-x64" }, all: { ...editor, title: "the shared part" } }));

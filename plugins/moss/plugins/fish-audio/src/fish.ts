@@ -125,7 +125,7 @@ function failureCode(err: unknown): string | undefined {
  *  kept: the fetch's message is the core's, and the client adds no more to it. */
 function coreRefusal(err: unknown): FishError | undefined {
   const code = failureCode(err);
-  if (code === "no_credential") return new FishError("no_key", "there is no Fish Audio key on this computer; add yours to the Fish Audio plugin to give bots a voice");
+  if (code === "no_credential") return new FishError("no_key", "there is no Fish Audio key on this environment; add yours to the Fish Audio plugin to give bots a voice");
   if (code !== undefined && CORE_REFUSALS.has(code)) return new FishError("refused", `MOSS refused the request to Fish Audio (${code})`);
   return undefined;
 }

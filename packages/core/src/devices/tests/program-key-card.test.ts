@@ -52,7 +52,7 @@ async function world(dir = mkdtempSync(join(tmpdir(), "moss-xc6-card-")), clock 
 }
 
 describe("part 3: the holder's card for a new key with no hand-over (lane XC, xc-6)", () => {
-  test("one card on the holder, about the presenting computer, with the key's four words; a yes there takes the key and the old one is dead", async () => {
+  test("one card on the holder, about the presenting environment, with the key's four words; a yes there takes the key and the old one is dead", async () => {
     const w = await world();
     const k1 = generateEd25519(), k2 = generateEd25519();
     await w.send(k1);
@@ -74,7 +74,7 @@ describe("part 3: the holder's card for a new key with no hand-over (lane XC, xc
     expect(await w.registry.verifyProgramAnswer(w.a.id, "moss", enc("x"), k2.sign(enc("x")))).toBe(true);
   });
 
-  test("the presenting computer can't answer it: not by its own link, nor as a signed answer relayed by another", async () => {
+  test("the presenting environment can't answer it: not by its own link, nor as a signed answer relayed by another", async () => {
     const w = await world();
     await w.send(generateEd25519());
     await w.send(generateEd25519());
@@ -162,7 +162,7 @@ describe("part 3: the holder's card for a new key with no hand-over (lane XC, xc
     expect(registry.pendingProgramKeys()).toHaveLength(1);
   });
 
-  test("the device list shows each computer's keys as four words: this computer's own from its table, a peer's as held here, the card's words for the same key", async () => {
+  test("the device list shows each environment's keys as four words: this environment's own from its table, a peer's as held here, the card's words for the same key", async () => {
     const w = await world();
     const k1 = generateEd25519();
     await w.send(k1);

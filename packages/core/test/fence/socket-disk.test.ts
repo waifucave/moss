@@ -437,7 +437,7 @@ darwinDescribe("the folders the socket disk uses are no caller's write root", ()
     ["a bot's session", { kind: "session", sessionId: "s_bot" as never, sessionKind: "bot" as never, bot: "luna" as never }],
     ["a plugin", { kind: "plugin", pluginId: "pack/tool" as never }],
     ["the user's own client", { kind: "user", client: "app" as never }],
-    ["another computer's call", { kind: "peer", device: "dev_other" as never }],
+    ["another environment's call", { kind: "peer", device: "dev_other" as never }],
   ];
   for (const existing of [true, false]) {
     test(`${existing ? "with" : "without"} the two folders on disk, no write root of ${callers.map(([n]) => n).join(", ")} is inside them or holds them undenied`, () => {

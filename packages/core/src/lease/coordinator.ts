@@ -223,7 +223,7 @@ export class LeaseCoordinator {
       }
     });
     this.#offs.push(t.handle(LEASE_LINK.ready, async (p, from) => {
-      if (!this.#isComputer(from)) throw new ContractError("refused", "only a paired computer asks");
+      if (!this.#isComputer(from)) throw new ContractError("refused", "only a paired environment asks");
       // A computer on another lease record can't take the asker's: were it to say ready, the asker would release a
       // lease nobody takes, and take it again.
       const scope = (p as { scope?: unknown } | undefined)?.scope;
@@ -244,7 +244,7 @@ export class LeaseCoordinator {
     }));
     this.#offs.push(t.onNotify(LEASE_LINK.take, (_p, from) => {
       if (!this.#isComputer(from)) return;
-      this.#log(`${from} asks this computer to take the lease`);
+      this.#log(`${from} asks this environment to take the lease`);
       this.#takeNow = true;
       this.#takeFrom = from;
       this.#kick();
@@ -260,7 +260,7 @@ export class LeaseCoordinator {
       const at = (p as { at?: unknown } | undefined)?.at;
       // A claim sets the choice only: the claimant is the runner once it really holds or announces the bots, never on its word.
       if (typeof at === "number" && this.#isComputer(from)) this.choice.acceptClaim(from, at);
-      if (!this.#isComputer(from) || from !== this.choice.current()) throw new ContractError("refused", "only the main computer asks for the bots back");
+      if (!this.#isComputer(from) || from !== this.choice.current()) throw new ContractError("refused", "only the main environment asks for the bots back");
       if (!this.lease.holds()) return { ok: false };
       void this.#handBackTo(from);
       return { ok: true };
@@ -402,7 +402,7 @@ export class LeaseCoordinator {
    *  any card opens; `chooseSelf` again, for a change in between). `as`: this computer's name, when the choice was made
    *  on another computer (the sentence is read there, so it names this one); "this computer" otherwise. */
   async checkChooseSelf(as?: string): Promise<void> {
-    const who = as === undefined ? { Subject: "This computer", subject: "this computer", it: "it" } : { Subject: as, subject: as, it: as };
+    const who = as === undefined ? { Subject: "This environment", subject: "this environment", it: "it" } : { Subject: as, subject: as, it: as };
     if (!this.lease.hasScope()) {
       // No account and no group: a lease held here would be this computer's own. Beside a linked computer on a lease
       // record (an account's or a group's), it would run the bots a second time.
@@ -420,7 +420,7 @@ export class LeaseCoordinator {
     const live = k.holderRaw !== null && k.expiresAt !== null && this.#o.clock.now() < k.expiresAt;
     // Said only from a record still live here, and only as what it last showed.
     const was = live && k.holder !== null && k.holder !== this.#o.self ? ` ${this.#nameOf(k.holder)} was holding the lease.` : "";
-    throw new ContractError("offline", `Your bots are paused: ${who.subject} can't reach ${this.#otherNames()}, or the MOSS service that says which computer runs them. They start again as soon as it reaches either.`);
+    throw new ContractError("offline", `Your bots are paused: ${who.subject} can't reach ${this.#otherNames()}, or the MOSS service that says which environment runs them. They start again as soon as it reaches either.`);
   }
 
   /** The user made this computer the main one (`main.set` here). When the lease can't move here, it says so and why
@@ -607,7 +607,7 @@ export class LeaseCoordinator {
         const grace = this.#o.noScopeGraceMs ?? NO_SCOPE_GRACE_MS;
         const waited = this.#o.clock.monotonic() - this.#startedAt;
         if (waited < grace) return Math.min(readEvery, grace - waited + 50);
-        this.#log("no handshake to ask, and this computer is where the bots run (the person's choice, else where they ran last, else the automatic main): it starts them by itself");
+        this.#log("no handshake to ask, and this environment is where the bots run (the person's choice, else where they ran last, else the automatic main): it starts them by itself");
         this.#takeNow = false;
         took = await lease.acquire({ byUser: true }).then(() => true, () => false);
       }
@@ -624,11 +624,11 @@ export class LeaseCoordinator {
       const ready = await this.#peerReady(to);
       if (ready === "no") {
         // Asked again soon, so a bot side that comes up late is handed them without waiting a whole pass.
-        this.#log(`${to} was made the main later, but it hasn't said it can run the bots: this computer keeps them`);
+        this.#log(`${to} was made the main later, but it hasn't said it can run the bots: this environment keeps them`);
         if (ready === "no") this.#raiseWaiting(this.#nameOf(to));
         return Math.min(readEvery, 2_000);
       }
-      this.#log(`${to} was made the main later: this computer lets the bots go to it`);
+      this.#log(`${to} was made the main later: this environment lets the bots go to it`);
       await this.#letGo(to);
       this.#clearWaiting();
       // Told so, it starts them at once (it waited for this one to let go).
@@ -640,7 +640,7 @@ export class LeaseCoordinator {
   /** The other paired computer's name, or "your other computers", for the sentence a refused choice reads. */
   #otherNames(): string {
     const names = this.#otherComputers().map((d) => this.#nameOf(d.id));
-    return names.length === 1 ? names[0]! : "your other computers";
+    return names.length === 1 ? names[0]! : "your other environments";
   }
 
   /** The name of the computer that holds the bots now, as far as this one knows: the last runner, else the one other computer. */
@@ -648,7 +648,7 @@ export class LeaseCoordinator {
     const last = this.choice.lastRunner();
     if (last !== undefined && last !== this.#o.self) return this.#nameOf(last);
     const others = this.#otherComputers();
-    return others.length === 1 ? this.#nameOf(others[0]!.id) : "your other computers";
+    return others.length === 1 ? this.#nameOf(others[0]!.id) : "your other environments";
   }
 
   /** Asks a linked computer whether its bot side can run the bots now (`link.lease.ready`). "yes" and "no" are its answer; "older" is a computer with no
@@ -733,7 +733,7 @@ export class LeaseCoordinator {
       return Math.min(this.#o.readEveryMs ?? 15_000, 2_000);
     }
     if (r === "no") {
-      this.#log(`${h.peer} says it can't run the bots: this computer takes them back`);
+      this.#log(`${h.peer} says it can't run the bots: this environment takes them back`);
       this.#handedTo = undefined;
       await this.lease.acquire({ byUser: true }).catch(() => undefined);
       return undefined;
@@ -791,10 +791,10 @@ export class LeaseCoordinator {
         // It lets them go only to a computer that says it can run them (`link.lease.ready`): an earlier start that can't is no keeper.
         void this.#peerReady(from).then(async (ready) => {
           if (ready === "no" || !this.lease.holds()) {
-            if (ready === "no") this.#log(`${from} has run the bots longer but hasn't said it can run them: this computer keeps them`);
+            if (ready === "no") this.#log(`${from} has run the bots longer but hasn't said it can run them: this environment keeps them`);
             return;
           }
-          this.#log(`${from} has run the bots longer: this computer lets them go to it`);
+          this.#log(`${from} has run the bots longer: this environment lets them go to it`);
           await this.#letGo(from);
           this.#kick();
         });
@@ -888,7 +888,7 @@ export class LeaseCoordinator {
     if (this.#yieldedAt !== undefined) {
       // Handed over: the bots went to another computer. Only if none took them in two leases' time does this one.
       if (this.#o.clock.monotonic() - this.#yieldedAt < 2 * lease.ttlMs) {
-        if (takeNow) this.#log("asked to take the lease, but this computer just handed it over");
+        if (takeNow) this.#log("asked to take the lease, but this environment just handed it over");
         return;
       }
       this.#yieldedAt = undefined;
@@ -930,7 +930,7 @@ export class LeaseCoordinator {
     } catch (e) {
       if (isContractError(e, "refused") && e.detail?.notVoter === true) {
         this.#notVoterUntil = this.#o.clock.monotonic() + NOT_VOTER_BACKOFF_MS;
-        this.#log(`taking the lease (${why}): this computer doesn't vote in the group yet, so it doesn't act`);
+        this.#log(`taking the lease (${why}): this environment doesn't vote in the group yet, so it doesn't act`);
       } else {
         // Another computer took it first, or the handshake didn't answer.
         this.#log(`taking the lease (${why}) failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -971,7 +971,7 @@ export class LeaseCoordinator {
         // While it asked, the user may have made this computer the main (chooseSelf), or another computer: the bots
         // stay here unless `main` is still the main, so a choice made meanwhile never sends them away.
         if (this.choice.current() !== main || !this.lease.holds()) {
-          this.#log(`not handing the bots back to ${main}: ${this.choice.current() === this.#o.self ? "this computer is the main now" : "the main changed"}`);
+          this.#log(`not handing the bots back to ${main}: ${this.choice.current() === this.#o.self ? "this environment is the main now" : "the main changed"}`);
           return;
         }
         this.lease.setHandingOver(true);
@@ -1021,7 +1021,7 @@ export class LeaseCoordinator {
 
   /** A computer's name, for what the person reads. */
   #nameOf(id: string): string {
-    return this.#o.registry.get(id)?.name ?? "another computer";
+    return this.#o.registry.get(id)?.name ?? "another environment";
   }
 
   /** Tells a linked computer the lease record this computer is on and its newest epoch there (when it has one). */

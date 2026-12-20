@@ -36,13 +36,13 @@ export function mayCapture(conn: Pick<MossConn, "role" | "caller">): boolean {
  *  `feature` asked `fromDaemon`, and its answer held to `result`. */
 function appDoor(deps: AppCaptureDeps, door: { method: string; feature: string; fromDaemon: string; usage: string; params: z.ZodType; result: z.ZodType; toApp?: (p: Record<string, unknown>) => unknown }): MossHandler {
   return async (conn, raw) => {
-    if (!mayCapture(conn)) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, `${door.method} is the user's own, from this computer's CLI`);
+    if (!mayCapture(conn)) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, `${door.method} is the user's own, from this environment's CLI`);
     const parsed = door.params.safeParse(raw);
     if (!parsed.success) throw new MossRpcError(ERR.INVALID_PARAMS, door.usage);
     const apps = deps.connections().filter((c) => c.role === "app");
     const app = apps.find((c) => c.features.includes(door.feature));
     if (app === undefined) {
-      throw new MossRpcError(ERR.NOT_FOUND, apps.length > 0 ? `the app on this computer is older than ${door.method}: update it` : "the app isn't running on this computer");
+      throw new MossRpcError(ERR.NOT_FOUND, apps.length > 0 ? `the app on this environment is older than ${door.method}: update it` : "the app isn't running on this environment");
     }
     const data = parsed.data as Record<string, unknown>;
     const answer = await deps.ask(app, door.fromDaemon, door.toApp ? door.toApp(data) : data, APP_CAPTURE_TIMEOUT_MS);

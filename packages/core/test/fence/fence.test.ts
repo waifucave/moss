@@ -603,7 +603,7 @@ describe("the real fence on a real disk", () => {
     expect(win.check({ op: "read", path: "\\\\nas\\share\\notes.txt" })).toEqual({ allowed: true });
   });
 
-  test("#205 check 3: shares back to this computer and admin shares are refused; so are drive-relative paths", () => {
+  test("#205 check 3: shares back to this environment and admin shares are refused; so are drive-relative paths", () => {
     const win = new MossFence({ os: "windows", home: "C:\\Users\\me", mossHome: "C:\\Users\\me\\.moss", canonical: (p) => p });
     const host = require("node:os").hostname() as string;
     const tail = "Users\\me\\.moss\\settings.json";

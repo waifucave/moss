@@ -104,7 +104,7 @@ export function runTreeConformance(make: TreeFactory, opts: {
   }
 
   describe("Tree", () => {
-    test("home/memory/ names the caller's bot's memory, and no computer may be called memory", () => {
+    test("home/memory/ names the caller's bot's memory, and no environment may be called memory", () => {
       expect(memoryTreeRest("home/memory/MEMORY.md")).toBe("MEMORY.md");
       expect(memoryTreeRest("home/memory")).toBe("");
       expect(memoryTreeRest("home/Studio/memory/x")).toBeUndefined();
@@ -119,7 +119,7 @@ export function runTreeConformance(make: TreeFactory, opts: {
     // side threads read or write it; until then the case runs as todo.
     test.todo("home/memory/ resolves to the caller's bot's memory, synced, and only its own sessions reach it");
 
-    test("home/<Computer>/ is that computer's home; bots/<bot>/ is on the computer running the bot", () => {
+    test("home/<Environment>/ is that environment's home; bots/<bot>/ is on the environment running the bot", () => {
       const { tree, moveAlpha } = setup();
       expect(tree.resolve("home/Laptop1/project/run.py")).toEqual({ computer: "Laptop1", path: "/home/me/project/run.py", area: "home" });
       expect(tree.resolve("home/OldLaptop")).toMatchObject({ computer: "Laptop1", path: "/home/me" });
@@ -146,7 +146,7 @@ export function runTreeConformance(make: TreeFactory, opts: {
       expect(isContractError(await rejection(tree.write("bots/alpha/../../settings/x.json", utf8("{}"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA })), "invalid")).toBe(true);
     });
 
-    test("files are read, written, listed, stat'ed and removed on the computer that holds them", async () => {
+    test("files are read, written, listed, stat'ed and removed on the environment that holds them", async () => {
       const { tree } = setup();
       await tree.write("home/Laptop1/data/a.csv", utf8("x,y\n1,2\n"), { as: USER });
       await tree.write("home/Laptop1/data/run.sh", { encoding: "base64", data: btoa("#!/bin/sh\necho hi\n") }, { executable: true, as: USER });
@@ -178,7 +178,7 @@ export function runTreeConformance(make: TreeFactory, opts: {
       expect((await tree.stat("home/Laptop1/data/a.csv", { as: USER }))?.type).toBe("file");
     });
 
-    test("a computer that is off answers computer_offline at once", async () => {
+    test("an environment that is off answers computer_offline at once", async () => {
       const { tree } = setup();
       tree.setOnline("Laptop1", false);
       const err = await rejection(tree.read("home/Laptop1/a.txt", { as: USER }));
@@ -187,7 +187,7 @@ export function runTreeConformance(make: TreeFactory, opts: {
       expect(isContractError(await rejection(tree.move("home/Studio/a", "home/Laptop1/a", { as: USER })), "computer_offline")).toBe(true);
     });
 
-    test("a bot's call meets the fence of the computer that holds the files; the user's doesn't", async () => {
+    test("a bot's call meets the fence of the environment that holds the files; the user's doesn't", async () => {
       const { tree } = setup();
       const err = await rejection(tree.write("home/Laptop1/.moss/settings/settings.json", utf8("{}"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA }));
       expect(isContractError(err, "fenced")).toBe(true);
@@ -205,7 +205,7 @@ export function runTreeConformance(make: TreeFactory, opts: {
       await tree.write("bots/alpha/memory/MEMORY.md", utf8("# Memory\n"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA });
     });
 
-    test("move works across computers, and refuses to clobber", async () => {
+    test("move works across environments, and refuses to clobber", async () => {
       const { tree } = setup();
       await tree.write("home/Studio/project1/README.md", utf8("hello"), { as: USER });
       await tree.write("home/Studio/project1/src/a.ts", utf8("export {}"), { as: USER });
@@ -278,7 +278,7 @@ export function runTreeConformance(make: TreeFactory, opts: {
       expect(await tree.stat("home/Laptop1/old.log", { as: USER })).not.toBeNull();
     });
 
-    pendingOr("r15")("R15: a peer's move between computers is one answer both ends check against `transferBinding`'s card (`bindsComputer`), with their own ledgers; a swapped one moves nothing (`transferEndsHold`)", async () => {
+    pendingOr("r15")("R15: a peer's move between environments is one answer both ends check against `transferBinding`'s card (`bindsComputer`), with their own ledgers; a swapped one moves nothing (`transferEndsHold`)", async () => {
       const { sha256, tree, PEER, answer, code } = await peerSetup();
       await tree.write("home/Laptop1/old.log", utf8("x"), { as: USER });
       // Studio asks for risky actions; each holder checks the one answer against its own card, with its own ledger.
@@ -323,7 +323,7 @@ export function runTreeConformance(make: TreeFactory, opts: {
       expect(judged).toHaveLength(2);
     });
 
-    test("watch follows a folder on the computer that holds it, fenced as a listing (lane J's ask)", async () => {
+    test("watch follows a folder on the environment that holds it, fenced as a listing (lane J's ask)", async () => {
       const { tree } = setup();
       await tree.write("home/Laptop1/p/a.txt", utf8("a"), { as: USER });
       const seen: TreeWatchEvent[] = [];
@@ -352,7 +352,7 @@ export function runTreeConformance(make: TreeFactory, opts: {
       }
     }, 30_000);
 
-    test("a fenced name in another case or a folded spelling is refused on every computer (J-M1's review B1, #179's F1)", async () => {
+    test("a fenced name in another case or a folded spelling is refused on every environment (J-M1's review B1, #179's F1)", async () => {
       const { tree } = setup();
       // Studio runs macOS and Laptop1 Linux; the fence folds on both (a Linux home can be case-folding ext4 or APFS).
       for (const computer of ["Studio", "Laptop1"]) {
@@ -365,7 +365,7 @@ export function runTreeConformance(make: TreeFactory, opts: {
       await tree.write("home/Studio/.moss/bots/alpha/memory/\u65E5\u8A18.md", utf8("x"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA });
     });
 
-    test("computersFor lists the computers an action touches", () => {
+    test("computersFor lists the environments an action touches", () => {
       const { tree } = setup();
       expect(tree.computersFor(["home/Studio/a", "home/Laptop1/b", "bots/alpha/memory", "home/OldLaptop/c"])).toEqual(["Studio", "Laptop1"]);
     });

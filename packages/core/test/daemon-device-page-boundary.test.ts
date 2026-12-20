@@ -244,7 +244,7 @@ test("a page calling everything it can reach, with a key press on every call, ad
   expect(secondCardA.id).not.toBe(card.id);
   expect((await ok<Devices>(a.app, "device.list", {})).devices).toHaveLength(1);
   await press(a, secondCardA.id);
-  await until("both lists holding both computers", async () => (await ok<Devices>(a.app, "device.list", {})).devices.length === 2 && (await ok<Devices>(b.app, "device.list", {})).devices.length === 2);
+  await until("both lists holding both environments", async () => (await ok<Devices>(a.app, "device.list", {})).devices.length === 2 && (await ok<Devices>(b.app, "device.list", {})).devices.length === 2);
 
   // Remove: the page asks, the engine raises its own card, the device stays until the person presses it, and it goes after.
   const other = (await ok<Devices>(a.app, "device.list", {})).devices.find((d) => !d.isThis)!;

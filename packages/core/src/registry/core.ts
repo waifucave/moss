@@ -296,7 +296,7 @@ export class RegistryCore implements PluginRegistry {
       await this.#o.store.written?.();
     } catch (err) {
       const code = (err as NodeJS.ErrnoException | undefined)?.code ?? (err instanceof Error ? err.name : typeof err);
-      throw new ContractError("failed", `the plugin records couldn't be saved on this computer (${code}); MOSS keeps the change and tries again`);
+      throw new ContractError("failed", `the plugin records couldn't be saved on this environment (${code}); MOSS keeps the change and tries again`);
     }
   }
 

@@ -240,7 +240,7 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   if (name === "welcome.level") {
     const { computers } = await client.request<{ computers: { name: string; link?: string; level: string }[] }>("computer.list", {});
     const here = computers.find(c => c.link === "self");
-    if (!here) throw new Error("This computer is unavailable.");
+    if (!here) throw new Error("This environment is unavailable.");
     if (p.level === undefined) return { level: here.level };
     if (p.level !== "ask-risky" && p.level !== "ask" && p.level !== "read-only") throw new Error("Review this level in Settings.");
     if (here.level !== p.level) await client.request("computer.setLevel", { name: here.name, level: p.level });

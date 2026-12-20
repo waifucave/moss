@@ -19,7 +19,7 @@ Type in the box that says *Message* and the bot's name, and press Return.
 
 - **Files and pictures.** Press **+** (*Attach files*). A message can carry up to 4 pictures and 10 files.
 - **Talking.** With a voice set up, hold the microphone button, or Ctrl+Shift+Space, while you talk. [Voice](/docs/voice/) says more.
-- **If it can't send.** Sending needs MOSS's engine reachable on the computer that runs the bot. If it isn't, MOSS says *MOSS couldn't send just now. Your message is still here: press Send again.*
+- **If it can't send.** Sending needs MOSS's engine reachable on the environment that runs the bot. If it isn't, MOSS says *MOSS couldn't send just now. Your message is still here: press Send again.*
 
 ## Your message interrupts
 
@@ -43,7 +43,7 @@ When a bot needs a choice from you, it asks a question in the conversation: the 
 
 ## Pictures, videos and sound from the web
 
-When a bot reads the web, it can also save what it finds there as files, in its scratch folder on the computer that runs it (`~/.moss/scratch/`, a folder per bot), and then work with them like any other file.
+When a bot reads the web, it can also save what it finds there as files, in its scratch folder on the environment that runs it (`~/.moss/scratch/`, a folder per bot), and then work with them like any other file.
 
 - **A direct link.** An address that is itself a picture, a video, a sound file or an HLS stream (a `.m3u8` playlist) is saved as one file. The bot is told its type, its size and, for a video, its length where the file says it.
 - **A page.** After a page's text comes a list of the media the page itself declares, in its link-preview tags and its structured data, and those are saved: one video and four pictures at most. The bot can also ask for what the page's main text holds (three videos and ten pictures at most), or for the addresses only, with nothing saved.

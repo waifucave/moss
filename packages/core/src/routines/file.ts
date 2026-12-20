@@ -116,7 +116,7 @@ export function parseRoutine(text: string, fallbackName: string): ParseResult {
   const level = m["level"];
   if (level !== undefined && !(LEVELS as readonly unknown[]).includes(level)) return { ok: false, reason: `its level must be one of ${LEVELS.join(", ")}` };
   const timezone = m["timezone"];
-  if (timezone !== undefined && (typeof timezone !== "string" || !isTimeZone(timezone))) return { ok: false, reason: `its time zone "${String(timezone).slice(0, 60)}" isn't one this computer knows` };
+  if (timezone !== undefined && (typeof timezone !== "string" || !isTimeZone(timezone))) return { ok: false, reason: `its time zone "${String(timezone).slice(0, 60)}" isn't one this environment knows` };
   const missed = m["missed"] ?? "run-once";
   if (missed !== "run-once" && missed !== "skip") return { ok: false, reason: "`missed` is run-once or skip" };
   const paused = m["paused"];

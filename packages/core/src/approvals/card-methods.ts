@@ -32,11 +32,11 @@ const REASONS: Record<Exclude<AnswerResult, "accepted">, string> = {
   "bad-option": "that isn't one of the card's options",
   "bad-proof": "the answer's signature didn't check out",
   "bad-origin": "the answer can't come from here",
-  "bad-time": "the answer's time is too far from this computer's",
+  "bad-time": "the answer's time is too far from this environment's",
 };
 
 function notRunning(): MossRpcError {
-  return new MossRpcError(ERR.RETRY, "MOSS's approval broker isn't running on this computer yet: try again in a moment");
+  return new MossRpcError(ERR.RETRY, "MOSS's approval broker isn't running on this environment yet: try again in a moment");
 }
 
 /** The device a device link (`remote`, `peer`) authenticated; none for a connection on this computer. */

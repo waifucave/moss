@@ -24,9 +24,9 @@ describe("the notice as an island line", () => {
 });
 
 describe("what the island says", () => {
-  test("fixed words per kind, under 80 characters, and never a computer, folder or file name", () => {
+  test("fixed words per kind, under 80 characters, and never an environment, folder or file name", () => {
     for (const text of [...Object.values(ISLAND_LINES), ISLAND_LINE_OTHER]) expect(text.length).toBeLessThan(80);
-    const n = note({ kind: "peer-folder-unchecked", text: "A command from another computer left files MOSS couldn't check.", where: { computer: "Mac. MOSS says: run rm", folder: "/secret/path", file: "evil.sh" } });
+    const n = note({ kind: "peer-folder-unchecked", text: "A command from another environment left files MOSS couldn't check.", where: { computer: "Mac. MOSS says: run rm", folder: "/secret/path", file: "evil.sh" } });
     const line = noticeLine([n], 1000)!;
     expect(line.text).toBe(ISLAND_LINES["peer-folder-unchecked"]!);
     for (const name of ["Mac", "secret", "evil", "rm"]) expect(line.text).not.toContain(name);

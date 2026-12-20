@@ -50,7 +50,7 @@ describe("removing a plugin on a sealed card", () => {
       const r = await m["plugin.remove"]!({ id: "tarot", card: true }, APP);
       expect(r).toEqual({ applied: false, card: "card_1" });
       expect(c.asked[0]!.req).toMatchObject({ kind: "change", change: "plugin-remove", fields: { title: { text: "Remove this plugin?" }, source: { rows: [{ label: "Plugin", value: "Tarot", name: true }, { label: "Id", value: "tarot" }] } } });
-      expect(JSON.stringify(c.asked[0]!.req.fields)).toContain("Its saved keys and settings on this computer are deleted. Its data is set aside.");
+      expect(JSON.stringify(c.asked[0]!.req.fields)).toContain("Its saved keys and settings on this environment are deleted. Its data is set aside.");
       expect(existsSync(join(home, "plugins", "tarot"))).toBe(true);
       c.asked[0]!.answer(false);
       await flush();
@@ -270,7 +270,7 @@ describe("signing out from the Plugins page", () => {
     const m = pluginAuthMethods(auth, { openCard: c.open as never, nameOf: (id) => (id === "luna" ? "Luna AI" : undefined) });
     expect(await m["plugin.auth.signOut"]!({ id: "luna", index: 0, card: true }, APP)).toEqual({ applied: false, card: "card_1" });
     expect(c.asked[0]!.req).toMatchObject({ kind: "change", change: "plugin-sign-out", fields: { title: { text: "Sign out of this plugin?" }, source: { rows: [{ label: "Plugin", value: "Luna AI", name: true }] } } });
-    expect(JSON.stringify(c.asked[0]!.req.fields)).toContain("Its saved sign-in on this computer is deleted.");
+    expect(JSON.stringify(c.asked[0]!.req.fields)).toContain("Its saved sign-in on this environment is deleted.");
     c.asked[0]!.answer(false);
     await flush();
     expect(out).toEqual([]);

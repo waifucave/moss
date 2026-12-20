@@ -699,7 +699,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     }
   }, 60_000);
 
-  test("the pause holds a tool call until the user resumes; a computer that stops running the bots refuses it", async () => {
+  test("the pause holds a tool call until the user resumes; an environment that stops running the bots refuses it", async () => {
     const home = tempHome();
     let may = false;
     // `resume` is only the real one once the driver holds the call (it is made in `whenMayAct`), and it lets EVERY waiter go: a fixed

@@ -128,9 +128,9 @@ describe("a card with no line of its own: the main item, the rest behind one con
   });
 
   test("a plugin's OK shows what it says it does; who wrote it is behind the control", () => {
-    const page = ownCardPage({ ...base, fields: { title: text("word-count"), what: { type: "list", items: ["It runs code on your computers.", "Its code reaches no host."] }, source: text("Written by Someone") } });
+    const page = ownCardPage({ ...base, fields: { title: text("word-count"), what: { type: "list", items: ["It runs code on your environments.", "Its code reaches no host."] }, source: text("Written by Someone") } });
     const { first, inside } = parts(page);
-    expect(first).toContain("<li>It runs code on your computers.</li>");
+    expect(first).toContain("<li>It runs code on your environments.</li>");
     expect(first).toContain("<li>Its code reaches no host.</li>");
     expect(first).not.toContain("Written by Someone");
     expect(inside).toContain("Written by Someone");
@@ -201,7 +201,7 @@ describe("the \"Always allow\" sentence is plain", () => {
   test("a file under the home reads as ~/…", () => {
     expect(ruleSentence(rule("file", "/Users/k/notes/a.md", "", "Delta"), undefined, "/Users/k")).toBe("Always allow: edits to ~/notes/a.md, for your own sessions, on Delta only.");
   });
-  test("a bot's rule still names the bot and every computer", () => {
+  test("a bot's rule still names the bot and every environment", () => {
     expect(ruleSentence(rule("command", "git status", "alpha", "Delta\nStudio"), "Alpha", "/Users/k")).toBe("Always allow: this exact command (git status), in any folder, for Alpha, on Delta, Studio only.");
   });
   test("the sentence keeps the shape the acceptance run reads", () => {
@@ -246,13 +246,13 @@ describe("a coding agent's card has a line of its own", () => {
 
 describe("a card MOSS can't answer from here (the engine's card about MOSS's own new key)", () => {
   test("no button is offered; one line says where it is answered, the command in code", () => {
-    const fields = { title: text("Accept MOSS's new key on this computer?"), what: text("MOSS on this computer has a new answer key.") };
-    const page = ownCardPage({ ...base, options: [{ id: "approve", kind: "approve", label: "Accept the new key" }, { id: "deny", kind: "deny", label: "Keep the old key" }], fields, notHere: "Answer it in MOSS Code on this computer, or run `moss device key reset moss` in a terminal." });
+    const fields = { title: text("Accept MOSS's new key on this environment?"), what: text("MOSS on this environment has a new answer key.") };
+    const page = ownCardPage({ ...base, options: [{ id: "approve", kind: "approve", label: "Accept the new key" }, { id: "deny", kind: "deny", label: "Keep the old key" }], fields, notHere: "Answer it in MOSS Code on this environment, or run `moss device key reset moss` in a terminal." });
     const body = page.slice(page.indexOf("<main"));
     expect(body).not.toContain("seal-button");
     expect(body).not.toContain("Accept the new key");
     expect(body).toContain('data-state="not-here"');
-    expect(body).toContain("Answer it in MOSS Code on this computer, or run <code>moss device key reset moss</code> in a terminal.");
+    expect(body).toContain("Answer it in MOSS Code on this environment, or run <code>moss device key reset moss</code> in a terminal.");
     // The same card without it keeps its buttons.
     const plain = ownCardPage({ ...base, options: [{ id: "deny", kind: "deny", label: "Keep the old key" }], fields });
     expect(plain.slice(plain.indexOf("<main"))).toContain("seal-button");

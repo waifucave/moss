@@ -8,7 +8,7 @@ import { AbsoluteDirPath } from "@waifucave/moss-protocol";
  * pass the other system's).
  */
 export function hostAbsoluteDirIssue(p: string, path: Pick<typeof nodePath, "isAbsolute" | "dirname"> = nodePath): string | null {
-  if (!path.isAbsolute(p)) return "path must be absolute on this computer";
+  if (!path.isAbsolute(p)) return "path must be absolute on this environment";
   if (path.dirname(p) === p) return "path must not be the filesystem root";
   return null;
 }

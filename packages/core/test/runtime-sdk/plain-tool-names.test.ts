@@ -67,7 +67,7 @@ describe("plain names ↔ old spellings", () => {
     }
   });
 
-  test("a saved computer rule keeps its OLD spelling on the way out and is read back from either", () => {
+  test("a saved environment rule keeps its OLD spelling on the way out and is read back from either", () => {
     // The runtime honours `mcp__moss__computer__computer` as an equivalent identity of `Computer`, so the
     // saved form works on runtimes before and after the rename.
     expect(sdkAllowRulesFor(["Computer"])).toEqual(["mcp__moss__computer__computer"]);

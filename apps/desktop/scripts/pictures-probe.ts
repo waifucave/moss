@@ -548,10 +548,10 @@ export async function run(ctx: Ctx): Promise<void> {
   const docs = await cdp.documents().catch(() => []);
   say(`documents at the start: ${docs.map((d) => d.url.slice(0, 70)).join(" | ")}`);
   const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name;
-  if (computer === undefined) throw new Error("computer.list lists no computer");
+  if (computer === undefined) throw new Error("computer.list lists no environment");
   if (README && computer !== "Studio") {
-    say(`README LEAK: this computer is named "${computer}", not "Studio": no README pictures`);
-    writeFileSync(join(OUT, "README-LEAKS.txt"), `the computer is not named Studio\n`, { flag: "a" });
+    say(`README LEAK: this environment is named "${computer}", not "Studio": no README pictures`);
+    writeFileSync(join(OUT, "README-LEAKS.txt"), `the environment is not named Studio\n`, { flag: "a" });
     return;
   }
   const rootOf = (dir: string) => `home/${computer}/work/${dir.split("/").pop()}`;

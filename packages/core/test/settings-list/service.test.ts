@@ -217,7 +217,7 @@ describe("this environment's list", () => {
     expect(level.choices!.filter((c) => c.confirm === true).map((c) => c.value)).toEqual(["automatic"]);
   });
 
-  test("no title, help or here line says computer", async () => {
+  test("no title, help or here line says environment", async () => {
     const w = world();
     const [here] = await w.list.list(app, "Studio");
     for (const e of here!.entries) for (const t of [e.title, e.help ?? "", e.hereLine ?? "", ...(e.choices ?? []).map((c) => c.title)]) expect([e.id, t]).not.toEqual([e.id, expect.stringMatching(/\bcomputers?\b/i)]);

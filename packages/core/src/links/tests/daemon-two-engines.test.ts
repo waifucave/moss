@@ -295,7 +295,7 @@ async function observeOpenCase(tag: string, look: () => string, sides: [BotSide,
   if (count() === 0) throw new Error(`no engine runs the bot when the window ends (${look()})`);
   const outcome = both ? "occurred" : "did not occur";
   console.log(both
-    ? `[${tag}] case (c) occurred: two computers both ran the bot (${look()})`
+    ? `[${tag}] case (c) occurred: two environments both ran the bot (${look()})`
     : `[${tag}] case (c) did not occur this run (none-running samples: ${none}; ${look()})`);
   return outcome;
 }
@@ -386,16 +386,16 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       await wait("Beta running the bot and Alpha not, Alpha reading Beta as the runner", () => (sideB.bots.botsRunHere().includes("alpha") && !sideA.bots.botsRunHere().includes("alpha") && sideA.bots.computerFor("alpha") === "Beta" ? true : undefined), 90_000);
       // 4. Sent through Alpha's own IPC, as the person's app sends it.
       const sent = await wait("the message sent through Alpha", async () => {
-        const r = await a!.app.request("session.send", { id: "b_alpha", message: { text: "hello from the other computer", clientMessageId: "m-m12-1" } });
+        const r = await a!.app.request("session.send", { id: "b_alpha", message: { text: "hello from the other environment", clientMessageId: "m-m12-1" } });
         if (r["error"] !== undefined) { lastSend = JSON.stringify(r["error"]); return undefined; }
         return r["result"] as { seq: number };
       });
       expect(sent.seq).toBeGreaterThanOrEqual(0);
-      const userInputs = (side: typeof sideB) => side.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "user" && (x.input as { text?: string }).text === "hello from the other computer");
+      const userInputs = (side: typeof sideB) => side.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "user" && (x.input as { text?: string }).text === "hello from the other environment");
       // 5. It is on Beta's side of the conversation (the send was answered after Beta recorded it).
       expect(userInputs(sideB)).toHaveLength(1);
       // A resend with the same id lands nothing new there.
-      const again = await ok<{ seq: number }>(a.app, "session.send", { id: "b_alpha", message: { text: "hello from the other computer", clientMessageId: "m-m12-1" } });
+      const again = await ok<{ seq: number }>(a.app, "session.send", { id: "b_alpha", message: { text: "hello from the other environment", clientMessageId: "m-m12-1" } });
       expect(again.seq).toBe(sent.seq);
       await Bun.sleep(1_000);
       expect(userInputs(sideB)).toHaveLength(1);
@@ -455,18 +455,18 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       await until("Alpha holding Beta's copy", () => (sideA.host.runsElsewhere("c_onbeta002") ? true : undefined));
       // Sent through Alpha's own IPC, as the person's app sends it.
       const sent = await until("the message sent through Alpha", async () => {
-        const r = await a.app.request("session.send", { id: "c_onbeta002", message: { text: "hello from the other computer", clientMessageId: "m-m11-1" } });
+        const r = await a.app.request("session.send", { id: "c_onbeta002", message: { text: "hello from the other environment", clientMessageId: "m-m11-1" } });
         if (r["error"] !== undefined) { lastSeenText = JSON.stringify(r["error"]); return undefined; }
         return r["result"] as { seq: number };
       });
       expect(sent.seq).toBeGreaterThanOrEqual(0);
       await until("Beta's turn", () => (onBeta.turns.length === 1 ? true : undefined));
       // A resend with the same id lands nothing new there.
-      const again = await ok<{ seq: number }>(a.app, "session.send", { id: "c_onbeta002", message: { text: "hello from the other computer", clientMessageId: "m-m11-1" } });
+      const again = await ok<{ seq: number }>(a.app, "session.send", { id: "c_onbeta002", message: { text: "hello from the other environment", clientMessageId: "m-m11-1" } });
       expect(again.seq).toBe(sent.seq);
       await Bun.sleep(1_000);
-      expect(onBeta.turns.map((t) => (t.input as { text?: string }).text)).toEqual(["hello from the other computer"]);
-      const arrived = sideB.host.history("c_onbeta002").filter((x) => x.type === "input" && x.input.from === "user" && (x.input as { text?: string }).text === "hello from the other computer");
+      expect(onBeta.turns.map((t) => (t.input as { text?: string }).text)).toEqual(["hello from the other environment"]);
+      const arrived = sideB.host.history("c_onbeta002").filter((x) => x.type === "input" && x.input.from === "user" && (x.input as { text?: string }).text === "hello from the other environment");
       expect(arrived).toHaveLength(1);
     } finally {
       for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
@@ -542,7 +542,7 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     // The offline window (30 s) is waited out once, on top of two engines started twice.
   }, 300_000);
 
-  test("the main computer, still linked to the other, keeps running the bot after the handshake service stops answering, takes the person's message there, and the other still does not run it", async () => {
+  test("the main environment, still linked to the other, keeps running the bot after the handshake service stops answering, takes the person's message there, and the other still does not run it", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m13-outage-")));
     const hs = startFakeHandshake({ registrationsPerMinute: 100 });
     services.push(hs);
@@ -603,7 +603,7 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     }
   }, 300_000);
 
-  test("past the cached record's end with the handshake service down and both links up, the main computer's Read tool reads a file on the other computer, and the other computer's Read of the main's file is still refused not_main", async () => {
+  test("past the cached record's end with the handshake service down and both links up, the main environment's Read tool reads a file on the other environment, and the other environment's Read of the main's file is still refused not_main", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m15-window-")));
     const hs = startFakeHandshake({ registrationsPerMinute: 100 });
     services.push(hs);
@@ -673,7 +673,7 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
   }, 300_000);
 
   // Open: the owner decides how a computer signed in to the account and one with no account share the bots (case c)
-  test("a computer signed in to the account and one with no account, paired with no restart, keep the bot and run it (how they share it is open, the owner decides)", async () => {
+  test("an environment signed in to the account and one with no account, paired with no restart, keep the bot and run it (how they share it is open, the owner decides)", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-m13-mixed-")));
     const s = await accountStack();
     const homeA = join(root, "Alpha");
@@ -750,10 +750,10 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     }
   };
 
-  test("two computers with no account, paired into a group, still run the bot on exactly one of them after the one running it signs in to the account", signInAfterGroup("holder", "holder"), 300_000);
+  test("two environments with no account, paired into a group, still run the bot on exactly one of them after the one running it signs in to the account", signInAfterGroup("holder", "holder"), 300_000);
 
   // Open: the owner decides how a group shares the bots when the computer not running them signs in (case c)
-  test("two computers with no account, paired into a group, keep the bot and run it after the one not running it signs in to the account (how they share it is open, the owner decides)", signInAfterGroup("other", "other"), 420_000);
+  test("two environments with no account, paired into a group, keep the bot and run it after the one not running it signs in to the account (how they share it is open, the owner decides)", signInAfterGroup("other", "other"), 420_000);
 });
 
 // ---- the lease through the handshake service's OWN code ------------------------------------------------------------------
@@ -764,7 +764,7 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
 const serviceReady = harnessReady();
 if (!serviceReady && process.env.MOSS_LINK_REQUIRE_BINARY === "1") throw new Error("MOSS_LINK_REQUIRE_BINARY=1, but the handshake service's local runtime (wrangler and node) is not here");
 
-describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the main computer's lease through the handshake service's own code", () => {
+describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the main environment's lease through the handshake service's own code", () => {
   const secs = (since: number) => `${((Date.now() - since) / 1000).toFixed(1)} s`;
 
   /** Two engines, paired into a group over the service, the bot on exactly one of them. */
@@ -894,7 +894,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     expect(w.turnsOf(main, "after the long off time")).toBe(1);
   }, 400_000);
 
-  test("row 3: the main is off: the other computer takes over and a bot answers there; the main comes back and the bots move back between turns, no turn twice or lost", async () => {
+  test("row 3: the main is off: the other environment takes over and a bot answers there; the main comes back and the bots move back between turns, no turn twice or lost", async () => {
     const w = await rig("r3");
     // The person made Alpha the main.
     await w.engines.get("Alpha")!.daemon.mossParts.links()!.main!.coordinator.chooseSelf();
@@ -902,9 +902,9 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     await w.stop("Alpha");
     const off = Date.now();
     await w.wait("Beta taking the bot over", () => (w.runs("Beta") ? true : undefined), 120_000);
-    console.log(`[service row 3] the other computer runs the bot ${w.secs(off)} after the main went off`);
+    console.log(`[service row 3] the other environment runs the bot ${w.secs(off)} after the main went off`);
     const s = await w.answered("Beta", "while the main is off", "svc-3a");
-    console.log(`[service row 3] a bot answered on the other computer in ${s}`);
+    console.log(`[service row 3] a bot answered on the other environment in ${s}`);
     // A turn is running there when the main comes back: the bots don't move in the middle of it.
     expect(w.drivers.Beta.made.some((m) => m.driver.running)).toBe(true);
     await w.start("Alpha");
@@ -920,7 +920,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
       .toEqual({ first: [1, 0], second: [1, 0] });
   }, 600_000);
 
-  test("row 4: the service is out of reach, both computers are on and linked: the main goes on", async () => {
+  test("row 4: the service is out of reach, both environments are on and linked: the main goes on", async () => {
     const w = await rig("r4");
     const main = w.holder;
     const lease = w.engines.get(main)!.daemon.mossParts.links()!.main!.lease;
@@ -957,13 +957,13 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     console.log(`[service row 5] the bot's status line reads: ${status}`);
     // One plain sentence, the message refused (not taken, so the draft stays in the composer); never silence, never a raw error.
     expect(err).toBeDefined();
-    expect(said).toContain(`Your bots are paused: this computer can't reach ${w.other(main)}, or the MOSS service that says which computer runs them. They start again as soon as it reaches either.`);
+    expect(said).toContain(`Your bots are paused: this environment can't reach ${w.other(main)}, or the MOSS service that says which environment runs them. They start again as soon as it reaches either.`);
     expect(said).not.toMatch(/handshake|lease|unreachable|-32\d{3}|Error:|ECONN|undefined/i);
     // The bot keeps its real state: "paused" is only the person's own pause. The cut-off shows in the refusal on the send, with the draft kept.
     expect(status).not.toBe("paused");
   }, 400_000);
 
-  test("a fresh computer with the lower id that has run nothing is paired with the one that ran the bot (no service): the bots stay on the first and answer", async () => {
+  test("a fresh environment with the lower id that has run nothing is paired with the one that ran the bot (no service): the bots stay on the first and answer", async () => {
     const w = await rig("fresh", { service: false, separateStarts: true, newerLowerId: true, newShowsCode: false, freshBeta: true });
     const at = Date.now();
     while (Date.now() - at < 30_000) await Bun.sleep(500);
@@ -972,18 +972,18 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     expect(w.holder).toBe("Alpha");
     expect({ alpha: w.runs("Alpha"), beta: w.runs("Beta") }).toEqual({ alpha: true, beta: false });
     expect(w.seen.oldGapMs).toBeLessThan(3_000);
-    console.log(`[service pairing, fresh] a bot answered on the first computer in ${await w.answered("Alpha", "after pairing a fresh computer", "svc-f1")}`);
+    console.log(`[service pairing, fresh] a bot answered on the first environment in ${await w.answered("Alpha", "after pairing a fresh environment", "svc-f1")}`);
   }, 600_000);
 
   for (const withService of [true, false]) {
-    test(`the bots run on the other computer, which is up and linked: a message sent on this one is passed there and answered, once (${withService ? "with" : "without"} the service)`, async () => {
+    test(`the bots run on the other environment, which is up and linked: a message sent on this one is passed there and answered, once (${withService ? "with" : "without"} the service)`, async () => {
       const w = await rig(`relay${withService ? "S" : "N"}`, { service: withService });
       const runner = w.holder;
       const here = w.other(runner);
-      const s = await w.answered(here, "sent on the other computer", "svc-r1");
+      const s = await w.answered(here, "sent on the other environment", "svc-r1");
       console.log(`[service relay ${withService ? "with" : "without"}] a message sent on ${here} was answered by the bot on ${runner} in ${s}`);
       // Passed there once, answered there, and no turn on the computer the person typed on.
-      expect({ onRunner: w.turnsOf(runner, "sent on the other computer"), onHere: w.turnsOf(here, "sent on the other computer") }).toEqual({ onRunner: 1, onHere: 0 });
+      expect({ onRunner: w.turnsOf(runner, "sent on the other environment"), onHere: w.turnsOf(here, "sent on the other environment") }).toEqual({ onRunner: 1, onHere: 0 });
       // The pause sentence is for when no computer runs the bots: never with a linked peer that does.
       expect(w.side(here).bots.get("alpha")?.state).not.toBe("paused");
     }, 400_000);
@@ -999,7 +999,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     { service: false, newerLowerId: false, newShowsCode: true },
   ];
   for (const r of pairingRows) {
-    test(`after pairing the bots stay on the computer that already ran them and answer, then Make main on the new one moves them (${r.service ? "with" : "without"} the service; the new one's id is the ${r.newerLowerId ? "lower" : "higher"}; the new one ${r.newShowsCode ? "shows" : "types"} the code)`, async () => {
+    test(`after pairing the bots stay on the environment that already ran them and answer, then Make main on the new one moves them (${r.service ? "with" : "without"} the service; the new one's id is the ${r.newerLowerId ? "lower" : "higher"}; the new one ${r.newShowsCode ? "shows" : "types"} the code)`, async () => {
       const w = await rig(`pair${r.service ? "S" : "N"}${r.newerLowerId ? "L" : "H"}${r.newShowsCode ? "C" : "T"}`, { service: r.service, separateStarts: true, newerLowerId: r.newerLowerId, newShowsCode: r.newShowsCode });
       const at = Date.now();
       // Settled, then watched.
@@ -1011,12 +1011,12 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
       expect(w.seen.newAlone).toBe(0);
       expect(w.seen.oldGapMs).toBeLessThan(3_000);
       // A bot answers there, with no help.
-      console.log(`[service pairing] a bot answered on the old computer in ${await w.answered("Alpha", "after pairing", "svc-p1")}`);
+      console.log(`[service pairing] a bot answered on the old environment in ${await w.answered("Alpha", "after pairing", "svc-p1")}`);
       // The person's Make main on the new computer moves them, and a bot answers there.
       for (const m of w.drivers.Alpha.made) if (m.driver.running) m.driver.end();
       await w.engines.get("Beta")!.daemon.mossParts.links()!.main!.coordinator.chooseSelf();
-      await w.wait("the bots on the new computer", () => (w.runs("Beta") && !w.runs("Alpha") ? true : undefined), 120_000);
-      console.log(`[service pairing] after Make main a bot answered on the new computer in ${await w.answered("Beta", "after Make main", "svc-p2")}`);
+      await w.wait("the bots on the new environment", () => (w.runs("Beta") && !w.runs("Alpha") ? true : undefined), 120_000);
+      console.log(`[service pairing] after Make main a bot answered on the new environment in ${await w.answered("Beta", "after Make main", "svc-p2")}`);
     }, 600_000);
   }
 });

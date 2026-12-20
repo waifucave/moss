@@ -195,7 +195,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
         try {
           this.refreshLocal();
         } catch (err) {
-          this.#o.log?.(`plugins sync: reading this computer's plugins failed: ${err instanceof Error ? err.message : String(err)}`);
+          this.#o.log?.(`plugins sync: reading this environment's plugins failed: ${err instanceof Error ? err.message : String(err)}`);
         }
       });
     }
@@ -493,7 +493,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     this.#o.show?.(id, why);
     try {
       const here = this.#o.registry.get(id) !== undefined;
-      this.#o.notices?.add({ kind: "plugin-sync", text: `The plugin ${id} from your other computer wasn't ${here ? "updated" : "added"} here: ${why}`, where: { folder: `plugins/${id}` } });
+      this.#o.notices?.add({ kind: "plugin-sync", text: `The plugin ${id} from your other environment wasn't ${here ? "updated" : "added"} here: ${why}`, where: { folder: `plugins/${id}` } });
     } catch {
       // A notice that can't be kept never stops the list.
     }
@@ -524,12 +524,12 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       let r = this.#o.registry.get(id);
       if (r?.dev === true) {
         // A development folder stands over the id here: it never syncs, and the record waits until it goes.
-        this.#problem(id, "a development folder of this computer stands in for it here; it applies once that folder is removed");
+        this.#problem(id, "a development folder of this environment stands in for it here; it applies once that folder is removed");
         return;
       }
       if (v.source === "bundled") {
         if (r === undefined || r.source !== "bundled") {
-          this.#problem(id, "it comes with a newer MOSS than this computer's; it applies once MOSS here is updated");
+          this.#problem(id, "it comes with a newer MOSS than this environment's; it applies once MOSS here is updated");
           return;
         }
       } else if (r === undefined) {
@@ -645,14 +645,14 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     const r = this.#o.registry.get(id);
     if (r === undefined || r.source === "bundled" || r.dev) return;
     if (this.#o.remove === undefined) {
-      this.#problem(id, "it was removed on another computer, and removing it here isn't wired on this computer");
+      this.#problem(id, "it was removed on another environment, and removing it here isn't wired on this environment");
       return;
     }
     this.#applying.add(id);
     try {
       await this.#o.remove(id);
     } catch (err) {
-      this.#problem(id, `it was removed on another computer but couldn't be removed here: ${err instanceof Error ? err.message : String(err)}`);
+      this.#problem(id, `it was removed on another environment but couldn't be removed here: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       this.#applying.delete(id);
     }
@@ -709,13 +709,13 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
    *  reason shown), this computer's tree untouched and working. */
   async #follow(id: string, r: PluginRecord, v: SyncedPlugin, from?: RecordFrom): Promise<boolean> {
     const carried = this.#carried(id, v);
-    const changed = `another computer has changed it${v.version !== undefined && v.version !== r.version ? ` (version ${v.version})` : ""}`;
-    const mine = `this computer keeps ${r.version}`;
+    const changed = `another environment has changed it${v.version !== undefined && v.version !== r.version ? ` (version ${v.version})` : ""}`;
+    const mine = `this environment keeps ${r.version}`;
     if (carried === undefined) {
       // Nobody's OK for the new tree counts here: this computer's tree stays, and the message names the action that works.
       const how = v.source === "index" || v.source === "npm"
         ? "Update it here from Plugins › Updates"
-        : "Update it here from Plugins › Updates: this computer copies the new version from the computer that changed it, and asks for your OK here";
+        : "Update it here from Plugins › Updates: this environment copies the new version from the environment that changed it, and asks for your OK here";
       return this.#holdBack(id, r, v, `${changed}, and no OK for that change counts here yet; ${mine}. ${how}`);
     }
     if (this.#o.pinned?.(id) === true) {
@@ -758,7 +758,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       if (checked.plugin.id !== id) throw new ContractError("invalid", `the new version is ${JSON.stringify(checked.plugin.id)}, not ${id}`);
       if (checked.treeHash !== want) throw new ContractError("invalid", `its tree hash here (${checked.treeHash}) isn't the one the synced list names (${want}), so it wasn't put in place`);
       if (v.version !== undefined && manifestVersion(root) !== v.version) throw new ContractError("invalid", `the copy says it is version ${JSON.stringify(manifestVersion(root) ?? null)}, not ${v.version}`);
-      if (reg.get(id)?.dev === true) throw new ContractError("conflict", "a development folder of this computer stands in for it");
+      if (reg.get(id)?.dev === true) throw new ContractError("conflict", "a development folder of this environment stands in for it");
       // The record's switches go in before the new tree does, so a plugin switched off elsewhere never runs the new tree.
       this.#applySwitches(id, v);
       await replaceStaged(root, { pluginsDir, ...(os ? { os } : {}) }, id);
@@ -797,7 +797,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     const want = v.treeHash!;
     if (v.source === "index" || v.source === "npm") {
       const client = this.#o.indexes;
-      if (client === undefined) throw new Error("this computer has no index client, so it can't be fetched");
+      if (client === undefined) throw new Error("this environment has no index client, so it can't be fetched");
       if (v.source === "index") {
         if (v.index === undefined) throw new Error("its record names no index");
         // The index the record names, read once for this install: it isn't added to this computer's indexes.
@@ -816,7 +816,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       const meta = npmVersionOf(await npmMetadata(client, v.npm.name), v.npm.name, v.npm.version);
       return { root: await stageNpmVersion(client, v.npm.name, meta, stageDir), prov: { npm: { name: v.npm.name, version: v.npm.version } } };
     }
-    if (this.#o.copyFrom === undefined || from === undefined) throw new Error("it is a local plugin, and copying it from your other computer isn't available on this one yet");
+    if (this.#o.copyFrom === undefined || from === undefined) throw new Error("it is a local plugin, and copying it from your other environment isn't available on this one yet");
     // From the computer that wrote the record, else the one that passed it on.
     const peers = [...new Set([from.writer, from.via])];
     let copied: string | undefined;
@@ -836,7 +836,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       }
     }
     if (copied === undefined) {
-      const why = last instanceof Error ? last.message : "it couldn't be copied from your other computer";
+      const why = last instanceof Error ? last.message : "it couldn't be copied from your other environment";
       if (offline === peers.length) throw new PeerOffline(why, peers);
       // Another computer answered (the tree isn't there, another tree): what is wrong is shown; a computer that was off is
       // still waited for, so its return tries again.
@@ -868,7 +868,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   async updateHeld(id: string): Promise<{ from: string; to: string }> {
     const e = this.#file.plugins[id];
     const r = this.#o.registry.get(id);
-    if (e === undefined || r === undefined || !this.#heldLocal(id, e, r)) throw new ContractError("refused", `${id} isn't held back from another computer's version`);
+    if (e === undefined || r === undefined || !this.#heldLocal(id, e, r)) throw new ContractError("refused", `${id} isn't held back from another environment's version`);
     const v = e.value;
     const from = this.#storedFrom(id);
     let failed: unknown;
@@ -883,7 +883,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       }
     });
     if (failed !== undefined) {
-      if (failed instanceof PeerOffline) throw new ContractError("offline", `${nameOf(r)} updates when ${this.#o.computer?.(failed.devices[0]!)?.name ?? "the computer that changed it"} is back`);
+      if (failed instanceof PeerOffline) throw new ContractError("offline", `${nameOf(r)} updates when ${this.#o.computer?.(failed.devices[0]!)?.name ?? "the environment that changed it"} is back`);
       // The new files went in before the failure: the old tree is gone from there, and the message says so.
       if (failed instanceof TreeSwapped) throw new ContractError("failed", `the new files are already in place here, but reading them failed (${failed.message}), so ${nameOf(r)} may not run until that is fixed`);
       throw new ContractError("failed", failed instanceof Error ? failed.message : String(failed));

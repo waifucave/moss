@@ -84,7 +84,7 @@ export const TOKENS: readonly TokenSpec[] = [
   // Sealed approval cards: the only tokens their frames take.
   t("card.background", "color", "An approval card's face."),
   t("card.text", "color", "What the card asks."),
-  t("card.muted", "color", "The card's meta: the computer, the tool."),
+  t("card.muted", "color", "The card's meta: the environment, the tool."),
   t("card.rim", "color", "The card's rim."),
   t("card.radius", "dimension", "The card's corner."),
   t("card.padding", "dimension", "The card's inset."),

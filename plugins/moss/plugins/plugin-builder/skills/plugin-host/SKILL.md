@@ -68,7 +68,7 @@ A command handler gets the args its `args` schema describes, from the user in th
 object with `arm({ routine, type, fields })` and `disarm({ routine, type })`: a routine file that uses the trigger arms
 it, and the plugin then calls `api.routines.fire(routine, type, payload?)` when the routine should run, with the API
 its `start(api)` was given (a call's own `ctx.api` ends with the call). MOSS arms each routine again whenever the
-host half starts, so `arm` replaces what it had. A plugin with triggers runs in the background on every computer, and
+host half starts, so `arm` replaces what it had. A plugin with triggers runs in the background on every environment, and
 its OK card says so. The trigger example in plugin-examples is complete.
 
 ### Tools that drive a page
@@ -86,10 +86,10 @@ and after each change `api.ui.send("changed", …)` so an open page redraws. Eve
 `own`, and what the plugin's capabilities open:
 
 - `api.plugin`: `{ id, namespace, version, computer }`.
-- `api.storage.dataFolder`: `<home>/plugin-data/<id>/` on this computer (a string), the plugin's own folder for files
+- `api.storage.dataFolder`: `<home>/plugin-data/<id>/` on this environment (a string), the plugin's own folder for files
   (read and write with Bun's own `node:fs` / `Bun.file`); it exists before `start` runs, never synced, kept when the
   plugin is removed. Put an app's documents, caches and anything large here (a video editor's project and renders).
-- `api.storage.synced`: a small store (1 MB) synced across the user's computers: `get`, `set`, `delete`, `keys`,
+- `api.storage.synced`: a small store (1 MB) synced across the user's environments: `get`, `set`, `delete`, `keys`,
   `watch`. Components read it; only the host half writes it.
 - `api.settings.get(key)`, `watch`, `set`: the manifest's `settings`.
 - `api.ui.send(event, data)`: to the plugin's components (`api.host.on` there).
@@ -140,7 +140,7 @@ try {
   the user.
 - `api.turns.state(name)` and `api.turns.watch(name, listener)`: who holds it and how many wait. A take still waiting
   leaves the queue with an `AbortSignal` (`{ signal }`), or when its holder goes.
-- A plugin may have 64 takes of one name and 256 over all its names held or waiting at once (4,096 on the computer);
+- A plugin may have 64 takes of one name and 256 over all its names held or waiting at once (4,096 on the environment);
   one more is refused with why. A note is for the log and `state`: control characters in it become spaces.
 
 ### Streams: bytes between your halves
@@ -237,7 +237,7 @@ converter) with
 ```
 
 (a child plugin's `programs` is refused unless the child belongs to MOSS's own plugins, and so is one without `process: "own"`). Its OK card says "It runs programs on
-this computer, limited to its own folder and the files you pick."; adding `programs` to a plugin already OK'd pauses
+this environment, limited to its own folder and the files you pick."; adding `programs` to a plugin already OK'd pauses
 it until the user OKs that. The host half then starts the program itself, on the real paths of the user's picks:
 
 ```ts
@@ -259,9 +259,9 @@ if ((await ffmpeg.exited) !== 0) throw new Error((await new Response(ffmpeg.stde
   `"programs": { "picks": "files" }` instead of `true` (`"host": { "entry": "host/index.ts", "process": "own", "programs": { "picks": "files" } }`).
   Its fence then holds none of the user's picks and a pick never replaces its process: it reads and writes the picked
   files through `api.files.*` only, and runs its programs on copies in its own temp and data folders (never on a
-  picked path). Its OK card says "It runs programs on this computer, limited to its own folders; the files you pick
+  picked path). Its OK card says "It runs programs on this environment, limited to its own folders; the files you pick
   reach it only through MOSS's files."; changing a plugin between `{ "picks": "files" }` and `true` asks again (the card's line changes).
-- A program the computer lacks fails to start: check with `Bun.which("ffmpeg")` and tell the user what to install.
+- A program the environment lacks fails to start: check with `Bun.which("ffmpeg")` and tell the user what to install.
 
 Without `programs`, a program runs from the plugin's `stdio` MCP server or a hook's `command` instead (a bot's tool):
 those are fenced the same way and may run programs on the user's picks, but have no plugin API to turn a `grant:` token

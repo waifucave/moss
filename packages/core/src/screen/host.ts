@@ -552,9 +552,9 @@ export class ScreenHost {
   }
 
   private async watchLocked(a: { device: string; display: number; preview?: boolean; maxKbps?: number; window?: number }): Promise<WatchAnswer> {
-    if (this.closed) throw new ScreenError("closed", "this computer's screen control is closing");
+    if (this.closed) throw new ScreenError("closed", "this environment's screen control is closing");
     const none = this.unavailable;
-    if (none !== undefined) throw new ScreenError("unavailable", `screen control is not on this computer yet (${none})`);
+    if (none !== undefined) throw new ScreenError("unavailable", `screen control is not on this environment yet (${none})`);
     const same = this.find(a.device, a.display);
     if (same !== undefined && same.live) return answerOf(same);
     const { helper, grants } = await this.readGrants(await this.ensureHelper());
@@ -566,11 +566,11 @@ export class ScreenHost {
     const display = (await helper.displays()).find((d) => d.id === a.display);
     if (display === undefined) {
       this.touch();
-      throw new ScreenError("no_display", `this computer has no display ${a.display}`);
+      throw new ScreenError("no_display", `this environment has no display ${a.display}`);
     }
     if (this.settling !== undefined) await this.settling;
     if (this.capture !== undefined && this.capture.display.id !== display.id) {
-      throw new ScreenError("busy", `this computer's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
+      throw new ScreenError("busy", `this environment's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
     }
     let link: Link;
     try {
@@ -579,10 +579,10 @@ export class ScreenHost {
       this.touch();
       throw new ScreenError("offline", e instanceof Error ? e.message : "that device can't be reached");
     }
-    if (this.closed) throw new ScreenError("closed", "this computer's screen control is closing");
+    if (this.closed) throw new ScreenError("closed", "this environment's screen control is closing");
     if (helper.closed || this.helper !== helper) throw new ScreenError("failed", "the screen helper stopped");
     if (this.capture !== undefined && this.capture.display.id !== display.id) {
-      throw new ScreenError("busy", `this computer's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
+      throw new ScreenError("busy", `this environment's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
     }
     // A relayed link carries about 92 KB/s: no video, but still pictures (JPEG, half size, one a second). The capture is one for
     // every viewer, so a relayed viewer makes it stills for the others too, until its viewers have gone.
@@ -675,7 +675,7 @@ export class ScreenHost {
       const line = helperNotice(text);
       if (line === undefined) { this.noticeDropped(); return; }
       cap.waiting = line;
-      this.opts.log?.("the screen helper is waiting for someone at the computer to allow the watch");
+      this.opts.log?.("the screen helper is waiting for someone at the environment to allow the watch");
       for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, line);
       seen();
     };
@@ -715,7 +715,7 @@ export class ScreenHost {
   // -----------------------------------------------------------------------------------------------
 
   private ensureHelper(): Promise<HelperClient> {
-    if (this.closed) return Promise.reject(new ScreenError("closed", "this computer's screen control is closing"));
+    if (this.closed) return Promise.reject(new ScreenError("closed", "this environment's screen control is closing"));
     if (this.helper !== undefined && !this.helper.closed) return Promise.resolve(this.helper);
     if (this.helperUp !== undefined) return this.helperUp;
     const choice = this.opts.helper;
@@ -743,7 +743,7 @@ export class ScreenHost {
       }
       if (this.closed) {
         client.shutdown();
-        throw new ScreenError("closed", "this computer's screen control is closing");
+        throw new ScreenError("closed", "this environment's screen control is closing");
       }
       this.helper = client;
       return client;

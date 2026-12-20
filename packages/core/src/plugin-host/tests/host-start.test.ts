@@ -104,7 +104,7 @@ describe("host.start", () => {
     }
   }, 60_000);
 
-  test("a plugin already approved starts with the host; main waits for the main computer, starts there and is let go when it moves", async () => {
+  test("a plugin already approved starts with the host; main waits for the main environment, starts there and is let go when it moves", async () => {
     const w = await world({ "svc-main": "main", "svc-each": "each" });
     // Approved under a first host, which is closed: the second finds them approved at its start.
     const first = await startPluginHost({ home: w.home, computer: "Studio", registry: w.opened.registry, secrets: w.secrets, main: "later" });

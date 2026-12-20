@@ -93,7 +93,7 @@ export function botDisplayName(name: Text | undefined, id: string, lang = "en"):
 }
 
 /** The card's reason for a request whose paths are unresolved, from MOSS's own table. */
-export const UNRESOLVED_PATHS_REASON = "These paths weren't checked on the computer that runs this session, so this asks every time.";
+export const UNRESOLVED_PATHS_REASON = "These paths weren't checked on the environment that runs this session, so this asks every time.";
 /** The card's reason for an agent's request that names files its listing doesn't show. */
 export const OUTSIDE_WRITE_ROOTS_REASON = "This file is outside the folders its commands may write to at \"Accept edits\" (your Documents-style folders and its own). Allow this one change?";
 /** The option id of the card's folder answer ("Let its file tools change files in <folder>"); the first option, `once`, is "Just this change". */

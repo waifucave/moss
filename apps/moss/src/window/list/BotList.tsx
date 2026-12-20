@@ -68,12 +68,12 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
       {props.view.botsRun !== undefined ? (
         <p className="list__bots-run" data-bots-run={props.view.botsRun.state} role="status">
           {props.view.botsRun.state === "running"
-            ? `Running on ${props.view.botsRun.name ?? "another computer"}`
-            : `Paused: can't reach ${props.view.botsRun.name ?? "your other computer"}`}
+            ? `Running on ${props.view.botsRun.name ?? "another environment"}`
+            : `Paused: can't reach ${props.view.botsRun.name ?? "your other environment"}`}
           {props.view.botsRun.state === "paused" ? (
             <HelpMark
               label="About your paused bots"
-              text={`Your bots carry on here as soon as ${props.view.botsRun.name ?? "that computer"} is back. To run them here instead, make this computer the main one in a terminal with \`moss device main set\`, naming this computer.`}
+              text={`Your bots carry on here as soon as ${props.view.botsRun.name ?? "that environment"} is back. To run them here instead, make this environment the main one in a terminal with \`moss device main set\`, naming this environment.`}
             />
           ) : null}
         </p>

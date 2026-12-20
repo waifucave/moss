@@ -249,7 +249,7 @@ export class PressRecord {
 
 /** What to tell the person when a write was refused: a press that was theirs and only late is a busy machine, with their text kept. */
 export function writeRefusalWords(r: { check: WriteCheck; late?: true }): string {
-  if (r.late === true || r.check === "two presses close together on a stalled machine") return "Your computer was too busy to confirm that press in time. Nothing was lost: press again.";
+  if (r.late === true || r.check === "two presses close together on a stalled machine") return "Your environment was too busy to confirm that press in time. Nothing was lost: press again.";
   return "Words go only right after your own key press or click.";
 }
 
@@ -324,7 +324,7 @@ export async function answerPress(d: PressDeps, a: { token: string; option: stri
   // 5. The key.
   const key = await d.keyReady(2_000);
   // Its new key waiting on the engine's card (the earlier one lost): the words say where that card is answered, never "try again".
-  const keyWords = key.kind === "waiting" && key.card !== undefined ? (key.card === cardId ? OWN_KEY_CARD_WORDS : KEY_WAITING_PRESS_WORDS) : "this computer's answer key for MOSS isn't registered yet";
+  const keyWords = key.kind === "waiting" && key.card !== undefined ? (key.card === cardId ? OWN_KEY_CARD_WORDS : KEY_WAITING_PRESS_WORDS) : "this environment's answer key for MOSS isn't registered yet";
   if (key.kind !== "registered") return refuse(`MOSS's answer key isn't registered (${key.kind === "refused" || key.kind === "waiting" ? key.why : key.kind})`, keyWords);
   const device = d.device();
   if (device === undefined) return refuse("no device");

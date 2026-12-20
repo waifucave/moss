@@ -153,7 +153,7 @@ describe("the settings window", () => {
     expect(h.onChange).toHaveBeenLastCalledWith("plugins.tarot-panel.enabled", false);
   });
 
-  test("each computer has its level; a pick is a request, the old level standing until its card is answered", () => {
+  test("each environment has its level; a pick is a request, the old level standing until its card is answered", () => {
     const h = setup({ section: "levels" });
     const studio = screen.getByRole("radiogroup", { name: "Studio's level" });
     expect(within(studio).getByRole("radio", { checked: true }).textContent).toBe("Ask before risky actions");
@@ -203,15 +203,15 @@ describe("the settings window", () => {
     expect(screen.getByText("Usage today")).toBeTruthy();
   });
 
-  test("an item marks its row on each page that has rows: a device, a plugin, a computer (no Bots page in MOSS Code)", () => {
+  test("an item marks its row on each page that has rows: a device, a plugin, an environment (no Bots page in MOSS Code)", () => {
     const h = setup({ section: "devices", item: "d2" });
     const marked = () => [...document.querySelectorAll<HTMLElement>("[data-marked]")].map((el) => el.dataset.item);
     expect(marked()).toEqual(["d2"]);
     expect(screen.getByText("Laptop").closest(".cl-settings__row")!.getAttribute("aria-current")).toBe("true");
     h.rerender(<SettingsModal {...h.props} section="plugins" item={VALUES.plugins[1]!.id} />);
     expect(marked()).toEqual([VALUES.plugins[1]!.id]);
-    h.rerender(<SettingsModal {...h.props} section="levels" item="Cloud computer" />);
-    expect(marked()).toEqual(["Cloud computer"]);
+    h.rerender(<SettingsModal {...h.props} section="levels" item="Cloud environment" />);
+    expect(marked()).toEqual(["Cloud environment"]);
   });
 
   test("a verified phone shows both apps with a single removal button", () => {
@@ -221,15 +221,15 @@ describe("the settings window", () => {
     expect(screen.getAllByRole("button", { name: /Remove One phone/ })).toHaveLength(1);
   });
 
-  test("devices: make another computer the main one, and pair a device by a code or by joining one", () => {
+  test("devices: make another environment the main one, and pair a device by a code or by joining one", () => {
     const onMakeMain = mock((_id: string) => undefined);
     const onPairBegin = mock(() => undefined);
     const onPairJoin = mock((_c: string) => undefined);
     const { rerender, props } = setup({ section: "devices", onMakeMain, onPairBegin, onPairJoin });
     // Studio is the main one already; the phone can't be.
-    expect(screen.queryByRole("button", { name: "Make Studio the main computer" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Make iPhone the main computer" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main computer" }));
+    expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make iPhone the main environment" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main environment" }));
     expect(onMakeMain).toHaveBeenCalledWith("d2");
     fireEvent.click(screen.getByRole("button", { name: "Show a code" }));
     expect(onPairBegin).toHaveBeenCalledTimes(1);

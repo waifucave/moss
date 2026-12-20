@@ -1242,7 +1242,7 @@ describe("DurableSessionHost: every delivery arrives once", () => {
     return { laptop, forwarded, stops };
   }
 
-  test("a message to another computer's session is forwarded, never written into the copy", async () => {
+  test("a message to another environment's session is forwarded, never written into the copy", async () => {
     const { laptop, forwarded } = copyOnLaptop();
     const before = laptop.length("a_far");
     expect(laptop.runsElsewhere("a_far")).toBe(true);
@@ -1269,7 +1269,7 @@ describe("DurableSessionHost: every delivery arrives once", () => {
     expect(await own.deliver("a_placed", fromBot)).toMatchObject({ disposition: "queued" });
   });
 
-  test("TaskStop on another computer's session is forwarded", async () => {
+  test("TaskStop on another environment's session is forwarded", async () => {
     const { laptop, stops } = copyOnLaptop();
     const before = laptop.length("a_far");
     await laptop.stop("a_far", "stopped by the bot");
@@ -1363,7 +1363,7 @@ describe("DurableSessionHost: an agent's report and a sender's message are never
     expect(reports(host).map((r) => r.text)).toEqual(["done after the run"]);
   });
 
-  test("a report the bot's computer can't take now is kept, tried again, and taken once", async () => {
+  test("a report the bot's environment can't take now is kept, tried again, and taken once", async () => {
     let reachable = false;
     const forwarded: (DeliveredInput & { id?: string })[] = [];
     const { host, clock } = botAndAgent(tempHome(), new FakeClock(), {
@@ -1570,7 +1570,7 @@ describe("DurableSessionHost: a bot that let go of its conversation is told noth
   });
 });
 
-describe("DurableSessionHost: what is owed is delivered by the computer that runs the session, once, or given up for good", () => {
+describe("DurableSessionHost: what is owed is delivered by the environment that runs the session, once, or given up for good", () => {
   /** A bot's conversation on another computer (its lease elsewhere), and an agent here that reports to it. */
   function far(forward: (input: DeliveredInput) => Promise<{ disposition: "turn"; seq: number }>, home = tempHome(), clock = new FakeClock()) {
     const host = new DurableSessionHost({ home, clock, runsHere: () => false, forward: (_v: SessionView, input: DeliveredInput) => forward(input) });
@@ -1595,19 +1595,19 @@ describe("DurableSessionHost: what is owed is delivered by the computer that run
     expect(readFileSync(log, "utf8")).toBe(before);
   });
 
-  test("a delivery owed to a computer the person removed is final, said so; one owed to a computer that is only off waits", async () => {
+  test("a delivery owed to an environment the person removed is final, said so; one owed to an environment that is only off waits", async () => {
     // The link answers as the outbox does for a removed computer (bot-relay.ts `linkDeliverySender`).
-    const removed = far(async () => { throw new ContractError("refused", "Laptop was removed from your computers"); });
+    const removed = far(async () => { throw new ContractError("refused", "Laptop was removed from your environments"); });
     await removed.host.stop("a_one", "stopped");
     await flush();
-    expect(done(removed.host)).toMatchObject([{ id: "engine:report:a_one:stop", undeliverable: "refused: Laptop was removed from your computers" }]);
+    expect(done(removed.host)).toMatchObject([{ id: "engine:report:a_one:stop", undeliverable: "refused: Laptop was removed from your environments" }]);
     const off = far(async () => { throw new ContractError("computer_offline", "Laptop is off"); });
     await off.host.stop("a_one", "stopped");
     await flush();
     expect(done(off.host)).toEqual([]);
   });
 
-  test("a permanent refusal from the computer running the bot is final: given up, logged, never tried again", async () => {
+  test("a permanent refusal from the environment running the bot is final: given up, logged, never tried again", async () => {
     let calls = 0;
     const { host, clock } = far(async () => {
       calls++;
@@ -1657,9 +1657,9 @@ describe("DurableSessionHost: what is owed is delivered by the computer that run
     expect(seen).toEqual(["first report", "second report"]);
   });
 
-  test("a restart of the computer holding a copy with an unsettled delivery delivers nothing and writes nothing into it", async () => {
+  test("a restart of the environment holding a copy with an unsettled delivery delivers nothing and writes nothing into it", async () => {
     const studio = far(async () => {
-      throw new ContractError("bot_asleep", "can't reach the bot's computer");
+      throw new ContractError("bot_asleep", "can't reach the bot's environment");
     });
     await studio.host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "go" });
     await flush();
@@ -1944,7 +1944,7 @@ describe("DurableSessionHost: an agent's report and the engine's notice are neve
     expect(reportsIn(host, "b_alpha")).toEqual(["All twelve tests pass.", "Stopped."]);
   });
 
-  test("a delivery taken on another computer and later handed over as late records is kept once, by its id", async () => {
+  test("a delivery taken on another environment and later handed over as late records is kept once, by its id", async () => {
     const { host } = durable();
     const d = new FakeSessionDriver();
     host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);

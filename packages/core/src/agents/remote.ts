@@ -267,7 +267,7 @@ export class AgentPeers {
     dropPendingStops(o.home, o.log);
     const t = o.transport;
     const guard = (from: string) => {
-      if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+      if (!o.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
     };
     // ---- B: agents other computers place here ----
     this.#offs.push(t.handle("agent.open", async (raw, from) => {
@@ -280,7 +280,7 @@ export class AgentPeers {
       // past its record's end the holder whose acts this computer takes through the exception (`token`).
       const have = this.#manager.peerHosted(p.id);
       if (have && have.peer.device !== from && this.#o.fence?.token()?.holder !== from) {
-        throw new ContractError("refused", "only the main computer may take over an agent another computer opened");
+        throw new ContractError("refused", "only the main environment may take over an agent another environment opened");
       }
       // A running turn never outlives a fresh open from its own opener (the controller's ruling): an opener opens only
       // from a new driver (a restart, a crash, a graceful close) or after `not_found`, so it has no turn running here,
@@ -355,7 +355,7 @@ export class AgentPeers {
       const e = this.#manager.peerHosted(p.id);
       // Stopping one that is already gone is done.
       if (!e) return { ok: true };
-      if (e.peer.device !== from) throw new ContractError("refused", "only the computer that opened this agent may stop it");
+      if (e.peer.device !== from) throw new ContractError("refused", "only the environment that opened this agent may stop it");
       this.#lastEnd.delete(p.id);
       await e.driver.stop();
       return { ok: true };
@@ -386,7 +386,7 @@ export class AgentPeers {
       // that serves no such method.
       const e = this.#manager.peerHosted(p.id);
       if (!e) return { state: "unknown" };
-      if (e.peer.device !== from) throw new ContractError("refused", "only the computer that opened this agent may drive it; another one opens it again first");
+      if (e.peer.device !== from) throw new ContractError("refused", "only the environment that opened this agent may drive it; another one opens it again first");
       const same = (turn: number, key: string | undefined) => turn === p.turn && (p.run === undefined || key === undefined || key === p.run);
       const r = this.#running.get(p.id);
       if (r && r.device === from && same(r.turn, r.key)) return { state: "running" };
@@ -430,7 +430,7 @@ export class AgentPeers {
       checkActFence(o.fence, p.fence, "agent.message", from, this.#driverFrom(p.id, from) !== undefined);
       this.#heard(from);
       const d = this.#driverFrom(p.id, from);
-      if (!d) throw new ContractError("refused", "no agent this computer placed on yours has that id");
+      if (!d) throw new ContractError("refused", "no agent this environment placed on yours has that id");
       await this.#manager.remoteMessage(p.id, p.text, p.to);
       return { ok: true };
     }));
@@ -498,7 +498,7 @@ export class AgentPeers {
         for (const [id, r] of [...this.#running]) {
           if (r.device !== device) continue;
           // Cancelled, not failed: a failed session takes no more turns, and this one should go on once both are back.
-          r.endAs = { reason: "cancelled", text: "The bot's computer was out of reach for too long, so this turn was stopped; message the agent to go on." };
+          r.endAs = { reason: "cancelled", text: "The bot's environment was out of reach for too long, so this turn was stopped; message the agent to go on." };
           this.#abortTurn(id);
         }
       }, this.linkGraceMs));
@@ -695,7 +695,7 @@ export class AgentPeers {
   #own(id: string, from: string): PeerHostedAgent {
     const e = this.#manager.peerHosted(id);
     if (!e) throw new ContractError("not_found", `no agent ${id} here; open it again`);
-    if (e.peer.device !== from) throw new ContractError("refused", "only the computer that opened this agent may drive it; another one opens it again first");
+    if (e.peer.device !== from) throw new ContractError("refused", "only the environment that opened this agent may drive it; another one opens it again first");
     return e;
   }
 
@@ -869,7 +869,7 @@ export class AgentPeers {
         // Removed: this side no longer has it paired, or the other side revoked this one (`detail.revoked`). A computer that
         // doesn't know this device yet (`detail.unpaired`, as one that just restarted can say) is tried through the window.
         if (isContractError(err, "refused") && err.detail?.revoked === true) {
-          throw new ContractError("refused", `Not delivered: ${computer} was removed from your computers`, { computer, notDelivered: true, removed: true, why: `${computer} was removed from your computers` });
+          throw new ContractError("refused", `Not delivered: ${computer} was removed from your environments`, { computer, notDelivered: true, removed: true, why: `${computer} was removed from your environments` });
         }
         // Not reached: the window decides.
       }
@@ -1008,7 +1008,7 @@ export class AgentPeers {
   /** The device a computer is on, or offline. */
   deviceOf(computer: string): string {
     const c = this.#o.computer(computer);
-    if (!c) throw new ContractError("not_found", `no computer ${computer}`);
+    if (!c) throw new ContractError("not_found", `no environment ${computer}`);
     if (!c.online) throw new ContractError("computer_offline", `${computer} is offline`, { computer });
     return c.device;
   }
@@ -1420,7 +1420,7 @@ export class RemoteAgentDriver implements SessionDriver {
         } catch (err) {
           if (isContractError(err, "refused")) {
             // Another device opened the agent there since: this side's turn ended there with that open.
-            this.#finish(a.turn, { reason: "cancelled", text: `cut off: another computer took this agent over on ${this.#e.computer}` });
+            this.#finish(a.turn, { reason: "cancelled", text: `cut off: another environment took this agent over on ${this.#e.computer}` });
             return;
           }
           // A drop leaves it to the next link-up, and a computer that serves no such method is not asked again and again;
@@ -1456,7 +1456,7 @@ export class RemoteAgentDriver implements SessionDriver {
     // Tried until that computer takes it, through the offline window (`AgentPeers.stopAgent`): its held turn never goes on
     // meanwhile. Given up past it, never kept.
     const device = this.device || this.#peers.knownDevice(this.#e.computer);
-    if (device === undefined) this.#peers.log(`agents: ${this.#e.id} on ${this.#e.computer} wasn't told to stop: no such computer`);
+    if (device === undefined) this.#peers.log(`agents: ${this.#e.id} on ${this.#e.computer} wasn't told to stop: no such environment`);
     else await this.#peers.stopAgent(this.#e.id, device, this.#e.computer);
     this.#e.gone();
   }
@@ -1543,7 +1543,7 @@ function dropPendingStops(home: string, log?: (line: string) => void): void {
   if (!existsSync(path)) return;
   try {
     rmSync(path, { force: true });
-    log?.("agents: stops an earlier MOSS kept for computers that were off were dropped (a stop is not kept for later)");
+    log?.("agents: stops an earlier MOSS kept for environments that were off were dropped (a stop is not kept for later)");
   } catch (err) {
     log?.(`agents: the earlier owed stops weren't removed: ${err instanceof Error ? err.message : String(err)}`);
   }

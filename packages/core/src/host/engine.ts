@@ -73,7 +73,7 @@ export function midWorkOf(busy: readonly string[]): MidWork {
 /** The one sentence the person reads when the engine could not confirm its own background program: what is off, what is still there, what to try. */
 export function hostUnconfirmedNotice(why: string): string {
   const cause = why.includes("no installed host") ? "it cannot find where MOSS is installed (the install record is missing)" : "it cannot read which program connected";
-  return `MOSS couldn't confirm its own background program on this computer (${cause}), so background features (the menu-bar or tray icon, the pill and the island) are off. The app's windows work as usual. Opening MOSS Code or MOSS again writes the record, or reinstalling it fixes it.`;
+  return `MOSS couldn't confirm its own background program on this environment (${cause}), so background features (the menu-bar or tray icon, the pill and the island) are off. The app's windows work as usual. Opening MOSS Code or MOSS again writes the record, or reinstalling it fixes it.`;
 }
 
 export function startHostSupervision(input: HostSupervisionInput): HostSupervision {

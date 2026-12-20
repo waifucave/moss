@@ -133,8 +133,8 @@ async function push(from: Computer, to: Computer, entries: unknown[], bot = BOT)
   return link.request<PushResult>("sync.push", { stream: `memory:${bot}`, entries });
 }
 
-describe("a bot's memory across computers", () => {
-  test("a write on one computer appears on the others, two and three computers, edits and removals alike", async () => {
+describe("a bot's memory across environments", () => {
+  test("a write on one environment appears on the others, two and three environments, edits and removals alike", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.linkAll();
     w.at("Studio").write("MEMORY.md", "# Memory\n- [likes](likes.md)\n");
@@ -156,7 +156,7 @@ describe("a bot's memory across computers", () => {
     expect(w.at("Laptop").sync.versions(BOT)).toEqual(before);
   });
 
-  test("a bot deleted on one computer never gets its memory back from the other: live pushes, catch-up and a restart all refused; the other keeps its copy", async () => {
+  test("a bot deleted on one environment never gets its memory back from the other: live pushes, catch-up and a restart all refused; the other keeps its copy", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.linkAll();
     w.at("Studio").write("MEMORY.md", "# Memory\n- tea\n");
@@ -184,7 +184,7 @@ describe("a bot's memory across computers", () => {
     expect(w.at("Laptop").read("more.md")).toBe("more\n");
   });
 
-  test("a write while a computer is off reaches it when it comes back, from the writer or from another computer", async () => {
+  test("a write while an environment is off reaches it when it comes back, from the writer or from another environment", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.linkAll();
     const key = (n: string) => w.at(n).d.key.publicKey;
@@ -204,7 +204,7 @@ describe("a bot's memory across computers", () => {
     await waitFor(() => w.at("Server").read("MEMORY.md") === "and again\n");
   });
 
-  test("sealed mail carries a write to a computer that is off, when the writer is off by the time it's back", async () => {
+  test("sealed mail carries a write to an environment that is off, when the writer is off by the time it's back", async () => {
     const w = await world(["Studio", "Laptop"], { mail: true });
     await w.linkAll();
     // Account-less computers trade their box keys as the link comes up.
@@ -226,7 +226,7 @@ describe("a bot's memory across computers", () => {
     expect(w.relay.held(w.at("Laptop").d.id)).toEqual([]);
   });
 
-  test("through the relay plugin that is on (lane XC 5b): a write reaches a computer that was off from the plugin's mail, with no live link between them", async () => {
+  test("through the relay plugin that is on (lane XC 5b): a write reaches an environment that was off from the plugin's mail, with no live link between them", async () => {
     const plugins: ReturnType<typeof fakeRelayPlugin>[] = [];
     const w = await world(["Studio", "Laptop"], {
       mail: true,
@@ -255,7 +255,7 @@ describe("a bot's memory across computers", () => {
     for (const c of takes) expect([w.at("Studio").d.id, w.at("Laptop").d.id]).toContain(c.args["device"] as string);
   });
 
-  test("with no relay on (the default): nothing is kept and nothing fails; the computer gets the write over its link once it's back", async () => {
+  test("with no relay on (the default): nothing is kept and nothing fails; the environment gets the write over its link once it's back", async () => {
     const w = await world(["Studio", "Laptop"], {
       mail: true,
       mailbox: (_relay, device) => new PluginRelayMailbox({ source: () => ({ relays: () => [], invoke: async () => { throw new Error("no relay should be called"); } }), self: () => device }),
@@ -311,7 +311,7 @@ describe("a bot's memory across computers", () => {
     expect(w.at("Laptop").read("MEMORY.md")).toBe("first\n");
   });
 
-  test("concurrent edits keep both: the later stays, the other is a conflict copy beside it, alike on both computers", async () => {
+  test("concurrent edits keep both: the later stays, the other is a conflict copy beside it, alike on both environments", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.linkAll();
     w.at("Studio").write("MEMORY.md", "base\n");
@@ -384,7 +384,7 @@ describe("a bot's memory across computers", () => {
     expect(await w.at("Old").d.transport.connect(w.at("Studio").d.id).then(() => "linked", () => "refused")).toBe("refused");
   });
 
-  test("a forged writer's entry is skipped: a version another computer signed, an unknown or revoked writer, another bot's version", async () => {
+  test("a forged writer's entry is skipped: a version another environment signed, an unknown or revoked writer, another bot's version", async () => {
     const w = await world(["Studio", "Laptop", "Server", "Gone"]);
     await w.linkAll();
     w.at("Studio").write("MEMORY.md", "kept\n");
@@ -603,7 +603,7 @@ describe("#232's review: poisoned keys, pinned vectors, a revoked writer's entri
     void studio;
   });
 
-  test("a computer that holds nothing from a creator yet takes its key at any epoch (a computer paired late, after 4,096 rotations)", async () => {
+  test("an environment that holds nothing from a creator yet takes its key at any epoch (an environment paired late, after 4,096 rotations)", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
     stops.push(() => c.close());
     const [studio, laptop] = [c.devices.get("Studio")!, c.devices.get("Laptop")!];

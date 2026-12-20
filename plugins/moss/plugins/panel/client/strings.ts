@@ -23,7 +23,7 @@ export const S = {
   // The session column.
   agents: "Agents and tasks",
   environment: "Where it runs",
-  here: "This computer",
+  here: "This environment",
   level: (label: string) => `Level: ${label}`,
   levelRequested: (label: string) => `${label} asked for`,
   levelRequestedTitle: (label: string) => `Waiting for your answer on the card to change the level to ${label}`,

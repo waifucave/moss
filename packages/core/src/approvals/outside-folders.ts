@@ -193,7 +193,7 @@ const SAY: Record<OutsideRule, (shown: string, extra?: string) => string> = {
   "path-folder": (s, e) => `${s} is, or holds, a folder your shells run programs from${e === undefined ? "" : ` (${e})`}: shell commands never get write access to it.`,
   "protected-place": (s, e) => `${s} ${e ?? "holds a place that runs later or keeps secrets"}: shell commands never get write access to it.`,
   "git-internals": (s) => `${s} is inside a git repository's own folder, or holds the hooks a repository names: shell commands never get write access to it.`,
-  "live-mount": (s) => `${s} shows another computer's files: shell commands never get write access to it from here.`,
+  "live-mount": (s) => `${s} shows another environment's files: shell commands never get write access to it from here.`,
   "person-rule": (s, e) => `${s} is a place your own read rules keep bots out of${e === undefined ? "" : ` (${e})`}: shell commands never get write access to it.`,
   "second-path": (s, e) => `${s} is another way into ${e ?? "a place that is never given"} (a second mount of the same folder): shell commands never get write access to it.`,
   "case-folding-disk": (s) => `${s} is on a disk that ignores letter case, where a .GIT would be git's .git and cannot be held by name: shell commands never get write access to it on Linux.`,
@@ -448,7 +448,7 @@ export function outsideFolderVerdict(real: string, deps: OutsideDeps, shown: str
   if (!scanned(at)) rules.push("scan-cut");
   if (rules.length === 0) return { ok: true };
   const say = [
-    rules.includes("network-share") ? "It is on a network share: other computers may run files from it." : undefined,
+    rules.includes("network-share") ? "It is on a network share: other environments may run files from it." : undefined,
     rules.includes("scan-cut") ? "It is too large for MOSS to check fully: a git repository kept under another name, or a hooks folder a repository's settings point to, past what MOSS looked through, isn't protected." : undefined,
   ].filter((x): x is string => x !== undefined).join(" ");
   return { ok: true, card: { rules, say } };

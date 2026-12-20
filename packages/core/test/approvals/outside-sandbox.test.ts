@@ -418,7 +418,7 @@ describe("a read-only command of the fenced Bash on Windows (lane WS9): no card,
       expect([command, fencedReadOnlyCommand("Bash", { command })]).toEqual([command, true]);
     }
   });
-  test("never while the sandbox isn't this computer's fence (`commandsAlwaysCard`), nor without the daemon's word (macOS and Linux: their runtime decides it before this check)", async () => {
+  test("never while the sandbox isn't this environment's fence (`commandsAlwaysCard`), nor without the daemon's word (macOS and Linux: their runtime decides it before this check)", async () => {
     expect(await judged("Bash", "ls", "automatic", "up", { alwaysCard: true })).toBe("card");
     expect(await judged("Bash", "ls", "ask", "up", { flag: false })).toBe("card");
     expect(await judged("Bash", "ls", "read-only", "up", { flag: false })).toBe("deny");
@@ -471,7 +471,7 @@ describe("a read-only command of the fenced Bash on Windows (lane WS9): no card,
       for (const command of ["Remove-Item x", "gci > out.txt", "gci \\\\host\\share", "Get-ChildItem HKLM:\\Software"]) expect([command, await judged("PowerShell", command, level, "up")]).toEqual([command, level === "ask" ? "card" : "deny"]);
     });
   }
-  test("PowerShell with the fence not set up, or without the daemon's word, or where the sandbox isn't this computer's fence: a read asks", async () => {
+  test("PowerShell with the fence not set up, or without the daemon's word, or where the sandbox isn't this environment's fence: a read asks", async () => {
     expect(await judged("PowerShell", "Get-ChildItem", "ask", "not set up")).toBe("card");
     expect(await judged("PowerShell", "Get-ChildItem", "ask", "up", { flag: false })).toBe("card");
     expect(await judged("PowerShell", "Get-ChildItem", "automatic", "up", { alwaysCard: true })).toBe("card");

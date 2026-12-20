@@ -465,15 +465,15 @@ export function winfspLiveFolders(out: string): { possible: boolean; why: string
  *  couldn't be run). One sentence: the cause and the fix. */
 export function winfspProblem(i: { installed: boolean; check: { code: number; out: string } | null; missing?: "helper" | "group" }): string | null {
   if (!i.installed) return null;
-  if (i.missing === "group") return "WinFsp is on this computer and MOSS's sandbox group (sandbox-runtime-users) can't be found, so MOSS can't check that its sandbox accounts are kept out of WinFsp; run `moss-core sandbox setup` again as an administrator";
-  if (i.check === null) return "WinFsp is on this computer and MOSS can't check that its sandbox accounts are kept out of it (MOSS's WinFsp check isn't installed); reinstall MOSS";
+  if (i.missing === "group") return "WinFsp is on this environment and MOSS's sandbox group (sandbox-runtime-users) can't be found, so MOSS can't check that its sandbox accounts are kept out of WinFsp; run `moss-core sandbox setup` again as an administrator";
+  if (i.check === null) return "WinFsp is on this environment and MOSS can't check that its sandbox accounts are kept out of it (MOSS's WinFsp check isn't installed); reinstall MOSS";
   if (i.check.code === 0 && /check: SAFE/.test(i.check.out)) return null;
   const cause = (/FAILS CLOSED: (.*)/.exec(i.check.out)?.[1]?.trim() ?? `the check gave no verdict (exit ${i.check.code})`).slice(0, 400);
   const launcher = /WinFsp's launcher start "([^"]+)"/.exec(cause)?.[1];
   const fix = launcher !== undefined
     ? `remove the program that registered "${launcher}" with WinFsp's launcher (WinFsp's own Developer feature registers memfs), or ask it to run as its caller`
     : "run `moss-core sandbox setup` again as an administrator";
-  return `Commands can't run sandboxed on this computer while WinFsp lets MOSS's sandbox accounts make a volume of their own (${cause}); ${fix}.`;
+  return `Commands can't run sandboxed on this environment while WinFsp lets MOSS's sandbox accounts make a volume of their own (${cause}); ${fix}.`;
 }
 
 /** What a person sees while the repair task is still working after a WinFsp change (not a fault to fix by hand). */

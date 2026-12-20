@@ -122,12 +122,12 @@ describe("a paired phone", () => {
     expect(await code({ display: 1, window: 9 })).toBe(ERR.INVALID_PARAMS);
   });
 
-  test("on a computer with no helper the list is empty with a reason and a watch is refused as not on this computer yet", async () => {
+  test("on an environment with no helper the list is empty with a reason and a watch is refused as not on this environment yet", async () => {
     const s = setup({ unavailable: "screen control isn't on Linux yet" });
     const conn = await s.phone();
     expect(await s.server.handle(conn, "screen.displays", {})).toMatchObject({ displays: [], reason: "screen control isn't on Linux yet" });
     const refused = (await s.server.handle(conn, "screen.watch", { display: 1 }).catch((e: unknown) => e)) as Error;
-    expect(refused.message).toContain("not on this computer yet");
+    expect(refused.message).toContain("not on this environment yet");
     expect(s.helper.spawned).toBe(0);
   });
 
@@ -143,7 +143,7 @@ describe("a paired phone", () => {
   });
 });
 
-describe("another computer", () => {
+describe("another environment", () => {
   test("lists displays as the user's own call, with no signed answer", async () => {
     const s = setup();
     const out = (await s.fromPeer("screen.displays", {}, { kind: "user", client: "app" })) as { result: { displays: unknown[] } };
@@ -163,7 +163,7 @@ describe("another computer", () => {
     expect(await s.fromPeer("screen.stop", { stream: "sc_1" }, { kind: "user", client: "app" })).toEqual({ result: { ok: true } });
   });
 
-  test("a watch made for another computer's session, plugin or core is refused and starts nothing", async () => {
+  test("a watch made for another environment's session, plugin or core is refused and starts nothing", async () => {
     const s = setup();
     for (const as of [{ kind: "session", sessionId: "s_1", sessionKind: "agent" }, { kind: "plugin", pluginId: "some-plugin" }, { kind: "core" }] as Caller[]) {
       const refused = await s.fromPeer("screen.watch", { display: 1 }, as).catch((e: unknown) => e);
@@ -173,7 +173,7 @@ describe("another computer", () => {
     expect(s.transport.connected).toEqual([]);
   });
 
-  test("the displays, a watch and a stop are the person's own calls: another computer's session, plugin or core is refused", async () => {
+  test("the displays, a watch and a stop are the person's own calls: another environment's session, plugin or core is refused", async () => {
     const s = setup();
     for (const method of ["screen.displays", "screen.watch", "screen.stop"]) {
       for (const as of [{ kind: "session", sessionId: "s_1", sessionKind: "agent" }, { kind: "plugin", pluginId: "some-plugin" }, { kind: "core" }] as Caller[]) {

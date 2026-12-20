@@ -749,7 +749,7 @@ export interface TriggerHandler {
 }
 
 /** `computers.read` gives the registry; `computers.control` gives holds, the user-working mark, MOSS's own windows
- *  and the action signal (§9.2), whose OK says "controls the screen and input of your computers". */
+ *  and the action signal (§9.2), whose OK says "controls the screen and input of your environments". */
 export interface ComputersApi {
   list(): Promise<ComputerView[]>;
   get(name: string): Promise<ComputerView>;

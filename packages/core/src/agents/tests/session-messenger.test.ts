@@ -177,12 +177,12 @@ describe("a send says only what is true", () => {
     expect(sent).toEqual([]);
   });
 
-  test("a send that waits for another computer says which", async () => {
+  test("a send that waits for another environment says which", async () => {
     const { m } = make({ answer: { disposition: "queued", seq: -1, waitingFor: "Laptop" } });
     expect(await m.send("a_mine", { message: "hi", to: "c_theirs" })).toEqual({ delivered: "c_theirs", disposition: "queued", waitingFor: "Laptop" });
   });
 
-  test("a send to a computer that is off is refused with the outbox's own words, nothing more", async () => {
+  test("a send to an environment that is off is refused with the outbox's own words, nothing more", async () => {
     const m = new EngineSessionMessenger({
       sessions: () => [{ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0 }, me, theirs],
       deliver: () => { throw notDeliveredOff("Laptop", new ContractError("offline", "no path")); },

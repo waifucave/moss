@@ -515,8 +515,8 @@ export class BotService {
       });
       const timer = setTimeout(() => {
         if (done()) return finish();
-        const runner = this.#remoteRunner() ?? "the computer running the bots";
-        finish(new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${bot}; the draft is kept`));
+        const runner = this.#remoteRunner() ?? "the environment running the bots";
+        finish(new ContractError("bot_asleep", `can't reach ${runner}, the environment running ${bot}; the draft is kept`));
       }, ms);
       this.#copyWaits.add(finish);
     });
@@ -612,7 +612,7 @@ export class BotService {
   peerFilesFor(device: string): { folder: string; write: (name: string, file: { base64: boolean; data: string }) => void } {
     const dir = peerFilesDir(this.#o.home, device);
     const tree = homeTreePath({ userHome: this.#o.userHome ?? homedir(), computer: this.#o.computer, dir });
-    if (tree === undefined) throw new ContractError("invalid", "this computer can't save another computer's files here");
+    if (tree === undefined) throw new ContractError("invalid", "this environment can't save another environment's files here");
     const real = ensurePeerFolder(this.#o.home, device);
     return { folder: tree, write: (name, file) => writePeerFile(real, name, file) };
   }
@@ -645,24 +645,24 @@ export class BotService {
     if (runner === undefined && !this.#o.gate.main.runsHere() && this.#o.gate.main.noHandshake?.() === true) {
       const next = this.#o.gate.main.expectedRunner?.();
       const press = `open Settings > Devices and press "Make main" on ${this.#o.computer} to run ${id} here`;
-      const what = next === undefined ? `no computer is set to start it; ${press}` : next === this.#o.computer ? "this computer is starting it now; send the message again in a moment" : `waiting for ${next} to start it; send the message again in a moment, or if ${next} is off, ${press}`;
+      const what = next === undefined ? `no environment is set to start it; ${press}` : next === this.#o.computer ? "this environment is starting it now; send the message again in a moment" : `waiting for ${next} to start it; send the message again in a moment, or if ${next} is off, ${press}`;
       // `detail.runHere` marks the refusal for an app that offers the same takeover as a button, so it never reads the words.
-      throw new ContractError("not_main", `No computer is running ${id} right now: ${what}.`, next === this.#o.computer ? undefined : { runHere: true });
+      throw new ContractError("not_main", `No environment is running ${id} right now: ${what}.`, next === this.#o.computer ? undefined : { runHere: true });
     }
     // Never the host's own refusal ("the message goes to the computer that does"): where no computer is known to run the bots and this one doesn't,
     // the person is told so in plain words and the message is not taken.
     if (runner === undefined && !this.#o.gate.main.runsHere()) {
-      throw new ContractError("not_main", `${plainText(this.#effective(live).name)} isn't running on any of your computers this moment: they're settling which one runs your bots. Send it again in a few seconds.`);
+      throw new ContractError("not_main", `${plainText(this.#effective(live).name)} isn't running on any of your environments this moment: they're settling which one runs your bots. Send it again in a few seconds.`);
     }
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
-    if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${id}; the draft is kept`);
+    if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the environment running ${id}; the draft is kept`);
     return this.#o.relay.sendUser(runner, live.mainSession, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
   }
 
   /** The person's message to a session that isn't a bot's conversation and runs on `computer`, another computer (an agent, a
    *  coding session): relayed there as it was sent (§6.4). Refused plainly where this computer has no way to it. */
   async sendUserToSession(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> {
-    if (!this.#o.relay?.sendUserToSession) throw new ContractError("refused", `Not delivered: ${this.#o.host.get(id)?.title ?? id} runs on ${computer}, and this computer has no way to send it there`);
+    if (!this.#o.relay?.sendUserToSession) throw new ContractError("refused", `Not delivered: ${this.#o.host.get(id)?.title ?? id} runs on ${computer}, and this environment has no way to send it there`);
     return this.#o.relay.sendUserToSession(computer, id, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
   }
 
@@ -782,7 +782,7 @@ export class BotService {
   // ── Bots as engine data (lane BT): with records as the source ────────────────────────────────────
 
   #need(): BotRecordStore {
-    if (this.#records === undefined) throw new ContractError("refused", "bots aren't engine data on this computer yet: its bots still come from plugins");
+    if (this.#records === undefined) throw new ContractError("refused", "bots aren't engine data on this environment yet: its bots still come from plugins");
     return this.#records;
   }
 
@@ -1159,7 +1159,7 @@ export class BotService {
         // Took over: a turn the computer before never finished is recorded so, and nothing is run again.
         try {
           const marked = host.catchUp(live.mainSession);
-          if (marked > 0) this.#warn(`took ${live.id} over from ${before ?? "another computer"}: ${marked} call(s) it never finished are recorded as maybe having run there`);
+          if (marked > 0) this.#warn(`took ${live.id} over from ${before ?? "another environment"}: ${marked} call(s) it never finished are recorded as maybe having run there`);
         } catch (err) {
           this.#warn(`catching ${live.mainSession} up failed: ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -1608,8 +1608,8 @@ export class BotService {
   /** What the person is told then, with the other computer's name when there is one other. */
   #pausedSentence(): string {
     const others = this.#o.gate.main.otherComputers?.() ?? [];
-    const who = others.length === 1 ? others[0]! : "your other computers";
-    return `Your bots are paused: this computer can't reach ${who}, or the MOSS service that says which computer runs them. They start again as soon as it reaches either.`;
+    const who = others.length === 1 ? others[0]! : "your other environments";
+    return `Your bots are paused: this environment can't reach ${who}, or the MOSS service that says which environment runs them. They start again as soon as it reaches either.`;
   }
 
   #state(live: Live): BotView["state"] {

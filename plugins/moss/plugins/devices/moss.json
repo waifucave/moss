@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Devices",
-  "description": "Your computers, phones and browsers, one quiet row each, as a tab of the island.",
+  "description": "Your environments, phones and browsers, one quiet row each, as a tab of the island.",
   "engines": { "moss": "^1.0.0" },
   "capabilities": ["devices.read", "shell.control"],
   "client": { "entry": "client/index.tsx" },

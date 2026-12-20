@@ -322,7 +322,7 @@ export function pluginUi(o: PluginUiOptions): { methods: Record<string, MethodHa
     }
     const record = o.registry.get?.(pluginId);
     if (record === undefined || !record.enabled || !RUNNING_STATES.has(record.state)) throw new ContractError("refused", `${pluginId} isn't running, so its page reaches none of its settings`);
-    if (o.settings === undefined) throw new ContractError("refused", "this computer's plugin settings aren't open");
+    if (o.settings === undefined) throw new ContractError("refused", "this environment's plugin settings aren't open");
     if (call === "settings.get") return o.settings.layerView(pluginId, key as string | undefined, bot);
     // One budget per top-level plugin: its children's pages share it.
     const top = topPluginIdOf(pluginId);
@@ -425,7 +425,7 @@ export function pluginUi(o: PluginUiOptions): { methods: Record<string, MethodHa
   const openWatch = async (pluginId: string, call: string, args: unknown[], follows: Map<string, () => void>): Promise<string> => {
     const refusal = layerCallRefusal(call, true);
     if (refusal !== undefined) throw new ContractError("refused", refusal, { call });
-    if (o.emitTo === undefined) throw new ContractError("refused", "this computer's core doesn't serve a component's watches");
+    if (o.emitTo === undefined) throw new ContractError("refused", "this environment's core doesn't serve a component's watches");
     const mine = [...watches.values()];
     if (mine.filter((w) => w.follows === follows).length >= LAYER_WATCHES_PER_CONNECTION) throw new ContractError("refused", `this page has ${LAYER_WATCHES_PER_CONNECTION} watches open; close one first`);
     if (mine.filter((w) => w.pluginId === pluginId).length >= LAYER_WATCHES_PER_PLUGIN) throw new ContractError("refused", `${pluginId}'s pages have ${LAYER_WATCHES_PER_PLUGIN} watches open; close one first`);

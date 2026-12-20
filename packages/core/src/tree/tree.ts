@@ -113,7 +113,7 @@ export class CoreTree implements Tree {
   /** `as`: who asks, for `home/memory/` (the calling bot's memory, here). */
   resolve(path: string, as?: Caller): TreeLocation {
     const parts = splitTreePath(path);
-    if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+    if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Environment>/… or bots/<bot>/…)`);
     if (parts.area === "disk") {
       const c = this.#o.directory.get(parts.name);
       if (!c) throw new ContractError("not_found", `no environment ${parts.name}`);

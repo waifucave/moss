@@ -173,7 +173,7 @@ export function endWindowsBackgroundOn(o: {
   const gate = o.gate;
   if (gate !== undefined) {
     offs.push(gate.watch(() => void endWindowsBackground((t) => !gate.mayAct({ kind: t.kind }),
-      gate.paused ? "the user paused the bots" : "this computer stopped running the bots")));
+      gate.paused ? "the user paused the bots" : "this environment stopped running the bots")));
   }
   offs.push(o.bots?.onEvent((e) => {
     if (e.type === "bot_removed" && typeof e.id === "string") { const bot = e.id; void endWindowsBackground((t) => t.bot === bot, "its bot was removed or archived"); }
@@ -294,7 +294,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       // With nothing to make ready, nothing is awaited at all.
       if (o.sandboxReady !== undefined) await o.sandboxReady();
       if (inBackground && background.size >= WIN_SHELL_BACKGROUND_ENGINE) {
-        return { text: `${name}: ${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this computer already, and no more can start: each one takes one of the sandbox's ${SANDBOX_POOL_SIZE} accounts for as long as it runs, and the rest are kept for ordinary commands. Run this one in the foreground, stop one of yours with TaskStop, or wait for one to end`, isError: true };
+        return { text: `${name}: ${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this environment already, and no more can start: each one takes one of the sandbox's ${SANDBOX_POOL_SIZE} accounts for as long as it runs, and the rest are kept for ordinary commands. Run this one in the foreground, stop one of yours with TaskStop, or wait for one to end`, isError: true };
       }
       if (inBackground && windowsBackgroundOf(o.caller.sessionId).length >= WIN_SHELL_BACKGROUND_PER_SESSION) {
         return { text: `${name}: ${WIN_SHELL_BACKGROUND_PER_SESSION} background commands of this conversation are running already; stop one (TaskStop) or wait for one to end`, isError: true };
@@ -364,7 +364,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       onFenceGrew: () => {
         const t = background.get(id);
         if (t === undefined) return;
-        t.why ??= "something the sandbox protects appeared on this computer after it started, and a command keeps the protections it started with, so MOSS ended it; run it again and it runs under the sandbox as it is now";
+        t.why ??= "something the sandbox protects appeared on this environment after it started, and a command keeps the protections it started with, so MOSS ended it; run it again and it runs under the sandbox as it is now";
         t.abort.abort();
       },
     }).catch((e: unknown) => ({ kind: "refused" as const, reason: e instanceof Error ? e.message : String(e) }));
@@ -411,8 +411,8 @@ export function windowsShellDescription(name: "Bash" | "PowerShell", o: Pick<Win
   const bash = name === "Bash";
   const lines = [
     bash
-      ? "Runs a command in bash (Git for Windows' bash, with its usual tools: ls, cat, grep, sed, find, git) on this Windows computer, inside MOSS's sandbox."
-      : "Runs a command in Windows PowerShell on this computer, inside MOSS's sandbox.",
+      ? "Runs a command in bash (Git for Windows' bash, with its usual tools: ls, cat, grep, sed, find, git) on this Windows environment, inside MOSS's sandbox."
+      : "Runs a command in Windows PowerShell on this environment, inside MOSS's sandbox.",
     "",
     "Where it runs:",
     "- It runs as one of the sandbox's own Windows accounts, not as the user. It can read most of the user's files, but not their keys and credentials, browser data, or MOSS's own folder; it writes only the folders the sandbox allows (this session's own working folders and its temp folder), and reaches no network. A refusal says which. Don't try to work around one: say what you needed.",
@@ -425,7 +425,7 @@ export function windowsShellDescription(name: "Bash" | "PowerShell", o: Pick<Win
     `- \`timeout\`: milliseconds before it is ended (default ${WIN_SHELL_DEFAULT_TIMEOUT_MS}, at most ${WIN_SHELL_MAX_TIMEOUT_MS}).`,
     o.wake === undefined
       ? "- `run_in_background`: not available in this session; every command runs in the foreground."
-      : `- \`run_in_background\`: for something long (a server, a watch, a long build): the call answers at once with a task id and a log file; read the log with Read, you are told when it ends, and TaskStop with the id stops it. At most ${WIN_SHELL_BACKGROUND_PER_SESSION} at once in a conversation, and fewer when the computer is busy.`,
+      : `- \`run_in_background\`: for something long (a server, a watch, a long build): the call answers at once with a task id and a log file; read the log with Read, you are told when it ends, and TaskStop with the id stops it. At most ${WIN_SHELL_BACKGROUND_PER_SESSION} at once in a conversation, and fewer when the environment is busy.`,
     o.kind === "bot"
       ? "- `dangerouslyDisableSandbox`: true asks the user, on a card, to run this one command outside the sandbox (it then runs as the user, with the network and everything the user's account can reach, as on the other systems). Only for a command that truly needs it, never in the background; leave it out otherwise."
       : "- `dangerouslyDisableSandbox`: leave it out: this session's commands never leave the sandbox, and a call with it is refused.",

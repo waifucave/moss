@@ -14,7 +14,7 @@ function GuidePicture({ product, step, title, action }: { product: Product; step
       <span className="day-tag">{product} · {step}</span>
       <h1>{title}</h1>
       {step === "inherit" && <p>Both apps share sign-ins, a default model, an approval level and paired devices.</p>}
-      {step === "join" && <p>Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each computer.</p>}
+      {step === "join" && <p>Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each environment.</p>}
       {step === "model" && <button className="day-choice">Local model<small>This computer · Change</small></button>}
       {step === "project" && <><button className="day-choice">Choose a trusted folder</button><button className="day-choice">Built-in agent</button></>}
       {options.map(([id,label,hint]) => <button key={id} className="day-choice" aria-pressed={id === "ask-risky"}>{label}<small>{hint}</small></button>)}
@@ -32,7 +32,7 @@ export const guideStories: Story[] = (["MOSS", "MOSS Code"] as const).flatMap(pr
     ["model", "Your default model", "Use this model"],
     ["level", "When should I ask?", "Continue"],
     ["inherit", "Welcome to " + product, code ? "Meet your shard" : "Meet your bot"],
-    ["join", "Join your computers", "Join"],
+    ["join", "Join your environments", "Join"],
     code ? ["shard", "Make your shard", "Keep this one"] : ["done", "I’m MOSS.", "Talk to MOSS"],
   ];
   if (code) examples.push(["project", "Where shall we work?", "Start session"]);

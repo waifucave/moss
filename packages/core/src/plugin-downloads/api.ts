@@ -17,7 +17,7 @@ function ownDownloadFor(ctx: ApiCallContext, args: readonly unknown[], platform:
   const all = ctx.record.manifest?.downloads;
   const d = all !== undefined && Object.hasOwn(all, name) ? all[name] : undefined;
   if (d === undefined) throw new ContractError("not_found", `${ctx.pluginId}'s manifest names no download "${name}"`);
-  if (!downloadIsFor(d, platform)) throw new ContractError("refused", `${name} is not for this computer (it is for ${[d.platform].flat().join(", ")}; this is ${platform})`);
+  if (!downloadIsFor(d, platform)) throw new ContractError("refused", `${name} is not for this environment (it is for ${[d.platform].flat().join(", ")}; this is ${platform})`);
   return { name, d };
 }
 

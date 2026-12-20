@@ -365,7 +365,7 @@ describe("the gallery's stories", () => {
   });
 });
 
-test("a computer tool card expands in place and its own sealed buttons receive the first click", () => {
+test("an environment tool card expands in place and its own sealed buttons receive the first click", () => {
   for (const approve of [false, true]) {
     const answers: unknown[] = [];
     const card = { ...APPROVAL, tool: true, computer: "Beta" };

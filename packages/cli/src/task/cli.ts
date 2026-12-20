@@ -16,7 +16,7 @@ export const TASK_USAGE = `usage:
   moss task wait <id> [--timeout <seconds>]      (default 600)
   add --json to any of them for one JSON object on stdout.
 --agent moss-code (or moss) starts the built-in coding agent.
---computer: left out, this computer when it is the only one (a folder home/<Name>/... names its own).
+--computer: left out, this environment when it is the only one (a folder home/<Name>/... names its own).
 --level: the coding session's approval level: ${TASK_LEVELS.join(", ")}. automatic needs your confirmation in MOSS,
   which this command never gives: the task starts at the level it has, and you set automatic in the session's level control.
 A task that needs a card answered waits until you answer it in MOSS or on your phone: moss task never answers one.
@@ -110,7 +110,7 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
         if (text.trim() === "") return fail(`say what the task is\n${TASK_USAGE}`);
         const level = one("--level");
         if (level !== undefined && !isTaskLevel(level)) return fail(unknownLevel(level).message, "unknown_level");
-        if (bot !== undefined && level !== undefined) return fail("a bot uses its computer's level, set in Settings: --level is for an agent task");
+        if (bot !== undefined && level !== undefined) return fail("a bot uses its environment's level, set in Settings: --level is for an agent task");
         if (bot !== undefined) {
           const r = await startBotTask(td, { bot, text, ...(p.flags.has("--file") ? { files: p.flags.get("--file")! } : {}) });
           if (p.json) deps.log(JSON.stringify({ ok: true, ...r }));

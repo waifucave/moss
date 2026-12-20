@@ -32,8 +32,8 @@ async function two(levels: { Studio?: "automatic" | "ask-risky" | "read-only"; L
   return { studio, laptop };
 }
 
-describe("one tree across computers", () => {
-  test("each computer sees the others, online, with what they said in their hello", async () => {
+describe("one tree across environments", () => {
+  test("each environment sees the others, online, with what they said in their hello", async () => {
     const { studio, laptop } = await two({ Laptop1: "automatic" });
     const reg = studio.node.registry;
     expect(reg.list().map((c) => [c.name, c.state, c.link])).toEqual([["Studio", "online", "self"], ["Laptop1", "online", "lan"]]);
@@ -44,7 +44,7 @@ describe("one tree across computers", () => {
     expect(studio.node.tree.computersFor(["home/Studio/a", "home/Laptop1/b"])).toEqual(["Studio", "Laptop1"]);
   });
 
-  test("a bot on one computer reads, writes, lists, globs and greps another's files, on that computer's disk", async () => {
+  test("a bot on one environment reads, writes, lists, globs and greps another's files, on that environment's disk", async () => {
     const { studio, laptop } = await two({ Laptop1: "automatic" });
     const tree = studio.node.tree;
     await tree.write("home/Laptop1/notes/a.md", { encoding: "utf8", text: "# Notes\ntoken here\n" }, { as: BOT });
@@ -64,7 +64,7 @@ describe("one tree across computers", () => {
     expect(existsSync(join(laptop.home, "notes/a.md"))).toBe(false);
   });
 
-  test("bots/<bot>/ lives on the computer that runs the bot", async () => {
+  test("bots/<bot>/ lives on the environment that runs the bot", async () => {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");
     const laptop = await cluster.add("Laptop1");
@@ -87,7 +87,7 @@ describe("one tree across computers", () => {
 });
 
 describe("the holder's rules (review N2, S6 edits 5 and 6)", () => {
-  test("another computer's call is a peer's: fenced there, and its changes judged at the stricter level", async () => {
+  test("another environment's call is a peer's: fenced there, and its changes judged at the stricter level", async () => {
     const { studio, laptop } = await two();
     const tree = studio.node.tree;
     // Laptop1 asks for risky actions (the default): a peer's edit needs the user's signed answer there.
@@ -106,7 +106,7 @@ describe("the holder's rules (review N2, S6 edits 5 and 6)", () => {
     expect(readFileSync(join(laptop.home, "a.txt"), "utf8")).toBe("a");
   });
 
-  test("the fence of the computer that holds the files, whatever the spelling or the links", async () => {
+  test("the fence of the environment that holds the files, whatever the spelling or the links", async () => {
     const { studio, laptop } = await two({ Laptop1: "automatic" });
     const tree = studio.node.tree;
     mkdirSync(join(laptop.mossHome, "settings"), { recursive: true });
@@ -208,7 +208,7 @@ describe("hard links (review S4)", () => {
   });
 });
 
-describe("a bot two computers claim (review S2)", () => {
+describe("a bot two environments claim (review S2)", () => {
   test("its folder is refused rather than guessed", async () => {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");
@@ -237,7 +237,7 @@ describe("limits (review minors 2, 5 and 7)", () => {
     w.close();
   });
 
-  test("one write carries at most 16 MiB, and one computer's bulk calls queue behind a few slots", async () => {
+  test("one write carries at most 16 MiB, and one environment's bulk calls queue behind a few slots", async () => {
     const { studio } = await two({ Laptop1: "automatic" });
     const big = Buffer.alloc(16 * 1024 * 1024 + 1).toString("base64");
     expect(await code(studio.node.tree.write("home/Laptop1/big.bin", { encoding: "base64", data: big }, { as: BOT }))).toBe("invalid");
@@ -266,7 +266,7 @@ describe("limits (review minors 2, 5 and 7)", () => {
 });
 
 describe("tools run where the files are (with lane A)", () => {
-  test("Read, Write, Edit, Glob and Grep on another computer's paths", async () => {
+  test("Read, Write, Edit, Glob and Grep on another environment's paths", async () => {
     const { studio, laptop } = await two({ Laptop1: "automatic" });
     const tools = studio.node.tools;
     const ctx = { session: "s_alpha", sessionKind: "bot" as const, bot: "alpha", callId: "c1", cwd: "home/Laptop1" };
@@ -282,7 +282,7 @@ describe("tools run where the files are (with lane A)", () => {
     expect((await tools.run("Grep", { pattern: "a = 2" }, ctx)).output).toEqual({ matches: [{ path: "home/Laptop1/src/a.ts", line: 1, text: "const a = 2;" }], truncated: false });
   });
 
-  test("Bash runs on the computer that holds its folder, and its output streams back", async () => {
+  test("Bash runs on the environment that holds its folder, and its output streams back", async () => {
     if (process.platform === "win32") return; // the test executor is /bin/sh
     const { studio, laptop } = await two({ Laptop1: "automatic" });
     mkdirSync(join(laptop.home, "proj"));
@@ -325,8 +325,8 @@ describe("tools run where the files are (with lane A)", () => {
   });
 });
 
-describe("an answer at once when a computer is offline", () => {
-  test("calls to a computer that is off fail computer_offline at once, and work again when it's back", async () => {
+describe("an answer at once when an environment is offline", () => {
+  test("calls to an environment that is off fail computer_offline at once, and work again when it's back", async () => {
     const { studio, laptop } = await two({ Laptop1: "automatic" });
     writeFileSync(join(laptop.home, "x.txt"), "x");
     cluster.net.partition(laptop.device);
@@ -358,8 +358,8 @@ describe("an answer at once when a computer is offline", () => {
   });
 });
 
-describe("moves between computers", () => {
-  test("a folder moves to another computer with its files, empty folders and links, and leaves the source", async () => {
+describe("moves between environments", () => {
+  test("a folder moves to another environment with its files, empty folders and links, and leaves the source", async () => {
     const { studio, laptop } = await two({ Studio: "automatic", Laptop1: "automatic" });
     const src = join(studio.home, "project1");
     mkdirSync(join(src, "src"), { recursive: true });
@@ -384,7 +384,7 @@ describe("moves between computers", () => {
   });
 });
 
-describe("moves between computers take the direct path (review S1)", () => {
+describe("moves between environments take the direct path (review S1)", () => {
   test("a big file moves in one piece, holder to holder, with no cap per file", async () => {
     const { studio, laptop } = await two({ Studio: "automatic", Laptop1: "automatic" });
     const bytes = Buffer.alloc(20 * 1024 * 1024 + 7);
@@ -479,7 +479,7 @@ describe("moves between computers take the direct path (review S1)", () => {
 });
 
 describe("the Files panel's data: change events from the holder", () => {
-  test("a watch on another computer's folder reports changes there, and never the fenced ones", async () => {
+  test("a watch on another environment's folder reports changes there, and never the fenced ones", async () => {
     const { studio, laptop } = await two();
     mkdirSync(join(laptop.home, "proj"));
     const events: unknown[] = [];
@@ -511,7 +511,7 @@ describe("the Files panel's data: change events from the holder", () => {
 });
 
 describe("the registry over the link", () => {
-  test("a computer's level is its own: it changes there, and the others hold a copy", async () => {
+  test("an environment's level is its own: it changes there, and the others hold a copy", async () => {
     const { studio, laptop } = await two();
     expect(await code(studio.node.registry.setLevel("Laptop1", "automatic", { via: "terminal" }))).toBe("refused");
     await laptop.node.registry.setLevel("Laptop1", "read-only");
@@ -520,7 +520,7 @@ describe("the registry over the link", () => {
     expect(JSON.parse(readFileSync(join(laptop.mossHome, "levels", "computer.json"), "utf8"))).toMatchObject({ name: "Laptop1", level: "read-only" });
   });
 
-  test("a renamed computer keeps its old name as an alias in every computer's tree", async () => {
+  test("a renamed environment keeps its old name as an alias in every environment's tree", async () => {
     const { studio, laptop } = await two({ Laptop1: "automatic" });
     await laptop.node.registry.rename("Laptop1", "Laptop-2");
     // A hello never renames (names come from the device list); lane H's list carries the new name to every computer.

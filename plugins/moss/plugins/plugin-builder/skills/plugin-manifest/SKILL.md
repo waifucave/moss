@@ -47,15 +47,15 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
 - `entry`: the module (TypeScript is fine). `runtime`: `bun`, the only one (a worker in the shared plugin host, the
   default); the check refuses `node`: use `process: "own"` for a process of its own.
 - `process: "own"`: a process of its own under Bun too. Needed for `secrets.get` (plugin-host).
-- `programs: true` (with `process: "own"`, in a top-level plugin, or a child of MOSS's own plugins): the host half may run programs on the computer,
+- `programs: true` (with `process: "own"`, in a top-level plugin, or a child of MOSS's own plugins): the host half may run programs on the environment,
   such as ffmpeg, within its own folders and the files the user picks (plugin-host, "Programs"). The OK card says so.
 - `outside: { programs, read }` (with `process: "own"`, in a top-level plugin only): programs of the user's its host half
   runs outside the sandbox with the user's own access (`api.outside.run`), and folders of the user's it reads (plugin-host,
   "Outside the sandbox"). The OK card names each with a warning; a change to either list asks again. Naming a program
   means none of its tools skips the card (`readOnly`, `contained`, `webSearch`, `webFetch` don't hold).
-- `start`: `each`, `main` or `chosen`: start at once on those computers; without it the host half starts when
-  something needs it (a tool call, a component's `host.call`). `chosen` is the computer the plugin is added on, and
-  `main` moves with the main computer. The OK card says it runs in the background, and where.
+- `start`: `each`, `main` or `chosen`: start at once on those environments; without it the host half starts when
+  something needs it (a tool call, a component's `host.call`). `chosen` is the environment the plugin is added on, and
+  `main` moves with the main environment. The OK card says it runs in the background, and where.
 - `declares`: points the host half serves (a data point other plugins fill, read with `points.*`), as below.
 
 ### `downloads`
@@ -88,9 +88,9 @@ Big files a plugin's pages need but that don't belong in its folder (a web build
 - `root` (not with `none`): a folder inside the archive whose contents are served; the rest is left out.
 - `title`: `Text` for the OK card; the name when absent.
 - `platform` (optional): `"darwin-arm64"`, `"windows-x64"`, `"linux-x64"` or `"linux-arm64"`, or a list of them, for a
-  build that differs by computer (a program per platform). Absent: every platform. At most 8 downloads on any one
+  build that differs by environment (a program per platform). Absent: every platform. At most 8 downloads on any one
   platform (one with no `platform` counts for each). On another platform the calls answer that it is not for this
-  computer, and the OK card there doesn't name it; `api.downloads.list()` gives the names for this computer.
+  environment, and the OK card there doesn't name it; `api.downloads.list()` gives the names for this environment.
 - Files keep the modes their archive records (a zip made on Unix, a tar.gz), so a program keeps its execute bit;
   setuid, setgid and sticky are dropped.
 
@@ -120,7 +120,7 @@ person's press, e.g. a "Get the editor (14 MB from github.com)" button.
 - `type`: `string`, `number`, `boolean`, `enum` (with `options`: strings or `{ "value", "title" }`), `color`, or
   `secret` (kept in the keychain, never in a file; read only from a process of its own).
 - `title` (required), `description`, `default`, `min`, `max`.
-- `scope`: `account` (default, synced), `device` (this computer only), `bot` (one value per bot).
+- `scope`: `account` (default, synced), `device` (this environment only), `bot` (one value per bot).
 - `hidden: true`: the plugin's own state (a place it remembers, a last choice): the plugin reads and writes it with
   `api.settings.get/set` as any setting, and Settings never lists it. Not for a `secret`.
 - `required: true`: the plugin waits until the user sets it. Avoid it unless the plugin can't work at all without it.

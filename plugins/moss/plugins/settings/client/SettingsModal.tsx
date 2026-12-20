@@ -306,8 +306,8 @@ function Pairing({ props }: { props: SettingsModalProps }) {
   const lapsed = ticking && p!.expiresAt! <= now;
   return (
     <section className="cl-settings__pairing" aria-label={S.pairTitle}>
-      <h3 className="cl-settings__subhead">{joining ? "Join your computers" : S.pairTitle}</h3>
-      {joining && <p className="cl-settings__note">Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each computer. Compare all four words on the cards. Cancel if any word differs.</p>}
+      <h3 className="cl-settings__subhead">{joining ? "Join your environments" : S.pairTitle}</h3>
+      {joining && <p className="cl-settings__note">Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each environment. Compare all four words on the cards. Cancel if any word differs.</p>}
       {!p ? (
         <>
           <p className="cl-settings__note">{S.pairDetail}</p>

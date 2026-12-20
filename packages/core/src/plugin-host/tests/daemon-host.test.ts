@@ -125,7 +125,7 @@ describe("startPluginHost", () => {
       // and taking it away leaves the call unserved again.
       const notServed = (await ph.host.invoke({ pluginId: "tarot", handler: "say", args: { key: "hello" }, caller: USER }).catch((x: unknown) => x)) as ContractError;
       // (`notify.send`: the daemon serves it through the notify service's handlers, which this host was started without.)
-      expect(notServed.message).toContain("notify.send is not served on this computer");
+      expect(notServed.message).toContain("notify.send is not served on this environment");
       const seen: unknown[] = [];
       const offT = ph.addApiHandlers({ "notify.send": (ctx, args) => { seen.push([ctx.pluginId, ctx.process, args[0]]); return "Hello"; } });
       expect(await ph.host.invoke({ pluginId: "tarot", handler: "say", args: { key: "hello" }, caller: USER })).toBe("Hello");
@@ -138,7 +138,7 @@ describe("startPluginHost", () => {
       offT();
       offT();
       const again = (await ph.host.invoke({ pluginId: "tarot", handler: "say", args: { key: "hello" }, caller: USER }).catch((x: unknown) => x)) as ContractError;
-      expect(again.message).toContain("notify.send is not served on this computer");
+      expect(again.message).toContain("notify.send is not served on this environment");
       // A call the plugin may not make here (`secrets.get` outside a process of its own) is refused by the router.
       const refused = (await ph.host.invoke({ pluginId: "tarot", handler: "forbidden", args: null, caller: USER }).catch((x: unknown) => x)) as ContractError;
       expect(refused).toBeInstanceOf(ContractError);

@@ -603,7 +603,7 @@ class NativeShipper {
       const wanted = platform.filter((p) => matchesTarget(p.meta, this.o.target));
       if (platform.length > 0 && wanted.length === 0) throw new PluginBuildError([`${use.base}: ${use.name} has no prebuilt package for ${this.o.target}`]);
       if (platform.length === 0 && (this.o.dev !== true || this.o.target !== hostShipTarget())) {
-        throw new PluginBuildError([`${use.base}: ${use.name} is a native addon built on this computer, with no prebuilt package the lockfile pins for ${this.o.target}; only a dev build for this computer ships one`]);
+        throw new PluginBuildError([`${use.base}: ${use.name} is a native addon built on this environment, with no prebuilt package the lockfile pins for ${this.o.target}; only a dev build for this environment ships one`]);
       }
       // The package and what it depends on (not its optional platform packages: only the target's ships, below).
       // The installed tree says which packages and versions; what ships is, for a release, the lockfile's download of

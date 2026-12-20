@@ -224,7 +224,7 @@ describe("the same rule where it is drawn from: the bot's sandbox and a peer's f
     expect([holds(risky, join(w.root, "proj/.git/hooks/x"), os), holds(risky, join(w.root, "proj/.git/config"), os), holds(risky, join(w.root, "proj/.git/HEAD"), os)]).toEqual([true, true, false]);
   });
 
-  posixTest("peerFolderDenies, a command another computer runs in a folder here: the call's level decides, none given holds whole as before", () => {
+  posixTest("peerFolderDenies, a command another environment runs in a folder here: the call's level decides, none given holds whole as before", () => {
     const w = world();
     const f = { userHome: w.home, mossHome: w.moss, os: hostOs(), pathFolders: [] as string[] };
     const os = hostOs();

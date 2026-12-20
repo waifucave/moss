@@ -5,7 +5,7 @@ import { computerV2Label } from "../../src/tui/format";
 
 const args = (o: Record<string, unknown>): string => JSON.stringify(o);
 
-describe("computerV2Label for browser tabs", () => {
+describe("environmentV2Label for browser tabs", () => {
   test("the host of browsers.open's URL is the label's site, beside the verbs", () => {
     expect(computerV2Label(args({ code: "const tab = await browsers.open('https://example.com/cart'); await tab.click(3); await tab.state();" }))).toBe("example.com · click, state");
   });

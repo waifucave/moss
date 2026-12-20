@@ -42,7 +42,7 @@ export function computersApiRoutes(registry: ComputerRegistry, holds?: HoldRoute
   const answer = (c: ComputerView): ComputerView => withOwnCommand(c, registry.self().name, command);
   const must = (name: string): ComputerView => {
     const c = registry.get(name);
-    if (!c) throw new ContractError("not_found", `no computer ${name}`);
+    if (!c) throw new ContractError("not_found", `no environment ${name}`);
     return c;
   };
   return {
@@ -99,7 +99,7 @@ export function filesApiRoutes(tree: CoreTree, picked?: () => ReturnType<typeof 
   const as = (ctx: { pluginId: string }): { as: Caller } => ({ as: { kind: "plugin", pluginId: ctx.pluginId } });
   const grant = () => {
     const g = picked?.();
-    if (g === undefined) throw new ContractError("refused", "picked files aren't served on this computer");
+    if (g === undefined) throw new ContractError("refused", "picked files aren't served on this environment");
     return g;
   };
   /** A call that takes no picked file: a `grant:` path is refused rather than read as a tree path. */

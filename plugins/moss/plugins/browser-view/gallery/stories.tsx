@@ -108,7 +108,7 @@ export const browserStories: Story[] = [
     height: 360,
     render: () => (
       <div className="story-browser cl-browser-panel">
-        <BrowserChrome tab={TABS[0]} onBack={noop} onReload={noop} onNavigate={noop} error="Couldn't open that address. Pages from files on this computer aren't allowed." />
+        <BrowserChrome tab={TABS[0]} onBack={noop} onReload={noop} onNavigate={noop} error="Couldn't open that address. Pages from files on this environment aren't allowed." />
       </div>
     ),
   },

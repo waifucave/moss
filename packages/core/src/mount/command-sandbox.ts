@@ -47,13 +47,13 @@ export type WriteClosedCode = "runtime" | "deny-around" | "denied-path-itself" |
 /** The bot's one line for a point a granted command can't write through, BY ITS CODE (never by the runtime's text). */
 export function writeClosedLine(computer: string, code: WriteClosedCode): string {
   const where = `home/${computer}`;
-  const way = `Change files there with \`cd ${where}/…\` (the command then runs on ${computer}) or the copy commands (\`cp\`, \`mv\` between home/<Computer>/ paths).`;
+  const way = `Change files there with \`cd ${where}/…\` (the command then runs on ${computer}) or the copy commands (\`cp\`, \`mv\` between home/<Environment>/ paths).`;
   switch (code) {
-    case "runtime": return `${where} was read-only to this command although it may write there: this computer's agent runtime can't open a live folder for writing yet. ${way}`;
+    case "runtime": return `${where} was read-only to this command although it may write there: this environment's agent runtime can't open a live folder for writing yet. ${way}`;
     case "deny-around": return `${where} was read-only to this command: a deny around this folder keeps it read-only, and MOSS never lifts one. ${way}`;
     case "floor": return `${where} was read-only to this command: your settings deny writes there (a deny of yours, a permission rule or the managed policy covers it), and MOSS never lifts one. ${way}`;
     case "missing": return `${where} was read-only to this command: the live folder wasn't there when the command started. The next command tries again.`;
-    case "protected": return `${where} was read-only to this command: it lies in a place this computer's sandbox always protects. ${way}`;
+    case "protected": return `${where} was read-only to this command: it lies in a place this environment's sandbox always protects. ${way}`;
     case "link": return `${where} was read-only to this command: its place goes through a link, which a write is never re-opened through. ${way}`;
     case "pattern": return `${where} was read-only to this command: a sandbox pattern covers it, which a write is never re-opened under. ${way}`;
     case "unnamed-deny": return `${where} was read-only to this command: another deny around it wasn't one MOSS could open. ${way}`;
@@ -64,7 +64,7 @@ export function writeClosedLine(computer: string, code: WriteClosedCode): string
 /** The bot's one line (said once per session) when a command with a live folder couldn't be given the session's own
  *  network: it ran with a network of its own, so a server another command of this session started on 127.0.0.1 isn't
  *  reachable from it. */
-export const NETWORK_KEPT_APART_LINE = "A command with another computer's live folder ran in a network of its own this time, not this session's: a server your earlier commands started on 127.0.0.1 or localhost wasn't reachable from it. Run what needs that server in a command that doesn't use home/<Computer>/, or copy the files you need here first.";
+export const NETWORK_KEPT_APART_LINE = "A command with another environment's live folder ran in a network of its own this time, not this session's: a server your earlier commands started on 127.0.0.1 or localhost wasn't reachable from it. Run what needs that server in a command that doesn't use home/<Environment>/, or copy the files you need here first.";
 
 /** The bot's one line when a command's live folder dropped while it ran (its link died). */
 export function liveFolderDroppedLine(computer: string, why: string): string {

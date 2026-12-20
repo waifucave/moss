@@ -66,7 +66,7 @@ export type SettingRule = (typeof SETTING_RULES)[number];
 const entryFields = {
   /** `model.default`, `computer.level`, `ui.appearance`, `plugin:moss/voice.speakReplies`, `bot:<id>.model`, … */
   id: utf16(300, 1),
-  /** The Settings section it sits in (`account`, `keys`, `devices`, `appearance`, `notifications`, `plugins`, `tools`,
+  /** The Settings section it sits in (`account`, `keys`, `models`, `devices`, `appearance`, `notifications`, `plugins`, `tools`,
    *  `levels`, or a plugin's own), in the pages' order. */
   section: utf16(128, 1),
   title: utf16(200, 1),

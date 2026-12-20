@@ -32,7 +32,7 @@ function objectIn(text: string, key: string): unknown {
 }
 
 describe("manifest", () => {
-  test("a settings.section, reading the computers only, writing no setting", () => {
+  test("a settings.section, reading the environments only, writing no setting", () => {
     expect(manifest.capabilities).toEqual(["computers.read"]);
     expect(manifest.contributes.ui).toEqual([expect.objectContaining({ spot: "settings.section", component: "DelegationSection" })]);
     expect((manifest as Record<string, unknown>).settings).toBeUndefined();
@@ -70,7 +70,7 @@ describe("the text agrees with `moss mcp serve --help`", () => {
 describe("the section", () => {
   test("with a command: it is the command, in every setup, and the one sentence is there", () => {
     const { container } = render(<DelegationView command="/home/a/.moss/bin/daemon/moss-core" copy={() => undefined} />);
-    expect(screen.getByText("Any app you run on this computer can use these commands as you.")).toBeTruthy();
+    expect(screen.getByText("Any app you run on this environment can use these commands as you.")).toBeTruthy();
     const text = container.textContent ?? "";
     expect(text).toContain("/home/a/.moss/bin/daemon/moss-core mcp serve");
     expect(text).toContain(`"command": "/home/a/.moss/bin/daemon/moss-core"`);

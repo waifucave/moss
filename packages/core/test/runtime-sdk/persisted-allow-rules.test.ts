@@ -47,7 +47,7 @@ describe("sdkAllowRulesFor — MOSS's saved-rule grammar, as the runtimes read i
       .toEqual(["Bash(git status)", "Bash(gh repo:*)", "Bash", "Bash(curl:*)"]);
   });
 
-  test("Edit, Computer, Worktree and WebFetch(domain:) map onto the runtimes' own names", () => {
+  test("Edit, Environment, Worktree and WebFetch(domain:) map onto the runtimes' own names", () => {
     // `Edit` covers `Write` too, as it always did in MOSS — the SDK matches a bare rule's tool name
     // literally, so both are stated (measured: `persisted-allow-measure.e2e.test.ts`).
     expect(sdkAllowRulesFor(["Edit", "Computer", "Worktree", "WebFetch(domain:example.com)"])).toEqual([

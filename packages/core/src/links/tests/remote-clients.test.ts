@@ -98,7 +98,7 @@ describe("remote clients over links", () => {
     await waitFor(() => closed.length === 1);
   });
 
-  test("a computer can't open the client door", async () => {
+  test("an environment can't open the client door", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
     stops.push(() => c.close());
     const { server } = fakeServer(new Map());

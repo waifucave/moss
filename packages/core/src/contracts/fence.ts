@@ -1147,7 +1147,7 @@ export function secretReadPlaces(os: Os, home: string): { path: string; cls: Sec
  *  conversation or a side thread) bots, a coding session or agent agents, another computer's call such calls. */
 export function fencedOutText(as: Caller, path: string): string {
   const who = as.kind === "plugin" ? "plugins"
-    : as.kind === "peer" ? "another computer's calls"
+    : as.kind === "peer" ? "another environment's calls"
     : as.kind === "session" ? (as.sessionKind === "bot" || as.sessionKind === "side-thread" ? "bots" : "agents")
     : "this caller";
   return `the fence keeps ${who} out of ${path}`;

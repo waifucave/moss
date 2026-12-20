@@ -350,7 +350,7 @@ export class MossLinkTransport implements LinkTransport {
     const fn = this.#handlers.get(method);
     if (!fn && this.#starting) {
       const me = this.#o.registry.get(this.self);
-      throw new ContractError("busy", `${me?.computer ?? me?.name ?? "the other computer"} is still starting; try again in a moment`, { reason: "starting" });
+      throw new ContractError("busy", `${me?.computer ?? me?.name ?? "the other environment"} is still starting; try again in a moment`, { reason: "starting" });
     }
     if (!fn) throw new ContractError("not_found", `${this.self} serves no \`${method}\``);
     return fn(params, from);
@@ -1130,7 +1130,7 @@ class Session {
     }
     if (now - this.#lastIn > idleTimeoutMs) {
       this.#lostInFlight = true;
-      this.#t.opts.log?.(`links: ${this.#link.peer} heard nothing for ${((now - this.#lastIn) / 1000).toFixed(1)} s (limit ${idleTimeoutMs / 1000} s, ${direct ? "direct link between computers" : "phone, browser or relay-carried link"}); closed as silent`);
+      this.#t.opts.log?.(`links: ${this.#link.peer} heard nothing for ${((now - this.#lastIn) / 1000).toFixed(1)} s (limit ${idleTimeoutMs / 1000} s, ${direct ? "direct link between environments" : "phone, browser or relay-carried link"}); closed as silent`);
       this.close(CLOSE_SUPERSEDED, "nothing heard from the peer");
       return;
     }

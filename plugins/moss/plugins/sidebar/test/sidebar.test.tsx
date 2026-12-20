@@ -93,14 +93,14 @@ describe("banners and the rail", () => {
     // Behind the question mark: the bots carry on when it is back, and how to run them here instead.
     fireEvent.click(screen.getByRole("button", { name: "More about this" }));
     expect(screen.getByRole("tooltip").textContent).toContain("carry on here as soon as Studio is back");
-    expect(screen.getByRole("tooltip").textContent).toContain("make this computer the main one in Settings, under Devices");
+    expect(screen.getByRole("tooltip").textContent).toContain("make this environment the main one in Settings, under Devices");
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     fireEvent.click(screen.getByRole("button", { name: "Open the plugin manager" }));
     expect(onResume).toHaveBeenCalledTimes(1);
     expect(onOpenPluginManager).toHaveBeenCalledTimes(1);
   });
 
-  test("another computer online running the bots is one quiet line, with no question mark", () => {
+  test("another environment online running the bots is one quiet line, with no question mark", () => {
     setup({ link: { state: "running", main: "Studio" } });
     expect(screen.getByText("Running on Studio")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "More about this" })).toBeNull();

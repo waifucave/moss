@@ -59,7 +59,7 @@ export const note = (time: number, text: string, extra: Partial<NoteItem> = {}):
 // ---------------------------------------------------------------- plain exchanges
 
 export const GREETING: ConversationItem[] = [
-  bot(at(-2, 9, 0), "Hi, I'm **Alpha**. I live on your computers and remember what we talk about.\n\nTell me what you're working on, or ask me anything."),
+  bot(at(-2, 9, 0), "Hi, I'm **Alpha**. I live on your environments and remember what we talk about.\n\nTell me what you're working on, or ask me anything."),
 ];
 
 export const BASIC: ConversationItem[] = [
@@ -337,8 +337,8 @@ export const QUESTION_SINGLE: QuestionItem = question(at(0, 16, 10), {
       question: "Which database should the hub use?",
       options: [
         { label: "Postgres", description: "What production already runs" },
-        { label: "SQLite", description: "One file, no server; fine for one computer" },
-        { label: "Keep both", description: "SQLite locally, Postgres on the cloud computer" },
+        { label: "SQLite", description: "One file, no server; fine for one environment" },
+        { label: "Keep both", description: "SQLite locally, Postgres on the cloud environment" },
       ],
       multiSelect: false,
     },
@@ -348,12 +348,12 @@ export const QUESTION_SINGLE: QuestionItem = question(at(0, 16, 10), {
 export const QUESTION_MULTI: QuestionItem = question(at(0, 16, 11), {
   questions: [
     {
-      question: "Which computers should run the nightly backup?",
+      question: "Which environments should run the nightly backup?",
       header: "Computers",
       options: [
         { label: "Studio" },
         { label: "Laptop" },
-        { label: "Cloud computer", description: "Always on; costs a little" },
+        { label: "Cloud environment", description: "Always on; costs a little" },
       ],
       multiSelect: true,
     },
@@ -430,7 +430,7 @@ export const EVENTS: ConversationItem[] = [
   } satisfies RoutineResultItem,
   {
     kind: "routine-result", id: "r-2", at: at(0, 9, 30),
-    routine: { id: "inbox-triage", name: "Inbox triage", computer: "Cloud computer" },
+    routine: { id: "inbox-triage", name: "Inbox triage", computer: "Cloud environment" },
     trigger: "Webhook from GitHub",
     status: "failed",
     summary: "The GitHub token expired, so I couldn't read the new issues.",
@@ -477,7 +477,7 @@ export const EVENTS: ConversationItem[] = [
   } satisfies TaskNotificationItem,
   {
     kind: "task-notification", id: "tn-4", at: at(0, 11, 6),
-    task: { kind: "command", taskId: "bg-2", command: "pg_dump hub > hub.sql", computer: "Cloud computer", exitCode: 1 },
+    task: { kind: "command", taskId: "bg-2", command: "pg_dump hub > hub.sql", computer: "Cloud environment", exitCode: 1 },
     status: "failed",
   } satisfies TaskNotificationItem,
 ];

@@ -43,7 +43,7 @@ function world(o: { online?: boolean } = {}) {
 }
 
 describe("a phone as an environment", () => {
-  test("list_environments lists a phone with its app open as kind phone, online, after the computers", async () => {
+  test("list_environments lists a phone with its app open as kind phone, online, after the environments", async () => {
     const w = world();
     const r = await w.tool("list_environments").run({});
     const envs = (r.fields as { environments: Record<string, unknown>[] }).environments;
@@ -85,7 +85,7 @@ describe("a phone as an environment", () => {
     expect(envs.map((e) => [e.name, e.status, e.selected_for_turn])).toEqual([["Alpha", "online", false], [PHONE, "attached", true]]);
   });
 
-  test("attached back to this computer, Read works again and nothing answers the phone line", async () => {
+  test("attached back to this environment, Read works again and nothing answers the phone line", async () => {
     const w = world();
     await w.tool("attach_environment").run({ environment_id: PHONE });
     const back = await w.tool("attach_environment").run({ environment_id: "Alpha" });

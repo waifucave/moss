@@ -121,7 +121,7 @@ describe("quarantine record, doctor, restore, empty", () => {
     const p = join(home, evil, "pre-commit"); mkdirSync(join(home, evil), { recursive: true });
     const before = new Map([[p, false]]); writeFileSync(p, "x");
     const told: string[] = [];
-    const note = quarantinePlanted(before, moss, home, at("2026-12-01T10:00:00.000Z"), "another computer's command (bot x\ny\u001b[2J)", (e) => told.push(putAwayNotice(e).text))!;
+    const note = quarantinePlanted(before, moss, home, at("2026-12-01T10:00:00.000Z"), "another environment's command (bot x\ny\u001b[2J)", (e) => told.push(putAwayNotice(e).text))!;
     const [e] = readPutAways(moss);
     const shown = [note, told[0]!, ...quarantineDoctorLines(moss), restorePutAway(moss, e!.id, "nope").line];
     for (const t of shown) { expect(t.replace(/\n$/, "")).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f]/); }

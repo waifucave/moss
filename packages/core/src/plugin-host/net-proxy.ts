@@ -219,7 +219,7 @@ export function startPluginProxy(o: {
     const want = tunnel ? 443 : 80;
     if (port !== want) return `${host}:${port}, a public website is reached on port ${want} here only`;
     if (isIP(host) !== 0) return `${host}, a raw address isn't a public website's name`;
-    if (localName(host)) return `${host}, a name that says it's on this computer or its network`;
+    if (localName(host)) return `${host}, a name that says it's on this environment or its network`;
     if (checkDangerousDomain(`https://${host}/`, o.dangerousAdded?.() ?? []) !== null) return `${host} is on the list of domains MOSS never fetches`;
     return "ok";
   };

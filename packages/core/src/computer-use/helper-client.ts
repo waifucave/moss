@@ -248,7 +248,7 @@ export class HelperClient {
       if (!this.launcher.installed(this.appPath)) {
         throw new HelperUnavailableError(this.deps.profile === "dev"
           ? "Winter Computer Use Dev is not built — run `bun run dev:helper`, then try again"
-          : "Computer use is not available: its helper is not on this computer", false);
+          : "Computer use is not available: its helper is not on this environment", false);
       }
       try { await this.launcher.launch(this.appPath); } catch (err) {
         throw new HelperUnavailableError(`Winter Computer Use could not be launched (${err instanceof Error ? err.message : "error"})`);

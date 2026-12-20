@@ -21,7 +21,7 @@ function make(h: string, extra: { max?: number } = {}) {
   return { store, changes, logs };
 }
 
-const unchecked = (computer = "Studio", folder = "/work/app") => ({ kind: "peer-folder-unchecked", text: "A command from another computer left files MOSS couldn't check.", where: { computer, folder } });
+const unchecked = (computer = "Studio", folder = "/work/app") => ({ kind: "peer-folder-unchecked", text: "A command from another environment left files MOSS couldn't check.", where: { computer, folder } });
 
 describe("the engine's notices", () => {
   test("add keeps a plain notice, unseen, and tells the apps", () => {
@@ -124,7 +124,7 @@ describe("the engine's notices", () => {
     expect(logs.some((l) => l.includes("couldn't be saved"))).toBe(true);
   });
 
-  test("one computer's notices of one kind keep the newest few apart and fold older ones into a count; other kinds and computers are untouched", () => {
+  test("one environment's notices of one kind keep the newest few apart and fold older ones into a count; other kinds and environments are untouched", () => {
     const { store, changes } = make(home());
     store.add({ kind: "two-relays", text: "Two relays are on." });
     store.add(unchecked("Other", "/o"));
@@ -141,7 +141,7 @@ describe("the engine's notices", () => {
     expect(changes.some((c) => c.gone)).toBe(true);
   });
 
-  test("the cap never evicts a standing notice for per-event ones: twelve computers past the cap, two relays still listed", () => {
+  test("the cap never evicts a standing notice for per-event ones: twelve environments past the cap, two relays still listed", () => {
     const { store } = make(home(), { max: 20 });
     store.add({ kind: "two-relays", text: "Two relays are on." });
     for (let c = 0; c < 12; c++) for (let i = 0; i < 5; i++) store.add(unchecked(`Computer${c}`, `/f${i}`));

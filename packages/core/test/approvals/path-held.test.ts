@@ -79,7 +79,7 @@ for (const sys of SYSTEMS) {
       });
     }
 
-    test("read-only refuses it as any edit; another computer's request isn't judged here", async () => {
+    test("read-only refuses it as any edit; another environment's request isn't judged here", async () => {
       expect(await brokerFor(sys, "read-only").request(editOf([sys.inPath]))).toMatchObject({ allowed: false, by: "level" });
       // Another computer's paths weren't resolved here: the card every time (judged as before), never this rule's refusal.
       const b = brokerFor(sys, "automatic");

@@ -467,7 +467,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
   const review = async (model: string, m: PickView | undefined, effort: string | undefined) => {
     if (!firstRun) return doneStep(model, m, effort);
     const page = guideFrame("level", "When should I ask?");
-    page.body.append(el("p", {}, "Both apps follow this computer’s level. You can change it in Settings."));
+    page.body.append(el("p", {}, "Both apps follow this environment’s level. You can change it in Settings."));
     let selected: string | undefined;
     let current: string | undefined;
     const choices = el("div", { class: "moss-page__list" });
@@ -605,7 +605,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       const welcome = () => {
         const page = guideFrame("welcome", "I’m your first shard.");
         page.body.append(el("p", {}, "Let’s choose a model and find your first project."));
-        if (joinComputer) page.body.append(button("Join another computer", async () => {
+        if (joinComputer) page.body.append(button("Join another environment", async () => {
           await call("welcome.step", { step: "join" });
           await call("page.close");
           done();

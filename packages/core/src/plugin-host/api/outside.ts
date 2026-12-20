@@ -85,7 +85,7 @@ function stagedSite(program: string, path: string, pluginId: string, staged: Sta
     copy = realpathSync(inPlace ? dirname(placed.tree) : staged.dir);
     tree = realpathSync(inPlace ? placed.tree : join(staged.dir, topPluginIdOf(pluginId)));
   } catch {
-    throw new ContractError("refused", `${program} isn't staged on this computer, so it doesn't run`);
+    throw new ContractError("refused", `${program} isn't staged on this environment, so it doesn't run`);
   }
   if (tree === copy || !inside(tree, copy)) throw new ContractError("refused", `${program} isn't in MOSS's verified build, so it doesn't run`);
   let at = join(tree, ...path.split("/"));

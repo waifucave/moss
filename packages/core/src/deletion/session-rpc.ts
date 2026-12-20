@@ -33,7 +33,7 @@ export interface SessionDeletionMethodsDeps {
 }
 
 /** What this deletion means across the person's computers, in the card's words. */
-export const ONLY_HERE = "Your other computers keep their copies until you delete it there too. This computer never takes them back.";
+export const ONLY_HERE = "Your other environments keep their copies until you delete it there too. This environment never takes them back.";
 
 const isMain = (deps: SessionDeletionMethodsDeps, v: SessionView): boolean => {
   if (v.kind !== "bot" || v.bot === undefined || !deps.bots) return false;
@@ -98,14 +98,14 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
         card: {
           change: "session-delete",
           title: main ? "Delete this conversation?" : "Delete this session?",
-          what: "This deletes it from this computer for good. It can't be undone.",
+          what: "This deletes it from this environment for good. It can't be undone.",
           rows: [
             { label: main ? "The conversation" : "The session", value: name },
             // A title is anyone's to write (a bot's too): the id beside it is the engine's own.
             { label: "Its id", value: p.id },
             { label: "Deleted", value: "its messages, the files staged for it or sent to it, its outputs, the side threads and agents it started with their transcripts, and its runtime state and logs" },
             { label: "Stays", value: main ? "the bot, its memory and its files; the conversation starts again, empty" : "files it wrote in your folders, and the bot it belongs to" },
-            { label: "Your other computers", value: ONLY_HERE },
+            { label: "Your other environments", value: ONLY_HERE },
           ],
         },
         run: async () => {

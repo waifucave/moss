@@ -59,7 +59,7 @@ export function keysApi(o: { secrets: Pick<SecretStore, "get" | "set" | "delete"
     };
     if (!create) return (await o.secrets.get(ref)) === null ? undefined : BoxKey.loadOrCreate(scoped);
     if ((await o.secrets.get(ref)) === null && (await count(ctx.pluginId)) >= KEYS_PER_PLUGIN_MAX) {
-      throw new ContractError("refused", `${ctx.pluginId} holds ${KEYS_PER_PLUGIN_MAX} keys on this computer already: delete one first`);
+      throw new ContractError("refused", `${ctx.pluginId} holds ${KEYS_PER_PLUGIN_MAX} keys on this environment already: delete one first`);
     }
     return BoxKey.loadOrCreate(scoped);
   };
@@ -78,7 +78,7 @@ export function keysApi(o: { secrets: Pick<SecretStore, "get" | "set" | "delete"
       const aad = bytesOf(sealed.aad, "aad", true) ?? new Uint8Array(0);
       if (enc.length + ciphertext.length + info.length + aad.length > KEYS_OPEN_MAX_BYTES) throw new ContractError("invalid", `a sealed message is at most ${KEYS_OPEN_MAX_BYTES} bytes`);
       const key = await load(ctx, name, false);
-      if (key === undefined) throw new ContractError("not_found", `${ctx.pluginId} has no key ${name} on this computer`);
+      if (key === undefined) throw new ContractError("not_found", `${ctx.pluginId} has no key ${name} on this environment`);
       const plain = key.openParts(enc, ciphertext, aad, info);
       if (plain === undefined) throw new ContractError("invalid", "the message doesn't open with that key");
       return new Uint8Array(plain);

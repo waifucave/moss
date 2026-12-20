@@ -152,7 +152,7 @@ describe("webhook.ingress", () => {
     expect((await ingress.next({ waitMs: 0 })).deliveries.map((d) => d.id)).toEqual(["p7"]);
   });
 
-  test("unregistering a routine another computer now holds is already done", async () => {
+  test("unregistering a routine another environment now holds is already done", async () => {
     const { client } = fakeClient({
       unregisterRoutine: async () => {
         throw new RoutineHeldElsewhere("desktop");
@@ -191,15 +191,15 @@ describe("why a routine gets no URL, in plain words", () => {
   test("no account: says what is missing, keeps the code, and never the service's own text", async () => {
     const noAccount = Object.assign(new Error("raw keyed fetch text"), { code: "no_account" });
     const err = (await failing(noAccount).register({ routine: "deploy", keyHash: hash }).catch((e: unknown) => e)) as Error & { code?: string };
-    expect(err.message).toBe("no waifucave account is signed in on this computer, and webhooks come in through hooks.waifucave.com with one (a tunnel or a cloud computer can take them instead)");
+    expect(err.message).toBe("no waifucave account is signed in on this environment, and webhooks come in through hooks.waifucave.com with one (a tunnel or a cloud environment can take them instead)");
     expect(err.code).toBe("no_account");
   });
 
   test("the service away, refusing, or failing", async () => {
     const said = async (e: unknown) => ((await failing(e).register({ routine: "deploy", keyHash: hash }).catch((x: unknown) => x)) as Error).message;
-    expect(await said(new TypeError("fetch failed: getaddrinfo ENOTFOUND hooks.waifucave.com"))).toBe("hooks.waifucave.com can't be reached from this computer right now");
-    expect(await said(Object.assign(new Error("x"), { code: "network" }))).toBe("hooks.waifucave.com can't be reached from this computer right now");
-    expect(await said(new ForwarderError(401, "unauthorized"))).toBe("hooks.waifucave.com didn't accept this computer's account sign-in");
+    expect(await said(new TypeError("fetch failed: getaddrinfo ENOTFOUND hooks.waifucave.com"))).toBe("hooks.waifucave.com can't be reached from this environment right now");
+    expect(await said(Object.assign(new Error("x"), { code: "network" }))).toBe("hooks.waifucave.com can't be reached from this environment right now");
+    expect(await said(new ForwarderError(401, "unauthorized"))).toBe("hooks.waifucave.com didn't accept this environment's account sign-in");
     expect(await said(new ForwarderError(400, "bad_request"))).toBe("hooks.waifucave.com refused the routine (400)");
     expect(await said(new ForwarderError(503, "unavailable"))).toBe("hooks.waifucave.com isn't working right now (503)");
   });

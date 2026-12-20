@@ -166,7 +166,7 @@ export class SignInRouter {
     const t = o.transport;
     this.#offs.push(t.handle(SIGNIN_LINK.renew, (p, from) => this.#onAsk(p, from)));
     this.#offs.push(t.handle(SIGNIN_LINK.pull, async (_p, from) => {
-      if (!this.#isComputer(from)) throw new ContractError("refused", "only a paired computer asks");
+      if (!this.#isComputer(from)) throw new ContractError("refused", "only a paired environment asks");
       return { ok: true, took: await o.stream.catchUpFrom(from) };
     }));
     this.#offs.push(t.watch(() => this.#emit()));
@@ -191,7 +191,7 @@ export class SignInRouter {
   async renewAccount(account: string, o: { force?: boolean } = {}): Promise<void> {
     if (!this.handles(account)) return;
     const r = await this.renew(signInIdOf({ kind: "named", account }), { force: o.force ?? true });
-    if (r === "off") throw new ContractError("offline", `${account} renews on another computer, which is off`);
+    if (r === "off") throw new ContractError("offline", `${account} renews on another environment, which is off`);
     if (r === "failed") throw new ContractError("failed", `${account} wasn't renewed`);
   }
 
@@ -295,7 +295,7 @@ export class SignInRouter {
     await this.#bounded(this.#pullAll(), this.#o.catchUpMs ?? 5_000);
     const after = textOf(await this.#o.source.peek(id).catch(() => undefined));
     const adopted = after !== undefined && after !== before;
-    if (adopted) this.#log(`${id}: a newer sign-in from another computer was adopted`);
+    if (adopted) this.#log(`${id}: a newer sign-in from another environment was adopted`);
     return adopted;
   }
 
@@ -306,7 +306,7 @@ export class SignInRouter {
     if (mine.length === 0) return [];
     const up = this.#o.transport.links().filter((l) => l.up && this.#isComputer(l.peer)).map((l) => l.peer).sort();
     if (up.length === 0) {
-      this.#log("no computer of the person's is on; the sign-ins stay renewed here");
+      this.#log("no environment of the person's is on; the sign-ins stay renewed here");
       return [];
     }
     const main = this.#o.main?.() ?? null;
@@ -426,7 +426,7 @@ export class SignInRouter {
       if (opts.person !== true && !this.#o.holdsLease()) return this.#markOff(id);
       // A revoked refresher's sign-ins are the revoking computer's to claim (`claimFrom`), never a takeover's.
       if (!isSyncComputer(this.#o.registry.get(r))) {
-        this.#log(`${id}: its refresher was revoked; the computer that revoked it renews it`);
+        this.#log(`${id}: its refresher was revoked; the environment that revoked it renews it`);
         return "failed";
       }
       const items = textOf(await this.#o.source.peek(id));
@@ -438,8 +438,8 @@ export class SignInRouter {
         return this.#markOff(id);
       }
       this.#log(opts.person === true
-        ? `${id}: its refresher can't be reached; the person asked this computer to renew it, from now on`
-        : `${id}: its refresher can't be reached; this computer holds the main lease and renews it from now on`);
+        ? `${id}: its refresher can't be reached; the person asked this environment to renew it, from now on`
+        : `${id}: its refresher can't be reached; this environment holds the main lease and renews it from now on`);
       if (!(await this.#o.source.assign(id, this.#o.self))) return "none";
       this.#tentative.set(id, r);
       try {
@@ -603,7 +603,7 @@ export class SignInRouter {
   }
 
   async #onAsk(p: unknown, from: string): Promise<unknown> {
-    if (!this.#isComputer(from)) throw new ContractError("refused", "only a paired computer asks");
+    if (!this.#isComputer(from)) throw new ContractError("refused", "only a paired environment asks");
     const q = (p ?? {}) as { id?: unknown; force?: unknown; generation?: unknown; stepUpScope?: unknown };
     if (typeof q.id !== "string" || !signInRefOf(q.id)) throw new ContractError("invalid", "link.signins.renew: bad params");
     const id = q.id;
@@ -699,7 +699,7 @@ export class SignInRouter {
   #markOff(id: string): "off" {
     if (!this.#off.has(id)) {
       this.#off.add(id);
-      this.#log(`${id}: its refresher can't be reached and this computer may not renew it; not renewed`);
+      this.#log(`${id}: its refresher can't be reached and this environment may not renew it; not renewed`);
       this.#emit();
     }
     return "off";
@@ -1013,7 +1013,7 @@ export class SignInGate {
     if (sync !== undefined) return sync.router.renewAccount(account);
     if (!NAMED_SIGN_INS.includes(account) || this.#renewsHere(`named:${account}`)) return local(account);
     this.#refused(`named:${account}`);
-    throw new ContractError("offline", `${account} renews on another computer, which can't be reached now`);
+    throw new ContractError("offline", `${account} renews on another environment, which can't be reached now`);
   }
 
   /** The sessions' MCP refresh (`HostCredentialDeps.refreshMcp`). */
@@ -1106,7 +1106,7 @@ export class SignInGate {
   }
 
   #refused(id: string): void {
-    this.#o.log?.(`[signins] ${id}: another computer renews it and the sign-in sync isn't up; not renewed here`);
+    this.#o.log?.(`[signins] ${id}: another environment renews it and the sign-in sync isn't up; not renewed here`);
   }
 
   #now(): number {

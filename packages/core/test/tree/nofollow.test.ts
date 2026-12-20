@@ -116,7 +116,7 @@ describe("noFollow", () => {
     expect(await real.h.read("home/Studio/out/a.md", { as: USER, noFollow: true })).toEqual(utf8("a"));
   });
 
-  test("on another computer too: the holder there walks it", async () => {
+  test("on another environment too: the holder there walks it", async () => {
     const cluster = new Cluster();
     try {
       const studio = await cluster.add("Studio");
@@ -137,8 +137,8 @@ describe("noFollow", () => {
   });
 });
 
-describe("a computer whose build drops noFollow", () => {
-  test("its answer doesn't confirm it, so the calling computer refuses it instead of believing it", async () => {
+describe("an environment whose build drops noFollow", () => {
+  test("its answer doesn't confirm it, so the calling environment refuses it instead of believing it", async () => {
     const cluster = new Cluster();
     try {
       const studio = await cluster.add("Studio");
@@ -171,7 +171,7 @@ describe("a computer whose build drops noFollow", () => {
 });
 
 describe("the read-denied items", () => {
-  test("are no one's through the tree, the user's surfaces included, here and from another computer", async () => {
+  test("are no one's through the tree, the user's surfaces included, here and from another environment", async () => {
     const cluster = new Cluster();
     try {
       const studio = await cluster.add("Studio");
@@ -204,7 +204,7 @@ describe("the read-denied items", () => {
 });
 
 describe("home/<Computer>/.moss", () => {
-  test("is this computer's MOSS home wherever it is on disk (the dev profile's ~/.moss-dev, MOSS_HOME)", async () => {
+  test("is this environment's MOSS home wherever it is on disk (the dev profile's ~/.moss-dev, MOSS_HOME)", async () => {
     const { h, home, mossHome } = holder({ mossHome: (root) => join(root, "elsewhere", ".moss-dev") });
     await h.write("home/Studio/.moss/outputs/s_1/week.md", utf8("# Week\n"), { as: USER });
     expect(await h.read("home/Studio/.moss/outputs/s_1/week.md", { as: USER, noFollow: true })).toEqual(utf8("# Week\n"));
@@ -214,7 +214,7 @@ describe("home/<Computer>/.moss", () => {
     expect(await Bun.file(join(home, ".moss", "outputs", "s_1", "week.md")).exists()).toBe(false);
   });
 
-  test("the tree resolves it, and names a real path in it, from the computer's own MOSS home", () => {
+  test("the tree resolves it, and names a real path in it, from the environment's own MOSS home", () => {
     const c: TreeComputer = { name: "Studio", aliases: [], online: true, level: "automatic", home: "/Users/me", os: "macos", botsRoot: "/Users/me/.moss-dev/bots" };
     const tree = new CoreTree({ directory: { self: () => "Studio", get: (n) => (n === "Studio" ? c : undefined) }, holder: () => { throw new Error("unused"); }, botComputer: () => undefined });
     expect(tree.resolve("home/Studio/.moss/outputs/s_1/week.md").path).toBe("/Users/me/.moss-dev/outputs/s_1/week.md");

@@ -228,7 +228,7 @@ describe("daemon boot — the capability servers (Tasks 6-7, P8b-36)", () => {
     });
   });
 
-  test("no helper on this computer: the computer tool is not in the session's servers", async () => {
+  test("no helper on this computer: the environment tool is not in the session's servers", async () => {
     await withTempHome(async (home) => {
       const d = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null,
         computerUse: { launcher: { installed: () => false, launch: async () => {} } } });
@@ -236,7 +236,7 @@ describe("daemon boot — the capability servers (Tasks 6-7, P8b-36)", () => {
     });
   });
 
-  test("the computer server follows the LIVE computerUse.enabled setting — no restart (M2)", async () => {
+  test("the environment server follows the LIVE computerUse.enabled setting — no restart (M2)", async () => {
     await withTempHome(async (home) => {
       // Default-ON since 2026-10-07, so the meaningful setting is the explicit opt-out.
       writeFileSync(join(home, "settings.json"), JSON.stringify({ computerUse: { enabled: false } }));

@@ -118,7 +118,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   if (files !== undefined) deps.onClose?.(() => files.close());
   /** A client off this computer is known by its device; one that doesn't say which device it is attaches nothing. */
   const remoteKey = (id: string, caller: UserCaller): string => {
-    if (caller.device === undefined) throw new MethodError(ERR.INVALID_PARAMS, "a client off this computer says which device it is to attach images", { code: IMAGE_REFERENCE_INVALID });
+    if (caller.device === undefined) throw new MethodError(ERR.INVALID_PARAMS, "a client off this environment says which device it is to attach images", { code: IMAGE_REFERENCE_INVALID });
     return StagedImages.key(id, caller.client, caller.device);
   };
   /** A message's images (§6.6 "attachments"), each held to the inherited rules (staged for this session, or the user's
@@ -147,8 +147,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     if (refs === undefined || refs.length === 0) return { files: undefined, commit: () => {} };
     if (isLocal(caller)) return { files: [...refs], commit: () => {} };
     const invalidFile = (why: string, n?: number) => new MethodError(ERR.INVALID_PARAMS, why, { code: FILE_REFERENCE_INVALID, ...(n === undefined ? {} : { n }) });
-    if (caller.device === undefined) throw invalidFile("a client off this computer says which device it is to attach files");
-    if (files === undefined) throw invalidFile("this computer takes no files from a phone");
+    if (caller.device === undefined) throw invalidFile("a client off this environment says which device it is to attach files");
+    if (files === undefined) throw invalidFile("this environment takes no files from a phone");
     const seen = new Set<number>();
     for (const ref of refs) {
       if (seen.has(ref.n)) throw invalidFile(`[File #${ref.n}] is named more than once`, ref.n);
@@ -216,7 +216,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       // The desktop drops a file through `user.send`; this door is a phone's, and the one gate is the one `agent.start` has.
       if (!isPhoneCaller(caller)) throw new ContractError("refused", "a file is sent from the app by dropping it on a conversation");
       requirePairedPhone(caller, deps.phoneMay, "send a file");
-      if (files === undefined) throw new ContractError("refused", "this computer takes no files from a phone");
+      if (files === undefined) throw new ContractError("refused", "this environment takes no files from a phone");
       const target = stageTarget(p.id);
       return files.stage({ device: caller.device!, client: caller.client }, target, "name" in p ? { name: p.name, size: p.size, dataBase64: p.dataBase64 } : "cancel" in p ? { upload: p.upload, cancel: true } : { upload: p.upload, offset: p.offset, dataBase64: p.dataBase64 });
     }),
@@ -228,7 +228,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const v = reachable(id);
       // On the computer that holds the session: a bot's conversation where its bot runs, any other session here.
       if (v.kind === "bot" && v.bot !== undefined && bots.mainSession(v.bot) === id) {
-        if (!bots.botsRunHere().includes(v.bot)) throw new ContractError("refused", `${v.bot}'s conversation runs on another computer; stage the image there`);
+        if (!bots.botsRunHere().includes(v.bot)) throw new ContractError("refused", `${v.bot}'s conversation runs on another environment; stage the image there`);
       } else if (v.computer !== deps.computer) {
         throw new ContractError("refused", `${id} runs on ${v.computer}; stage the image there`);
       }
@@ -245,7 +245,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       refuseWhileUpdating(deps.updateGate);
       if (!isPhoneCaller(caller)) throw new ContractError("refused", "a picture is sent from the app through session.stageImage");
       requirePairedPhone(caller, deps.phoneMay, "send a picture");
-      if (files === undefined) throw new ContractError("refused", "this computer takes no pictures from a phone");
+      if (files === undefined) throw new ContractError("refused", "this environment takes no pictures from a phone");
       remoteKey(p.id, caller);
       const target = stageTarget(p.id);
       const r = files.stage({ device: caller.device!, client: caller.client }, target,
@@ -403,7 +403,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       // A bot's conversation runs on the computer running the bots, which may be another one (§6.4).
       if (v.kind === "bot" && v.bot !== undefined && bots.mainSession(v.bot) === id) {
         if (images !== undefined && !bots.botsRunHere().includes(v.bot)) {
-          throw new MethodError(ERR.INVALID_PARAMS, "images reach only a bot whose conversation runs on this computer", { code: IMAGE_REFERENCE_INVALID });
+          throw new MethodError(ERR.INVALID_PARAMS, "images reach only a bot whose conversation runs on this environment", { code: IMAGE_REFERENCE_INVALID });
         }
         const { seq } = await bots.sendUserTo(v.bot, input, message);
         attached.commit();
@@ -414,7 +414,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (host.runsElsewhere(id)) {
         // A side thread takes no message from the person, wherever it runs: said before where it runs.
         if (v.kind === "side-thread") throw new ContractError("refused", sideThreadWords);
-        if (images !== undefined) throw new MethodError(ERR.INVALID_PARAMS, "images reach only a session that runs on this computer", { code: IMAGE_REFERENCE_INVALID });
+        if (images !== undefined) throw new MethodError(ERR.INVALID_PARAMS, "images reach only a session that runs on this environment", { code: IMAGE_REFERENCE_INVALID });
         const { seq } = await bots.sendUserToSession(v.computer, id, input, message);
         attached.commit();
         return { seq };
@@ -435,7 +435,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       // A coding session (the person's own, an agent's too) runs where it was started: its host's `resendFailedTurn` checks that.
       const coding = v.kind === "coding";
       if (!coding && (v.kind !== "bot" || v.bot === undefined || bots.mainSession(v.bot) !== session)) throw new ContractError("refused", "only a bot's own conversation or a coding session is tried again");
-      if (!coding && !bots.botsRunHere().includes(v.bot!)) throw new ContractError("not_main", `this computer doesn't run ${v.bot}'s conversation now; send it again from the composer`);
+      if (!coding && !bots.botsRunHere().includes(v.bot!)) throw new ContractError("not_main", `this environment doesn't run ${v.bot}'s conversation now; send it again from the composer`);
       const { seq } = await host.resendFailedTurn(session, { device: caller.device ?? deps.localDevice }, (input) => {
         if (input.images !== undefined && input.images.length > 0) {
           try {
@@ -471,7 +471,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         const user = requireUser(ctx, "answer or skip a bot's question");
         refuseWhileUpdating(deps.updateGate);
         if (v.bot === undefined || bots.mainSession(v.bot) !== id) throw new ContractError("not_found", `no question ${callId} is open in ${id}`);
-        if (!bots.botsRunHere().includes(v.bot)) throw new ContractError("not_main", `this computer doesn't run ${v.bot}'s conversation now: answer on the computer that does`);
+        if (!bots.botsRunHere().includes(v.bot)) throw new ContractError("not_main", `this environment doesn't run ${v.bot}'s conversation now: answer on the environment that does`);
         const settled = deps.questions!.settleOpen(id, callId, { answers, ...(notes === undefined ? {} : { notes }), skipped: skipped === true });
         if (!settled.ok) throw new ContractError(settled.code, settled.message);
         const message = { text: settled.text, clientMessageId: `${ANSWER_MESSAGE_ID_PREFIX}${callId}`, sentAt: deps.clock.now() };
@@ -535,11 +535,11 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       requireUser(ctx, "choose a session's level");
       const v = view(id);
       // A bot, its side threads and its background agents use their computer's level; only a coding session has its own.
-      if (v.kind !== "coding") throw new ContractError("refused", "a bot uses its computer's level, set in Settings");
+      if (v.kind !== "coding") throw new ContractError("refused", "a bot uses its environment's level, set in Settings");
       if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);
       // Fully automatic is the one level that asks first: the person's press in the composer, then this confirmation, from any client.
       if (level === "automatic" && confirmed !== true) throw new ContractError("refused", "fully automatic needs your confirmation first");
-      if (deps.setAgentLevel === undefined) throw new ContractError("refused", "this computer can't change a session's level");
+      if (deps.setAgentLevel === undefined) throw new ContractError("refused", "this environment can't change a session's level");
       const applies = await deps.setAgentLevel(id, level);
       return { ok: true as const, applies };
     }),
@@ -570,7 +570,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const outcome = await host.compact(id, "user");
       if (outcome === "unsupported") throw new ContractError("refused", "this session's agent compacts its own conversation");
       if (outcome === "failed") throw new ContractError("conflict", "the compaction failed; the conversation is as it was");
-      if (outcome === "skipped") throw new ContractError("refused", "the session can't compact now: the bots are paused, or another computer runs it");
+      if (outcome === "skipped") throw new ContractError("refused", "the session can't compact now: the bots are paused, or another environment runs it");
       return { ok: true as const };
     }),
 
@@ -640,7 +640,7 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
     if (v.kind === "bot") return runningBot(id, method);
     // Only a paired computer of the person's, not revoked: the link keeps others out, and this checks the registry again where a session other than a bot's is reached.
     const d = deps.devices?.get(relayer);
-    if (deps.devices !== undefined && (d === undefined || d.revokedAt !== undefined || !d.runsCore)) throw new ContractError("refused", `${method} comes only from a paired computer`);
+    if (deps.devices !== undefined && (d === undefined || d.revokedAt !== undefined || !d.runsCore)) throw new ContractError("refused", `${method} comes only from a paired environment`);
     if (v.kind === "side-thread") throw new ContractError("refused", sideThreadWords);
     if (deps.host.runsElsewhere?.(id) === true) throw new ContractError("refused", `${id} runs on ${v.computer}, not here`);
     return v;
@@ -652,18 +652,18 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
     if (v.kind !== "bot" || v.bot === undefined || !deps.bots.has(v.bot) || deps.bots.mainSession(v.bot) !== id) {
       throw new ContractError("refused", `${method} reaches only a bot's main conversation; ${id} is a ${v.kind} session`);
     }
-    if (!deps.bots.botsRunHere().includes(v.bot)) throw new ContractError("not_main", `this computer doesn't run ${v.bot}'s conversation now`);
+    if (!deps.bots.botsRunHere().includes(v.bot)) throw new ContractError("not_main", `this environment doesn't run ${v.bot}'s conversation now`);
     return v;
   };
   return {
     [PEER_SESSION_DELIVER]: async (raw, ctx) => {
-      if (ctx.caller.kind !== "peer") throw new MethodError(MOSS_ERR.ROLE_REFUSED, `${PEER_SESSION_DELIVER} comes only from another computer over the link`);
+      if (ctx.caller.kind !== "peer") throw new MethodError(MOSS_ERR.ROLE_REFUSED, `${PEER_SESSION_DELIVER} comes only from another environment over the link`);
       const parsed = PeerSessionDeliverParams.safeParse(raw);
       if (!parsed.success) throw new MethodError(ERR.INVALID_PARAMS, `${PEER_SESSION_DELIVER}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "params"}: ${i.message}`).join("; ")}`);
       try {
         const { id, computer, input, deliveryId } = parsed.data;
         const linked = deps.computerOf?.(ctx.caller.device);
-        if (deps.computerOf !== undefined && linked !== computer) throw new ContractError("refused", `the message names ${computer}, but it came from ${linked ?? "a device that runs no computer"}`);
+        if (deps.computerOf !== undefined && linked !== computer) throw new ContractError("refused", `the message names ${computer}, but it came from ${linked ?? "a device that runs no environment"}`);
         const target = runningBot(id, PEER_SESSION_DELIVER);
         // A bot's message only from the computer running that bot (#313's review): a peer can't name a sender it doesn't run.
         if (input.from === "bot") botSenderCheck(deps.bots, input, computer);
@@ -680,7 +680,7 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
       }
     },
     [P.name]: handler(P, async ({ id, message, device, sentAt }, ctx) => {
-      if (ctx.caller.kind !== "peer") throw new MethodError(MOSS_ERR.ROLE_REFUSED, "peer.session.send comes only from another computer over the link");
+      if (ctx.caller.kind !== "peer") throw new MethodError(MOSS_ERR.ROLE_REFUSED, "peer.session.send comes only from another environment over the link");
       refuseWhileUpdating(deps.updateGate);
       const relayedBy = ctx.caller.device;
       // A bot's main conversation, or any other session, this computer runs takes a relayed message of the person's, on the terms a bot's

@@ -280,7 +280,7 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(old.textContent).toContain("Asked to use Bash");
   });
 
-  test("Settings shows the plugins' states and each computer's level from the core", () => {
+  test("Settings shows the plugins' states and each environment's level from the core", () => {
     const plugins = frame("settings-plugins").querySelector(".cl-window__dialog .cl-settings")!;
     expect(plugins.textContent).toContain("Waits for your OK");
     expect(plugins.textContent).toContain("Stopped after three crashes in two minutes");
@@ -296,7 +296,7 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(keys.querySelector("[data-keys-add-open]")).not.toBeNull();
     const devices = frame("settings-devices").querySelector(".cl-window__dialog .cl-settings")!;
     // Making a computer the main one is offered (lane XC 5c), ending in that computer's own sealed card.
-    expect(devices.querySelector('[aria-label="Make Laptop the main computer"]') !== null).toBe(true);
+    expect(devices.querySelector('[aria-label="Make Laptop the main environment"]') !== null).toBe(true);
     expect(devices.textContent).toContain("Laptop");
     const atItem = frame("settings-device-item").querySelector(".cl-window__dialog .cl-settings")!;
     expect([...atItem.querySelectorAll<HTMLElement>("[data-marked]")].map((el) => el.textContent)).toEqual([expect.stringContaining("Laptop")]);
@@ -310,7 +310,7 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(tab.querySelector(".cl-composer")).toBeTruthy();
   });
 
-  test("the main computer can't be reached: the real sidebar says so and names it; the other screens show no such banner", () => {
+  test("the main environment can't be reached: the real sidebar says so and names it; the other screens show no such banner", () => {
     expect(frame("main-unreachable").querySelector(".cl-sidebar")?.textContent).toContain("Paused: can't reach Studio");
     expect(frame("code").querySelector(".cl-sidebar")?.textContent).not.toContain("Paused: can't reach");
   });
@@ -371,6 +371,6 @@ describe("Settings offers only the trust-changing controls the engine seals", ()
     await until(() => devices.queryByText(/Laptop/) !== null, 2000);
     expect(devices.queryByRole("button", { name: "Remove Laptop" })).not.toBeNull();
     // Lane XC 5c: Make main is offered; it asks the engine (`main.set`), which raises that computer's sealed card.
-    expect(devices.queryByRole("button", { name: "Make Laptop the main computer" }) !== null).toBe(true);
+    expect(devices.queryByRole("button", { name: "Make Laptop the main environment" }) !== null).toBe(true);
   });
 });

@@ -237,7 +237,7 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
     },
     apply(id, value, from) {
       const p = parseSettingId(id);
-      if (p === undefined) return log(`plugin settings sync: ${from} sent an id this computer doesn't know; ignored`);
+      if (p === undefined) return log(`plugin settings sync: ${from} sent an id this environment doesn't know; ignored`);
       const s = syncing(p.pluginId, p.key);
       if (s === undefined) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} doesn't sync; ${from}'s value ignored`);
       if (s !== "unknown" && s.scope !== p.slot) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} isn't a ${p.slot} setting here; ignored`);
@@ -252,7 +252,7 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
       const w = loadPending();
       if (value === undefined) delete w[id];
       else if (Object.hasOwn(w, id) || Object.keys(w).length < PENDING_MAX) w[id] = value;
-      else return log("plugin settings sync: too many values wait for plugins this computer doesn't have; one was ignored");
+      else return log("plugin settings sync: too many values wait for plugins this environment doesn't have; one was ignored");
       savePending();
     },
     settle() {

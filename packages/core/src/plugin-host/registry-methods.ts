@@ -106,7 +106,7 @@ function devFolderCheck(path: string): string {
 export const EXPIRED_DEV_FOLDER = "This folder's 24 hours had already ended; add it again from Plugins › Add.";
 
 const notServed = (what: string, why: string): never => {
-  throw new ContractError("refused", `${what} isn't served on this computer yet: ${why}`);
+  throw new ContractError("refused", `${what} isn't served on this environment yet: ${why}`);
 };
 
 export { forgetRemovedPlugin } from "../registry/leftovers";
@@ -332,8 +332,8 @@ export function pluginRegistryMethods(o: {
   /** The one install door (`plugin.install` from the user, `plugins.install` from a component): whatever the source,
    *  the folder lands found and waits behind its sealed OK card; `who` is its provenance (the card's "from" line). */
   const installDoor = async (source: InstallSource, who: { by: "user-app" | "user-terminal" } | { by: "plugin"; plugin: string }) => {
-      if (source.from === "npm" && o.indexes === undefined) notServed("installing from npm", "this computer has no index client");
-      if (source.from === "index" && o.indexes === undefined) notServed("installing from a plugin index", "this computer has no index client");
+      if (source.from === "npm" && o.indexes === undefined) notServed("installing from npm", "this environment has no index client");
+      if (source.from === "index" && o.indexes === undefined) notServed("installing from a plugin index", "this environment has no index client");
       const by = who.by;
       const asker = who.by === "plugin" ? { plugin: who.plugin } : {};
       const leftovers = o.opened.leftovers;
@@ -459,7 +459,7 @@ export function pluginRegistryMethods(o: {
         registry.confirmAdult();
         return { ok: true as const };
       }
-      if (o.openCard === undefined) throw new ContractError("refused", "confirming your age from this page needs a sealed card, and this computer's approval broker isn't running");
+      if (o.openCard === undefined) throw new ContractError("refused", "confirming your age from this page needs a sealed card, and this environment's approval broker isn't running");
       const opened = await o.openCard({
         kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-confirm-adult",
         fields: {
@@ -506,7 +506,7 @@ export function pluginRegistryMethods(o: {
       }
       // From a part of the app's own tree (the controller's ruling): a part's page shows plugin-supplied text, so a click
       // there never deletes a plugin's keys by itself; only the yes on this sealed card does.
-      if (o.openCard === undefined) notServed("removing a plugin from this page", "this computer's approval broker isn't running");
+      if (o.openCard === undefined) notServed("removing a plugin from this page", "this environment's approval broker isn't running");
       const opened = await o.openCard!({
         kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-remove",
         fields: {
@@ -515,7 +515,7 @@ export function pluginRegistryMethods(o: {
           title: { type: "text", text: "Remove this plugin?" },
           source: { type: "rows", rows: [{ label: "Plugin", value: typeof r.name === "string" ? r.name : id, name: true }, { label: "Id", value: id }] },
           detail: { type: "list", items: [
-            deleteData === true ? "Its saved keys, settings and data on this computer are deleted, for good." : "Its saved keys and settings on this computer are deleted. Its data is set aside.",
+            deleteData === true ? "Its saved keys, settings and data on this environment are deleted, for good." : "Its saved keys and settings on this environment are deleted. Its data is set aside.",
             folders.okText(id, o.os ?? "macos").source,
             // What the question before this card decided, said here too: the machines go (or stay) when this is confirmed.
             ...(guard?.note !== undefined ? [guard.note] : []),
@@ -545,13 +545,13 @@ export function pluginRegistryMethods(o: {
         await folders.addDevFolder(path, "cli");
         return { applied: true as const };
       }
-      if (o.openCard === undefined) notServed("adding a development folder from the app", "this computer's approval broker isn't running; `moss plugin dev <folder>` in your terminal adds it");
+      if (o.openCard === undefined) notServed("adding a development folder from the app", "this environment's approval broker isn't running; `moss plugin dev <folder>` in your terminal adds it");
       const checked = devFolderCheck(path);
       const opened = await o.openCard!({
         kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder",
         fields: {
           title: { type: "text", text: "Load a plugin you're developing?" },
-          detail: { type: "list", items: [checked, "Its code runs on this computer as it is, reloading when it changes, for 24 hours unless you renew it."] },
+          detail: { type: "list", items: [checked, "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."] },
         },
       });
       onYes(opened.card, "dev-folder", opened.allowed, async () => {
@@ -576,13 +576,13 @@ export function pluginRegistryMethods(o: {
       // kind of yes as adding it.
       const d = folders.devFolders().find((x) => x.path === path);
       if (d === undefined) throw new ContractError("not_found", `${path} isn't a development folder`);
-      if (o.openCard === undefined) notServed("renewing a development folder from the app", "this computer's approval broker isn't running; `moss plugin dev renew <folder>` in your terminal renews it");
+      if (o.openCard === undefined) notServed("renewing a development folder from the app", "this environment's approval broker isn't running; `moss plugin dev renew <folder>` in your terminal renews it");
       const opened = await o.openCard!({
         kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder",
         fields: {
           title: { type: "text", text: "Keep loading a plugin you're developing for another 24 hours?" },
           source: { type: "rows", rows: [{ label: "Its folder", value: d.path }] },
-          detail: { type: "list", items: ["Its code runs on this computer as it is, reloading when it changes."] },
+          detail: { type: "list", items: ["Its code runs on this environment as it is, reloading when it changes."] },
         },
       });
       if (opened.card === undefined) {
@@ -611,7 +611,7 @@ export function pluginRegistryMethods(o: {
     }),
     [M.pluginUpdate.name]: handler(M.pluginUpdate, async ({ id, list, card }, ctx) => {
       const user = requireUser(ctx, "update a plugin");
-      if (o.updater === undefined || o.indexes === undefined) notServed("plugin.update", "this computer has no index client");
+      if (o.updater === undefined || o.indexes === undefined) notServed("plugin.update", "this environment has no index client");
       // A local plugin held back from another computer's version (no index or npm to update from): the tree is copied from
       // the computer that changed it, hash-checked, and asked on this computer's own OK card.
       const heldLocal = o.pluginList?.heldLocal?.() ?? [];
@@ -633,7 +633,7 @@ export function pluginRegistryMethods(o: {
       const confirm = card === true
         ? async (c: { id: string; from: string; to: string; source: string; via: "npm" | "index"; treeHash: string; root: string; changed: string }): Promise<boolean | "asked" | "pending"> => {
           if (updateCards.has(c.id)) return "pending";
-          if (o.openCard === undefined) throw new ContractError("refused", "applying this update from this page needs a sealed card, and this computer's approval broker isn't running");
+          if (o.openCard === undefined) throw new ContractError("refused", "applying this update from this page needs a sealed card, and this environment's approval broker isn't running");
           const n = registry.get(c.id)?.name;
           // Read now, for its Review: the staged folder goes once this answers.
           const tree = o.reviews !== undefined ? readReviewTree(c.root, { pluginId: c.id, treeHash: c.treeHash, okLines: folders.okText(c.id, o.os ?? "macos").lines }) : undefined;
@@ -676,14 +676,14 @@ export function pluginRegistryMethods(o: {
       // One the user named that asks for the OK again: its sealed card now, as an install's (the previous version
       // stays beside it until this one runs, and comes back if it's refused).
       for (const u of r.updated) if (registry.get(u.id)?.state === "found") await registry.installed(u.id, user.client === "cli" ? "cli" : "app");
-      const offered = id === undefined || list === true ? [...r.offered, ...heldLocal.filter((h) => id === undefined || h.id === id).map((h) => ({ ...h, why: "copy it from the computer that changed it, then OK it here" }))] : r.offered;
+      const offered = id === undefined || list === true ? [...r.offered, ...heldLocal.filter((h) => id === undefined || h.id === id).map((h) => ({ ...h, why: "copy it from the environment that changed it, then OK it here" }))] : r.offered;
       return { updated: r.updated, ...(offered.length > 0 ? { offered } : {}), ...(r.failed.length > 0 ? { failed: r.failed } : {}) };
     }),
     // The Review on a waiting OK card or update card (the owner's ruling, 2026-11-13): advice for the user's side of
     // the card, from the `reviewer.model` role; it never answers, pre-selects or delays the card.
     [M.pluginReview.name]: handler(M.pluginReview, async ({ card, peek }, ctx) => {
       requireUser(ctx, "review a plugin");
-      if (o.reviews === undefined) notServed("plugin.review", "this computer runs no internal jobs");
+      if (o.reviews === undefined) notServed("plugin.review", "this environment runs no internal jobs");
       const reviews = o.reviews!;
       const ok = registry.okCards().find((x) => x.card === card);
       const u = ok === undefined ? updateTrees.get(card) : undefined;
@@ -737,7 +737,7 @@ export function pluginRegistryMethods(o: {
     [M.pluginIndexAdd.name]: handler(M.pluginIndexAdd, async ({ url }, ctx) => {
       requireUser(ctx, "add a plugin index");
       const indexes = o.indexes;
-      if (indexes === undefined) notServed("plugin.index.add", "this computer has no index client");
+      if (indexes === undefined) notServed("plugin.index.add", "this environment has no index client");
       const checked = indexes!.add(httpsUrl(url));
       await indexes!.refresh(checked);
       return { applied: true as const };
@@ -755,7 +755,7 @@ export function pluginRegistryMethods(o: {
         remove();
         return { ok: true as const };
       }
-      if (o.openCard === undefined) throw new ContractError("refused", "removing this index from this page needs a sealed card, and this computer's approval broker isn't running");
+      if (o.openCard === undefined) throw new ContractError("refused", "removing this index from this page needs a sealed card, and this environment's approval broker isn't running");
       const names = from.map(plainName).join(", ");
       const opened = await o.openCard({
         kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-index-remove",
@@ -779,7 +779,7 @@ export function pluginRegistryMethods(o: {
       // The user's alone: a layer reaches this as a plugin (its `change` passes the gate for the handler to decide). A
       // pinned plugin isn't offered updates (the owner's ruling, 2026-11-13: nothing updates on its own).
       requireUser(ctx, "pin a plugin");
-      if (o.indexes === undefined) notServed("plugin.pin", "this computer has no index client");
+      if (o.indexes === undefined) notServed("plugin.pin", "this environment has no index client");
       const r = must(id);
       if (r.provenance.index === undefined && r.provenance.npm === undefined) throw new ContractError("refused", `${id} isn't from a plugin index or npm, so nothing updates it`);
       // Local (the controller's ruling): this computer's record, never synced.
@@ -800,29 +800,29 @@ export function pluginRegistryMethods(o: {
     // computer. Kept in the synced plugin list: each computer ticks its own servers from it, a server named for a computer
     // only once the plugin is OK'd there.
     [M.pluginSetComputers.name]: handler(M.pluginSetComputers, ({ id, target, computers }, ctx) => {
-      requireUser(ctx, "choose a plugin's computers");
-      if (o.pluginList === undefined) notServed("plugin.setComputers", "the synced plugin list isn't running on this computer");
+      requireUser(ctx, "choose a plugin's environments");
+      if (o.pluginList === undefined) notServed("plugin.setComputers", "the synced plugin list isn't running on this environment");
       const r = must(id);
-      if (r.dev) throw new ContractError("refused", `${id} is a development folder; it runs only on this computer`);
+      if (r.dev) throw new ContractError("refused", `${id} is a development folder; it runs only on this environment`);
       const t = computerTargetsOf(r.manifest);
       if (target === "*" ? !t.chosen : !t.servers.includes(target)) {
-        throw new ContractError("invalid", target === "*" ? `${id} has no part that runs on chosen computers` : `${id} has no local server named ${JSON.stringify(target)}`);
+        throw new ContractError("invalid", target === "*" ? `${id} has no part that runs on chosen environments` : `${id} has no local server named ${JSON.stringify(target)}`);
       }
       const known = o.computerNames?.();
       const unknown = known === undefined ? [] : computers.filter((c) => !known.includes(c));
-      if (unknown.length > 0) throw new ContractError("invalid", `not one of your computers: ${unknown.slice(0, 8).join(", ")}`);
+      if (unknown.length > 0) throw new ContractError("invalid", `not one of your environments: ${unknown.slice(0, 8).join(", ")}`);
       o.pluginList!.setComputers(id, target, computers);
       return { applied: true as const };
     }),
     // Leaves a plugin off one computer, or brings it back (§8.5: "A device can opt a plugin out"): kept in the synced
     // plugin list, which that computer applies (it removes the plugin there, its data kept, and doesn't install it).
     [M.pluginSetOptedOut.name]: handler(M.pluginSetOptedOut, ({ id, computer, out }, ctx) => {
-      requireUser(ctx, "leave a plugin off a computer");
-      if (o.pluginList === undefined) notServed("plugin.setOptedOut", "the synced plugin list isn't running on this computer");
+      requireUser(ctx, "leave a plugin off an environment");
+      if (o.pluginList === undefined) notServed("plugin.setOptedOut", "the synced plugin list isn't running on this environment");
       const top = topPluginIdOf(id);
-      if (top !== id) throw new ContractError("invalid", `${id} is part of ${top}; a whole plugin is left off a computer`);
+      if (top !== id) throw new ContractError("invalid", `${id} is part of ${top}; a whole plugin is left off an environment`);
       const device = o.deviceOfComputer?.(computer);
-      if (device === undefined) throw new ContractError("invalid", `not one of your computers: ${computer}`);
+      if (device === undefined) throw new ContractError("invalid", `not one of your environments: ${computer}`);
       o.pluginList!.setOptedOut(top, device, out);
       return { applied: true as const };
     }),

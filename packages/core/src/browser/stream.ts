@@ -480,7 +480,7 @@ export class TabStreams {
     const existing = this.find(args.tab, args.device);
     if (existing !== undefined) return { stream: existing.id, window: existing.window, ...(existing.stills ? { mode: "stills" as const } : {}) };
     const app = this.opts.app();
-    if (app === undefined) throw new BrowserError("no_app", "the MOSS app isn't running on this computer, so it can't stream a tab");
+    if (app === undefined) throw new BrowserError("no_app", "the MOSS app isn't running on this environment, so it can't stream a tab");
     let codecs = args.codecs !== undefined && args.codecs.length > 0 ? [...new Set(args.codecs)] : undefined;
     let maxKbps = Math.max(this.tuning.minKbps, Math.round(args.maxKbps ?? this.tuning.defaultKbps));
     const link = await this.opts.transport.connect(args.device);

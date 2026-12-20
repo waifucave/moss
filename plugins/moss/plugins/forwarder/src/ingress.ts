@@ -66,15 +66,15 @@ export function plainRegisterError(err: unknown): Error {
   const status = err instanceof ForwarderError ? err.status : undefined;
   let text: string;
   if (code === "no_account") {
-    text = "no waifucave account is signed in on this computer, and webhooks come in through hooks.waifucave.com with one (a tunnel or a cloud computer can take them instead)";
+    text = "no waifucave account is signed in on this environment, and webhooks come in through hooks.waifucave.com with one (a tunnel or a cloud environment can take them instead)";
   } else if (status === 401 || status === 403) {
-    text = "hooks.waifucave.com didn't accept this computer's account sign-in";
+    text = "hooks.waifucave.com didn't accept this environment's account sign-in";
   } else if (status !== undefined && status >= 400 && status < 500) {
     text = `hooks.waifucave.com refused the routine (${status})`;
   } else if (status !== undefined) {
     text = `hooks.waifucave.com isn't working right now (${status})`;
   } else {
-    text = "hooks.waifucave.com can't be reached from this computer right now";
+    text = "hooks.waifucave.com can't be reached from this environment right now";
   }
   return Object.assign(new Error(text), typeof code === "string" ? { code } : {});
 }

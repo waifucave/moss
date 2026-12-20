@@ -296,7 +296,7 @@ export function pointsApi(o: PointsApiOptions): ApiHandlers {
     // ending any way but the writer's own end cancels the handler's call.
     "points.stream": (ctx, args) => {
       const hub = o.streams;
-      if (hub === undefined) throw new ContractError("refused", "points.stream is not served on this computer");
+      if (hub === undefined) throw new ContractError("refused", "points.stream is not served on this environment");
       const listener = listenerArg<StreamEvent>(args, 5);
       const { entry, handler, opts, point, field } = resolveCall(ctx, args);
       const abort = new AbortController();

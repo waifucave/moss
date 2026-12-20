@@ -175,7 +175,7 @@ function makeHolders(fence: MossFence, policy: ReturnType<MossFence["policy"]>):
 function callerWords(c: FencedRun["who"]["caller"]): string {
   switch (c.kind) {
     case "session": return c.bot !== undefined ? `bot ${c.bot} (session ${c.sessionId})` : `session ${c.sessionId}`;
-    case "peer": return `another computer's command${c.bot !== undefined ? ` (bot ${c.bot})` : ""}`;
+    case "peer": return `another environment's command${c.bot !== undefined ? ` (bot ${c.bot})` : ""}`;
     case "plugin": return `plugin ${c.pluginId}`;
     case "user": return "your own command";
     default: return "the engine";
@@ -384,7 +384,7 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           if (wantsBroker && broker === null) {
             const noBus = unixBusPath(sessionBusAddress()) === null;
             return { kind: "refused", reason: noBus
-              ? "a fenced process can't be started here: credentials were granted, but this computer has no session bus to read them from (DBUS_SESSION_BUS_ADDRESS isn't set and there is no bus socket at $XDG_RUNTIME_DIR/bus); the run is refused rather than run without them"
+              ? "a fenced process can't be started here: credentials were granted, but this environment has no session bus to read them from (DBUS_SESSION_BUS_ADDRESS isn't set and there is no bus socket at $XDG_RUNTIME_DIR/bus); the run is refused rather than run without them"
               : "a fenced process can't be started here: credentials were granted, but the pipes that carry them into the sandbox couldn't be made; the run is refused rather than run without them" };
           }
           const inner = ["/bin/sh", "-c", r.command];

@@ -173,7 +173,7 @@ async function world(names: string[], opts: { stale?: (name: string, epoch: numb
   return { c, hosts, h: (n: string) => hosts.get(n)! };
 }
 
-describe("sessions' records across computers", () => {
+describe("sessions' records across environments", () => {
   test("an older writer's agent stream is counted once between two copied sessions", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
     stops.push(() => c.close());
@@ -197,14 +197,14 @@ describe("sessions' records across computers", () => {
       log: (line) => void syncLogs.push(line),
     });
     stops.push(() => sync.close());
-    await expect(sync.catchUpFrom("unpaired")).rejects.toThrow("only a paired computer syncs");
+    await expect(sync.catchUpFrom("unpaired")).rejects.toThrow("only a paired environment syncs");
     await laptop.transport.connect(studio.id);
     await waitFor(() => syncLogs.some((line) => line.includes("first sync with")));
     expect(pulled).toEqual(["b_alpha", "c_other"]);
     expect(ids.map((id) => host.head(id))).toEqual([1, 0, 1]);
     expect(syncLogs.filter((line) => line.includes("skipped 1 agent"))).toHaveLength(1);
     await laptop.registry.revoke(studio.id);
-    await expect(sync.catchUpFrom(studio.id)).rejects.toThrow("only a paired computer syncs");
+    await expect(sync.catchUpFrom(studio.id)).rejects.toThrow("only a paired environment syncs");
     expect(pulled).toHaveLength(2);
   });
 
@@ -225,7 +225,7 @@ describe("sessions' records across computers", () => {
     expect(w.h("Laptop").head(id)).toBe(0);
   });
 
-  test("the runner's records reach the others live; the takeover computer finds the open turn and its started call", async () => {
+  test("the runner's records reach the others live; the takeover environment finds the open turn and its started call", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.c.devices.get("Studio")!.transport.connect(w.c.devices.get("Laptop")!.id);
     const studio = w.h("Studio");
@@ -240,7 +240,7 @@ describe("sessions' records across computers", () => {
     expect(w.h("Laptop").openTurn("b_alpha")).toEqual({ on: "Studio", calls: ["call_1"] });
   });
 
-  test("a computer whose link comes up later catches up from the runner's history", async () => {
+  test("an environment whose link comes up later catches up from the runner's history", async () => {
     const w = await world(["Studio", "Laptop"]);
     const studio = w.h("Studio");
     studio.open(view("Studio"));
@@ -257,7 +257,7 @@ describe("sessions' records across computers", () => {
     expect(lines[0]).toMatch(/^Laptop \[sync\] first sync with Studio done \(\d+ records, \d+\.\d s\)$/);
   });
 
-  test("only the computer running a session gives its records places", async () => {
+  test("only the environment running a session gives its records places", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.c.devices.get("Server")!.transport.connect(w.c.devices.get("Laptop")!.id);
     // The server claims a session the studio runs.
@@ -347,7 +347,7 @@ describe("sessions' records across computers", () => {
   });
 });
 
-describe("forks: two computers that wrote the same place", () => {
+describe("forks: two environments that wrote the same place", () => {
   /** Ten records both hold, written by the laptop (the main now) and copied to the studio. */
   async function shared() {
     const w = await world(["Studio", "Laptop"], { holder: () => null });
@@ -401,7 +401,7 @@ describe("forks: two computers that wrote the same place", () => {
     expect(studio.bodies("b_alpha")).toEqual(laptop.bodies("b_alpha"));
   });
 
-  test("a computer that holds more than the main: the heads exchange finds it, and its own records go to the main, late", async () => {
+  test("an environment that holds more than the main: the heads exchange finds it, and its own records go to the main, late", async () => {
     const { w, studioDev, laptopDev } = await shared();
     const studio = w.h("Studio");
     const laptop = w.h("Laptop");
@@ -435,7 +435,7 @@ describe("forks: two computers that wrote the same place", () => {
     w.c.net.heal(studioDev.key.publicKey, laptopDev.key.publicKey);
     await reconnect(laptopDev, studioDev);
     await waitFor(() => laptop.lateRefusals >= 2, 10_000); // asked, refused, asked again
-    expect(syncLogs.some((l) => l.startsWith("Studio") && /didn't take what this computer set aside \(busy\); trying again/.test(l))).toBe(true);
+    expect(syncLogs.some((l) => l.startsWith("Studio") && /didn't take what this environment set aside \(busy\); trying again/.test(l))).toBe(true);
     expect(laptop.head("b_alpha")).toBe(11);
     expect(studio.asides[0]?.delivered).toBeUndefined();
     laptop.busy = false;

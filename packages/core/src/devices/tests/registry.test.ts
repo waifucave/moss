@@ -110,7 +110,7 @@ describe("FileDeviceRegistry", () => {
     expect(text).not.toContain((await store.get({ owner: { kind: "device" }, name: "device:link-key" }))!.value.reveal());
   });
 
-  test("a computer's tree name follows its name, in the form the tree takes", async () => {
+  test("an environment's tree name follows its name, in the form the tree takes", async () => {
     const { registry, key } = await open();
     await registry.rename(key.id, "Studio 2 (Mac)");
     expect(registry.self()).toMatchObject({ name: "Studio 2 (Mac)", computer: "Studio-2-Mac" });
@@ -118,7 +118,7 @@ describe("FileDeviceRegistry", () => {
     expect(computerNameFor("Café Laptop")).toBe("Cafe-Laptop");
   });
 
-  test("every computer has its tree name; a phone has none", async () => {
+  test("every environment has its tree name; a phone has none", async () => {
     const { registry } = await open();
     expect(registry.self().computer).toBe("Studio");
     const p = await peer("Laptop");

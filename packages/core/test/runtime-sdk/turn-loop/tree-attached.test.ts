@@ -130,7 +130,7 @@ async function stateOf(s: ReturnType<typeof session>, name: string): Promise<str
 
 const textOf = (s: Step) => (s.kind === "ran" ? s.text : "");
 
-test("attach, then Bash and the file tools run on that computer; a second attach moves it; the one before is not touched again", async () => {
+test("attach, then Bash and the file tools run on that environment; a second attach moves it; the one before is not touched again", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, ran } = await threeComputers();
   const driver = driverOn(alpha, { shell: "attached" });
@@ -175,7 +175,7 @@ test("attach, then Bash and the file tools run on that computer; a second attach
   }
 }, 60_000);
 
-test("a leading cd home/<Other>/ does not move execution: the command is its own text on the attached computer, whatever it starts with", async () => {
+test("a leading cd home/<Other>/ does not move execution: the command is its own text on the attached environment, whatever it starts with", async () => {
   if (process.platform === "win32") return;
   const { alpha, ran } = await threeComputers();
   const driver = driverOn(alpha, { shell: "attached" });
@@ -195,7 +195,7 @@ test("a leading cd home/<Other>/ does not move execution: the command is its own
   }
 }, 60_000);
 
-test("attach to an offline computer fails at once and changes nothing; an attached computer that goes off answers computer offline, with no fallback", async () => {
+test("attach to an offline environment fails at once and changes nothing; an attached environment that goes off answers environment offline, with no fallback", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, gamma, ran } = await threeComputers();
   const driver = driverOn(alpha, { shell: "attached" });
@@ -231,7 +231,7 @@ test("attach to an offline computer fails at once and changes nothing; an attach
   }
 }, 60_000);
 
-test("transfer_files copies and moves between computers by the direct path, overwrites nothing, and is not for two paths on one computer", async () => {
+test("transfer_files copies and moves between environments by the direct path, overwrites nothing, and is not for two paths on one environment", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, gamma } = await threeComputers();
   const driver = driverOn(alpha, { shell: "attached" });
@@ -276,7 +276,7 @@ test("transfer_files copies and moves between computers by the direct path, over
   }
 }, 60_000);
 
-test("by-folder is unchanged: no computer tools, and a leading cd picks the computer", async () => {
+test("by-folder is unchanged: no environment tools, and a leading cd picks the environment", async () => {
   if (process.platform === "win32") return;
   const { alpha, ran } = await threeComputers();
   const driver = driverOn(alpha, { shell: "by-folder" });
@@ -293,7 +293,7 @@ test("by-folder is unchanged: no computer tools, and a leading cd picks the comp
   }
 }, 60_000);
 
-test("THE DOOR: a direct call runs where the router says, a call's own computer wins for that call alone, a refusal happens before anything runs", async () => {
+test("THE DOOR: a direct call runs where the router says, a call's own environment wins for that call alone, a refusal happens before anything runs", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, gamma, ran } = await threeComputers();
   const hooks: TurnHooks = {
@@ -341,7 +341,7 @@ test("THE DOOR: a direct call runs where the router says, a call's own computer 
   }
 }, 60_000);
 
-test("a session started from another begins on its parent's current computer, and moving it never moves the parent", async () => {
+test("a session started from another begins on its parent's current environment, and moving it never moves the parent", async () => {
   if (process.platform === "win32") return;
   const { alpha } = await threeComputers();
   const attachments = new AttachmentBook();
@@ -369,7 +369,7 @@ test("a session started from another begins on its parent's current computer, an
 
 const deviceOf = (c: TestComputer, name: string) => c.node.registry.get(name)!.device;
 
-test("the attached computer is recorded as a device and kept: a restart starts on it, an off one fails and stays, an unpaired one falls back and says so", async () => {
+test("the attached environment is recorded as a device and kept: a restart starts on it, an off one fails and stays, an unpaired one falls back and says so", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, ran } = await threeComputers();
   const recorded: string[] = [];
@@ -423,7 +423,7 @@ test("the attached computer is recorded as a device and kept: a restart starts o
   }
 }, 60_000);
 
-test("attach_environment takes a starting folder: a folder of that computer, checked first; without one, its home", async () => {
+test("attach_environment takes a starting folder: a folder of that environment, checked first; without one, its home", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, ran } = await threeComputers();
   const driver = driverOn(alpha, { shell: "attached" });
@@ -458,7 +458,7 @@ test("attach_environment takes a starting folder: a folder of that computer, che
   }
 }, 60_000);
 
-test("THE LOCK KEY: computerFor is pure, answers the same computer the door runs the call on, and a transfer is the destination's", async () => {
+test("THE LOCK KEY: computerFor is pure, answers the same environment the door runs the call on, and a transfer is the destination's", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, gamma, ran } = await threeComputers();
   const driver = driverOn(alpha, { shell: "attached" });
@@ -526,7 +526,7 @@ test("THE LOCK KEY: computerFor is pure, answers the same computer the door runs
   }
 }, 60_000);
 
-test("no call to one computer waits behind a call to another: two slow calls, one on each of two computers, finish in about the time of one", async () => {
+test("no call to one environment waits behind a call to another: two slow calls, one on each of two environments, finish in about the time of one", async () => {
   if (process.platform === "win32") return;
   const { alpha } = await threeComputers();
   const driver = driverOn(alpha, { shell: "attached" });
@@ -561,7 +561,7 @@ test("no call to one computer waits behind a call to another: two slow calls, on
   }
 }, 60_000);
 
-test("the runtime's lock key gets the computers' names, lowercased, and an attach answers only after the runtime has the new one", async () => {
+test("the runtime's lock key gets the environments' names, lowercased, and an attach answers only after the runtime has the new one", async () => {
   if (process.platform === "win32") return;
   const { alpha } = await threeComputers();
   const hints: { session: string; localName: string; attachedComputer: string; at: number }[] = [];
@@ -582,7 +582,7 @@ test("the runtime's lock key gets the computers' names, lowercased, and an attac
   }
 }, 60_000);
 
-test("workdir: by-folder, a tree path routes exactly like a leading cd; attached, it is a folder on the call's computer and never picks one; computerFor reads it too", async () => {
+test("workdir: by-folder, a tree path routes exactly like a leading cd; attached, it is a folder on the call's environment and never picks one; computerFor reads it too", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, gamma, ran } = await threeComputers();
   const dev = (n: string) => deviceOf(alpha, n);
@@ -676,7 +676,7 @@ test("a routed workdir says what the runtime says: `cd to '<path>' failed: no su
 }, 60_000);
 
 
-test("attached, a path means the attached computer's: `/…`, `~` and a relative one alike, as cat does; the places MOSS named still open here; detached, this computer's again", async () => {
+test("attached, a path means the attached computer's: `/…`, `~` and a relative one alike, as cat does; the places MOSS named still open here; detached, this environment's again", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, ran } = await threeComputers();
   const driver = driverOn(alpha, { shell: "attached" });
@@ -739,7 +739,7 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
   }
 }, 60_000);
 
-test("a by-folder bot's calls into another computer's folder go through the door and run there (the door's body is the same code for both modes)", async () => {
+test("a by-folder bot's calls into another environment's folder go through the door and run there (the door's body is the same code for both modes)", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, gamma, ran } = await threeComputers();
   const driver = driverOn(alpha, { shell: "by-folder" });

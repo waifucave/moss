@@ -1,6 +1,6 @@
 ---
 title: Write your first plugin
-description: Give your bots a new tool. A plugin is one folder; this page makes one from the template, explains each file, checks it, and tries it on your computer.
+description: Give your bots a new tool. A plugin is one folder; this page makes one from the template, explains each file, checks it, and tries it on your environment.
 ---
 
 > **Not released yet.** The `moss` command comes with the apps. Until the first release, developers can run it from the repository ([Install](/docs/install/#until-the-release-from-source)).
@@ -128,8 +128,8 @@ The keys are level names, and `*` stands for every level without a text of its o
 
 - A key that isn't a level name, a text that isn't a plain non-empty string, or a text longer than 8192 characters (the size a description is held to) refuses the field for that tool. The plain `description` is served and your plugin's log gets one line naming the problem.
 - MOSS reads `tools/list` once for each server, and every session shares it. A session is given the text for its level when its tools are opened, which happens when it starts or starts again and when its set of tools or its model changes. A change of level alone doesn't open them again, so the new text reaches the model at the next such time, never in the middle of a turn. Don't rely on the description to follow a level change at once: the `moss/level` of each call (below) always does.
-- Each `tools/call` from a bot's session carries the session's level in `_meta` as `"moss/level": "<level>"`, so the server can follow the same choice in its replies. The level is a hint for words, never a permission: MOSS applies the level itself. A call with no level known leaves `_meta` out (a coding agent's or another computer's call, for one), and nothing else in `_meta` is changed.
-- Coding agents are served the `*` text, or the plain `description` when there is none. A server that runs on another computer is served its plain `description`.
+- Each `tools/call` from a bot's session carries the session's level in `_meta` as `"moss/level": "<level>"`, so the server can follow the same choice in its replies. The level is a hint for words, never a permission: MOSS applies the level itself. A call with no level known leaves `_meta` out (a coding agent's or another environment's call, for one), and nothing else in `_meta` is changed.
+- Coding agents are served the `*` text, or the plain `description` when there is none. A server that runs on another environment is served its plain `description`.
 
 ## Check it
 
@@ -145,7 +145,7 @@ moss plugin validate hello-tool
 moss plugin dev hello-tool
 ```
 
-This adds `hello-tool` as a **development folder**: MOSS loads it at once, and loads it again every time you change a file in it, without asking. Because you typed the command in your own terminal, it needs no card. Bots can't write to a development folder, it never copies to your other computers, and it turns itself off after 24 hours unless you renew it (`moss plugin dev renew hello-tool`).
+This adds `hello-tool` as a **development folder**: MOSS loads it at once, and loads it again every time you change a file in it, without asking. Because you typed the command in your own terminal, it needs no card. Bots can't write to a development folder, it never copies to your other environments, and it turns itself off after 24 hours unless you renew it (`moss plugin dev renew hello-tool`).
 
 Now ask a bot: *"Use the hello tool to say hello to Ada."*
 
@@ -159,7 +159,7 @@ When it's ready, install it like any other plugin, from the Plugins page (**Add*
 moss plugin install ./hello-tool
 ```
 
-The plugin waits for your OK on a card that says what it is and what it may do. A plugin with code is told apart plainly: the card says it runs code on your computers. On Windows and Linux, it also says that this code could read MOSS's logins and approve its own cards, because there a plugin's code runs as you. Any later change to the plugin's code asks again.
+The plugin waits for your OK on a card that says what it is and what it may do. A plugin with code is told apart plainly: the card says it runs code on your environments. On Windows and Linux, it also says that this code could read MOSS's logins and approve its own cards, because there a plugin's code runs as you. Any later change to the plugin's code asks again.
 
 Installed plugins live in `~/.moss/plugins/`, one folder each.
 

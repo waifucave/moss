@@ -19,7 +19,7 @@ function engine(o: { logs?: Record<string, Ev[]>; views?: Record<string, Record<
   const logs = o.logs ?? {};
   const call: Call = async (method, params: any) => {
     calls.push([method, params]);
-    if (o.down) throw new Error("MOSS isn't running on this computer: start it, then try again");
+    if (o.down) throw new Error("MOSS isn't running on this environment: start it, then try again");
     switch (method) {
       case "bot.list": return { bots: BOTS };
       case "agent.backends": return { backends: [
@@ -132,7 +132,7 @@ describe("tools", () => {
     expect(r.text(r.byId(1))).toContain("Kai (id: pack/kai) - asleep");
     expect(r.text(r.byId(1))).toContain("Luna (id: luna) - idle, model m1");
     const agents = r.text(r.byId(2));
-    expect(agents).toContain("Computers: Mac, Box");
+    expect(agents).toContain("Environments: Mac, Box");
     expect(agents).toContain("claude (Claude Code) - installed on: Mac; models: opus, sonnet");
     expect(agents).not.toContain("hidden");
   });
@@ -211,7 +211,7 @@ describe("tools", () => {
     await r.server.idle();
     expect(r.text(r.byId(1))).toBe("tests added");
   });
-  test("a task whose message never reaches this computer's copy ends in a clear error", async () => {
+  test("a task whose message never reaches this environment's copy ends in a clear error", async () => {
     const e = engine({ logs: { s_luna: [user(1), started(2), said(3, "old"), ended(4)] }, views: { s_luna: {} } });
     const r = rig(e);
     call(r, 1, "task_result", { task: "bot:5:s_luna", wait_seconds: 50 });
@@ -251,7 +251,7 @@ describe("tools", () => {
     expect(r.byId(1).result.isError).toBe(true);
     expect(r.text(r.byId(1))).toContain("cancelled");
   });
-  test("start_coding_task: a tree path or an absolute folder with a computer; refusals", async () => {
+  test("start_coding_task: a tree path or an absolute folder with an environment; refusals", async () => {
     const e = engine();
     const r = rig(e, { home: "/Users/p" });
     call(r, 1, "start_coding_task", { agent: "claude", folder: "home/Mac/proj", prompt: "do it", model: "opus" });
@@ -265,7 +265,7 @@ describe("tools", () => {
     expect(starts[0]).toMatchObject({ backend: "claude", computer: "Mac", root: "home/Mac/proj", prompt: "do it", model: "opus" });
     expect(starts[1]).toMatchObject({ computer: "Mac", root: "home/Mac/code/app" });
     expect(r.byId(3).result.isError).toBe(true);
-    expect(r.text(r.byId(3))).toContain("Name the computer");
+    expect(r.text(r.byId(3))).toContain("Name the environment");
     expect(r.byId(4).result.isError).toBe(true);
     expect(r.byId(5).result.isError).toBe(true);
     expect(starts).toHaveLength(2);
@@ -384,7 +384,7 @@ describe("the engine is down", () => {
       expect(r.byId(id).result.isError).toBe(true);
       expect(r.text(r.byId(id))).toBe(ENGINE_DOWN);
     }
-    expect(ENGINE_DOWN).toBe("MOSS isn't running on this computer: open MOSS, then try again");
+    expect(ENGINE_DOWN).toBe("MOSS isn't running on this environment: open MOSS, then try again");
   });
 });
 

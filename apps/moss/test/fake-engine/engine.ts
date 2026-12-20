@@ -416,13 +416,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "routine.get": {
         piece("routines", method);
         const r = routinesFor(String(params.bot)).find((x) => x.id === params.id);
-        if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this computer`);
+        if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
         return { routine: r, instructions: routineText.get(r.id) ?? `What ${r.name} does.\n` };
       }
       case "routine.runNow": {
         piece("routines", method);
         const r = [...routines.values()].flat().find((x) => x.id === params.id);
-        if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} on this computer`);
+        if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} on this environment`);
         if (r.state !== "active") throw new RpcError(-32600, `the routine ${r.id} is ${r.state}`);
         return { session: `s_side_${r.id}` };
       }
@@ -430,7 +430,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         piece("routines", method);
         const list = routinesFor(String(params.bot));
         const i = list.findIndex((x) => x.id === params.id);
-        if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this computer`);
+        if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
         const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean };
         if (patch.schedule !== undefined && !/^(every \d+[smhd]|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
         const r = { ...list[i]! };

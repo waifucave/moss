@@ -902,7 +902,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       if (r.manifest?.host?.start !== "main" || startsHere(r.id)) continue;
       const state = host.status(r.id).state;
       if (state === "idle" || state === "stopped") continue;
-      log(`[plugin-host] ${r.id}: this computer is no longer the main, so its host half stops here`);
+      log(`[plugin-host] ${r.id}: this environment is no longer the main, so its host half stops here`);
       void host.removed(r.id).catch((err: unknown) => log(`[plugin-host] ${r.id}: ${(err as Error).message}`));
     }
   };

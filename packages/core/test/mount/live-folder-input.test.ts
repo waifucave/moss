@@ -6,7 +6,7 @@ const point = "/h/.moss/scratch/alpha/home/Beta";
 const treePath = (p: string) => (p === point ? "home/Beta" : p.startsWith(`${point}/`) ? `home/Beta/${p.slice(point.length + 1)}` : undefined);
 
 describe("a file tool given a live folder's own path", () => {
-  test("file_path, path and notebook_path under the point become home/<Computer>/…; others are left as they are", () => {
+  test("file_path, path and notebook_path under the point become home/<Environment>/…; others are left as they are", () => {
     expect(liveFolderInput({ file_path: `${point}/project/tools.md` }, treePath)).toEqual({ file_path: "home/Beta/project/tools.md" });
     expect(liveFolderInput({ pattern: "*.md", path: `${point}/project` }, treePath)).toEqual({ pattern: "*.md", path: "home/Beta/project" });
     expect(liveFolderInput({ notebook_path: point }, treePath)).toEqual({ notebook_path: "home/Beta" });

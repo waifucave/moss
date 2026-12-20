@@ -151,7 +151,7 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
   const site = rule.kind === "plugin-tool" ? /^mcp__browser__Browser\((.+)\)$/.exec(rule.target)?.[1] : undefined;
   if (site !== undefined) {
     const who = rule.bot === "" ? "your coding sessions" : botName ?? nameFromId(rule.bot);
-    const where = rule.computers.length === 0 ? "no computer" : `this computer (${rule.computers.join(", ")})`;
+    const where = rule.computers.length === 0 ? "no environment" : `this environment (${rule.computers.join(", ")})`;
     return `Always allow ${who} to click and type on ${site}, on ${where} only.`;
   }
   // A cut text says how much is hidden, so a cut command never reads as whole.
@@ -162,7 +162,7 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
     : rule.kind === "plugin-tool" ? `every call to ${rule.target}, whatever it is given`
     : `this exact request (${clip(rule.target.replace(/\s+/g, " "))})`;
   const who = rule.bot === "" ? "your own sessions" : botName ?? nameFromId(rule.bot);
-  const where = rule.computers.length === 0 ? "no computer" : rule.computers.join(", ");
+  const where = rule.computers.length === 0 ? "no environment" : rule.computers.join(", ");
   return `Always allow: ${what}, for ${who}, on ${where} only.`;
 }
 
@@ -233,30 +233,30 @@ export function summarize(card: { session?: string; kind: string; fields: Readon
   // The holder's words are part of the signed call. Compose the local line without changing the signed fields.
   const computer = textOf(f.computer);
   if (computer && title?.endsWith(" asks you to approve this")) {
-    const by = card.bot ? who : sessionName || (card.session ? "This coding session" : "Another computer");
+    const by = card.bot ? who : sessionName || (card.session ? "This coding session" : "Another environment");
     const path = resolved.join(" → ");
     const source = textOf(f.source);
     const out: CardSummary = { ...base, who: by, verb: "", shortened: false };
     const [action, ...rest] = what.split(". ");
     const question = rest.join(". ");
     switch (action) {
-      case "Run a command from another computer":
+      case "Run a command from another environment":
         out.verb = `run a command on ${computer}.`;
         out.note = question.replace(/^Run this command\? /, "").replace("the folder below", () => path || "its working folder");
         break;
-      case "Write a file from another computer": out.verb = `write a file on ${computer}`; break;
-      case "Delete from another computer": out.verb = `delete ${question.includes("everything") ? "this and everything in it" : "this"} on ${computer}`; break;
-      case "Move from another computer": out.verb = `move a file on ${computer}`; break;
-      case "Make a folder from another computer": out.verb = `make a folder on ${computer}`; break;
-      case "Make a link from another computer": out.verb = `make a link on ${computer}`; break;
-      case "Move between computers": out.verb = `move files (${computer})`; break;
-      case "Copy between computers": out.verb = `copy files (${computer})`; break;
-      case "Open a terminal from another computer":
+      case "Write a file from another environment": out.verb = `write a file on ${computer}`; break;
+      case "Delete from another environment": out.verb = `delete ${question.includes("everything") ? "this and everything in it" : "this"} on ${computer}`; break;
+      case "Move from another environment": out.verb = `move a file on ${computer}`; break;
+      case "Make a folder from another environment": out.verb = `make a folder on ${computer}`; break;
+      case "Make a link from another environment": out.verb = `make a link on ${computer}`; break;
+      case "Move between environments": out.verb = `move files (${computer})`; break;
+      case "Copy between environments": out.verb = `copy files (${computer})`; break;
+      case "Open a terminal from another environment":
         out.verb = `open a terminal on ${computer}`;
         out.note = "Whatever is typed in it runs as you.";
         break;
-      case "Install a tool server from another computer": out.verb = `install and run ${source} on ${computer}`; break;
-      case "Use a tool from another computer": {
+      case "Install a tool server from another environment": out.verb = `install and run ${source} on ${computer}`; break;
+      case "Use a tool from another environment": {
         const tool = asRecord(command);
         const file = str(tool?.file_path) ?? str(tool?.path);
         out.verb = `${source === "Read" ? "read a file" : source === "Write" ? "write a file" : `use ${source}`} on ${computer}`;
@@ -267,8 +267,8 @@ export function summarize(card: { session?: string; kind: string; fields: Readon
         out.verb = `request permission on ${computer}`;
         out.note = what;
     }
-    if (action !== "Run a command from another computer" && path) out.target = path;
-    if (command && (action === "Run a command from another computer" || action === "Let a command from another computer change files here")) {
+    if (action !== "Run a command from another environment" && path) out.target = path;
+    if (command && (action === "Run a command from another environment" || action === "Let a command from another environment change files here")) {
       out.preview = { kind: "command", command: command.replace(/\n/g, " ↵ ") };
     }
     return out;

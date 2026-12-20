@@ -252,12 +252,12 @@ export async function prepareWinFolder(o: PeerFolderWindowsOptions, caller: Call
 export const computerOf = (c: Caller, computerName?: (device: string) => string | undefined): string => {
   let name: string | undefined;
   if (c.kind === "peer") { try { name = computerName?.(c.device); } catch { name = undefined; } }
-  return typeof name === "string" && name.trim() !== "" ? name.trim() : "another computer";
+  return typeof name === "string" && name.trim() !== "" ? name.trim() : "another environment";
 };
 
 /** The person's notice when an after-walk moved something aside (the security reviewer's item 3): MOSS's fixed words; the
  *  computer, the folder and where it went only in `where`. */
-export const PEER_FOLDER_MOVED_TEXT = "A command from another computer made names in this folder that MOSS holds (a repository, tool settings, a link, a second name for a file). MOSS moved them, and anything of yours given such a name meanwhile, into its quarantine, which only you and the system can open. They can run code when you use the folder (git hooks, editor tasks, direnv): move back only what you recognise and have looked at.";
+export const PEER_FOLDER_MOVED_TEXT = "A command from another environment made names in this folder that MOSS holds (a repository, tool settings, a link, a second name for a file). MOSS moved them, and anything of yours given such a name, into its quarantine, which only you and the system can open. They can run code when you use the folder (git hooks, editor tasks, direnv): move back only what you recognise and have looked at.";
 
 /** At most one moved-aside notice per folder in this window (the executor's `HOLDER_NOTICE_WINDOW_MS`, the same hour): a
  *  peer can't raise one per command. The engine's log line is written every time. */

@@ -102,7 +102,7 @@ describe("safeDeviceName: what the operating system gives is cleaned, never refu
     expect(safeDeviceName("x".repeat(100))).toBe("x".repeat(63));
     expect(safeDeviceName("\u{1F4F1}".repeat(40))).toBe("\u{1F4F1}".repeat(31));
     for (const name of ["ㅤᅟ", "‮", "", " ", "́̂"]) expect(safeDeviceName(name)).toBe("Computer");
-    expect(safeDeviceName("ㅤ", "This computer")).toBe("This computer");
+    expect(safeDeviceName("ㅤ", "This environment")).toBe("This environment");
     for (const raw of ["a\uD800b", "Pi​xe‮l", "\u{E0041}\u{E0042}x", "xㅤ".repeat(50), "́".repeat(80) + "ab"]) expect(cleanName(safeDeviceName(raw))).toBe(true);
   });
 });

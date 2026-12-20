@@ -112,11 +112,11 @@ describe("the API's areas", () => {
 
   test("a service that isn't running here is refused with why", async () => {
     const w = world({ running: false });
-    expect((await failure(w.call("bots.list", [])))?.message).toBe("the bot side isn't running on this computer");
+    expect((await failure(w.call("bots.list", [])))?.message).toBe("the bot side isn't running on this environment");
     expect((await failure(w.call("devices.list", [])))?.message).toContain("needs the capability devices.read");
   });
 
-  test("files act as the plugin, whoever its caller is; computers read J's registry", async () => {
+  test("files act as the plugin, whoever its caller is; environments read J's registry", async () => {
     const w = world();
     await w.call("files.stat", ["home/Studio/a.txt"], { caller: { kind: "session", sessionId: "s_1", sessionKind: "coding" } });
     expect(w.treeCalls).toEqual([{ path: "home/Studio/a.txt", as: { kind: "plugin", pluginId: "tarot" } }]);

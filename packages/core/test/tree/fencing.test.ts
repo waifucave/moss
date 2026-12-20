@@ -87,7 +87,7 @@ async function two() {
 }
 
 describe("the fencing token", () => {
-  test("acts under the current lease go through; a computer whose view is behind is refused at every door", async () => {
+  test("acts under the current lease go through; an environment whose view is behind is refused at every door", async () => {
     const { studio, laptop, leases, installed } = await two();
     const t = studio.node.tree;
     await t.write("home/Laptop1/a.txt", utf8("a"), { as: BOT });
@@ -177,7 +177,7 @@ describe("past the record's end, while the exception lets the holder act on", ()
     return w;
   }
 
-  test("the holder's acts on the other computer go through: a Read, a write, a Bash call", async () => {
+  test("the holder's acts on the other environment go through: a Read, a write, a Bash call", async () => {
     const { studio } = await window();
     expect(await studio.node.tree.read("home/Laptop1/a.txt", { as: BOT })).toEqual(utf8("a"));
     await studio.node.tree.write("home/Laptop1/b.txt", utf8("b"), { as: BOT });
@@ -187,13 +187,13 @@ describe("past the record's end, while the exception lets the holder act on", ()
     expect(bash).toMatchObject({ isError: false });
   });
 
-  test("a copy the holder starts from its disk to the other computer completes", async () => {
+  test("a copy the holder starts from its disk to the other environment completes", async () => {
     const { studio, laptop } = await window();
     await studio.node.tree.copy("home/Studio/held.txt", "home/Laptop1/held.txt", { as: BOT, here: JUDGED });
     expect(readFileSync(join(laptop.home, "held.txt"), "utf8")).toBe("on Studio");
   });
 
-  test("the other computer's own acts toward the holder are refused not_main: a Read, a Bash call, a send it didn't serve", async () => {
+  test("the other environment's own acts toward the holder are refused not_main: a Read, a Bash call, a send it didn't serve", async () => {
     const { studio, laptop, leases } = await window();
     expect(await rejection(laptop.node.tree.read("home/Studio/held.txt", { as: BOT }))).toMatchObject({ code: "not_main", detail: { fence: "lapsed" } });
     const bash = await laptop.node.tools.run("Bash", { command: "echo hi" }, { session: "s_alpha", sessionKind: "bot", bot: "alpha", callId: "c3", cwd: "home/Studio" });

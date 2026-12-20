@@ -483,9 +483,9 @@ describe("the address bar", () => {
   test("what the browser refuses shows in plain words by the bar, and the typed address stays to be fixed", async () => {
     const api = fakeBrowser([A]);
     await mount(api);
-    api.failNext("navigate", "Pages from files on this computer aren't allowed.");
+    api.failNext("navigate", "Pages from files on this environment aren't allowed.");
     await type("file:///etc/hosts");
-    expect(screen.getByRole("alert").textContent).toBe("Couldn't open that address. Pages from files on this computer aren't allowed.");
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't open that address. Pages from files on this environment aren't allowed.");
     expect(address().value).toBe("file:///etc/hosts");
     expect(address().getAttribute("aria-invalid")).toBe("true");
     // The next try clears it.

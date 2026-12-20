@@ -493,7 +493,7 @@ describe("the next send names only what this phone staged for this session", () 
     await s.b.shutdown();
   });
 
-  test("the desktop's own send is unchanged: a client on this computer names what it always did", async () => {
+  test("the desktop's own send is unchanged: a client on this environment names what it always did", async () => {
     const s = await setup();
     const r = await s.call("session.send", { id: s.session, message: { text: "see [File #1]", clientMessageId: "d1", files: [{ n: 1, path: "home/Studio/Documents/x.txt" }] } }, DESKTOP);
     expect(r.seq).toBeGreaterThanOrEqual(0);
@@ -570,7 +570,7 @@ describe("session.composerOffers", () => {
     await s.b.shutdown();
   });
 
-  test("a session that isn't a bot's conversation or a coding session, or doesn't exist, has no composer; another computer's session offers no door", async () => {
+  test("a session that isn't a bot's conversation or a coding session, or doesn't exist, has no composer; another environment's session offers no door", async () => {
     const s = await withOffers();
     s.b.host.open({ id: "s_agent", kind: "agent", bot: "nova", parent: s.session, computer: "Studio", backend: "claude-code" }, new FakeSessionDriver({ canFold: false }));
     s.b.host.open({ id: "s_far", kind: "coding", computer: "Laptop", backend: "claude-code" }, new FakeSessionDriver({ canFold: false }));

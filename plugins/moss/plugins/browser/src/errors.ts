@@ -19,7 +19,7 @@ const SENTENCES: Record<string, string> = {
   not_yours: "That tab belongs to someone else; you can use only your own tabs.",
   needs_ok: "The person's own browser holds their sign-ins, so a session uses it only after they say yes for that session. Use your own tabs, or ask them.",
   url_refused: "The browser doesn't open that address: only web pages (http and https) and about:blank.",
-  no_app: "The MOSS app isn't running on this computer, so its browser isn't either. It starts again by itself; try again shortly.",
+  no_app: "The MOSS app isn't running on this environment, so its browser isn't either. It starts again by itself; try again shortly.",
   bad_owner: "The browser didn't accept whose tab this is.",
 };
 
@@ -56,9 +56,9 @@ export function describeError(e: unknown, verb: string): string {
   if (code !== undefined) {
     // The phone's own answer (its browser sleeps while MOSS isn't open on it) is not about this computer's app.
     // The tab you had there is closed when the phone sleeps, so a tab on a computer works at once once the session attaches back.
-    if (code === "no_app" && messageOf(e) === PHONE_BROWSER_ASLEEP) return `The phone's browser is asleep: MOSS isn't open on the phone, so there is nothing to work in, and the tab you had there is closed. Attach to a computer with attach_environment and open a new tab there, or ask the person to open MOSS on the phone and open one there.`;
+    if (code === "no_app" && messageOf(e) === PHONE_BROWSER_ASLEEP) return `The phone's browser is asleep: MOSS isn't open on the phone, so there is nothing to work in, and the tab you had there is closed. Attach to an environment with attach_environment and open a new tab there, or ask the person to open MOSS on the phone and open one there.`;
     if (code === "held" && /on their phone/.test(messageOf(e))) return HELD_PHONE_SENTENCE;
-    if (code === "no_computer" && /isn't paired/.test(messageOf(e))) return "That phone isn't paired with this computer any more, so its tabs are closed. Attach to a computer with attach_environment and open a new tab there.";
+    if (code === "no_computer" && /isn't paired/.test(messageOf(e))) return "That phone isn't paired with this environment any more, so its tabs are closed. Attach to an environment with attach_environment and open a new tab there.";
     const sentence = SENTENCES[code];
     if (sentence !== undefined) return sentence;
     if (WITH_DETAIL.has(code)) return `The browser refused the ${verb}: ${messageOf(e)}`;

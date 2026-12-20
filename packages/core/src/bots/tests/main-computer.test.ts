@@ -34,8 +34,8 @@ async function pastTheRecordsEnd(linkedToAll: () => boolean) {
   return { ...p, studioSaw };
 }
 
-describe("the main computer while the handshake can't be reached", () => {
-  test("past the record's end, the holder linked to every other computer runs the bots and names itself the runner", async () => {
+describe("the main environment while the handshake can't be reached", () => {
+  test("past the record's end, the holder linked to every other environment runs the bots and names itself the runner", async () => {
     const p = await pastTheRecordsEnd(() => true);
     expect(p.studioLease.canAct()).toBe(true);
     expect({ runsHere: p.studio.runsHere(), runner: p.studio.runner() }).toEqual({ runsHere: true, runner: "Studio" });
@@ -53,7 +53,7 @@ describe("the main computer while the handshake can't be reached", () => {
     expect(p.studioSaw.at(-1)).toBe(false);
   });
 
-  test("past the record's end, the other computer neither runs the bots nor names itself the runner", async () => {
+  test("past the record's end, the other environment neither runs the bots nor names itself the runner", async () => {
     const p = await pastTheRecordsEnd(() => true);
     expect(p.laptop.runsHere()).toBe(false);
     expect(p.laptop.runner()).toBe("Studio");

@@ -150,7 +150,7 @@ describe("the moss subagent where the core serves the shell (Windows, the fence 
     const off = await backend.detect();
     expect(off.installed).toBe(false);
     expect(off.sandboxed).toBe(false);
-    expect(off.reason).toContain("isn't set up on this computer yet");
+    expect(off.reason).toContain("isn't set up on this environment yet");
     expect(off.reason).toContain("press the setup button under Bash for bots");
     expect(off.reason).not.toContain("macOS-only");
     ready = true;

@@ -69,7 +69,7 @@ async function holdsThroughout(mc: MainComputerHandle, ms: number): Promise<void
 describe("a peer that is chosen, or has run longer, but doesn't say it can run the bots (unit stand-ins: the peer's claim and announcement are sent by hand)", () => {
   for (const service of [false, true]) {
     for (const ready of ["no", "error"] as const) {
-      test(`${service ? "with" : "without"} the service, the peer answers ${ready === "no" ? "not ready" : "with an error"} to its own choice: the bots keep answering on the first computer`, async () => {
+      test(`${service ? "with" : "without"} the service, the peer answers ${ready === "no" ? "not ready" : "with an error"} to its own choice: the bots keep answering on the first environment`, async () => {
         const w = await rig({ service, ready, choose: true });
         const at = Date.now() + 1_000;
         (await w.toAlpha()).notify(LEASE_LINK.main, { at });
@@ -82,7 +82,7 @@ describe("a peer that is chosen, or has run longer, but doesn't say it can run t
     }
   }
 
-  test("without the service, an older peer (no `ready` method at all) that claims the main is given the bots, as before; they stop answering on the first computer", async () => {
+  test("without the service, an older peer (no `ready` method at all) that claims the main is given the bots, as before; they stop answering on the first environment", async () => {
     const w = await rig({ service: false, ready: "no-handler", choose: true });
     (await w.toAlpha()).notify(LEASE_LINK.main, { at: Date.now() + 1_000 });
     await waitFor(() => !w.mc.lease.canAct(), 8_000);
@@ -90,7 +90,7 @@ describe("a peer that is chosen, or has run longer, but doesn't say it can run t
   }, 40_000);
 
   for (const ready of ["no", "error"] as const) {
-    test(`without the service, a peer that says it started the bots earlier but answers ${ready === "no" ? "not ready" : "with an error"}: the bots keep answering on the first computer`, async () => {
+    test(`without the service, a peer that says it started the bots earlier but answers ${ready === "no" ? "not ready" : "with an error"}: the bots keep answering on the first environment`, async () => {
       const w = await rig({ service: false, ready });
       (await w.toAlpha()).notify(LEASE_LINK.runner, { startedAt: 1_000 });
       await holdsThroughout(w.mc, 3_000);
@@ -100,7 +100,7 @@ describe("a peer that is chosen, or has run longer, but doesn't say it can run t
 });
 
 describe("the chosen peer's bot side comes up late (two real coordinators, no service)", () => {
-  test("the first computer keeps the bots until the peer can run them, then hands them over: the two never run them at once", async () => {
+  test("the first environment keeps the bots until the peer can run them, then hands them over: the two never run them at once", async () => {
     const c = await makeLinkCluster(["Alpha", "Beta"], { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 } });
     stops.push(() => c.close());
     const [alpha, beta] = [c.devices.get("Alpha")!, c.devices.get("Beta")!];
@@ -246,7 +246,7 @@ describe("Make main on B while A runs the bots and A can't let go (a turn that l
   }, 40_000);
 });
 
-describe("what a computer remembers once it holds the bots (two real coordinators, no service)", () => {
+describe("what an environment remembers once it holds the bots (two real coordinators, no service)", () => {
   async function movedToB() {
     const c = await makeLinkCluster(["Alpha", "Beta"], { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 } });
     stops.push(() => c.close());

@@ -78,7 +78,7 @@ describe("the sweep of a bot's leftover temp files never enters a live folder's 
   });
 });
 
-describe("the file tools' fence leaves a path in a live folder to the computer that holds it", () => {
+describe("the file tools' fence leaves a path in a live folder to the environment that holds it", () => {
   test("never looked at here (the fence's check is not asked), never refused for being there", () => {
     const home = mossHome();
     const point = join(home, "scratch", "alpha", "home", "Beta");

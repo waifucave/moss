@@ -578,7 +578,7 @@ describe("MOSS connections (C-M1)", () => {
     await Bun.sleep(100);
     app.close();
     expect((await waiting).error.code).toBe(ERR.RETRY);
-    expect((await cli.request("app.capture", { window: "main" })).error).toMatchObject({ code: ERR.NOT_FOUND, message: "the app isn't running on this computer" });
+    expect((await cli.request("app.capture", { window: "main" })).error).toMatchObject({ code: ERR.NOT_FOUND, message: "the app isn't running on this environment" });
     cli.close(); layer.close(); bots.close();
   });
 
@@ -656,7 +656,7 @@ describe("MOSS connections (C-M1)", () => {
     c.close(); d.close(); e.close(); f.close();
   });
 
-  test("peer: another computer is always fenced, and comes only from the link sidecar's process", async () => {
+  test("peer: another environment is always fenced, and comes only from the link sidecar's process", async () => {
     const b = await boot();
     const t = b.tokens.mint({ role: "peer", device: "e".repeat(32) });
     const c = await Client.connect(b.socketPath);
@@ -947,7 +947,7 @@ describe("MOSS connections (C-M1)", () => {
     for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
   }, 20_000);
 
-  test("the heartbeat after a sleep: the time the computer slept is not the app's silence; a real hang after the wake still ends it", async () => {
+  test("the heartbeat after a sleep: the time the environment slept is not the app's silence; a real hang after the wake still ends it", async () => {
     // The daemon's clock, which a sleep moves on while no timer runs.
     let slept = 0;
     const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 2_500, now: () => Date.now() + slept } });

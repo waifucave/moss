@@ -1,5 +1,5 @@
 // MOSS Code's setup guide, under happy-dom (no window): a sign-in row that came from another computer says so (lead L12's
-// key sync): "Added on <Computer> · <time>", "Renews on <Computer>", and the off case: "Renew here instead" (the page's
+// key sync): "Added on <Environment> · <time>", "Renews on <Environment>", and the off case: "Renew here instead" (the page's
 // welcome.renewHere, which main sends as signins.renewHere) or the row's own sign-in action.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
@@ -47,7 +47,7 @@ describe("key origin on the setup guide's sign-in rows", () => {
     host.remove();
   });
 
-  test("added on a computer, renews on another one", async () => {
+  test("added on an environment, renews on another one", async () => {
     const { host } = await draw([{ index: 0, method: "oauth-pkce", state: "signed-in", from: { computer: "Studio", at: Date.now() - 5 * 60_000 }, renewsOn: { computer: "Studio", self: false } }]);
     expect(host.querySelector("[data-moss-key-from]")?.textContent).toStartWith('welcome.added-on {"computer":"Studio","when":');
     expect(host.querySelector("[data-moss-key-renews]")?.textContent).toBe('welcome.renews-on {"computer":"Studio"}');
@@ -55,7 +55,7 @@ describe("key origin on the setup guide's sign-in rows", () => {
     host.remove();
   });
 
-  test("the renewing computer is off: Renew here instead, or sign in here; the button asks for that sign-in by its record id", async () => {
+  test("the renewing environment is off: Renew here instead, or sign in here; the button asks for that sign-in by its record id", async () => {
     const off = { computer: "Studio", self: false, waiting: "off", id: "named:codex-oauth:default" };
     const { host, calls } = await draw([{ index: 0, method: "oauth-pkce", state: "signed-in", renewsOn: off }]);
     expect(host.querySelector("[data-moss-key-renews]")?.textContent).toBe('welcome.renews-off-here {"computer":"Studio"}welcome.renew-herewelcome.renew-orwelcome.sign-in-here-inlinewelcome.renew-end');

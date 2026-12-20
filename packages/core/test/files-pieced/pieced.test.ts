@@ -201,7 +201,7 @@ describe("a pieced write to a tree path", () => {
     expect(temps(join(studio.home, "Decks"))).toEqual([]);
   }, 60_000);
 
-  test("another computer's file over the link at automatic: 40 MB in pieces, the bytes match and no temp is left", async () => {
+  test("another environment's file over the link at automatic: 40 MB in pieces, the bytes match and no temp is left", async () => {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");
     const laptop = await cluster.add("Laptop1");
@@ -219,7 +219,7 @@ describe("a pieced write to a tree path", () => {
   }, 180_000);
 });
 
-describe("a pieced write to another computer at a level that asks", () => {
+describe("a pieced write to another environment at a level that asks", () => {
   // Tree 1.2's create, writeAt and setattr (a mount's) raise no card over the link: where that computer's level asks
   // the user for an edit, the pieced write is refused at begin, with the holder's reason, and nothing is made there.
   test("is refused at begin, saying the user's answer is needed; nothing is left there", async () => {
@@ -398,7 +398,7 @@ describe("a pieced write to another computer: one grant for the whole write", ()
     return { phone, laptop, files, grants, cards: () => phone.shown.map((s) => s.method) };
   }
 
-  test("a pieced write to another computer at a level that asks: one card at begin, answered yes, the write lands, no card on later pieces", async () => {
+  test("a pieced write to another environment at a level that asks: one card at begin, answered yes, the write lands, no card on later pieces", async () => {
     const { laptop, files, grants, cards } = await pair();
     writeFileSync(join(laptop.home, "Decks/big.pptx"), "OLD");
     const big = new Uint8Array(randomBytes(9 * MB));
@@ -451,7 +451,7 @@ describe("a pieced write to another computer: one grant for the whole write", ()
     expect(temps(join(laptop.home, "Decks"))).toEqual([]);
   }, 60_000);
 
-  test("another computer's fenced target is refused at begin, as a write there is, and no card is shown", async () => {
+  test("another environment's fenced target is refused at begin, as a write there is, and no card is shown", async () => {
     const { laptop, files, grants, cards } = await pair();
     // Files this computer keeps from other computers' writes, in folders they may list: a shell's start file in the
     // home, and one in a folder that isn't there yet (made only with the write).
@@ -469,7 +469,7 @@ describe("a pieced write to another computer: one grant for the whole write", ()
     expect(grants()).toBe(0);
   }, 60_000);
 
-  test("a link drop, then an end without commit after the link is back: the temp is removed on the other computer, no second card, the file untouched", async () => {
+  test("a link drop, then an end without commit after the link is back: the temp is removed on the other environment, no second card, the file untouched", async () => {
     const { laptop, files, grants, cards } = await pair();
     const studio = cluster!.get("Studio");
     writeFileSync(join(laptop.home, "Decks/left.bin"), "OLD");
@@ -489,19 +489,19 @@ describe("a pieced write to another computer: one grant for the whole write", ()
     expect(laptop.node.holder.mountGrants.temps).toEqual({ live: 0, left: 0 });
   }, 60_000);
 
-  test("another computer's hard-linked target is refused at begin, before any card", async () => {
+  test("another environment's hard-linked target is refused at begin, before any card", async () => {
     const asks = await pair();
     writeFileSync(join(asks.laptop.home, "Decks/one.bin"), "ONE");
     linkSync(join(asks.laptop.home, "Decks/one.bin"), join(asks.laptop.home, "Decks/two.bin"));
     const linked = await rejection(asks.files["files.writeBegin"]!(["home/Laptop1/Decks/one.bin"], ctx()));
-    console.log(`a hard-linked file on another computer at begin: refused ${isContractError(linked, "refused")}, cards ${asks.cards().length}, temps ${temps(join(asks.laptop.home, "Decks")).length}`);
+    console.log(`a hard-linked file on another environment at begin: refused ${isContractError(linked, "refused")}, cards ${asks.cards().length}, temps ${temps(join(asks.laptop.home, "Decks")).length}`);
     expect(isContractError(linked, "refused")).toBe(true);
     expect(asks.cards()).toEqual([]);
     expect(temps(join(asks.laptop.home, "Decks"))).toEqual([]);
     expect(readFileSync(join(asks.laptop.home, "Decks/two.bin"), "utf8")).toBe("ONE");
   }, 60_000);
 
-  test("a computer on an older tree protocol (unsupported) keeps today's path: written at automatic, refused at begin where it asks", async () => {
+  test("an environment on an older tree protocol (unsupported) keeps today's path: written at automatic, refused at begin where it asks", async () => {
     const older = (laptop: { device: string }) => cluster!.net.peer(laptop.device)!.handle("tree.grant", async () => { throw new ContractError("unsupported", "Laptop1 speaks tree protocol 1.3, which can't take tree.grant as asked"); });
     const auto = await pair("automatic");
     older(auto.laptop);
@@ -564,7 +564,7 @@ describe("a pieced write to another computer: the grant through a dropped link a
   }, 60_000);
 });
 
-describe("a pieced write to another computer at each level", () => {
+describe("a pieced write to another environment at each level", () => {
   async function at(level: "ask-risky" | "accept-edits" | "read-only", verdict?: "safe" | "risky") {
     const phone = await makePhone();
     const reviewed: string[] = [];
@@ -612,7 +612,7 @@ describe("a pieced write to another computer at each level", () => {
   }, 60_000);
 });
 
-describe("a pieced write's temp left on another computer when the link drops", () => {
+describe("a pieced write's temp left on another environment when the link drops", () => {
   /** Studio writes to Laptop1 at automatic (no cards in the way), and the link drops after the first piece. */
   async function dropped() {
     cluster = new Cluster();

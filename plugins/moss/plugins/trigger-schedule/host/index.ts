@@ -26,7 +26,7 @@ function read(fields: unknown): RoutineSpec {
 
 function zone(timezone: unknown): string | undefined {
   if (timezone === undefined) return undefined;
-  if (typeof timezone !== "string" || !isTimeZone(timezone)) throw new TypeError(`"${String(timezone).slice(0, 60)}" isn't a time zone this computer knows`);
+  if (typeof timezone !== "string" || !isTimeZone(timezone)) throw new TypeError(`"${String(timezone).slice(0, 60)}" isn't a time zone this environment knows`);
   return timezone;
 }
 

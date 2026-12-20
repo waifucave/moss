@@ -16,7 +16,7 @@ async function elevated(): Promise<boolean> {
 }
 
 describe("the tree folder", () => {
-  test("home/<this computer> is the home folder; other computers aren't on disk; home/ is read-only", async () => {
+  test("home/<this environment> is the home folder; other environments aren't on disk; home/ is read-only", async () => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), "lane-j-root-")));
     const home = join(base, "home");
     mkdirSync(join(home, "project"), { recursive: true });

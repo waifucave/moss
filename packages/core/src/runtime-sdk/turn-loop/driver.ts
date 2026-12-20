@@ -2711,7 +2711,7 @@ export class BotSessionDriver implements SessionDriver {
         return;
       }
       if (this.#ctx.mayAct()) return;
-      this.#log(`bot driver ${this.#ctx.sessionId}: the pause holds (this computer may not act for its bots now): stopping ${inc.tasks.size} background task(s)`);
+      this.#log(`bot driver ${this.#ctx.sessionId}: the pause holds (this environment may not act for its bots now): stopping ${inc.tasks.size} background task(s)`);
       // Kept looking while tasks remain and the pause holds: a stop that failed is tried again at the next look.
       void this.#stopTasks(inc);
     };

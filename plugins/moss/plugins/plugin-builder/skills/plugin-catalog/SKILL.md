@@ -24,7 +24,7 @@ How to read it:
   the OK card names each one (plugin-manifest, "`downloads`"). A plugin reaches only its own; `fetch` resolves with the
   `base` its pages load the files from, `downloads.read` (host halves only) reads one file of a ready download, such
   as its `index.html`, `downloads.import` (components only, made by the SDK in the page) loads one of its modules, and
-  `downloads.list` gives the names offered on this computer (a download's `platform` may leave some out).
+  `downloads.list` gives the names offered on this environment (a download's `platform` may leave some out).
 
 <!-- generated: the catalogs (bun run gen in plugins/moss/plugins/plugin-builder) -->
 
@@ -94,8 +94,8 @@ How to read it:
 | `memory.read` | Read bots' memories | reads your bots' memories |  |
 | `bots.read` | Read the list of every bot and their settings (there is no per-bot grant yet) | sees all your bots and their settings |  |
 | `routines.read` | Read the list of routines and their runs | sees your routines and their runs |  |
-| `computers.read` | Read the computer registry: each computer's folders, level and state | sees your computers, their folders and levels |  |
-| `computers.control` | Take and release holds and the user-working mark, learn where MOSS's windows are, and say when an action is running | controls the screen and input of your computers | a warning |
+| `computers.read` | Read the computer registry: each computer's folders, level and state | sees your environments, their folders and levels |  |
+| `computers.control` | Take and release holds and the user-working mark, learn where MOSS's windows are, and say when an action is running | controls the screen and input of your environments | a warning |
 | `devices.read` | Read the user's devices: their names, kinds, links, which one is the main, and which are online | sees your devices |  |
 | `devices.manage` | On the user's own press in its frame: show a pairing code or enter one, see the step and the other device's name of any pairing on this computer, and ask to remove a device; addin… | starts a pairing and asks to remove your devices when you press its controls, and sees how each pairing is going and the other device's name (adding or removing a device still asks on MOSS's own card, which shows the four words itself: the plugin never sees them) | a warning |
 | `devices.relay` | On the user's own press in its frame: read which relay the devices connect through, and choose n0's public relays, a relay server of its own choosing (an https address) or none; t… | chooses which relay your devices connect through when you press its controls: a relay sees which of your devices are online and from where, which of them talk to each other and how much, and can cut them off, but not read what they say | a warning |
@@ -105,10 +105,10 @@ How to read it:
 | `overlay` | Open surfaces (`app.surface` entries) that float above every other window on every desktop, over the menu bar and full-screen apps, as large as the screen (`alwaysOnTop`); without… | shows windows on top of everything else on your screen | a warning |
 | `tray` | Add items to MOSS's menu-bar (tray) menu (`app.tray` entries): one that hides and shows a surface of its own, or runs a command of its own | adds items to the menu in your menu bar |  |
 | `screen.remote` | Read and write the streams of a screen session the person started on another of their computers (`streams.fromEngine`, `streams.intoEngine` on `screen.remote/<session>/<viewer>`,… | watches the screens of your other computers and clicks and types on them for you | a warning |
-| `files` | Read and write files through the folder tree, inside the fence | reads and writes files on your computers |  |
+| `files` | Read and write files through the folder tree, inside the fence | reads and writes files on your environments |  |
 | `project.write` | Let its hooks and stdio MCP servers change files in the session's project folders (never `.git/hooks`, `.git/config` or a credential file); without it, those folders are read-only… | changes files in your project folders | a warning |
 | `browser` | Drive the MOSS Browser on this computer. A host half: only the session whose tool call it serves, while that call is open, on that session's own tab, out of sight. A component the… | drives the MOSS Browser: a bot's own tab as its tool; its page sees every MOSS Browser tab on this computer, its address, title and picture, ones you opened yourself included, with no asking, and opens, closes and acts in tabs when you press its controls, signed in wherever you signed in there | a warning |
-| `terminal` | Open terminals on the user's computers from a component (never on one at read-only), and resize, read and close its own: what a terminal runs is only what the user types or pastes… | opens terminals on your computers that run what you type in them, as you, outside MOSS's sandbox, and sees what they show | a warning |
+| `terminal` | Open terminals on the user's computers from a component (never on one at read-only), and resize, read and close its own: what a terminal runs is only what the user types or pastes… | opens terminals on your environments that run what you type in them, as you, outside MOSS's sandbox, and sees what they show | a warning |
 | `shell.read` | Read where the window is: the tab showing, the sidebar's and panels' state, the sidebar's app buttons and how far the native window controls reach | sees which tab and panels are showing |  |
 | `shell.control` | Move the window's own parts when the user presses its controls: show a tab, a panel or the settings, fold the sidebar, open the bot's editor, drag the window; never a conversation… | lets its own buttons move around MOSS's window |  |
 | `plugins.install` | Install plugins from the indexes and npm for the user to OK: each lands found, with its sealed OK card, and nothing it installs runs before that OK | downloads other plugins from the indexes and npm onto your computer, each waiting for your OK on its own card | a warning |

@@ -30,7 +30,7 @@ function providerOf(tag: string | undefined): string | undefined {
 const WORDS = {
   step: (n: number, of: number) => `Step ${n} of ${of}`,
   sandboxTitle: "Let bots run commands",
-  sandboxIntro: "A bot can run commands on this computer. MOSS keeps them inside a protected area, which Windows needs your permission to set up.",
+  sandboxIntro: "A bot can run commands on this environment. MOSS keeps them inside a protected area, which Windows needs your permission to set up.",
   skip: "Skip for now",
   next: "Next",
   back: "Back",
@@ -70,7 +70,7 @@ const WORDS = {
   signIn: "Sign in",
   devices: "Connect your other devices",
   relayTitle: "Connecting your devices",
-  relayIntro: "Your computers and phone connect to each other directly. When two of them can't (behind strict routers, on a mobile network), a relay carries their traffic between them.",
+  relayIntro: "Your environments and phone connect to each other directly. When two of them can't (behind strict routers, on a mobile network), a relay carries their traffic between them.",
   relayPrivacy: "Everything stays end-to-end encrypted, so a relay never sees what your devices say. It does see which of your devices are online and how much they send.",
   relayN0: "n0's public relays",
   relayN0Detail: "On by default. Run by n0, free to use.",
@@ -145,13 +145,13 @@ export function SetupGuide(props: { pairing?: PairingRow; onStep?(step: SetupSte
     <div className="setup day-guide" role="dialog" aria-modal="true" aria-labelledby="setup-title" data-setup-step={step}>
       <div className="day-illustration" ref={scene} />
       <section className="setup__card">
-        <p className="setup__step muted small">{props.firstRun ? ({ source: "Model", join: "New computer", inherit: "Already set up", welcome: "Welcome", providers: "Provider", model: "Default model", level: "This computer", sandbox: "Protection", done: "First bot", face: "New bot", relay: "Devices" })[step] : WORDS.step(n, total)}</p>
+        <p className="setup__step muted small">{props.firstRun ? ({ source: "Model", join: "New environment", inherit: "Already set up", welcome: "Welcome", providers: "Provider", model: "Default model", level: "This environment", sandbox: "Protection", done: "First bot", face: "New bot", relay: "Devices" })[step] : WORDS.step(n, total)}</p>
         {["relay", "done"].includes(step) && <button className="setup__link" data-setup="skip" onClick={skip}>Skip</button>}
         {step === "join" ? <Join pairing={props.pairing} onBack={() => setStep("welcome")} onSkip={skip} onNext={s => setStep(s === "level" && sandboxStep ? "sandbox" : s)} />
           : step === "inherit" ? <Inherited onNext={s => setStep(s === "done" && sandboxStep ? "sandbox" : s)} onSkip={skip} />
           : step === "welcome" ? <>
-          <h1 id="setup-title" tabIndex={-1}>Hi, I’m MOSS.</h1><p>I live on your computer. Give me a model and we can talk.</p>
-          <button type="button" className="day-choice" onClick={() => setStep("join")}>Join another computer</button>
+          <h1 id="setup-title" tabIndex={-1}>Hi, I’m MOSS.</h1><p>I live on your own machine. Give me a model and we can talk.</p>
+          <button type="button" className="day-choice" onClick={() => setStep("join")}>Join another environment</button>
           <Actions onSkip={skip} next={{ label: "Get started", data: "begin", run: () => setStep("source") }} />
         </> : step === "source" ? <>
           <h1 id="setup-title">What powers replies?</h1>
@@ -233,7 +233,7 @@ function Providers(props: { initialPath?: Path; setup: SetupRow | undefined; rea
         if (row) { setPath(undefined); setQuery(row.name); setOpen(row.pluginId); }
         else load();
       }}>{setup.signedOutWhy === "not-running" ? "Check again" : "Repair sign-in"}</button>}
-      <p>Use your provider. Eligible keys and supported sign-ins sync to paired computers.</p>
+      <p>Use your provider. Eligible keys and supported sign-ins sync to paired environments.</p>
       <div className="day-paths">{paths.map(([id, label, help]) =>
         <button key={id} title={help} aria-pressed={id === path} onClick={() => { setPath(id === path ? undefined : id); setQuery(""); }}>{label}</button>)}</div>
       {path && <p className="small">{path === "local" ? localSummary(setup?.local) : paths.find(x => x[0] === path)?.[2]}</p>}
@@ -477,7 +477,7 @@ function Approval(props: { onNext(): void; onSkip(): void; onBack(): void }) {
   };
   return <>
     <h1 id="setup-title" tabIndex={-1}>When should I ask?</h1>
-    <p>Both apps follow this computer’s level. You can change it in Settings.</p>
+    <p>Both apps follow this environment’s level. You can change it in Settings.</p>
     {levels.map(([value, label, note]) => <button key={value} className="day-choice" disabled={!here || busy}
       aria-pressed={(picked ?? here?.level) === value} onClick={() => pick(value)}>{label}<small>{note}</small></button>)}
     {!here && <p role="status">Continue to keep the current level.</p>}
@@ -514,7 +514,7 @@ function FirstBot(props: { onPreview(value: { name: string; look: FirstLook }): 
       <Face name={name || "Pip"} face={{ ...l, color: look.color }} mood="idle" size={44} />{l.shape}</button>)}</div>
     <div className="day-paths" aria-label="Face colour" role="group">{looks.map(({ color }) =>
       <button key={color} aria-pressed={look.color === color} onClick={() => pick({ ...look, color })}>{color}</button>)}</div>
-    <p>Your computer’s existing tool permissions and approval rules apply.</p>
+    <p>This environment’s existing tool permissions and approval rules apply.</p>
     {failed && <p role="alert">Couldn’t create this bot. Check its name and try again.</p>}
     <Actions {...props} next={{ label: "Create bot", disabled: busy || !name.trim(), run: create, data: "create" }} />
   </>;
@@ -576,14 +576,14 @@ function Join(props: { pairing?: PairingRow; onBack(): void; onSkip(): void; onN
     } catch { props.onNext("providers"); }
   };
   return <>
-    <h1 id="setup-title">{joined ? "Welcome back." : "Join your computers"}</h1>
-    <p>Bots, eligible keys and supported sign-ins sync. Folders, installed agents and approval levels stay on each computer.</p>
+    <h1 id="setup-title">{joined ? "Welcome back." : "Join your environments"}</h1>
+    <p>Bots, eligible keys and supported sign-ins sync. Folders, installed agents and approval levels stay on each environment.</p>
     {!pairing ? <>
-      <p>On your other computer, open Settings → Devices and show a code.</p>
+      <p>On your other environment, open Settings → Devices and show a code.</p>
       <input ref={field} type="password" autoComplete="off" maxLength={4096} aria-label="Pairing code" placeholder="Pairing code"
         className="ma2-field" onKeyDown={e => { if (e.key === "Enter") void join(); }} />
       {failed && <p role="alert">Couldn’t join. Check the code or ask for a new one.</p>}
-    </> : <p role="status">{joined ? "Check this computer’s setup as your devices sync." : pairing.ended ?
+    </> : <p role="status">{joined ? "Check this environment’s setup as your devices sync." : pairing.ended ?
       "Pairing stopped. Try a new code." : "Compare all four words on the cards. Cancel if any word differs."}</p>}
     <Actions onBack={() => { cancel(); props.onBack(); }} onSkip={() => { cancel(); props.onSkip(); }}
       next={{ label: joined ? "Review setup" : pairing ? "Cancel" : "Join", disabled: busy, run: joined ? next : pairing ? cancel : join, data: "join" }} />

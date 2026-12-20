@@ -225,7 +225,7 @@ describe("what a plugin leaves when its folder goes by hand", () => {
       let answer: "refuse" | "ok" = "refuse";
       const m = pluginRegistryMethods({
         opened: w.opened, host: { restart: async () => {} }, home: w.home, indexes: w.opened.indexes!,
-        beforeRemove: async (id) => { asked.push(id); if (answer === "refuse") throw new Error("its cloud computers weren't answered"); return undefined; },
+        beforeRemove: async (id) => { asked.push(id); if (answer === "refuse") throw new Error("its cloud environments weren't answered"); return undefined; },
       });
       await expect(m["plugin.remove"]!({ id: "tarot" }, APP)).rejects.toThrow("weren't answered");
       expect(existsSync(w.dir)).toBe(true);

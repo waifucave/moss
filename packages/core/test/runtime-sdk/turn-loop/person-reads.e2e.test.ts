@@ -446,7 +446,7 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
     }
   });
 
-  test("a tree path on this computer, under a PATTERN rule: `home/Studio/private/x` is rewritten by the hook to its real path and then refused", async () => {
+  test("a tree path on this environment, under a PATTERN rule: `home/Studio/private/x` is rewritten by the hook to its real path and then refused", async () => {
     const w = world();
     const ctx = contextOf(w);
     mkdirSync(w.file("proj"), { recursive: true });

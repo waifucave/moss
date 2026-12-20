@@ -191,6 +191,6 @@ function retireOne(home: string, name: string, record: Record_, log: (line: stri
   unlinkSync(path);
   try { rmdirSync(dirname(path)); } catch { /* the folder holds something else: left */ }
   delete record[name];
-  log(`builtin skills: ${name} is not offered on this computer — its managed copy was removed from ${path}`);
+  log(`builtin skills: ${name} is not offered on this environment — its managed copy was removed from ${path}`);
   return { outcome: "retired", recordChanged: true };
 }
