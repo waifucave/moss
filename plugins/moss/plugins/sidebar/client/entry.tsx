@@ -227,13 +227,16 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const projects: SidebarProject[] = [];
   for (const s of sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && !leftTheList(x))) {
     const path = s.root ?? `home/${s.computer}`;
-    const id = s.project ? `project:${s.project.id}` : path;
+    const id = s.pinned ? "moss:pinned" : s.project ? `project:${s.project.id}` : path;
     let project = projects.find((p) => p.id === id);
     if (!project) {
-      project = { id, path, sessions: [], name: folderName(path), ...(s.project ? { lead: s.project.id, name: `Project · ${s.project.name}` } : {}) };
-      projects.push(project);
+      project = s.pinned
+        ? { id, path: id, sessions: [], name: "Pinned" }
+        : { id, path, sessions: [], name: folderName(path), ...(s.project ? { lead: s.project.id, name: `Project · ${s.project.name}` } : {}) };
+      if (s.pinned) projects.unshift(project);
+      else projects.push(project);
     }
-    if (s.id === project.lead) project.path = path;
+    if (!s.pinned && s.id === project.lead) project.path = path;
     const { mood } = sessionShardState({
       status: s.status,
       failure: s.failure,

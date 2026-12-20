@@ -74,6 +74,8 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-projects|layout-list-menu) test=testProjects ;;
       layout-effort|layout-advanced) test=testEffort ;;
       layout-plus) test=testPlus ;;
+      layout-changes) test=testChanges ;;
+      layout-files) test=testFiles ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
     esac
@@ -120,6 +122,7 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
   [ -s "$f" ] && echo "@@RECORDED $pre-$name-$ap" || echo "@@FAIL record $pre-$name-$ap"
 }
 
+picture_failure=0
 for AP in light dark; do
   picture_tests=(); picture_names=()
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
@@ -148,6 +151,13 @@ for AP in light dark; do
     shoot $AP code $CODE layout-advanced
     shoot $AP code $CODE layout-session-menu
     shoot $AP code $CODE layout-list-menu
+    # A comparison checkout can predate the two session panels.
+    if [ "$LABEL" = after ] || grep -q 'func testChanges(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+      shoot $AP code $CODE layout-changes
+    fi
+    if [ "$LABEL" = after ] || grep -q 'func testFiles(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+      shoot $AP code $CODE layout-files
+    fi
   fi
   shoot $AP code $CODE chat-home -screen home
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
@@ -322,7 +332,7 @@ for AP in light dark; do
   shoot $AP code $CODE thinking-open -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop
   shoot $AP code $CODE thinking-largest -screen session -open c1 -scenario thinking -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE thinking-open-largest -screen session -open c1 -scenario thinking -thinkingOpen -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
-  code_pictures "$AP" || exit 1
+  code_pictures "$AP" || picture_failure=1
 done
 
 # XCTest's press is synchronous. Sample it with simctl while the finger is held,
@@ -392,3 +402,4 @@ for F in "$OUT"/*.png "$OUT"/*.mp4; do
 done
 echo "@@MANIFEST $LABEL $N pictures"
 echo "@@DONE"
+exit "$picture_failure"

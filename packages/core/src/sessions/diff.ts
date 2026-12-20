@@ -180,7 +180,7 @@ function untrackedFile(dir: string, path: string): { file: SessionDiffFile; byte
 }
 
 /** The changes in `dir`, a folder on this computer. */
-export async function folderDiff(dir: string): Promise<SessionDiff> {
+export async function folderDiff(dir: string, allowed?: (path: string) => Promise<boolean>): Promise<SessionDiff> {
   const empty = (notice: string, base = ""): SessionDiff => ({ base, target: TARGET, targets: [], files: [], notice });
   const top = await git(dir, ["rev-parse", "--show-toplevel"]);
   if (top === undefined) return empty("This folder isn't a git repository, so there are no changes to compare.");
@@ -188,13 +188,26 @@ export async function folderDiff(dir: string): Promise<SessionDiff> {
   const base = head === undefined ? EMPTY_TREE : "HEAD";
   const label = head === undefined ? "no commits yet" : ((await git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]))?.out.trim() || "HEAD");
   const diffArgs = ["diff", base, "-M", "--relative", "--no-ext-diff", "--no-textconv", "--no-color"];
-  const numstat = await git(dir, [...diffArgs, "--numstat", "-z", "--", "."]);
+  // A phone can ask for the session, never a pathspec. Compare only approved literal paths.
+  // This keeps a denied file out of rename detection and out of the patch itself.
+  const paths: string[] = allowed ? [] : ["."];
+  let limited = false;
+  if (allowed) {
+    const names = await git(dir, ["diff", base, "--relative", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--", "."]);
+    if (!names || names.cut) return empty("The list of changes couldn't be read.", label);
+    for (const name of names.out.split("\0")) {
+      if (!name) continue;
+      if (paths.length >= DIFF_FILES_MAX) { limited = true; break; }
+      if (await allowed(name)) paths.push(":(literal)" + name);
+    }
+  }
+  const numstat = paths.length ? await git(dir, [...diffArgs, "--numstat", "-z", "--", ...paths]) : { out: "", cut: false };
   if (numstat === undefined) return empty("git couldn't read this folder's changes.", label);
   const rows = parseNumstat(numstat.out);
   const untracked = (await git(dir, ["ls-files", "--others", "--exclude-standard", "-z", "--", "."]))?.out.split("\0").filter((p) => p !== "") ?? [];
-  const totalFiles = rows.length + untracked.length;
+  const totalFiles = allowed ? 0 : rows.length + untracked.length;
   const cuts: string[] = [];
-  const patch = rows.length === 0 ? { out: "", cut: false } : await git(dir, [...diffArgs, "--unified=3", "--", "."], PATCH_MAX_BYTES);
+  const patch = rows.length === 0 ? { out: "", cut: false } : await git(dir, [...diffArgs, "--unified=3", "--", ...paths], PATCH_MAX_BYTES);
   const sections = patch === undefined || patch.cut ? undefined : parsePatch(patch.out);
   if (rows.length > 0 && sections === undefined) cuts.push("the changes are too large to read whole, so no file's lines are shown");
   const files: SessionDiffFile[] = [];
@@ -203,6 +216,7 @@ export async function folderDiff(dir: string): Promise<SessionDiff> {
   let pastFile = 0;
   for (const [i, row] of rows.entries()) {
     if (files.length >= DIFF_FILES_MAX) break;
+    if (allowed && (!await allowed(row.path) || (row.from !== undefined && !await allowed(row.from)))) continue;
     const sec = sections?.[i];
     const status: SessionDiffFile["status"] = row.from !== undefined && row.from !== row.path ? "renamed" : (sec?.status ?? "modified");
     const file: SessionDiffFile = { path: row.path, status, ...(row.from !== undefined && row.from !== row.path ? { from: row.from } : {}), added: row.added, removed: row.removed };
@@ -216,12 +230,15 @@ export async function folderDiff(dir: string): Promise<SessionDiff> {
   }
   for (const path of untracked) {
     if (files.length >= DIFF_FILES_MAX) break;
+    if (allowed && !await allowed(path)) continue;
     const { file, bytes } = untrackedFile(dir, path);
+    if (allowed && !await allowed(path)) continue;
     if (file.tooLarge) pastFile++;
     else if (file.hunks !== undefined && total + bytes > DIFF_TOTAL_MAX_BYTES) { delete file.hunks; file.tooLarge = true; pastTotal++; }
     else total += bytes;
     files.push(file);
   }
+  if (allowed && (limited || files.length === DIFF_FILES_MAX)) cuts.push("showing up to " + DIFF_FILES_MAX + " changed files");
   if (totalFiles > files.length) cuts.push(`showing the first ${files.length} of ${totalFiles} changed files`);
   if (pastFile > 0) cuts.push(`${pastFile} ${pastFile === 1 ? "file is" : "files are"} too big to show here (over ${DIFF_FILE_MAX_LINES} lines or ${DIFF_FILE_MAX_BYTES / 1024} KB)`);
   if (pastTotal > 0) cuts.push(`${pastTotal} more ${pastTotal === 1 ? "file is" : "files are"} listed without lines (the changes shown reached ${DIFF_TOTAL_MAX_BYTES / (1024 * 1024)} MB)`);

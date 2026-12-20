@@ -12,17 +12,40 @@ import { readdirSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { MOSS_ERR, SESSIONS_METHODS, type SessionDiff, type SessionView } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
-import { handler, MethodError, type MethodHandler } from "../rpc/handler";
+import { sessionFolder, type PanelAccess } from "./session-folder";
+import { handler, requireUser, MethodError, type MethodHandler } from "../rpc/handler";
 import { folderDiff } from "./diff";
 import { outdirPath } from "./outdir";
 import type { SessionRecord } from "../contracts/session-host";
 import { projectRecords } from "./wire";
+
+/** Keep the phone's JSON reply inside the 1 MiB frame, including escaped characters and line numbers. */
+export function phoneDiff(diff: SessionDiff): SessionDiff {
+  let left = 900 * 1024;
+  const files: SessionDiff["files"] = [];
+  let cut = false;
+  for (const original of diff.files) {
+    let file = original;
+    let cost = Buffer.byteLength(JSON.stringify(file)) + 1;
+    if (cost > left && file.hunks) {
+      const { hunks: _lines, ...details } = file;
+      file = { ...details, tooLarge: true };
+      cost = Buffer.byteLength(JSON.stringify(file)) + 1;
+      cut = true;
+    }
+    if (cost > left) { cut = true; break; }
+    left -= cost;
+    files.push(file);
+  }
+  return cut ? { ...diff, files, notice: "Some changes are too large to show on this phone." } : diff;
+}
 
 /** How far back `session.context` looks for the last measured turn, in records. */
 export const CONTEXT_SCAN_RECORDS = 2_000;
 const CONTEXT_SCAN_STEP = 200;
 
 export interface SessionPanelDeps {
+  access?: PanelAccess;
   /** The session's view (its kind, folder, computer, model), undefined for one this computer doesn't know. */
   view(id: string): SessionView | undefined;
   /** Whether `id` is a bot's conversation listed from its record while the runner's copy is still on the way: the reads
@@ -64,6 +87,12 @@ export function sessionPanelMethods(deps: SessionPanelDeps): Record<string, Meth
   /** Such a conversation: no view here yet, but it is coming. */
   const waiting = (id: string): boolean => deps.view(id) === undefined && deps.awaiting?.(id) === true;
   return {
+    [M.sessionFiles.name]: handler(M.sessionFiles, async ({ id, path, offset }, ctx) => {
+      const caller = requireUser(ctx, "browse a session folder");
+      if (!deps.access) throw new ContractError("refused", "This environment has no folder tree");
+      return sessionFolder(deps.access, viewOf(id), caller).read(path, offset);
+    }),
+
     [M.sessionDiff.name]: handler(M.sessionDiff, async ({ id }, ctx): Promise<SessionDiff> => {
       if (ctx.caller.kind === "plugin" && !(deps.grantsOf?.(ctx.caller.pluginId) ?? []).includes(DIFF_PLUGIN_CAPABILITY)) {
         throw new MethodError(MOSS_ERR.CAPABILITY_REFUSED, `${M.sessionDiff.name} needs the capability ${DIFF_PLUGIN_CAPABILITY} as well, which ${ctx.caller.pluginId}'s OK doesn't list`);
@@ -74,7 +103,12 @@ export function sessionPanelMethods(deps: SessionPanelDeps): Record<string, Meth
       if (v.root === undefined) return none("This session has no folder, so it has no changes to show.");
       const at = deps.localFolder(v.root);
       if ("reason" in at) return none(at.reason);
-      return folderDiff(at.path);
+      const phone = ctx.caller.kind === "user" && (ctx.caller.client === "ios" || ctx.caller.client === "android");
+      if (!phone) return folderDiff(at.path);
+      if (!deps.access) throw new ContractError("refused", "This environment has no folder tree");
+      const folder = sessionFolder(deps.access, v, ctx.caller);
+      if (!await folder.allowed("")) throw new ContractError("refused", "This session cannot read that folder");
+      return phoneDiff(await folderDiff(at.path, folder.allowed));
     }),
 
     [M.sessionOutputs.name]: handler(M.sessionOutputs, async ({ id, limit }) => {

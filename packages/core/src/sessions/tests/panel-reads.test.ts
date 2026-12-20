@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { SessionView } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../../contracts/session-host";
 import { DIFF_FILE_MAX_LINES, folderDiff } from "../diff";
-import { sessionPanelMethods } from "../panel-reads";
+import { phoneDiff, sessionPanelMethods } from "../panel-reads";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -145,6 +145,53 @@ describe("the session panels' reads", () => {
       connectorsOf: async () => ({ total: 3, needSignIn: 1 }),
     }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
   }
+
+  test("a large patch keeps its counts and fits the phone frame", () => {
+    const lines = Array.from({ length: 1200 }, () => ({ kind: "add" as const, text: "x".repeat(900) }));
+    const result = phoneDiff({ base: "main", target: "working tree", targets: [], files: [
+      { path: "long", status: "added", added: 1200, removed: 0, hunks: [{ header: "@@", lines }] },
+    ] });
+    expect(result.files[0]).toMatchObject({ added: 1200, tooLarge: true });
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(1024 * 1024);
+  });
+
+  test("the phone sees allowed folder entries and diffs, and never receives a ruled-out file", async () => {
+    const dir = repo();
+    const seen: string[] = [];
+    const phone = { caller: { kind: "user", client: "ios", device: "phone00000000000000" } } as const;
+    const root = "home/Studio/work";
+    const stat = (path: string) => ({
+      path, type: path === root ? "dir" as const : "file" as const, size: 3, modifiedAt: 123, executable: false,
+    });
+    const m = sessionPanelMethods({
+      home: dir, view: () => view(), history: () => [], length: () => 0, localFolder: () => ({ path: dir }),
+      access: {
+        self: "Studio",
+        refused: async (_, path) => path.endsWith("kept.txt") || path.endsWith("new.md") ? "private" : undefined,
+        tree: {
+          resolve: (path) => ({ computer: "Studio", path: join(dir, path.slice(root.length)), area: "home" }),
+          stat: async (path, opts) => {
+            expect(opts.noFollow).toBe(true);
+            if (path.endsWith("link")) throw new Error("link");
+            return stat(path);
+          },
+          list: async () => [stat(root + "/kept.txt"), stat(root + "/pic.bin")],
+          readPart: async (path, opts) => {
+            expect(opts.noFollow).toBe(true);
+            seen.push(path);
+            return { encoding: "base64", data: "YWJj" };
+          },
+        },
+      },
+    });
+    const files = (path: string) => m["session.files"]!({ id: "s_code", path, offset: 0 }, phone);
+    expect(await files("")).toEqual({ entries: [{ name: "pic.bin", folder: false }] });
+    for (const path of ["../other", "/other", "kept.txt", "link"]) await expect(files(path)).rejects.toBeDefined();
+    expect(await files("pic.bin")).toMatchObject({ data: "YWJj" });
+    expect(seen).toEqual([root + "/pic.bin"]);
+    const result = await m["session.diff"]!({ id: "s_code" }, phone) as { files: { path: string }[] };
+    expect(result.files.map((file) => file.path).sort()).toEqual(["gone.txt", "pic.bin"]);
+  });
 
   test("session.diff: the session's folder here; another environment's, or no folder, says why; an unknown session is not found", async () => {
     const dir = repo();

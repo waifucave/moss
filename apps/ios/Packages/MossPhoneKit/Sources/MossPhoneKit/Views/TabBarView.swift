@@ -36,7 +36,7 @@ struct ShardCreator: View {
                 if !model.loadedSettings {
                     ProgressView("Loading")
                 } else if !model.canSaveShard {
-                    Text("Connect to a computer that allows shard changes.").foregroundStyle(Theme.subtle)
+                    Text("Connect to an environment that allows shard changes.").foregroundStyle(Theme.subtle)
                 } else if changedElsewhere {
                     Button("Load the newer shard") { reset(model.shardDesign) }.buttonStyle(.bordered)
                 } else if failed {

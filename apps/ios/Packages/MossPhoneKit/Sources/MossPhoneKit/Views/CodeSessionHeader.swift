@@ -1,7 +1,21 @@
 import SwiftUI
 
 struct CodeSessionHeader: View {
+    @Environment(SessionsListModel.self) private var sessions
+    @State private var panel: CodePanel?
+    @State private var renaming = false
+    @State private var title = ""
+    @State private var failed = false
     let session: SessionControls
+
+    private func change(_ edit: SessionEdit) {
+        let id = session.row.id
+        Task {
+            do { try await sessions.organize(id, edit) }
+            catch { failed = true }
+        }
+    }
+
     let onBrowser: (() -> Void)?
     let siteIcon: String?
 
@@ -31,10 +45,22 @@ struct CodeSessionHeader: View {
             }
             Menu {
                 Section {
-                    Button("New session", systemImage: "square.and.pencil", action: session.create)
+                    Button("New thread", systemImage: "square.and.pencil", action: session.create)
                 }
                 Section(row.title ?? "Session") {
+                    Button(row.pinned == true ? "Unpin" : "Pin", systemImage: row.pinned == true ? "pin.slash" : "pin") {
+                        change(.pinned(row.pinned != true))
+                    }
+                    Button("Rename", systemImage: "pencil") {
+                        title = row.title ?? ""
+                        renaming = true
+                    }
                     Button("Copy session ID", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.id }
+                    Button("Archive", systemImage: "archivebox", role: .destructive) { change(.archived(true)) }
+                }
+                Section {
+                    Button("Changes", systemImage: "arrow.triangle.branch") { panel = .changes }
+                    Button("Files", systemImage: "folder") { panel = .files }
                 }
             } label: {
                 Image(systemName: "ellipsis").font(.body.bold()).frame(width: 44, height: 44)
@@ -42,6 +68,16 @@ struct CodeSessionHeader: View {
             }
             .menuOrder(.fixed).buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
         }
+        .sheet(item: $panel) { item in
+            CodePanelSheet(panel: item, session: row.id).environment(sessions)
+        }
+        .alert("Rename session", isPresented: $renaming) {
+            TextField("Title", text: $title)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { change(.title(title.trimmingCharacters(in: .whitespacesAndNewlines))) }
+                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.utf16.count > 200)
+        }
+        .alert("Couldn’t update the session", isPresented: $failed) { Button("OK") {} }
         .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 12)
         .accessibilityElement(children: .contain).accessibilityIdentifier("session-top")
     }

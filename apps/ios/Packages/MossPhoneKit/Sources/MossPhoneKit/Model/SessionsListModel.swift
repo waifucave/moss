@@ -47,6 +47,14 @@ public final class SessionsListModel {
     }
     public var needsYouCount: Int { sessions.reduce(0) { $0 + ($1.needsYou?.total ?? 0) } }
 
+    func changes(session: String) async throws -> SessionChanges { try await client.changes(session: session) }
+    func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
+        try await client.files(session: session, path: path, offset: offset)
+    }
+    public func organize(_ id: String, _ edit: SessionEdit) async throws {
+        try await client.organize(session: id, edit: edit)
+    }
+
     public func load() async {
         connection = await client.connectionState()
         do { sessions = try await client.sessions(); errorText = nil }

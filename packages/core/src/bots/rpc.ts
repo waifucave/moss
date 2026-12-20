@@ -514,6 +514,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
+    [M.sessionOrganize.name]: handler(M.sessionOrganize, async ({ id, edit }, ctx) => {
+      requireUser(ctx, "organize a session");
+      host.organize(id, edit);
+      return { ok: true as const };
+    }),
+
     [M.sessionSetIcon.name]: handler(M.sessionSetIcon, async ({ id, icon }, ctx) => {
       requireUser(ctx, "choose a session's icon");
       // Any session this computer knows, a copy of another computer's included (and a record bot's conversation still waiting for its copy).

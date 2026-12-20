@@ -184,8 +184,6 @@ public struct MossRoot: View {
     @State private var checked: Bool
     /// The face rail behind the open transcript.
     @State private var railOpen: Bool
-    @State private var railPictures = RailPictures()
-    @Environment(\.colorScheme) private var botScheme
     /// The link as the person sees it when the app is put away and comes back: the time the system grants, a dial at once on
     /// return, and the last state kept with a quiet line meanwhile.
     @State private var link: LinkKeeper
@@ -247,7 +245,6 @@ public struct MossRoot: View {
         notices.stopListening()
         link.stop()
         selectedID = nil
-        railPictures = RailPictures()
         searchTarget = nil
         railOpen = false
         showSearch = false
@@ -289,7 +286,7 @@ public struct MossRoot: View {
 
     private func botPage(_ host: PairedComputer) -> some View {
         SideDrawer(open: $railOpen, width: HostRail.width) {
-            HostRail(pictures: railPictures, model: bots, cards: cards, current: selectedID, metrics: metrics,
+            HostRail(model: bots, cards: cards, current: selectedID, metrics: metrics,
                      onPick: { select($0, on: host) },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
                      onNew: { railOpen = false; showNewBot = true },
@@ -336,10 +333,7 @@ public struct MossRoot: View {
     public var body: some View {
         Group {
             if let paired {
-                let previews = RailPictures.Request(bots: (bots.pinned + bots.others).prefix(16).map(\.bot),
-                                                    dark: botScheme == .dark, active: scenePhase == .active)
                 botPage(paired)
-                .task(id: previews) { await railPictures.preload(previews) }
                 #if DEBUG
                 .overlay(alignment: .bottom) {
                     if !real && FaceProbe.shared.enabled { FaceProbeLabel() }
@@ -615,18 +609,16 @@ public struct MossCodeRoot: View {
         SideDrawer(open: $sidebarOpen, fullWidth: true) {
             sessionsList(paired)
         } content: {
-            TabView(selection: $tab) {
-                Tab(value: CodeTab.home) {
-                    home(paired).toolbarVisibility(.hidden, for: .tabBar)
-                } label: { Image(systemName: "house").accessibilityLabel("Home") }
-                Tab(value: CodeTab.canvas) {
+            Group {
+                switch tab {
+                case .home:
+                    home(paired)
+                case .canvas:
                     NavigationStack {
                         SessionMap(sessions: sessions, client: client, open: openRow)
                             .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
                     }
-                    .toolbarVisibility(.hidden, for: .tabBar)
-                } label: { Image(systemName: "square.grid.2x2").accessibilityLabel("Canvas") }
-                Tab(value: CodeTab.environments) {
+                case .environments:
                     NavigationStack {
                         EnvironmentList(sessions: sessions, client: client, open: openRow, draft: newSession) { row in
                             newSession.typedFolder = ""
@@ -643,8 +635,7 @@ public struct MossCodeRoot: View {
                         .scrollEdgeEffectStyle(.soft, for: .bottom)
                         .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } } }
                     }
-                    .toolbarVisibility(.hidden, for: .tabBar)
-                } label: { Image(systemName: "desktopcomputer").accessibilityLabel("Environments") }
+                }
             }
             // Recreate only the cached native icon row on a design change.
             .transformEnvironment(\.phoneTabRow) { [tabShard] row in
@@ -658,6 +649,10 @@ public struct MossCodeRoot: View {
         .onChange(of: settings.shardDesign, initial: true) { _, value in
             ShardLibrary.shared.tabDesign = value
             tabShard = value
+        }
+        .environment(sessions)
+        .onChange(of: sessions.sessions.first { $0.id == path.last?.id }?.archived) { _, archived in
+            if archived == true { path = []; sidebarOpen = true }
         }
         .environment(\.personalShard, settings.shardDesign)
         .task {
