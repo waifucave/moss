@@ -626,6 +626,13 @@ const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e
 console.log(`${ids.length} stories`);
 // CI shares the work between legs (MOSS_GALLERY_SHARD=i/n, shard.mjs): this run shoots and checks only the (theme, story) pairs it owns.
 const shard = parseShard(process.env.MOSS_GALLERY_SHARD);
+// The card-stack stories also take real presses. Keep the two themes of each
+// stack on the same page so the restore press is checked on the next visit.
+for (const [position, id] of ids.entries()) {
+  if (id.startsWith("screen/cards-three-") && (ownsPosition(shard, position) || ownsPosition(shard, ids.length + position))) {
+    interactive.set(id, await openGallery(id));
+  }
+}
 if (shard.index === 1) {
   const timings = await page.locator('[data-story="materials/idle"] canvas').evaluate(canvas => {
     canvas.dispatchEvent(new Event("measure-materials"));
