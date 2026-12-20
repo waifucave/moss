@@ -1,4 +1,3 @@
-import { makeBot } from "../../../../packages/plugin-sdk/src/ui/faces/living-bots";
 import type { BotRow } from "../shared/view";
 
 export function currentBot(bots: BotRow[], selected?: string) {
@@ -17,7 +16,7 @@ export const gazes = {
 } as const;
 export const defaultGaze: keyof typeof gazes = "B";
 
-export function botPixels(filled: boolean, white: boolean, scale: 1 | 2, gaze = defaultGaze) {
+export function botPixels(filled: boolean, white: boolean, scale: 1 | 2, gaze: keyof typeof gazes = defaultGaze) {
   const size = 18 * scale;
   const pixels = new Uint8Array(size * size * 4);
   const [left, ly, right, ry] = gazes[gaze];

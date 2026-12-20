@@ -1,5 +1,6 @@
+import { MenuFlight, downImage, menuImage } from "../../../desktop/src/main/menu-flight";
 import { release } from "node:os";
-import { app, BrowserWindow, globalShortcut, nativeImage, nativeTheme, screen, Tray, type BrowserWindowConstructorOptions } from "electron";
+import { app, BrowserWindow, globalShortcut, nativeTheme, screen, Tray, type BrowserWindowConstructorOptions } from "electron";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MenuPreferences, MossView } from "../shared/view";
@@ -14,6 +15,8 @@ export class MenuPanel {
   private tray?: Tray;
   private registered?: string;
   private iconKey = "";
+  private opened = false;
+  private flight?: MenuFlight;
   private file = join(app.getPath("userData"), "bot-menu.json");
   private prefs: MenuPreferences = { enabled: true, shortcut: process.platform === "darwin" ? "Command+Option+Shift+M" : "Control+Alt+Shift+M", tip: true };
   private reduced = false;
@@ -73,13 +76,10 @@ export class MenuPanel {
     if (!this.prefs.enabled) return;
     const bot = currentBot(v.bots, this.prefs.selected);
     const lit = needsAttention(v.bots, this.pending() || v.cards.length > 0);
-    const dark = process.platform !== "darwin" && nativeTheme.shouldUseDarkColors;
-    const key = JSON.stringify([bot?.name, lit, dark]);
+    const dark = process.platform !== "darwin" && nativeTheme.shouldUseDarkColorsForSystemIntegratedUI;
+    const key = JSON.stringify([bot?.name, lit, dark, this.opened]);
     if (key === this.iconKey) return;
-    const bitmap = (scale: 1 | 2) => nativeImage.createFromBitmap(Buffer.from(botPixels(lit, dark, scale)), { width: 18 * scale, height: 18 * scale });
-    const image = bitmap(1);
-    image.addRepresentation({ scaleFactor: 2, buffer: bitmap(2).toPNG() });
-    if (process.platform === "darwin") image.setTemplateImage(true);
+    const image = this.opened ? downImage() : menuImage((white, scale) => botPixels(lit, white, scale));
     if (!this.tray) {
       try { this.tray = new Tray(image); } catch { return; }
       this.tray.on("click", () => {
@@ -121,6 +121,12 @@ export class MenuPanel {
     });
     if (process.platform !== "linux") w.setOpacity(0);
     this.wire(w);
+    const v = this.view();
+    const filled = needsAttention(v.bots, this.pending() || v.cards.length > 0);
+    this.flight = new MenuFlight(w, this.anchor, white => botPixels(filled, white, 2), open => {
+      this.opened = open;
+      if (this.tray && !this.tray.isDestroyed()) this.refresh();
+    });
     w.on("blur", () => {
       if (this.picking || this.motion.closing) return;
       this.lastBlur = Date.now();
@@ -128,6 +134,7 @@ export class MenuPanel {
     });
     w.on("closed", () => {
       this.motion.stop();
+      this.flight = undefined;
       this.window = undefined;
       this.picking = false;
     });
@@ -146,10 +153,12 @@ export class MenuPanel {
     if (!w || this.motion.closing || !Number.isFinite(height)) return;
     this.height = Math.max(100, Math.min(620, height));
     if (!w.isVisible()) {
-      this.draw(reduced);
-      w.show();
-      w.focus();
-      this.animate(false);
+      void this.flight?.start(reduced, () => {
+        this.draw(reduced);
+        w.show();
+        w.focus();
+        this.animate(false);
+      });
     }
     else if (this.motion.progress === 1) this.draw(false);
   }
@@ -161,6 +170,7 @@ export class MenuPanel {
     const { bounds, alpha } = panelFrame(item, target, this.motion.progress, reduced);
     const w = this.window!;
     w.setBounds(bounds);
+    this.flight?.paint(target, this.motion.progress);
     if (process.platform === "linux") w.webContents.send("moss:panel-alpha", alpha);
     else w.setOpacity(alpha);
   }

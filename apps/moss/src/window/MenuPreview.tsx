@@ -2,6 +2,7 @@
 // Chromium to inspect foreground contrast. Nothing here is loaded by the tray.
 import { useLayoutEffect, useRef } from "react";
 import { botPixels, defaultGaze, gazes } from "../main/bot-item";
+import { chevronPixels, markFrame, panelFrame, panelTarget } from "../../../../packages/app-release/src/menu-motion";
 import { MenuPanel } from "./MenuPanel";
 
 function Sample({ gaze, dark, lit, large }: { gaze: keyof typeof gazes; dark: boolean; lit: boolean; large: boolean }) {
@@ -21,6 +22,7 @@ function Sample({ gaze, dark, lit, large }: { gaze: keyof typeof gazes; dark: bo
 }
 
 export function MenuPreview({ scene }: { scene: string }) {
+  if (scene === "flight") return <FlightStrip />;
   if (scene === "marks") return <div style={{ width: 720, background: "#eeeeec", color: "#222", padding: 20 }}>
     <div style={{ fontSize: 20, fontWeight: 600, marginBottom: 10 }}>MOSS　 Menu bar</div>
     <div style={{ display: "flex", textAlign: "center" }}>
@@ -45,5 +47,43 @@ export function MenuPreview({ scene }: { scene: string }) {
     <div style={{ position: "absolute", top: 24, left: 70, backdropFilter: "blur(18px)", borderRadius: 16, overflow: "hidden" }}>
       <MenuPanel preview={scene} />
     </div>
+  </div>;
+}
+
+function SymbolImage({ down, size }: { down: boolean; size: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    const mask = down ? chevronPixels(false, 2) : botPixels(false, false, 2);
+    const ctx = ref.current!.getContext("2d")!;
+    const image = ctx.createImageData(36, 36);
+    for (let i = 0; i < mask.length; i += 4) {
+      image.data.fill(dark ? 255 : 0, i, i + 3);
+      image.data[i + 3] = mask[i + 3]!;
+    }
+    ctx.putImageData(image, 0, 0);
+  }, [down]);
+  return <canvas ref={ref} width={36} height={36} style={{ display: "block", width: size, height: size }} />;
+}
+
+// The renderer samples the actual motion functions at a right-edge placement.
+function FlightStrip() {
+  const item = { x: 298, y: 0, width: 28, height: 26 };
+  const target = panelTarget(item, { x: 10, y: 26, width: 340, height: 224 }, 190);
+  return <div style={{ display: "grid", gridTemplateColumns: "360px 360px" }}>
+    {[0, 54, 108, 180, 246, 360].map(ms => {
+      const t = ms / 360;
+      const { bounds, alpha } = panelFrame(item, target, t, false);
+      const sprite = markFrame(item, target, t);
+      return <div key={ms} style={{ height: 250, position: "relative", overflow: "hidden", background: "var(--list-bg)" }}>
+        <div style={{ display: "flex", padding: "4px 34px 4px 12px", justifyContent: "space-between", background: "var(--field)", fontSize: 12 }}>
+          {ms} ms<SymbolImage down={ms > 0} size={18} />
+        </div>
+        {ms > 0 && <div className={t < .79 ? "menu-travelling" : ""} style={{ position: "absolute", left: bounds.x, top: bounds.y, transformOrigin: "top left", transform: "scale(" + bounds.width / 340 + ")", opacity: alpha, background: "var(--bg)", borderRadius: 16 }}>
+          <MenuPanel preview="fern" />
+        </div>}
+        {ms > 0 && <div style={{ position: "absolute", left: sprite.x, top: sprite.y, opacity: sprite.opacity }}><SymbolImage down={false} size={sprite.width} /></div>}
+      </div>;
+    })}
   </div>;
 }

@@ -90,3 +90,16 @@ test("the panel grows up from a bottom tray and stays on its display", async () 
   expect(panelMaterial("linux", "6.1")).not.toHaveProperty("vibrancy");
   expect(panelMaterial("darwin", "25")).toHaveProperty("vibrancy", "popover");
 });
+
+test("the mark starts at the tray and lands on the face even when the panel hits the screen edge", async () => {
+  const { markFrame } = await import("../../../packages/app-release/src/menu-motion");
+  for (const x of [-1450, -900, -474]) {
+    const icon = { x, y: -300, width: 24, height: 24 };
+    const target = panelTarget(icon, { x: -1450, y: -276, width: 1000, height: 720 }, 190);
+    const first = markFrame(icon, target, 0);
+    const last = markFrame(icon, target, 1);
+    expect([first.x + 9, first.y + 9]).toEqual([x + 12, -288]);
+    expect([last.x + 17, last.y + 17]).toEqual([target.x + 170, target.y + 25]);
+    expect(last.opacity).toBe(0);
+  }
+});

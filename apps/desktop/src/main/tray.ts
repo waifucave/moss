@@ -4,6 +4,7 @@
 //
 // Its image is the moss (docs/moss-brand.md): macOS's menu-bar template, which the bar tints itself; on Windows
 // and Linux the shape in white on a dark taskbar and in dark on a light one, swapped when the theme changes.
+import { downImage } from "./menu-flight";
 import { trayAnchor } from "../../../../packages/app-release/src/menu-motion";
 import { shardPixels } from "../code-menu";
 import type { CodePanel } from "./code-panel";
@@ -25,6 +26,7 @@ export type TrayMenuBuilder<A> = (state: TrayState, actions: A) => MenuItemConst
 export class AppTray<A extends { open?(): void } = TrayActions> {
   private tray: Tray | undefined;
   private panel?: CodePanel;
+  private opened = false;
   private context?: Menu;
 
   withPanel(panel: CodePanel) {
@@ -45,7 +47,10 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
         if (process.platform !== "darwin") nativeTheme.on("updated", this.retint);
         this.tray.setToolTip(this.tooltip);
         if (this.panel) {
-          this.tray.on("click", () => { if (this.tray) this.panel?.toggle(trayAnchor(this.tray, screen)); });
+          this.tray.on("click", () => { if (this.tray) this.panel?.toggle(trayAnchor(this.tray, screen), open => {
+            this.opened = open;
+            this.retint();
+          }); });
           this.tray.on("right-click", () => this.tray?.popUpContextMenu(this.context));
         } else if (process.platform !== "darwin") this.tray.on("click", () => this.actions.open?.());
       }
@@ -58,6 +63,7 @@ export class AppTray<A extends { open?(): void } = TrayActions> {
   }
 
   private image(): Electron.NativeImage {
+    if (this.opened) return downImage();
     if (this.panel) {
       const mac = process.platform === "darwin";
       const shard = nativeImage.createFromBitmap(Buffer.from(shardPixels(!mac && darkTaskbar())), { width: 36, height: 36, scaleFactor: 2 });

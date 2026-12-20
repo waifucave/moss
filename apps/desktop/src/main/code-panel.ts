@@ -1,8 +1,9 @@
+import { MenuFlight } from "./menu-flight";
 import { release } from "node:os";
 import { basename, join } from "node:path";
 import { BrowserWindow, dialog, screen, type Rectangle } from "electron";
 import { PanelMotion, panelFrame, panelTarget, panelMaterial } from "../../../../packages/app-release/src/menu-motion";
-import { activeCode, type CodeView } from "../code-menu";
+import { shardPixels, activeCode, type CodeView } from "../code-menu";
 import { UI_PARTITION } from "./identity";
 import { webPreferences } from "./window";
 import { homeTreePathOf } from "./ui/tree-calls";
@@ -23,7 +24,7 @@ export class CodePanel {
 
   destroy() { this.window?.destroy(); }
 
-  toggle(item: Rectangle) {
+  toggle(item: Rectangle, swap: (open: boolean) => void) {
     if (Date.now() - this.blurred < 180) return;
     if (this.window) { this.closePanel?.(); return; }
     const area = screen.getDisplayMatching(item).workArea;
@@ -38,8 +39,11 @@ export class CodePanel {
     });
     if (process.platform !== "linux") win.setOpacity(0);
     const id = win.id;
+    const flight = new MenuFlight(win, item, shardPixels, swap);
     const paint = () => {
-      const frame = panelFrame(item, panelTarget(item, area, height), motion.progress, reduced);
+      const target = panelTarget(item, area, height);
+      const frame = panelFrame(item, target, motion.progress, reduced);
+      flight.paint(target, motion.progress);
       win.setBounds(frame.bounds);
       if (process.platform === "linux") win.webContents.send("moss:panel-alpha", frame.alpha);
       else win.setOpacity(frame.alpha);
@@ -78,10 +82,12 @@ export class CodePanel {
         reduced = a.reduced === true;
         height = Math.min(620, Math.max(100, a.height));
         if (!win.isVisible()) {
-          paint();
-          win.show();
-          win.focus();
-          motion.move(false, reduced, paint, () => {});
+          void flight.start(reduced, () => {
+            paint();
+            win.show();
+            win.focus();
+            motion.move(false, reduced, paint, () => {});
+          });
         } else if (motion.progress === 1) paint();
         return;
       }

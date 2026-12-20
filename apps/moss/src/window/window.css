@@ -468,3 +468,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .menu-setting { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid var(--line); }
 .menu-setting select { color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 4px; }
 .solid-panel .menu-bar-panel { background: var(--surface); border-radius: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .menu-face { transition: opacity 75ms ease-out; }
+}
+.menu-travelling .menu-face { opacity: 0; }
