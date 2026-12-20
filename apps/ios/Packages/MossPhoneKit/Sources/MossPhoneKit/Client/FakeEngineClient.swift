@@ -17,6 +17,7 @@ public actor FakeEngineClient: EngineClient {
         case paleRail
         case seenSpacing
         case headerFade
+        case bottomEdge
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         /// Not paired yet.
@@ -185,6 +186,11 @@ public actor FakeEngineClient: EngineClient {
                 if copy.role == .bot { copy.role = .agent }
                 return copy
             }
+        case .bottomEdge:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.bottomEdgeConversation(role: .bot)
+            conversations["c2"] = SampleData.bottomEdgeConversation(role: .agent)
         case .headerFade:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []

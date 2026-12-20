@@ -12,7 +12,7 @@ public struct ConversationScreen: View {
     @Environment(\.conversationScrollBy) private var scrollBy
     @Environment(\.botControls) private var botControls
     @Environment(\.sessionControls) private var sessionControls
-    @State private var headerEdge = TranscriptHeaderEdge()
+    @State private var edges = TranscriptEdges()
     @Environment(\.colorScheme) private var scheme
     private struct Portrait: Equatable {
         let look: String
@@ -75,7 +75,6 @@ public struct ConversationScreen: View {
         let seenID = model.seenMessageID
         let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
         ScrollViewReader { proxy in
-          VStack(spacing: 0) {
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
           // arrived after the scroll view took its first position would sit below the fold, heading first.
           Group {
@@ -151,7 +150,7 @@ public struct ConversationScreen: View {
                         .id("status")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
-                    Color.clear.frame(height: ChatRhythm.endGap - ChatRhythm.sameSpeaker - ChatRhythm.edge).id("end")
+                    Color.clear.frame(height: ChatRhythm.endGap - ChatRhythm.sameSpeaker).id("end")
                         .onScrollVisibilityChange(threshold: 0.5) { visible in
                             endVisible = visible
                             if visible {
@@ -166,7 +165,7 @@ public struct ConversationScreen: View {
                 .environment(\.replyInterface, replyInterface)
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
-                .background { TranscriptPan(edge: headerEdge).allowsHitTesting(false) }
+                .background { TranscriptPan(edge: edges).allowsHitTesting(false) }
                 .cardContent()
             }
             .accessibilityIdentifier("conversation-transcript")
@@ -174,7 +173,7 @@ public struct ConversationScreen: View {
                 ChatHeader(bar: BotTopBar(bot: topBot,
                     portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
                     waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
-                    working: model.turnLine != nil, edge: headerEdge, mood: botMood,
+                    working: model.turnLine != nil, edge: edges, mood: botMood,
                     onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
                     siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
             }
@@ -201,7 +200,6 @@ public struct ConversationScreen: View {
                     if end { unseenAnswer = false }
                 }
             }
-            // Leave a soft scroll edge inside the transcript, above the controls.
             // Let the scroll view resize in the keyboard transaction. Expanding cards keep their top.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
             .defaultScrollAnchor(followsEnd ? .bottom : .top, for: .sizeChanges)
@@ -260,60 +258,60 @@ public struct ConversationScreen: View {
                     proxy.scrollTo(id, anchor: .top)
                 }
             }
+            // Inset the resting position while keeping the full scroll surface behind the glass.
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                Color.clear.frame(height: ChatRhythm.edge).allowsHitTesting(false)
-            }
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
-
-            // Keep the jump target out of the reading area, even with a multiline composer.
-            if !atEnd, !endVisible, model.loaded, cards.loaded {
-                JumpToEnd(kind: jumpKind) {
-                    leftInitialPosition = true
-                    atEnd = true; unseenAnswer = false
-                    withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
-                }
-                .padding(.bottom, 8)
-                .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            }
-            PhoneBar(compactBottom: true) {
-                VStack(spacing: 6) {
-                    if let e = model.errorText {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.circle").accessibilityHidden(true).foregroundStyle(Theme.subtle)
-                            Text(e).font(.footnote).foregroundStyle(Theme.subtle)
-                            Spacer(minLength: 0)
-                            if model.failedSend != nil {
-                                // The button's own ink, not the line's grey: it is the thing to press.
-                                Button("Retry") { Task { await model.retry() } }
-                                    .font(.footnote.weight(.semibold)).buttonStyle(.bordered).controlSize(.small).tint(Theme.accent).foregroundStyle(.primary)
-                                    .frame(minHeight: 44)
+                VStack(spacing: 0) {
+                    if !atEnd, !endVisible, model.loaded, cards.loaded {
+                        JumpToEnd(kind: jumpKind) {
+                            leftInitialPosition = true
+                            atEnd = true; unseenAnswer = false
+                            withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
+                        }
+                        .padding(.bottom, 8)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    }
+                    PhoneBar(compactBottom: true) {
+                        VStack(spacing: 6) {
+                            if let e = model.errorText {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "exclamationmark.circle").accessibilityHidden(true).foregroundStyle(Theme.subtle)
+                                    Text(e).font(.footnote).foregroundStyle(Theme.subtle)
+                                    Spacer(minLength: 0)
+                                    if model.failedSend != nil {
+                                        // The button's own ink, not the line's grey: it is the thing to press.
+                                        Button("Retry") { Task { await model.retry() } }
+                                            .font(.footnote.weight(.semibold)).buttonStyle(.bordered).controlSize(.small).tint(Theme.accent).foregroundStyle(.primary)
+                                            .frame(minHeight: 44)
+                                    }
+                                }
+                                .padding(.horizontal, 20)
+                            }
+                            if model.gone {
+                                // Deleted on the computer: nothing to send to.
+                                EmptyView()
+                            } else if let q = model.question {
+                                // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
+                                QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
+                                                     onSkip: model.kind == .bot ? { drawn in await model.skipQuestion(drawn) } : nil)
+                                    // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
+                                    .id(q.callId)
+                            } else {
+                                ComposerView(model: model, placeholder: topBot.map { "Message " + $0.name } ?? model.placeholder)
                             }
                         }
-                        .padding(.horizontal, 20)
-                    }
-                    if model.gone {
-                        // Deleted on the computer: nothing to send to.
-                        EmptyView()
-                    } else if let q = model.question {
-                        // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
-                        QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
-                                             onSkip: model.kind == .bot ? { drawn in await model.skipQuestion(drawn) } : nil)
-                            // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
-                            .id(q.callId)
-                    } else {
-                        ComposerView(model: model, placeholder: topBot.map { "Message " + $0.name } ?? model.placeholder)
+                        .accessibilityElement(children: .contain)
+                        // Keep VoiceOver on the actual bar after the multiline editor folds.
+                        .contentShape(.accessibility, Rectangle())
+                        .accessibilityIdentifier("chrome-composer")
+                        .railBaseline("bottom")
+                        #if DEBUG
+                        .background { if KeyboardTrace.shared.enabled { KeyboardMarker(composer: true) } }
+                        #endif
                     }
                 }
-                .accessibilityElement(children: .contain)
-                // Keep VoiceOver on the actual bar after the multiline editor folds.
-                .contentShape(.accessibility, Rectangle())
-                .accessibilityIdentifier("chrome-composer")
-                .railBaseline("bottom")
-                #if DEBUG
-                .background { if KeyboardTrace.shared.enabled { KeyboardMarker(composer: true) } }
-                #endif
+                .environment(\.transcriptEdges, edges)
             }
-          }
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
           // ChatHeader and PhoneBar measure the window insets. Keep keyboard avoidance active.
           .ignoresSafeArea(.container, edges: .vertical)
           .animation(movement, value: atEnd)
@@ -446,7 +444,6 @@ extension EnvironmentValues {
 enum ChatRhythm {
     static let sameSpeaker: CGFloat = 4
     static let endGap: CGFloat = 16
-    static let edge: CGFloat = 8
     static let radius: CGFloat = 24
     static let horizontal: CGFloat = 16
     static let vertical: CGFloat = 13
