@@ -351,7 +351,7 @@ export function webTools(o: WebToolsOptions) {
     };
     try {
       const outcomes = await pool(items, WEB_FETCH_PARALLEL, (item) => fetchItem(item, { ...base, askedUrl: item.raw }));
-      const r = await assemble(outcomes, items, args.urls !== undefined && items.length > 1, topPrompt, model, ac.signal);
+      const r = await assemble(outcomes, items, args.urls !== undefined && (items.length > 1 || items[0]?.prompt !== undefined), topPrompt, model, ac.signal);
       if (r.isError === true) await removeWritten(written);
       return r;
     } catch (err) {
@@ -393,9 +393,10 @@ export function webTools(o: WebToolsOptions) {
       const oc = outcomes[i]!;
       if (oc.failed !== true) anyOk = true;
       const lines = [...oc.lines];
-      const prompt = multi ? undefined : (items[i]!.prompt ?? (items.length === 1 ? topPrompt : undefined));
+      const prompt = items[i]!.prompt ?? (multi ? undefined : topPrompt);
       if (prompt !== undefined && oc.doc !== undefined) {
         const reply = await readWith({ text: oc.doc.text, prompt }, model, signal);
+        if (multi) lines.push(`Answer for ${items[i]!.raw}`);
         lines.push(reply ?? READER_UNAVAILABLE_ITEM);
       } else if (prompt !== undefined && oc.imageOnly === true) {
         lines.push(`${items[i]!.raw} is an image file, saved above; there is no document to read for it.`);
@@ -407,7 +408,7 @@ export function webTools(o: WebToolsOptions) {
       const docs = outcomes.flatMap((oc) => oc.doc === undefined ? [] : [oc.doc]);
       if (docs.length > 0) {
         const reply = await readMulti(docs, topPrompt, model, signal);
-        sections.push(reply ?? READER_UNAVAILABLE_MULTI);
+        sections.push("Shared answer\n" + (reply ?? READER_UNAVAILABLE_MULTI));
       }
     }
     return { content: [{ type: "text", text: sections.join("\n\n") }, ...links], ...(anyOk ? {} : { isError: true }) };
