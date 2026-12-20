@@ -26,6 +26,13 @@ public struct BotFaceView: View {
     let size: CGFloat
     @State private var key = UUID().uuidString
     @State private var frame: FaceAnimator.Frame?
+    private var firstFrame: FaceAnimator.Frame?
+
+    func prepared(_ pose: FaceAnimator.Frame?) -> Self {
+        var copy = self
+        copy.firstFrame = pose
+        return copy
+    }
     let tracksScroll: Bool
     @State private var onScreen = false
     @Environment(\.colorScheme) private var scheme
@@ -67,7 +74,7 @@ public struct BotFaceView: View {
                                 playing: !Self.paused(reduceMotion: reduceMotion, onScreen: onScreen && !drawerPaused, active: scenePhase == .active),
                                 active: scenePhase == .active)
         Canvas { context, bounds in
-            guard let frame else { return }
+            guard let frame = frame ?? firstFrame else { return }
             let scale = min(bounds.width, bounds.height) / 1000
             context.scaleBy(x: scale, y: scale)
             context.concatenate(frame.transform)
@@ -98,6 +105,7 @@ public struct BotFaceView: View {
     private func animate(_ playback: Playback) async {
         guard playback.active else { return }
         let id = key
+        let interval = Self.frameInterval(mood: playback.mood)
         var last: Double?
         func draw(_ time: Double) async {
             let dt = min(1.5, max(0, time - (last ?? time)))
@@ -107,29 +115,18 @@ public struct BotFaceView: View {
                     dark: playback.dark, dt: dt), !Task.isCancelled, id == key else { return }
             frame = next
             #if DEBUG
-            FaceProbe.shared.record(id: id, dt: dt, active: playback.playing)
+            FaceProbe.shared.record(id: id, dt: dt, active: playback.playing, interval: interval)
             #endif
         }
 
-        // A still frame also warms the rail before its first reveal.
+        // Draw once even when motion is reduced.
         await draw(CACurrentMediaTime())
         guard playback.playing, !Task.isCancelled else { return }
-        let interval = Self.frameInterval(mood: playback.mood)
-        if interval >= 0.5 {
-            var next = ContinuousClock.now
-            while !Task.isCancelled {
-                next = next.advanced(by: .seconds(interval))
-                do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
-                await draw(CACurrentMediaTime())
-                if next < ContinuousClock.now.advanced(by: .seconds(-interval)) { next = .now }
-            }
-        } else {
-            let subscription = UUID()
-            defer { FaceDisplayClock.shared.stop(subscription) }
-            for await time in FaceDisplayClock.shared.ticks(subscription) {
-                if Task.isCancelled { return }
-                await draw(time)
-            }
+        let subscription = UUID()
+        defer { FaceDisplayClock.shared.stop(subscription) }
+        for await time in FaceDisplayClock.shared.ticks(subscription, interval: interval) {
+            if Task.isCancelled { return }
+            await draw(time)
         }
     }
 

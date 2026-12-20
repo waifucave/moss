@@ -106,14 +106,47 @@ struct HostRail: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.drawerFacesPaused) private var hidden
     @Namespace private var pick
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var portraits: [Portrait: FaceAnimator.Frame] = [:]
+
+    private struct Portrait: Hashable {
+        let name: String
+        let face: BotFaceSpec?
+        let dark: Bool
+        let mood: BotFaceView.Mood
+    }
+
+    private func portrait(_ row: BotRow, waiting: Bool) -> Portrait {
+        Portrait(name: row.bot.name, face: row.bot.face, dark: scheme == .dark,
+                 mood: (row.bot.state ?? .idle).mood(waiting: waiting, working: row.statusLine != nil, activity: model.activity[row.id]))
+    }
+
+    private func needsAttention(_ row: BotRow) -> Bool {
+        cards.cards.contains { ($0.bot == row.id || $0.session == row.bot.mainSession) && cards.note(for: $0) == nil }
+    }
+
+    private func prepare(_ keys: [Portrait]) async {
+        let wanted = Set(keys)
+        portraits = portraits.filter { wanted.contains($0.key) }
+        for key in keys where portraits[key] == nil {
+            guard !Task.isCancelled else { return }
+            let look = BotFaceView.look(name: key.name, face: key.face)
+            let pose = await FaceAnimator.shared.portrait(name: key.name, face: key.face, look: look,
+                                                          mood: key.mood.rawValue, dark: key.dark)
+            guard !Task.isCancelled else { return }
+            portraits[key] = pose
+        }
+    }
 
     private func face(_ row: BotRow) -> some View {
-        let waiting = cards.cards.contains { ($0.bot == row.id || $0.session == row.bot.mainSession) && cards.note(for: $0) == nil }
+        let waiting = needsAttention(row)
         let state = row.bot.state ?? .idle
-        let mood = state.mood(waiting: waiting, working: row.statusLine != nil, activity: model.activity[row.id])
+        let key = portrait(row, waiting: waiting)
         let selected = current == row.id
         return Button { onPick(row.bot) } label: {
-            BotFaceView(name: row.bot.name, face: row.bot.face, mood: mood, size: 40)
+            BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40)
+                .prepared(portraits[key])
                 .frame(width: 56, height: 56)
                 .overlay(alignment: .topTrailing) {
                     if waiting { Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.panel, lineWidth: 2)) }
@@ -145,44 +178,64 @@ struct HostRail: View {
     var body: some View {
         GeometryReader { geo in
             let frame = geo.frame(in: .global)
-            // Navigation toolbar controls can escape accessibilityHidden on the parent drawer.
-            if !hidden {
-            NavigationStack {
-                VStack(spacing: 0) {
-                    ScrollView {
-                        LazyVStack(spacing: 10) {
-                            ForEach(model.pinned + model.others) { row in face(row) }
-                        }.padding(.vertical, 8)
-                        .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: current)
-                    }
-                    .scrollIndicators(.hidden)
-                    .scrollEdgeEffectStyle(.soft, for: .vertical)
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        VStack(spacing: 4) {
-                            Button(action: onSearch) { Image(systemName: "magnifyingglass") }
-                                .buttonStyle(.plain)
-                                .railButton("Search bots and messages", id: "bot-search")
-                            Button(action: onSettings) { ProfileMark() }
-                                .buttonStyle(.plain)
-                                .railButton("Settings", id: "rail-settings")
+            let rows = model.pinned + model.others
+            let count = min(rows.count, Int(ceil(frame.height / 66)) + 1)
+            let keys = rows.prefix(count).map { portrait($0, waiting: needsAttention($0)) }
+            // Only immutable poses remain while closed. The toolbar must leave the
+            // hierarchy too, since its controls can escape accessibilityHidden.
+            ZStack {
+                Color.clear.accessibilityHidden(true)
+                if !hidden {
+                    NavigationStack {
+                        VStack(spacing: 0) {
+                            ScrollView {
+                                LazyVStack(spacing: 10) {
+                                    ForEach(rows) { row in face(row) }
+                                }.padding(.vertical, 8)
+                                .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: current)
+                            }
+                            .scrollIndicators(.hidden)
+                            .scrollEdgeEffectStyle(.soft, for: .vertical)
+                            .safeAreaInset(edge: .bottom, spacing: 0) {
+                                VStack(spacing: 4) {
+                                    Button(action: onSearch) { Image(systemName: "magnifyingglass") }
+                                        .buttonStyle(.plain)
+                                        .railButton("Search bots and messages", id: "bot-search")
+                                    Button(action: onSettings) { ProfileMark() }
+                                        .buttonStyle(.plain)
+                                        .railButton("Settings", id: "rail-settings")
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 6)
+                                .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["question-actions"] ?? metrics["bottom"] ?? frame.maxY - 22) - 22)))
+                                .background(Theme.panel)
+                            }
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 6)
-                        .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["question-actions"] ?? metrics["bottom"] ?? frame.maxY - 22) - 22)))
-                        .background(Theme.panel)
+                        .containerBackground(Theme.panel, for: .navigation)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .principal) {
+                                Button("New bot", systemImage: "plus", action: onNew)
+                                    .labelStyle(.iconOnly)
+                                    .accessibilityIdentifier("new")
+                            }
+                        }
                     }
-                }
-                .containerBackground(Theme.panel, for: .navigation)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .principal) {
-                        Button("New bot", systemImage: "plus", action: onNew)
-                            .labelStyle(.iconOnly)
-                            .accessibilityIdentifier("new")
-                    }
+                    .transition(.identity)
                 }
             }
+            .task(id: scenePhase == .active && hidden ? keys : nil) {
+                guard scenePhase == .active, hidden else { return }
+                await prepare(keys)
             }
+            #if DEBUG
+            .onChange(of: hidden) { _, closed in
+                if !closed && FaceProbe.shared.enabled {
+                    let ready = keys.filter { portraits[$0] != nil }.count
+                    FaceProbe.shared.railReady = "prepared=\(ready)/\(keys.count)"
+                }
+            }
+            #endif
         }
     }
 }
