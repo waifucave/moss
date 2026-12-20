@@ -340,6 +340,9 @@ public struct MossRoot: View {
                 #if DEBUG
                 .overlay(alignment: .bottom) {
                     if !real && FaceProbe.shared.enabled { FaceProbeLabel() }
+                    if !real, let page = launch.settingsTab, page.hasPrefix("reply-") {
+                        ReplyGallery(page: page)
+                    }
                 }
                 #endif
                 .task(id: paired.id) { bots.start() }
