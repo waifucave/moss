@@ -115,8 +115,10 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
         GeometryReader { page in
             let bottom = page.frame(in: .global).maxY
             let clearance = bounds.isEmpty ? 0 : min(24, max(0, bottom - bounds.maxY))
+            // The bar must participate in the page proposal. Giving the destination
+            // the entire window height first would put the bar below the window.
             content
-                .frame(width: page.size.width, height: page.size.height)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .environment(\.phoneTabTop, keyboard ? nil : bottom - clearance - 44)
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     if !keyboard {
@@ -124,6 +126,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                             .padding(.bottom, clearance)
                     }
                 }
+                .frame(width: page.size.width, height: page.size.height, alignment: .bottom)
         }
         .ignoresSafeArea(.container, edges: .bottom)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
