@@ -255,6 +255,86 @@ edit("crates/ui-egui/src/home.rs", [
   ["Join our Discord", "Join our community"],
 ], true);
 
+// --- 0005: the tool bar fits its panel at every width ---
+writeFileSync(join(root, "crates/ui-egui/src/moss_toolbar_fit_tests.rs"), `//! MOSS: the window's controls sit inside the panel at every width MOSS gives an editor
+//! (its column minimum 360, the 460 drawer, 700, and every 20 px up to 2000): nothing hangs
+//! past the panel's edge, in the hosted page or out of it.
+
+use std::sync::Arc;
+
+use craft::host::{AppInfo, Host, ManualJobs, ScriptedFiles, Wake};
+use egui::accesskit::Role;
+use egui_kittest::Harness;
+
+/// The panel widths MOSS gives an editor.
+fn widths() -> Vec<f32> {
+    let mut w = vec![360.0, 460.0, 700.0];
+    w.extend((360..=2000).step_by(20).map(|x| x as f32));
+    w
+}
+
+/// A one-page document with a proper xref table (as editing/tests.rs builds one).
+fn one_page_pdf() -> Vec<u8> {
+    let objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 300] >>", "<< /Type /Page /Parent 2 0 R >>"];
+    let mut out = b"%PDF-1.7\\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in objs.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\\n{o}\\nendobj\\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\\n0 {}\\n0000000000 65535 f \\n", objs.len() + 1).as_bytes());
+    for o in offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n \\n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\\n<< /Size {} /Root 1 0 R >>\\nstartxref\\n{xref}\\n%%EOF\\n", objs.len() + 1).as_bytes());
+    out
+}
+
+/// The app with the sample open, in a window \`width\` wide (as editing/tests.rs shows it).
+fn shown_at(width: f32) -> Harness<'static, crate::PdfCraftApp> {
+    let files = Arc::new(ScriptedFiles::held());
+    let jobs = Arc::new(ManualJobs::new());
+    let info = AppInfo { id: "pdfcraft", name: "PDF", version: env!("CARGO_PKG_VERSION") };
+    let host = Host::builder(info).jobs(jobs).files(files).build();
+    let (intake, _) = craft::platform::open::FileIntake::new(Wake::none());
+    let clipboard = craft::platform::clipboard::Clipboard::new(craft::platform::clipboard::EventClipboard::new(|| 0, |_| Ok(0)));
+    let watch = craft::platform::watch::FileWatch::new(Wake::none()).inline();
+    let services = crate::AppServices::new(Wake::none(), clipboard, None, None, intake, watch);
+    let mut h = Harness::builder().with_size(egui::vec2(width, 900.0)).build_eframe(move |cc| {
+        crate::PdfCraftApp::install_runtime(&cc.egui_ctx);
+        let mut app = crate::PdfCraftApp::with_host(Arc::new(host), services);
+        app.set_option(&cc.egui_ctx, "language", "en").unwrap();
+        app.open_bytes(&cc.egui_ctx, "sample.pdf", None, one_page_pdf()).expect("the sample opens");
+        app
+    });
+    h.run_steps(3);
+    h
+}
+
+#[test]
+fn every_control_sits_inside_the_panel_at_every_width() {
+    for w in widths() {
+        let mut h = shown_at(w);
+        let mut seen = 0usize;
+        for node in h.query_all_by(|n| n.role() == Role::Button) {
+            let r = node.rect();
+            if r.width() <= 0.0 || r.height() <= 0.0 {
+                continue;
+            }
+            seen += 1;
+            assert!(r.left() >= -0.5 && r.top() >= -0.5 && r.right() <= w + 0.5 && r.bottom() <= 900.5,
+                "canvas {w}: {:?} {:?} at ({:.0},{:.0})-({:.0},{:.0}) hangs past the panel", node.role(), node.label(), r.left(), r.top(), r.right(), r.bottom());
+        }
+        assert!(seen > 0, "canvas {w}: no controls were drawn");
+    }
+}
+`);
+
+edit("crates/ui-egui/src/lib.rs", [
+  ["mod frame_guard;", "#[cfg(test)]\nmod moss_toolbar_fit_tests;\nmod frame_guard;"],
+]);
+
 if (misses.length > 0) {
   console.log("[pdf-diff] MISSES:");
   for (const m of misses) console.log(`[pdf-diff] ${m}`);
