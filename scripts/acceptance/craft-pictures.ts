@@ -765,6 +765,10 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         // drawing (the file's own artwork, like Design's page), so its blue is printed, not judged.
         const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);
         say(`${name} drawn: ${drawn.line}`);
+        if (panel.key === "pdf") {
+          const definition = await inLayer<string>(ctx, panel.plugin, `(document.querySelector('[data-creative-panel=pdfcraft] canvas') || {}).dataset?.mossDefinition || "unread"`).catch(() => undefined);
+          say(`${name} definition=${definition ?? "unread"}`);
+        }
         if (panel.key === "pdf" && drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of ${panel.title} is blue`);
       }
       if (panel?.key === "sheets" && size !== undefined) {

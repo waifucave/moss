@@ -443,6 +443,16 @@ edit("crates/ui-egui/src/app.rs", [
 
 
 // --- 0010: the host theme is received and its accent stays neutral (regression test) ---
+edit("crates/ui-egui/src/moss.rs", [
+  [`pub fn neutral_visuals(ctx: &egui::Context) {`,
+   `pub fn neutral_visuals(ctx: &egui::Context) {
+    // Diagnostic for the picture job: whether a host theme definition is held this frame.
+    #[cfg(target_arch = "wasm32")]
+    if let Some(canvas) = eframe::web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("pdfcraft")) {
+        let state = if HOST.with_borrow(|slot| slot.is_some()) { "present" } else { "absent" };
+        canvas.set_attribute("data-moss-definition", state).ok();
+    }`],
+]);
 writeFileSync(join(root, "crates/ui-egui/src/moss.rs"), readFileSync(join(root, "crates/ui-egui/src/moss.rs"), "utf8") + `
 #[cfg(test)]
 mod tests {
