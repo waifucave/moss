@@ -1512,7 +1512,7 @@ export const computersModeFrom = (s: Settings | null | undefined): string | unde
 /** The tool surface is independent of the recorded environment routing mode. */
 export function toolTypeFrom(s: Settings | null | undefined, bot?: string): "normal" | "script" {
   const value = bot === undefined ? s?.toolTypes?.coding : s?.toolTypes?.bots?.[bot];
-  return value === "normal" ? "normal" : "script";
+  return value === "script" ? "script" : "normal";
 }
 
 /** Minor 5e (fix wave, pre-merge review): computer use (Phase 5 CU) gate — the ONE place

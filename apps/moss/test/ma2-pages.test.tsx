@@ -397,10 +397,10 @@ describe("Settings", () => {
     const r = render(h(BotPanel, { bot, onClose: () => {} }));
     await botTab(r, "model");
     const group = () => r.container.querySelector('[role=radiogroup][aria-label="Tool type"]');
-    expect(group()?.querySelector("[aria-checked=true]")?.textContent).toBe("Script tool");
-    await act(async () => { fireEvent.click([...group()!.querySelectorAll("button")].find((b) => b.textContent === "Normal tools")!); });
-    await until(() => group()?.querySelector("[aria-checked=true]")?.textContent === "Normal tools");
-    expect(callsOf(e, "settings.set")).toEqual([{ computer: "Studio", id: "bot:juniper.toolType", value: "normal" }]);
+    expect(group()?.querySelector("[aria-checked=true]")?.textContent).toBe("Normal tools");
+    await act(async () => { fireEvent.click([...group()!.querySelectorAll("button")].find((b) => b.textContent === "Script tool")!); });
+    await until(() => group()?.querySelector("[aria-checked=true]")?.textContent === "Script tool");
+    expect(callsOf(e, "settings.set")).toEqual([{ computer: "Studio", id: "bot:juniper.toolType", value: "script" }]);
     r.unmount();
   });
 

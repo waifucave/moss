@@ -99,12 +99,12 @@ describe("the settings window", () => {
 
   test("coding tool type has its own choice independent of attachment", () => {
     const onSetToolType = mock((_v: string) => undefined);
-    setup({ section: "devices", toolType: { title: "Tool type", value: "script", change: "yes",
+    setup({ section: "devices", toolType: { title: "Tool type", value: "normal", change: "yes",
       choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }] }, onSetToolType });
     const group = screen.getByRole("radiogroup", { name: "Tool type" });
-    expect(within(group).getByRole("radio", { name: "Script tool" }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(within(group).getByRole("radio", { name: "Normal tools" }));
-    expect(onSetToolType).toHaveBeenLastCalledWith("normal");
+    expect(within(group).getByRole("radio", { name: "Normal tools" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(group).getByRole("radio", { name: "Script tool" }));
+    expect(onSetToolType).toHaveBeenLastCalledWith("script");
   });
 
   test("every plain control sends its change through one door", () => {

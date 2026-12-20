@@ -79,10 +79,12 @@ describe("the settings list on a real daemon", () => {
     // How agents reach your other environments writes settings.json; the next read says so.
     await app.request("settings.set", { computer: "Studio", id: "computers.mode", value: "by-folder" });
     expect(JSON.parse(readFileSync(join(home, "settings.json"), "utf8")).computers?.mode).toBe("by-folder");
-    expect(here.entries.find((e) => e.id === "coding.toolType")?.value).toBe("script");
-    const changedTools = await app.request("settings.set", { computer: "Studio", id: "coding.toolType", value: "normal" });
-    expect(changedTools.result?.entry.value).toBe("normal");
-    expect(JSON.parse(readFileSync(join(home, "settings.json"), "utf8"))).toMatchObject({ computers: { mode: "by-folder" }, toolTypes: { coding: "normal" } });
+    expect(here.entries.find((e) => e.id === "coding.toolType")?.value).toBe("normal");
+    for (const value of ["script", "normal"]) {
+      const changedTools = await app.request("settings.set", { computer: "Studio", id: "coding.toolType", value });
+      expect(changedTools.result?.entry.value).toBe(value);
+      expect(JSON.parse(readFileSync(join(home, "settings.json"), "utf8"))).toMatchObject({ computers: { mode: "by-folder" }, toolTypes: { coding: value } });
+    }
 
     // The level: from the app, a raise to Fully automatic without confirmed is refused; a raise below it works.
     const refused = await app.request("settings.set", { computer: "Studio", id: "computer.level", value: "automatic" });

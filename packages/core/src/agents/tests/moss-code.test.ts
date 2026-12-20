@@ -71,8 +71,8 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
 const notification = (w: World) => w.parentInputs("task-notification")[0]?.input as { stopReason?: string; text?: string } | undefined;
 
 describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
-  test("the same coding session resumes on the chosen tool type at the next prompt", async () => {
-    let script = false;
+  test("a coding session starts in Script tool when chosen and resumes with Normal tools on the next prompt", async () => {
+    let script = true;
     const opened: boolean[] = [];
     const w = make(spawn, {
       execTool: (bot) => bot === undefined && script,
@@ -84,11 +84,17 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     });
     const ended = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended");
     await waitFor(() => ended().length === 1, "first turn");
-    script = true;
+    expect(opened).toEqual([true]);
+    script = false;
     await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
     await waitFor(() => ended().length === 2, "second turn");
     expect(ended().map((r) => r.end.reason)).toEqual(["end_turn", "end_turn"]);
-    expect(opened).toEqual([false, true]);
+    expect(opened).toEqual([true, false]);
+    script = true;
+    await w.host.sendUser(sessionId, { text: "once more", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => ended().length === 3, "third turn");
+    expect(ended()[2]!.end.reason).toBe("end_turn");
+    expect(opened).toEqual([true, false, true]);
   });
 
   test("a coding session's plugin child uses the bridge judge and reports to that session", async () => {

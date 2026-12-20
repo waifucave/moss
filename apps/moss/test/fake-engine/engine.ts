@@ -187,7 +187,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
   /** How agents reach other environments (`computers.mode`): attached unless a test sets it by folder. */
   let attachMode: "attached" | "by-folder" = "attached";
-  const toolType = { id: "bot:juniper.toolType", title: "Tool type", kind: "choice", choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }], value: "script", change: "yes" };
+  const toolType = { id: "bot:juniper.toolType", title: "Tool type", kind: "choice", choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }], value: "normal", change: "yes" };
   /** The lease `main.get` answers: held here unless a test (or a render scene's file) moves it. */
   let lease: Record<string, unknown> = o.lease ?? { main: FAKE_DEVICE, holder: FAKE_DEVICE, heldBy: { kind: "self" }, epoch: 1, expiresAt: null, refresher: FAKE_DEVICE, state: "held" };
   const leaseNow = (): Record<string, unknown> => {
