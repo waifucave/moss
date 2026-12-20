@@ -802,6 +802,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             await sleep(360);
           } else await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
           if (scene.name.startsWith("pair-chat-")) {
+            if (engine.view().pairing) { await engine.pairCancel(); await sleep(350); }
             const scan = scene.name === "pair-chat-start";
             const top = () => win.webContents.executeJavaScript('document.querySelector(".conversation__head")?.getBoundingClientRect().top') as Promise<number>;
             const before = await top();
@@ -828,11 +829,15 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
                 return r && { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
               })()`) as { x: number; y: number } | undefined;
               win.webContents.sendInputEvent({ type: "mouseMove", x: 2, y: 2 });
+              await sleep(150);
               if (point) win.webContents.sendInputEvent({ type: "mouseMove", ...point });
               await sleep(6300);
-              if (!first || first.detached || first !== sealed() || !await first.executeJavaScript(
+              const same = first && !first.detached && first.routingId === sealed()?.routingId && first.processId === sealed()?.processId;
+              const ready = same && await first.executeJavaScript(
                 'document.body.dataset.ready === "yes" && document.querySelectorAll(".pair-w").length === 4'
-              ).catch(() => false)) {
+              ).catch(() => false);
+              approvalReport += " | same frame " + Boolean(same) + ", ready " + Boolean(ready);
+              if (!ready) {
                 scriptFailed = true;
                 console.error("The device confirmation did not stay ready in its original frame");
               }
@@ -985,6 +990,34 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           const file = join(o.dir, sceneFile(scene.name, theme, size.name));
           writeFileSync(file, image.toPNG());
           written.push(file);
+          // A single real pointer press on the fake engine's Deny. No code or
+          // words are read and no device is approved. Record the guard's verdict.
+          if (scene.name === "pair-chat-words" && only === "pair-chat") {
+            const frame = win.webContents.mainFrame.framesInSubtree.find(f => !f.detached && f.url.startsWith("moss-sealed://card/card_pair_"));
+            const box = await win.webContents.executeJavaScript(`(() => {
+              const r = document.querySelector(".messages iframe[data-card-frame]")?.getBoundingClientRect();
+              return r && {x:r.x, y:r.y};
+            })()`);
+            const button = await frame?.executeJavaScript(`(() => {
+              const r = document.querySelector('.seal-button[data-kind="deny"]')?.getBoundingClientRect();
+              return r && {x:r.x+r.width/2, y:r.y+r.height/2};
+            })()`);
+            if (box && button) {
+              const point = {x:Math.round(box.x + button.x), y:Math.round(box.y + button.y)};
+              win.webContents.sendInputEvent({ type: "mouseMove", ...point });
+              await sleep(1200);
+              const from = o.logLines.length;
+              win.webContents.sendInputEvent({ type: "mouseDown", ...point, button: "left", clickCount: 1 });
+              await sleep(80);
+              win.webContents.sendInputEvent({ type: "mouseUp", ...point, button: "left", clickCount: 1 });
+              await sleep(800);
+              const lines = o.logLines.slice(from);
+              const uncovered = lines.some(l => l.includes("fresh report uncovered"));
+              const accepted = lines.some(l => l.includes("sealed: answer accepted"));
+              approvalReport += " | deny: " + (uncovered ? "visible" : "not visible") + ", accepted " + accepted;
+              if (!uncovered || !accepted) scriptFailed = true;
+            } else { scriptFailed = true; console.error("No dummy device action found"); }
+          }
           if (scene.jump) {
             if (!await pressOn("[data-jump]") || !await win.webContents.executeJavaScript(`(() => {
               const m = document.querySelector(".messages");
