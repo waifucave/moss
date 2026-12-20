@@ -388,6 +388,10 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
           sleep 3
           if [ -f "$marker" ]; then
             xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-hold-$appearance.png" || picture_failure=1
+            sleep 1
+            if [ -f "$marker" ]; then
+              xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-held-$appearance.png" || picture_failure=1
+            fi
           fi
           break
         fi

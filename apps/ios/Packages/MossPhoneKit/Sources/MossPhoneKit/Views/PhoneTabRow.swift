@@ -115,6 +115,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     let items: [(Choice, String, String)]
     let shardChoice: Choice?
     @Environment(\.pageBounds) private var bounds
+    @Environment(\.colorScheme) private var scheme
     @State private var keyboard = false
 
     func body(content: Content) -> some View {
@@ -129,9 +130,9 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     if !keyboard {
                         PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice)
-                            // Push the system track's near-black and near-white
-                            // tones to the page endpoints without drawing a thumb.
-                            .contrast(1.38)
+                            // UIKit's dark track uses a translucent fill. The same
+                            // contrast as light mode leaves a visible grey strip.
+                            .contrast(scheme == .dark ? 5 : 1.38)
                             .padding(.bottom, clearance)
                     }
                 }
