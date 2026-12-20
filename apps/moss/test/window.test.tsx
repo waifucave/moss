@@ -1187,6 +1187,7 @@ test("the menu composer sends to the selected bot through the conversation bridg
     expect(r.container.querySelector(".bubble")).toBeNull();
     expect(r.container.textContent).not.toContain("An earlier answer");
     expect(find("textarea")).not.toBeNull();
+    expect(find(".messages").style.display).toBe("none");
     await act(async () => { fireEvent.click(find(".menu-name")); });
     await act(async () => { fireEvent.click(find(".menu-bots button:last-child")); });
     expect(find(".menu-name").textContent).toBe("Kite");

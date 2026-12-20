@@ -241,6 +241,8 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
   const accent = useMemo<ColourName | undefined>(() => colourName(makeBot(props.bot.name, (face ?? {}) as Parameters<typeof makeBot>[1]).colorName), [props.bot.name, face?.shape, face?.color, face?.eyes, face?.temper]);
   useEffect(() => { if (turnLive) { clearTimeout(pressTimer.current); pressing.current = false; } }, [turnLive]);
   useEffect(() => () => clearTimeout(pressTimer.current), []);
+  // In the menu bar panel no messages are drawn; a card waiting on the person is a request, not a message, and still shows.
+  const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (
     <main className="conversation" data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
       {!props.compact && <header className="conversation__head">
@@ -259,7 +261,7 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
         </button>
       </header>}
       {props.strip}
-      <div className="messages" role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length} {...(props.compact ? { style: { display: "none" }, "aria-hidden": true } : {})}>
+      <div className="messages" role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>
         {older === "loading" ? <p className="messages__note" data-older-loading>Reading earlier messages…</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
         {state === "waiting" ? <p role="status" className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
