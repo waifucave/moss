@@ -83,7 +83,7 @@ describe("the frame's material and its bar", () => {
 
   test("the sidebar is a tint over the window's material, and a solid colour without one", () => {
     expect(decl(".cl-window__sidebar", "background")).toBe("var(--moss-plugin-moss-sidebar-solid)");
-    expect(decl(".cl-window[data-translucent] .cl-window__sidebar", "background")).toBe("transparent");
+    expect(decl(".cl-window[data-translucent] .cl-window__sidebar", "background")).toBe("var(--moss-plugin-moss-sidebar-tint)");
   });
 
   test("a page that fills the bar (page.bar) runs up under it, unless it stopped: the shell's own page then starts below the bar", () => {
