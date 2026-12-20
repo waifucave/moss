@@ -645,6 +645,10 @@ export const SCENES: readonly Scene[] = [
 
 /** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  if (only === "face-asleep") return [
+    { name: "face-asleep-panel", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: FACE_CHECK },
+    { name: "face-asleep-list", go: { bot: "onyx", botPanel: false, panel: false, strip: false } },
+  ];
   // The dedicated fixture has a saved capsule face. The shape row previews it on every body.
   if (only === "face-capsule") return [{
     name: only, go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false },
@@ -849,6 +853,31 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             }
           }
           const image = await win.webContents.capturePage(scene.go.menu === "flight" ? { x: 0, y: 0, width: 720, height: 750 } : scene.go.menu === "marks" ? { x: 0, y: 0, width: 720, height: 440 } : scene.go.menu ? { x: 0, y: 0, width: 480, height: scene.go.menu === "fern" ? 240 : 570 } : undefined);
+          // Check the saved pixels first, then read the canvas. A canvas readback before
+          // capture could itself flush a pending paint. The narrow panel covers the list.
+          if ((scene.name === "face-capsule" || scene.name.startsWith("face-asleep-")) &&
+              (size.name !== "narrow" || scene.name === "face-asleep-list")) {
+            const where = size.name === "narrow" ? ".conversation__head" : "[data-bot-row=onyx]";
+            const sample = await win.webContents.executeJavaScript(`(() => {
+              const c = document.querySelector('${where} canvas[data-face="Onyx"][data-mood=asleep]');
+              if (!c) return null;
+              const r = c.getBoundingClientRect();
+              const data = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+              let opaque = 0;
+              for (let i = 3; i < data.length; i += 4) if (data[i] > 128) opaque++;
+              return { x: r.x + r.width / 4, y: r.y + r.height / 4, w: r.width / 2, h: r.height / 2,
+                coverage: opaque / (c.width * c.height) };
+            })()`) as { x: number; y: number; w: number; h: number; coverage: number } | null;
+            // Onyx is lime. Its green channel stands clear of the weakest channel
+            // even through the settings backdrop. A bare sidebar is neutral.
+            const channels = sample ? meanOf(image, image.getSize().width / size.width, sample) : [0, 0, 0];
+            const green = channels[1]! - Math.min(channels[0]!, channels[2]!);
+            approvalReport += ` | Onyx canvas ${((sample?.coverage ?? 0) * 100).toFixed(1)}% opaque, captured green margin ${green.toFixed(1)}`;
+            if (!sample || sample.coverage < 0.12 || green < 12) {
+              scriptFailed = true;
+              o.log(`render: ${scene.name} ${theme} ${size.name}: missing sleeping face${approvalReport}`);
+            }
+          }
           if (menuCard) {
             const layout = await cardLayout(win);
             const ink = cardInk(image, layout, theme === "dark");

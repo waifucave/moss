@@ -472,6 +472,21 @@ function eyeNow(B, S, side, boost) {
   return p;
 }
 
+// Keep the closed ink eyes distinct even on a dark custom body. Limit the dark
+// fade and lift only the colours that would fall below 120 on the 0–255 luma scale.
+// Blend from the original colour so entering and leaving sleep is continuous.
+function sleepFill(color, surface, dim, dark) {
+  const rgb = rgbOf(color);
+  if (!dark) return toward(rgb, surface, dim * 0.4);
+  const target = rgb.map((v, i) => mix(v, surface[i], 0.12));
+  const luma = 0.2126 * target[0] + 0.7152 * target[1] + 0.0722 * target[2];
+  if (luma < 120) {
+    const lift = (120 - luma) / (255 - luma);
+    for (let i = 0; i < 3; i++) target[i] = mix(target[i], 255, lift);
+  }
+  return toward(rgb, target, dim);
+}
+
 /** How the body sits this instant: its colour, and the move that carries it (and the eyes) from rest. */
 function bodyNow(B, S, view) {
   const Y = S.yaw + S.spin, slow = S.dim > 0.5;
@@ -479,7 +494,7 @@ function bodyNow(B, S, view) {
   const sq = S.squash - 0.07 * S.slump + 0.035 * S.perk;
   const surface = rgbOf(/^#[0-9a-f]{6}$/i.test(view.surface || '') ? view.surface : view.dark ? '#20254A' : '#FFFFFF');
   return {
-    fill: S.dim > 0.01 ? toward(rgbOf(B.color), surface, S.dim * (view.dark ? 0.28 : 0.4)) : B.color,
+    fill: S.dim > 0.01 ? sleepFill(B.color, surface, S.dim, view.dark) : B.color,
     x: 500 + B.ax * 0.05 * Math.sin(S.yaw), y: B.foot - S.hop * HOP, roll: S.roll,
     sx: (1 - sq * 0.72) * (1 - 0.05 * Math.abs(Math.sin(Y))), sy: (1 + sq) * (1 + breath),
   };

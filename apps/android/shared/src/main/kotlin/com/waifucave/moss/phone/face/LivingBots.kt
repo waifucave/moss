@@ -478,8 +478,19 @@ object LivingBots {
     }
 
     private fun rgbOf(hex: String) = intArrayOf(1, 3, 5).map { hex.substring(it, it + 2).toInt(16) }
-    private fun toward(from: List<Int>, to: List<Int>, t: Double) =
+    private fun toward(from: List<Int>, to: List<Double>, t: Double) =
         "rgb(" + from.indices.joinToString(",") { i -> floor(from[i] + (to[i] - from[i]) * t + 0.5).toInt().toString() } + ")"
+
+    // Match the kit's sleep fade, including the floor for dark custom bodies.
+    private fun sleepFill(color: String, surface: List<Int>, dim: Double, dark: Boolean): String {
+        val rgb = rgbOf(color)
+        if (!dark) return toward(rgb, surface.map { it.toDouble() }, dim * 0.4)
+        val target = rgb.mapIndexed { i, v -> v + (surface[i] - v) * 0.12 }
+        val luma = 0.2126 * target[0] + 0.7152 * target[1] + 0.0722 * target[2]
+        if (luma >= 120) return toward(rgb, target, dim)
+        val lift = (120 - luma) / (255 - luma)
+        return toward(rgb, target.map { it + (255 - it) * lift }, dim)
+    }
 
     /** One frame of a bot as plain numbers in a 1000 by 1000 square (the kit's `poseOf`). */
     class Pose(val fill: String, val outline: List<DoubleArray>, val foot: Double, val x: Double, val y: Double, val roll: Double,
@@ -490,7 +501,7 @@ object LivingBots {
         val breath = (if (slow) 0.024 else 0.012) * sin((S.t * TAU) / (B.breathSeconds * (if (slow) 1.6 else 1.0)))
         val sq = S.squash - 0.07 * S.slump + 0.035 * S.perk
         val surf = rgbOf(if (surface != null && HEX.matches(surface)) surface else if (dark) "#20254A" else "#FFFFFF")
-        val fill = if (S.dim > 0.01) toward(rgbOf(bodyColor), surf, S.dim * (if (dark) 0.28 else 0.4)) else bodyColor
+        val fill = if (S.dim > 0.01) sleepFill(bodyColor, surf, S.dim, dark) else bodyColor
         val eyes = ArrayList<DoubleArray>()
         if (px >= 12) for (side in intArrayOf(-1, 1)) {
             val p = eyeNow(B, S, side, boostFor(px)) ?: continue

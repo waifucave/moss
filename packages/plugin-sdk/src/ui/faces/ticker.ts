@@ -481,11 +481,19 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
         handleOf.delete(canvas);
         watcher?.unobserve(canvas);
         resizer?.unobserve(canvas);
+        canvas.removeEventListener("contextrestored", onRestored);
         canvas.removeEventListener("click", onTap);
         if (mounted.size === 0) stopLoop();
       },
     };
 
+    // Restoring a 2D context clears its bitmap. A settled reduced-motion face
+    // has no next tick to replace it, so request one paint without restarting motion.
+    const onRestored = () => {
+      h.dirty = true;
+      schedule(clock.now());
+    };
+    canvas.addEventListener("contextrestored", onRestored);
     const onTap = () => h.poke();
     if (!labelled) canvas.setAttribute("aria-label", h.bot.seed);
     if (options.tap) canvas.addEventListener("click", onTap);
