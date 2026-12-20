@@ -23,7 +23,7 @@ function Sample({ gaze, dark, lit, large }: { gaze: keyof typeof gazes; dark: bo
 
 export function MenuPreview({ scene }: { scene: string }) {
   if (scene === "flight") return <FlightStrip />;
-  if (scene === "marks") return <div style={{ width: 720, background: "#eeeeec", color: "#222", padding: 20 }}>
+  if (scene === "marks") return <div style={{ width: 720, background: "var(--list-bg)", color: "var(--text)", padding: 20 }}>
     <div style={{ fontSize: 20, fontWeight: 600, marginBottom: 10 }}>MOSS　 Menu bar</div>
     <div style={{ display: "flex", textAlign: "center" }}>
       {(["A", "B", "C"] as const).map(gaze => <div key={gaze} style={{ flex: 1 }}>
