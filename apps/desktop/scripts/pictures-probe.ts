@@ -329,11 +329,11 @@ async function shoot(cdp: Cdp, nn: string, scene: string, ensure?: () => Promise
 
 /** A README picture: the window at 1280x820, light, `<scene>.png`, and the words of every document of the window beside it in
  *  `<scene>.txt` (read at the same moment). A leak is said (`README LEAK`) and listed in README-LEAKS.txt. */
-async function shootReadme(cdp: Cdp, scene: string, ensure?: () => Promise<void>): Promise<void> {
+async function shootReadme(cdp: Cdp, scene: string, ensure?: () => Promise<void>, scheme: "light" | "dark" = "light"): Promise<void> {
   const root = await rootDoc(cdp);
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false }, root.session).catch(() => undefined);
-  await emulate(cdp, "light");
-  await layGround(cdp, "light");
+  await emulate(cdp, scheme);
+  await layGround(cdp, scheme);
   await sleep(900);
   if (ensure !== undefined) await ensure();
   await cdp.evaluate(root.session, "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))").catch(() => undefined);
@@ -360,7 +360,7 @@ async function shootReadme(cdp: Cdp, scene: string, ensure?: () => Promise<void>
     say(line);
     writeFileSync(join(OUT, file), `${line}\n`, { flag: "a" });
   }
-  say(`pictured ${scene} (light, 1280x820)`);
+  say(`pictured ${scene} (${scheme}, 1280x820)`);
 }
 
 /** A surface the window's process draws in a window of its own (the island, the pill): its page at its own size, on an opaque
@@ -523,6 +523,40 @@ export async function run(ctx: Ctx): Promise<void> {
   mkdirSync(join(userHome, ".acceptance"), { recursive: true });
   writeFileSync(join(userHome, ".acceptance", "story_of_egypt.md"), "# Notes\n\nThe river rose each year.\nThe farmers waited.\nThen the fields were green.\n");
   const table = scripts({ web, api, mobile });
+  const sizes: Script = {
+    phrase: "Which bundles grew the most in the last release?",
+    title: "Compare bundle sizes",
+    reply: [
+      "The editor accounts for 42 of the 50 KB increase. I’d start with its syntax highlighter.",
+      "",
+      "```openui-lang",
+      'root = Card([title, totals, files, actions])',
+      'title = CardHeader("Bundle sizes", "Production build · compressed")',
+      'totals = Stack([Stat("Previous", "280 KB"), Stat("Current", "330 KB"), Stat("Change", "+18%")], "row")',
+      'files = Table(["Bundle", "Previous", "Current", "Change"], [["Editor", "120 KB", "162 KB", "+42 KB"], ["Dashboard", "96 KB", "106 KB", "+10 KB"], ["Shared", "64 KB", "62 KB", "−2 KB"]])',
+      'actions = Buttons([Button("Inspect editor imports", null, "primary"), Button("Show all bundles")])',
+      "```",
+    ].join("\n"),
+  };
+  const budget: Script = {
+    phrase: "Help me set a bundle size budget for the editor.",
+    title: "Editor build budget",
+    reply: [
+      "The editor is at 162 KB. A 150 KB limit would flag the current build.",
+      "",
+      "```openui-lang",
+      '$limit = 150',
+      '$mode = "warn"',
+      '$format = "gzip"',
+      'root = Card([form])',
+      'form = Form("Bundle budget", [limit, format, mode], Buttons([Button("Draft the check", null, "primary"), Button("Show an example")]))',
+      'limit = FormControl("Size limit (KB)", Slider("limit", 100, 200, 5, $limit))',
+      'format = FormControl("Compression", Select("format", [Option("gzip", "Gzip"), Option("brotli", "Brotli")], "Format", $format))',
+      'mode = FormControl("When over budget", RadioGroup("mode", [Option("warn", "Warn only"), Option("fail", "Fail the build")], $mode))',
+      "```",
+    ].join("\n"),
+  };
+  table.push(sizes, budget);
 
   // The relay takes the fake's own port (the engine's settings already name it): a fake of this run's own answers behind it.
   const upstream = startFakeAnthropic({ key: ctx.dummyKey, writePath: join(userHome, ".acceptance", "w.txt"), writeContent: "x\n", slowHoldMs: 15 * 60_000 });
@@ -562,6 +596,10 @@ export async function run(ctx: Ctx): Promise<void> {
     await until("the window's shell", 120_000, () => docWith(cdp, ".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
     const guide = await until("the setup guide", 60_000, () => docWith(cdp, "[data-moss-welcome-step]")).catch(() => undefined);
     if (guide === undefined) { say("01: no setup guide showed on the fresh home"); await shoot(cdp, "01", "first-open"); return; }
+    if (README && await docWith(cdp, "[data-moss-welcome=begin]")) {
+      await press(cdp, "Skip for now", "[data-moss-welcome=skip]");
+      return;
+    }
     await until("the guide's provider list", 60_000, () => docWith(cdp, "[data-moss-provider]")).catch(() => say("01: the guide listed no provider within 60 s"));
     await sleep(1_500);
     await shoot(cdp, "01", "first-open-guide");
@@ -738,6 +776,29 @@ export async function run(ctx: Ctx): Promise<void> {
   });
 
   if (README) {
+    await escape(cdp);
+    const id = await start(web, sizes.phrase);
+    await turnEnded(id, 1);
+    await openSession(id);
+    const answer = await until("the visual reply in the coding transcript", 30_000, () => docWith(cdp, ".cl-conv-ui__table", "Editor"));
+    for (const scheme of ["light", "dark"] as const) {
+      await shootReadme(cdp, "readme-openui-transcript-" + scheme, async () => {
+        await cdp.evaluate(answer.session, "document.querySelector('.cl-conv-ui__card').scrollIntoView({block:'nearest'})");
+        await sleep(350);
+      }, scheme);
+    }
+    const form = await start(web, budget.phrase);
+    await turnEnded(form, 1);
+    await openSession(form);
+    const options = await until("the budget choices", 30_000, () => docWith(cdp, ".cl-conv-ui__form", "Warn only"));
+    await shootReadme(cdp, "readme-openui-choices-light");
+    await press(cdp, "Fail the build", '.cl-conv-ui input[value="fail"]');
+    await until("the selected budget option", 8_000, () => docWith(cdp, '.cl-conv-ui input[value="fail"]:checked'));
+    for (const scheme of ["light", "dark"] as const) {
+      await shootReadme(cdp, "readme-openui-selected-" + scheme, async () => {
+        await cdp.evaluate(options.session, "document.querySelector('.cl-conv-ui__form').scrollIntoView({block:'nearest'})");
+      }, scheme);
+    }
     say(`README pictures (${shots.length}): ${shots.join(" ")}`);
     relay.stop();
     upstream.close();
