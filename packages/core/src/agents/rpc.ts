@@ -130,6 +130,12 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       parse(AGENTS_METHODS.agentDefinitions, raw);
       return { definitions: o.definitions?.() ?? [] };
     },
+    [AGENTS_METHODS.agentFinishProject.name]: async (raw, ctx) => {
+      const { session } = parse(AGENTS_METHODS.agentFinishProject, raw);
+      if (ctx.caller.kind !== "user" || ctx.caller.client !== "app" || isPhoneCaller(ctx.caller)) throw new ContractError("refused", "Finish the project in MOSS Code.");
+      await o.manager.finishProject(session);
+      return { ok: true };
+    },
     [AGENTS_METHODS.agentStart.name]: async (raw, ctx) => {
       const p = parse(AGENTS_METHODS.agentStart, raw);
       if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the user starts a coding session");
@@ -219,7 +225,7 @@ export function lateAgentMethods(
     if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}) })));
     return m;
   };
-  const names = [AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
+  const names = [AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.agentFinishProject.name, ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
   return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: { caller: Caller }) => {
     const a = agents();
     if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this environment yet: try again in a moment");

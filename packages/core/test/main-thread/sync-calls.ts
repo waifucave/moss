@@ -189,6 +189,7 @@ export const MAIN_ENTRY = "daemon.ts";
  *  main thread. The order is the one a reason names when several reach a file. */
 export const OFF_MAIN_ENTRIES: readonly { file: string; what: string }[] = [
   { file: "runtime-sdk/embedded-worker-entry.ts", what: "the embedded session worker" },
+  { file: "runtime-sdk/project-keys-worker.ts", what: "the project keys and member setup worker" },
   { file: "runtime-sdk/runtime-workflow-worker-entry.ts", what: "the runtime workflow worker process" },
   { file: "workflows/subprocess-entry.ts", what: "the workflow worker process" },
   { file: "plugin-host/process-main.ts", what: "the plugin host process" },

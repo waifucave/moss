@@ -68,3 +68,27 @@ test("a project keeps ordinary coding sessions, their graph and reports across t
     } finally { await restored.close(); }
   } finally { await w.close(); }
 }, 60_000);
+
+test("Finish project stops just the idle lead, preserving ordinary sessions and direct messages", async () => {
+  const w = new World({ durableHost: true, script: [[{ say: "Ready." }], [{ say: "All checked." }]] });
+  try {
+    const methods = agentMethods({ manager: w.manager, backends: () => [w.backend], computer: "Studio", localDevice: () => "a".repeat(32) });
+    const app = { caller: { kind: "user", client: "app" } } as const;
+    const { session } = await methods["agent.start"]!({
+      projectName: "Store", computer: "Studio", root: "home/Studio/project1", backend: "fake", prompt: "Coordinate",
+    }, app) as { session: string };
+    await waitFor(() => w.host.get(session)?.status === "idle", "the first answer");
+    const { sessionId } = await w.manager.start({
+      caller: { kind: "project", session }, backend: "fake", root: "home/Studio/project1", title: "Catalog", prompt: "Check",
+    });
+    await waitFor(() => w.host.history(session).some((r) => r.type === "input" && r.input.from === "task-notification") && w.host.get(session)?.status === "idle", "the summary");
+    expect(await methods["agent.finishProject"]!({ session }, app)).toEqual({ ok: true });
+    expect(w.host.get(session)?.status).toBe("stopped");
+    expect(w.host.get(session)?.project).toBeUndefined();
+    expect(w.host.get(sessionId)?.project).toBeUndefined();
+    await w.host.sendUser(sessionId, { device: "studio", clientMessageId: "direct", sentAt: w.clock.now(), text: "Check again" });
+    await waitFor(() => w.host.get(sessionId)?.status === "idle", "the independent turn");
+    expect(w.host.history(sessionId).some((r) => r.type === "turn_ended" && r.end.text === "All checked.")).toBe(true);
+    expect(w.host.history(session).filter((r) => r.type === "input" && r.input.from === "task-notification")).toHaveLength(1);
+  } finally { await w.close(); }
+}, 60_000);

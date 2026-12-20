@@ -442,3 +442,28 @@ function refusingDial(t: LinkTransport, how: "revoked" | "unpaired" = "revoked",
     },
   });
 }
+
+test("a project member on a paired environment reports back, then a message fails immediately while it is off", async () => {
+  const p = make({ windowMs: 500, a: { durableHost: true, script: [[{ say: "Delegating." }], [{ say: "Received." }]] },
+    b: { script: [[{ say: "Catalog ready." }]] } });
+  const { sessionId } = await p.a.manager.start({ caller: { kind: "user", device: "studio", clientMessageId: "initial" },
+    backend: "fake", root: "home/Studio/project1", projectName: "Store", prompt: "Check the catalog" });
+  await waitFor(() => p.a.host.get(sessionId)?.status === "idle", "lead ready");
+  const bridge = p.a.manager.bridgeHandlers();
+  const created = await bridge.call(sessionId, { callId: "create", tool: "ProjectCreate", input: {
+    role: "API", brief: "Check catalog", folder: "home/Laptop/project1",
+  } });
+  if (created.isError) throw new Error((created.content[0] as { text: string }).text);
+  const { member } = JSON.parse((created.content[0] as { text: string }).text);
+  await waitFor(() => p.a.host.history(sessionId).some((r) => r.type === "input" && r.input.from === "task-notification" && r.input.text === "Catalog ready."), "the remote member's report");
+  expect(p.a.host.get(member)).toMatchObject({ kind: "coding", computer: "Laptop", project: { id: sessionId } });
+  p.net.partition(STUDIO, LAPTOP);
+  await waitFor(() => p.peersA.isDown(LAPTOP), "the link going down");
+  await Bun.sleep(600);
+  const at = Date.now();
+  const send = await bridge.call(sessionId, { callId: "send", tool: "ProjectMessage", input: { member, message: "Next check" } });
+  expect(Date.now() - at).toBeLessThan(500);
+  expect(send).toMatchObject({ isError: true, content: [{ text: "Not delivered: Laptop is off." }] });
+  expect(p.a.host.history(member).filter((r) => r.type === "input")).toHaveLength(1);
+  p.net.heal(STUDIO, LAPTOP);
+});

@@ -614,9 +614,16 @@ export class AgentManager {
     };
   }
 
+  async finishProject(id: string): Promise<void> {
+    const host = this.#o.host;
+    if (!host.finishProject || host.get(id)?.computer !== this.#o.computer) throw new ContractError("refused", "Finish this project on its original environment.");
+    await host.finishProject(id);
+  }
+
   async start(req: AgentRequest): Promise<{ sessionId: string; transcript: string }> {
-    const computer = req.computer ?? this.#o.computer;
-    if ((req.projectName !== undefined || req.caller.kind === "project") && computer !== this.#o.computer) {
+    const folder = req.caller.kind === "project" ? this.#o.tree.resolve(req.root) : undefined;
+    const computer = req.computer ?? (folder?.area === "home" ? folder.computer : this.#o.computer);
+    if (req.projectName !== undefined && computer !== this.#o.computer) {
       throw new ContractError("refused", "Start a project on the environment that holds its folder.");
     }
     // On another computer, that computer's backends, root, fence and level apply (remote.ts).
@@ -705,7 +712,10 @@ export class AgentManager {
   /** `Agent` on another computer (remote.ts): that computer opens the agent first, checking its backend and root, so a
    *  refusal reaches the bot at once; then the session opens here, as for a local agent. */
   async #startRemote(req: AgentRequest, computer: string): Promise<{ sessionId: string; transcript: string }> {
-    if (req.caller.kind === "project") throw new ContractError("refused", "Members run on the project environment.");
+    const lead = req.caller.kind === "project" ? this.#o.host.get(req.caller.session) : undefined;
+    if (req.caller.kind === "project" && (!projectLead(lead) || lead.computer !== this.#o.computer)) {
+      throw new ContractError("refused", "Start members from this project's main session.");
+    }
     const peers = this.#peers;
     if (!peers) throw new ContractError("refused", `this environment has no link to ${computer} yet, so the agent can't run there`);
     const loc = this.#o.tree.resolve(req.root);
@@ -724,12 +734,13 @@ export class AgentManager {
     // A bot's agent has none.
     const startLevel = bot === undefined ? this.#o.levelOf?.(computer) : undefined;
     const chosen = startLevel !== undefined && (LEVELS as readonly string[]).includes(startLevel) ? (startLevel as Level) : undefined;
-    const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who, ...(level === undefined ? {} : { level }), ...(chosen === undefined ? {} : { chosen }), ...definition, ...visual };
+    const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who, ...(lead ? { projectMember: true } : {}), ...(level === undefined ? {} : { level }), ...(chosen === undefined ? {} : { chosen }), ...definition, ...visual };
     const record: AgentRecordFile = {
       v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who,
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
     };
-    const r = this.#remoteEntry(peers, daemon, record);
+    const openMember = lead && this.#o.host.openMember?.bind(this.#o.host);
+    const r = this.#remoteEntry(peers, daemon, record, !!openMember);
     try {
       await r.driver.open();
     } catch (err) {
@@ -737,17 +748,29 @@ export class AgentManager {
       throw err;
     }
     // The record as it stands after the open (the plugin there pinned).
-    writeAgentRecord(this.#o.home, r.daemon);
-    r.transcript.writeRecord(record);
+    if (!openMember) {
+      writeAgentRecord(this.#o.home, r.daemon);
+      r.transcript.writeRecord(record);
+    }
     this.#remote.set(id, r);
-    this.#o.host.open({
+    const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: req.backend, root: req.root, ...who,
+      ...(lead?.project ? { project: lead.project, startedBy: { kind: "session" as const, session: lead.id } } : {}),
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
       ...(startLevel === undefined ? {} : { level: startLevel }),
-    }, r.driver);
+    };
+    if (openMember) {
+      try {
+        await openMember(spec, r.driver, (meta) => prepareMemberFiles({ home: this.#o.home, daemon: r.daemon, record, meta }));
+      } catch (err) {
+        await r.driver.stop();
+        throw err;
+      }
+    } else this.#o.host.open(spec, r.driver);
     try {
-      if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
+      if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
+      else if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
       else if (req.prompt.length > 0) await this.#o.host.sendUser(id, { text: req.prompt, device: req.caller.device, clientMessageId: req.caller.clientMessageId, sentAt: req.caller.sentAt ?? this.#o.clock.now() });
     } catch (err) {
       await this.#o.host.stop(id, "failed to start").catch(() => {});
@@ -756,14 +779,14 @@ export class AgentManager {
     return { sessionId: id, transcript: r.transcript.treeWirePath };
   }
 
-  #remoteEntry(peers: AgentPeers, daemon: DaemonAgentRecord, record: AgentRecordFile): RemoteAgentEntry {
+  #remoteEntry(peers: AgentPeers, daemon: DaemonAgentRecord, record: AgentRecordFile, preparing = false): RemoteAgentEntry {
     const id = daemon.sessionId;
     const r: RemoteAgentEntry = {
       id, computer: daemon.computer, device: "", backend: daemon.backend, root: daemon.root,
       ...(daemon.bot === undefined ? {} : { bot: daemon.bot }), ...(daemon.parent === undefined ? {} : { parent: daemon.parent }),
       ...(daemon.level === undefined ? {} : { level: daemon.level }),
       ...(record.model === undefined ? {} : { model: record.model }), ...(record.effort === undefined ? {} : { effort: record.effort }),
-      transcript: new AgentTranscript(this.#o.home, id, daemon.bot),
+      transcript: new AgentTranscript(this.#o.home, id, daemon.bot, undefined, { prepared: preparing }),
       record, daemon,
       driver: undefined as unknown as RemoteAgentEntry["driver"],
       promptOf: (input) => promptOf(input, (id) => this.#o.host.get(id)?.title),
@@ -777,7 +800,8 @@ export class AgentManager {
       pinned: (pluginId) => {
         if (r.daemon.pluginId === pluginId) return;
         r.daemon = { ...r.daemon, pluginId };
-        writeAgentRecord(this.#o.home, r.daemon);
+        // At the first open the member worker saves this pin with the rest of the record.
+        if (!preparing || this.#remote.has(id)) writeAgentRecord(this.#o.home, r.daemon);
       },
       gone: () => {
         if (this.#remote.get(id) !== r) return;
@@ -789,6 +813,13 @@ export class AgentManager {
     };
     r.driver = peers.driver(r);
     return r;
+  }
+
+  /** A member brief names its folder by model text. Check the same folder and backend rules on the environment that holds it. */
+  async checkPeerMember(root: string, backend: string): Promise<void> {
+    if (this.#o.backends().find((b) => b.id === backend)?.userStartable === false) throw new ContractError("refused", "Choose a coding agent.");
+    const why = await botRootRefusalOnDiskAsync(this.#rootAsAsked(root), this.#o.userHome, hostOsOf());
+    if (why) throw new ContractError("refused", `A project member works in a folder inside your home. ${why}`);
   }
 
   /** B: opens an agent another computer's bot places here (`agent.open`): this computer's backend, root, fence and

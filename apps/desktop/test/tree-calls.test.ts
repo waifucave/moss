@@ -506,6 +506,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "cli.path.set": { needs: ["app.settings"], gesture: true },
   "agent.backends": { needs: ["sessions.read"], gesture: false },
   "agent.start": { needs: ["sessions.start"], gesture: true },
+  "agent.finishProject": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "app.openIn": { needs: ["shell.control"], gesture: true },
   "app.openSetup": { needs: ["app.settings"], gesture: true },
   "agent.options": { needs: ["sessions.start"], gesture: false },
@@ -601,6 +602,7 @@ const WORST: Record<string, Worst> = {
   "cli.path.get": "read", // whether `moss` is on a new terminal's PATH: reads a few files (Windows: the user's Path)
   "cli.path.set": "user's permission press", // adds or removes MOSS's one line in the person's shell startup file (Windows: their Path): the person's own press in Settings
   "agent.backends": "read", // the coding agents plugins bring and which computers have them
+  "agent.finishProject": "user's permission press", // ends idle coordination, keeping every session
   "agent.start": "starts a model turn", // a coding session in a folder the person picked in main's dialog; a first message too with user.send
   "app.openSetup": "main-owned dialog", // the app's own setup guide page; the part is told only that it opened
   "app.openIn": "harmless change", // opens a bot's conversation or the window in MOSS (the other program), starting it if needed; the place is data, the person's own press
@@ -670,6 +672,8 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return { entry: "alpha#pin", session: "b_alpha", seq: 7 };
     case "app.openIn":
       return { what: { kind: "window" } };
+    case "agent.finishProject":
+      return { session: "s_code" };
     case "agent.start":
       return { backend: "moss-code", root: tokens.issue(part, join(homedir(), "projects", "new"), "agent.start") };
     case "session.diff":

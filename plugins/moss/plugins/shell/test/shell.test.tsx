@@ -1593,3 +1593,34 @@ test("the project tab shows live member work and opens the member's conversation
   await act(() => settle(20));
   expect(stubText("sidebar")).toContain('"session":"store"');
 });
+
+test("failed, stopped and blocked members remain openable and finishing keeps sessions", async () => {
+  const project = { id: "store", name: "Store" };
+  const sessions = [
+    s("store", { kind: "coding", title: "Store", project }),
+    s("design", { kind: "coding", title: "Design", project, failure: "crashed" }),
+    s("api", { kind: "coding", title: "API", project, status: "stopped" }),
+    s("schema", { kind: "coding", title: "Schema", project, status: "prompting", needsYou: { cards: 1, questions: 0 } }),
+  ];
+  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], sessions, undefined, {}, {
+    "agent.finishProject": () => ({ ok: true }),
+  });
+  const nav = screen.getByRole("navigation", { name: "Project members" });
+  expect(nav.textContent).toContain("DesignCrashed");
+  expect(nav.textContent).toContain("APIStopped");
+  const row = screen.getByRole("button", { name: /Schema Approval needed/ });
+  fireEvent.click(row);
+  await act(() => settle(20));
+  expect(stubText("sidebar")).toContain('"session":"schema"');
+  fireEvent.click(screen.getByRole("button", { name: "← Store" }));
+  await act(() => settle(20));
+  const finish = () => fireEvent.click(screen.getByRole("button", { name: "Finish project" }));
+  finish();
+  expect(screen.getByText(/Members continue independently/)).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(core.calls.some((c) => c.method === "agent.finishProject")).toBe(false);
+  finish();
+  finish();
+  await act(() => settle(20));
+  expect(core.calls.filter((c) => c.method === "agent.finishProject")).toEqual([{ method: "agent.finishProject", params: { session: "store" } }]);
+});

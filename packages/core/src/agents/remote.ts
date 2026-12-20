@@ -77,7 +77,7 @@ const Prompt = z.object({
 }).refine((p) => p.text.length + (p.images ?? []).reduce((n, i) => n + i.data.length, 0) <= MAX_PROMPT, "the prompt is too large");
 
 const OpenParams = z.object({
-  id: AgentId, backend: z.string().min(1).max(128), root: TreePath,
+  id: AgentId, backend: z.string().min(1).max(128), root: TreePath, projectMember: z.literal(true).optional(),
   bot: BotId.optional(), parent: SessionId.optional(), level: Level.optional(), chosen: Level.optional(),
   model: Model.optional(), effort: Model.optional(), reattach: z.string().min(1).max(256).optional(),
   /** On a re-open: the plugin whose backend ran it, which must still be the one (#233's review). */
@@ -289,6 +289,7 @@ export class AgentPeers {
       if (have) this.#abortTurn(p.id, true);
       this.#stateFrom(from, p.epoch, p.paused);
       const { paused: _paused, epoch: _epoch, fence: _fence, ...open } = p;
+      if (p.projectMember) await this.#manager.checkPeerMember(p.root, p.backend);
       const { rebound, pluginId } = this.#manager.openForPeer(open, from);
       // The old opener's turn ends here, and nothing more of it is sent; a hold looks at the new opener's switch.
       if (rebound) {
@@ -1158,6 +1159,7 @@ export class RemoteAgentDriver implements SessionDriver {
     this.#peers.sendState(this.device);
     const reply = await this.#peers.request<{ pluginId?: unknown }>(this.device, "agent.open", {
       id: e.id, backend: e.backend, root: e.root,
+      ...(e.daemon.projectMember ? { projectMember: true } : {}),
       ...(e.bot === undefined ? {} : { bot: e.bot }), ...(e.parent === undefined ? {} : { parent: e.parent }),
       ...(e.level === undefined ? {} : { level: e.level }), ...(e.daemon.chosen === undefined ? {} : { chosen: e.daemon.chosen }),
       ...(e.model === undefined ? {} : { model: e.model }), ...(e.effort === undefined ? {} : { effort: e.effort }),
