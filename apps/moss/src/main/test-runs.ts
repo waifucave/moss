@@ -853,6 +853,19 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             }
           }
           const image = await win.webContents.capturePage(scene.go.menu === "flight" ? { x: 0, y: 0, width: 720, height: 750 } : scene.go.menu === "marks" ? { x: 0, y: 0, width: 720, height: 440 } : scene.go.menu ? { x: 0, y: 0, width: 480, height: scene.go.menu === "fern" ? 240 : 570 } : undefined);
+          if (scene.name === "face-capsule" || scene.name === "face-asleep-panel") {
+            // The previews can also be at rest. Check each body against its neutral button.
+            const boxes = await win.webContents.executeJavaScript(`Array.from(document.querySelectorAll("[data-shape] canvas[data-face]"), c => {
+              const r = c.getBoundingClientRect();
+              return { x: r.x + r.width / 4, y: r.y + r.height / 4, w: r.width / 2, h: r.height / 2 };
+            })`) as { x: number; y: number; w: number; h: number }[];
+            const visible = boxes.filter(box => {
+              const rgb = meanOf(image, image.getSize().width / size.width, box);
+              return Math.max(...rgb) - Math.min(...rgb) > 12;
+            }).length;
+            approvalReport += ` | ${visible}/${boxes.length} shapes visible`;
+            if (boxes.length !== 10 || visible !== boxes.length) scriptFailed = true;
+          }
           // Check the saved pixels first, then read the canvas. A canvas readback before
           // capture could itself flush a pending paint. The narrow panel covers the list.
           if ((scene.name === "face-capsule" || scene.name.startsWith("face-asleep-")) &&

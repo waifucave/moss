@@ -222,7 +222,11 @@ describe("demand-driven shared face ticker", () => {
     currentClock.advance(100);
     expect(c.draws).toBe(before);
     window.dispatchEvent(new Event("resize"));
+    const preview = makeFakeCanvas(34);
+    ticker.mount(preview.el, "Juniper", { mood: "idle", calm: true });
+    setIntersecting([{ el: preview.el, visible: true }]);
     currentClock.advance(2000);
+    expect(preview.drawTimes.at(-1)).toBe(c.drawTimes.at(-1));
     expect(c.draws).toBe(before + 1);
     expect(ticker.stats().mode).toBe("stopped");
     ticker.dispose();

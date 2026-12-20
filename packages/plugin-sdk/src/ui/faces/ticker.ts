@@ -312,13 +312,13 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
   // changing the canvas dimensions. Settled faces have no next paint under
   // reduced motion. Wait for the new layout to settle before refreshing once:
   // a paint during the resize can itself be lost when the layers are replaced.
-  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
-  function onWindowResize(): void {
-    if (resizeTimer !== undefined) clock.clearTimer(resizeTimer);
-    resizeTimer = clock.setTimer(refreshResting, 200);
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  function queueRestingPaint(): void {
+    if (settleTimer !== undefined) clock.clearTimer(settleTimer);
+    settleTimer = clock.setTimer(refreshResting, TRANSITION_MS + 100);
   }
   function refreshResting(): void {
-    resizeTimer = undefined;
+    settleTimer = undefined;
     const now = clock.now();
     for (const h of mounted) {
       if (!h.seen || !h.isCalm() || needsFullRate(h, now)) continue;
@@ -349,7 +349,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
   function ensureDocumentHooks(): void {
     if (!visibilityHooked && typeof document !== "undefined") {
       visibilityHooked = true;
-      if (typeof window !== "undefined") window.addEventListener("resize", onWindowResize);
+      if (typeof window !== "undefined") window.addEventListener("resize", queueRestingPaint);
       document.addEventListener("visibilitychange", onSurfaceVisibility);
       document.addEventListener(WINDOW_VISIBILITY_EVENT, onSurfaceVisibility);
     }
@@ -513,6 +513,9 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
     if (h.follow) ensurePointerHooks();
 
     mounted.add(h);
+    // A dialog can mount a whole palette of previews during the resize.
+    // Include their final frames in the same paint as the faces underneath.
+    if (h.isCalm() && !isActiveMood(initialMood)) queueRestingPaint();
     handleOf.set(canvas, h);
 
     if (typeof IntersectionObserver === "function") {
@@ -580,7 +583,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
   }
 
   function dispose(): void {
-    if (resizeTimer !== undefined) clock.clearTimer(resizeTimer);
+    if (settleTimer !== undefined) clock.clearTimer(settleTimer);
     stopLoop();
     for (const h of [...mounted]) h.destroy();
     watcher?.disconnect();
@@ -588,7 +591,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
     resizer?.disconnect();
     resizer = null;
     if (visibilityHooked && typeof document !== "undefined") {
-      if (typeof window !== "undefined") window.removeEventListener("resize", onWindowResize);
+      if (typeof window !== "undefined") window.removeEventListener("resize", queueRestingPaint);
       document.removeEventListener("visibilitychange", onSurfaceVisibility);
       document.removeEventListener(WINDOW_VISIBILITY_EVENT, onSurfaceVisibility);
       visibilityHooked = false;
