@@ -11,7 +11,7 @@ import { PanelHost } from "../../../../../plugins/moss/plugins/shell/client/Pane
 import * as T from "../../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { IconFolder, IconGlobe, IconScreen, IconClock, IconMemory, documentIcon } from "../../../../../plugins/moss/plugins/shell/client/icons";
 import { Memory } from "../bots/BotPanel";
-import type { Attachment } from "../../shared/view";
+import type { Attachment, BotHomeView } from "../../shared/view";
 import { bridge, shortTime } from "../bridge";
 import type { BotRow, ModelRow, PictureRow, RoutineEdit, RoutineRow } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
@@ -149,9 +149,10 @@ export function SidePanel(props: { bot: BotRow; kept?: Map<string, T.PanelTabs>;
     const content = t.kind === "screen" || t.kind.startsWith("picture-") ? (t.id === model.front ? screen : null)
       : t.kind === "routines" ? <Routines bot={props.bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} {...(props.readAgain !== undefined ? { readAgain: props.readAgain } : {})} />
       : t.kind === "memory" ? <Memory bot={id} name={name} />
-      : t.kind === "bot-files" ? <section className="panel-files"><h3>Files from {name}</h3>
-          {files.length ? files.map(f => <button key={fileKey(f)} type="button" onClick={() => choose(fileKey(f))}>{documentIcon(f.name)}<bdi>{f.name}</bdi></button>)
-            : <p className="muted">No files in these replies.</p>}</section>
+      : t.kind === "bot-files" ? <section className="panel-files">
+          <BotHome bot={id} />
+          {files.length > 0 && <><h3>Files from replies</h3>{files.map(f => <button key={fileKey(f)} type="button" onClick={() => choose(fileKey(f))}>{documentIcon(f.name)}<bdi>{f.name}</bdi></button>)}</>}
+        </section>
       : file ? <ReplyDocument bot={id} file={file} /> : <p className="muted">File unavailable</p>;
     return { id: t.id, title: look(t).title, content };
   });
@@ -187,6 +188,36 @@ export function SidePanel(props: { bot: BotRow; kept?: Map<string, T.PanelTabs>;
         options={<PanelOptions options={types} onOpen={choose} />} />
     </aside>
   );
+}
+
+function BotHome({ bot }: { bot: string }) {
+  const [path, setPath] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [view, setView] = useState<BotHomeView>();
+  useEffect(() => {
+    let live = true;
+    setView(undefined);
+    void bridge().botHome(bot, path).then(
+      result => { if (live) setView(result); },
+      () => { if (live) setView({ why: "Files are unavailable." }); },
+    );
+    return () => { live = false; };
+  }, [bot, path, revision]);
+  return <section data-bot-home="">
+    <header>
+      {path && <button type="button" onClick={() => setPath(path.split("/").slice(0, -1).join("/"))}>Back</button>}
+      <h3><bdi>{path || "Home"}</bdi></h3>
+      <button type="button" onClick={() => setRevision(n => n + 1)}>Refresh</button>
+    </header>
+    {!view ? <p role="status">Loading</p>
+      : "why" in view ? <p role="status">{view.why}</p>
+      : "text" in view ? <pre className="ma2-memory__text">{view.text}</pre>
+      : !view.entries.length ? <p className="muted">This folder is empty.</p>
+      : view.entries.map(({ name, folder }) =>
+        <button key={name} type="button" data-home-entry={name} onClick={() => setPath(path ? path + "/" + name : name)}>
+          {folder ? <IconFolder /> : documentIcon(name)}<bdi>{name}</bdi>
+        </button>)}
+  </section>;
 }
 
 function ReplyDocument({ bot, file }: { bot: string; file: Attachment }) {

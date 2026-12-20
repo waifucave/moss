@@ -32,6 +32,7 @@ import { isShownEarlierSeq } from "../sessions/earlier-shown";
 import { conversationPage } from "../sessions/conversation-page";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
 import { fetchReplyChunk, openReplyFile, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
+import { botHome } from "./home-files";
 import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
 import { StagedImages } from "./staged-images";
@@ -572,6 +573,17 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (outcome === "failed") throw new ContractError("conflict", "the compaction failed; the conversation is as it was");
       if (outcome === "skipped") throw new ContractError("refused", "the session can't compact now: the bots are paused, or another environment runs it");
       return { ok: true as const };
+    }),
+
+    [M.botHome.name]: handler(M.botHome, async ({ bot, path }, ctx) => {
+      const caller = requireUser(ctx, "view a bot's files");
+      const check = deps.replyRefusal;
+      if (caller.client !== "app" || !isLocal(caller) || !check) throw new ContractError("refused", "Bot files are unavailable here.");
+      if (!bots.has(bot)) throw new ContractError("not_found", "No such bot.");
+      if (!bots.botsRunHere().includes(bot)) throw new ContractError("refused", "View the files where this bot runs.");
+      const session = bots.mainSession(bot);
+      if (host.get(session)?.bot !== bot) throw new ContractError("refused", "This bot's conversation is unavailable.");
+      return botHome(deps.home, bot, path, real => check(session, real));
     }),
 
     [M.memoryList.name]: handler(M.memoryList, async ({ bot }): Promise<{ entries: MemoryEntry[] }> => {

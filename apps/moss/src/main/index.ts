@@ -947,6 +947,12 @@ function wireBridge(): void {
     if (!personPressed(w)) return { ok: false, why: "A routine is changed only right after your own key press or click." };
     return engine.editRoutine(bot, id, patch);
   });
+  handle("moss:bot-home", (_w, a) => {
+    const bot = str(a.bot, 64);
+    const path = a.path === "" ? "" : str(a.path, 1024);
+    if (!bot || path === undefined) return { why: "No file." };
+    return engine.botHome(bot, path);
+  });
   handle("moss:memory", (_w, a) => engine.memory(str(a.bot, 64) ?? ""));
   handle("moss:memory-file", (_w, a) => {
     const bot = str(a.bot, 64);

@@ -22,11 +22,11 @@ const aBot: Caller = { kind: "session", sessionId: "b_alpha", sessionKind: "bot"
 const aPlugin: Caller = { kind: "plugin", pluginId: "weather" };
 const theCli: Caller = { kind: "user", client: "cli" };
 
-async function setup() {
+async function setup(replyRefusal?: (session: string, path: string) => Promise<string | undefined>) {
   const home = tempDir();
   const clock = new FakeClock();
   const b = await boot({ home, clock, plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
-  const methods = sessionsMethods({ home, computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000" });
+  const methods = sessionsMethods({ home, ...(replyRefusal ? { replyRefusal } : {}), computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000" });
   const call = async <S extends MethodSpec>(spec: S, params: unknown, caller: Caller = theUser, ctx: Partial<MethodContext> = {}): Promise<z.output<S["result"]>> =>
     spec.result.parse(await methods[spec.name]!(params, { caller, ...ctx })) as z.output<S["result"]>;
   const fails = async (spec: MethodSpec, params: unknown, caller: Caller = theUser): Promise<MethodError> => {
@@ -377,6 +377,30 @@ describe("the sessions area's methods", () => {
     await flush();
     await call(M.sessionInterrupt, { id: "b_alpha" });
     expect(seen).toEqual([{ by: "user" }]);
+    await b.shutdown();
+  });
+
+  test("bot.home lists the bot's folders and rechecks the conversation's read rules on every open", async () => {
+    let blocked = false;
+    const { home, b, call, fails } = await setup(async (session, path) => {
+      expect(session).toBe("b_alpha");
+      return path.endsWith("private.md") || (blocked && path.endsWith("trip.md")) ? "kept private" : undefined;
+    });
+    const root = botPaths(home, "alpha").root;
+    for (const dir of ["notes", "agents", "memory"]) mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, "notes/trip.md"), "Train at noon");
+    writeFileSync(join(root, "notes/private.md"), "Private");
+    const read = (path: string) => call(M.botHome, { bot: "alpha", path });
+    const listing = await read("");
+    expect("entries" in listing && listing.entries.map(e => e.name)).toContain("memory");
+    expect("entries" in listing && listing.entries.map(e => e.name)).not.toContain("agents");
+    expect(await read("notes")).toEqual({ entries: [{ name: "trip.md", folder: false }] });
+    expect(await read("notes/trip.md")).toEqual({ text: "Train at noon" });
+    blocked = true;
+    expect(await read("notes")).toEqual({ entries: [] });
+    expect((await fails(M.botHome, { bot: "alpha", path: "notes/trip.md" })).code).toBe(ERR.NOT_FOUND);
+    expect((await fails(M.botHome, { bot: "alpha", path: "" }, aPlugin)).code).toBe(MOSS_ERR.NOT_THE_USER);
+    expect(M.botHome.roles).toEqual(["app"]);
     await b.shutdown();
   });
 

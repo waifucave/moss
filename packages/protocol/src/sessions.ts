@@ -770,6 +770,12 @@ export const SESSIONS_METHODS = {
     params: SessionParams, result: Ok,
     doc: "Compacts now: the conversation becomes a summary and the prompt's harness blocks are rebuilt (a cache miss). A conversation inside the compaction's retention window is refused as having nothing to compact; an instructions edit doesn't need it, since it reaches the next turn (§5.6).",
   }),
+  botHome: defineMethod({
+    name: "bot.home", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ bot: BotId, path: utf16(1024, 0) }),
+    result: z.union([z.object({ entries: z.array(z.object({ name: z.string(), folder: z.boolean() })) }), z.object({ text: z.string() })]),
+    doc: "List one folder or read one text file in the local bot's home. An empty path lists the root.",
+  }),
   memoryList: defineMethod({
     name: "memory.list", owner: "D", roles: ["app", "cli", "layer"], capability: "memory.read",
     params: z.object({ bot: BotId }), result: z.object({ entries: z.array(MemoryEntry) }),
