@@ -21,6 +21,7 @@ enum VAColor: String, OpenUIChoice {
 @OpenUIName("Card")
 @OpenUIComponent
 struct VACard: View {
+    @Environment(\.visualInset) private var inset
     var children: OpenUIChildren
     var color: VAColor?
     @Environment(\.visualAccent) private var inherited
@@ -29,6 +30,8 @@ struct VACard: View {
         VStack(alignment: .leading, spacing: 12) { children }
             .environment(\.visualAccent, color?.rawValue ?? inherited)
             .tint(CardPalette.reply(color?.rawValue ?? inherited, .text))
+            .padding(.horizontal, inset)
+            .contentShape(Rectangle())
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -248,6 +251,7 @@ struct VAListItem: View {
 @OpenUIName("Table")
 @OpenUIComponent
 struct VATable: View {
+    @Environment(\.visualInset) private var inset
     var headers: [String]
     var rows: [OpenUIValue]
     var body: some View {
@@ -280,6 +284,9 @@ struct VATable: View {
             }
             .fixedSize()
         }
+        .contentMargins(.horizontal, inset, for: .scrollContent)
+        .padding(.horizontal, -inset)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
 }
 

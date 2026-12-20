@@ -33,7 +33,11 @@ struct VisualBlock<Fallback: View>: View {
             let _ = configure(gate)
             let width = style == .fullWidth ? VisualWidth.of(code) : .fill
             switch width {
-            case .fill: drawn(gate)
+            case .fill:
+                // A wide table can scroll into the side gutters. At rest
+                // the first column lines up with the transcript text.
+                let extra = style == .fullWidth ? max(0, style.sideMargin - 16) : 0
+                drawn(gate, extra: extra).padding(.horizontal, -extra)
             case .readable: drawn(gate).frame(maxWidth: VisualWidth.readableMax, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             case .content: HugWidth(minimum: VisualWidth.contentMin) { drawn(gate) }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -42,7 +46,7 @@ struct VisualBlock<Fallback: View>: View {
         }
     }
 
-    private func drawn(_ gate: VisualPressGate) -> some View {
+    private func drawn(_ gate: VisualPressGate, extra: CGFloat = 0) -> some View {
         OpenUIView(code, isStreaming: false, state: $state)
             .openUILibrary(VisualLibrary.library)
             .onOpenUIAction { gate.handle($0) }
@@ -53,7 +57,7 @@ struct VisualBlock<Fallback: View>: View {
                 canOpen: true,
                 press: { text, run in gate.press(text, run) }))
             .onChange(of: live) { gate.turnChanged() }
-            .padding(.horizontal, inset)
+            .environment(\.visualInset, inset + extra)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(VisualStrings.region)
     }
@@ -82,6 +86,7 @@ struct ReplyInterfaceContext {
 
 extension EnvironmentValues {
     @Entry var replyInterface: ReplyInterfaceContext? = nil
+    @Entry var visualInset: CGFloat = 0
 }
 
 /// The drawn block for one `openui-lang` fence of the reply `messageID`, or its plain code.
