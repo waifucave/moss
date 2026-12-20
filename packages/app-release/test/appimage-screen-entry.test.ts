@@ -20,6 +20,18 @@ describe.skipIf(process.platform === "win32")("the AppImage's copy-out and the s
   test("the entry is hidden, named MOSS Screen, and runs the copied helper", () => {
     expect(screenDesktopEntry("/home/p/.local/share/moss/bin/moss-screen")).toBe("[Desktop Entry]\nType=Application\nName=MOSS Screen\nExec=/home/p/.local/share/moss/bin/moss-screen\nNoDisplay=true\n");
     expect(screenDesktopEntry("/home/a b/moss-screen")).toContain('Exec="/home/a b/moss-screen"\n');
+    expect(screenDesktopEntry("/home/a %f/100%/moss-screen")).toContain('Exec="/home/a %%f/100%%/moss-screen"\n');
+  });
+
+  test("refresh the desktop database only after publishing a changed entry", () => {
+    const core = mount("refresh", ["moss-core", "moss-screen"]);
+    const home = join(root, "refresh-home");
+    const calls: string[] = [];
+    const refresh = (dir: string) => {
+      if (existsSync(join(dir, "com.waifucave.moss.screen.desktop"))) calls.push(dir);
+    };
+    for (let i = 0; i < 2; i++) copyOutOfAppImage(core, { XDG_DATA_HOME: home }, home, refresh);
+    expect(calls).toEqual([join(home, "applications")]);
   });
 
   test("with the helper in the AppImage the copy-out writes ~/.local/share/applications/com.waifucave.moss.screen.desktop, 0644, and again unchanged", () => {

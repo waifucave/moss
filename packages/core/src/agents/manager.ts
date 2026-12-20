@@ -43,7 +43,8 @@ import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
-import { botSandbox } from "../runtime-sdk/turn-loop/driver";
+import { botSandbox, saveBackgroundReport } from "../runtime-sdk/turn-loop/driver";
+import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
 import { extname, isAbsolute, join, relative } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -261,6 +262,7 @@ interface AdapterAsk {
 }
 
 interface Entry {
+  background?: AgentBackground;
   id: string;
   /** Admitted with a sandbox MOSS counts on, at a tested version (`#admit`): its commands are held by that sandbox
    *  (no unsandboxed command, its writes to the agent's root), so at ask for risky actions one runs without asking (R5). */
@@ -1096,8 +1098,18 @@ export class AgentManager {
       ...(daemon.chosen === undefined ? {} : { chosen: daemon.chosen }),
       ...(peer === undefined ? {} : { peer }),
     } as Entry;
+    if (backend.id === MOSS_CODE_ID && !peer) {
+      entry.background = new AgentBackground({
+        live: async () => { if (await this.#holdForBridge(id) !== entry) throw new ContractError("closed", "This agent session ended."); },
+        model: () => entry.model,
+        offered: (name) => entry.bridgeTools.includes(name),
+        save: (task, markdown) => saveBackgroundReport(this.#o.home, sessionScratchDir(this.#o.home, entry), task, markdown),
+        wake: (w) => this.#o.host.deliver(id, { from: "task", ...w }),
+      });
+    }
     let started = false;
     entry.driver = new AgentDriver({
+      stopChildren: () => entry.background?.children.stopAll(),
       threadId: id,
       after: (ms, fn) => {
         const h = this.#o.clock.setTimeout(fn, ms);
@@ -1244,11 +1256,11 @@ export class AgentManager {
 
   /** While paused (the owner's ruling), waits until the switch is back, or the turn is withdrawn. A held agent isn't
    *  stalled. */
-  async #hold(e: Entry): Promise<void> {
+  async #hold(e: Entry, signal = e.driver.currentSignal()): Promise<void> {
     const gate = this.#gateFor(e);
     if (e.gone.signal.aborted) throw new ContractError("closed", "this agent's session has ended");
     if (!gate || gate.mayAct()) return;
-    const signals = [e.driver.currentSignal(), e.gone.signal].filter((x): x is AbortSignal => x !== undefined);
+    const signals = [signal, e.gone.signal].filter((x): x is AbortSignal => x !== undefined);
     e.held++;
     try {
       await new Promise<void>((resolve) => {
@@ -1584,6 +1596,8 @@ export class AgentManager {
     const attachedText = this.#attachedInstructionOf(e, e.bridgeTools);
     const door = instructionDoorOf(e.backend.id, e.backend.quirks);
     const spec: AcpStartSpec = {
+      // Only a bridge carrying plugin tools can start a background child.
+      ...(e.background && view.tools.some((t) => !BRIDGE_OWN_TOOLS.some((own) => own.name === t.name)) ? { background: e.background } : {}),
       sessionId: e.id,
       ...(e.bot === undefined ? {} : { bot: e.bot }),
       root: e.rootPath,
@@ -1632,7 +1646,7 @@ export class AgentManager {
     if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
     e.record = { ...e.record, agentSessionId: session.agentSessionId };
     e.transcript.writeRecord(e.record);
-    session.onPermission((ask) => this.#permission(e, ask));
+    session.onPermission((ask, childSignal?: AbortSignal) => this.#permission(e, ask, e.background ? childSignal : undefined));
     // A fresh session has no history until the agent says something; a reattached one has kept the one it had.
     e.heard = reattach !== undefined;
     session.onEvent((ev) => { if (ev.type === "text" || ev.type === "thought" || ev.type === "tool_call" || ev.type === "usage") e.heard = true; });
@@ -1724,12 +1738,12 @@ export class AgentManager {
     this.#oks.grant(key, { ...(decision.cardId === undefined ? {} : { cardId: decision.cardId }), at: this.#o.clock.now(), ...(placed !== undefined && placed.path === program.path ? { pin: placed.pin } : {}) });
   }
 
-  async #permission(e: Entry, raw: AgentPermissionAsk): Promise<AgentPermissionAnswer> {
-    const origin = e.driver.currentOrigin() ?? "agent";
-    const signal = e.driver.currentSignal();
+  async #permission(e: Entry, raw: AgentPermissionAsk, childSignal?: AbortSignal): Promise<AgentPermissionAnswer> {
+    const origin = childSignal ? "agent" : e.driver.currentOrigin() ?? "agent";
+    const signal = childSignal ?? e.driver.currentSignal();
     // Paused: the agent waits here, its call unanswered, until the switch is back (a withdrawn turn cancels it).
     try {
-      await this.#hold(e);
+      await this.#hold(e, signal);
     } catch {
       return { outcome: "cancelled" };
     }
@@ -2127,6 +2141,7 @@ export class AgentManager {
           return { content: r.content, isError: r.isError };
         }
         const r = await source.call(id, c, {
+          ...(e.background ? { background: e.background } : {}),
           computer: e.computer, origin: e.driver.currentOrigin() ?? "agent",
           ...(e.bot === undefined ? {} : { bot: e.bot }), ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }), ...(signal ? { signal } : {}),
           session: this.#facts(e),

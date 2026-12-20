@@ -43,6 +43,7 @@ export function listedBridgeTool(t: BridgeToolDef): { name: string; description:
 /** Who a bridge call runs for (the review's K-M2 item 7): a plugin tool an agent calls runs under its bot's approval
  *  rules, at the delegation's level on its computer, with the turn's origin. */
 export interface BridgeCallContext {
+  background?: import("../background").AgentBackground;
   bot?: string;
   computer: string;
   /** A routine's raised level the delegation runs at (§7); the computer's own level otherwise. */

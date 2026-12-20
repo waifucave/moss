@@ -43,7 +43,9 @@ When a bot needs a choice from you, it asks a question in the conversation: the 
 
 ## Files in replies
 
-Ask the bot to attach a result, such as a PDF or a chart. Click the file name or picture to open it. [Files and pictures in replies](/docs/reply-files/) covers finding the original and saving a copy on your phone.
+For questions that need several searches and careful reading, a bot can start a deep search and carry on with the conversation. A notification brings a short answer and a link to the Markdown report.
+
+When a bot reads the web, it can also save what it finds there as files, in its scratch folder on the environment that runs it (`~/.moss/scratch/`, a folder per bot), and then work with them like any other file.
 
 ## Reading the web
 

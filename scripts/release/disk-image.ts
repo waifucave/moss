@@ -7,6 +7,7 @@
 // not, one line of why (`<tool> exit <n>: <its first line of complaint>`).
 
 import { spawnSync } from "node:child_process";
+import { statSync } from "node:fs";
 
 export type Runner = (cmd: string[]) => { ok: boolean; why: string };
 
@@ -28,9 +29,16 @@ export interface Attached {
 
 /** Mounts `dmg` at `mountpoint`: `diskutil image attach` first; when that does not mount it (no such verb here, or a refusal), `hdiutil attach`
  *  asks the same, and its answer is the one returned: a disk image neither can open says hdiutil's words, as it always did. */
-export function attachDmg(dmg: string, mountpoint: string, run: Runner): Attached {
+function device(path: string): number | undefined {
+  try { return statSync(path).dev; } catch { return undefined; }
+}
+
+export function attachDmg(dmg: string, mountpoint: string, run: Runner, deviceAt = device): Attached {
+  const before = deviceAt(mountpoint);
   const first = run(diskutilAttachCommand(dmg, mountpoint));
-  if (first.ok) return { ok: true, why: "", tool: "diskutil" };
+  // The attach can succeed before diskutil reports a later error.
+  const after = first.ok ? before : deviceAt(mountpoint);
+  if (first.ok || (before !== undefined && after !== undefined && before !== after)) return { ok: true, why: "", tool: "diskutil" };
   const second = run(hdiutilAttachCommand(dmg, mountpoint));
   return { ok: second.ok, why: second.why, tool: "hdiutil" };
 }
