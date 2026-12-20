@@ -649,7 +649,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     name: only, go: { bot: "maple", panel: false, strip: false },
     run: `(async () => {
       for (let i = 0; i < 80; i++) {
-        if (document.querySelector('[data-bubble="bot"] .cl-conv-ui__table') && document.querySelector('.cl-conv-ui__button')) return;
+        if (document.querySelector('[data-bubble="bot"] .cl-conv-ui__table') && document.querySelector('.cl-conv-ui__button[data-variant="primary"]:enabled')) return;
         await new Promise(resolve => setTimeout(resolve, 100));
       }
       throw new Error("The visual reply did not render");

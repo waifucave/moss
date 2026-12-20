@@ -74,7 +74,10 @@ const engine = readme
   },
 });
 // Show an already saved look. A scripted click in an offscreen render cannot authorise an edit.
-if (visual) await engine.bots.edit("maple", { face: { shape: "tile", color: "coral", eyes: "round" } });
+if (visual) {
+  await engine.bots.edit("maple", { face: { shape: "tile", color: "coral", eyes: "round" } });
+  engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: "idle", name: "Maple", since: Date.now() });
+}
 if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
   await engine.bots.edit("juniper", { face: { shape: "ball", color: "gold", eyes: "capsule" } });
 }
