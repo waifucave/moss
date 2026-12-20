@@ -490,7 +490,10 @@ export function ownCardPage(input: {
     ...offered.filter((o) => o.kind === "approve" && o.remember === "always"),
     ...offered.filter((o) => o.kind === "approve" && o.remember !== "always"),
   ];
-  const buttons = ordered.map((o) => `<button type="button" class="seal-button"${several && isSecondaryApprove(offered, o.id) ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}"${o.remember === "always" ? ` data-remember="always"${input.always !== undefined ? ` title="${esc(sealedEscape(input.always))}"` : ""}` : ""}><span class="label">${esc(sealedEscape(labelOf(o.label)))}</span></button>`).join("\n");
+  // The pairing controls are plain text directly inside the hit target.
+  const pair = pairCardOf(input.fields);
+  const label = (value: string) => pair ? value : `<span class="label">${value}</span>`;
+  const buttons = ordered.map((o) => `<button type="button" class="seal-button"${several && isSecondaryApprove(offered, o.id) ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}"${o.remember === "always" ? ` data-remember="always"${input.always !== undefined ? ` title="${esc(sealedEscape(input.always))}"` : ""}` : ""}>${label(esc(sealedEscape(labelOf(o.label))))}</button>`).join("\n");
   // The card's own who: a plugin's own asking with its name, a bot's with its name, else the core's (the words are
   // said by the core's own strings — the page's own type carries what its table holds). The page's own footer holds
   // what a plugin's own strip would: the asking's own source (§5.5's `source` field rides the card's own table),
@@ -526,7 +529,6 @@ export function ownCardPage(input: {
   const preview = input.summary !== undefined ? previewHtml(input.summary) : main;
   // A device's add card (the engine's own sentence and rows, `pairCardOf`): the four words large and numbered, one to a line, with the other
   // device's name and kind in view; nothing behind a control. Any other card keeps the page above.
-  const pair = pairCardOf(input.fields);
   const pairHtml = pair === undefined ? undefined : `<style>${PAIR_WORDS_CSS}</style>\n${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`;
   const review = input.reviewable === true
     ? `<section class="review" data-review="idle"><div class="review-row"><button type="button" class="review-button">${esc(REVIEW_BUTTON_TEXT)}</button><span class="review-note">${esc(REVIEW_NOTE_TEXT)}</span></div><h3 class="review-head" hidden>${esc(REVIEW_HEAD_TEXT)}</h3><pre class="review-report" role="status" aria-live="polite"></pre></section>`
@@ -902,6 +904,15 @@ body:has(.seal-button.glyph) .state { display: none }
 .own details.all { border-top: 1px solid var(--seal-hairline); padding-top: 8px }
 .own details.all > summary { cursor: pointer; color: var(--seal-muted); font-size: 0.92em; margin-bottom: 8px }
 .own-foot { position: sticky; bottom: 0; margin: auto -16px 0; padding: 10px 16px 12px; background: var(--seal-surface); border-top: 1px solid var(--seal-hairline) }
+/* Keep the action row on whole pixels and in flow. Only the comparison
+   scrolls if a small window leaves less space than the four rows need.
+   Reserving a full status line avoids moving the buttons on pointer-up. */
+.own:has(> .pair) { height: 100vh; overflow: visible; gap: 8px; }
+.own:has(> .pair) .own-head { flex: none; line-height: 20px; }
+.own > .pair { min-height: 0; overflow-y: auto; margin-bottom: 0; }
+.own:has(> .pair) .own-foot { flex: none; position: static; background: transparent; padding-block: 10px; }
+.own:has(> .pair) .state { min-height: 18px; line-height: 18px; }
+.own:has(> .pair) .seal-button { min-width: 100px; min-height: 36px; line-height: 22px; }
 .own .buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end }
 .own .seal-button[data-kind="deny"] { background: var(--seal-control); color: var(--seal-text) }
 .own .seal-button[data-remember="always"] { background: var(--seal-control); color: var(--seal-text) }

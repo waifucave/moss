@@ -771,6 +771,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
         const scenes = scenesFor(only).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"
           ? [1, 2, 3].map(n => ({ ...scene, name: scene.name + "-" + n, go: { ...scene.go, menu: "juniper-" + n } })) : [scene]);
         for (const scene of scenes) {
+          if (scene.name === "pair-card-short" && size.name === "narrow") win.setContentSize(size.width, 600);
           if (scene.account !== undefined) {
             // The engine answers signed out from the next read: the window reads it afresh.
             writeFileSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), "signed-out");
@@ -929,6 +930,10 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             const outer = await win.webContents.executeJavaScript(observe("iframe[data-card-frame]"));
             const inner = await frame?.executeJavaScript(observe(".seal-button"));
             approvalReport += " | frame " + JSON.stringify(outer) + " buttons " + JSON.stringify(inner);
+            if (!Array.isArray(inner) || inner.length !== 2 || !inner.every(b => b[0] && b[1] === 1 && b[4] >= 24 && b[5] >= 24)) {
+              scriptFailed = true;
+              console.error("Device actions are not fully visible");
+            }
           }
           const image = await win.webContents.capturePage(scene.go.menu === "flight" ? { x: 0, y: 0, width: 720, height: 750 } : scene.go.menu === "marks" ? { x: 0, y: 0, width: 720, height: 440 } : scene.go.menu ? { x: 0, y: 0, width: 480, height: scene.go.menu === "fern" ? 240 : 570 } : undefined);
           if (scene.name === "face-capsule" || scene.name === "face-asleep-panel") {
@@ -1094,6 +1099,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             await engine.pairCancel();
             await sleep(300);
           }
+          if (scene.name === "pair-card-short" && size.name === "narrow") win.setContentSize(size.width, size.height);
           await reset(scene);
         }
       }
