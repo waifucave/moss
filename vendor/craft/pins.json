@@ -119,7 +119,8 @@
         "0004-names-out.patch": "5625626b8f7dc491302ae6589c8ddfc6a58a89ffc25484b5996b4251c3075c2a",
         "0005-toolbar-fit-tests.patch": "735b565b9a4290c8b26c7871d14d8cdb98bf2129651b363687568304e75a1093",
         "0006-neutral-accent.patch": "753102442496c321efe84eefd86fa2dac86e9afd3a9506c78239e15d9d125424",
-        "0007-icons-one-ink.patch": "c624fe97f3193eff12bb8bd041f03bc3fadfd017930a6b49429fd529ba3a2cf9"
+        "0007-icons-one-ink.patch": "c624fe97f3193eff12bb8bd041f03bc3fadfd017930a6b49429fd529ba3a2cf9",
+        "0008-neutral-solid.patch": "34b0d82c93ac4d7dc3fc1c39f51bcf8e8e31a9d55c8f48cb3dfa397a1a3b47e2"
       },
       "craftFonts": true
     },
