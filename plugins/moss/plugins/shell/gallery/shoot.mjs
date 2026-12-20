@@ -561,32 +561,41 @@ async function checkSubject(page, id, theme) {
 }
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
 const problems = [];
-page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
-page.on("console", (m) => {
-  if (m.type() !== "error") return;
-  // A plugin's icon is the app's own `/_icon/<id>` route, which a static page has no server for: the Plugins page's
-  // gallery rows ask for it and meet the puzzle that stands in for one that does not load (that is the state shown).
-  // Chromium's "Failed to load resource" line names the resource in its location, so only that route is let through.
-  if (m.text().startsWith("Failed to load resource") && /\/_icon\//.test(m.location().url)) return;
-  problems.push(`console error: ${m.text()} (${m.location().url})`);
-});
+async function openGallery(only) {
+  const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
+  page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    // A plugin's icon is the app's own `/_icon/<id>` route, which a static page has no server for: the Plugins page's
+    // gallery rows ask for it and meet the puzzle that stands in for one that does not load (that is the state shown).
+    // Chromium's "Failed to load resource" line names the resource in its location, so only that route is let through.
+    if (m.text().startsWith("Failed to load resource") && /\/_icon\//.test(m.location().url)) return;
+    problems.push(`console error: ${m.text()} (${m.location().url})`);
+  });
 
-await page.goto(pathToFileURL(join(site, "index.html")).href);
-try {
-  await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
-} catch (e) {
-  // Never quiet: name the world calls still in flight, so the hang names itself.
-  const busy = await page.evaluate(() => (globalThis.__galleryInFlight ? globalThis.__galleryInFlight() : ["(no in-flight list)"])).catch(() => ["(page gone)"]);
-  console.error(`the gallery never went quiet; the world's calls: ${busy.join(", ")}`);
-  for (const p of problems) console.error(`  ${p}`);
-  throw e;
+  const url = pathToFileURL(join(site, "index.html"));
+  if (only) url.searchParams.set("story", only);
+  await page.goto(url.href);
+  try {
+    await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
+  } catch (e) {
+    // Never quiet: name the world calls still in flight, so the hang names itself.
+    const busy = await page.evaluate(() => (globalThis.__galleryInFlight ? globalThis.__galleryInFlight() : ["(no in-flight list)"])).catch(() => ["(page gone)"]);
+    console.error(`the gallery never went quiet; the world's calls: ${busy.join(", ")}`);
+    for (const p of problems) console.error(`  ${p}`);
+    throw e;
+  }
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+
+  return page;
 }
-await page.evaluate(async () => {
-  await document.fonts.ready;
-});
 
+const page = await openGallery();
+const overview = page;
+const interactive = new Map();
 const ids = await page.$$eval("[data-story]", (els) => els.map((e) => e.getAttribute("data-story")));
 
 // A screen that shows what happens after a press in a reply's interface names the button (`data-press-choice`): it is clicked here,
@@ -594,8 +603,12 @@ const ids = await page.$$eval("[data-story]", (els) => els.map((e) => e.getAttri
 // screen must then show the notice under its conversation (a `status` line), or the run fails instead of shooting a screen without it.
 const presses = await page.$$eval("[data-story] [data-press-choice]", (els) => els.map((e) => [e.closest("[data-story]").getAttribute("data-story"), e.getAttribute("data-press-choice")]));
 for (const [id, label] of presses) {
-  const story = page.locator(`[data-story="${id}"]`);
-  const button = story.locator("button", { hasText: label }).first();
+  // Give a trusted click its own window. Other stories focus their composers
+  // and scroll the shared document as they settle. Shoot the window we clicked.
+  const isolated = await openGallery(id);
+  interactive.set(id, isolated);
+  const story = isolated.locator(`[data-story="${id}"]`);
+  const button = story.locator(".cl-conv-ui").getByRole("button", { name: label, exact: true });
   try {
     await button.waitFor({ state: "visible", timeout: 10_000 });
     await button.scrollIntoViewIfNeeded();
@@ -603,7 +616,7 @@ for (const [id, label] of presses) {
     await story.locator('[role="status"]', { hasText: "Not delivered" }).first().waitFor({ state: "visible", timeout: 10_000 });
     console.log(`  ${id}: pressed "${label}"`);
   } catch (e) {
-    problems.push(`${id}: pressing "${label}" showed no notice (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
+    problems.push(`${id}: pressing "${label}" showed no notice (${e instanceof Error ? e.message : String(e)})`);
   }
 }
 // A screen whose panel edge must show focused names it (`data-focus-edge`): the edge is focused with the keyboard's own focus just before that
@@ -624,20 +637,28 @@ if (shard.index === 1) {
 
 const themes = ["light", "dark"];
 let shotCount = 0;
+let foreground;
 const startedAt = Date.now();
 console.log(`gallery shard ${shard.index}/${shard.count}: ${themes.length * ids.length} (theme, story) pairs in all`);
 
 for (const [themeAt, theme] of themes.entries()) {
   // The app's appearance sets the OS scheme a plugin's SVG picture reads (`prefers-color-scheme`), so every story's shot does too
   // (the conversation story's speak icon is one).
-  await page.emulateMedia({ colorScheme: theme });
-  await page.evaluate((t) => {
-    document.documentElement.dataset.theme = t;
-  }, theme);
+  for (const window of [overview, ...interactive.values()]) {
+    await window.emulateMedia({ colorScheme: theme });
+    await window.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+    }, theme);
+  }
   mkdirSync(join(out, theme), { recursive: true });
   for (const [idAt, id] of ids.entries()) {
     if (!ownsPosition(shard, themeAt * ids.length + idAt)) continue;
     shotCount++;
+    const page = interactive.get(id) ?? overview;
+    if (foreground !== page) {
+      await page.bringToFront();
+      foreground = page;
+    }
     const frame = page.locator(`[data-story="${id}"] .g-frame`);
     await frame.scrollIntoViewIfNeeded();
     if (id.startsWith("materials/")) {
@@ -973,14 +994,14 @@ for (const [themeAt, theme] of themes.entries()) {
           if (!(await second.isVisible())) problems.push(`${theme}/${id}: the second card is not folded (no press to open it)`);
           else {
             await second.click();
-            await page.waitForTimeout(150);
+            await units.nth(1).locator(".cl-conv-approval__body").waitFor({ state: "visible", timeout: 10_000 });
             const after = await kept();
             if (after[1] !== true || after[0] !== false) problems.push(`${theme}/${id}: pressing "Show what it asks" on the second card did not give it the words (${after.join(",")})`);
             else console.log(`  ${theme}/${id}: pressing the second card's "Show what it asks" gave it the words and folded the first`);
             const firstBtn = units.nth(0).locator("[data-open-card]");
             if (await firstBtn.isVisible()) {
               await firstBtn.click();
-              await page.waitForTimeout(150);
+              await units.nth(0).locator(".cl-conv-approval__body").waitFor({ state: "visible", timeout: 10_000 });
             }
           }
         }
