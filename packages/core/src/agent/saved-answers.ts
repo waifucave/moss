@@ -64,19 +64,19 @@ const canonical = (p: string): string => {
  * Atomic (temp + rename), deduped, every other key preserved. Then the global git exclude (best-effort).
  */
 export function saveAnswerInProject(opts: { root: string; mossHome: string; trusted: boolean }, mossRule: string): { path: string; rules: string[] } {
-  if (!opts.trusted) throw new SavedAnswerRefused(`${opts.root} is not a trusted project, so an "in this project" answer is not saved there`);
+  if (!opts.trusted) throw new SavedAnswerRefused(`${opts.root} is not a trusted folder, so an "in this folder" answer is not saved there`);
   const root = canonical(opts.root);
   const home = canonical(opts.mossHome);
   if (root === home || root.startsWith(home.endsWith(sep) ? home : home + sep)) {
-    throw new SavedAnswerRefused(`refusing to save a project rule for ${root} — it is the MOSS home itself or inside it`);
+    throw new SavedAnswerRefused(`refusing to save a folder rule for ${root} — it is the MOSS home itself or inside it`);
   }
   const rules = claudeRulesFor(mossRule);
   const dotMoss = join(root, ".moss");
   const path = join(dotMoss, "settings.local.json");
   const linkAt = (p: string): boolean => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
-  if (linkAt(dotMoss)) throw new SavedAnswerRefused(`refusing to save a project rule — ${dotMoss} is a symbolic link, not a real directory`);
+  if (linkAt(dotMoss)) throw new SavedAnswerRefused(`refusing to save a folder rule — ${dotMoss} is a symbolic link, not a real directory`);
   mkdirSync(dotMoss, { recursive: true });
-  if (linkAt(path)) throw new SavedAnswerRefused(`refusing to save a project rule — ${path} is a symbolic link, not a real file`);
+  if (linkAt(path)) throw new SavedAnswerRefused(`refusing to save a folder rule — ${path} is a symbolic link, not a real file`);
   let current: Record<string, unknown> = {};
   let raw: string | undefined;
   try { raw = readFileSync(path, "utf8"); } catch (err) {

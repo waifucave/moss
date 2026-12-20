@@ -232,7 +232,7 @@ class SessionsListModel(private val client: EngineClient) {
         get() {
             val visible = sessions.filter { it.archived != true && it.bot == null && it.parent == null }
             return visible.groupBy { it.project }
-                .map { (k, v) -> SessionGroup(k.ifEmpty { "No project" }, v.sortedByDescending { it.updatedAt }) }
+                .map { (k, v) -> SessionGroup(k.ifEmpty { "No folder" }, v.sortedByDescending { it.updatedAt }) }
                 .sortedWith(compareByDescending<SessionGroup> { it.sessions.firstOrNull()?.updatedAt ?: 0 }.thenBy { it.project })
         }
     suspend fun organize(id: String, edit: SessionEdit) {

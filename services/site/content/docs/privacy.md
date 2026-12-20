@@ -13,11 +13,13 @@ Your bots, their conversations, memory and routines, your coding sessions, your 
 
 Your keys and sign-ins are kept apart from that folder: in the Keychain on macOS, and on Windows and Linux in an encrypted file whose key your system's secret store keeps. On a Linux environment with no secret store, that key is a file only you can read, and MOSS says it is one.
 
-Use the [private entry card](/docs/secrets/) for keys and passwords. The card saves the value in the environment’s credential store. It stays out of the conversation and the model’s input. Using the saved name can give the intended command or service the value.
-
 ## Your model provider
 
-Your model provider receives the messages and tool results a bot or MOSS Code’s built-in agent uses to answer you. This can include your attachments, the bot’s instructions and memory, files it reads, command output and web pages.
+Everything a bot or MOSS's own coding agent works with goes to the model provider you chose for it, with your key or sign-in:
+
+- what you write, and the files and pictures you attach;
+- the bot's instructions, its memory and MOSS's own instructions to it;
+- what its tools return: a file it read, a command's output, a web page.
 
 A few background jobs use the same provider, without a message from you:
 
@@ -50,7 +52,7 @@ That also turns off [WebFetch](/docs/web-fetch/). Your environment contacts the 
 
 ## Updates come from GitHub
 
-Both apps check MOSS’s releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no setting to turn this off. GitHub sees your IP address, and from the files asked for, the version you have.
+Both apps check MOSS releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no setting to turn this off. GitHub sees your IP address, and from the files asked for, the version you have.
 
 ## Paired devices
 
@@ -61,9 +63,9 @@ When you pair your environments and phones:
 - **n0's address lookup** helps devices without an account find each other.
 - **A relay** carries the traffic of two devices that can't connect directly: n0's public relays unless you choose a relay server of your own, or none, in Settings under **Relay** ([Relays](/docs/relays/)). What your devices say to each other is encrypted end to end, so a relay can't read it. It does see their IP addresses, which of them are online, which talk to each other, and how much they send.
 - **Public time servers** at Cloudflare and Google keep your devices' clocks in step while they are linked.
-- The [phone apps](/docs/phones/) connect to your environments to get your conversations and files. For [phone notifications](/docs/phone-notifications/), the service sees the target and time. Only your paired devices can read the preview.
+- The [phone apps](/docs/phones/) connect to your environments to get your conversations and files. Phone push notifications are not available yet.
 
-If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys, your environments' webhook keys and the webhooks waiting for them. Your other environments and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your environment.
+If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys, your phones' push addresses (once phone notifications run), your environments' webhook keys and the webhooks waiting for them. Your other environments and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your environment.
 
 ## Webhook routines
 

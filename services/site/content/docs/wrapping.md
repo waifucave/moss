@@ -41,4 +41,4 @@ MOSS turns a Claude Code plugin's skills and commands into skills, its agents in
 
 ## Servers and skills in a folder
 
-MCP servers and skills defined in a folder, in its own `.mcp.json` or skills folder, are not wrapped or installed. They load only while a bot or agent works inside that folder, once you trust it.
+MOSS leaves a folder’s `.mcp.json` and local skills in place. Once you trust the folder, its servers and skills load only while a bot or agent works there.

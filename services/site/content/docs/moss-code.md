@@ -13,8 +13,6 @@ Its window is made of plugins, so it can be restyled and rearranged. There are n
 
 You can [design your shard](/docs/shard/) in the first-run guide or Settings. To get a finished file from an agent, ask it to [attach the file to its reply](/docs/reply-files/).
 
-For a job that needs several lasting sessions, [start a project](/docs/projects/). To change how coding sessions call tools, choose a [tool type](/docs/plugins/#tool-type).
-
 ## The agents it runs
 
 MOSS Code comes with a plugin for each of these agents. You install the agent itself the way its makers say, and sign in to it the way it asks; MOSS Code finds it on your environment.
@@ -50,7 +48,7 @@ Press **+**, then pick the agent, its model and effort, and the folder it works 
 You can also start one from the command line:
 
 ```sh
-moss code ~/work/web-app --computer Studio --backend opencode -p "Fix the flaky login test"
+moss code ~/code/web-app --computer Studio --backend opencode -p "Fix the flaky login test"
 ```
 
 `--computer` is this environment's name in MOSS, the one Settings shows beside its approval level (here, *Studio*); with `MOSS_COMPUTER` set in your shell you can leave it out. The folder must be inside your home folder. `--backend` is the agent's id (`claude-code`, `codex`, `opencode` and so on); `--model` and `--effort` pick the rest.

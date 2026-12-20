@@ -13,7 +13,7 @@ describe("environmentV2Label for browsers.read", () => {
   });
 
   test("an interpolated URL names nothing; Promise.all over a list falls back to the verbs", () => {
-    expect(computerV2Label(args({ code: "await browsers.read(`https://${host}/`)" }))).toBe("Using the environment");
-    expect(computerV2Label(args({ code: "await Promise.all(urls.map((u) => browsers.read(u)))" }))).toBe("Using the environment");
+    expect(computerV2Label(args({ code: "await browsers.read(`https://${host}/`)" }))).toBe("Using the computer");
+    expect(computerV2Label(args({ code: "await Promise.all(urls.map((u) => browsers.read(u)))" }))).toBe("Using the computer");
   });
 });

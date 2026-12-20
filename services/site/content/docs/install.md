@@ -3,7 +3,7 @@ title: Install
 description: MOSS isn't released yet. Here is what the first release will hold for each system, how installing will work, and what to do until then.
 ---
 
-> **Not released yet.** There is nothing to download today. The first release brings both apps, MOSS and MOSS Code, to macOS, Windows and Linux at the same time, from MOSS’s [releases on GitHub](https://github.com/waifucave/moss/releases). This page is ready for that day.
+> **Not released yet.** There is nothing to download today. The first release brings both apps, MOSS and MOSS Code, to macOS, Windows and Linux at the same time, from the [releases on GitHub](https://github.com/waifucave/moss/releases). This page is ready for that day.
 
 MOSS is for people 13 and older.
 
@@ -52,7 +52,7 @@ An AppImage needs FUSE. On a system without it, start the AppImage with `--appim
 
 ## Updates
 
-Both apps update themselves, on every system. They check MOSS’s releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no switch to turn this off.
+Both apps update themselves, on every system. They check MOSS releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no switch to turn this off.
 
 ## The engine
 
@@ -62,9 +62,21 @@ Removing one app leaves the other working.
 
 ## When you first open MOSS
 
-If you already use MOSS on another environment, choose **Already have MOSS somewhere else? Pair it here**. You can also pair from any of the three steps.
+A setup guide walks you through three steps. [Adding a model provider](/docs/setup/) goes through each in more detail.
 
-Otherwise choose **I’m new**. [The setup guide](/docs/setup/) helps you choose a provider, a model and a look. In MOSS, name your [first bot](/docs/first-bot/) and start chatting. In MOSS Code, design [your shard](/docs/shard/) and open Home.
+**1. Add a model provider.** MOSS needs a model to talk to, and doesn't come with one: you need an account or an API key with a model provider, or a model running on your own environment, with Ollama, LM Studio or another local server. Sign in to a subscription you already have, or paste an API key. You can search the list of providers, and add more than one.
+
+{{picture moss-setup "Step 1 of 3 of MOSS's setup guide: Welcome to MOSS. MOSS needs a model to talk to. Add a provider: sign in to a subscription you have, or paste an API key. A search field and a list of providers: Codex, Grok, OpenAI, Anthropic, Google Gemini API, OpenRouter, xAI." "Step 1: add a provider."}}
+
+For Anthropic’s built-in model provider, use an Anthropic API key. A Claude subscription won’t work here.
+
+**2. Pick your default model.** Your bots use this model unless you pick another for one of them in its settings. If you added one provider, its model is already chosen, and you can change it. If you added several, you pick.
+
+{{picture moss-setup-model "Step 2 of 3: Your default model. MOSS will use Claude Opus 5.5, medium, from Anthropic, with a Change button." "Step 2: the default model."}}
+
+**3. Talk to MOSS.** The guide ends at the conversation with MOSS, the default bot, ready for your first message. From there, [Your first bot](/docs/first-bot/) goes on.
+
+You can skip the guide and come back to it later from Settings.
 
 ## Until the release: from source
 

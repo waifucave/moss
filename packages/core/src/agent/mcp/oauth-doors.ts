@@ -178,7 +178,7 @@ export class McpOAuthDoors {
       const entry = sdkUserMcpServers(this.deps.home)[name];
       return entry === undefined ? undefined : { scope, entry };
     }
-    if (cwd === undefined) throw new McpOAuthDoorRefusal("mcp_scope_needs_cwd", `the "${scope}" scope names a project — pass the project's cwd`);
+    if (cwd === undefined) throw new McpOAuthDoorRefusal("mcp_scope_needs_cwd", `the "${scope}" scope needs a folder — pass its cwd`);
     if (scope === "local") {
       const entry = sdkLocalMcpServers(this.deps.home, localScopeKeyFor(cwd))[name];
       return entry === undefined ? undefined : { scope, entry };
@@ -193,7 +193,7 @@ export class McpOAuthDoors {
     try { dir = realpathSync(cwd); } catch { /* a vanished cwd: its spelling */ }
     if (this.deps.trust === undefined || !projectScopeTrusted(dir, this.deps.trust)) {
       if (!refuseUntrusted) return undefined;
-      throw new McpOAuthDoorRefusal("mcp_project_untrusted", `the project at ${dir} is not trusted, so its MCP servers are not read (moss trust)`);
+      throw new McpOAuthDoorRefusal("mcp_project_untrusted", `the folder at ${dir} is not trusted, so its MCP servers are not read (moss trust)`);
     }
     const read = readRawProjectMcpConfig(projectScopeRootFor(dir));
     if (read.kind !== "ok") return undefined;

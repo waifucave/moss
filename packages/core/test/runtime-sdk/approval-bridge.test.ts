@@ -103,7 +103,7 @@ test("approval_requested carries exactly the fields the engine emits today", asy
   // BOTH copies still shows up here.
   expect(expected.summary).toBe("bash rm -rf x");
   expect(expected.options?.map((o) => o.id)).toEqual(["allow_once", "allow_project", "allow_global", "deny"]);
-  expect(expected.options?.[1]).toEqual({ id: "allow_project", label: 'Allow "Bash(rm:*)" in this project', rule: "Bash(rm:*)", scope: "project" });
+  expect(expected.options?.[1]).toEqual({ id: "allow_project", label: 'Allow "Bash(rm:*)" in this folder', rule: "Bash(rm:*)", scope: "project" });
 
   // The FULL field set, not a subset.
   expect(definedKeys(ev)).toEqual(definedKeys(expected));
@@ -137,7 +137,7 @@ test("MOSS's suggestions become the card's rule options, session-scoped on the w
   ];
   expect(approvalOptionsFromSuggestions(suggestions)).toEqual([
     { id: "allow_once", label: "Allow once" },
-    { id: "allow_project_0", label: 'Allow "Bash(git status:*)" in this project', rule: "Bash(git status:*)", scope: "project" },
+    { id: "allow_project_0", label: 'Allow "Bash(git status:*)" in this folder', rule: "Bash(git status:*)", scope: "project" },
     { id: "deny", label: "Deny" },
   ]);
   // A deny/ask suggestion, a setMode and a session/cliArg destination never become options: a card
@@ -1019,7 +1019,7 @@ test("ExitPlanMode with no planBridge configured falls through unchanged (exit_p
 // R.3 I-1: the bridge's "in this project" option and its protected-path walk use the SAME trust the run home's
 // project tier uses (`projectScopeTrusted`): a linked worktree of a trusted repository is trusted. The driver
 // wires both legs' bridges through `bridgeProjectTrustedFor`.
-test("R.3 I-1: in a linked worktree of a TRUSTED repo the card offers \"in this project\"; an untrusted repo's worktree does not", () => {
+test("R.3 I-1: in a linked worktree of a TRUSTED repo the card offers \"in this folder\"; an untrusted repo's worktree does not", () => {
   const git = (args: string[], cwd: string) => expect(Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "ignore" }).exitCode).toBe(0);
   const repo = realpathSync(mkdtempSync(join(tmpdir(), "moss-bridge-i1-repo-")));
   git(["init", "-q"], repo);

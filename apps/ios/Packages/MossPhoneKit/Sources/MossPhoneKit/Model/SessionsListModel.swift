@@ -42,7 +42,7 @@ public final class SessionsListModel {
     public var groups: [SessionGroup] {
         let visible = sessions.filter { $0.archived != true && $0.bot == nil && $0.parent == nil }
         let grouped = Dictionary(grouping: visible, by: \.project)
-        return grouped.map { SessionGroup(project: $0.key.isEmpty ? "No project" : $0.key, sessions: $0.value.sorted { $0.updatedAt > $1.updatedAt }) }
+        return grouped.map { SessionGroup(project: $0.key.isEmpty ? "No folder" : $0.key, sessions: $0.value.sorted { $0.updatedAt > $1.updatedAt }) }
             .sorted { ($0.sessions.first?.updatedAt ?? 0, $1.project) > ($1.sessions.first?.updatedAt ?? 0, $0.project) }
     }
     public var needsYouCount: Int { sessions.reduce(0) { $0 + ($1.needsYou?.total ?? 0) } }

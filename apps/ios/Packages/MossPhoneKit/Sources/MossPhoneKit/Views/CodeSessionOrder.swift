@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum CodeSessionOrder: String, CaseIterable {
-    case priority = "Priority", project = "By project", time = "By time"
+    case priority = "Priority", project = "By folder", time = "By time"
 
     var symbol: String {
         switch self {

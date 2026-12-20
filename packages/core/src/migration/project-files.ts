@@ -221,5 +221,5 @@ function assertProjectContent(path: string, home?: string): void {
   const full = homeFenceFor(home ?? process.env.MOSS_HOME ?? "/nonexistent-moss-home");
   const storage = { dirs: [...(full.coworkRoots ?? []), ...(full.readDirs ?? []), ...(full.coordinationDir ? [full.coordinationDir] : [])], files: [], segments: [],
     coworkRoots: full.coworkRoots, coordinationDir: full.coordinationDir, controlEntries: full.controlEntries, readDirs: full.readDirs };
-  if (homeFenceTarget(path, process.cwd(), storage)) throw new ProjectMigrationRefused("control_storage", "migrate-project cannot rename or rewrite Cowork backing storage or host coordination; select explicit project content in its owning filesystem");
+  if (homeFenceTarget(path, process.cwd(), storage)) throw new ProjectMigrationRefused("control_storage", "migrate-project cannot rename or rewrite Cowork backing storage or host coordination; select the folder content in its owning filesystem");
 }

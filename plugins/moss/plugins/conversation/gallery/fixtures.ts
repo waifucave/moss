@@ -277,7 +277,7 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
     always: "Always allow: find and rsync for Alpha on Studio only, inside ~/projects/garden-planner and ~/backups/garden-planner.",
     computer: "Studio",
     risk: "Deletes files in two folders and rewrites a backup folder: anything in the backup that is not in the build folder is removed",
-    reason: "The safety reviewer asks because the command removes files and a delete in the backup folder cannot be undone. It touches every folder under the project except node_modules, so it may remove files you keep there on purpose, such as notes, exports and a local copy of the data. Review the paths before you allow it.",
+    reason: "The safety reviewer asks because the command removes files and a delete in the backup folder cannot be undone. It touches every subfolder here except node_modules, so it may remove files you keep there on purpose, such as notes, exports and a local copy of the data. Review the paths before you allow it.",
     expires: "Waits for your answer",
   },
   [THIRD_CARD]: {
@@ -287,7 +287,7 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
     command: "rm -rf build/ .cache/old-builds/",
     always: "Always allow: rm for Alpha on Studio only.",
     computer: "Studio",
-    risk: "Deletes 4.2 GB in the project folder",
+    risk: "Deletes 4.2 GB in the working folder",
     reason: "The safety reviewer asks because the command deletes files and cannot be undone.",
     expires: "Waits for your answer",
   },

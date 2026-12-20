@@ -482,7 +482,7 @@ describe("state.ts — pending cards (f)", () => {
     let s = initialState();
     const options = [
       { id: "allow_once", label: "Allow once" },
-      { id: "allow_project", label: 'Allow "Bash(git push:*)" in this project', rule: "Bash(git push:*)", scope: "project" as const },
+      { id: "allow_project", label: 'Allow "Bash(git push:*)" in this folder', rule: "Bash(git push:*)", scope: "project" as const },
       { id: "allow_global", label: 'Allow "Bash(git push:*)" everywhere', rule: "Bash(git push:*)", scope: "global" as const },
       { id: "deny", label: "Deny" },
     ];

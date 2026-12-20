@@ -388,7 +388,7 @@ function addProjectMcpServer(servers: Record<string, unknown>, name: string, ent
   const nameErr = validateMcpServerName(name);
   if (nameErr) throw new Error(nameErr);
   if (Object.hasOwn(servers, name)) {
-    throw new Error(`MCP server "${name}" already exists in project config — remove it first ("moss mcp remove ${name} --scope project") or edit .moss/mcp.json directly`);
+    throw new Error(`MCP server "${name}" already exists in the folder config — remove it first ("moss mcp remove ${name} --scope project") or edit .moss/mcp.json directly`);
   }
   return { ...servers, [name]: entry };
 }
@@ -451,7 +451,7 @@ function addLocalScope(deps: McpRouteDeps, name: string, entry: McpServerSetting
  *  settings.json does, so "degrade to empty and write anyway" would delete every server a human or
  *  claude configured there. */
 function malformedProjectFileMessage(cwd: string, verb: string): string {
-  return `${mossMcpConfigPath(cwd)} is not valid JSON — fix it before ${verb} (MOSS refuses to overwrite a project file it cannot parse)`;
+  return `${mossMcpConfigPath(cwd)} is not valid JSON — fix it before ${verb} (MOSS refuses to overwrite a folder config file it cannot parse)`;
 }
 
 /** A stdio entry in the project file's shape — `versionNegotiation` included (WS-24: both project-scope
@@ -864,7 +864,7 @@ export async function runMcpGetRoute(args: string[], deps: McpRouteDeps): Promis
 function scopeLabel(scope: McpScope, location?: string): string {
   if (scope === "user") return "user config (sdk/.moss.json)";
   if (scope === "local") return `local config (sdk/.moss.json${location ? `, ${location}` : ""})`;
-  return `project config (.moss/mcp.json${location ? `, ${location}` : ""})`;
+  return `folder config (.moss/mcp.json${location ? `, ${location}` : ""})`;
 }
 
 export function renderMcpAddOutcome(outcome: McpAddOutcome): string {
@@ -873,7 +873,7 @@ export function renderMcpAddOutcome(outcome: McpAddOutcome): string {
   // gets its own "Warning: " line rather than only the first.
   const warningLine = outcome.warning ? `${outcome.warning.split("\n").map((w) => `Warning: ${w}`).join("\n")}\n` : "";
   if (outcome.scope === "project") {
-    const trustNote = outcome.trusted ? "" : ` — not yet loaded: this project is not trusted yet (run \`moss trust ${outcome.cwd}\` to trust it)`;
+    const trustNote = outcome.trusted ? "" : ` — not yet loaded: this folder is not trusted yet (run \`moss trust ${outcome.cwd}\` to trust it)`;
     return `${warningLine}Added ${outcome.transport} MCP server "${outcome.name}" to ${scopeLabel("project", outcome.cwd)}${trustNote}`;
   }
   if (outcome.scope === "local") {

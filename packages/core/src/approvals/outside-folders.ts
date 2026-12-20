@@ -186,7 +186,7 @@ const SAY: Record<OutsideRule, (shown: string, extra?: string) => string> = {
   "not-real": (s) => `${s} isn't a folder's own real path (a link, or another spelling of one): shell commands are only given the real folder.`,
   "missing": (s) => `${s} doesn't exist: shell commands are only given a folder that is already there, so ask the person to make it.`,
   "home-or-above": (s) => `${s} is the person's home or a folder above it: shell commands never get write access to a whole home, only to a folder inside it.`,
-  "root-or-disk": (s) => `${s} is a disk's top or a root, not a project folder: shell commands never get write access to a whole disk or volume, only to a folder inside one.`,
+  "root-or-disk": (s) => `${s} is a disk's top or a root. Shell commands never get write access to a whole disk or volume, only to a folder inside one.`,
   "system": (s) => `${s} is, or holds, a system folder: shell commands never get write access to it.`,
   "other-account": (s) => `${s} belongs to another account on this environment: shell commands never get write access to it.`,
   "moss-home": (s) => `${s} is, or holds, MOSS's own folder: shell commands never get write access to it.`,

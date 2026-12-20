@@ -657,8 +657,8 @@ describe("the OK's text", () => {
     const r = validateManifest({ ...min(), capabilities: ["project.write"] });
     expect(r.ok).toBe(true);
     expect(r.capabilities).toEqual(["project.write"]);
-    expect(describeOk(r)).toContain("It changes files in your project folders.");
-    expect(describeOk(validateManifest(min()))).not.toContain("It changes files in your project folders.");
+    expect(describeOk(r)).toContain("It changes files in your working folders.");
+    expect(describeOk(validateManifest(min()))).not.toContain("It changes files in your working folders.");
   });
 });
 

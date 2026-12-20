@@ -362,7 +362,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
         }
         const start = folder ?? `home/${c.name}`;
         const there = { environment_id: id, status: "attached", workspace_roots: [start], persists_across_turns: true };
-        const folderHint = folder === undefined ? " To work in a project folder, call attach_environment again with folder set to its path under this home folder. Write permissions still apply." : "";
+        const folderHint = folder === undefined ? " To work in a specific folder, call attach_environment again with folder set to its path under this home folder. Write permissions still apply." : "";
         const winShell = c.os === "windows" ? ` ${WINDOWS_SHELL_ATTACHED}` : "";
         // A coding harness's own tools (shell, file reading and editing, search, images) stay where the session runs: its result names only this server's tools as acting there.
         if (d.builtIns === true) {

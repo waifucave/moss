@@ -212,7 +212,7 @@ export function approvalOptionsFor(call: { name: string; argsJson: string }): Ap
     const rule = `Bash(${suggestBashPrefix(command)}:*)`;
     return [
       { id: "allow_once", label: "Allow once" },
-      { id: "allow_project", label: `Allow "${rule}" in this project`, rule, scope: "project" },
+      { id: "allow_project", label: `Allow "${rule}" in this folder`, rule, scope: "project" },
       { id: "allow_global", label: `Allow "${rule}" everywhere`, rule, scope: "global" },
       { id: "deny", label: "Deny" },
     ];

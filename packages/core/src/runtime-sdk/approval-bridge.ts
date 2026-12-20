@@ -357,7 +357,7 @@ export function approvalOptionsFromSuggestions(suggestions: readonly PermissionU
       if (out.length >= MAX_SUGGESTED_OPTIONS) break;
       out.push({
         id: scope === "global" ? `allow_global_${out.length}` : `allow_project_${out.length}`,
-        label: scope === "global" ? `Allow "${rule}" everywhere` : `Allow "${rule}" in this project`,
+        label: scope === "global" ? `Allow "${rule}" everywhere` : `Allow "${rule}" in this folder`,
         rule,
         scope,
       });
