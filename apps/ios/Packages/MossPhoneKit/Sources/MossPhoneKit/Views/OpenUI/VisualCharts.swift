@@ -19,7 +19,7 @@ struct VisualChart: View {
     /// A series' colour: its name's value (a bar's or a swatch's stepped toward the text colour, three steps), else its neutral shade.
     private func look(_ i: Int, stepped: Bool) -> Color {
         guard let name = hues[i] else { return VisualTheme.series[i % VisualTheme.series.count] }
-        return CardPalette.color(name, step: stepped ? i % 3 : 0)
+        return CardPalette.reply(name, step: stepped ? i % 3 : 0)
     }
 
     /// The labels the x axis shows: the bot's, else 1, 2, 3… for as many values as the longest series has.
@@ -50,7 +50,7 @@ struct VisualChart: View {
     var body: some View {
         let keys = series.enumerated().map { "\($0.offset + 1). \($0.element.name)" }
         let colours = series.indices.map { look($0, stepped: kind == .bar) }
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             if let title, !title.isEmpty {
                 Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
             }
@@ -59,16 +59,26 @@ struct VisualChart: View {
                     BarMark(x: .value("Label", p.label), y: .value("Value", p.value))
                         .foregroundStyle(by: .value("Series", p.series))
                         .position(by: .value("Series", p.series))
+                        .cornerRadius(4)
                 } else {
                     LineMark(x: .value("Label", p.label), y: .value("Value", p.value))
                         .foregroundStyle(by: .value("Series", p.series))
                         .lineStyle(by: .value("Series", p.series))
                     PointMark(x: .value("Label", p.label), y: .value("Value", p.value))
                         .foregroundStyle(by: .value("Series", p.series))
-                        .symbolSize(20)
+                        .symbolSize(26)
                 }
             }
             .chartXScale(domain: names)
+            .chartXAxis {
+                AxisMarks(values: names) { value in
+                    AxisValueLabel {
+                        if let label = value.as(String.self) {
+                            Text(verbatim: label).font(.caption).fadesWhenLong(wrapLines: 1, alwaysFade: true)
+                        }
+                    }
+                }
+            }
             .chartForegroundStyleScale(domain: keys, range: colours)
             .chartLineStyleScale(domain: keys, range: keys.indices.map { StrokeStyle(lineWidth: 2, dash: VisualTheme.dashes[$0 % VisualTheme.dashes.count]) })
             .chartLegend(.hidden)

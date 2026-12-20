@@ -42,7 +42,8 @@ enum CardPalette {
     /// The name's colour in either theme. `step` 1 and 2 keep 76% and 54% of it, the rest the text's colour: a chart's bars and
     /// legend swatches step apart so that none depends on its hue alone (the desktop's `data-step`).
     static func uiColor(_ name: String, step: Int = 0) -> UIColor {
-        guard let v = values[name] else { return .label }
+        let custom = customPin(name).flatMap { UInt32($0.dropFirst(), radix: 16) }
+        guard let v = values[name] ?? custom.map({ (light: $0, dark: $0) }) else { return .label }
         let keep: CGFloat = step == 1 ? 0.76 : step == 2 ? 0.54 : 1
         return UIColor { trait in
             let base = rgb(trait.userInterfaceStyle == .dark ? v.dark : v.light)
@@ -54,6 +55,42 @@ enum CardPalette {
     }
 
     static func color(_ name: String, step: Int = 0) -> Color { Color(uiColor: uiColor(name, step: step)) }
+
+    /// Only a host face can supply a raw colour. VAColor stays a closed enum.
+    static func customPin(_ value: String?) -> String? {
+        guard let pin = value?.trimmingCharacters(in: .whitespacesAndNewlines), pin.count == 7,
+              pin.first == "#", pin.dropFirst().allSatisfy({ $0.isHexDigit }) else { return nil }
+        return pin.uppercased()
+    }
+
+    /// The native controls resolve the same contrast in light and dark. Keep
+    /// the pin intact on fills, adjust standalone text towards the label.
+    enum Role { case fill, ink, text, figure }
+    static func reply(_ name: String?, _ role: Role = .fill, step: Int = 0) -> Color {
+        guard let name else { return role == .ink ? Color(uiColor: .systemBackground) : .primary }
+        let source = uiColor(name, step: step)
+        return Color(uiColor: UIColor { traits in
+            if traits.accessibilityContrast == .high {
+                return role == .ink ? UIColor.systemBackground.resolvedColor(with: traits) : UIColor.label.resolvedColor(with: traits)
+            }
+            let fill = source.resolvedColor(with: traits)
+            if role == .fill { return fill }
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, alpha: CGFloat = 0
+            fill.getRed(&r, green: &g, blue: &b, alpha: &alpha)
+            func linear(_ x: CGFloat) -> CGFloat { x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+            let dark = traits.userInterfaceStyle == .dark
+            let end: CGFloat = dark ? 1 : 0
+            for i in 0...20 {
+                let t = CGFloat(i) / 20
+                let a = r + (end - r) * t, c = g + (end - g) * t, d = b + (end - b) * t
+                let y = 0.2126 * linear(a) + 0.7152 * linear(c) + 0.0722 * linear(d)
+                if role == .ink { return (y + 0.05) / 0.05 >= 1.05 / (y + 0.05) ? .black : .white }
+                let ratio = dark ? (y + 0.05) / 0.05 : 1.05 / (y + 0.05)
+                if ratio >= (role == .figure ? 3 : 4.5) { return UIColor(red: a, green: c, blue: d, alpha: 1) }
+            }
+            return UIColor.label.resolvedColor(with: traits)
+        })
+    }
 
     /// What a filled control's words wear on a named colour: black, as the desktop's stylesheet has it for all ten.
     static let ink = Color.black
@@ -79,8 +116,7 @@ enum CardPalette {
         }
     }
 
-    /// The accent a card in this bot's reply wears: the faces kit's own bot for its name and pinned traits (the colour the face
-    /// shows), as one of the ten names. A face colour pinned as a hex is none of the ten, so its cards stay neutral (nil).
+    /// Named palette only, for the bubble and rail. A visual reply can also carry a custom pin.
     @MainActor
     static func botAccent(name: String, face: BotFaceSpec?) -> String? {
         CardPalette.name(FaceEngine.shared.colorName(name: name, face: face))

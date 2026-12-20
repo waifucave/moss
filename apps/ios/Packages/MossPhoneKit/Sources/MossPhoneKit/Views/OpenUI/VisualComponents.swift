@@ -26,9 +26,10 @@ struct VACard: View {
     @Environment(\.visualAccent) private var inherited
     var body: some View {
         // A card's own colour (by name) replaces the bot's for everything in it; with none, the bot's stands.
-        VStack(alignment: .leading, spacing: 12) { children }
+        VStack(alignment: .leading, spacing: 16) { children }
             .environment(\.visualAccent, color?.rawValue ?? inherited)
-            .padding(14)
+            .tint(CardPalette.reply(color?.rawValue ?? inherited, .text))
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(VisualTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(VisualTheme.hairline, lineWidth: 0.5))
@@ -43,7 +44,7 @@ struct VACardHeader: View {
     var subtitle: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: title).font(.headline).foregroundStyle(Color.primary).accessibilityAddTraits(.isHeader)
+            Text(verbatim: title).font(.title3.weight(.semibold)).foregroundStyle(Color.primary).accessibilityAddTraits(.isHeader)
             if let subtitle, !subtitle.isEmpty {
                 Text(verbatim: subtitle).font(.subheadline).foregroundStyle(VisualTheme.subtle)
             }
@@ -84,12 +85,13 @@ enum VACalloutVariant: String, OpenUIChoice {
 @OpenUIName("Callout")
 @OpenUIComponent
 struct VACallout: View {
+    @Environment(\.visualAccent) private var accent
     var title: String
     var description: String?
     var variant: VACalloutVariant?
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            RoundedRectangle(cornerRadius: 1.5).fill(VisualTheme.calloutBar(variant ?? .info)).frame(width: 3).accessibilityHidden(true)
+            RoundedRectangle(cornerRadius: 1.5).fill((variant ?? .info) == .info ? CardPalette.reply(accent) : VisualTheme.calloutBar(variant ?? .info)).frame(width: 3).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 VisualInlineText(text: title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
                 if let description, !description.isEmpty {
@@ -129,11 +131,12 @@ struct VAStat: View {
     @Environment(\.visualAccent) private var inherited
     var body: some View {
         // The figure wears its own colour, else the card's accent, else the text's colour.
-        let figure = (color?.rawValue ?? inherited).map { CardPalette.color($0) } ?? Color.primary
+        let figure = CardPalette.reply(color?.rawValue ?? inherited, .figure)
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: label).font(.caption).foregroundStyle(VisualTheme.subtle)
             Text(verbatim: value.words).font(.title2.weight(.semibold)).foregroundStyle(figure).monospacedDigit()
         }
+        .padding(12).visualSurface(shaded: true)
         .accessibilityElement(children: .combine)
     }
 }
@@ -160,7 +163,7 @@ struct VAStack: View {
         if direction == .row {
             VisualFlow(spacing: 8) { children }
         } else {
-            VStack(alignment: .leading, spacing: 10) { children }.frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 12) { children }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -174,8 +177,9 @@ struct VAList: View {
     var items: [VAListItem]
     var ordered: Bool?
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(items.indices, id: \.self) { i in
+                if i > 0 { Divider() }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(verbatim: ordered == true ? "\(i + 1)." : "\u{2022}")
                         .font(.subheadline).foregroundStyle(VisualTheme.subtle)
@@ -183,8 +187,10 @@ struct VAList: View {
                         .accessibilityHidden(ordered != true)
                     items[i]
                 }
+                .padding(.horizontal, 12).padding(.vertical, 8)
             }
         }
+        .visualSurface()
     }
 }
 
@@ -192,6 +198,7 @@ struct VAList: View {
 @OpenUIName("ListItem")
 @OpenUIComponent
 struct VAListItem: View {
+    @Environment(\.visualAccent) private var accent
     var title: String
     var subtitle: String?
     var action: OpenUIActionPlan?
@@ -212,9 +219,7 @@ struct VAListItem: View {
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right").font(.footnote).foregroundStyle(VisualTheme.subtle).accessibilityHidden(true)
                 }
-                .padding(.vertical, 6).padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(VisualTheme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(UndimmedButtonStyle())
@@ -229,7 +234,7 @@ struct VAListItem: View {
     private func words(host: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 0) {
-                VisualInlineText(text: title, links: action == nil).font(.subheadline).foregroundStyle(Color.primary)
+                VisualInlineText(text: title, links: action == nil).font(.subheadline.weight(.medium)).foregroundStyle(action == nil ? Color.primary : CardPalette.reply(accent, .text))
                 if let host { VisualHost(host: host) }
             }
             if let subtitle, !subtitle.isEmpty {
@@ -250,7 +255,7 @@ struct VATable: View {
         let cells = rows.compactMap(\.arrayValue)
         let columns = max(headers.count, cells.map(\.count).max() ?? 0)
         ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 9) {
                 if !headers.isEmpty {
                     GridRow {
                         ForEach(0..<columns, id: \.self) { c in
@@ -275,8 +280,9 @@ struct VATable: View {
                 }
             }
             .fixedSize()
-            .padding(.vertical, 2)
+            .padding(12)
         }
+        .visualSurface()
     }
 }
 
@@ -334,10 +340,11 @@ struct VAButton: View {
         let allowed = VisualLinks.sends(action) ? block.canSend : VisualLinks.opens(action) ? (block.canOpen && to != nil) : true
         let primary = (variant ?? (form != nil ? .primary : .secondary)) == .primary
         // A primary button is filled with its own colour, else the card's accent, else the text's colour; a secondary one is
-        // outlined in its own colour only. The words on a coloured fill are black (the palette's ink).
-        let fill = (color?.rawValue ?? inherited).map { CardPalette.color($0) }
-        let outline = primary ? nil : color.map { CardPalette.color($0.rawValue) }
-        let words: Color = primary ? (fill != nil ? CardPalette.ink : VisualTheme.onInverse) : Color.primary
+        // outlined in its own colour only. The fill determines the ink.
+        let pin = color?.rawValue ?? inherited
+        let fill = pin.map { CardPalette.reply($0) }
+        let outline = primary ? nil : color.map { CardPalette.reply($0.rawValue) }
+        let words: Color = primary ? (fill != nil ? CardPalette.reply(pin, .ink) : VisualTheme.onInverse) : Color.primary
         let off = block.live || label.isEmpty || !allowed
         SwiftUI.Button {
             block.press(visualMessage(label: label, form: form)) { trigger(label, action, validateForm: false) }
@@ -386,7 +393,7 @@ struct VAForm: View {
     var body: some View {
         let _ = lines.count(buttons: buttons.buttons.count)
         OpenUIForm(name.isEmpty ? "form" : name) { _ in
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 ForEach(fields.indices, id: \.self) { i in
                     fields[i].environment(\.visualFieldIndex, i)
                 }
@@ -469,8 +476,9 @@ struct VAInput: View {
                 .keyboardType(numeric ? .decimalPad : type == .email ? .emailAddress : .default)
                 .textInputAutocapitalization(type == .email ? .never : nil)
                 .autocorrectionDisabled(type == .email || numeric)
-                .padding(.horizontal, 10).padding(.vertical, 9)
-                .background(VisualTheme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .visualSurface()
                 .disabled(block.live)
                 .accessibilityLabel(slot?.label ?? (placeholder?.isEmpty == false ? placeholder! : fieldName))
                 .visualFieldLine(slot: slot, fallbackLabel: fieldName, words: field.value?.words ?? "")
@@ -494,8 +502,9 @@ struct VATextArea: View {
             let text = Binding<String>(get: { field.value ?? "" }, set: { field.value = $0 })
             TextField(text: text, prompt: Text(verbatim: placeholder ?? ""), axis: .vertical) { Text(verbatim: slot?.label ?? fieldName) }
                 .lineLimit(3, reservesSpace: true)
-                .padding(.horizontal, 10).padding(.vertical, 9)
-                .background(VisualTheme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .visualSurface()
                 .disabled(block.live)
                 .accessibilityLabel(slot?.label ?? (placeholder?.isEmpty == false ? placeholder! : fieldName))
                 .visualFieldLine(slot: slot, fallbackLabel: fieldName, words: field.value ?? "")
@@ -524,37 +533,30 @@ struct VASelect: View {
     @OpenUIBinding var value: String?
     @Environment(\.visualBlock) private var block
     @Environment(\.visualFieldSlot) private var slot
-    @State private var choosing = false
+    @Environment(\.visualAccent) private var accent
 
     var body: some View {
         let fieldName = name.isEmpty ? "field" : name
         OpenUIFormField(fieldName, value: $value) { field in
             let current = field.value ?? ""
             let chosen = options.first { $0.value == current }
-            // A plain button that opens the choices (a Menu's own button reads to the audit as a second, unlabelled one).
-            SwiftUI.Button {
-                choosing = true
-            } label: {
-                HStack {
-                    Text(verbatim: chosen?.shown ?? ((placeholder?.isEmpty ?? true) ? VisualStrings.selectPlaceholder : placeholder!))
-                        .foregroundStyle(chosen == nil ? VisualTheme.subtle : Color.primary)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(VisualTheme.subtle).accessibilityHidden(true)
+            SwiftUI.Picker(slot?.label ?? fieldName, selection: Binding(
+                get: { chosen?.value }, set: { if let value = $0 { field.value = value } }
+            )) {
+                if chosen == nil {
+                    Text(verbatim: placeholder?.isEmpty == false ? placeholder! : VisualStrings.selectPlaceholder)
+                        .tag(String?.none).selectionDisabled()
                 }
-                .font(.body)
-                .padding(.horizontal, 10).padding(.vertical, 9)
-                .frame(minHeight: 44)
-                .background(VisualTheme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(UndimmedButtonStyle())
-            .confirmationDialog(slot?.label ?? fieldName, isPresented: $choosing, titleVisibility: .visible) {
                 ForEach(options.indices, id: \.self) { i in
-                    SwiftUI.Button(options[i].value == current ? "\(options[i].shown) \u{2713}" : options[i].shown) {
-                        field.value = options[i].value
-                    }
+                    Text(verbatim: options[i].shown).tag(Optional(options[i].value))
                 }
             }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .tint(CardPalette.reply(accent, .text))
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.horizontal, 8)
+            .visualSurface()
             .disabled(block.live)
             .opacity(block.live ? VisualTheme.waitingOpacity : 1)
             .accessibilityLabel(slot?.label ?? fieldName)
@@ -568,6 +570,7 @@ struct VASelect: View {
 @OpenUIName("RadioGroup")
 @OpenUIComponent
 struct VARadioGroup: View {
+    @Environment(\.visualAccent) private var accent
     var name: String
     var options: [VAOption]
     @OpenUIBinding var value: String?
@@ -578,24 +581,23 @@ struct VARadioGroup: View {
         let fieldName = name.isEmpty ? "field" : name
         OpenUIFormField(fieldName, value: $value) { field in
             let current = field.value ?? ""
-            VStack(alignment: .leading, spacing: 2) {
+            VisualFlow(spacing: 8) {
                 ForEach(options.indices, id: \.self) { i in
                     let picked = options[i].value == current
                     SwiftUI.Button {
                         field.value = options[i].value
                     } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: picked ? "largecircle.fill.circle" : "circle").foregroundStyle(Color.primary).accessibilityHidden(true)
-                            Text(verbatim: options[i].shown).foregroundStyle(Color.primary)
-                            Spacer(minLength: 0)
+                        HStack(spacing: 6) {
+                            if picked { Image(systemName: "checkmark").accessibilityHidden(true) }
+                            Text(verbatim: options[i].shown)
                         }
-                        .font(.subheadline)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(picked ? CardPalette.reply(accent, .ink) : Color.primary)
                     }
-                    .buttonStyle(UndimmedButtonStyle())
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .tint(picked ? CardPalette.reply(accent) : VisualTheme.controlFill)
                     .disabled(block.live)
-                    .opacity(block.live ? VisualTheme.waitingOpacity : 1)
                     .accessibilityLabel(options[i].shown)
                     .accessibilityAddTraits(picked ? .isSelected : [])
                 }
@@ -611,6 +613,7 @@ struct VARadioGroup: View {
 @OpenUIName("CheckBoxGroup")
 @OpenUIComponent
 struct VACheckBoxGroup: View {
+    @Environment(\.visualAccent) private var accent
     var name: String
     var options: [VAOption]
     @OpenUIBinding var value: [String]?
@@ -623,25 +626,16 @@ struct VACheckBoxGroup: View {
             let ticked = field.value ?? []
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(options.indices, id: \.self) { i in
-                    let on = ticked.contains(options[i].value)
-                    SwiftUI.Button {
-                        let v = options[i].value
-                        field.value = on ? ticked.filter { $0 != v } : ticked.filter { $0 != v } + [v]
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: on ? "checkmark.square.fill" : "square").foregroundStyle(Color.primary).accessibilityHidden(true)
-                            Text(verbatim: options[i].shown).foregroundStyle(Color.primary)
-                            Spacer(minLength: 0)
-                        }
-                        .font(.subheadline)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                    let option = options[i]
+                    SwiftUI.Toggle(isOn: Binding(get: { ticked.contains(option.value) }, set: { selected in
+                        let others = ticked.filter { $0 != option.value }
+                        field.value = selected ? others + [option.value] : others
+                    })) {
+                        Text(verbatim: option.shown).font(.subheadline)
                     }
-                    .buttonStyle(UndimmedButtonStyle())
+                    .tint(CardPalette.reply(accent))
+                    .frame(minHeight: 44)
                     .disabled(block.live)
-                    .opacity(block.live ? VisualTheme.waitingOpacity : 1)
-                    .accessibilityLabel(options[i].shown)
-                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
             .accessibilityElement(children: .contain)
@@ -656,6 +650,7 @@ struct VACheckBoxGroup: View {
 @OpenUIName("Slider")
 @OpenUIComponent
 struct VASlider: View {
+    @Environment(\.visualAccent) private var accent
     var name: String
     var min: Double
     var max: Double
@@ -674,11 +669,11 @@ struct VASlider: View {
                 SwiftUI.Slider(value: Binding(get: { current }, set: { field.value = $0 }), in: lo...hi, step: by) {
                     Text(verbatim: slot?.label ?? fieldName)
                 }
-                .tint(Color.primary)
+                .tint(CardPalette.reply(accent))
                 .disabled(block.live)
                 .accessibilityLabel(slot?.label ?? fieldName)
                 .accessibilityValue(VisualWords.number(current))
-                Text(verbatim: VisualWords.number(current)).font(.subheadline).monospacedDigit().foregroundStyle(Color.primary)
+                Text(verbatim: VisualWords.number(current)).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(CardPalette.reply(accent, .text))
                     .frame(minWidth: 32, alignment: .trailing)
                     .accessibilityHidden(true)
             }

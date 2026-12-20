@@ -38,3 +38,12 @@ extension EnvironmentValues {
     /// The accent a card wears by default (see `VisualTheme`): one of the ten names, or nil for neutral.
     @Entry var visualAccent: String? = nil
 }
+
+/// Shared spacing and hairlines for grouped rows, fields and figures.
+extension View {
+    func visualSurface(shaded: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return background(shaded ? VisualTheme.controlFill : VisualTheme.surface, in: shape)
+            .overlay(shape.strokeBorder(VisualTheme.hairline, lineWidth: 0.5).allowsHitTesting(false))
+    }
+}

@@ -52,7 +52,7 @@ struct ReplyGallery: View {
                     Text(name).font(.headline)
                 }
                 VisualBlock(code: program, live: false, canSend: true, send: { _ in true },
-                            accent: CardPalette.botAccent(name: name, face: face)) { Text("Unavailable") }
+                            accent: CardPalette.customPin(face.color) ?? CardPalette.botAccent(name: name, face: face)) { Text("Unavailable") }
             }
             .padding(20)
         }
