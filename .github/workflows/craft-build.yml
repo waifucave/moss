@@ -39,7 +39,61 @@ env:
   CARGO_ABOUT_VERSION: 0.9.3
 
 jobs:
+  # Temporary look-fix probes (deleted once the patches are saved, as the derivation job was).
+  b2-look:
+    if: startsWith(inputs.targets, 'b2-look')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - uses: oven-sh/setup-bun@0c5077e51419867618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: LightCraft theme application and welcome
+        if: inputs.targets == 'b2-look-light'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor lightcraft --into .craft-work
+          echo "--apply-kind"
+          grep -n 'pub fn apply_kind' -A 45 .craft-work/lightcraft/crates/ui-egui/src/theme.rs | head -60
+          echo "--tokens-get"
+          grep -rn 'pub fn get(' -A 12 .craft-work/lightcraft/crates/ui-egui/src/theme.rs | head -30
+          echo "--welcome-search"
+          grep -rni 'welcome\|onboarding\|first_run\|whats.new\|whats_new' .craft-work/lightcraft/crates/ui-egui/src .craft-work/lightcraft/apps --include='*.rs' | grep -vi 'test' | head -35 | cut -c1-260
+          echo "--whatsnew-use"
+          grep -rn 'whats-new\|whats_new' .craft-work/lightcraft/crates .craft-work/lightcraft/apps --include='*.rs' | head -12 | cut -c1-300 || true
+      - name: PdfCraft accent tokens and icons
+        if: inputs.targets == 'b2-look-pdf'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor pdfcraft --into .craft-work
+          echo "--accent-tokens"
+          grep -rh '"accent[._][a-z_.]*"' .craft-work/libs/crates/theme/src | grep -o '"accent[._][a-z_.]*"' | sort -u | head -20 || true
+          echo "--selection-uses"
+          grep -rn 'accent\.solid\|accent\.fill\|selection' .craft-work/libs/crates/theme/src .craft-work/libs/crates/ui/src 2>/dev/null | grep -v test | head -25 | cut -c1-260 || true
+          echo "--icons-paint"
+          grep -n 'pub fn paint\|pub(crate) fn paint\|fn paint(' -A 25 .craft-work/pdfcraft/crates/ui-egui/src/icons.rs | head -70
+          echo "--icons-callers"
+          grep -rn 'icons::paint\|paint(ui' .craft-work/pdfcraft/crates/ui-egui/src --include='*.rs' | head -15 | cut -c1-260 || true
+      - name: VectorCraft alt hint
+        if: inputs.targets == 'b2-look-vector'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor vectorcraft --into .craft-work
+          echo "--alt-drag"
+          grep -rn 'Alt+Drag\|Alt + Drag\|"Alt' .craft-work/vectorcraft/crates --include='*.rs' | grep -v test | head -15 | cut -c1-300 || true
+
   prepare:
+    if: ${{ !startsWith(inputs.targets, 'b2-look') }}
     name: pins, patches and a check
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -294,6 +348,7 @@ jobs:
           if-no-files-found: error
 
   two-revs:
+    if: ${{ !startsWith(inputs.targets, 'b2-look') }}
     name: two-revs (craft-libs' patches at a second rev)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
