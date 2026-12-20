@@ -85,7 +85,7 @@ struct BotRoutines: View {
                 } else if routines == nil { DaybreakConnecting(loading: "Opening routines", compact: true, retry: { await load() }) }
                 else if routines?.isEmpty == true { ContentUnavailableView("No routines", systemImage: "calendar") }
             }
-            .phoneListBar()
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
             .navigationTitle("Routines")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { controls?.open() } } }

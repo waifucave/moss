@@ -45,14 +45,16 @@ final class PhoneTabRowUITests: XCTestCase {
         let row = app.segmentedControls["phone-tabs"]
         XCTAssertTrue(row.waitForExistence(timeout: 30))
         XCTAssertEqual(row.elementType, .segmentedControl)
+        let original = row.frame
+        var phase = "initial"
+        let composer: XCUIElement = code ? app : app.descendants(matching: .any)["chrome-composer"]
+        lazy var field = composer.textViews.firstMatch.exists ? composer.textViews.firstMatch : composer.textFields.firstMatch
         func button(_ index: Int) -> XCUIElement { row.buttons[names[index]] }
         func check(_ index: Int) {
             let item = button(index)
             XCTAssertTrue(item.waitForExistence(timeout: 20))
             XCTAssertTrue(item.wait(for: \.isSelected, toEqual: true, timeout: 10))
             XCTAssertEqual(row.buttons.count, 3)
-            XCTAssertEqual(row.frame.width, 252, accuracy: 2)
-            XCTAssertEqual(item.frame.midX, row.frame.minX + (CGFloat(index) + 0.5) * 84, accuracy: 4)
             let page: XCUIElement
             if index == 0 {
                 page = code ? app.staticTexts["What shall we work on?"] : app.descendants(matching: .any)["bot-top-name"]
@@ -61,6 +63,16 @@ final class PhoneTabRowUITests: XCTestCase {
             }
             XCTAssertTrue(page.waitForExistence(timeout: 10), "The matching page opens")
             XCTAssertFalse(app.buttons["rail-settings"].exists)
+            let frame = row.frame
+            XCTAssertEqual(frame.width, 252, accuracy: 2)
+            XCTAssertEqual(item.frame.midX, frame.minX + (CGFloat(index) + 0.5) * 84, accuracy: 4)
+            print("IW picker \(code ? "code" : "moss") \(phase) \(names[index]) frame=\(frame)")
+            XCTAssertEqual(frame, original, "The same control stays fixed across tabs and keyboard dismissal")
+            XCTAssertEqual(app.segmentedControls.matching(identifier: "phone-tabs").count, 1)
+            if index == 0 {
+                XCTAssertTrue(field.waitForExistence(timeout: 10))
+                XCTAssertLessThanOrEqual(field.frame.maxY, frame.minY)
+            }
         }
         check(0)
         button(1).tap()
@@ -72,23 +84,49 @@ final class PhoneTabRowUITests: XCTestCase {
         button(2).coordinate(withNormalizedOffset: middle).press(forDuration: 0.15,
             thenDragTo: button(0).coordinate(withNormalizedOffset: middle), withVelocity: .slow, thenHoldForDuration: 1.0)
         check(0)
+
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.waitForNonExistence(timeout: 10), "The keyboard temporarily hides the selector")
+        if code {
+            app.staticTexts["What shall we work on?"].tap()
+        } else {
+            app.scrollViews["conversation-transcript"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.35)).tap()
+        }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        phase = "after-keyboard"
+        check(0)
+        for index in [1, 2, 0] {
+            button(index).tap()
+            check(index)
+        }
     }
 
     /// The CI picture script captures the simulator from outside XCTest during the hold.
     func testHoldNativeSegmentForPicture() throws {
         let code = Bundle(for: Self.self).bundleURL.lastPathComponent.contains("MOSSCode")
         let app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
-        app.launchArguments = ["-screen", code ? "home" : "conversation", "-scenario", "quiet"]
-        app.launch()
-        let row = app.segmentedControls["phone-tabs"]
-        XCTAssertTrue(row.waitForExistence(timeout: 30))
-        let from = row.coordinate(withNormalizedOffset: CGVector(dx: 1.0 / 6, dy: 0.5))
-        let to = row.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.5))
-        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("moss-native-row-hold")
-        try Data().write(to: marker)
-        defer { try? FileManager.default.removeItem(at: marker) }
-        from.press(forDuration: 0.2, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 6)
-        XCTAssertTrue(row.buttons.element(boundBy: 1).wait(for: \.isSelected, toEqual: true, timeout: 10))
+        for appearance in ["light", "dark"] {
+            app.launchArguments = ["-screen", code ? "home" : "conversation", "-scenario", "quiet"]
+                + (appearance == "dark" ? ["-dark"] : [])
+            app.launch()
+            let row = app.segmentedControls["phone-tabs"]
+            XCTAssertTrue(row.waitForExistence(timeout: 30))
+            let first = row.buttons.element(boundBy: 0)
+            XCTAssertTrue(first.wait(for: \.isSelected, toEqual: true, timeout: 10))
+            let folder = FileManager.default.temporaryDirectory
+            let rest = folder.appendingPathComponent("moss-native-rest-\(appearance).png")
+            try XCUIScreen.main.screenshot().pngRepresentation.write(to: rest, options: .atomic)
+            let from = row.coordinate(withNormalizedOffset: CGVector(dx: 1.0 / 6, dy: 0.5))
+            let to = row.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.5))
+            let marker = folder.appendingPathComponent("moss-native-row-hold-\(appearance)")
+            try Data().write(to: marker)
+            from.press(forDuration: 0.2, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 12)
+            try FileManager.default.removeItem(at: marker)
+            XCTAssertTrue(row.buttons.element(boundBy: 1).wait(for: \.isSelected, toEqual: true, timeout: 10))
+            app.terminate()
+        }
     }
 
     func testNativeImagesAtLargestSizeInBothAppearances() throws {
@@ -103,6 +141,7 @@ final class PhoneTabRowUITests: XCTestCase {
             XCTAssertTrue(row.waitForExistence(timeout: 30))
             XCTAssertEqual(row.elementType, .segmentedControl)
             XCTAssertEqual(row.buttons.count, 3)
+            XCTAssertTrue(row.buttons[names[0]].wait(for: \.isSelected, toEqual: true, timeout: 10))
             let shot = row.screenshot()
             let attachment = XCTAttachment(screenshot: shot)
             attachment.name = dark ? "Native segments, dark" : "Native segments, light"
@@ -115,6 +154,16 @@ final class PhoneTabRowUITests: XCTestCase {
                 let context = try XCTUnwrap(CGContext(data: raw.baseAddress, width: w, height: h,
                     bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
                 context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            // The unselected segment interiors must match plain paper or black,
+            // while the first segment keeps UIKit's distinct selection.
+            let page = dark ? 0 : 255
+            for slot in 0..<3 {
+                let x = slot * w / 3 + w / 15
+                let difference = abs(Int(gray[(h / 2) * w + x]) - page)
+                print("IW track dark=\(dark) slot=\(slot) difference=\(difference)")
+                if slot == 0 { XCTAssertGreaterThan(difference, 8) }
+                else { XCTAssertLessThanOrEqual(difference, 3) }
             }
             for (i, name) in names.enumerated() {
                 let item = row.buttons[name]

@@ -384,20 +384,31 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *native-row* ]]; then
     runner="$bid.uitests.xctrunner"
     xcodebuild test -project MOSSPhone.xcodeproj -scheme "$scheme" -destination "id=$SIM"       -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO       -parallel-testing-enabled NO "-only-testing:${scheme}UITests/PhoneTabRowUITests/testHoldNativeSegmentForPicture"       > "$DD/row-hold-$prefix.log" 2>&1 &
     pid=$!
-    while kill -0 "$pid" 2>/dev/null; do
-      container="$(xcrun simctl get_app_container "$SIM" "$runner" data 2>/dev/null || true)"
-      if [ -n "$container" ] && [ -f "$container/tmp/moss-native-row-hold" ]; then
-        sleep 3
-        if [ -f "$container/tmp/moss-native-row-hold" ]; then
-          xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-hold-light.png"
+    for appearance in light dark; do
+      while kill -0 "$pid" 2>/dev/null; do
+        container="$(xcrun simctl get_app_container "$SIM" "$runner" data 2>/dev/null || true)"
+        marker="$container/tmp/moss-native-row-hold-$appearance"
+        if [ -n "$container" ] && [ -f "$marker" ]; then
+          cp "$container/tmp/moss-native-rest-$appearance.png" "$OUT/$prefix-native-rest-$appearance.png" || picture_failure=1
+          sleep 1.5
+          if [ -f "$marker" ]; then
+            xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-hold-$appearance.png" || picture_failure=1
+            sleep 2
+            if [ -f "$marker" ]; then
+              xcrun simctl io "$SIM" screenshot --type=png "$OUT/$prefix-native-held-$appearance.png" || picture_failure=1
+            fi
+          fi
+          break
         fi
-        break
+        sleep 0.5
+      done
+      if [ ! -s "$OUT/$prefix-native-hold-$appearance.png" ]; then
+        echo "IW $prefix $appearance hold not captured"
+        picture_failure=1
       fi
-      sleep 1
     done
-    wait "$pid" || echo "IW $prefix hold test failed"
+    wait "$pid" || picture_failure=1
     grep -E "Test Case|error:|Executed [0-9]+ tests" "$DD/row-hold-$prefix.log" | tail -10
-    [ -s "$OUT/$prefix-native-hold-light.png" ] || echo "IW $prefix hold not captured"
   done
 fi
 

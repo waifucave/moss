@@ -41,7 +41,7 @@ struct CodeHome: View {
                     .scrollDismissesKeyboard(.interactively)
                     .safeAreaBar(edge: .bottom, spacing: 0) { Color.clear.frame(height: 8) }
                     .scrollEdgeEffectStyle(.soft, for: .bottom)
-                    PhoneBar(compactBottom: true) { composer }
+                    PhoneBar { composer }
                 }
                 .ignoresSafeArea(.container, edges: .bottom)
             }
