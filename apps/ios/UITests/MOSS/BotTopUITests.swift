@@ -103,7 +103,18 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(sent.waitForExistence(timeout: 15))
     }
 
-    func testFaceTapOpensRoutinesAndHoldOpensSettings() {
+    private func assertMint(_ element: XCUIElement) throws {
+        let shot = element.screenshot()
+        let pixels = try XCTUnwrap(BotTopEdgeUITests.Pixels(shot.image))
+        var matching = 0
+        for i in stride(from: 0, to: pixels.data.count, by: 4) {
+            if abs(Int(pixels.data[i]) - 61) < 24 && abs(Int(pixels.data[i + 1]) - 190) < 24 &&
+                abs(Int(pixels.data[i + 2]) - 139) < 24 { matching += 1 }
+        }
+        XCTAssertGreaterThan(matching, 100, "the rendered face uses the saved mint colour")
+    }
+
+    func testFaceTapOpensRoutinesAndHoldOpensSettings() throws {
         let app = launch()
         let face = element(app, "bot-top-name")
         XCTAssertTrue(face.waitForExistence(timeout: 30))
@@ -129,6 +140,11 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(face.waitForExistence(timeout: 10))
         XCTAssertTrue((face.value as? String)?.contains("mint") == true)
         XCTAssertFalse(element(app, "settings-tab-phone").exists)
+        try assertMint(face)
+        app.buttons["drawer-open"].tap()
+        let drawerFace = app.buttons["rail-bot-alpha"]
+        XCTAssertTrue(drawerFace.waitForExistence(timeout: 10))
+        try assertMint(drawerFace)
     }
 
     func testScrollingUpShowsJumpAndReturningHidesIt() {

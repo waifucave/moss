@@ -7,7 +7,7 @@ struct SessionListRow: View {
     let waiting: Bool
     var body: some View {
         HStack(spacing: 13) {
-            AgentMarkView(backend: session.backend, size: 28).grayscale(1)
+            ShardFrame(size: 28, time: nil)
                 .frame(width: 40, height: 44)
                 .overlay(alignment: .bottomTrailing) { StateDot(state: waiting ? "Needs you" : session.badge.rawValue) }
             VStack(alignment: .leading, spacing: 2) {
@@ -25,10 +25,10 @@ struct SessionListRow: View {
         }
         .padding(.vertical, 15)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(session.title ?? "Untitled"). \(AgentLook.of(session.backend).name)\(session.model.map { ", " + $0 } ?? ""). \(waiting || session.badge == .needsYou ? "Needs you" : (session.badge == .none ? "" : session.badge.rawValue))")
+        .accessibilityLabel("\(session.title ?? "Untitled"). \(AgentLook.of(session.backend).name), \(session.computer)\(session.model.map { ", " + $0 } ?? ""). \(waiting || session.badge == .needsYou ? "Needs you" : (session.badge == .none ? "" : session.badge.rawValue))")
     }
     private var detail: String {
-        [session.computer, session.model, session.branch].compactMap { $0 }.joined(separator: " · ")
+        [AgentLook.of(session.backend).name, session.computer, session.model, session.branch].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

@@ -102,14 +102,46 @@ final class TabBarUITests: XCTestCase {
         XCTAssertFalse(app.tabBars.firstMatch.exists)
     }
 
+    func testSaveReopenAndCancelShard() {
+        let app = launch(["-screen", "settings"])
+        let entry = app.buttons["settings-shard"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 30))
+        entry.tap()
+        let shuffle = app.buttons["shard-shuffle"]
+        XCTAssertTrue(shuffle.waitForExistence(timeout: 10))
+        shuffle.tap()
+        app.buttons["Restore design 1"].tap()
+        let egg = app.buttons["shard-shape-egg"]
+        egg.tap()
+        app.segmentedControls["shard-pieces"].buttons["4"].tap()
+        let mint = app.buttons["shard-seam-mint"]
+        if !mint.exists || !mint.isHittable { app.swipeUp() }
+        mint.tap()
+        app.buttons["shard-save"].tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+        XCTAssertTrue(egg.waitForExistence(timeout: 10))
+        XCTAssertTrue(egg.isSelected)
+        XCTAssertTrue(app.segmentedControls["shard-pieces"].buttons["4"].isSelected)
+        if !mint.exists { app.swipeUp() }
+        XCTAssertTrue(mint.isSelected)
+        if !shuffle.isHittable { app.swipeDown() }
+        shuffle.tap()
+        app.buttons["Cancel"].tap()
+        entry.tap()
+        XCTAssertTrue(egg.waitForExistence(timeout: 10))
+        XCTAssertTrue(egg.isSelected)
+    }
+
     func testSettingsShowsTheSharedShard() {
         let app = launch(["-screen", "settings"])
         let shard = app.buttons["settings-shard"]
         XCTAssertTrue(shard.waitForExistence(timeout: 30))
         shard.tap()
         XCTAssertTrue(app.navigationBars["Shard"].waitForExistence(timeout: 10))
-        for title in ["Conversation header", "Home", "Tab row"] {
-            XCTAssertTrue(app.staticTexts[title].firstMatch.exists)
+        app.swipeUp()
+        for title in ["Conversation header", "Session list", "Home", "Tab row", "Canvas"] {
+            XCTAssertTrue(app.staticTexts[title].firstMatch.waitForExistence(timeout: 5))
         }
     }
 }

@@ -87,6 +87,38 @@ public final class SettingsModel {
         }
     }
 
+    private var shardOwner: SettingsComputerList? {
+        guard app == .code else { return nil }
+        return environments.first(where: \.isSelf)
+    }
+
+    private var shardEntry: SettingsEntry? {
+        shardOwner?.entries.first {
+            $0.id == ShardDesign.setting && $0.belongs == .person && $0.knownKind == .text && $0.shown(in: .code)
+        }
+    }
+
+    var shardDesign: ShardDesign {
+        guard case .text(let raw)? = shardEntry?.value else { return .standard }
+        return ShardDesign.read(raw)
+    }
+
+    var canSaveShard: Bool {
+        guard let owner = shardOwner, owner.online, !owner.older else { return false }
+        return shardEntry?.change == .yes
+    }
+
+    func saveShard(_ design: ShardDesign) async -> Bool {
+        guard canSaveShard, let owner = shardOwner, let text = design.wire else { return false }
+        do {
+            let saved = try await client.settingsSet(computer: owner.computer, id: ShardDesign.setting, value: .text(text), confirmed: false)
+            guard shardOwner?.device == owner.device, saved.id == ShardDesign.setting, saved.belongs == .person,
+                  case .text(let raw)? = saved.value, ShardDesign.read(raw) == design else { return false }
+            replace(saved, in: owner.computer)
+            return true
+        } catch { return false }
+    }
+
     public func entry(id: String) -> SettingsEntry? {
         selectedList?.entries.first { $0.id == id }
     }
