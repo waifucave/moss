@@ -37,6 +37,27 @@ class CanvasGraphTest {
         assertTrue(model.appSections.none { group -> group.entries.any { it.id == entry.id } })
     }
 
+    @Test fun liveLinksStayBoundedAndReconcileAfterReconnect() {
+        val links = CanvasLinks()
+        for (kind in listOf("message", "spawn", "report")) {
+            links.receive(requireNotNull(liveSessionLink("session", kind, "a", "b")))
+        }
+        assertEquals(listOf("a" to "b"), links.pairs)
+        assertNull(liveSessionLink("user", "message", "a", "b"))
+        assertNull(liveSessionLink("session", "unknown", "a", "b"))
+        assertNull(liveSessionLink("session", "report", "a", "a"))
+        assertNull(liveSessionLink("session", "report", "../a", "b"))
+        repeat(1030) { links.receive(EngineEvent.SessionLink("a", "s$it")) }
+        assertEquals(1024, links.pairs.size)
+        assertEquals("a" to "s1029", links.pairs.first())
+        links.snapshot(CodeDirectory())
+        assertEquals(1024, links.pairs.size)
+        links.snapshot(CodeDirectory(pairs = listOf("x" to "y", "x" to "y", "x" to "x"), linksAvailable = true))
+        assertEquals(listOf("x" to "y"), links.pairs)
+        links.remove("y")
+        assertTrue(links.pairs.isEmpty())
+    }
+
     @Test fun onlyKnownConnectionsAreDrawnAndSlotsDoNotShift() = runTest {
         val c = FakeEngineClient()
         val directory = c.codeDirectory()
@@ -70,6 +91,28 @@ class CodeTabsTest {
         return c
     }
 
+    @Test fun creatorSavesAnAccountDesignAndProtectsNewerChanges() = runTest {
+        val fake = FakeEngineClient(FakeEngineClient.Scenario.quiet)
+        val model = com.waifucave.moss.phone.vm.SettingsModel(fake, "1", PhoneApp.code)
+        model.load()
+        assertTrue(model.canSaveShard)
+        val before = readShard(model.shardText)
+        val next = ShardDesign("Garden", "disc", 5, "#E76F81")
+        fake.refuseNextSetting = "Offline"
+        assertFalse(model.saveShard(next, before))
+        assertEquals(before, readShard(model.shardText))
+        assertTrue(model.saveShard(next, before))
+        assertEquals(next, readShard(model.shardText))
+        assertFalse(model.saveShard(ShardDesign("stale"), before))
+        assertEquals(1, fake.settingsSetCalls.size)
+        assertNull(ShardDesign("x".repeat(8192)).wire())
+        assertNull(next.copy(pieces = 7).wire())
+        val history = (1..10).fold(emptyList<ShardDesign>()) { old, i ->
+            shardHistory(ShardDesign("v$i"), old, ShardDesign("v" + (i + 1)))
+        }
+        assertEquals(listOf("v10", "v9", "v8", "v7", "v6"), history.map { it.seed })
+    }
+
     @Test fun creatorDesignUsesValidatedShapePiecesAndSeam() {
         val design = readShard("""{"seed":"mine","shape":"egg","pieces":4,"seam":"#ff8a10"}""")
         assertEquals(ShardDesign("mine", "egg", 4, "#ff8a10"), design)
@@ -91,6 +134,19 @@ class CodeTabsTest {
         assertEquals(1, c.started.size)
         assertEquals("Check the docs", c.sent.single().second)
         compose.onNodeWithTag("session-top").assertIsDisplayed()
+    }
+
+    @Test fun liveLinkAppearsOnceAndReconnectRestoresTheSnapshot() {
+        val c = open()
+        compose.onNodeWithTag("tab-Canvas").performClick()
+        fun count() = compose.onNodeWithTag("session-canvas").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]
+            .substringAfter(", ").substringBefore(" ").toInt()
+        val initial = count()
+        compose.runOnIdle { c.linkSessions("c6", "c7"); c.linkSessions("c7", "c6") }
+        assertEquals(initial + 1, count())
+        compose.runOnIdle { c.setConnection(ConnectionState.Connected) }
+        assertEquals(initial, count())
     }
 
     @Test fun canvasPanAndZoomSurviveATabSwitch() {

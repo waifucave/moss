@@ -33,6 +33,12 @@ object Decode {
         return o["en"].str() ?: o.values.firstNotNullOfOrNull { it.str() }
     }
 
+    fun sessionLink(event: JsonElement?): EngineEvent.SessionLink? {
+        if (event["type"].str() != "session_link") return null
+        return liveSessionLink(event["from"]["end"].str(), event["link"].str(),
+            event["from"]["session"].str(), event["to"]["session"].str())
+    }
+
     fun activity(item: JsonElement?, kind: String = "bots"): BotActivity? {
         val subject = item["subject"]
         if (subject["kind"].str() != kind) return null

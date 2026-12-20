@@ -349,7 +349,8 @@ class CoreEngineClient(
             is ConnEvent.Notification -> if (e.method == "core.event") {
                 val event = Decode.parse(e.paramsJson)
                 val type = event["type"].str()
-                if (type == "session_link" || type == "computer_changed") events.tryEmit(EngineEvent.DirectoryChanged)
+                if (type == "computer_changed") events.tryEmit(EngineEvent.DirectoryChanged)
+                if (type == "session_link" && app == PhoneApp.code) Decode.sessionLink(event)?.let { events.tryEmit(it) }
                 if (type?.startsWith("device_") == true) synchronized(this) { devices = null }
                 if (type == "activity_changed") Decode.activity(event["activity"], activityKind)?.let {
                     if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))

@@ -171,16 +171,44 @@ internal fun CodeBrowser(tab: PhoneTab, browser: CodeBrowserState, model: Sessio
     var directory by remember { mutableStateOf<CodeDirectory?>(null) }
     var bots by remember { mutableStateOf(emptyList<Bot>()) }
     var refresh by remember { mutableIntStateOf(0) }
-    LaunchedEffect(client, refresh) {
-        client.events().filter { it is EngineEvent.DirectoryChanged || it is EngineEvent.EventsMissed ||
-            it is EngineEvent.SessionChanged || it is EngineEvent.SessionRemoved || it is EngineEvent.Connection }
-            .map { Unit }.onStart { emit(Unit) }.conflate().collect {
-                try { directory = client.codeDirectory() }
-                catch (e: CancellationException) { throw e } catch (_: Exception) { directory = CodeDirectory() }
-                if (tab == PhoneTab.Canvas) {
-                    try { bots = client.bots() } catch (e: CancellationException) { throw e } catch (_: Exception) { bots = emptyList() }
+    val links = remember(client, browser) { CanvasLinks() }
+    LaunchedEffect(client, refresh, tab) {
+        // Subscribe first. Keep events in order across snapshot reads, including a link
+        // that arrived while session.links was on the wire.
+        val inbox = kotlinx.coroutines.channels.Channel<EngineEvent>(128)
+        launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            try {
+                client.events().collect { event ->
+                    when (event) {
+                        is EngineEvent.SessionLink, is EngineEvent.SessionRemoved, is EngineEvent.EventsMissed,
+                        is EngineEvent.DirectoryChanged, is EngineEvent.SessionChanged -> inbox.send(event)
+                        is EngineEvent.Connection -> if (event.state == ConnectionState.Connected) inbox.send(event)
+                        else -> Unit
+                    }
                 }
+            } finally { inbox.close() }
+        }
+        suspend fun refreshDirectory(reconcile: Boolean) {
+            try {
+                val next = client.codeDirectory()
+                if (reconcile) links.snapshot(next)
+                directory = next.copy(pairs = links.pairs)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                if (directory == null) directory = CodeDirectory(pairs = links.pairs)
             }
+            if (tab == PhoneTab.Canvas) try { bots = client.bots() }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { /* Keep known bot blocks. */ }
+        }
+        refreshDirectory(true)
+        for (event in inbox) {
+            when (event) {
+                is EngineEvent.SessionLink -> links.receive(event)
+                is EngineEvent.SessionRemoved -> links.remove(event.id)
+                is EngineEvent.Connection, is EngineEvent.EventsMissed -> refreshDirectory(true)
+                else -> refreshDirectory(false)
+            }
+            if (directory?.pairs != links.pairs) directory = directory?.copy(pairs = links.pairs)
+        }
     }
     val loaded = directory
     if (loaded == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loading() }
@@ -283,7 +311,7 @@ private fun SessionCanvas(graph: CanvasGraph, browser: CodeBrowserState, directo
         return
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(c.background).clipToBounds().testTag("session-canvas")
-        .semantics { stateDescription = "${(zoom * 100).roundToInt()}% zoom" }
+        .semantics { stateDescription = "${(zoom * 100).roundToInt()}% zoom, ${graph.lines.size} connections" }
         .pointerInput(browser, density, initialZoom, topInset) {
             detectTransformGestures { centroid, pan, change, _ ->
                 val old = browser.zoom.takeIf { it > 0 } ?: initialZoom
