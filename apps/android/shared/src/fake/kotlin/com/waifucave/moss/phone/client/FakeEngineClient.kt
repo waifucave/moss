@@ -132,7 +132,7 @@ class FakeEngineClient(
                 value = SettingValue.Text("Alpha"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             trait("shape", "drop", "ball", "dome", "tile"),
             trait("color", "coral", "mint", "gold", "violet"),
-            trait("eyes", "round", "tall", "dot", "calm"),
+            trait("eyes", "round", "tall", "dot", "calm", "capsule"),
             trait("temper", "steady", "restless", "slow", "bright"),
             trait("material", "flat", "glow", "clay", "glass", "fold"),
             SettingsEntry("bot:alpha.model", "bot:alpha", "Alpha: model", apps = listOf("moss"), kind = "state",

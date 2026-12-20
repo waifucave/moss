@@ -119,7 +119,8 @@
                         "round",
                         "tall",
                         "dot",
-                        "calm"
+                        "calm",
+                        "capsule"
                       ]
                     },
                     "material": {
@@ -346,7 +347,8 @@
                   "round",
                   "tall",
                   "dot",
-                  "calm"
+                  "calm",
+                  "capsule"
                 ]
               },
               "material": {
@@ -479,7 +481,8 @@
                       "round",
                       "tall",
                       "dot",
-                      "calm"
+                      "calm",
+                      "capsule"
                     ]
                   },
                   "material": {
@@ -752,7 +755,8 @@
                           "round",
                           "tall",
                           "dot",
-                          "calm"
+                          "calm",
+                          "capsule"
                         ]
                       },
                       "material": {
@@ -1126,7 +1130,8 @@
                       "round",
                       "tall",
                       "dot",
-                      "calm"
+                      "calm",
+                      "capsule"
                     ]
                   },
                   "material": {
@@ -1990,7 +1995,8 @@
                       "round",
                       "tall",
                       "dot",
-                      "calm"
+                      "calm",
+                      "capsule"
                     ]
                   },
                   "material": {

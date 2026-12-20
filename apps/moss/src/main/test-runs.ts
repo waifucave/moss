@@ -634,6 +634,13 @@ export const SCENES: readonly Scene[] = [
   { name: "polish-drag-panel", go: { bot: "maple", panel: true, strip: false }, pointer: "panel" },
   { name: "polish-names", go: { bot: "onyx", panel: false, strip: false }, run: POLISH_NAMES },
   { name: "polish-list-width", go: { bot: "juniper", panel: false, strip: false }, run: POLISH_WIDTH },
+  // The shape row previews the icon's eyes on every body.
+  { name: "face-capsule", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: `(async () => {
+    await ${FACE_CHECK};
+    document.querySelector("[data-bot-panel] [data-eyes=capsule]").click();
+    await new Promise((r) => setTimeout(r, 600));
+    if (!document.querySelector("[data-bot-panel] [data-eyes=capsule][aria-checked=true]")) throw new Error("Capsule eyes were not selected");
+  })()` },
   // The README's pictures (MOSS_RENDER_SCENES=readme-, the fake engine's README world): light, the usual size, `<scene>.png`
   // with the words of every frame beside it in `<scene>.txt`. A run with no prefix leaves them out.
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
