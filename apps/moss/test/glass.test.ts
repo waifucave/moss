@@ -1,7 +1,7 @@
 // MOSS's glass (the owner, 2026-11-22): the list column and the top bars look as MOSS Code's sidebar and bar do. Three things
 // are held here: the window asks for a material only where there is one (a real visible macOS window), the page's styles
-// go see-through only when the page was told it has one, and the tint and the blur are MOSS Code's numbers (the SDK
-// catalog's), which MOSS's own token block must never drift from.
+// go see-through only when the page was told it has one, and the tint and the blur are MOSS Code's numbers (the base
+// theme's sidebar and the SDK catalog's blur), which MOSS's own token block must never drift from.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -47,13 +47,13 @@ describe("the window's material", () => {
 });
 
 describe("the glass tint and blur are MOSS Code's, one source of numbers", () => {
-  test("the native sidebar keeps the neutral catalog hue without adding a second tint", () => {
-    const side = tokenInfo("sidebar.tint")!;
-    const bar = tokenInfo("titlebar.tint")!;
-    // MOSS Code's sidebar and bar are one tint (the owner, 2026-11-22), so MOSS's list and bars are too.
-    expect([side.default, side.dark]).toEqual([bar.default, bar.dark]);
-    expect(norm(token("light", "--glass-tint"))).toBe(norm(String(side.default).slice(0, 7) + "00"));
-    expect(norm(token("dark", "--glass-tint"))).toBe(norm(String(side.dark).slice(0, 7) + "00"));
+  test("both apps shade the material lightly in light mode and more in dark mode", () => {
+    const theme = JSON.parse(readFileSync(join(here, "../../../plugins/moss/plugins/base-theme/theme.json"), "utf8"));
+    for (const scheme of ["light", "dark"] as const) {
+      const tint = token(scheme, "--glass-tint")!;
+      expect(norm(tint)).toBe(norm((scheme === "light" ? theme : theme.dark).tokens["plugin.moss.sidebar.tint"]));
+      expect(norm(tint)).toBe(scheme === "light" ? "#0000000a" : "#00000059");
+    }
   });
   test("the blur is the catalog's title bar blur", () => {
     expect(token("light", "--glass-blur")).toBe(String(tokenInfo("titlebar.blur")!.default));

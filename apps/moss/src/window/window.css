@@ -49,9 +49,9 @@
   --float-shadow: 0 10px 30px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.08);
   --scrim: rgba(0, 0, 0, 0.18);
   --radius: 14px;
-  /* The desktop material supplies its own tint. Keep its neutral hue at zero
-     alpha so there is no second wash of paint above the system blur. */
-  --glass-tint: #F5F5F500;
+  /* Shade only the system material. The light bar is white, so keep the shade
+     faint there. The dark bar needs more shade to subdue a bright desktop. */
+  --glass-tint: #0000000A;
   --glass-blur: 16px;
   /* The top bars' backing: the content plane at 99% under a heavy blur, so a line scrolled under a bar is never readable through it
      (the list keeps the lighter glass above). */
@@ -108,7 +108,7 @@
     --float: #1E1E1E;
     --float-shadow: 0 12px 36px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
     --scrim: rgba(0, 0, 0, 0.45);
-    --glass-tint: #20202000;
+    --glass-tint: #00000059;
     --bar-tint: #121212FC;
     --bar-channels: 18 18 18;
     --glass-ring: rgba(32, 32, 32, 0.9);

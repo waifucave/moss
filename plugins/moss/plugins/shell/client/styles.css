@@ -44,7 +44,7 @@
 }
 
 .cl-window[data-translucent] .cl-window__sidebar {
-  background: transparent;
+  background: var(--moss-plugin-moss-sidebar-tint);
 }
 
 /* The main column: the bar floats over its top, and the body fills it all, under the bar. */
