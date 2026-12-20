@@ -214,6 +214,22 @@ jobs:
           grep -rn 'pub enum DataColor\|pub struct DataColor\|pub use.*DataColor' .craft-work/libs/crates --include='*.rs' | head -12 | cut -c1-260
           echo "--all-tools-imports"
           nl -ba .craft-work/pdfcraft/crates/ui-egui/src/panels/all_tools_ui.rs | sed -n '1,37p'
+      - name: PdfCraft look derivation (print patch, cargo check)
+        if: inputs.targets == 'b2-look-pdf-derive'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor pdfcraft --into .craft-work
+          export CRAFT_FONTS_DIR="$PWD/.craft-work/craft-fonts" CRAFT_FONTS_REQUIRED=1
+          echo "--datacolor-look"
+          nl -ba .craft-work/libs/crates/ui-contract/src/style/look.rs | sed -n '1,80p'
+          git -C .craft-work/pdfcraft add -A && git -C .craft-work/pdfcraft -c user.name=MOSS -c user.email=moss@example.invalid commit -qm pinned
+          bun scripts/craft/pdf-diff.ts .craft-work/pdfcraft
+          echo "==PATCH-BEGIN"
+          git -C .craft-work/pdfcraft add -A
+          git -C .craft-work/pdfcraft diff --cached -- crates/ui-egui/src/moss.rs crates/ui-egui/src/panels/all_tools_ui.rs crates/ui-egui/src/panels/tools.rs crates/ui-egui/src/home.rs
+          echo "==PATCH-END"
+          (cd .craft-work/pdfcraft && cargo check -p pdfcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -20
       - name: VectorCraft alt hint
         if: inputs.targets == 'b2-look-vector'
         run: |
