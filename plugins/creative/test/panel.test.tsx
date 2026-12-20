@@ -54,7 +54,7 @@ describe("each bundled panel starts its editor with no download and no press", (
       (a.downloads as { status: unknown }).status = () => { throw new Error("a bundled editor is never downloaded"); };
       const editor = new StubEditor(app);
       let answer!: (r: Response) => void;
-      const manifest = spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>((r) => (answer = r)));
+      const manifest = spyOn(globalThis, "fetch").mockImplementation((() => new Promise<Response>((r) => (answer = r))) as typeof fetch);
       try {
         const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={app} editor={editor} /></TestLayer>);
         await act(() => settle());

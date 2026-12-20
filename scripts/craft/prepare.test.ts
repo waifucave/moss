@@ -167,18 +167,18 @@ describe("craft-fonts, the text faces upstream's releases build with", () => {
 
   test("a web build embeds Inter, Georgian and Arabic only (no Roboto, no CJK), and ships their OFL texts with a notice", () => {
     const web = webFaces(manifestRows(manifest));
-    expect(web.map((r) => `${r.family} ${r.style}`)).toEqual(["Inter Regular", "Inter SemiBold", "Noto Sans Georgian Regular"]);
+    expect(web.map((r) => `${r.family} ${r.style}`)).toEqual(["Inter Regular", "Inter SemiBold", "Noto Sans Georgian Regular", "Noto Sans Arabic Regular"]);
     const licences = fontLicences(web);
-    expect(licences).toEqual({ "OFL-inter.txt": "fonts/inter/OFL.txt", "OFL-noto-sans-georgian.txt": "fonts/noto-sans-georgian/OFL.txt" });
+    expect(licences).toEqual({ "OFL-inter.txt": "fonts/inter/OFL.txt", "OFL-noto-sans-georgian.txt": "fonts/noto-sans-georgian/OFL.txt", "OFL-noto-sans-arabic.txt": "fonts/noto-sans-arabic/OFL.txt" });
     expect(fontNotice({ repo: "storytold/craft-fonts", commit: "c".repeat(40), manifests: {} }, web, licences)).toBe(
-      `The text faces Inter Regular, Inter SemiBold, Noto Sans Georgian Regular are embedded from github.com/storytold/craft-fonts (${"c".repeat(40)}) under the SIL Open Font License 1.1 (OFL-inter.txt, OFL-noto-sans-georgian.txt).\n`,
+      `The text faces Inter Regular, Inter SemiBold, Noto Sans Georgian Regular, Noto Sans Arabic Regular are embedded from github.com/storytold/craft-fonts (${"c".repeat(40)}) under the SIL Open Font License 1.1 (OFL-inter.txt, OFL-noto-sans-georgian.txt, OFL-noto-sans-arabic.txt).\n`,
     );
   });
 
   test("each batch-2 editor embeds its own font crate's faces on the web", () => {
     const rows = manifestRows(manifest);
     const names = (id: string) => embeddedFaces(id, rows).map((r) => `${r.family} ${r.style}`);
-    expect(names("figcraft")).toEqual(["Inter Regular", "Inter SemiBold", "Noto Sans Georgian Regular"]);
+    expect(names("figcraft")).toEqual(["Inter Regular", "Inter SemiBold", "Noto Sans Georgian Regular", "Noto Sans Arabic Regular"]);
     expect(names("vectorcraft")).toEqual(["BIZ UDPGothic Regular"]);
     expect(names("pdfcraft")).toEqual(["BIZ UDPGothic Regular", "Noto Sans Arabic Regular", "Noto Sans Thai Regular", "Noto Sans Hebrew Bold"]);
     expect(names("lightcraft")).toEqual(["Noto Sans Georgian Regular", "BIZ UDPGothic Regular", "Noto Sans Thai Regular"]);
