@@ -2,7 +2,7 @@ import SwiftUI
 import VisionKit
 import AVFoundation
 
-/// First run: scan the code shown on the computer, show the four words and wait for the computer. The same screen in both apps.
+/// Scan the code, then show the comparison words while the environment approves. The same screen in both apps.
 public struct PairingScreen: View {
     @Bindable var model: PairingModel
     let appName: String
@@ -25,7 +25,7 @@ public struct PairingScreen: View {
                 case .failed(let e): failedStep(e)
                 }
             }
-            .navigationTitle("Pair with your computer")
+            .navigationTitle("Pair with an environment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let onCancel, model.canDismiss {
@@ -49,7 +49,7 @@ public struct PairingScreen: View {
 
     private var scanStep: some View {
         VStack(spacing: 20) {
-            Text("On your computer, open \(appName) and choose Pair a phone. Then point this camera at the code.")
+            Text("Open \(appName) in your environment, choose Show a code, then scan it here.")
                 .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 24)
             ZStack {
                 RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.background.secondary)
@@ -82,8 +82,8 @@ public struct PairingScreen: View {
         VStack(spacing: 16) {
             Spacer(minLength: 40)
             Image(systemName: "qrcode.viewfinder").font(.system(size: 56, weight: .thin)).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
-            Text("Pair this phone with a computer?").font(.title2.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
-            Text("Go on only if this code is on your own computer's screen.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
+            Text("Pair this phone with an environment?").font(.title2.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
+            Text("Continue only if you opened the code in your own environment.").foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
         }
         .scrollable()
         .safeAreaInset(edge: .bottom) {
@@ -103,19 +103,31 @@ public struct PairingScreen: View {
     }
 
     private func wordsStep(_ p: PairingProposal) -> some View {
-        VStack(spacing: 20) {
-            Text("Waiting for \(p.computer)").font(.title2.weight(.semibold))
-            Text("Check these four words and confirm on your computer.")
-                .foregroundStyle(Theme.subtle)
-            Text(p.words.joined(separator: "  "))
-                .font(.system(.title2, design: .rounded, weight: .medium))
-                .accessibilityLabel("The four words: \(p.words.joined(separator: ", "))")
-            ProgressView().accessibilityLabel("Waiting for confirmation")
+        VStack(spacing: 22) {
+            Text("Waiting for \(p.computer)")
+                .font(.title3.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 24)
+            VStack(spacing: 10) {
+                ForEach(Array(p.words.enumerated()), id: \.offset) { i, w in
+                    HStack {
+                        Text("\(i + 1)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary).frame(width: 22)
+                        Text(w).font(.system(.title2, design: .rounded, weight: .medium))
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+            .padding(.horizontal, 32)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("The four words: \(p.words.joined(separator: ", "))")
+            Text("Compare these words and approve in your environment.").font(.footnote).foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
         .padding(24)
         .scrollable()
-        .task(id: p.pairingId) { await model.confirm() }
+        .task(id: p.pairingId) {
+            await model.confirm()
+        }
     }
 
     private func pairedStep(_ c: PairedComputer) -> some View {

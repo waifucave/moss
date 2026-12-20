@@ -6,7 +6,7 @@ import MossPhoneKit
 public struct CardNotShown: Error, Equatable, Sendable { public init() {} }
 
 /// The real `EngineClient`: the screens' calls over the phone core's link to the paired computer. One instance per app;
-/// each app pairs on its own (MOSS and MOSS Code on one phone are two paired devices). It keeps no key and no secret: the
+/// each app holds its own keys and shares only enrollment grants. It keeps no key and no secret: the
 /// core keeps them in the host's store, and signs card answers and the person's messages itself.
 public actor CoreEngineClient: EngineClient {
     private let factory: CoreFactory
@@ -20,6 +20,7 @@ public actor CoreEngineClient: EngineClient {
             var prefix: String
             var name: String
             var deviceName: String
+            var environmentID: String? = nil
         }
         var slots: [Slot]
         var activeId: String?
@@ -135,7 +136,7 @@ public actor CoreEngineClient: EngineClient {
         // Upgrade path: a phone paired with one host before multi-host support keeps its legacy unprefixed items.
         let legacyCore = try openCore(prefix: "")
         if let c = try legacyCore.pairedComputers().last(where: { $0.app == linkApp }) {
-            let slot = HostIndex.Slot(id: "default", prefix: "", name: factory.visibleName(c.name), deviceName: legacyCore.deviceName)
+            let slot = HostIndex.Slot(id: "default", prefix: "", name: factory.visibleName(c.name), deviceName: legacyCore.deviceName, environmentID: c.id)
             let idx = HostIndex(slots: [slot], activeId: slot.id)
             core = legacyCore
             activePrefix = ""
@@ -607,6 +608,7 @@ public actor CoreEngineClient: EngineClient {
         var idx = (try? await ensureIndex()) ?? HostIndex(slots: [], activeId: nil)
         guard let pos = idx.slots.firstIndex(where: { $0.id == id }) else { return await pairedComputer }
         let removed = idx.slots.remove(at: pos)
+        if let id = removed.environmentID { try? factory.withdrawInvitation(id) }
         let wasActive = idx.activeId == removed.id
         DefaultsPinStore.clear(hostID: removed.id)
         DefaultsBarStore.clear(hostID: removed.id)
@@ -652,6 +654,55 @@ public actor CoreEngineClient: EngineClient {
         }
         emit(.hostChanged(nil))
         return nil
+    }
+
+    /// Reissue only for the active environment. The engine allows at most one sibling.
+    public func shareActivePairing() throws {
+        guard let computer, let core else { throw PairingError.unreachable }
+        try core.sharePhonePairing(computer.id)
+    }
+
+    private var importing = false
+
+    /// A sibling invitation names an environment, not this app's local slot. Never replace a
+    /// working slot, even if it predates the index's environmentID field.
+    public func joinSharedEnvironments() async {
+        guard !importing, pairings.isEmpty, let ids = try? factory.invitations(), !ids.isEmpty else { return }
+        importing = true
+        defer { importing = false }
+        guard let original = try? await ensureIndex() else { return }
+        var known = Set(original.slots.compactMap(\.environmentID))
+        for slot in original.slots where slot.environmentID == nil {
+            guard let existing = try? openCore(prefix: slot.prefix) else { return }
+            let records = try? existing.pairedComputers()
+            await existing.shutdown()
+            guard let records else { return }
+            known.formUnion(records.map(\.id))
+        }
+        for id in ids.sorted() where !known.contains(id) {
+            guard pairings.isEmpty else { return }
+            let prefix = "host:shared-\(id):"
+            guard let opened = try? openCore(prefix: prefix) else { continue }
+            do {
+                let c: LinkComputer
+                if let saved = try opened.pairedComputers().first(where: { $0.id == id && $0.app == linkApp }) {
+                    c = saved
+                } else {
+                    c = try await opened.joinPhonePairing(id, app: linkApp)
+                }
+                guard c.id == id, c.app == linkApp, var index = hostIndex else { throw PairingError.unreachable }
+                let slot = HostIndex.Slot(id: UUID().uuidString.lowercased(), prefix: prefix, name: factory.visibleName(c.name),
+                                          deviceName: opened.deviceName, environmentID: id)
+                index.slots.append(slot)
+                if index.activeId == nil { index.activeId = slot.id }
+                try saveHostIndex(index)
+                hostIndex = index
+                known.insert(id)
+            } catch {
+                if (try? opened.pairedComputers().isEmpty) == true { try? factory.wipePrefix(prefix) }
+            }
+            await opened.shutdown()
+        }
     }
 
     public func beginPairing(code: String) async throws -> PairingProposal {
@@ -714,7 +765,7 @@ public actor CoreEngineClient: EngineClient {
         clearActiveState()
         var idx = (try? await ensureIndex()) ?? HostIndex(slots: [], activeId: nil)
         idx.slots.removeAll { $0.id == pending.slotId }
-        let slot = HostIndex.Slot(id: pending.slotId, prefix: pending.prefix, name: factory.visibleName(c.name), deviceName: pending.core.deviceName)
+        let slot = HostIndex.Slot(id: pending.slotId, prefix: pending.prefix, name: factory.visibleName(c.name), deviceName: pending.core.deviceName, environmentID: c.id)
         idx.slots.append(slot)
         idx.activeId = slot.id
         hostIndex = idx
@@ -722,6 +773,7 @@ public actor CoreEngineClient: EngineClient {
         core = pending.core
         activePrefix = pending.prefix
         computer = c
+        try? shareActivePairing()
         await connect(pending.core, c)
         let paired = PairedComputer(id: slot.id, name: slot.name, deviceName: slot.deviceName)
         emit(.hostChanged(paired))

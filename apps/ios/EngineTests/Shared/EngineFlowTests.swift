@@ -116,6 +116,33 @@ class EngineFlowTests: XCTestCase {
         XCTAssertGreaterThan(try items.count(), 0, "the core's keys are in the Keychain")
         try await eventually("the link up") { await client.connectionState() == .connected }
 
+        // Separate private Keychain services model the two app sandboxes. Only the enrollment service is shared.
+        let other: MossPhoneKit.PhoneApp = app == .moss ? .code : .moss
+        let absent = MossEngine.client(app: other, service: service + ".empty", relays: false)
+        let empty = PairingModel(client: absent, app: other)
+        let unpaired = await empty.restore()
+        XCTAssertNil(unpaired)
+        XCTAssertEqual(empty.step, .scanning)
+        await absent.unpair()
+        let sibling = MossEngine.client(app: other, service: service + ".other", enrollmentService: service, relays: false)
+        await sibling.unpair()
+        let initialPhones = Set(try await harness.run("phones") as? [String] ?? [])
+        let restored = await PairingModel(client: sibling, app: other).restore()
+        XCTAssertEqual(restored?.name, "Studio")
+        try await eventually("the other app connected without another code or approval") {
+            guard await sibling.connectionState() == .connected else { return false }
+            return (try? await sibling.bots()) != nil
+        }
+        let afterJoin = Set(try await harness.run("phones") as? [String] ?? [])
+        XCTAssertEqual(afterJoin, initialPhones)
+        try await client.shareActivePairing()
+        let duplicate = MossEngine.client(app: other, service: service + ".duplicate", enrollmentService: service, relays: false)
+        await duplicate.unpair()
+        let refused = await PairingModel(client: duplicate, app: other).restore()
+        XCTAssertNil(refused, "an environment cannot accept a second copy of the same app")
+        await duplicate.unpair()
+        await sibling.unpair()
+
         // The screens' models, on the real client.
         let cards = CardsModel(client: client, app: app)
         cards.start()

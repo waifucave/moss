@@ -41,6 +41,7 @@ data class HostSlot(
     val prefix: String,
     val name: String,
     val deviceName: String,
+    val environmentId: String? = null,
 )
 
 /**
@@ -64,6 +65,7 @@ data class HostIndex(
                         put("prefix", s.prefix)
                         put("name", s.name)
                         put("deviceName", s.deviceName)
+                    s.environmentId?.let { put("environmentId", it) }
                     })
                 }
             })
@@ -92,7 +94,7 @@ data class HostIndex(
                 val prefix = (o["prefix"] as? JsonPrimitive)?.contentOrNull ?: prefixFor(id)
                 val name = (o["name"] as? JsonPrimitive)?.contentOrNull ?: ""
                 val deviceName = (o["deviceName"] as? JsonPrimitive)?.contentOrNull ?: ""
-                HostSlot(id, prefix, name, deviceName)
+                HostSlot(id, prefix, name, deviceName, (o["environmentId"] as? JsonPrimitive)?.contentOrNull)
             }
             val resolvedActive = activeId?.takeIf { id -> slots.any { it.id == id } } ?: slots.firstOrNull()?.id
             HostIndex(slots, resolvedActive)
