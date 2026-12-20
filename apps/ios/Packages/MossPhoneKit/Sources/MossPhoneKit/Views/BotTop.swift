@@ -27,6 +27,7 @@ extension EnvironmentValues {
 /// The face and side controls share a centre line; the capsule defines the reading edge.
 struct BotTopBar: View {
     let bot: Bot?
+    var portrait: FaceAnimator.Frame? = nil
     let session: SessionControls?
     let waiting: Bool
     let working: Bool
@@ -50,6 +51,7 @@ struct BotTopBar: View {
             if let bot {
                 VStack(spacing: -10) {
                     BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize, tracksScroll: false)
+                        .prepared(portrait)
                     Text(bot.name)
                         .font(.headline)
                         .foregroundStyle(.primary)

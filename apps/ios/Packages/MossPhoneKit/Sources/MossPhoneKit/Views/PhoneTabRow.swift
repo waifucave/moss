@@ -44,9 +44,12 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
         let control = UISegmentedControl(items: items.indices.map { icon(at: $0) })
         control.accessibilityIdentifier = "phone-tabs"
         control.tintColor = .label
-        // A custom normal image also replaces UIKit's sliding selection.
+        // UIKit applies the normal image to every state. Keep its input and
+        // accessibility, and put the system glass effect below the selected icon.
         control.backgroundColor = .clear
-        control.selectedSegmentTintColor = .tertiarySystemFill
+        let clear = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }
+        control.setBackgroundImage(clear, for: .normal, barMetrics: .default)
+        control.setDividerImage(clear, forLeftSegmentState: .normal, rightSegmentState: .normal, barMetrics: .default)
         control.apportionsSegmentWidthsByContent = false
         control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
         context.coordinator.renderedScheme = scheme
@@ -69,6 +72,37 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISegmentedControl, context: Context) -> CGSize? {
         CGSize(width: min(proposal.width ?? 252, 252), height: 44)
+    }
+}
+
+private struct PhoneTabSelection<Choice: Hashable>: View {
+    @Binding var selection: Choice
+    let items: [(Choice, String, String)]
+    let shardChoice: Choice?
+    @Namespace private var glass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice)
+            .background {
+                GlassEffectContainer(spacing: 0) {
+                    HStack(spacing: 0) {
+                        ForEach(items.indices, id: \.self) { index in
+                            ZStack {
+                                Color.clear
+                                if items[index].0 == selection {
+                                    Color.clear.frame(maxWidth: 66, maxHeight: 40)
+                                        .glassEffect(.regular.interactive(), in: .capsule)
+                                        .glassEffectID("selection", in: glass)
+                                }
+                            }
+                        }
+                    }
+                }
+                .animation(reduceMotion || Motion.stillForTests ? nil : .snappy, value: selection)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
     }
 }
 
@@ -117,7 +151,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.phoneTabRow, keyboard ? nil : AnyView(PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice)))
+            .environment(\.phoneTabRow, keyboard ? nil : AnyView(PhoneTabSelection(selection: $selection, items: items, shardChoice: shardChoice)))
             .sensoryFeedback(.selection, trigger: selection)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }

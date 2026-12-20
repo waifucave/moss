@@ -75,6 +75,7 @@ public struct BotFaceView: View {
     }
 
     private struct Playback: Equatable {
+        let key: String
         let look: String
         let mood: Mood
         let dark: Bool
@@ -84,13 +85,16 @@ public struct BotFaceView: View {
     }
 
     public var body: some View {
-        let playback = Playback(look: Self.look(name: name, face: face), mood: mood,
+        let playback = Playback(key: key, look: Self.look(name: name, face: face), mood: mood,
                                 dark: scheme == .dark, size: size,
                                 playing: !Self.paused(reduceMotion: reduceMotion, onScreen: onScreen && !drawerPaused, active: scenePhase == .active),
                                 active: scenePhase == .active)
         let outline = railPortrait && Self.needsContour(face?.color, dark: playback.dark)
+        // Observe the pose in body. A still face gets only one asynchronous frame,
+        // so the deferred Canvas renderer cannot be the first reader of this state.
+        let pose = frame ?? firstFrame
         Canvas { context, bounds in
-            guard let frame = frame ?? firstFrame else { return }
+            guard let frame = pose else { return }
             if outline {
                 var edge = context
                 let scale = min(bounds.width, bounds.height) / 1000
@@ -119,7 +123,7 @@ public struct BotFaceView: View {
 
     private func animate(_ playback: Playback) async {
         guard playback.active else { return }
-        let id = key
+        let id = playback.key
         let interval = Self.frameInterval(mood: playback.mood)
         // A still Daybreak pose can settle in the kit before its first paint.
         var last: Double?
