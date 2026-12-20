@@ -44,11 +44,12 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
         let control = UISegmentedControl(items: items.indices.map { icon(at: $0) })
         control.accessibilityIdentifier = "phone-tabs"
         control.tintColor = .label
-        if shardChoice != nil {
-            // Three 84 pt slots approximate the 86 pt icon spacing. UIKit
-            // owns the selection shape, its insets and tracking animation.
-            control.selectedSegmentTintColor = .tertiarySystemFill
-        }
+        // Supply only the normal background. UIKit owns selection and tracking.
+        control.backgroundColor = .clear
+        let clear = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }
+        control.setBackgroundImage(clear, for: .normal, barMetrics: .default)
+        control.setDividerImage(clear, forLeftSegmentState: .normal, rightSegmentState: .normal, barMetrics: .default)
+        control.selectedSegmentTintColor = .tertiarySystemFill
         control.apportionsSegmentWidthsByContent = false
         control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
         context.coordinator.renderedScheme = scheme
