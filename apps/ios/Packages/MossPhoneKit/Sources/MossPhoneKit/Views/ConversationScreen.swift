@@ -61,7 +61,7 @@ public struct ConversationScreen: View {
     }
 
     public var body: some View {
-        let newestUser = model.messages.last { $0.role == .user }?.id
+        let seenID = model.seenMessageID
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
           // arrived after the scroll view took its first position would sit below the fold, heading first.
@@ -92,7 +92,7 @@ public struct ConversationScreen: View {
                                 .accessibilityAddTraits(.isHeader)
                         }
                         MessageRow(message: m, botName: speaker,
-                                   mark: m.delivery?.visible(in: model.kind, newest: m.id == newestUser),
+                                   mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
                                    answered: answeredText, onOpenReplyFile: { f in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         })

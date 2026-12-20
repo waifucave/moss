@@ -11,6 +11,13 @@ public final class ConversationModel {
 
     public let source: Source
     public private(set) var messages: [ChatMessage] = []
+    /// The same identity is used for drawing, VoiceOver and the real-engine receipt check.
+    public var seenMessageID: String? {
+        guard kind == .bot, let newest = messages.last(where: { $0.role == .user }),
+              newest.delivery == .taken else { return nil }
+        return newest.id
+    }
+
     /// The turn's own line ("Alpha is thinking"), as the computer says it.
     public private(set) var turnLine: String?
     /// The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it.
