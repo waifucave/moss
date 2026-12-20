@@ -38,6 +38,14 @@ struct BotTopBar: View {
     static let faceSize: CGFloat = 64
 
     var body: some View {
+        if let session {
+            CodeSessionHeader(session: session, onBrowser: onBrowser, siteIcon: siteIcon)
+        } else {
+            botHeader
+        }
+    }
+
+    private var botHeader: some View {
         ZStack(alignment: .top) {
             if let bot {
                 VStack(spacing: -10) {
@@ -66,16 +74,6 @@ struct BotTopBar: View {
                 .accessibilityAction(named: "Bot settings") { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
                 .padding(.horizontal, onBrowser == nil ? 52 : 100)
-            } else if let session {
-                let row = session.row
-                let subtitle = [AgentLook.of(row.backend).name, row.model].compactMap { $0 }.joined(separator: " · ")
-                VStack(spacing: -10) {
-                    SessionShard(row: row, waiting: waiting, working: working, size: Self.faceSize)
-                    SessionTitle(title: row.title ?? "Session", subtitle: subtitle)
-                        .padding(.horizontal, 16).padding(.vertical, 6)
-                        .background { HeaderCapsule(edge: edge) }
-                }
-                .padding(.horizontal, onBrowser == nil ? 52 : 100)
             }
 
             HStack(spacing: 8) {
@@ -83,9 +81,6 @@ struct BotTopBar: View {
                     RoundButton(symbol: "chevron.backward.2", label: "Open the side panel", action: controls.open)
                         .accessibilityIdentifier("drawer-open")
                         .railBaseline("top")
-                } else if let session {
-                    RoundButton(symbol: "chevron.backward.2", label: "Open the side panel", action: session.open)
-                        .accessibilityIdentifier("sidebar-open")
                 }
                 Spacer()
                 if let onBrowser {
@@ -100,9 +95,6 @@ struct BotTopBar: View {
                                 badge: controls.count, action: controls.bell)
                         .accessibilityIdentifier("bell")
                         .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
-                } else if let session {
-                    RoundButton(symbol: "square.and.pencil", label: "New session", action: session.create)
-                        .accessibilityIdentifier("new-session")
                 }
             }
             .padding(.top, (Self.faceSize - 44) / 2)
@@ -112,7 +104,7 @@ struct BotTopBar: View {
         .padding(.top, -6).padding(.bottom, 14)
         // The element's frame is the bar itself (the inset the conversation keeps clear).
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(bot == nil ? "session-top" : "bot-top")
+        .accessibilityIdentifier("bot-top")
     }
 }
 

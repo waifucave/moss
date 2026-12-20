@@ -5,7 +5,7 @@ final class ReplyStyleTests: XCTestCase {
     func testInMossCodeAnAnswerHasNoBubbleAndSpansTheReadingWidth() {
         let style = ReplyStyle.of(.codingSession)
         XCTAssertFalse(style.hasBubble)
-        XCTAssertEqual(style.sideMargin, 16)
+        XCTAssertEqual(style.sideMargin, 24)
     }
     func testMessageSpacingAndStructuredReplies() {
         let base = ChatRhythm.sameSpeaker

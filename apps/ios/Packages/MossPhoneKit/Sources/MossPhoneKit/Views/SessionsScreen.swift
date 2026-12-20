@@ -1,34 +1,34 @@
 import SwiftUI
 
 struct SessionListRow: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.personalShard) private var design
     let session: SessionRow
-    let now: Int64
     let waiting: Bool
+
     var body: some View {
-        HStack(spacing: 13) {
-            ShardFrame(size: 28, time: nil)
-                .frame(width: 40, height: 44)
-                .overlay(alignment: .bottomTrailing) { StateDot(state: waiting ? "Needs you" : session.badge.rawValue) }
-            VStack(alignment: .leading, spacing: 2) {
-                (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
-                    Text(session.title ?? "Untitled").font(.body.weight(.semibold)).fadesWhenLong()
-                    if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                    Text(TimeText.stamp(at: session.updatedAt, now: now)).font(.subheadline).foregroundStyle(Theme.subtle)
+        let state: SessionBadge = waiting ? .needsYou : session.badge
+        HStack(spacing: 8) {
+            Text(session.title ?? "Untitled").font(.body).fadesWhenLong(alwaysFade: true)
+            Spacer(minLength: 0)
+            Group {
+                switch state {
+                case .needsYou:
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+                case .running, .waiting:
+                    Circle().fill(design?.seam.map { Theme.color(hex: $0) } ?? Theme.accent)
+                        .frame(width: 10, height: 10)
+                case .failed: Image(systemName: "xmark.circle").foregroundStyle(Theme.subtle)
+                case .stopped: Image(systemName: "stop.circle").foregroundStyle(Theme.subtle)
+                case .none: EmptyView()
                 }
-                HStack(spacing: 6) {
-                    if waiting || session.badge == .needsYou { NeedsYouTag() }
-                    else if session.badge != .none { Text(session.badge.rawValue).font(.subheadline.weight(.medium)).foregroundStyle(.primary) }
-                    Text(detail).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong()
-                }
-            }
+            }.frame(width: 30)
         }
-        .padding(.vertical, 15)
+        // 180 px to the title, 156 px between baselines at 3×.
+        .padding(.leading, 36).frame(minHeight: 52).contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(session.title ?? "Untitled"). \(AgentLook.of(session.backend).name), \(session.computer)\(session.model.map { ", " + $0 } ?? ""). \(waiting || session.badge == .needsYou ? "Needs you" : (session.badge == .none ? "" : session.badge.rawValue))")
-    }
-    private var detail: String {
-        [AgentLook.of(session.backend).name, session.computer, session.model, session.branch].compactMap { $0 }.joined(separator: " · ")
+        .accessibilityLabel([session.title ?? "Untitled", state.rawValue, session.computer,
+                             AgentLook.of(session.backend).name, session.model ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: ", "))
     }
 }
 

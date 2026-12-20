@@ -14,6 +14,7 @@ struct CodeHome: View {
     @State private var confirm = false
     @FocusState private var focused: Bool
     var browsing = false
+    var compact = false
 
     private var names: [String] {
         Set([host.name] + environments.map(\.name) + sessions.sessions.map(\.computer)).sorted()
@@ -42,7 +43,7 @@ struct CodeHome: View {
         .disabled(model.starting || model.opening)
         .task {
             if model.backends.isEmpty { await model.load() }
-            environments = (try? await client.environmentStates()) ?? []
+            if !compact { environments = (try? await client.environmentStates()) ?? [] }
         }
         .sheet(isPresented: $folderPicker) { folders }
         .sheet(isPresented: $confirm) {
@@ -66,15 +67,24 @@ struct CodeHome: View {
                             onOpen(row, "")
                         }
                     }
-                } else {
+                } else if !compact || focused || !model.firstMessage.isEmpty {
                     choices
                 }
             }
             HStack(spacing: 8) {
-                TextField("Message", text: $model.firstMessage, prompt: Text("Message").foregroundStyle(Theme.subtle), axis: .vertical)
+                if compact {
+                    Button { folderPicker = true } label: {
+                        Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
+                    }.accessibilityLabel("Choose a project folder")
+                }
+                let hint = compact ? "Work on " + (model.environment ?? host.name) : "Message"
+                TextField(hint, text: $model.firstMessage, prompt: Text(hint).foregroundStyle(Theme.subtle), axis: .vertical)
                     .focused($focused)
                     .lineLimit(1...(focused ? 5 : 1))
                     .multilineTextAlignment(focused || !model.firstMessage.isEmpty ? .leading : .center)
+                if compact && model.firstMessage.isEmpty {
+                    Image(systemName: "mic").font(.title3).frame(width: 44, height: 44).accessibilityHidden(true)
+                }
                 if !model.firstMessage.isEmpty {
                     Button {
                         Task {
@@ -89,9 +99,9 @@ struct CodeHome: View {
                     .disabled(!model.canStart || model.pendingID != nil || model.firstMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            .padding(.horizontal, model.firstMessage.isEmpty ? 16 : 8)
-            .frame(minHeight: ComposerView.restingHeight)
-            .modifier(ComposerChrome(horizontal: ComposerMetrics.side, bottom: ComposerMetrics.lift,
+            .padding(.horizontal, compact ? 1 : (model.firstMessage.isEmpty ? 16 : 8))
+            .frame(minHeight: compact ? 46 : ComposerView.restingHeight)
+            .modifier(ComposerChrome(horizontal: compact ? 24 : ComposerMetrics.side, bottom: ComposerMetrics.lift,
                                      radius: focused ? 24 : ComposerMetrics.restingRadius))
             .simultaneousGesture(DragGesture().onEnded { if $0.translation.height > 36 { focused = false } })
         }

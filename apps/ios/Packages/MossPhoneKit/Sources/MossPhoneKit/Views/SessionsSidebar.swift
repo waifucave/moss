@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// MOSS Code's sessions, in the panel revealed at the left: grouped by project folder, under the system's navigation bar (the
-/// bell, plus), Apple's search at its bottom, and the hosts and the profile (Settings) at its bottom edge. A pick opens the session.
+/// The active host supplies the sessions. Filtering its environments never changes the pairing.
 struct SessionsSidebar: View {
     @Bindable var model: SessionsListModel
     let cards: CardsModel
@@ -14,20 +13,42 @@ struct SessionsSidebar: View {
     let onBell: () -> Void
     let onNew: () -> Void
     let onNotices: () -> Void
-    /// The hosts and the profile at the panel's bottom edge (not in the search tab).
+    let client: any EngineClient
+    let onClose: () -> Void
+    let onProject: (SessionRow) -> Void
+    let composer: CodeHome
     var hosts: [PairedHost] = []
     var onSwitchHost: ((PairedHost) -> Void)? = nil
-    @Environment(\.nowMs) private var nowOverride
+    @State private var environments: [CodeEnvironment] = []
+    @State private var selected: String?
     @Environment(\.searchOpensAtLaunch) private var searchOpens
     @State private var query = ""
     @State private var searching = false
-    @Namespace private var selection
-    @Environment(\.accessibilityReduceMotion) private var reduce
-
-    private var now: Int64 { nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000) }
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
     private var waiting: Set<String> { Set(cards.cards.filter { cards.note(for: $0) == nil }.compactMap(\.session)) }
-    private var groups: [SessionGroup] { SessionsSidebar.filter(model.groups, query) }
+    private struct Project: Identifiable {
+        struct Location: Hashable {
+            let computer: String
+            let root: String?
+        }
+        let id: Location
+        let project: String
+        let sessions: [SessionRow]
+    }
+
+    private var groups: [Project] {
+        let rows = Self.filter(model.groups, query).flatMap(\.sessions)
+            .filter { selected == nil || $0.computer == selected }
+        let folders = Dictionary(grouping: rows) { Project.Location(computer: $0.computer, root: $0.root) }
+        return folders.map { location, sessions in
+            let name = sessions.first?.project ?? ""
+            return Project(id: location, project: name.isEmpty ? "No project" : name, sessions: sessions)
+        }.sorted { ($0.sessions.first?.updatedAt ?? 0) > ($1.sessions.first?.updatedAt ?? 0) }
+    }
+
+    private var names: [String] {
+        Set(environments.map(\.name) + model.groups.flatMap { $0.sessions.map(\.computer) }).sorted()
+    }
 
     /// The groups whose sessions match the search (by title, project or branch), each keeping only its matches.
     static func filter(_ groups: [SessionGroup], _ query: String) -> [SessionGroup] {
@@ -41,78 +62,140 @@ struct SessionsSidebar: View {
 
     var body: some View {
         NavigationStack {
-            list
-                .searchable(text: $query, isPresented: $searching, prompt: "Search sessions")
-                .task { if searchOpens { try? await Task.sleep(for: .seconds(1.5)); searching = true } }
+            Group {
+                if searching {
+                    list.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sessions")
+                } else { list }
+            }
+                .navigationTitle("Sessions").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .bottomBar) {
-                        Button(action: onSettings) { ProfileMark(size: 44) }
-                            .buttonStyle(.plain)
-                            .railButton("Settings", id: "rail-settings")
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Back", systemImage: "chevron.backward", action: onClose)
+                            .accessibilityIdentifier("sessions-back")
                     }
-                    DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("New session", systemImage: "square.and.pencil", action: onNew)
+                            Button("Search", systemImage: "magnifyingglass") { searching = true }
+                            if cards.waitingCount > 0 {
+                                Button("Needs you (\(cards.waitingCount))", systemImage: "bell", action: onBell)
+                            }
+                            if let onSwitchHost, hosts.count > 1 {
+                                Section("Computers") {
+                                    ForEach(hosts) { host in
+                                        Button(host.name, systemImage: host.isActive ? "checkmark" : "desktopcomputer") {
+                                            onSwitchHost(host)
+                                        }
+                                        .disabled(host.isActive)
+                                        .accessibilityIdentifier("rail-host-\(host.id)")
+                                    }
+                                }
+                            }
+                            Button("Settings", systemImage: "gearshape", action: onSettings)
+                                .accessibilityIdentifier("rail-settings")
+                        } label: { Label("Session list actions", systemImage: "ellipsis") }
+                        .accessibilityIdentifier("sessions-more")
+                    }
                 }
+                .onChange(of: searching) { _, open in if !open { query = "" } }
+                .task { if searchOpens { searching = true } }
+                .task(id: model.connection == .connected) {
+                    environments = (try? await client.environmentStates()) ?? []
+                }
+                .safeAreaBar(edge: .bottom, spacing: 0) { PhoneBar { composer } }
         }
+    }
+
+    private var filters: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                chip(nil)
+                ForEach(names, id: \.self) { name in chip(name) }
+            }.padding(.horizontal, 24)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func chip(_ name: String?) -> some View {
+        let online = model.connection == .connected && environments.contains { $0.name == name && $0.state == "online" }
+        return Button { selected = name } label: {
+            HStack(spacing: 6) {
+                if name != nil {
+                    if online { Circle().fill(.green).frame(width: 6, height: 6) }
+                    Image(systemName: "laptopcomputer").font(.subheadline)
+                }
+                Text(name ?? "All").font(.body.weight(.medium))
+            }
+            .foregroundStyle(selected == name ? Color.primary : Theme.subtle)
+            .padding(.horizontal, 16).frame(minHeight: 44)
+            .background(selected == name ? Theme.quietButtonFill : Color.clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name ?? "All")
+        .accessibilityValue(online ? "Online" : "")
+        .accessibilityAddTraits(selected == name ? .isSelected : [])
     }
 
     private var list: some View {
         let waiting = waiting
-        return List {
-                if let notices, !notices.notices.isEmpty, query.isEmpty { NoticesRow(model: notices, onOpen: onNotices).listRow() }
+        let visible = groups
+        let counts = Dictionary(grouping: visible, by: \.project)
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                filters.padding(.vertical, 26)
+                if let notices, !notices.notices.isEmpty, query.isEmpty {
+                    NoticesRow(model: notices, onOpen: onNotices)
+                }
                 if model.loadFailed || model.connection != .connected {
-                    UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).listRow(top: 8, bottom: 8)
+                    UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } })
                 }
-                ForEach(groups) { group in
-                    Section {
-                        ForEach(group.sessions) { s in
-                            Button { onPick(s) } label: {
-                                SessionListRow(session: s, now: now, waiting: waiting.contains(s.id))
-                                    .padding(.horizontal, 22)
-                                    .overlay(alignment: .leading) {
-                                        if s.id == current {
-                                            UnevenRoundedRectangle(bottomTrailingRadius: 3, topTrailingRadius: 3)
-                                                .fill(Color.primary).frame(width: 4, height: 30)
-                                                .matchedGeometryEffect(id: "session", in: selection)
-                                        }
-                                    }
-                                    .contentShape(Rectangle())
+                if !model.loaded { ProgressView("Loading").frame(maxWidth: .infinity) }
+                else if visible.isEmpty {
+                    if !query.isEmpty { ContentUnavailableView.search(text: query) }
+                    else { ContentUnavailableView("No sessions", systemImage: "terminal") }
+                } else {
+                    Text("Projects").font(.headline).accessibilityAddTraits(.isHeader)
+                        .padding(.leading, 24).padding(.bottom, 14)
+                    ForEach(visible) { group in
+                        project(group, duplicate: (counts[group.project]?.count ?? 0) > 1)
+                        ForEach(group.sessions) { row in
+                            Button { onPick(row) } label: {
+                                SessionListRow(session: row, waiting: waiting.contains(row.id))
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(s.id == current ? .isSelected : [])
+                            .buttonStyle(.plain).padding(.horizontal, 24)
+                            .accessibilityAddTraits(row.id == current ? .isSelected : [])
                             .accessibilityIdentifier("list-row")
-                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
+                            .id(row.id)
                         }
-                    } header: {
-                        Text(group.project).font(.footnote).foregroundStyle(Theme.subtle).textCase(nil)
-                            .padding(.leading, 14).accessibilityAddTraits(.isHeader)
                     }
-                    .listSectionSeparator(.hidden)
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Theme.panel)
-            .scrollEdgeEffectStyle(.soft, for: .vertical)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .animation(reduce || Motion.stillForTests ? nil : .snappy(duration: 0.24), value: current)
-            .overlay {
-                if !model.loaded { ProgressView("Loading").controlSize(.large) }
-                else if model.groups.isEmpty, !model.loadFailed {
-                    ContentUnavailableView {
-                        Label("No sessions", systemImage: "terminal")
-                    } description: { Text("Start one here, or on your computer.") }
-                } else if !query.isEmpty, groups.isEmpty { ContentUnavailableView.search(text: query) }
-            }
-            .launchScroll()
-            // The system's navigation bar: the bell while something waits, plus (and in the search tab, the panel's button).
-            .firstScreenBar(waiting: cards.waitingCount, plusLabel: "New session", drawerLabel: "Sessions", onBell: onBell, onPlus: onNew)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let onSwitchHost {
-                    HostStrip(hosts: hosts, onSwitch: onSwitchHost).background(Theme.panel)
-                }
-            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .launchScroll()
+    }
 
+    private func project(_ group: Project, duplicate: Bool) -> some View {
+        // A 24 pt folder and 12 pt gap align the name with its children.
+        HStack(spacing: 12) {
+            Image(systemName: "folder").font(.title3).frame(width: 24).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(group.project).font(.body.weight(.medium)).fadesWhenLong(alwaysFade: true)
+                if duplicate {
+                    Text([group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • "))
+                        .font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
+                }
+            }
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if let row = group.sessions.first, let root = row.root, !root.isEmpty {
+                Button { onProject(row) } label: {
+                    Image(systemName: "square.and.pencil").foregroundStyle(Theme.subtle)
+                        .frame(width: 44, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel("New session in " + group.project)
+            }
+        }
+        .frame(minHeight: 48).padding(.leading, 24).padding(.trailing, 17)
     }
 }

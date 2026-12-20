@@ -112,7 +112,7 @@ struct ComposerView: View {
     /// Something to send: text, a picture or a file (the send button shows only then).
     private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
     /// The field's hint: in a coding session, where its work happens.
-    private var hint: String { tall ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
+    private var hint: String { twoRow ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
     private var canSend: Bool { model.canSend }
 
     var body: some View {
@@ -164,16 +164,19 @@ struct ComposerView: View {
     }
 
     private var composerBody: some View {
-        fieldBody
+        // The 3× pill is 138 px high with 72 px margins. Open, its 300 px
+        // height comes from 18 + 22 + 12 + 44 + 4 pt, growing with the field.
+        let resting: CGFloat = twoRow ? 46 : Self.restingHeight
+        return fieldBody
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
-        .frame(minHeight: tall ? nil : Self.restingHeight,
-               maxHeight: tall || textSize.isAccessibilitySize ? nil : Self.restingHeight)
+        .frame(minHeight: tall ? nil : resting,
+               maxHeight: tall || textSize.isAccessibilitySize ? nil : resting)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
         // A coding session's open card reads as one solid card (the conversation does not show through its glass), as the
         // question box does; at rest it is the bots' pill.
         .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.side, bottom: ComposerMetrics.lift, radius: tall ? 28 : ComposerMetrics.restingRadius))
+        .modifier(ComposerChrome(horizontal: tall ? 12 : (twoRow ? 24 : ComposerMetrics.side), bottom: ComposerMetrics.lift, radius: tall ? 28 : ComposerMetrics.restingRadius))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
@@ -242,15 +245,17 @@ struct ComposerView: View {
     }
 
     private var fieldBody: some View {
-        VStack(alignment: .leading, spacing: tall ? 10 : 0) {
+        VStack(alignment: .leading, spacing: tall ? 12 : 0) {
             HStack(spacing: 8) {
-                if !tall, hasRows { attachmentMenu() }
+                if !tall, hasRows { attachmentMenu(slot: twoRow ? 44 : ComposerMetrics.iconSlot) }
                 composerField
-                if !tall { trailingControls }
+                if !tall {
+                    if twoRow { codingTrailing } else { trailingControls }
+                }
             }
             .padding(.top, tall ? 18 : 0)
-            .padding(.leading, tall ? 16 : (hasRows ? 6 : 18))
-            .padding(.trailing, tall ? 16 : 2)
+            .padding(.leading, tall ? 16 : (hasRows ? (twoRow ? 1 : 6) : 18))
+            .padding(.trailing, tall ? 16 : (twoRow ? 1 : 2))
 
             if tall {
                 // A coding session's second row: the plus, the model and effort as one label; then the approval level, the

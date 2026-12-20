@@ -52,6 +52,7 @@ struct MarkdownText: View {
 
 /// One block, as Markdown draws it (also the plain code a reply's interface falls back to).
 struct MarkdownBlockView: View {
+    @Environment(\.replyStyle) private var style
     let block: MarkdownBlock
 
     var body: some View {
@@ -75,8 +76,15 @@ struct MarkdownBlockView: View {
                 if block.listDepth > 0 {
                     Text(block.marker ?? " ").frame(minWidth: 18, alignment: .trailing).opacity(block.marker == nil ? 0 : 1).accessibilityHidden(block.marker == nil)
                 }
+                if style == .fullWidth, block.listDepth == 0, let url = block.text.runs.first?.link,
+                   ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+                   block.text.runs.allSatisfy({ $0.link == url }) {
+                    Image(systemName: "globe").font(.footnote).accessibilityHidden(true)
+                }
                 Text(block.text).font(font).foregroundStyle(block.quoteDepth > 0 ? Theme.subtle : Color.primary)
             }
+            // A 17 pt body on a roughly 26 pt baseline grid in Code.
+            .lineSpacing(style == .fullWidth ? 4 : 0)
             .padding(.leading, CGFloat(max(0, block.listDepth - 1)) * 16 + quoted)
             .overlay(alignment: .leading) { quoteBar }
         }
