@@ -18,6 +18,35 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 class CodingProjectsTest {
+    @Test fun theProjectDraftUsesThePairedFolderAndOnlyEligibleLeads() = runTest {
+        val fake = FakeEngineClient()
+        val client = object : EngineClient by fake {
+            override suspend fun backends() = fake.backends() + AgentBackend("member", "Member only")
+            override suspend fun recentStart() = fake.recentStart().copy(roots = listOf("home/Other/code", "home/Studio/code"))
+        }
+        val home = NewSessionModel(client, "Studio").also { it.prompt = "Still drafting" }
+        val draft = NewSessionModel(client, "Studio", creatingProject = true)
+        draft.load()
+        assertFalse(draft.canStart)
+        assertEquals(listOf("home/Studio/code"), draft.folders)
+        assertFalse(draft.backends.any { it.id == "member" })
+        assertTrue(draft.leadHint.contains("instruction"))
+        draft.projectName = "a".repeat(121)
+        assertFalse(draft.canStart)
+        draft.projectName = "  Store  "
+        draft.typedFolder = "cart"
+        draft.chooseBackend("moss-code")
+        assertTrue(draft.leadHint.contains("limits built-in tools"))
+        draft.chooseModel("gpt-5")
+        val id = requireNotNull(draft.start())
+        val lead = fake.sessions().single { it.id == id }
+        assertEquals(CodingProject(id, "Store"), lead.codingProject)
+        assertEquals("home/Studio/cart", lead.root)
+        assertEquals("gpt-5", lead.model)
+        assertEquals("Still drafting", home.prompt)
+        assertEquals("Store", fake.started.single().projectName)
+    }
+
     @Test fun independentOfNamesAndFoldersAndLinkedWithoutLiveTraffic() = runTest {
         val fake = FakeEngineClient(FakeEngineClient.Scenario.projects)
         val rows = fake.sessions()
@@ -73,6 +102,22 @@ class ProjectScreensTest {
         }
         compose.waitForIdle()
         return client
+    }
+
+    @Test fun createThenFinishKeepsTheConversation() {
+        val fake = open(AppLaunch.Screen.home)
+        compose.onNodeWithContentDescription("New project").performClick()
+        compose.onNodeWithTag("project-name").performTextInput("Shopping cart")
+        compose.onNodeWithText("Create").assertIsEnabled().performClick()
+        compose.onNodeWithTag("session-title", useUnmergedTree = true).assertTextEquals("Shopping cart")
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Finish project").performClick()
+        compose.onNodeWithText("Finish and keep sessions").performClick()
+        compose.onNodeWithTag("session-title", useUnmergedTree = true).assertTextEquals("Shopping cart")
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Rename").assertIsDisplayed()
+        compose.onNodeWithText("Finish project").assertDoesNotExist()
+        assertEquals("Shopping cart", fake.started.single().projectName)
     }
 
     @Test fun openAMemberWithItsOwnCardAndReturnToLead() {

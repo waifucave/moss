@@ -41,7 +41,8 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Unit, options: () -> Unit, pending: Boolean, starting: Boolean) {
+internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Unit, options: () -> Unit, pending: Boolean, starting: Boolean,
+                      newProject: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     var agents by remember { mutableStateOf(false) }
@@ -58,7 +59,10 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
             title = { Text("New session", style = MossType.title) },
             navigationIcon = { PanelButton(open) },
-            actions = { RoundButton(Icons.Outlined.Tune, "Session options", onClick = options) })
+            actions = {
+                RoundButton(Icons.Outlined.GroupAdd, "New project", onClick = newProject)
+                RoundButton(Icons.Outlined.Tune, "Session options", onClick = options)
+            })
     }, bottomBar = {
         Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = LocalTabSpace.current)
             .dismissOnDown { focusManager.clearFocus() }) {

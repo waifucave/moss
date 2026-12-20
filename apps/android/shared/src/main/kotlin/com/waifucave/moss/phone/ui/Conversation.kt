@@ -572,6 +572,10 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                         ?.setPrimaryClip(android.content.ClipData.newPlainText("Session ID", session.id))
                 })
                 if (sessions != null) {
+                    if (session.isProjectLead) DropdownMenuItem({ Text("Finish project") }, {
+                        menu = false
+                        action = CodeAction.FinishProject
+                    })
                     DropdownMenuItem({ Text("Archive", color = c.destructive) }, { menu = false; action = CodeAction.Archive })
                     HorizontalDivider()
                     DropdownMenuItem({ Text("Changes") }, { menu = false; action = CodeAction.Changes })

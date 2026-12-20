@@ -488,6 +488,7 @@ fun SessionsScreen(
     startOpen: Boolean = false,
     selectedSession: String? = null,
     client: EngineClient? = null, onProject: (SessionRow) -> Unit = {},
+    onNewProject: (() -> Unit)? = null,
     shortcuts: (@Composable (() -> Unit) -> Unit)? = null,
     conversation: (@Composable (() -> Unit) -> Unit)? = null,
 ) {
@@ -556,6 +557,7 @@ fun SessionsScreen(
                                 RoundButton(Icons.Filled.MoreHoriz, "Session list actions") { more = true }
                                 DropdownMenu(more, { more = false }) {
                                     DropdownMenuItem({ Text("New session") }, { more = false; onNew() })
+                                    if (onNewProject != null) DropdownMenuItem({ Text("New project") }, { more = false; onNewProject() })
                                     DropdownMenuItem({ Text(if (showSearch) "Close search" else "Search") }, { more = false; showSearch = !showSearch; query = "" })
                                     HorizontalDivider()
                                     listOf("Priority", "By folder", "By time").forEach { sort ->

@@ -577,8 +577,12 @@ fun MossCodeApp(
                 val places = rememberSaveableStateHolder()
                 val browserState = remember { CodeBrowserState() }
                 val openedSessions = remember { mutableMapOf<PhoneTab, SessionRow>() }
-                fun startProject(row: SessionRow) {
+                fun startInFolder(row: SessionRow) {
                     projectStart = NewSessionModel(client, row.computer).also { it.typedFolder = row.root.orEmpty() }
+                    stack.add(CodeDest.NewSession)
+                }
+                fun createProject() {
+                    projectStart = NewSessionModel(client, computerName, creatingProject = true)
                     stack.add(CodeDest.NewSession)
                 }
                 fun changeTab(next: PhoneTab) {
@@ -651,7 +655,7 @@ fun MossCodeApp(
                                             onSettings = { reopenSettings = true; stack.add(CodeDest.Settings) },
                                             onBell = { stack.add(CodeDest.NeedsYou) },
                                             onNew = { projectStart = null; stack.add(CodeDest.NewSession) },
-                                            onProject = ::startProject, client = client,
+                                            onProject = ::startInFolder, onNewProject = ::createProject, client = client,
                                             onOpen = { selectOnBar(stack, it) }, notices = notices,
                                             onNotices = { stack.add(CodeDest.Notices) }, bar = bar,
                                             selectedSession = shownSession,
@@ -674,8 +678,8 @@ fun MossCodeApp(
                                                         onBrowser = { stack.add(CodeDest.Browser(it)) })
                                                 } else if (page == PhoneTab.Home) {
                                                     CodeHome(newSession, open, { startHomeSession() }, { projectStart = null; stack.add(CodeDest.NewSession) },
-                                                        pending = awaitingRow != null, starting = starting)
-                                                } else CodeBrowser(page, browserState, sessions, client, open, ::startProject) { selectOnBar(stack, it) }
+                                                        pending = awaitingRow != null, starting = starting, newProject = ::createProject)
+                                                } else CodeBrowser(page, browserState, sessions, client, open, ::startInFolder) { selectOnBar(stack, it) }
                                             }
                                         }
                                     }
@@ -697,7 +701,15 @@ fun MossCodeApp(
                                         sampleCode = sample?.pairCode,
                                     )
                                     CodeDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
-                                    CodeDest.NewSession -> NewSessionScreen(projectStart ?: newSession, onStarted = { id ->
+                                    CodeDest.NewSession -> if (projectStart?.creatingProject == true) {
+                                        ProjectStartScreen(requireNotNull(projectStart), sessions) { row ->
+                                            if (stack.lastOrNull() == CodeDest.NewSession) {
+                                                stack.removeAt(stack.lastIndex)
+                                                projectStart = null
+                                                if (row != null) selectOnBar(stack, row)
+                                            }
+                                        }
+                                    } else NewSessionScreen(projectStart ?: newSession, onStarted = { id ->
                                         stack.removeAt(stack.lastIndex)
                                         if (projectStart != null) { projectStart = null; scope.launch {
                                             sessions.load()
