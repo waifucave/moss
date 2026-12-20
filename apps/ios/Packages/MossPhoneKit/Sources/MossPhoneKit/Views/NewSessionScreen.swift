@@ -18,7 +18,7 @@ public struct NewSessionScreen: View {
                 if model.loadFailed {
                     Section { UnreachableNotice(onRetry: { Task { await model.load() } }) }
                 } else if model.loading {
-                    Section { HStack { ProgressView(); Text("Loading").foregroundStyle(.secondary) } }
+                    Section { DaybreakConnecting(loading: "Loading agents", compact: true, retry: { await model.load() }) }
                 } else {
                     Section {
                         Picker("Agent", selection: $model.backend) {

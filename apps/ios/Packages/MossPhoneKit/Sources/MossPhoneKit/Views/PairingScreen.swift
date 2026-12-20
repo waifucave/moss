@@ -9,8 +9,11 @@ public struct PairingScreen: View {
     let simulatedCamera: Bool
     let onCancel: (() -> Void)?
     let onPaired: (PairedComputer) -> Void
+    @State private var welcome: Bool
+    @State private var scanning = false
 
-    public init(model: PairingModel, appName: String, simulatedCamera: Bool, onCancel: (() -> Void)? = nil, onPaired: @escaping (PairedComputer) -> Void) {
+    public init(model: PairingModel, appName: String, simulatedCamera: Bool, welcome: Bool = false, onCancel: (() -> Void)? = nil, onPaired: @escaping (PairedComputer) -> Void) {
+        _welcome = State(initialValue: welcome)
         self.model = model; self.appName = appName; self.simulatedCamera = simulatedCamera; self.onCancel = onCancel; self.onPaired = onPaired
     }
 
@@ -18,14 +21,25 @@ public struct PairingScreen: View {
         NavigationStack {
             Group {
                 switch model.step {
-                case .scanning, .checking: scanStep
+                case .scanning:
+                    if welcome {
+                        DaybreakWelcome(app: model.app) { welcome = false }
+                    } else if scanning {
+                        scanStep.safeAreaInset(edge: .bottom) {
+                            Button("Enter a code instead") { scanning = false }.padding()
+                        }
+                    } else {
+                        DaybreakPairing(model: model, simulated: simulatedCamera) { scanning = true }
+                    }
+                case .checking:
+                    DaybreakPage(app: model.app, phase: .reaching, title: "Checking the code", detail: "Waiting for your environment.") { EmptyView() }
                 case .askingLink: linkStep
                 case .confirming(let p): wordsStep(p)
                 case .paired(let c): pairedStep(c)
                 case .failed(let e): failedStep(e)
                 }
             }
-            .navigationTitle("Pair with an environment")
+            .navigationTitle(welcome && model.step == .scanning ? appName : "Pair with an environment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let onCancel, model.canDismiss {
@@ -43,6 +57,7 @@ public struct PairingScreen: View {
         .tint(Theme.accent)
         .interactiveDismissDisabled(!model.canDismiss)
         .onChange(of: model.step) { _, step in
+            if step != .scanning { scanning = false; welcome = false }
             if case .paired(let computer) = step { onPaired(computer) }
         }
     }
@@ -66,7 +81,6 @@ public struct PairingScreen: View {
                     CameraScanner { code in Task { await model.scanned(code) } }
                         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 }
-                if model.step == .checking { ProgressView().controlSize(.large).padding(24).glassEffect(.regular, in: .circle) }
             }
             .aspectRatio(1, contentMode: .fit)
             .padding(.horizontal, 32)
@@ -103,7 +117,8 @@ public struct PairingScreen: View {
     }
 
     private func wordsStep(_ p: PairingProposal) -> some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 16) {
+            DaybreakScene(app: model.app, phase: .waiting, compact: true)
             Text("Waiting for \(p.computer)")
                 .font(.title3.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 24)
             VStack(spacing: 10) {

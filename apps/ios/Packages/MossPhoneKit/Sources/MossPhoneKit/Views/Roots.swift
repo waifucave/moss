@@ -8,6 +8,7 @@ public struct AppLaunch {
     #if DEBUG
     public var scenario: FakeEngineClient.Scenario = .idle
     public init(screen: Screen = .home, scenario: FakeEngineClient.Scenario = .idle) { self.screen = screen; self.scenario = scenario }
+    var sharedPhone = false
     var unpaired: Bool { scenario == .unpaired }
     #else
     // A Release build has no fake and no scenario: it runs on the engine it was given.
@@ -29,6 +30,7 @@ public struct AppLaunch {
             case "quiet": l.scenario = .quiet
             case "midTurn": l.scenario = .midTurn
             case "unpaired": l.scenario = .unpaired
+            case "sharedPhone": l.scenario = .unpaired; l.sharedPhone = true
             case "unreachable": l.scenario = .unreachable
             case "empty": l.scenario = .empty
             case "loading": l.scenario = .loading
@@ -141,7 +143,7 @@ public struct AppLaunch {
 /// so it can't be switched to canned data and carries no sample conversation.
 enum Fake {
     #if DEBUG
-    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, waitForComputer: l.screen == .pairWords, previewGlow: l.settingsTab == "bot-glow") }
+    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, sharedPhone: l.sharedPhone, waitForComputer: l.screen == .pairWords, previewGlow: l.settingsTab == "bot-glow") }
     static var pinned: [String] { SampleData.pinned }
     static var now: Int64 { SampleData.now }
     static var computerName: String { SampleData.computerName }
@@ -207,7 +209,7 @@ public struct MossRoot: View {
         // no file staged, no draft typed by anything but the person).
         let launch = real ? AppLaunch() : given
         self.launch = launch
-        _checked = State(initialValue: !real)
+        _checked = State(initialValue: !real && !(launch.unpaired && launch.screen == .home))
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
         _link = State(initialValue: LinkKeeper(client: c, grace: BackgroundGrace(), window: launch.reconnecting ? .seconds(3600) : LinkKeeper.window))
@@ -306,12 +308,12 @@ public struct MossRoot: View {
                             bell: { if cards.waitingCount > 0 { showCards = true } else { showNotices = true } },
                             notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty))
                 } else if !bots.loaded || !bots.rows.isEmpty {
-                    ProgressView("Loading")
+                    DaybreakConnecting(loading: "Opening your bots", retry: { await bots.load() })
                 } else {
                     NavigationStack {
                         Group {
                             if bots.loadFailed {
-                                UnreachableNotice(computer: host.name, since: host.lastSeen, onRetry: { Task { await bots.load() } })
+                                DaybreakConnecting(failed: true, retry: { await bots.load() })
                             } else {
                                 ContentUnavailableView {
                                     Label("No bots yet", systemImage: "face.smiling")
@@ -400,11 +402,18 @@ public struct MossRoot: View {
                     }, onCancel: { showNewBot = false })
                 }
             } else if !checked || pairing.restoring {
-                ProgressView("Connecting to your environments…")
+                DaybreakConnecting(loading: "Connecting to your environments", retry: {
+                    guard !pairing.restoring else { return }
+                    if let active = await pairing.restore(), paired == nil { switchToHost(active) }
+                    checked = true
+                })
             } else {
-                PairingScreen(model: pairing, appName: "MOSS", simulatedCamera: !real) { switchToHost($0) }
+                PairingScreen(model: pairing, appName: "MOSS", simulatedCamera: !real, welcome: launch.screen != .pairScan) { switchToHost($0) }
             }
         }
+        .modifier(DaybreakArrival(destination: PhoneDestination(app: .moss, client: client, host: paired, simulated: !real,
+                                                                change: { switchToHost($0) }),
+                                  preview: launch.daybreakPreview))
         .tint(Theme.accent)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
@@ -433,14 +442,9 @@ public struct MossRoot: View {
         .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
         .task {
-            if real {
-                let p = await pairing.restore()
+            if real || (launch.unpaired && launch.screen == .home) {
+                if let p = await pairing.restore(), paired == nil { switchToHost(p) }
                 checked = true
-                if let p {
-                    switchToHost(p)
-                } else {
-                    paired = nil
-                }
             } else {
                 link.start()
                 #if DEBUG
@@ -520,7 +524,7 @@ public struct MossCodeRoot: View {
         // no file staged, no draft typed by anything but the person).
         let launch = real ? AppLaunch() : given
         self.launch = launch
-        _checked = State(initialValue: !real)
+        _checked = State(initialValue: !real && !(launch.unpaired && launch.screen == .home))
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
         let draftStore = HostDraftStore()
@@ -803,11 +807,18 @@ public struct MossCodeRoot: View {
                     }, onCancel: { showNew = false })
                 }
             } else if !checked || pairing.restoring {
-                ProgressView("Connecting to your environments…")
+                DaybreakConnecting(loading: "Connecting to your environments", retry: {
+                    guard !pairing.restoring else { return }
+                    if let active = await pairing.restore(), paired == nil { switchToHost(active) }
+                    checked = true
+                })
             } else {
-                PairingScreen(model: pairing, appName: "MOSS Code", simulatedCamera: !real) { switchToHost($0) }
+                PairingScreen(model: pairing, appName: "MOSS Code", simulatedCamera: !real, welcome: launch.screen != .pairScan) { switchToHost($0) }
             }
         }
+        .modifier(DaybreakArrival(destination: PhoneDestination(app: .code, client: client, host: paired, simulated: !real,
+                                                                change: { switchToHost($0) }),
+                                  preview: launch.daybreakPreview))
         .tint(Theme.accent)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
@@ -827,14 +838,9 @@ public struct MossCodeRoot: View {
         .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
         .task {
-            if real {
-                let p = await pairing.restore()
+            if real || (launch.unpaired && launch.screen == .home) {
+                if let p = await pairing.restore(), paired == nil { switchToHost(p) }
                 checked = true
-                if let p {
-                    switchToHost(p)
-                } else {
-                    paired = nil
-                }
             } else {
                 link.start()
                 #if DEBUG

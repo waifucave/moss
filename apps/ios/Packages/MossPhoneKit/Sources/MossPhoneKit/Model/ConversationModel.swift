@@ -48,6 +48,8 @@ public final class ConversationModel {
     /// The tab this conversation's bot or session has open on the computer, when there is one to watch: the Browser button.
     public private(set) var browserTab: ViewableTab?
     /// The first page has been read (or failed to be): the conversation is drawn only then, so it opens where it should.
+    private static let unreachable = "Can't reach your computer."
+    var initialLoadFailed: Bool { messages.isEmpty && errorText == Self.unreachable }
     public private(set) var loaded = false
     /// The person deleted this conversation (or its bot) on their computer: nothing more is sent to it.
     public private(set) var gone = false
@@ -122,7 +124,7 @@ public final class ConversationModel {
             if case .bot(let b) = source { try? await client.markRead(bot: b.id) }
         } catch {
             // What it already shows stays, with no error under it: it is read again when the link is back.
-            if messages.isEmpty { errorText = "Can't reach your computer." } else { readAgain = true }
+            if messages.isEmpty { errorText = Self.unreachable } else { readAgain = true }
         }
         loaded = true
     }
@@ -147,7 +149,7 @@ public final class ConversationModel {
             }
             messages = AgentReport.named(page.messages + messages)
             hasEarlier = page.hasMore
-        } catch { errorText = "Can't reach your computer." }
+        } catch { errorText = Self.unreachable }
     }
 
     /// An owner (the tab bar) reads this conversation once and hands it the events: the screen showing it neither
@@ -199,7 +201,7 @@ public final class ConversationModel {
             }
         case .eventsMissed:
             reread()
-        case .connection(.connected) where readAgain || errorText == "Can't reach your computer.":
+        case .connection(.connected) where readAgain || errorText == Self.unreachable:
             // Back after a failed read: read now what was missed.
             readAgain = false
             if messages.isEmpty { Task { await self.load() } } else { reread() }
