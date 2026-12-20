@@ -72,6 +72,7 @@ private class SampleComputer(private val scenario: FakeEngineClient.Scenario, pr
     override val sessions: List<SessionRow> = when (scenario) {
         FakeEngineClient.Scenario.tabBar -> SampleData.tabBarSessions
         FakeEngineClient.Scenario.tabBarMany -> SampleData.tabBarSessions + SampleData.manySessions(60)
+        FakeEngineClient.Scenario.projects -> SampleProjects.sessions
         FakeEngineClient.Scenario.noLevel -> SampleData.sessions.map { it.copy(level = null) } + SampleData.longNameSessions
         else -> SampleData.sessions + SampleData.longNameSessions
     }

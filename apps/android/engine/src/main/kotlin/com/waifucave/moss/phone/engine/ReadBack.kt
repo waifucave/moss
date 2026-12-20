@@ -38,7 +38,10 @@ internal object ReadBack {
      */
     fun startedSession(before: Set<String>, now: List<SessionRow>, request: StartRequest, calledAt: Long): String? =
         now.filter {
-            it.id !in before && it.kind == "coding" && it.backend == request.backend && sameFolder(it.root, request.root) && it.startedAt >= calledAt - SKEW_MS
+            val sameProject = if (request.projectName == null) it.codingProject == null
+                else it.isProjectLead && it.codingProject?.name == request.projectName && it.computer == request.computer
+            sameProject && it.id !in before && it.kind == "coding" && it.backend == request.backend &&
+                sameFolder(it.root, request.root) && it.startedAt >= calledAt - SKEW_MS
         }.singleOrNull()?.id
 
     /** A folder as the engine echoes it: the same path less trailing separators (`/a/b/` is `/a/b`; `/` stays `/`). */

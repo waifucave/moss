@@ -21,7 +21,7 @@ class FakeEngineClient(
 ) : EngineClient {
     enum class Scenario {
         /** Paired, everything quiet. */
-        idle,
+        idle, projects,
         /** Paired, and nothing waits for the person (no cards): the plain list. */
         quiet,
         /** Paired, and Alpha's turn is running (status line, Stop showing). */
@@ -164,6 +164,15 @@ class FakeEngineClient(
         val here = PairedComputer(SampleData.computerName, SampleData.phoneName)
         paired = here
         when (scenario) {
+            Scenario.projects -> {
+                sessionList.clear()
+                sessionList.addAll(SampleProjects.sessions)
+                conversations["c5"] = mutableListOf(
+                    ChatMessage("brief", MessageRole.user, "Check pairing and move the settings page to the new form.", clock() - 900_000),
+                    ChatMessage("update", MessageRole.agent, "Pairing is running 50 checks. Settings needs approval to remove the old form folder. The review is complete.", clock() - 60_000),
+                )
+                conversations["c3"] = mutableListOf(ChatMessage("review", MessageRole.agent, "Reviewed the new settings form.", clock() - 120_000))
+            }
             Scenario.quiet -> cardList = mutableListOf()
             Scenario.composerControls -> {}
             Scenario.noLevel -> sessionList.replaceAll { it.copy(level = null) }
@@ -634,6 +643,7 @@ class FakeEngineClient(
     override suspend fun codeDirectory(): CodeDirectory {
         maybeFail()
         val environments = sessionList.map { it.computer }.distinct().map { CodeEnvironment(it, if (it == SampleData.computerName) "online" else "offline") }
+        if (scenario == Scenario.projects) return CodeDirectory(environments, linksAvailable = true)
         return CodeDirectory(environments, mapOf(
             "c1" to SessionDetail("bot", "alpha", "high", listOf(AgentRow("check", "Check the fixtures", "running"))),
             "c2" to SessionDetail("session", "c1", "medium", emptyList())),
@@ -641,6 +651,22 @@ class FakeEngineClient(
     }
 
     override suspend fun sessions(): List<SessionRow> { maybeFail(); return sessionList.toList() }
+    override suspend fun memberActivity(session: String): String? {
+        maybeFail()
+        return conversations[session]?.asReversed()?.firstNotNullOfOrNull { it.memberActivityLine }
+    }
+
+    override suspend fun finishProject(session: String) {
+        maybeFail()
+        require(sessionList.any { it.id == session && it.isProjectLead })
+        for ((index, row) in sessionList.withIndex()) {
+            if (row.codingProject?.id != session) continue
+            val kept = row.copy(codingProject = null, status = if (row.isProjectLead) SessionStatus.stopped else row.status)
+            sessionList[index] = kept
+            emit(EngineEvent.SessionChanged(kept))
+        }
+    }
+
     override suspend fun history(session: String, before: Long?, limit: Int): MessagePage {
         maybeFail()
         historyCalls.add(session)
@@ -759,6 +785,7 @@ class FakeEngineClient(
     override suspend fun pendingQuestion(session: String): AskQuestion? {
         maybeFail()
         val q = extraQuestions[session] ?: when (scenario) {
+            Scenario.projects -> SampleData.questions[session].takeUnless { session == "c5" }
             Scenario.tallQuestion -> SampleData.tallQuestion
             Scenario.severalQuestions -> SampleData.severalQuestions.takeIf { session == "s_luna" }
             else -> SampleData.questions[session]
@@ -933,8 +960,10 @@ class FakeEngineClient(
         if (root.isEmpty() || root.contains("..") || root.startsWith("home/.moss") || root == ".moss") throw StartException(StartError.folderRefused)
         started.add(request)
         val id = "c${100 + started.size}"
-        val row = SessionRow(id, computer = request.computer, title = "New session", status = SessionStatus.starting, startedAt = clock(), updatedAt = clock(),
-            backend = request.backend, model = request.model, root = root)
+        val project = request.projectName?.let { CodingProject(id, it) }
+        val row = SessionRow(id, computer = request.computer, title = project?.name ?: "New session",
+            status = if (project == null) SessionStatus.starting else SessionStatus.ready, startedAt = clock(), updatedAt = clock(),
+            backend = request.backend, model = request.model, root = root, codingProject = project)
         sessionList.add(row)
         conversations[id] = mutableListOf()
         val last = RecentStart.Choice(request.backend, request.model, request.effort)
