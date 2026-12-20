@@ -22,7 +22,9 @@ struct CodeHome: View {
 
     var body: some View {
         Group {
-            if browsing {
+            if !browsing && (model.loading || model.loadFailed) {
+                DaybreakConnecting(loading: "Opening Home", failed: model.loadFailed, retry: { await model.load() })
+            } else if browsing {
                 composer
             } else {
                 ScrollView {
@@ -53,7 +55,7 @@ struct CodeHome: View {
 
     private var composer: some View {
         VStack(spacing: 10) {
-            if model.loading { ProgressView() }
+            if model.loading { Text("Opening Home").foregroundStyle(Theme.subtle) }
             else if model.loadFailed { UnreachableNotice(onRetry: { Task { await model.load() } }) }
             else {
                 if let error = model.errorText { Text(error).font(.footnote).foregroundStyle(Theme.subtle) }

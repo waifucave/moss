@@ -178,7 +178,7 @@ struct SessionsSidebar: View {
                 if model.loadFailed || model.connection != .connected {
                     UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } })
                 }
-                if !model.loaded { ProgressView("Loading").frame(maxWidth: .infinity) }
+                if !model.loaded { DaybreakConnecting(loading: "Opening sessions", compact: true, retry: { await model.load() }) }
                 else if rows.isEmpty {
                     if !query.isEmpty { ContentUnavailableView.search(text: query) }
                     else { ContentUnavailableView("No sessions", systemImage: "terminal") }

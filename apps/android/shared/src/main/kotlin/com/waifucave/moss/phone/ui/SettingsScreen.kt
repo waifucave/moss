@@ -1077,7 +1077,7 @@ private fun SettingsChoicePickerScreen(
             when {
                 model.isLoadingChoices(currentEntry) && filtered.isEmpty() -> {
                     Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = c.text)
+                        Loading { model.loadChoices(currentEntry) }
                     }
                 }
                 model.choicesError(currentEntry) != null && filtered.isEmpty() -> {

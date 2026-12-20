@@ -108,6 +108,7 @@ public actor FakeEngineClient: EngineClient {
     private var hostRecords: [String: HostRecord] = [:]
     private var activeHostID: String?
     private var nextHostSeq = 2
+    private var sharedPhone: Bool
     private var paired: PairedComputer?
     private var botList: [Bot]
     private var summaryList: [BotSummary]
@@ -143,8 +144,9 @@ public actor FakeEngineClient: EngineClient {
     public func setFail(_ f: Failure?) { failNext = f }
 
     private let waitForComputer: Bool
-    public init(scenario: Scenario = .idle, waitForComputer: Bool = false, previewGlow: Bool = false, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
+    public init(scenario: Scenario = .idle, sharedPhone: Bool = false, waitForComputer: Bool = false, previewGlow: Bool = false, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
         self.clock = clock
+        self.sharedPhone = sharedPhone
         self.scenario = scenario
         self.waitForComputer = waitForComputer
         botList = SampleData.bots
@@ -490,6 +492,16 @@ public actor FakeEngineClient: EngineClient {
         answeredElsewhereIDs = []
         efforts = [:]
         models = [:]
+    }
+
+    public func joinSharedEnvironments() async {
+        guard sharedPhone, paired == nil else { return }
+        sharedPhone = false
+        let host = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        paired = host
+        activeHostID = host.id
+        hostOrder = [host.id]
+        hostRecords[host.id] = snapshotActive(id: host.id, paired: host)
     }
 
     public var pairedComputer: PairedComputer? { paired }

@@ -67,8 +67,10 @@ public struct ConversationScreen: View {
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
           // arrived after the scroll view took its first position would sit below the fold, heading first.
           Group {
-            if !(model.loaded && cards.loaded) {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            if model.initialLoadFailed && waitingCards.isEmpty {
+                DaybreakConnecting(failed: true, retry: { await model.load(); await cards.load() })
+            } else if !(model.loaded && cards.loaded) {
+                DaybreakConnecting(loading: "Opening the conversation", retry: { await model.load(); await cards.load() })
             } else {
             ScrollView {
                 // Not lazy, on purpose: a lazy stack re-places itself as it measures rows, and a card's heading counted as

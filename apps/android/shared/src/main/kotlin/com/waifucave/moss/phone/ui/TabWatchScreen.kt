@@ -14,7 +14,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -113,8 +112,7 @@ private fun TabPictureArea(model: TabWatchModel) {
         is TabWatchModel.State.Failed -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
         is TabWatchModel.State.Ended -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
         TabWatchModel.State.Starting -> if (model.framesShown == 0) {
-            if (LocalStill.current) CircularProgressIndicator(progress = { 0.3f }, color = c.secondary, trackColor = c.softButton)
-            else CircularProgressIndicator(color = c.secondary)
+            Connecting(loading = "Opening the tab", retry = { model.retry() })
         } else TabPictureView(model)
         TabWatchModel.State.Live -> TabPictureView(model)
     }

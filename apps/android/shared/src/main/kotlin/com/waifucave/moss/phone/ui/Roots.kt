@@ -181,7 +181,8 @@ fun MossApp(
     val pairing = remember { PairingModel(client, PhoneApp.moss) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
     // Paired or not is the client's answer (nothing is drawn until it says); a sample says it at once.
-    var paired by remember { mutableStateOf(sample?.let { !it.unpaired }) }
+    val restoreOnLaunch = sample == null || (sample.unpaired && launch.screen == AppLaunch.Screen.home)
+    var paired by remember { mutableStateOf(if (restoreOnLaunch) null else sample?.let { !it.unpaired }) }
     var hostEpoch by remember { mutableIntStateOf(0) }
     var reopenSettings by remember { mutableStateOf(false) }
 
@@ -208,7 +209,7 @@ fun MossApp(
     }
 
     LaunchedEffect(client) {
-        if (sample == null) {
+        if (restoreOnLaunch) {
             val current = runCatching { pairing.restore() }.getOrNull()
             activeHost = current
             paired = current != null
@@ -240,16 +241,18 @@ fun MossApp(
     }
     PairingLinkEffect(links, paired, pairing, "MOSS")
 
-    MossTheme(dark) {
+    DaybreakHost(dark, Destination(PhoneApp.moss, client, activeHost, sample) {
+        applyHostChange(it, null, keepSettings = false)
+    }) {
         if (paired == null || (paired == false && pairing.restoring)) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
-                Box(Modifier.fillMaxSize().background(MossTheme.colors.background), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    androidx.compose.material3.Text("Connecting to your environments…", color = MossTheme.colors.text)
-                }
+                Connecting(loading = "Connecting to your environments", retry = {
+                    if (!pairing.restoring) pairing.restore()?.let { applyHostChange(it, null, false) }
+                })
             }
         } else if (paired == false) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
-                PairingScreen(pairing, "MOSS", sampleCode = sample?.pairCode) { computer ->
+                PairingScreen(pairing, "MOSS", sampleCode = sample?.pairCode, welcome = launch.screen == AppLaunch.Screen.home) { computer ->
                     applyHostChange(computer, null, keepSettings = false)
                 }
             }
@@ -324,7 +327,7 @@ fun MossApp(
                                     stack.add(MossDest.Conversation(bot, target))
                                 }
                                 if (!opened && (!bots.loaded || bots.rows.isNotEmpty())) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Loading() }
+                                    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Loading { bots.load() } }
                                 } else BotsScreen(bots, cards, computerName,
                                 botSettings = { stack.add(MossDest.Preferences(it)) },
                                 onSettings = { reopenSettings = true; stack.add(MossDest.Settings) }, onBell = { stack.add(MossDest.NeedsYou) },
@@ -442,7 +445,8 @@ fun MossCodeApp(
     val draftStore = remember { HostDraftStore() }
     val pairing = remember { PairingModel(client, PhoneApp.code) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
-    var paired by remember { mutableStateOf(sample?.let { !it.unpaired }) }
+    val restoreOnLaunch = sample == null || (sample.unpaired && launch.screen == AppLaunch.Screen.home)
+    var paired by remember { mutableStateOf(if (restoreOnLaunch) null else sample?.let { !it.unpaired }) }
     var hostEpoch by remember { mutableIntStateOf(0) }
     var reopenSettings by remember { mutableStateOf(false) }
 
@@ -469,7 +473,7 @@ fun MossCodeApp(
     }
 
     LaunchedEffect(client) {
-        if (sample == null) {
+        if (restoreOnLaunch) {
             val current = runCatching { pairing.restore() }.getOrNull()
             activeHost = current
             paired = current != null
@@ -500,16 +504,18 @@ fun MossCodeApp(
         }
     }
 
-    MossTheme(dark) {
+    DaybreakHost(dark, Destination(PhoneApp.code, client, activeHost, sample) {
+        applyHostChange(it, null, keepSettings = false)
+    }) {
         if (paired == null || (paired == false && pairing.restoring)) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
-                Box(Modifier.fillMaxSize().background(MossTheme.colors.background), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    androidx.compose.material3.Text("Connecting to your environments…", color = MossTheme.colors.text)
-                }
+                Connecting(loading = "Connecting to your environments", retry = {
+                    if (!pairing.restoring) pairing.restore()?.let { applyHostChange(it, null, false) }
+                })
             }
         } else if (paired == false) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
-                PairingScreen(pairing, "MOSS Code", sampleCode = sample?.pairCode) { computer ->
+                PairingScreen(pairing, "MOSS Code", sampleCode = sample?.pairCode, welcome = launch.screen == AppLaunch.Screen.home) { computer ->
                     applyHostChange(computer, null, keepSettings = false)
                 }
             }
