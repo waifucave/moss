@@ -124,7 +124,9 @@ class ProjectScreensTest {
         val fake = open(AppLaunch.Screen.search)
         compose.onNodeWithTag("project-c5").assertIsDisplayed().performClick()
         compose.onNodeWithTag("project-member-c2").assertIsDisplayed().performClick()
-        val deny = compose.onNodeWithContentDescription("Deny").performScrollTo().assertIsDisplayed()
+        val deny = compose.onNodeWithContentDescription("Deny").assertIsDisplayed()
+        val composerTop = compose.onNodeWithTag("composer-area").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(deny.fetchSemanticsNode().boundsInRoot.bottom <= composerTop)
         compose.onNodeWithContentDescription("Allow").assertIsDisplayed()
         // The animation clock and the model's tap delay both have to elapse.
         val shown = System.nanoTime()

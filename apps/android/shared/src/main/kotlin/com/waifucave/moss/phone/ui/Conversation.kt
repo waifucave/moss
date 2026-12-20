@@ -219,7 +219,15 @@ fun ConversationScreen(
         if (busy) add(Item.Status)
         privatePrompts.forEach { add(Item.Private(it)) }
     }
-    val list = rememberLazyListState()
+    // Place an already-pending card above the composer in the very first layout, before it
+    // starts accepting taps. A saved reading position, search target or explicit top still wins.
+    val openAtCard = waitingCards.isNotEmpty() && !startsAtTop && scrollTo == null
+    val emptyRow = model.messages.isEmpty() && model.errorText == null
+    val itemCount = rows.size + (if (emptyRow) 1 else 0) + (if (model.hasEarlier) 1 else 0)
+    val list = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (openAtCard) itemCount - 1 else 0,
+        initialFirstVisibleItemScrollOffset = if (openAtCard) 1_000_000 else 0,
+    )
     // A card with live buttons on screen holds the list still: no scroll to the newest message moves it under the finger.
     // A card whose place in the conversation changed (a message came in above it) waits again before it takes a press.
     val cardPlaces = rows.withIndex().filter { it.value is Item.CardItem }.associate { (it.value as Item.CardItem).card.id to it.index }
@@ -228,8 +236,7 @@ fun ConversationScreen(
         for ((id, at) in cardPlaces) if (lastPlaces[id] != null && lastPlaces[id] != at) cards.cards.firstOrNull { it.id == id }?.let(cards::rearm)
         lastPlaces = cardPlaces
     }
-    val emptyRow = model.messages.isEmpty() && model.errorText == null
-    val latest = rememberUpdatedState(rows.size + (if (emptyRow) 1 else 0) + (if (model.hasEarlier) 1 else 0))
+    val latest = rememberUpdatedState(itemCount)
     var following by rememberSaveable(model) { mutableStateOf(!startsAtTop && scrollTo == null) }
     var seenAnswer by rememberSaveable(model) { mutableStateOf(model.answerRevision) }
     var handledSend by remember(model) { mutableLongStateOf(model.sentRevision) }
@@ -277,7 +284,15 @@ fun ConversationScreen(
                 val index = rows.indexOfFirst { it is Item.Msg && it.m.id == scrollTo }
                 if (index < 0) return@LaunchedEffect
                 list.scrollToItem(index + if (model.hasEarlier) 1 else 0)
-            } else if (!startsAtTop && !liveCardShown()) scrollToEnd()
+            } else if (!startsAtTop && following && !list.isScrollInProgress) {
+                // History may have landed between the card's first layout and this initial position.
+                // Only complete that move while the buttons are still waiting, and restart their delay.
+                if (!liveCardShown()) scrollToEnd()
+                else if (list.canScrollForward && waitingCards.all { cards.waitLeft(it) > 0L }) {
+                    waitingCards.forEach(cards::rearm)
+                    scrollToEnd()
+                }
+            }
             if (scrollBy != 0) list.scrollBy(scrollBy * density.density)
             positioned = true
             following = !startsAtTop && scrollTo == null && !list.canScrollForward
