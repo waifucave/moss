@@ -97,6 +97,16 @@ describe("the settings window", () => {
     expect(screen.getByText("By folder (Beta 1)")).toBeTruthy();
   });
 
+  test("coding tool type has its own choice independent of attachment", () => {
+    const onSetToolType = mock((_v: string) => undefined);
+    setup({ section: "devices", toolType: { title: "Tool type", value: "script", change: "yes",
+      choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }] }, onSetToolType });
+    const group = screen.getByRole("radiogroup", { name: "Tool type" });
+    expect(within(group).getByRole("radio", { name: "Script tool" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(group).getByRole("radio", { name: "Normal tools" }));
+    expect(onSetToolType).toHaveBeenLastCalledWith("normal");
+  });
+
   test("every plain control sends its change through one door", () => {
     const h = setup();
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));

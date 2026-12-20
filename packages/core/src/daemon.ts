@@ -234,7 +234,7 @@ import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { defaultEffortFor, recommended, setNoDefaultModelContext } from "./default-model";
-import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, type Settings } from "./settings";
+import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -4042,6 +4042,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     plugins: () => partsRegistry?.registry.list() ?? [],
     attach: () => computersModeFrom(settings),
+    toolType: (bot) => toolTypeFrom(settings, bot),
+    setToolType: async (value, bot) => writeSettings((s) => ({
+      ...s, toolTypes: { ...s.toolTypes, ...(bot === undefined ? { coding: value } : { bots: { ...s.toolTypes?.bots, [bot]: value } }) },
+    })),
     setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
     emit: (event) => void mossServer?.coreEvent(event),
     now: () => Date.now(),
@@ -5432,6 +5436,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // How a session that starts now picks its computer (the person's `computers.mode`, the one reader, live): each session
       // records its own at its start.
       shellMode: () => computersModeFrom(settings),
+      execTool: (bot) => toolTypeFrom(settings, bot) === "script",
       // Lane D's bot-side inputs (daemon-parts.ts `botSideOptions`): a plugin's model only where the user holds its
       // key (§6.1), from the same stored credentials the provider fill reads (`credentialPresenceFrom`), else the bot
       // falls back to the user's default and nothing asks; the routines' secrets and the user's time zone; and the
@@ -5904,6 +5909,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         const makeDriver = botDriverFactory({
         home: mossHome,
+        execTool: (bot) => toolTypeFrom(settings, bot) === "script",
         readRules: personReads,
         ...(localNetwork === undefined ? {} : { localNetwork }),
         ...(sessionMounts === undefined ? {} : { mounts: sessionMounts }),

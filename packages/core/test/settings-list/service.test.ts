@@ -177,6 +177,30 @@ describe("this environment's list", () => {
 });
 
 describe("settings.set on this environment", () => {
+  test("phone and desktop share independent choices for two bots and coding sessions", async () => {
+    const w = world();
+    const types = new Map<string, "normal" | "script">();
+    w.sources.botsHere = async () => ["alpha", "juniper"].map((id) => ({ id, name: id } as never));
+    w.sources.toolType = (bot) => types.get(bot ?? "coding") ?? "script";
+    w.sources.setToolType = async (value, bot) => { types.set(bot ?? "coding", value); };
+    const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.filter((e) => e.id.endsWith(".toolType"));
+    const rows = await read();
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.title).toBe("Tool type");
+      expect(row.choices?.map((c) => c.title)).toEqual(["Normal tools", "Script tool"]);
+      expect(row.value).toBe("script");
+      expect(row.change).toBe("yes");
+    }
+    await w.list.set(phone, { computer: "Studio", id: "bot:alpha.toolType", value: "normal" });
+    await w.list.set(app, { computer: "Studio", id: "coding.toolType", value: "normal" });
+    expect(Object.fromEntries((await read()).map((e) => [e.id, e.value]))).toEqual({
+      "bot:alpha.toolType": "normal", "bot:juniper.toolType": "script", "coding.toolType": "normal",
+    });
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:alpha.toolType", value: "attached" }))).code).toBe("invalid");
+    expect(w.sources.attach()).toBeUndefined();
+  });
+
   test("a change goes to the owning handler, answers with the new entry and is announced", async () => {
     const w = world();
     await w.list.refresh();

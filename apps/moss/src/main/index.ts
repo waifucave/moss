@@ -1011,6 +1011,11 @@ function wireBridge(): void {
   });
   handle("moss:account-sign-out", (w) => (personPressed(w, "the account's sign-out") ? engine.accountSignOut() : { ok: false, why: "Signing out goes only right after your own key press or click." }));
   handle("moss:bot-record", (_w, a) => engine.botRecord(str(a.id, 64) ?? ""));
+  handle("moss:set-bot-tool-type", (w, a) => {
+    const bot = str(a.bot, 64);
+    if (!bot || (a.value !== "normal" && a.value !== "script") || !personPressed(w)) return false;
+    return engine.setBotToolType(bot, a.value);
+  });
   handle("moss:bot-instructions", (_w, a) => engine.botInstructions(str(a.id, 64) ?? ""));
   handle("moss:edit-bot", (w, a) => {
     const id = str(a.id, 64);

@@ -1549,16 +1549,34 @@ export class MossEngine {
     return (await this.read("account", "plugin.auth.signOut", { id: pluginId, index, card: true })) !== undefined;
   }
 
+  private async botToolType(bot: string) {
+    const id = `bot:${bot}.toolType`;
+    const list = await this.ask<NonNullable<Parameters<typeof attachModeOf>[0]>>("settings.list", {});
+    for (const env of list?.computers ?? []) {
+      const e = env.entries?.find((x) => x.id === id);
+      if (!e?.choices?.length || typeof e.value !== "string") continue;
+      return { computer: env.computer, id, entry: { title: e.title, help: e.help, value: e.value, change: e.change,
+        choices: e.choices.map((c) => ({ value: String(c.value), title: c.title })) } };
+    }
+    return undefined;
+  }
+
+  async setBotToolType(bot: string, value: string): Promise<boolean> {
+    const row = await this.botToolType(bot);
+    if (!row || row.entry.change !== "yes" || !row.entry.choices.some((c) => c.value === value)) return false;
+    return (await this.act("settings.set", { computer: row.computer, id: row.id, value }, "Changing tool type")).ok;
+  }
+
   /** One bot's record for its Settings page: the engine's answer when it comes, else the record the events keep. The
    *  answer never goes back into the list: it may have been taken before a `bot_record_removed` or `bot_record_changed`
    *  that came first, and would bring back a bot just archived (the archive row's flake) or an old name. */
   async botRecord(id: string): Promise<BotRecordRow | { waiting: true }> {
-    const r = await this.read<{ bots: BotRecordView[] }>("bots", "bot.records");
+    const [r, toolType] = await Promise.all([this.read<{ bots: BotRecordView[] }>("bots", "bot.records"), this.botToolType(id)]);
     // A read that failed or timed out (an engine busy for longer than the read's 10 s) is no reason to show nothing: the
     // record the events keep is there (the editor row's flake).
     const b = r?.bots.find((x) => x.id === id) ?? (this.records.get(id) as BotRecordView | undefined);
     if (b === undefined || (r !== undefined && !this.records.has(id) && this.removedBots.has(id))) return { waiting: true };
-    return { id: b.id, name: textOf(b.name), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
+    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
   }
 
   async botInstructions(id: string): Promise<{ text: string } | { waiting: true }> {
