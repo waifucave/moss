@@ -150,3 +150,34 @@ final class FaceFrameTests: XCTestCase {
         )
     }
 }
+
+extension FaceFrameTests {
+    /// Measure the actual worker and Canvas drawing together, including the clip and rim.
+    func testMaterialFrameCosts() async throws {
+        let animator = FaceAnimator.shared
+        for size: CGFloat in [24, 120] {
+            for material in ["glow", "clay", "glass", "fold"] {
+                let key = UUID().uuidString
+                let face = BotFaceSpec(shape: "tile", color: "coral", material: material)
+                let look = BotFaceView.look(name: "tile", face: face)
+                var times: [Double] = []
+                for i in 0..<70 {
+                    let start = CACurrentMediaTime()
+                    let next = await animator.frame(key: key, look: look, name: "tile", face: face,
+                                                    mood: "thinking", size: size, dark: false, dt: 1.0 / 30)
+                    let frame = try XCTUnwrap(next)
+                    XCTAssertEqual(frame.glow?.finish.rawValue, material)
+                    let side = size * BotFaceView.canvasScale
+                    let renderer = ImageRenderer(content: Canvas { context, bounds in
+                        frame.draw(in: &context, bounds: bounds)
+                    }.frame(width: side, height: side))
+                    XCTAssertNotNil(renderer.cgImage)
+                    if i >= 10 { times.append((CACurrentMediaTime() - start) * 1_000_000) }
+                }
+                await animator.drop(key)
+                times.sort()
+                print("FACE_COST \(material) size=\(size) worker and raster microseconds median=\(Int(times[30])) p95=\(Int(times[56]))")
+            }
+        }
+    }
+}

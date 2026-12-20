@@ -132,9 +132,7 @@ class FakeEngineClient(
             trait("color", "coral", "mint", "gold", "violet"),
             trait("eyes", "round", "tall", "dot", "calm"),
             trait("temper", "steady", "restless", "slow", "bright"),
-            SettingsEntry("bot:alpha.material", "bot:alpha", "Alpha: material", apps = listOf("moss"), kind = "choice",
-                choices = listOf(SettingChoice(SettingValue.Text("flat"), "Flat"), SettingChoice(SettingValue.Text("glow"), "Glow")),
-                value = SettingValue.Text("flat"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
+            trait("material", "flat", "glow", "clay", "glass", "fold"),
             SettingsEntry("bot:alpha.model", "bot:alpha", "Alpha: model", apps = listOf("moss"), kind = "state",
                 value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha"))))
     }.toMutableList()

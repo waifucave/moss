@@ -632,7 +632,7 @@ public enum SampleData {
                     trait("color", "colour", "coral", ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"]),
                     trait("eyes", "eyes", "round", ["round", "tall", "dot", "calm"]),
                     trait("temper", "temper", "steady", ["steady", "restless", "slow", "bright"]),
-                    trait("material", "material", "flat", ["flat", "glow"]),
+                    trait("material", "material", "flat", ["flat", "glow", "clay", "glass", "fold"]),
                     SettingsEntry(
                         id: "bot:alpha.visualAnswers", section: "bot:alpha", title: "Alpha: visual answers",
                         help: "Buttons, charts and forms in its replies.",

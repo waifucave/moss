@@ -39,7 +39,7 @@ final class SettingsTests: XCTestCase {
         let (client, moss) = make()
         await moss.load()
         let entry = try XCTUnwrap(moss.entry(id: "bot:alpha.material"))
-        XCTAssertEqual(moss.choices(for: entry).map(\.title), ["Flat", "Glow"])
+        XCTAssertEqual(moss.choices(for: entry).map(\.title), ["Flat", "Glow", "Clay", "Glass", "Fold"])
         await moss.choose(entry, value: .text("glow"))
         let calls = await client.settingsSetCalls
         XCTAssertEqual(calls.map(\.id), ["bot:alpha.material"])
