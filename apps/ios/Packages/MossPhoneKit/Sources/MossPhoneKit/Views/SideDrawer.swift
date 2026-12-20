@@ -166,11 +166,11 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 content
                     .allowsHitTesting(!open)
                     .accessibilityHidden(open)
-                    .background(Color(uiColor: .systemBackground))
+                    .background(ground)
                     .overlay {
                         // The card while the panel is open: a tap or a swipe back closes it.
                         if open {
-                            Color.primary.opacity(0.055).contentShape(Rectangle())
+                            Color.clear.contentShape(Rectangle())
                                 .onTapGesture { open = false }
                                 .accessibilityElement()
                                 .accessibilityLabel("Close the side panel")

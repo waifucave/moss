@@ -107,6 +107,7 @@ for AP in light dark; do
   # The opening transcript, the face rail, search, and a switch between bots.
   shoot $AP moss $MOSS first-bar -screen home
   shoot $AP moss $MOSS first-empty -screen home -scenario empty
+  shoot $AP moss $MOSS pale-rail -screen home -scenario paleRail -rail
   shoot $AP moss $MOSS first-rail-one -screen home -rail
   shoot $AP moss $MOSS first-rail-three -screen home -scenario threeHosts -rail
   shoot $AP moss $MOSS first-search -screen home -searchOpen

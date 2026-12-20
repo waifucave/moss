@@ -12,6 +12,7 @@ public actor FakeEngineClient: EngineClient {
         /// Paired, and nothing waits for the person (no cards): the plain list.
         case quiet
         case replyFiles
+        case paleRail
         case seenSpacing
         case headerFade
         /// Paired, and Alpha's turn is running (status line, Stop showing).
@@ -157,6 +158,11 @@ public actor FakeEngineClient: EngineClient {
             botList[0].face?.material = "glow"
         }
         switch scenario {
+        case .paleRail:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            if let i = botList.firstIndex(where: { $0.id == "juniper" }) {
+                botList[i].face = BotFaceSpec(shape: "tile", color: "#FAFAF8", eyes: "round", seed: 70)
+            }
         case .seenSpacing:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
