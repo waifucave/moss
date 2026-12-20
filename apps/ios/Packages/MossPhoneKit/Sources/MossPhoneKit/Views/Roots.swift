@@ -209,9 +209,6 @@ public struct MossRoot: View {
         // no file staged, no draft typed by anything but the person).
         let launch = real ? AppLaunch() : given
         self.launch = launch
-        #if DEBUG && targetEnvironment(simulator)
-        if !real, MossAppIcon.probe == "launch" { MossAppIcon.shared.probeLaunch() }
-        #endif
         _checked = State(initialValue: !real && !(launch.unpaired && launch.screen == .home))
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
@@ -417,19 +414,6 @@ public struct MossRoot: View {
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
         .environment(\.linkReconnecting, link.reconnecting)
-        .onChange(of: scenePhase, initial: true) { _, phase in
-            #if DEBUG && targetEnvironment(simulator)
-            guard real || MossAppIcon.probe != nil else { return }
-            if !real {
-                MossAppIcon.shared.probePhase(phase)
-                guard MossAppIcon.probe == "background" else { return }
-            }
-            #else
-            guard real else { return }
-            #endif
-            if phase == .active { MossAppIcon.shared.becameActive() }
-            if phase == .background { MossAppIcon.shared.enteredBackground() }
-        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             // Put away: ask iOS for the short time it grants so the link keeps working; no background mode is used.

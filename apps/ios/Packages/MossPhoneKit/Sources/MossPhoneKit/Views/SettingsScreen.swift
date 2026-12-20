@@ -878,41 +878,62 @@ extension EnvironmentValues {
 
 /// MOSS only. The choice is local to this phone, across all paired environments.
 private struct AppIconPickerRow: View {
-    private let icon = MossAppIcon.shared
+    @State private var selected = UIApplication.shared.alternateIconName
+    @State private var changing = false
+    @State private var failed = false
+
+    // UIKit remembers the alternate across updates. Only Auto passes nil, even
+    // when the person pins the same artwork as this build's primary icon.
+    private func select(_ name: String?) {
+        guard !changing, name != selected else { return }
+        changing = true
+        failed = false
+        Task { @MainActor in
+            defer { changing = false }
+            do {
+                try await UIApplication.shared.setAlternateIconName(name)
+                selected = UIApplication.shared.alternateIconName
+            } catch {
+                failed = true
+            }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("App icon").font(.body)
-            Button { icon.select(0) } label: {
-                Label("Auto", systemImage: icon.choice == 0 ? "checkmark.circle.fill" : "circle")
+            Button { select(nil) } label: {
+                Label("Auto", systemImage: selected == nil ? "checkmark.circle.fill" : "circle")
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
-            .accessibilityAddTraits(icon.choice == 0 ? [.isSelected] : [])
+            .accessibilityAddTraits(selected == nil ? [.isSelected] : [])
             .accessibilityIdentifier("app-icon-auto")
+            .accessibilityHint("Use the icon that comes with each update.")
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)], spacing: 8) {
-                ForEach(AppIconRotation.faces, id: \.self) { face in
-                    Button { icon.select(face) } label: {
+                ForEach(MossIconChoice.faces, id: \.self) { face in
+                    let name = MossIconChoice.name(for: face)
+                    Button { select(name) } label: {
                         VStack(spacing: 4) {
                             Image("AppIconPreview\(face)")
                                 .resizable().scaledToFit()
                                 .frame(width: 44, height: 44)
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
-                            Image(systemName: icon.choice == face ? "checkmark.circle.fill" : "circle")
-                                .font(.caption).foregroundStyle(icon.choice == face ? Theme.accent : Theme.subtle)
+                            Image(systemName: selected == name ? "checkmark.circle.fill" : "circle")
+                                .font(.caption).foregroundStyle(selected == name ? Theme.accent : Theme.subtle)
                         }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("App icon \(face)")
                     .accessibilityIdentifier("app-icon-\(face)")
-                    .accessibilityAddTraits(icon.choice == face ? [.isSelected] : [])
+                    .accessibilityAddTraits(selected == name ? [.isSelected] : [])
                 }
             }
-            if icon.failed {
+            if failed {
                 Text("Couldn’t change the icon.").font(.footnote).foregroundStyle(Theme.subtle)
             }
         }
-        .disabled(icon.changing)
+        .disabled(changing || !UIApplication.shared.supportsAlternateIcons)
         .padding(.vertical, 4)
     }
 }

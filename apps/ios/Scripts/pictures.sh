@@ -419,22 +419,17 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *keyboard-motion* ]]; then
   grep -E 'IW keyboard |IW frame |Test Case|error:' "$DD/keyboard-motion.log" | cut -c1-400
 fi
 
-# Capture the system notice and the app switch separately on the simulator.
+# Inspect the actual installed primary as well as the two Appearance screens.
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-icon* ]]; then
+  python3 -B Scripts/test_release_icon.py "$PROD/MOSS.app" || picture_failure=1
   xcrun simctl ui "$SIM" appearance light
-  plutil -extract CFBundleIcons.CFBundleAlternateIcons json -o - "$PROD/MOSS.app/Info.plist" || picture_failure=1
-  echo
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-    -parallel-testing-enabled NO -only-testing:MOSSUITests/AppIconPictures/testIconTiming \
-    > "$DD/icon-timing.log" 2>&1 || picture_failure=1
-  grep -E "IW icon|Test Case|error:" "$DD/icon-timing.log" | tail -25
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/AppIconPictures/testReleaseIconOnHomeScreen \
+    > "$DD/icon-home.log" 2>&1 || picture_failure=1
+  grep -E "Test Case|error:" "$DD/icon-home.log" | tail -10
   container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data)"
-  for name in picker background-home background-return inactive-home inactive-return launch manual; do
-    cp "$container/tmp/moss-icon-$name.png" "$OUT/moss-icon-$name.png" || picture_failure=1
-  done
-  container="$(xcrun simctl get_app_container "$SIM" "$MOSS" data)"
-  grep '^IW icon ' "$container/tmp/moss-icon-events.txt" || picture_failure=1
+  cp "$container/tmp/moss-icon-home.png" "$OUT/moss-icon-home.png" || picture_failure=1
 fi
 
 # Print every PNG in the log, in the format decode-pictures.py reads.
