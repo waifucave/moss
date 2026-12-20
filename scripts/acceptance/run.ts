@@ -74,7 +74,7 @@ import { bundledFailure } from "./bundled-failed";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, createPublicKey, generateKeyPairSync, type KeyObject, randomBytes, randomUUID, sign } from "node:crypto";
 import { createSocket } from "node:dgram";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, chmodSync, closeSync, lstatSync } from "node:fs";
+import { appendFileSync, cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, chmodSync, closeSync, lstatSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -4640,6 +4640,21 @@ async function computersRun(): Promise<void> {
   if (bin === undefined || bin === "" || !existsSync(bin)) {
     for (const s of unitSteps) record(row(s), "BLOCKED", `no built link sidecar (MOSS_ACCEPTANCE_LINK_BIN ${bin === undefined || bin === "" ? "unset" : `${bin} isn't there`}): the unit's job builds native/link first`);
     return;
+  }
+  // A cold image fault can park the main thread in Windows PageIn for
+  // several seconds while the runner's disk is busy. Read the actual binaries
+  // sequentially into the OS file cache before either engine starts. No
+  // command is executed here and the engines' loop watches run from startup.
+  if (process.platform === "win32" && diagnosing() && liveFoldersExpected()) {
+    const started = Date.now();
+    const images = new Set([process.execPath, core ?? process.execPath, bin,
+      packaged?.helper ?? join(dirname(process.execPath), "moss-mount.exe"),
+      join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe")]);
+    let bytes = 0;
+    for (const file of images) {
+      for await (const chunk of createReadStream(file, { highWaterMark: 1024 * 1024 })) bytes += chunk.length;
+    }
+    say(`Windows: read ahead ${images.size} program images (${Math.round(bytes / 2 ** 20)} MiB in ${Date.now() - started} ms)`);
   }
   const linkEnv: Record<string, string> = packaged === undefined ? { MOSS_ACCEPTANCE_LINK_BIN: bin } : { MOSS_TEST_APP_PEER_PID: String(process.pid) };
   // A packaged engine judges an app hello's release (as `helloApp` says): the staged core is this checkout's build, so the run's

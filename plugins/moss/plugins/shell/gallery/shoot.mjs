@@ -270,9 +270,14 @@ async function checkLayers(page, id) {
 /** The most (of 255) that a pixel just outside a layer's edge may differ from the ground (the same pixels with the list's text hidden): a text pixel there would be a line meeting the edge hard. */
 const EDGE_GROUND = 24;
 
+// An opaque title or icon cuts a sharp hole in the difference of two
+// translucent pictures. Isolate the backing for these paired samples only.
+// Keep its layout and all pixels under it. The saved story and the hit,
+// overlap, tab and border checks still see every control.
+const backingStyle = ".cl-window__bar > * { opacity: 0 !important; transition: none !important }";
+
 /** Separate the broad colour the glass picks up from the edges of letters.
- *  Subtract the matched reference first, so the bar's own icons and rules
- *  cancel. Measure both the largest change and the sharpest change across
+ *  Measure both the largest change and the sharpest change across
  *  a text stroke (one through four CSS pixels, in either axis). A solid
  *  stripe with a crisp edge scores its full contrast, even at one pixel.
  *  This runs in the page, where the pictures have the display's scale. */
@@ -357,7 +362,8 @@ async function checkEdgePixels(page, id) {
   const worst = [];
   for (const band of geo) {
     const clip = { x: band.x, y: band.y, width: band.w, height: band.h };
-    const normal = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+    const style = band.inkOnly ? backingStyle : undefined;
+    const normal = await page.screenshot({ clip, style, animations: "disabled", caret: "hide" });
     if (band.fail) { failures.push(band.what); continue; }
     if (band.border) {
       // The nearest pixel to the border's colour in the three rows at the card's foot (of 255, per channel).
@@ -390,7 +396,7 @@ async function checkEdgePixels(page, id) {
         : `${selector} { visibility: hidden !important }`;
       document.head.append(st);
     }, [id, band.hide, band.inkOnly]);
-    const ground = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+    const ground = await page.screenshot({ clip, style, animations: "disabled", caret: "hide" });
     await page.evaluate(() => document.querySelectorAll("[data-edge-ground]").forEach((e) => e.remove()));
     const { peak, edge } = await page.evaluate(barContrast, [normalShot.toString("base64"), ground.toString("base64")]);
     const max = band.inkOnly ? edge : peak;
@@ -449,7 +455,12 @@ async function checkBarBacking(page, id) {
   const box = await bar.boundingBox();
   if (!box) return { has: false };
   const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
-  const without = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+  const { frost, cover } = await bar.evaluate((e) => ({
+    frost: getComputedStyle(e).backdropFilter,
+    cover: getComputedStyle(e).getPropertyValue("--cl-bar-cover").trim(),
+  }));
+  const style = cover === "92%" ? backingStyle : undefined;
+  const without = await page.screenshot({ clip, style, animations: "disabled", caret: "hide" });
   await page.evaluate((id) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
     const bar = story.querySelector(".cl-window__bar");
@@ -459,19 +470,15 @@ async function checkBarBacking(page, id) {
     line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:var(--moss-color-text)`;
     main.append(line);
   }, id);
-  const withLine = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
-  const { frost, cover } = await bar.evaluate((e) => ({
-    frost: getComputedStyle(e).backdropFilter,
-    cover: getComputedStyle(e).getPropertyValue("--cl-bar-cover").trim(),
-  }));
+  const withLine = await page.screenshot({ clip, style, animations: "disabled", caret: "hide" });
   // A positive control on the pinned transcript in both colour schemes.
   // Removing just the blur must make the very same line fail the limit.
   const control = PINNED.has(id) && cover === "92%";
   if (control) await bar.evaluate(e => e.style.setProperty("backdrop-filter", "none", "important"));
-  const sharp = control && await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+  const sharp = control && await page.screenshot({ clip, style, animations: "disabled", caret: "hide" });
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   if (sharp) {
-    const bare = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
+    const bare = await page.screenshot({ clip, style, animations: "disabled", caret: "hide" });
     await bar.evaluate(e => e.style.removeProperty("backdrop-filter"));
     const plain = await page.evaluate(barContrast, [sharp.toString("base64"), bare.toString("base64")]);
     if (plain.edge <= BAR_TRACE) throw new Error(`${id}: unblurred control failed to expose the ink line (${plain.edge})`);
