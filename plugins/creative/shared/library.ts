@@ -15,7 +15,7 @@ export const LIBRARY = {
   kind: "a photo library and developer",
   source: "github.com/storytold/lightcraft",
   version: "0.22.0",
-  size: 58815052,
+  size: 58815152,
   glue: "lightcraft_web.js",
   wasm: "lightcraft_web_bg.wasm",
   font: "lightcraft_zh_hans.otf",
