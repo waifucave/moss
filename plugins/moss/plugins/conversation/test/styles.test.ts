@@ -216,7 +216,7 @@ describe("the window's title bar over the view", () => {
   test("the stack's edge below it is a shadow in the surface token (a band under the box, from solid to nothing); an edge of a card's scrolling words that has more behind it is a hairline (only while marked)", () => {
     expect(decl(".cl-conv__stack", "box-shadow")).toBe([
       "0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface)",
-      "0 calc(0px - var(--cl-inset-top, 0px)) 0 color-mix(in srgb, var(--moss-color-surface) 70%, transparent)",
+      "0 calc(0px - var(--cl-inset-top, 0px)) 0 color-mix(in oklab, var(--moss-color-surface) 70%, transparent)",
     ].join(", "));
     const body = ".cl-conv__unit[data-pending] .cl-conv-approval__body";
     // The words' box always has a transparent 1px border (its height never changes); the edge that has more behind it takes the hairline colour, only while the view marks it.

@@ -45,7 +45,7 @@ const screenCalls: string[] = [];
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; phoneAlerts?: boolean; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -55,6 +55,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   const core = fakeCore({
     "settings.list": () => ({ computers: [{ computer: "Studio", self: true, entries: [
       { id: "plugin:moss/shell.appearance.shard", change: "yes", value: "session-5" },
+      ...(extra.phoneAlerts ? [{ id: "push.enabled", title: "Phone notifications", change: "yes", value: false }] : []),
     ] }], botsRun: extra.botsRun }),
     "settings.set": ({ value }) => ({ applied: true, entry: { value } }),
     "plugin.settings.get": async ({ id }) => {
@@ -416,6 +417,17 @@ describe("settings on the runtime", () => {
     fireEvent.click(within(chooser).getByRole("radio", { name: /Deutsch/ }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "ui.set").map((c) => c.params)).toContainEqual({ patch: { language: "de" } });
+  });
+
+  test("phone rows arriving from the environment follow the desktop notification switches", async () => {
+    const extra = { phoneAlerts: false };
+    const { core } = await mount({ section: "notifications" }, extra);
+    const first = screen.getByRole("switch", { name: /needs you/i });
+    extra.phoneAlerts = true;
+    await act(async () => { core.emit("moss.settings.invalidate", {}); await settle(); });
+    const switches = screen.getAllByRole("switch");
+    expect(switches[0]).toBe(first);
+    expect(switches.at(-1)).toBe(screen.getByRole("switch", { name: "Phone notifications" }));
   });
 
   test("a change that isn't saved (refused: the shared budget spent) goes back to the stored value and says so beside it", async () => {

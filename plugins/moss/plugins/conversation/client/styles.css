@@ -92,7 +92,7 @@
   /* The first shadow fades below the stack. The second continues the
      card's backing behind the floating bar, so transcript lines that
      passed behind a pinned card do not reappear above it. */
-  box-shadow: 0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface), 0 calc(0px - var(--cl-inset-top, 0px)) 0 color-mix(in srgb, var(--moss-color-surface) 70%, transparent);
+  box-shadow: 0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface), 0 calc(0px - var(--cl-inset-top, 0px)) 0 color-mix(in oklab, var(--moss-color-surface) 70%, transparent);
 }
 
 @container (max-width: 640px) {

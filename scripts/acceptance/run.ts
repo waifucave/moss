@@ -2727,15 +2727,15 @@ async function main(): Promise<void> {
   if (!copyUpgrade) writeSettings(fake.url);
   let app: { exe: string; args: string[] };
   try {
-    // The computers unit drives the two engines over their app connections.
+    // The Windows computers jobs drive the engines over their app connections.
     // It never launches Electron. A staged pair already has its measured
     // plugins beside the binaries and must not depend on a second dev copy.
-    const computersOnly = shardUnits?.length === 1 && shardUnits[0] === "computers";
-    if (target === "source" && !(computersOnly && packagedComputers() !== undefined)) {
+    const windowsComputers = process.platform === "win32" && shardUnits?.length === 1 && shardUnits[0] === "computers";
+    if (target === "source" && !(windowsComputers && packagedComputers() !== undefined)) {
       say("building the dev bundled plugins");
       await buildBundledPlugins();
     }
-    app = appless || mossOnly || computersOnly ? { exe: "", args: [] } : target === "source" ? sourceApp() : packagedApp(appBundle!);
+    app = appless || mossOnly || windowsComputers ? { exe: "", args: [] } : target === "source" ? sourceApp() : packagedApp(appBundle!);
     if (diagnosing()) { await settleLoad(say); say(`the machine when the rows start: ${runnerState().split("\n").join("; ")}`); }
   } catch (err) {
     for (let n = 1; n <= TOTAL; n++) record(n, "BLOCKED", n === 1 ? `setup: ${why(err)}` : "setup failed");
