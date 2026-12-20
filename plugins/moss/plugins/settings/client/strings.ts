@@ -4,6 +4,8 @@ import type { PluginState, SettingsSection } from "./types";
 export const S = {
   title: "Settings",
   close: "Close settings",
+  backToApp: "Back to app",
+  groups: { account: "Account", app: "App", privacy: "Data & privacy", integrations: "Integrations", coding: "Coding", extensions: "Plugin settings" },
   search: "Find a setting",
   sections: "Sections",
   section: {

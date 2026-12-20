@@ -6,7 +6,7 @@
 import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
 import { Component, createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AccountControls } from "./account";
-import { IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
+import { IconMenuBar, IconPlugin, IconSearch, IconToolType, SECTION_ICONS } from "./icons";
 import { SettingsFrame, type SettingsTab } from "./SettingsFrame";
 import { OpenSourceRow } from "./OpenSource";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
@@ -19,8 +19,11 @@ import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModal
 
 export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "devices", "appearance", "notifications", "plugins", "tools", "levels"];
 
-/** Where the section list breaks into groups, as the dividers show. */
-const GROUP_ENDS: ReadonlySet<SettingsSection> = new Set(["devices", "notifications", "levels"]);
+const groups = S.groups;
+const sectionGroup: Record<SettingsSection, string> = {
+  account: groups.account, keys: groups.account, appearance: groups.app, notifications: groups.app,
+  devices: groups.integrations, plugins: groups.integrations, tools: groups.coding, levels: groups.coding,
+};
 
 /** The settings each page holds, for the search box. */
 const INDEX: Record<SettingsSection, string[]> = {
@@ -775,7 +778,6 @@ function Page({ props }: { props: SettingsModalProps }) {
           {props.onSetRelay && <Relay props={props} />}
           {props.screenCall ? <ScreenRow call={props.screenCall} /> : null}
           {props.attach ? <AttachRow entry={props.attach} {...(props.onSetAttach ? { onPick: props.onSetAttach } : {})} path="computers.mode" /> : null}
-          {props.toolType ? <AttachRow entry={props.toolType} onPick={props.onSetToolType} path="coding.toolType" /> : null}
         </>
       );
     default:
@@ -801,8 +803,15 @@ class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean 
   }
 }
 
-export function SettingsModal(props: SettingsModalProps) {
-  const { section: asked, onSection, onClose } = props;
+export function SettingsModal(input: SettingsModalProps) {
+  const { onSection, onClose, toolType } = input;
+  // Follow links from before Tool type had its own page.
+  const asked = input.section === "devices" && input.item === "coding.toolType" && toolType ? "coding.toolType" : input.section;
+  const props: SettingsModalProps = toolType ? { ...input, extraSections: [...(input.extraSections ?? []), {
+    id: "coding.toolType", title: toolType.title, icon: <IconToolType />,
+    index: toolType.choices.map(c => c.title),
+    render: () => <AttachRow entry={toolType} onPick={input.onSetToolType} path="coding.toolType" />,
+  }] } : input;
   // MOSS's own sections this app shows; an added section with a section's id is that section's page, listed in its place.
   const among = props.sections ?? SECTIONS.filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
   // The chosen section is kept by its id; one this app does not list (yet) shows the first section meanwhile, never an empty page.
@@ -835,18 +844,24 @@ export function SettingsModal(props: SettingsModalProps) {
     row.scrollIntoView?.({ block: "center" });
   });
   const q = query.trim().toLowerCase();
-  const replaced = new Map((props.extraSections ?? []).filter((x) => (SECTIONS as readonly string[]).includes(x.id)).map((x) => [x.id, x]));
-  const shown = sectionsMatching(query, among.filter((s) => !replaced.has(s))).concat(among.filter((s) => replaced.has(s) && (q.length === 0 || S.section[s].toLowerCase().includes(q) || (replaced.get(s)!.index ?? []).some((w) => w.toLowerCase().includes(q)))));
-  shown.sort((a, b) => among.indexOf(a) - among.indexOf(b));
-  const extras = (props.extraSections ?? []).filter((x) => !replaced.has(x.id) && (q.length === 0 || x.title.toLowerCase().includes(q) || (x.index ?? []).some((w) => w.toLowerCase().includes(q))));
-  const title = (SECTIONS as readonly string[]).includes(section) ? S.section[section as SettingsSection] : (props.extraSections?.find((x) => x.id === section)?.title ?? "");
-  const tabs: SettingsTab[] = [
-    ...shown.map((s) => {
-      const Icon = SECTION_ICONS[s];
-      return { id: s, title: S.section[s], icon: <Icon />, groupEnd: GROUP_ENDS.has(s) && query.length === 0 && among.indexOf(s) < among.length - 1 };
-    }),
-    ...extras.map((x) => ({ id: x.id, title: x.title, icon: x.icon ?? <IconPlugin /> })),
-  ];
+  const extras = new Map(props.extraSections?.map(x => [x.id, x]));
+  const all: SettingsTab[] = [];
+  const add = (tab: SettingsTab, group: string, index: string[]) => {
+    if (!q || [group, tab.title, ...index].some(word => word.toLowerCase().includes(q))) all.push({ ...tab, group });
+  };
+  for (const id of among) {
+    const Icon = SECTION_ICONS[id];
+    const replacement = extras.get(id);
+    add({ id, title: S.section[id], icon: <Icon /> }, id === "levels" && props.app === "moss" ? groups.privacy : sectionGroup[id],
+      replacement ? replacement.index ?? [] : INDEX[id]);
+    extras.delete(id);
+  }
+  for (const { id, title, icon, index } of extras.values()) {
+    const group = id === "menu-bar" ? groups.app : id === "archived" ? groups.privacy : id === "coding.toolType" ? groups.coding : groups.extensions;
+    add({ id, title, icon: icon ?? (id === "menu-bar" ? <IconMenuBar /> : <IconPlugin />) }, group, index ?? []);
+  }
+  const tabs = Object.values(groups).flatMap(group => all.filter(tab => tab.group === group));
+  const title = (SECTIONS as readonly string[]).includes(section) ? S.section[section as SettingsSection] : (extras.get(section)?.title ?? "");
   // Keep the pairing page in its original capability-bearing frame. Only the
   // guide's entry omits the Settings navigation. Cards still render above it.
   if (section === "devices" && props.item === "setup-join" && props.onPairJoin) {
@@ -885,6 +900,7 @@ export function SettingsModal(props: SettingsModalProps) {
     <SettingsFrame
       title={S.title}
       closeLabel={S.close}
+      backLabel={S.backToApp}
       onClose={onClose}
       above={props.cards}
       navLabel={S.sections}

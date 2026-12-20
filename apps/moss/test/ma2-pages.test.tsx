@@ -357,9 +357,10 @@ describe("Settings", () => {
     const r = render(h(SettingsPage, { bots: [] }));
     await until(() => r.container.querySelector("[data-account-sign-out]") !== null);
     expect(r.container.textContent).toContain("Signed in · Sam");
-    // The tabs MOSS has, in MOSS Code's words and order; no bot is listed.
+    expect([...r.container.querySelectorAll(".cl-settings__group")].map(el => el.textContent))
+      .toEqual(["Account", "App", "Data & privacy", "Integrations"]);
     const tabs = [...r.container.querySelectorAll(".cl-settings__section")].map((b) => b.textContent);
-    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Approval level", "Archived bots"]);
+    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Appearance", "Notifications", "Approval level", "Archived bots", "Devices"]);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=devices]")!); });
     await until(() => r.container.querySelector("[data-settings=devices]")?.textContent?.includes("Phone") === true);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=levels]")!); });

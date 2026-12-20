@@ -32,12 +32,29 @@ describe("the settings window", () => {
     // Keys and sign-ins is listed only where the host gives its doors (the Keys tab's own test).
     expect(within(nav).getAllByRole("tab")).toHaveLength(SECTIONS.length - 1);
     expect(within(nav).getAllByRole("tab").map((b) => b.textContent)).toEqual([
-      "Account", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "Approval level",
+      "Account", "Appearance", "Notifications", "Devices", "Plugins", "Tools", "Approval level",
     ]);
     expect(within(nav).getByRole("tab", { name: "Appearance" }).getAttribute("aria-current")).toBe("page");
     fireEvent.click(within(nav).getByRole("tab", { name: "Approval level" }));
     expect(h.onSection).toHaveBeenCalledWith("levels");
     fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(h.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("search keeps matching groups, including plugin pages, and Back returns to the app", () => {
+    const h = setup({ extraSections: [{ id: "usage#settings", title: "Usage", render: () => null }] });
+    const headings = () => [...document.querySelectorAll(".cl-settings__group")].map(el => el.textContent);
+    expect(headings()).toEqual(["Account", "App", "Integrations", "Coding", "Plugin settings"]);
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "coding" } });
+    expect(headings()).toEqual(["Coding"]);
+    expect(screen.getAllByRole("tab").map(el => el.textContent)).toEqual(["Tools", "Approval level"]);
+    fireEvent.change(search, { target: { value: "usage" } });
+    expect(headings()).toEqual(["Plugin settings"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Usage" }));
+    expect(h.onSection).toHaveBeenCalledWith("usage#settings");
+    expect(screen.getByRole("button", { name: "Close settings" }).textContent).toBe("Back to app");
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     expect(h.onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -99,7 +116,7 @@ describe("the settings window", () => {
 
   test("coding tool type has its own choice independent of attachment", () => {
     const onSetToolType = mock((_v: string) => undefined);
-    setup({ section: "devices", toolType: { title: "Tool type", value: "normal", change: "yes",
+    setup({ section: "coding.toolType", toolType: { title: "Tool type", value: "normal", change: "yes",
       choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }] }, onSetToolType });
     const group = screen.getByRole("radiogroup", { name: "Tool type" });
     expect(within(group).getByRole("radio", { name: "Normal tools" }).getAttribute("aria-checked")).toBe("true");
@@ -457,9 +474,9 @@ describe("Keys and sign-ins", () => {
   });
 
   test("a host that shows only some sections lists only them, and an added section with a section's id draws that page in its place", () => {
-    setup({ section: "devices", sections: ["account", "keys", "devices", "levels"], keys: [], onKeySave: async () => undefined, extraSections: [{ id: "devices", title: "Devices", render: () => <p>MOSS's own devices</p> }, { id: "archived", title: "Archived bots", render: () => <p>none</p> }] });
+    setup({ app: "moss", section: "devices", sections: ["account", "keys", "devices", "levels"], keys: [], onKeySave: async () => undefined, extraSections: [{ id: "devices", title: "Devices", render: () => <p>MOSS's own devices</p> }, { id: "archived", title: "Archived bots", render: () => <p>none</p> }] });
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    expect(within(nav).getAllByRole("tab").map((b) => b.textContent)).toEqual(["Account", "Keys and sign-ins", "Devices", "Approval level", "Archived bots"]);
+    expect(within(nav).getAllByRole("tab").map((b) => b.textContent)).toEqual(["Account", "Keys and sign-ins", "Approval level", "Archived bots", "Devices"]);
     expect(screen.getByText("MOSS's own devices")).toBeTruthy();
     expect(within(nav).getByRole("tab", { name: "Devices" }).getAttribute("data-section")).toBe("devices");
   });

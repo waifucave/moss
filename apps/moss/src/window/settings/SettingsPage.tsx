@@ -174,6 +174,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   ];
   return (
     <SettingsModal
+      app="moss"
       {...(failure !== undefined ? { failure } : {})}
       sections={MOSS_SECTIONS}
       hideRows={["main", "themePlugin", "textSize"]}
