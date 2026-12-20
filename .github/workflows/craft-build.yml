@@ -108,6 +108,34 @@ jobs:
           grep -rn 'pub fn paint\|pub(crate) fn paint\|fn paint_icon\|fn draw_icon' .craft-work/pdfcraft/crates/ui-egui/src --include='*.rs' | head -15
           echo "--pdf-theme-apply"
           grep -rn 'library_theme\|selection\|hyperlink' .craft-work/pdfcraft/crates/ui-egui/src/theme.rs .craft-work/pdfcraft/crates/ui-egui/src/app.rs 2>/dev/null | head -25 | cut -c1-260
+      - name: LightCraft look derivation (print patch, cargo check)
+        if: inputs.targets == 'b2-look-light-derive'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor lightcraft --into .craft-work
+          export CRAFT_FONTS_DIR="$PWD/.craft-work/craft-fonts" CRAFT_FONTS_REQUIRED=1
+          git -C .craft-work/lightcraft add -A && git -C .craft-work/lightcraft -c user.name=MOSS -c user.email=moss@example.invalid commit -qm pinned
+          bun scripts/craft/light-diff.ts .craft-work/lightcraft
+          echo "==PATCH-BEGIN"
+          git -C .craft-work/lightcraft add -A
+          git -C .craft-work/lightcraft diff --cached -- crates/ui-egui/src/startup.rs crates/ui-egui/src/theme.rs crates/ui-egui/src/moss.rs
+          echo "==PATCH-END"
+          (cd .craft-work/lightcraft && cargo check -p lightcraft-ui-egui -p lightcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -20
+      - name: PdfCraft pins and icons (follow-up 3)
+        if: inputs.targets == 'b2-look-pdf3'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor pdfcraft --into .craft-work
+          echo "--pin-existence"
+          for t in surface.background surface.panel surface.raised surface.chrome surface.control surface.sunken line.border line.control_edge line.focus text.normal text.muted text.disabled text.on_accent accent.solid accent.pressed accent.soft state.hover state.pressed state.selected status.bad.fg status.warn.bg status.warn.border status.info.bg status.info.border; do
+            if grep -rq "\"$t\"" .craft-work/libs/crates/theme/src; then echo "YES $t"; else echo "NO $t"; fi
+          done
+          echo "--icons-head"
+          nl -ba .craft-work/pdfcraft/crates/ui-egui/src/icons.rs | sed -n '1,110p'
+          echo "--icons-colors"
+          grep -n 'Color32\|color' .craft-work/pdfcraft/crates/ui-egui/src/icons.rs | head -25
       - name: VectorCraft alt hint
         if: inputs.targets == 'b2-look-vector'
         run: |
