@@ -70,7 +70,7 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
 const notification = (w: World) => w.parentInputs("task-notification")[0]?.input as { stopReason?: string; text?: string } | undefined;
 
 describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
-  test("a coding session's plugin child uses the bridge judge and reports to that session", async () => {
+  async function pluginChild(role: "session" | "lead" | "member") {
     const judged: string[] = [];
     const table = new InvocationTable();
     const tools = agentPluginTools({
@@ -88,18 +88,31 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
         } finally { close(); }
       } },
     });
-    const w = make(spawn, { pluginTools: tools });
-    const r = await w.manager.start({
+    const w = make(spawn, { pluginTools: tools, durableHost: role !== "session" });
+    const prompt = `CALL mcp__${BRIDGE}__charts__Start {}`;
+    const lead = await w.manager.start({
       caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
-      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: `CALL mcp__${BRIDGE}__charts__Start {}`, model: MODEL,
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: role === "member" ? "" : prompt, model: MODEL,
+      ...(role === "session" ? {} : { projectName: "Charts" }),
     });
+    const r = role === "member" ? await w.manager.start({
+      caller: { kind: "project", session: lead.sessionId }, title: "Reviewer",
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "Review the charts.", model: MODEL,
+    }) : lead;
+    if (role === "member") {
+      await waitFor(() => w.host.get(r.sessionId)?.status === "idle", "the member's first turn");
+      await w.host.sendUser(r.sessionId, { device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now(), text: prompt });
+    }
     const wake = await waitFor(() => w.host.history(r.sessionId).flatMap((record) =>
       record.type === "input" && record.input.from === "task" ? [record.input] : [])[0], "the child's notification");
     expect(judged).toEqual(["mcp__charts__Start", "mcp__charts__Lookup"]);
     expect(wake.status).toBe("completed");
     expect(wake.text).toContain("recorded chart");
     expect(wake.text).toContain(wake.task + ".md");
-  });
+  }
+  test("a coding session's plugin child uses the bridge judge and reports to that session", () => pluginChild("session"));
+  test("a project's lead keeps judged background plugin work", () => pluginChild("lead"));
+  test("a project's member keeps judged background plugin work", () => pluginChild("member"));
 
   test("a project runs two lasting sessions and the main agent sums up both reports without another user message", async () => {
     // A fake provider on the real coding backend. Only its prompts and MCP results inform its answer.

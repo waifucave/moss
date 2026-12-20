@@ -43,32 +43,12 @@ export const projectTools = [
 
 export const checkTools = new Set(["exec_command", "write_stdin"]);
 
-// A cursor for one live lead, rebuilt from its received notifications on reattach. A long
-// project never has to materialise its entire history or read any member's private transcript.
-export class ProjectReports {
-  #after = -1;
-  #reports = new Map<string, { reason: string; text: string }>();
-
-  refresh(host: SessionHost, session: string) {
-    for (;;) {
-      const page = host.history(session, { afterSeq: this.#after, limit: 128 });
-      for (const r of page) {
-        this.#after = r.seq;
-        if (r.type === "input" && r.input.from === "task-notification" && r.requeues === undefined) {
-          this.#reports.set(r.input.agent, { reason: r.input.stopReason, text: r.input.text });
-        }
-      }
-      if (page.length < 128) break;
-    }
-  }
-
-  get(id: string, full: boolean) {
-    const report = this.#reports.get(id);
-    return !full && report && report.text.length > 500 ? { ...report, text: report.text.slice(0, 500), truncated: true } : report;
-  }
+function latest(host: SessionHost, lead: string, member: string, full: boolean) {
+  const report = host.projectReport?.(lead, member);
+  return !full && report && report.text.length > 500 ? { ...report, text: report.text.slice(0, 500), truncated: true } : report;
 }
 
-export async function projectCall(host: SessionHost, manager: AgentManager, lead: SessionView, reports: ProjectReports, name: string, input: unknown) {
+export async function projectCall(host: SessionHost, manager: AgentManager, lead: SessionView, name: string, input: unknown) {
   const result = (text: string, isError = false) => ({ content: [{ type: "text", text }], isError });
   try {
     if (!projectLead(lead) || !lead.backend || !lead.root) return result("No project here.", true);
@@ -85,10 +65,9 @@ export async function projectCall(host: SessionHost, manager: AgentManager, lead
     const belongs = (v?: SessionView) => v?.kind === "coding" && v.id !== lead.id && v.project?.id === lead.id;
     if (name === "ProjectList") {
       const { member } = list.parse(input);
-      reports.refresh(host, lead.id);
       return result(JSON.stringify(host.list({ kind: "coding" }).filter((v) => belongs(v) && (!member || v.id === member)).map((v) => ({
         member: v.id, role: v.title, backend: v.backend, model: v.model, folder: v.root,
-        status: v.status, needsYou: v.needsYou, waiting: v.waiting, report: reports.get(v.id, !!member),
+        status: v.status, needsYou: v.needsYou, waiting: v.waiting, report: latest(host, lead.id, v.id, !!member),
       }))));
     }
     if (name !== "ProjectMessage" && name !== "ProjectStop") return result("Use a project tool.", true);

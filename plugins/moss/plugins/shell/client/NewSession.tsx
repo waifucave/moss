@@ -2,6 +2,7 @@
 // brings, MOSS's own `moss-code` among them), and a folder in their own computer's home, and starts it; the window then
 // shows its live tab. The folder is chosen in the app's own dialog (`ui.pick`, use `agent.start`): the page holds only a
 // token and the folder's name, never a path; `agent.start` is the person's press (`sessions.start`, one call per press).
+import { projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
 import { AgentMark, ModelChoice, SessionShard, useCore, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { plain } from "./local";
@@ -161,6 +162,7 @@ export function NewSession({ projects, onStarted, firstProject, onSkip, initialC
         <p className="cl-new-session__detail">{firstProject ? "Choose a folder you trust. Other agents may need their own sign-in." : project ? `Main agent on ${here ?? "this environment"}` : S.newSessionDetail}</p>
         {firstProject && <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />}
         <AgentList agents={project ? agents?.filter((a) => a.canOrchestrate) : agents} value={agent} onChange={setAgent} />
+        {project && agent && <p className="cl-new-session__detail" role="status">{projectLeadHint(agent)}</p>}
         {firstProject && agent && options[agent]?.known && options[agent]?.models?.length && made?.agent === agent ?
           <ModelChoice key={agent} scope="First session" initial={choice.model ?? ""} initialEffort={choice.effort}
             models={options[agent]!.models!.map(m => ({

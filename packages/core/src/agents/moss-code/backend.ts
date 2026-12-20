@@ -606,7 +606,8 @@ export class MossCodeBackend implements AgentBackend {
       tools: [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined ? [] : [ASK_USER_QUESTION_TOOL])],
       // Every MCP tool the bridge doesn't flag starts deferred (a plugin tool set "on demand"), and the bridge's `Glossary` loads
       // it in the turn (the runtime's load key in its result), as a bot's does; the flagged ones (always on, `anthropic/alwaysLoad`) are up front.
-      ...(spec.coordinating ? { toolSearchEnabled: false } : { toolSearchEnabled: true, hostToolSearch: GLOSSARY.name }),
+      toolSearchEnabled: true,
+      hostToolSearch: GLOSSARY.name,
       abortController: abort,
       hooks,
       // An empty allow list is the runtime's "anywhere": the fence always names at least the root.

@@ -54,7 +54,8 @@ import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
 import { ContractError, isContractError } from "../contracts/common";
 import { secretReadPlaces, type Fence, type SandboxPolicy } from "../contracts/fence";
-import { RESUMABLE_STOP_REASONS, type SessionDriver, type SessionHost, type TurnInput } from "../contracts/session-host";
+import { prepareMemberFiles } from "../runtime-sdk/project-keys";
+import { RESUMABLE_STOP_REASONS, type SessionSpec, type SessionDriver, type SessionHost, type TurnInput } from "../contracts/session-host";
 import type { Tree } from "../contracts/tree";
 import type { AcpStartSpec, AgentWire } from "./backend";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
@@ -64,8 +65,8 @@ import type { BridgeHandlers } from "./bridge/handlers";
 import { BRIDGE_ENV } from "./bridge/server";
 import { exposureOf, listChangeModeOf } from "./exposure";
 import { withVisualAnswers } from "../bots/visual-answers";
-import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, ProjectReports, projectTools } from "./projects";
-import { NO_PLUGIN_TOOLS, BRIDGE_OWN_TOOLS, bridgeInstructions, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
+import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
+import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, bridgeInstructions, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
@@ -266,7 +267,6 @@ interface AdapterAsk {
 
 interface Entry {
   background?: AgentBackground;
-  projectReports?: ProjectReports;
   id: string;
   /** Admitted with a sandbox MOSS counts on, at a tested version (`#admit`): its commands are held by that sandbox
    *  (no unsandboxed command, its writes to the agent's root), so at ask for risky actions one runs without asking (R5). */
@@ -646,18 +646,19 @@ export class AgentManager {
     const bot = req.caller.kind === "bot" ? req.caller.bot : undefined;
     const parent = req.caller.kind === "bot" ? req.caller.session : undefined;
     const level = req.caller.kind === "bot" ? req.caller.level : undefined;
-    const transcript = new AgentTranscript(this.#o.home, id, bot);
+    const openMember = lead && this.#o.host.openMember?.bind(this.#o.host);
+    const transcript = new AgentTranscript(this.#o.home, id, bot, undefined, { prepared: !!openMember });
     const startedAt = this.#o.clock.now();
     const who = { ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }) };
     const definition = definitionOf(req);
     const visual = req.visual === true && req.caller.kind === "user" ? { visual: true as const } : {};
     const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: backend.id, pluginId: backend.pluginId, computer, root: req.root, startedAt, ...who, ...(level === undefined ? {} : { level }), ...definition, ...visual };
-    writeAgentRecord(this.#o.home, daemon);
+    if (!openMember) writeAgentRecord(this.#o.home, daemon);
     const record: AgentRecordFile = {
       v: 1, sessionId: id, backend: backend.id, computer, root: req.root, startedAt, ...who,
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
     };
-    transcript.writeRecord(record);
+    if (!openMember) transcript.writeRecord(record);
     const entry = this.#entry(id, backend, transcript, record, daemon, rootPath);
     if (req.title !== undefined) entry.title = req.title.slice(0, 120);
     // MOSS's own coding agent records how its calls pick their computer when it is first made, and, attached, where it starts:
@@ -666,7 +667,7 @@ export class AgentManager {
     const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
     // Only a coding session has its own level; a bot's agent follows its bot and its computer, as ever.
     const startLevel = bot === undefined ? this.#o.levelOf?.(computer) : undefined;
-    this.#o.host.open({
+    const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(project ? { project } : {}),
       ...(lead ? { startedBy: { kind: "session" as const, session: lead.id } } : {}),
@@ -675,7 +676,15 @@ export class AgentManager {
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
       ...(shellMode === undefined ? {} : { shellMode }), ...(attachedComputer === undefined ? {} : { attachedComputer }),
       ...(startLevel === undefined ? {} : { level: startLevel }),
-    }, entry.driver);
+    };
+    if (openMember) {
+      try {
+        await openMember(spec, entry.driver, (meta) => prepareMemberFiles({ home: this.#o.home, daemon, record, meta }));
+      } catch (err) {
+        await entry.driver.stop();
+        throw err;
+      }
+    } else this.#o.host.open(spec, entry.driver);
     try {
       // A coding session the user opens with no prompt waits for their first message; the agent starts with it.
       if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
@@ -1613,7 +1622,7 @@ export class AgentManager {
     const coordinating = projectLead(this.#o.host.get(e.id));
     const spec: AcpStartSpec = {
       // Only a bridge carrying plugin tools can start a background child.
-      ...(e.background && view.tools.some((t) => !BRIDGE_OWN_TOOLS.some((own) => own.name === t.name)) ? { background: e.background } : {}),
+      ...(e.background && view.tools.some((t) => !BRIDGE_OWN_TOOLS.some((own) => own.name === t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
       ...(coordinating ? { coordinating: true } : {}),
       sessionId: e.id,
       ...(e.bot === undefined ? {} : { bot: e.bot }),
@@ -2148,7 +2157,13 @@ export class AgentManager {
           return { content: [{ type: "text", text: `Not run: ${why}.` }], isError: true };
         }
         const lead = this.#o.host.get(id);
-        if (projectLead(lead) && !checkTools.has(c.tool)) return projectCall(this.#o.host, this, lead, e.projectReports ??= new ProjectReports(), c.tool, c.input);
+        if (projectLead(lead) && !checkTools.has(c.tool)) {
+          // A MOSS lead keeps its listed plugin tools on their normal judged path, including
+          // their background children. Project calls always stay on the member-only path.
+          if (!e.background || !e.bridgeTools.includes(c.tool) || projectTools.some((t) => t.name === c.tool)) {
+            return projectCall(this.#o.host, this, lead, c.tool, c.input);
+          }
+        }
         const signal = e.driver.currentSignal();
         const group = this.#groupFor(e);
         if (group !== undefined && group.has(c.tool)) {
@@ -2183,7 +2198,7 @@ export class AgentManager {
       },
       glossary: async (id, q) => {
         const e = this.#entries.get(id);
-        if (!this.#o.glossary || e === undefined || projectLead(this.#o.host.get(id))) return { results: [], loaded: [] };
+        if (!this.#o.glossary || e === undefined || (!e.background && projectLead(this.#o.host.get(id)))) return { results: [], loaded: [] };
         const r = await this.#o.glossary(id, q, this.#facts(e));
         // An agent whose list can change holds an on-demand tool back until it is loaded: the load puts it on the list, which
         // the agent then takes (live, or at its next turn). Every other agent's loads are the runtime's (`load`) or nothing.
@@ -2204,7 +2219,13 @@ export class AgentManager {
     const source = this.#o.pluginTools ?? NO_PLUGIN_TOOLS;
     if (e && projectLead(this.#o.host.get(id))) {
       const checks = this.#groupFor(e)?.defs().filter((t) => checkTools.has(t.name)) ?? [];
-      return { tools: [...projectTools, ...checks], instructions: projectInstructions(this.#o.backends(), e.root) };
+      const plugin = e.background ? (await source.tools(id, this.#facts(e)).catch(() => []))
+        .filter((t) => t.name !== "run_tool" && !projectTools.some((p) => p.name === t.name)) : [];
+      e.shows.listed(plugin);
+      return {
+        tools: [...projectTools, ...checks, ...(e.background ? [GLOSSARY, ...plugin] : [])],
+        instructions: projectInstructions(this.#o.backends(), e.root),
+      };
     }
     const facts = e === undefined ? undefined : this.#facts(e);
     const plugin = await source.tools(id, facts).catch(() => []);

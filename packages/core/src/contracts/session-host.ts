@@ -268,6 +268,8 @@ export type SessionRecord = SessionRecordBody & {
 
 export interface SessionHost {
   open(spec: SessionSpec, driver: SessionDriver): SessionView;
+  /** A freshly minted project member. Prepare its initial files before publishing it. */
+  openMember?(spec: SessionSpec, driver: SessionDriver, prepare: (meta: unknown) => Promise<void>): Promise<void>;
   list(filter?: { bot?: string; kind?: SessionKind; parent?: string }): SessionView[];
   get(id: string): SessionView | undefined;
   /** Changes what a session's view says about it (here only its `level`); a host that cannot says nothing. */
@@ -293,6 +295,8 @@ export interface SessionHost {
   /** `TaskStop`, or the session ending. A session another computer runs (a synced copy, no driver here) is stopped there,
    *  never in the copy; refused when that computer can't be reached. */
   stop(id: string, reason?: string): Promise<void>;
+  /** Last delivered report, indexed alongside the lead's inputs, never a scan of a member's history. */
+  projectReport?(lead: string, member: string): { reason: string; text: string } | undefined;
   history(id: string, opts?: { afterSeq?: number; limit?: number }): SessionRecord[];
   subscribe(id: string, fn: (record: SessionRecord) => void): Unsubscribe;
   watch(fn: (view: SessionView) => void): Unsubscribe;

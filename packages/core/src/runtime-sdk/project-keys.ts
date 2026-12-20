@@ -27,7 +27,7 @@ import { askGitTop } from "./git-top";
 import { gitRootKnown, knowGitRoot } from "./run-home-input";
 import { windowsMountTreePath } from "../mount/windows-mounts";
 import { hostOs } from "../tree/names";
-import type { ProjectKeysAnswer } from "./project-keys-worker";
+import type { MemberFiles, ProjectKeysAnswer } from "./project-keys-worker";
 
 export interface ProjectKeys {
   transcriptProjectKey: string;
@@ -70,7 +70,13 @@ function workerEntry(): string {
 }
 
 /** One question to a fresh Worker. */
-function askWorker(cwd: string): Promise<ProjectKeys> {
+export function prepareMemberFiles(files: MemberFiles): Promise<void> {
+  return during("project member: prepare session files", () => askWorker(files));
+}
+
+function askWorker(cwd: string): Promise<ProjectKeys>;
+function askWorker(files: MemberFiles): Promise<void>;
+function askWorker(request: string | MemberFiles): Promise<ProjectKeys | void> {
   const entry = workerEntry();
   let w: Worker;
   try {
@@ -78,7 +84,7 @@ function askWorker(cwd: string): Promise<ProjectKeys> {
   } catch (err) {
     return Promise.reject(new ProjectKeysWorkerUnavailable(entry, err instanceof Error ? err.message : String(err)));
   }
-  return new Promise<ProjectKeys>((resolvePromise, reject) => {
+  return new Promise<ProjectKeys | void>((resolvePromise, reject) => {
     let ready = false;
     let settled = false;
     const done = (f: () => void): void => {
@@ -89,7 +95,11 @@ function askWorker(cwd: string): Promise<ProjectKeys> {
     };
     w.onmessage = (e: MessageEvent) => {
       const m = e.data as { ready?: boolean } & ProjectKeysAnswer;
-      if (m.ready === true) { ready = true; w.postMessage({ cwd }); return; }
+      if (m.ready === true) { ready = true; w.postMessage(typeof request === "string" ? { cwd: request } : request); return; }
+      if (typeof request !== "string") {
+        done(() => m.ok && m.prepared ? resolvePromise() : reject(new Error("Could not prepare the member's session files.")));
+        return;
+      }
       if (m.ok && m.keys !== undefined) done(() => resolvePromise(m.keys!));
       else done(() => reject(new Error(m.error ?? "its thread answered without keys")));
     };

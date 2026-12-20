@@ -417,7 +417,15 @@ interface Running {
   stoppedByUser?: true;
 }
 
+// ProjectList reads a projection of notifications already delivered to this lead. Maintain it
+// at append and in the host's normal replay pass, never by reopening a conversation on a tool call.
+function indexReport(s: Hosted, r: SessionRecord): void {
+  if (s.meta.project?.id !== s.meta.id || r.type !== "input" || r.requeues !== undefined || r.input.from !== "task-notification") return;
+  (s.projectReports ??= new Map()).set(r.input.agent, { reason: r.input.stopReason, text: r.input.text });
+}
+
 interface Hosted {
+  projectReports?: Map<string, { reason: string; text: string }>;
   meta: SessionMeta;
   view: SessionView;
   /** Undefined for an ended session restored without reading its log: `#logOf` reads it when asked. */
@@ -1060,6 +1068,23 @@ export class DurableSessionHost implements SessionHost {
       this.#pump(existing);
       return this.#viewOf(existing);
     }
+    const meta = this.#newMeta(spec, id);
+    writeJsonAtomic(sessionMetaPath(this.#home, meta.bot, id), meta);
+    return this.#openFresh(meta, driver);
+  }
+
+  async openMember(spec: SessionSpec, driver: SessionDriver, prepare: (meta: unknown) => Promise<void>): Promise<void> {
+    const id = spec.id;
+    if (!id || !spec.project || spec.project.id === id || spec.kind !== "coding" || spec.bot || this.#sessions.has(id)) {
+      throw new ContractError("invalid", "Expected a new coding member.");
+    }
+    const meta = this.#newMeta(spec, id);
+    await prepare(meta);
+    if (this.#closed || this.#sessions.has(id)) throw new ContractError("conflict", "Session is no longer available.");
+    this.#openFresh(meta, driver);
+  }
+
+  #newMeta(spec: SessionSpec, id: string): SessionMeta {
     const now = this.#clock.now();
     const meta: SessionMeta = { meta: SESSION_META_VERSION, id, kind: spec.kind, startedAt: now, ...specPatchOf(spec) };
     if (spec.bot !== undefined) meta.bot = spec.bot;
@@ -1083,7 +1108,11 @@ export class DurableSessionHost implements SessionHost {
         meta.titleBy = "spawn";
       }
     }
-    writeJsonAtomic(sessionMetaPath(this.#home, meta.bot, id), meta);
+    return meta;
+  }
+
+  #openFresh(meta: SessionMeta, driver: SessionDriver): SessionView {
+    const id = meta.id;
     const log = new SessionLogFile(sessionLogPath(this.#home, meta.bot, id), id, this.#warn);
     log.load();
     const s = this.#hosted(meta, log);
@@ -1579,6 +1608,11 @@ export class DurableSessionHost implements SessionHost {
     return this.#sessions.get(id)?.driver?.drivenFrom;
   }
 
+  projectReport(lead: string, member: string) {
+    const report = this.#sessions.get(lead)?.projectReports?.get(member);
+    return report && { ...report };
+  }
+
   history(id: string, opts: { afterSeq?: number; limit?: number } = {}): SessionRecord[] {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", `no session ${id}`);
@@ -2063,7 +2097,11 @@ export class DurableSessionHost implements SessionHost {
   #restate(s: Hosted, at: number): void {
     const replay = new Replay();
     const log = this.#logOf(s);
-    for (let from = 0; from < log.length; from += RESTATE_PAGE) for (const r of log.read(from, from + RESTATE_PAGE)) replay.apply(r);
+    s.projectReports?.clear();
+    for (let from = 0; from < log.length; from += RESTATE_PAGE) for (const r of log.read(from, from + RESTATE_PAGE)) {
+      replay.apply(r);
+      indexReport(s, r);
+    }
     s.queue = replay.queue;
     s.pending = replay.pending;
     s.clientIds.clear();
@@ -2172,6 +2210,7 @@ export class DurableSessionHost implements SessionHost {
       target.append(copy, { durable: copy.type !== "driver" });
       // A late record the runner appended (this computer's own set aside, come back): known as held, once read.
       if (hosted.late !== undefined) holdLate(hosted.late, copy);
+      indexReport(hosted, copy);
       hosted.subscribers.emit(structuredClone(copy));
       replay.apply(copy);
       hosted.view = { ...hosted.view, updatedAt: copy.ts };
@@ -3038,7 +3077,7 @@ export class DurableSessionHost implements SessionHost {
           if (meta.owes === true) {
             const replay = new Replay();
             const log = new SessionLogFile(sessionLogPath(this.#home, meta.bot, meta.id), meta.id, this.#warn);
-            log.load((r) => replay.apply(r));
+            log.load((r) => { replay.apply(r); indexReport(s, r); });
             s.log = log;
             s.copy = replay.copy === true;
             // A copy's owed deliveries are the computer running it's to deliver.
@@ -3055,7 +3094,7 @@ export class DurableSessionHost implements SessionHost {
   #logOf(s: Hosted): SessionLogFile {
     if (s.log === undefined) {
       const log = new SessionLogFile(sessionLogPath(this.#home, s.meta.bot, s.meta.id), s.meta.id, this.#warn);
-      log.load();
+      log.load((r) => indexReport(s, r));
       s.log = log;
     }
     return s.log;
@@ -3064,8 +3103,8 @@ export class DurableSessionHost implements SessionHost {
   #load(meta: SessionMeta): void {
     const log = new SessionLogFile(sessionLogPath(this.#home, meta.bot, meta.id), meta.id, this.#warn);
     const replay = new Replay();
-    log.load((r) => replay.apply(r));
     const s = this.#hosted(meta, log);
+    log.load((r) => { replay.apply(r); indexReport(s, r); });
     s.view = viewOfMeta(meta, replay.status, replay.updatedAt ?? meta.startedAt, replay.failure);
     s.queue = replay.queue;
     s.pending = replay.pending;
@@ -3238,6 +3277,7 @@ export class DurableSessionHost implements SessionHost {
       this.#warn(`session ${s.meta.id}: a ${body.type} record of ${err.bytes} bytes had its long fields cut to fit the log`);
       log.append(record, durable);
     }
+    indexReport(s, record);
     s.subscribers.emit(structuredClone(record));
     if (body.type === "driver" && trackQuestion(s.questions, body.event, { seq: record.seq, ts: record.ts })) this.#emitView(s);
     if (this.#taps.size > 0) this.#taps.emit({ record: structuredClone(record), view: this.#viewOf(s) });

@@ -2,6 +2,7 @@
 // pressing Create at once works: the agent, then its model and effort, then the folder. Creating starts the session
 // (`agent.start` from the part, the person's press) and opens its tab.
 import { useEffect, useRef, useState } from "react";
+import { projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
 import { AgentMark } from "@waifucave/moss-plugin-sdk/ui";
 import { agentChoices, effortsFor, modelName, pickAgent, pickFolder, pickModel, startParams, type AgentChoice, type AgentOptions, type BackendRow, type FolderToken, type ModelPick, type RecentStart } from "./preselect";
 import { byPerson } from "./Block";
@@ -167,6 +168,7 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
         </div>
       )}
 
+      {project && chosen && <p className="cv-panel__note" role="status">{projectLeadHint(chosen.id)}</p>}
       <h3 className="cv-panel__label">
         {S.modelEffort} <span className="cv-panel__hint">· {pick?.from === "last" ? S.modelHintLast : S.modelHintDefault}</span>
       </h3>

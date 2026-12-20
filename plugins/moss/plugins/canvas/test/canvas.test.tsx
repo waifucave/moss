@@ -625,10 +625,16 @@ describe("none and many", () => {
 });
 
 test("Home starts a named project with the chosen main agent, model and folder", async () => {
-  const h = mount({ playedTo: 1000, backends: BACKENDS.map((b) => ({ ...b, canOrchestrate: b.id === "claude-code" })) });
+  const h = mount({ playedTo: 1000, backends: BACKENDS.map((b) => ({ ...b, canOrchestrate: b.id === "claude-code" || b.id === "moss-code" })) });
   fireEvent.click(await screen.findByRole("button", { name: "New session" }));
   const panel = await screen.findByRole("dialog");
   fireEvent.click(within(panel).getByRole("button", { name: "New project" }));
+  await within(panel).findByText("Opus 5.5 · high");
+  expect(within(panel).getByText(/delegates by instruction/)).toBeDefined();
+  fireEvent.click(within(panel).getByRole("radio", { name: /MOSS's coding agent/ }));
+  expect(within(panel).getByText(/limits built-in tools/)).toBeDefined();
+  await within(panel).findByText("Opus 5.5 · medium");
+  fireEvent.click(within(panel).getByRole("radio", { name: /Claude Code/ }));
   await within(panel).findByText("Opus 5.5 · high");
   const create = within(panel).getByRole("button", { name: "Create project" });
   expect((create as HTMLButtonElement).disabled).toBe(true);

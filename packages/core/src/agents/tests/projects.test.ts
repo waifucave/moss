@@ -63,6 +63,7 @@ test("a project keeps ordinary coding sessions, their graph and reports across t
     const restored = new DurableSessionHost({ home: w.mossHome, clock: w.clock, approvals: w.approvals });
     try {
       expect(restored.get(session)?.project).toEqual(project);
+      expect(restored.projectReport(session, member)).toMatchObject({ reason: "end_turn", text: "Review complete." });
       expect(restored.get(member)).toMatchObject({ kind: "coding", project, startedBy: { kind: "session", session } });
     } finally { await restored.close(); }
   } finally { await w.close(); }
