@@ -44,11 +44,8 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
         let control = UISegmentedControl(items: items.indices.map { icon(at: $0) })
         control.accessibilityIdentifier = "phone-tabs"
         control.tintColor = .label
-        // Supply only the normal background. UIKit owns selection and tracking.
+        // A custom normal image also replaces UIKit's sliding selection.
         control.backgroundColor = .clear
-        let clear = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }
-        control.setBackgroundImage(clear, for: .normal, barMetrics: .default)
-        control.setDividerImage(clear, forLeftSegmentState: .normal, rightSegmentState: .normal, barMetrics: .default)
         control.selectedSegmentTintColor = .tertiarySystemFill
         control.apportionsSegmentWidthsByContent = false
         control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
@@ -85,13 +82,14 @@ struct PhoneBar<Accessory: View>: View {
     @Environment(\.phoneTabRow) private var tabs
     @Environment(\.pageBounds) private var bounds
     @State private var extra: CGFloat = 0
+    var compactBottom = false
     @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
         let safe = bounds
         VStack(spacing: 0) {
             accessory()
-            if let tabs { tabs.padding(.bottom, extra) }
+            if let tabs { tabs.padding(.bottom, compactBottom ? min(extra, 24) : extra) }
         }
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self, of: { geo in

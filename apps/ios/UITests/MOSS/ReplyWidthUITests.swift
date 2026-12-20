@@ -14,8 +14,8 @@ final class ReplyWidthUITests: XCTestCase {
             return XCTFail("No wide reply")
         }
         print("IW reply margins \(widest.minX) and \(window - widest.maxX)")
-        XCTAssertEqual(widest.minX, 22, accuracy: 2)
-        XCTAssertEqual(window - widest.maxX, 22, accuracy: 2)
-        XCTAssertEqual(widest.width, window - 44, accuracy: 2)
+        XCTAssertEqual(widest.minX, 24, accuracy: 2)
+        XCTAssertEqual(window - widest.maxX, 24, accuracy: 2)
+        XCTAssertEqual(widest.width, window - 48, accuracy: 2)
     }
 }

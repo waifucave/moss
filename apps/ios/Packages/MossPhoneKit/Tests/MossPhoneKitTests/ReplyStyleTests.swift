@@ -14,7 +14,11 @@ final class ReplyStyleTests: XCTestCase {
         XCTAssertEqual(base + ChatRhythm.extra(after: .bot, before: .user), 16)
         XCTAssertEqual(base + ChatRhythm.extra(after: .user, before: .question), 16)
         XCTAssertEqual(base + ChatRhythm.extra(after: .note, before: .bot), 8)
+        XCTAssertEqual(base + ChatRhythm.extra(after: .user, before: .bot, followsSeen: true), 5)
         XCTAssertEqual(ChatRhythm.endGap, 16)
+        XCTAssertEqual(ChatRhythm.horizontal, 16)
+        XCTAssertEqual(ChatRhythm.vertical, 13)
+        XCTAssertEqual(ChatRhythm.radius, 24)
         XCTAssertFalse(ChatRhythm.wide(Markdown.blocks("A plain reply.")))
         XCTAssertTrue(ChatRhythm.wide(Markdown.blocks("- First\n- Second")))
         XCTAssertTrue(ChatRhythm.wide(Markdown.blocks("```swift\nlet n = 1\n```")))
@@ -23,8 +27,8 @@ final class ReplyStyleTests: XCTestCase {
     func testBotRepliesShareTheComposerMargins() {
         let bot = ReplyStyle.of(.bot)
         XCTAssertTrue(bot.hasBubble)
-        XCTAssertEqual(bot.sideMargin, ComposerMetrics.side)
-        XCTAssertEqual(bot.sideMargin, 22)
+        XCTAssertEqual(bot.sideMargin, ComposerMetrics.chatSide)
+        XCTAssertEqual(bot.sideMargin, 24)
     }
 
     // MOSS Code's reading column: a table or chart takes it all, a form a readable width, any other card its content.

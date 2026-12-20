@@ -26,10 +26,12 @@ final class SeenSpacingUITests: XCTestCase {
         let gap = second.frame.minY - first.frame.maxY
         print("IW seen spacing: same speaker \(gap), last outgoing \(newest.frame), screen \(width)")
         XCTAssertEqual(gap, 4, accuracy: 1)
-        XCTAssertLessThanOrEqual(newest.frame.width, width * 0.71 + 1)
-        XCTAssertEqual(width - newest.frame.maxX, 22, accuracy: 1)
+        XCTAssertLessThanOrEqual(newest.frame.width, width * 0.70 + 1)
+        XCTAssertEqual(width - newest.frame.maxX, 24, accuracy: 1)
 
         let bar = app.descendants(matching: .any)["chrome-composer"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(transcript.frame.maxY, bar.frame.minY + 1)
         let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
         field.tap()
         field.typeText("One more change")
