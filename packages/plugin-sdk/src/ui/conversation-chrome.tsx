@@ -7,10 +7,11 @@ export function conversationChrome(weight: "thin" | "ultra-thin" = conversationB
   return {
     "--cl-reading-width": "728px",
     "--cl-input-width": "768px",
-    "--cl-bar-cover": weight === "thin" ? "97%" : "92%",
+    // Keep high-contrast bubbles below the eight-level title-bar trace limit.
+    "--cl-bar-cover": weight === "thin" ? "97%" : "96.5%",
     "--cl-bar-softness": weight === "thin" ? "20px" : "26px",
     "--cl-bar-edge": weight === "thin" ? "16px" : "9px",
-    "--cl-control-weight": "72%",
+    "--cl-control-weight": weight === "thin" ? "74%" : "52%",
   } as CSSProperties;
 }
 
@@ -23,9 +24,16 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
     const pane = dock?.parentElement;
     if (!enabled || !dock || !pane || typeof ResizeObserver !== "function") return;
     let last = -1;
+    let lastBottom = -1;
     const measure = () => {
       const height = dock.offsetHeight;
-      if (height === last) return;
+      // Stop inside the glass. The model row and bottom gutter must never
+      // have a second line of text behind them at the viewport boundary.
+      const box = dock.querySelector(".composer__box, .cl-composer__box");
+      const bottom = box ? box.getBoundingClientRect().bottom - dock.getBoundingClientRect().top : height;
+      if (height === last && bottom === lastBottom) return;
+      lastBottom = bottom;
+      pane.style.setProperty("--cl-input-bottom", bottom + "px");
       last = height;
       pane.style.setProperty("--cl-dock-height", height + "px");
       onResize?.();
@@ -36,19 +44,19 @@ export function useConversationDock(enabled = true, onResize?: () => void) {
     return () => {
       observer.disconnect();
       pane.style.removeProperty("--cl-dock-height");
+      pane.style.removeProperty("--cl-input-bottom");
     };
   }, [enabled, onResize]);
   return ref;
 }
 
-/** Paint a fade, not a second backdrop over the entire dock. When the jump button
- * appears the fade starts one button earlier and reaches the surface before its text. */
+/** Soften the transcript itself at the dock. The mask varies the blur only,
+ * leaving the message colours intact and the jump button clear of the edge. */
 export function ConversationEdge() {
-  const rise = "var(--cl-edge-rise, 22px)";
   return <div aria-hidden="true" className="cl-conversation-edge" style={{
     display: "var(--cl-edge-display, none)", flex: "none", pointerEvents: "none", position: "relative",
-    height: `calc(var(--cl-underlap) + ${rise})`, marginTop: `calc(0px - ${rise})`, marginBottom: "calc(0px - var(--cl-underlap))",
-    background: `linear-gradient(transparent, var(--cl-ground) var(--cl-edge-stop, 22px),
-      var(--cl-ground) ${rise}, color-mix(in srgb, var(--cl-ground) 96%, transparent) calc(${rise} + 32px), var(--cl-ground))`,
+    height: "calc(var(--cl-dock-height, 0px) + 8px)", marginTop: "-8px", marginBottom: "calc(0px - var(--cl-dock-height, 0px))",
+    backdropFilter: "blur(14px)",
+    maskImage: "linear-gradient(transparent, black 18px)",
   }} />;
 }
