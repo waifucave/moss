@@ -23,7 +23,7 @@ final class TabBarUITests: XCTestCase {
         super.record(issue)
     }
     private func tab(_ app: XCUIApplication, _ name: String) -> XCUIElement {
-        app.buttons["tab-" + name]
+        app.segmentedControls["phone-tabs"].buttons[name.capitalized]
     }
     private func text(_ app: XCUIApplication, containing words: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", words)).firstMatch
@@ -39,7 +39,7 @@ final class TabBarUITests: XCTestCase {
         let answer = text(app, containing: "running it fifty times now")
         XCTAssertTrue(answer.waitForExistence(timeout: 30), "the last answer is drawn")
         let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
-        let bar = tab(app, "home")
+        let bar = app.segmentedControls["phone-tabs"]
         XCTAssertTrue(composer.waitForExistence(timeout: 15)); XCTAssertTrue(bar.waitForExistence(timeout: 15))
         func measure(_ when: String) {
             // Steady: the same edges twice, half a second apart (up to 10 s).
