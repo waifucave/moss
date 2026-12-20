@@ -729,6 +729,8 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         const strip = regionStats(png, stripOf(rect), scale, code);
         looks[scheme] = { lightness: whole.lightness, accent: strip.saturated };
         say(`${name}: the panel's body ${Math.round(rect.width)}x${Math.round(rect.height - 96)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);
+        // Photo library's own surfaces (panels, canvas surround, filmstrip) are light in the light appearance, as MOSS's are.
+        if (panel?.key === "photos" && scheme === "light" && whole.lightness < 0.6) into.problems.push(`${name}: Photo library's body is dark in the light theme (lightness ${whole.lightness.toFixed(3)})`);
       }
       if (panel?.key === "design" && size !== undefined) {
         // The bottom tool bar sits inside the panel at every width, its last control inside the bar (none cut off at its edge).
@@ -756,6 +758,13 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
           say(`evidence ${line}`);
           designNote.facts.push(line);
         }
+      }
+      if ((panel?.key === "vector" || panel?.key === "pdf") && size !== undefined) {
+        // MOSS's look is neutral: no saturated blue in the editor's body (its chrome, selection and links included).
+        // The fixtures they open are monochrome, so blue here is the editor's own.
+        const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);
+        say(`${name} drawn: ${drawn.line}`);
+        if (drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of ${panel.title} is blue`);
       }
       if (panel?.key === "sheets" && size !== undefined) {
         const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);
