@@ -90,7 +90,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     retryEngine: async () => {}, appearance: () => engine.appearance(), setAppearance: (t) => engine.setAppearance(t), appIcon: async () => "auto", setAppIcon: async () => true,
     notifications: () => engine.notifications(), setNotification: (k, on) => engine.setNotification(k, on),
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
-    pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),
+    submitSecret: (id, value) => engine.submitSecret(id, value), pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),
     setPermission: (s, t, p) => engine.setPermission(s, t, p),
     signIn: (p, i, k) => engine.signIn(p, i, k), signOut: (p, i) => engine.signOut(p, i), renewHere: (id) => engine.renewHere(id),
     accountSignIn: (p) => startAccountSignIn(engine, p, (url) => { opened.push(url); }), accountSignOut: () => engine.accountSignOut(),
@@ -920,6 +920,19 @@ describe("Settings", () => {
     r = await open();
     await settle();
     expect(r.container.querySelector("[data-speed-picker]")).toBeNull();
+    r.unmount();
+  });
+
+  test("granting one bot settings and saved secret use edits only that bot", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
+    await botTab(r, "instructions");
+    const toggle = r.getByRole("switch", { name: "Manage settings and use saved secrets" }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    await act(async () => { fireEvent.click(toggle); });
+    await until(() => toggle.checked);
+    expect(callsOf(e, "bot.edit")).toEqual([{ id: "juniper", patch: { manageSettings: true } }]);
+    expect(e.bots.get("kite")?.manageSettings).toBeUndefined();
     r.unmount();
   });
 

@@ -8,7 +8,7 @@ import type { RoutineEngine } from "../routines/engine";
 import { liveSdkSettings, updateSdkSettings } from "../sdk-files";
 
 export function managesSettings(record: Pick<BotRecordView, "madeBy" | "manageSettings"> | undefined) {
-  return record?.madeBy.kind === "default" || record?.manageSettings === true;
+  return record?.madeBy.kind === "default" || (record?.madeBy.kind === "move" && record.madeBy.plugin === "alpha") || record?.manageSettings === true;
 }
 
 export interface SettingsTools {
@@ -37,6 +37,7 @@ const actions = {
   "routine.list": "Optional bot. Create with the Routine tool",
   "routine.get": "bot, id",
   "routine.edit": "bot, id, patch with schedule, name, instructions, paused, model or effort. Restore previous fields with routine.edit",
+  "plugin.field": "Change a plugin field marked as requiring its own card. id is the plugin ID, field the setting key, value the new value. Undo with the prior value",
   "plugin.list": "List installed plugins including providers",
   "plugin.index.search": "query to find a plugin",
   "plugin.install": "source {from:index, id} or {from:npm, name}, optional version. Undo with plugin.remove",
@@ -90,6 +91,11 @@ async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortS
   if (["key", "card", "confirm", "confirmed", "deleteData"].some(k => k in p)) return denied;
   if (a === "bot.edit") z.strictObject({ name: z.string().optional(), model: z.string().nullable().optional(), effort: z.string().nullable().optional(),
     face: z.record(z.string(), z.unknown()).optional(), visualAnswers: z.boolean().optional() }).parse(p.patch);
+  if (a === "plugin.field") {
+    const { id, field, value } = z.strictObject({ id: key, field: key, value: SettingValue }).parse(p);
+    const r = await d.dispatch("plugin.settings.set", { id, key: field, value, noSecret: true }) as { applied: boolean };
+    return ok(r.applied ? "Field changed. Restore the previous value to undo." : "Waiting for the person's plugin card.");
+  }
   if (a === "plugin.install") z.object({ from: z.enum(["index", "npm"]) }).parse(p.source);
   const policy = Object.hasOwn(changePolicy, a) ? changePolicy[a as keyof typeof changePolicy] : undefined;
   const ask = policy === "ask" || (a === "tool.setPermission" && changePolicy[a](p));

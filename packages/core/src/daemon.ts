@@ -272,6 +272,9 @@ import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
 import { SemverVersion, SETTINGS_LIST_FEATURE, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { SecretPrompts } from "./settings-list/secret-prompts";
+import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
+import { fencedPath } from "./computers/fenced-executor";
 import { managesSettings, settingsTools, type SettingsTools } from "./settings-list/bot-tools";
 import { settingsListMethods } from "./settings-list/rpc";
 import { settingsListWiring } from "./settings-list/wiring";
@@ -4048,6 +4051,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     now: () => Date.now(),
     log: (line) => console.error(line),
   });
+  const secretPrompts = new SecretPrompts(contractSecrets, () => {
+    void mossServer?.coreEvent({ type: "secret_prompts_changed", ts: Date.now() });
+  });
+  Object.assign(mossLaneHandlers, laneMethodHandlers(secretPrompts.methods(device => mayStartSessions(ownDevices?.get(device)))));
   settingsChangeListeners.add(() => settingsListWire.settingsChanged());
   Object.assign(mossLaneHandlers, laneMethodHandlers(settingsListMethods(() => settingsListWire.list)));
   // D: which plugins may notify the user (Settings), the user's own choice, read at each `notify.send`.
@@ -5608,18 +5615,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const ff = winFileFence(ctx);
           return botSandbox(withBotKeyReads(withSecretReads(sandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
         };
+        const commandSpawner: import("./bots/approved-run").ApprovedRunnerOptions["spawner"] = async (job) => {
+          await sandboxLookOf(approvedCtxOf(job));
+          return winSpawner ?? await approvedRunFence(fence, approvedReach(job), personReads, hostOs(), { signal: job.signal }).then(({ fence: held, note }) => ({
+            spawner: fencedSpawner({ fence: held, onPutAway: (e) => void engineNotices.add(putAwayNotice(e)), onHeldChange: (e) => void engineNotices.add(heldChangeNotice(e)) }), ...(note === undefined ? {} : { note }),
+          }));
+        };
         const approvedRuns: ApprovedRuns = {
           runner: approvedRunner({
             mossHome, userHome: fence.home, os: hostOs(), log: (line) => console.error(line),
             caller: (job) => ({ kind: "session", sessionId: job.sessionId, sessionKind: "bot", ...(job.bot === undefined ? {} : { bot: job.bot }) }) as BotSessionContext["caller"],
             // Linux looks for the places its read-deny patterns name first, without blocking the engine; a stop ends that too.
             // The reach's look for repositories made first off the loop (`sandboxLookOf`): the draws below walk nothing.
-            spawner: async (job) => {
-              await sandboxLookOf(approvedCtxOf(job));
-              return winSpawner ?? await approvedRunFence(fence, approvedReach(job), personReads, hostOs(), { signal: job.signal }).then(({ fence: held, note }) => ({
-                spawner: fencedSpawner({ fence: held, onPutAway: (e) => void engineNotices.add(putAwayNotice(e)), onHeldChange: (e) => void engineNotices.add(heldChangeNotice(e)) }), ...(note === undefined ? {} : { note }),
-              }));
-            },
+            spawner: commandSpawner,
             ...(winSpawner === undefined ? {} : { windows: (job: { sessionId: string; bot: string | undefined }) => ({ sandbox: approvedReach(job) }) }),
           }),
           here: () => main.self,
@@ -5645,7 +5653,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const granted = (ctx: BotSessionContext) => ctx.kind === "bot" && managesSettings(side()?.bots.records?.get(ctx.botId));
         const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"]) => {
           if (!granted(ctx) || !broker) return [];
-          return settingsTools({
+          const deps: SettingsTools = {
             bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, granted: () => granted(ctx),
             list: settingsListWire.list, routines: () => side()?.routines,
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
@@ -5655,7 +5663,21 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               if (!app) return { ok: false };
               return mossServer!.ask(app, "app.setupStep", params, 45_000);
             },
-          });
+          };
+          return [...settingsTools(deps), secretsTool(deps, {
+            prompts: secretPrompts, computer: ctx.computer, blocked: () => dangerousDomainsAdded() ?? [],
+            async command(command, variable, value, signal) {
+              const job = { sessionId: ctx.sessionId, bot: ctx.botId, signal };
+              const made = await commandSpawner(job);
+              const spawner = "run" in made ? made : made.spawner;
+              if (signal.aborted || !granted(ctx)) throw Error();
+              return spawner.run({
+                ...privateCommand(command, variable, value), who: { caller: ctx.caller }, cwd: ctx.paths.scratch,
+                env: { PATH: fencedPath(hostOs()), HOME: fence.home, LANG: "en_US.UTF-8", TERM: "dumb" },
+                signal, timeoutMs: 120000, ...(winSpawner ? { shell: "bash", sandbox: approvedReach(job) } : {}),
+              });
+            },
+          })];
         };
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
           // The card of a command outside the sandbox says the person's read rules won't hold for it, when they have some.

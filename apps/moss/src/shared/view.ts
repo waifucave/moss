@@ -84,6 +84,7 @@ export interface MossView {
   setupWaits?: true;
   /** A pairing under way (Settings, Devices), as the engine's steps have it, and how many times the devices changed (the page reads
    *  its list again when this moves). Absent until the person starts a pairing, and until a device changes. */
+  secretPrompts?: import("@waifucave/moss-protocol").SecretPrompt[];
   pairing?: PairingRow;
   devicesRev?: number;
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
@@ -510,6 +511,7 @@ export interface MossBridge {
   setAttachMode?(mode: string): Promise<boolean>;
   /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. Only the host approves.
    *  The joining window shows the words for comparison. The engine's why on a refusal. */
+  submitSecret(request: string, value: string | null): Promise<boolean>;
   pairBegin(): Promise<{ ok: true } | { ok: false; why: string }>;
   pairJoin(code: string): Promise<{ ok: true } | { ok: false; why: string }>;
   pairCancel(): Promise<boolean>;

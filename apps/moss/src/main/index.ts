@@ -1091,6 +1091,10 @@ function wireBridge(): void {
   // it in this window. Nothing here applies either, and there is no call that confirms.
   const pairingPress = (w: BrowserWindow): { ok: false; why: string } | undefined =>
     personPressed(w) ? undefined : { ok: false, why: "Pairing starts only right after your own key press or click." };
+  handle("moss:secret-submit", (w, a) => {
+    if (!personPressed(w) || typeof a.request !== "string" || (a.value !== null && typeof a.value !== "string")) return false;
+    return engine.submitSecret(a.request, a.value);
+  });
   handle("moss:pair-begin", (w) => pairingPress(w) ?? engine.pairBegin());
   handle("moss:pair-join", (w, a) => {
     const code = str(a.code, 4_096);

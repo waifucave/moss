@@ -115,7 +115,24 @@ export const SETTINGS_CHOICE_LISTS = ["models"] as const;
 
 export const SettingsChangedEvent = coreEvent("settings_changed", { computer: ComputerName, ids: z.array(utf16(300, 1)).max(512) });
 
+export const SecretPrompt = z.object({
+  request: z.string().uuid(), bot: BotId, name: utf16(96, 1), purpose: utf16(500, 1), replacing: z.boolean(),
+});
+export type SecretPrompt = z.infer<typeof SecretPrompt>;
+export const SecretPromptsChanged = coreEvent("secret_prompts_changed", {});
+
 export const SETTINGS_LIST_METHODS = {
+  secretPending: defineMethod({
+    name: "secret.pending", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    params: z.object({}), result: z.object({ prompts: z.array(SecretPrompt) }),
+    doc: "Pending private entry cards in conversations. Contains names and purposes only.",
+  }),
+  secretSubmit: defineMethod({
+    name: "secret.submit", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    params: z.strictObject({ request: z.string().uuid(), value: utf16(8192, 1).nullable() }),
+    result: z.object({ saved: z.boolean() }),
+    doc: "Send directly from an entry card to the environment credential store, or null to cancel. Never replay or queue.",
+  }),
   appSetupStep: defineMethod({
     name: "app.setupStep", owner: "J", roles: ["app"], direction: "from-daemon",
     params: z.object({ bot: BotId, provider: utf16(256, 1).optional(), index: z.number().int().min(0).max(31).optional() }),
@@ -150,6 +167,11 @@ export const SETTINGS_LIST_METHODS = {
 } as const;
 
 export const SETTINGS_LIST_EVENTS = {
+  secretPromptsChanged: defineEvent({
+    type: "secret_prompts_changed", owner: "J", roles: ["app", "remote"], schema: SecretPromptsChanged,
+    fixture: { type: "secret_prompts_changed", ts: 1781270000000 },
+    doc: "Read secret.pending again. No card content is in the event.",
+  }),
   settingsChanged: defineEvent({
     type: "settings_changed", owner: "J", roles: ["app", "cli", "remote"], schema: SettingsChangedEvent,
     fixture: { type: "settings_changed", ts: 1781270000000, computer: "Studio", ids: ["computer.level"] },

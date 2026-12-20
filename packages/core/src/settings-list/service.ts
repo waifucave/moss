@@ -234,22 +234,23 @@ export class SettingsList {
   }
 
   /** One change, for this caller, on the environment that owns the setting. */
-  async set(caller: SettingsCaller, p: { computer: string; id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
+  async set(caller: SettingsCaller, p: { computer: string; id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean; secretOnly?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
     const c = this.#find(p.computer);
     if (c.self) return this.setHere(caller, p);
     this.#reachable(c);
-    const r = (await this.#o.request(c.device, "settings.set", { id: p.id, value: p.value, ...(p.byBot ? { byBot: true } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) })) as { entry?: unknown };
+    const r = (await this.#o.request(c.device, p.secretOnly ? "settings.setSecret" : "settings.set", { id: p.id, value: p.value, ...(p.byBot ? { byBot: true } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) })) as { entry?: unknown };
     const entry = SettingsEntry.safeParse(r?.entry);
     if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`);
     return { applied: true, entry: entry.data };
   }
 
   /** One change on this environment. The who-may-change rule (who.ts), the value, then the owning handler. */
-  async setHere(caller: SettingsCaller, p: { id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
+  async setHere(caller: SettingsCaller, p: { id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean; secretOnly?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
     // Judged on the list as it is now (a fresh build), never on a value kept from before.
     const found = (await this.refresh()).find((o) => o.entry.id === p.id);
     if (found === undefined) throw new ContractError("not_found", `There is no setting ${p.id} on ${this.#self().name}`);
     const e = found.entry;
+    if (p.secretOnly && e.kind !== "secret") throw new ContractError("refused", "Choose a secret field.");
     // A cached record can lag a local change. Judge a raise again at its destination.
     if (p.byBot && !p.confirmed && e.id === "computer.level" && changePolicy["computer.level"](e, p.value)) {
       throw new ContractError("refused", "The level changed. Read it again before raising it.");
@@ -296,10 +297,10 @@ export class SettingsList {
 
   /** `settings.set` over the link, from another of the person's environments (its engine already checked its own caller:
    *  the person's press there, from its app, its terminal or a phone paired with it). Judged here as that environment. */
-  peerSet(raw: unknown, from: string): Promise<{ applied: true; entry: SettingsEntry }> {
+  peerSet(raw: unknown, from: string, secretOnly = false): Promise<{ applied: true; entry: SettingsEntry }> {
     const p = PeerSetParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "settings.set takes an id and a value");
-    return this.setHere({ kind: "peer", device: from }, p.data);
+    return this.setHere({ kind: "peer", device: from }, { ...p.data, secretOnly });
   }
 
   async peerChoices(raw: unknown): Promise<{ choices: SettingChoice[] }> {
