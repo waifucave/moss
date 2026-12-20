@@ -741,6 +741,14 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     const only = process.env.MOSS_RENDER_SCENES;
     const readme = only !== undefined && only.startsWith("readme-");
     /** A real press (the window's own input events, as a person's click) on the first element that matches `selector`, brought into view; false when there is none. */
+    // Cross-process frames do not receive Electron's sendInputEvent mouse
+    // path. Use Chromium input only on the offscreen unpackaged fixture.
+    const pairInput = async (type: "mouseMoved" | "mousePressed" | "mouseReleased", point: { x: number; y: number }) => {
+      if (app.isPackaged || !win.webContents.isOffscreen() || !only?.startsWith("pair-")) throw new Error("Pairing input needs the offscreen fixture");
+      const input = win.webContents.debugger;
+      if (!input.isAttached()) input.attach("1.3");
+      await input.sendCommand("Input.dispatchMouseEvent", { type, ...point, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+    };
     const pressOn = async (selector: string): Promise<boolean> => {
       const at = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => null) as { x: number; y: number } | null;
       if (at === null) return false;
@@ -828,9 +836,9 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
                 const r = document.querySelector(".messages iframe[data-card-frame]")?.getBoundingClientRect();
                 return r && { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
               })()`) as { x: number; y: number } | undefined;
-              win.webContents.sendInputEvent({ type: "mouseMove", x: 2, y: 2 });
+              await pairInput("mouseMoved", {x: 2, y: 2});
               await sleep(150);
-              if (point) win.webContents.sendInputEvent({ type: "mouseMove", ...point });
+              if (point) await pairInput("mouseMoved", point);
               await sleep(6300);
               const same = first && !first.detached && first.routingId === sealed()?.routingId && first.processId === sealed()?.processId;
               const ready = same && await first.executeJavaScript(
@@ -1004,12 +1012,12 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             })()`);
             if (box && button) {
               const point = {x:Math.round(box.x + button.x), y:Math.round(box.y + button.y)};
-              win.webContents.sendInputEvent({ type: "mouseMove", ...point });
+              await pairInput("mouseMoved", point);
               await sleep(1200);
               const from = o.logLines.length;
-              win.webContents.sendInputEvent({ type: "mouseDown", ...point, button: "left", clickCount: 1 });
+              await pairInput("mousePressed", point);
               await sleep(80);
-              win.webContents.sendInputEvent({ type: "mouseUp", ...point, button: "left", clickCount: 1 });
+              await pairInput("mouseReleased", point);
               await sleep(800);
               const lines = o.logLines.slice(from);
               const uncovered = lines.some(l => l.includes("fresh report uncovered"));
