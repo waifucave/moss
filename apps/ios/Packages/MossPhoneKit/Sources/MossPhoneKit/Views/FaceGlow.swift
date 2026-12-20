@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The body-only fill in docs/bot-materials.md. The caller has already applied the pose.
-struct FaceGlow {
+struct FaceGlow: Sendable {
     let colors: [Int]
     let locations: [CGFloat] = [0, 0.58, 1]
     let center = CGPoint(x: 0.57, y: 0.38)

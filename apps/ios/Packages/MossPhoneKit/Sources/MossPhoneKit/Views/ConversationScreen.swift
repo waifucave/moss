@@ -250,7 +250,7 @@ public struct ConversationScreen: View {
                             // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                             .id(q.callId)
                     } else {
-                        ComposerView(model: model, placeholder: model.placeholder)
+                        ComposerView(model: model, placeholder: topBot.map { "Message " + $0.name } ?? model.placeholder)
                     }
                 }
                 // Nothing of our own behind the composer: the system's soft bottom edge effect softens what passes under it.
@@ -304,7 +304,7 @@ public struct ConversationScreen: View {
     }
 
     private var speaker: String {
-        if case .bot(let b) = model.source { return b.name }
+        if let bot = topBot { return bot.name }
         if case .session(let s) = model.source { return AgentLook.of(s.backend).name }
         return ""
     }
@@ -314,7 +314,7 @@ public struct ConversationScreen: View {
         let model = self.model
         // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
         var accent: String? = nil
-        if case .bot(let b) = model.source { accent = CardPalette.botAccent(name: b.name, face: b.face) }
+        if let b = topBot { accent = CardPalette.botAccent(name: b.name, face: b.face) }
         return ReplyInterfaceContext(newestReplyID: model.messages.last { $0.role == .bot || $0.role == .agent }?.id,
                                   running: model.isRunning, canPress: model.canPress,
                                   send: { await model.sendPress($0) }, accent: accent)
