@@ -610,9 +610,17 @@ for (const [id, label] of presses) {
 const focusEdges = new Set(await page.$$eval("[data-story] [data-focus-edge]", (els) => els.map((e) => e.closest("[data-story]").getAttribute("data-story"))));
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
 console.log(`${ids.length} stories`);
-
 // CI shares the work between legs (MOSS_GALLERY_SHARD=i/n, shard.mjs): this run shoots and checks only the (theme, story) pairs it owns.
 const shard = parseShard(process.env.MOSS_GALLERY_SHARD);
+if (shard.index === 1) {
+  const timings = await page.locator('[data-story="materials/idle"] canvas').evaluate(canvas => {
+    canvas.dispatchEvent(new Event("measure-materials"));
+    if (!canvas.dataset.timings) throw new Error("Missing material frame measurements");
+    return canvas.dataset.timings;
+  });
+  console.log(`Animated bot materials, median microseconds per frame: ${timings}`);
+}
+
 const themes = ["light", "dark"];
 let shotCount = 0;
 const startedAt = Date.now();

@@ -89,12 +89,15 @@ describe("this environment's list", () => {
   test("a paired phone and the CLI can set just the material through settings", async () => {
     const w = world();
     w.sources.botsHere = async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }];
-    for (const caller of [phone, cli]) {
-      await w.list.set(caller, { computer: "Studio", id: "bot:pip.material", value: "glow" });
+    for (const material of ["flat", "glow", "clay", "glass", "fold"]) {
+      for (const caller of [phone, cli]) {
+        await w.list.set(caller, { computer: "Studio", id: "bot:pip.material", value: material });
+      }
+      const edit = { method: "bot.edit", params: { id: "pip", patch: { face: { material } } } };
+      expect(w.calls.filter((c) => c.method === "bot.edit").slice(-2)).toEqual([edit, edit]);
     }
-    const edit = { method: "bot.edit", params: { id: "pip", patch: { face: { material: "glow" } } } };
-    expect(w.calls.filter((c) => c.method === "bot.edit")).toEqual([edit, edit]);
-    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.material", value: "glass" }))).code).toBe("invalid");
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.material", value: "unknown" }))).code).toBe("invalid");
+    expect(w.calls.filter((c) => c.method === "bot.edit")).toHaveLength(10);
   });
 
   test("a phone changes only listed face traits and the app reads the saved choices", async () => {
