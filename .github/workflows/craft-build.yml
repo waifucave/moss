@@ -295,6 +295,18 @@ jobs:
           nl -ba .craft-work/libs/crates/ui-contract/src/runtime/env/tokens.rs | sed -n '35,125p'
           echo "--suite-seeds"
           grep -n 'accent\|neutral' .craft-work/libs/crates/theme/src/builtins.rs | head -20
+      - name: PdfCraft of_theme and concrete accent (follow-up 14)
+        if: inputs.targets == 'b2-look-pdf14'
+        run: |
+          set -uo pipefail
+          set +e
+          bun scripts/craft/prepare.ts fetch --editor pdfcraft --into .craft-work
+          echo "--of-theme"
+          grep -rn 'fn of_theme' -A 30 .craft-work/libs/crates/ui-contract/src --include='*.rs' | head -50
+          echo "--resolve-concrete"
+          grep -n 'fn resolve_concrete' -A 45 .craft-work/libs/crates/theme/src/resolve.rs | head -65
+          echo "--derive-accent"
+          nl -ba .craft-work/libs/crates/theme/src/derive.rs | sed -n '110,175p'
       - name: VectorCraft alt hint
         if: inputs.targets == 'b2-look-vector'
         run: |
