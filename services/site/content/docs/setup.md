@@ -24,7 +24,7 @@ The guide lists the model providers that MOSS's model plugins offer, with a **Se
 
 A provider you have added shows **Added**. You can add more than one. **Next** goes on once one is added.
 
-Claude subscriptions can't be used in MOSS. An Anthropic Console sign-in, billed to your API account, can.
+For Anthropic’s built-in model provider, use an Anthropic API key. A Claude subscription won’t work here.
 
 ### Step 2: your default model
 

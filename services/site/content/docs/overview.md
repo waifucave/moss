@@ -29,7 +29,7 @@ Each app carries a copy of the engine. With both installed, they share one.
 
 A bot is someone you talk to. Each has:
 
-- **A face**, made from its name. The same name always makes the same face, and the face shows what the bot is doing: thinking, working, needing you, done, asleep.
+- **A [face](/docs/faces/)** that shows what the bot is doing. Its name sets the starting look. You can change the shape, colour, eyes, temper and material.
 - **One conversation**, which goes on as long as the bot does. Your message interrupts whatever it is doing.
 - **A memory**, a folder of notes it keeps for itself.
 - **Routines**, jobs it runs on a schedule or when something happens.
@@ -70,7 +70,7 @@ The first release brings both apps to macOS, Windows and Linux at the same time:
 
 | System | Version | Chips |
 | :- | :- | :- |
-| macOS | 27 or later | Apple silicon |
+| macOS | 26 or later | Apple silicon |
 | Windows | 11 | x64 |
 | Linux | Ubuntu 26.04 LTS, current Fedora | x64 and arm64 |
 
@@ -80,7 +80,7 @@ MOSS is for people 13 and older.
 
 **Not in the first release:**
 
-- **Controlling your screen.** Clicking and typing in your apps comes later, as a plugin. A bot's own browser, which works in the background, is in.
+- **Computer use on Windows and Linux.** The OpenSky computer use plugin works on Apple silicon Macs. It needs Accessibility and Screen Recording permission.
 - **Taking over a bot's screen.** In the first release you can watch it, not drive it.
 - **Bots together in one conversation.** Each conversation is you and one bot; bots work together by messaging each other.
-- **The phone apps.** MOSS and MOSS Code for iPhone and Android are being built now, on their own schedule: the desktop release doesn't wait for them.
+- **The [phone apps](/docs/phones/).** On iPhone and Android, use MOSS for bots and MOSS Code for coding sessions. They connect to your own running environments.

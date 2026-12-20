@@ -21,7 +21,7 @@ A card says who wants to do what, on which environment, and what exactly you're 
 
 ## The levels
 
-The level says how much a bot may do on its own on an environment. You set it for each environment in **Settings**, under **Approval level**, and changing it asks you on a card first. Every bot gets the same level: it depends on the environment, never on which bot is acting.
+The level sets what bots may do on an environment. Open **Settings** → **Approval level** and check the environment’s name. Choosing **Fully automatic** in the app asks for confirmation on the device you’re using, including a paired phone. The level applies to all bots on that environment.
 
 | Level | Reads and searches | Changes files | Runs commands, opens pages | Deletes, buys |
 | :- | :- | :- | :- | :- |

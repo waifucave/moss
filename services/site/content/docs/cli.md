@@ -26,6 +26,20 @@ Run `moss login` for ChatGPT and open the link it prints. For an API key, run `m
 
 Use a provider name like `deepseek`, a child plugin ID like `moss/model-deepseek`, or `plugin:<id>` for a top-level plugin.
 
+## Read and change settings
+
+Start MOSS, then run `moss settings` to list settings by environment. Copy the ID at the start of the row you want. A row marked *[shown only]* is read-only. For a row marked *[asks]*, some choices need confirmation. For example, the terminal asks before switching another environment to **Fully automatic**.
+
+| Command | What it does |
+| :- | :- |
+| `moss settings list --on Studio` | Lists just the settings on the environment named Studio. |
+| `moss settings get <id>` | Shows the value and any help for that setting. |
+| `moss settings choices models` | Lists model values and names. |
+| `moss settings set <id> <value>` | Changes a setting on this environment. |
+| `moss settings set <id>` | For a secret, prompts for the key without displaying it. |
+
+Add `--on Studio` to read or change a setting there. If a row says to make the change on that environment, open a terminal there.
+
 ## Devices
 
 Use `moss device list` to see names. Pair with `moss device pair` on one environment and `moss device pair --join` on the other. Follow the prompts on both.

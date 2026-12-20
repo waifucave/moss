@@ -68,7 +68,7 @@ A setup guide walks you through three steps. [Adding a model provider](/docs/set
 
 {{picture moss-setup "Step 1 of 3 of MOSS's setup guide: Welcome to MOSS. MOSS needs a model to talk to. Add a provider: sign in to a subscription you have, or paste an API key. A search field and a list of providers: Codex, Grok, OpenAI, Anthropic, Google Gemini API, OpenRouter, xAI." "Step 1: add a provider."}}
 
-Claude subscriptions can't be used in MOSS. An Anthropic Console sign-in, billed to your API account, can.
+For Anthropic’s built-in model provider, use an Anthropic API key. A Claude subscription won’t work here.
 
 **2. Pick your default model.** Your bots use this model unless you pick another for one of them in its settings. If you added one provider, its model is already chosen, and you can change it. If you added several, you pick.
 

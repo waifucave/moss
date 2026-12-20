@@ -11,17 +11,17 @@ A routine runs a bot with saved instructions when something happens: a time come
 
 Ask the bot in your own words: *"Every weekday at 9, sort my Downloads folder and tell me what you moved."* It writes the routine for itself and tells you.
 
-Each run happens in a side thread of the bot, so it never gets in the way of your conversation. When it's done, its short report goes to the bot as a notification only the bot sees — not to you — and the bot tells you about it in its own words, briefly. Losing detail in that telling isn't a problem: the report stays in the bot's context, so it can answer from it if you ask. Only if the bot can't write it up — its conversation stopped, or its reply failed — do you get the raw result, titled with the routine's name, as before.
+## Reports and quiet runs
 
-A routine can also stay quiet. If a run finds nothing you need to know, there is nothing to tell: put that wish in its instructions ("If nothing new was found, don't reply at all"), and the bot ends its turn with no message — nothing appears in the conversation, and no line says "nothing new". The run is still there to open from the side panel, and the bot keeps the report in its context, so it can still answer "did the watch run today?".
+Each run has its own thread. The bot gets the report and writes a message in your conversation. If the bot cannot write that message, you get the original result under the routine’s name.
 
-If a run fails, the bot is told it failed and why, and tells you plainly.
+For a quiet run, include a condition in the instructions. Try *“Check the release notes every morning. If there’s no new version, don’t reply.”* The bot can stay silent. You can still open the run in the side panel or ask the bot what it found.
 
 ## In the side panel
 
 Open the bot's side panel, from the button at the top right of its conversation. **Routines** lists each one with its schedule and its state: *On*, *Paused*, or *Waiting for your OK* (for a raised level, below). A routine copied to a second environment with the same id shows *A copy: paused* there, and MOSS asks you which one runs.
 
-- **Run now** starts it at once. The bot tells you about it in the conversation when it's done.
+- **Run now** starts it at once. A quiet run can finish without a message.
 - **Pause** and **Resume** stop and restart its triggers.
 - **Edit** changes its name, its schedule, what it does and the model its runs go on.
 
@@ -45,7 +45,7 @@ Read my inbox and post a short brief.
 - `level` is optional: the routine's own [approval level](/docs/approvals/), one of `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic` (below).
 - `timezone` is optional, such as `Europe/London`: the zone its schedule is read in.
 - `missed` is what happens to runs missed while the environment was off: `run-once` (the default) runs one of them when it's back, `skip` drops them.
-- `model` is optional: the model its runs go on — a stronger or a weaker one than the bot's own, if you (or the bot, when it makes the routine) would rather this job ran on it. `effort` goes with it. Without them, runs use the bot's own model and effort. If the named model isn't available when a run starts, the run falls back to the bot's own model and the bot's report to you says so in a line.
+- `model` and `effort` are optional. By default, the routine uses the bot’s model and effort. To use a different model for this job, choose it under **Edit** or put its full ID in `model`. If it’s unavailable, the run uses the bot’s model and the report says so.
 - Everything after the second `---` is the instructions.
 
 MOSS adds an `id` line when it first reads a file without one. Keys never go in the file.

@@ -16,9 +16,10 @@ Say hello, or give her a job straight away.
 1. Press **+** at the top of the list of bots.
 2. Type a name.
 3. Pick the model it should use, from the ones you have set up.
-4. Press **Make**.
+4. Choose **Flat** or **Glow** for the material.
+5. Press **Make**.
 
-The bot's face is made from its name when you make it: a shape, a colour, a pair of eyes and a temper. It keeps those four, on every environment, even if you rename it. If you'd like a different look, you can change any of the four in the bot's settings.
+The name gives the bot its first face. You can [change its look](/docs/faces/) later, including from your phone.
 
 A new bot uses your default model unless you pick another. If no model is set up yet, MOSS says so, and you add one in Settings first.
 
@@ -42,9 +43,9 @@ Before a bot does something its level doesn't let it do alone, such as deleting 
 
 ## Give it a routine
 
-Ask in your own words: *"Every weekday at 9, sort my Downloads folder and tell me what you moved."* The bot writes itself a routine. Each time it runs, it works in a side thread of its own, so it never gets in the way of your conversation, and posts a short result into the conversation when it's done.
+Ask *“Every weekday at 9, sort my Downloads folder. Tell me what you moved. If nothing moved, don’t reply.”* The [routine](/docs/routines/) runs in its own thread. The bot reads the report and can write a summary or stay quiet.
 
-A routine can also start when a webhook arrives. A routine runs at the level of the environment it runs on, unless you OK a higher one when the bot asks.
+A routine can also start when a webhook arrives. It uses the environment’s approval level unless you set one for the routine. A higher level needs your approval.
 
 ## The side panel
 
@@ -64,7 +65,7 @@ You can read everything a bot keeps in its settings, on the **Memory** tab. To c
 
 ## Its settings
 
-Open a bot's settings from the side panel's settings button, the settings button at the top of its conversation, or a right click on it in the list. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Face**: the bot's name, and the shape, colour, eyes and temper of its face, the bot drawn beside them. Then come MOSS's own tabs: **Model**, **Visual answers**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
+Open a bot's settings from the side panel's settings button, the settings button at the top of its conversation, or a right click on it in the list. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Face**: the bot's name, and the shape, colour, eyes, temper and material of its face, the bot drawn beside them. Then come MOSS's own tabs: **Model**, **Visual answers**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
 
 **Effort.** On the **Model** tab, below the model, an **Effort** choice shows when the model the bot runs on (its own, or your default model) offers effort levels. **Model's default** leaves it to the model, and names the level that means. When you switch to a model that doesn't offer the effort you picked, the effort goes back to the model's default.
 
