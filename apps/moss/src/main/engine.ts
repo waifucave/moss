@@ -1418,6 +1418,9 @@ export class MossEngine {
     }
     const listed = await this.read<{ computers: { computer: string; self: boolean; entries: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] }>("devices", "settings.list", {});
     const attachEntry = attachModeOf(listed);
+    const phoneAlerts = listed?.computers?.find(c => c.self)?.entries?.flatMap(e =>
+      e.id.startsWith("push.") && !e.id.startsWith("push.session.") && e.change === "yes" && typeof e.value === "boolean"
+        ? [{ id: e.id, title: e.title, help: e.help, value: e.value }] : []);
     return {
       account: account === undefined ? "waiting" : { signedIn: account.signedIn, ...(account.user?.name !== undefined ? { name: account.user.name } : {}), ...(account.user?.email !== undefined ? { email: account.user.email } : {}) },
       signIns,
@@ -1425,6 +1428,7 @@ export class MossEngine {
         ...(c.state !== undefined && c.state !== "online" ? { screenUnavailable: "Offline" as const } : c.hasDisplay === false ? { screenUnavailable: "No display" as const } : {}) })),
       devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis === true ? { here: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}) })),
       attach: attachEntry ?? "waiting",
+      ...(phoneAlerts?.length ? { phoneAlerts } : {}),
     };
   }
 
@@ -1547,7 +1551,14 @@ export class MossEngine {
   }
 
   /** Keeps one switch in the notifier's own field. A change the engine puts on a card isn't kept yet: it says so. */
-  async setNotification(key: NotificationKey, on: boolean): Promise<{ ok: true } | { ok: false; why: string }> {
+  async setNotification(key: NotificationKey | `push.${string}`, on: boolean): Promise<{ ok: true } | { ok: false; why: string }> {
+    if (key.startsWith("push.")) {
+      const listed = await this.ask<NonNullable<Parameters<typeof attachModeOf>[0]>>("settings.list", {});
+      const mine = listed?.computers?.find(c => c.self);
+      if (!mine?.entries?.some(e => e.id === key && e.change === "yes" && typeof e.value === "boolean")) return { ok: false, why: "That notification setting is unavailable." };
+      const saved = await this.act<{ applied: boolean }>("settings.set", { computer: mine.computer, id: key, value: on }, "Saving phone notifications");
+      return saved.ok && saved.value.applied ? { ok: true } : { ok: false, why: "The notification setting wasn't saved." };
+    }
     const r = await this.act<{ applied: boolean }>("plugin.settings.set", { id: NOTIFIER, key, value: on }, "Saving the notification setting");
     if (!r.ok) return r;
     return r.value.applied ? { ok: true } : { ok: false, why: "Look for the card to confirm it." };

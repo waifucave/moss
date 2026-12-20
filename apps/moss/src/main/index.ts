@@ -1075,7 +1075,8 @@ function wireBridge(): void {
   // The notifier's switches: read when the page asks; a flip is the person's own press.
   handle("moss:notifications", () => engine.notifications());
   handle("moss:set-notification", (w, a) => {
-    const key = (NOTIFICATION_KEYS as readonly unknown[]).includes(a.key) ? (a.key as NotificationKey) : undefined;
+    const key = (NOTIFICATION_KEYS as readonly unknown[]).includes(a.key) ? (a.key as NotificationKey)
+      : typeof a.key === "string" && a.key.startsWith("push.") && a.key.length <= 300 ? a.key as `push.${string}` : undefined;
     if (key === undefined || typeof a.on !== "boolean" || !personPressed(w)) return { ok: false as const, why: "A notification setting changes only right after your own key press or click." };
     return engine.setNotification(key, a.on);
   });

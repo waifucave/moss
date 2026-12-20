@@ -19,6 +19,7 @@ export interface Env {
   /** The `aud` an account token must carry for this service. */
   PUSH_AUDIENCE: string;
 
+  FCM_SERVICE_ACCOUNT?: string;
   APNS_KEY_ID: string;
   APNS_TEAM_ID: string;
   /** The iOS apps' bundle ids, one per phone app: MOSS's and MOSS Code's. A push to a phone of an app goes under that app's

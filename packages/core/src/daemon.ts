@@ -169,6 +169,8 @@ import { pluginBotSettings } from "./bots/plugin-bot-settings";
 import { appearancePlugins, pluginUi } from "./plugin-host/ui";
 import { registryEvents } from "./plugin-host/registry-events";
 import { uiSettingsMethods } from "./plugin-host/ui-settings";
+import { PhoneAlerts } from "./notify/phone-push";
+import type { PhonePush } from "@waifucave/moss-protocol";
 import { CoreNotices } from "./notify/core-updates";
 import { notifyLayerMethods, notifyMuteMethods, NotifyService, type DesktopPort } from "./notify/service";
 import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, pluginRegistryMethods, removeForSync, type ComponentInstallDoor } from "./plugin-host/registry-methods";
@@ -4026,6 +4028,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // G1: the one settings list. Its reads and changes call this engine's own handlers as the person's app here; its record
   // stream and link methods come up with the links and this environment's node (`linksUp` below).
   const settingsListWire = settingsListWiring({
+    alerts: {
+      ready: () => phoneAlerts.ready(),
+      sessions: () => {
+        const host = daemonParts?.bots?.host;
+        if (!host) return [];
+        return host.botlessIds(8, 8).flatMap(id => {
+          const session = host.get(id);
+          return session?.kind === "coding" && !session.archived ? [{ id, title: session.title || id }] : [];
+        });
+      },
+      values: () => settings?.phoneAlerts ?? {},
+      set: async (key, value) => writeSettings(s => ({ ...s, phoneAlerts: { ...s.phoneAlerts, [key]: value } })),
+    },
     appearance: () => partsRegistry === undefined ? [] : appearancePlugins(partsRegistry.registry),
     defaultModel: () => modelsDeps.defaultModel?.(),
     toolRows: () => {
@@ -4628,6 +4643,18 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // starts with the parts, after the links), so a key registered on the app's first tries is in place before any card.
   // A replacement (a hand-over from the current key) shows its change card on the parts' broker once it is up.
   let ownDevices: FileDeviceRegistry | undefined;
+  const phoneAlerts = new PhoneAlerts({
+    preferences: () => settings?.phoneAlerts ?? {}, changed: () => settingsListWire.settingsChanged(),
+    store: contractSecrets, registry: () => ownDevices, account: () => daemonLinks?.account,
+    device: () => liveDeviceId, front: app => mossServer?.surfaces.router.front(app) ?? false,
+  });
+  let stopPresence: (() => void) | undefined;
+  mossServer.surfaces.router.watchFront(() => phoneAlerts.presenceChanged());
+  mossLaneHandlers["phone.push"] = async (conn, params) => {
+    if (conn.role !== "remote" || conn.caller.kind !== "user" || !conn.caller.device) return { v: 1, status: "off" };
+    try { return await phoneAlerts.state(conn.caller.device, params as PhonePush); }
+    catch { return { v: 1, status: "setup" }; }
+  };
   let peerFilesKeeper: PeerFilesKeeper | undefined;
   // Lane RT: one answer key per (device, program) (`device.programKey.set`); MOSS Code's is the device's single key.
   const programKeys = new ProgramKeyTable({
@@ -5392,7 +5419,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         });
         // The core's own updates for the notifiers (a bot's message, an agent's report, a routine's result, a card or a
         // question that waits), through the notify service (`notify/core-updates.ts`).
-        const notices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, log: (line) => console.error(line) });
+        const notices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview) => { void phoneAlerts.notify(u, preview).catch(() => {}); }, log: (line) => console.error(line) });
         return () => { offBots(); offEnded(); notices?.close(); };
       },
       registry: registry,
@@ -6154,6 +6181,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     settingsSync = undefined;
     iconSync?.stop();
     iconSync = undefined;
+    stopPresence?.();
+    stopPresence = undefined;
     settingsListWire.linksDown();
     stopOriginAnnounce?.();
     stopOriginAnnounce = undefined;
@@ -6304,6 +6333,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       startingUntil: partsBroker,
       onRegistry: (r) => {
         ownDevices = r;
+        r.watch(change => {
+          if (change.type === "revoked") void phoneAlerts.remove(change.id).catch(() => {});
+        });
         // What paired computers' tool calls saved here stays small: swept at start and slowly after, and an unpaired computer's folder goes.
         peerFilesKeeper?.stop();
         peerFilesKeeper = new PeerFilesKeeper({ home: mossHome, log: (line) => console.error(line) });
@@ -6320,6 +6352,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...(opts.links ?? (typeof __MOSS_TEST_BUILD__ === "string" ? testBuildLinks(process.env, true, process.platform === "darwin" ? "macos" : "linux") : undefined) ?? {}),
     });
     daemonLinks = started;
+    void phoneAlerts.sweep().catch(() => {});
+    started.account?.watch(() => { void phoneAlerts.sweep().catch(() => {}); });
     console.error(`[parts] the links part is up (${started.links ? "with links" : "local-only"}); waiting for the plugin registry`);
     if (partsStopping) return void (await closeStarted());
     if (!started.links) {
@@ -6327,6 +6361,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return void (await pluginsStarted);
     }
     const links = started.links;
+    stopPresence = phoneAlerts.share(links.transport);
     if (opts.cloudJoin !== undefined) startCloudJoin(links, opts.cloudJoin.dir);
     // The sign-ins: to the same computers, one of them renewing each (lead L12, sync/refresher.ts); never fatal.
     try {

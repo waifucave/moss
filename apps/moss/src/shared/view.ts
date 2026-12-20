@@ -344,6 +344,7 @@ export interface PluginRow {
 
 /** MOSS's own Settings (spec §6.10, R8): each section is the engine's data, or "waiting" while its piece isn't served. */
 export interface SettingsView {
+  phoneAlerts?: { id: string; title: string; help?: string; value: boolean }[];
   account: { signedIn: boolean; name?: string; email?: string } | "waiting";
   /** The keys and sign-ins of the plugins that have any (models, voices): their state, never a key. */
   signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
@@ -507,7 +508,7 @@ export interface MossBridge {
    *  them): none when the engine has no such plugin. */
   notifications(): Promise<NotificationSwitches | { waiting: true }>;
   /** A person's flip of one switch; main takes it only right after their own press. The engine's why when it isn't kept. */
-  setNotification(key: NotificationKey, on: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
+  setNotification(key: NotificationKey | `push.${string}`, on: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A computer's approval level: the engine raises a sealed card (a sensitive change), which the router places here. */
   setLevel(computer: string, level: string): Promise<boolean>;
   /** How agents reach other environments (`computers.mode`, through the one settings list): the person's own pick in

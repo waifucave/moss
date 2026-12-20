@@ -1,27 +1,56 @@
-// Firebase Cloud Messaging, for Android phones' MOSS and MOSS Code apps. Not configured: no FCM credentials exist yet, so a
-// target of this kind is accepted in shape and refused at registration (`not_configured`), and nothing is ever sent to one.
-// When the credentials exist, `fcmConfig` returns them from the environment together with the sender that uses them (the
-// way `apns.ts` has `ApnsConfig` and `sendApns`), and the refusal in index.ts lifts with it.
-//
-// The shape is the existing kinds': a registration token the phone's app holds, and the phone app it belongs to (a token is
-// one Firebase app's, as an APNs token is one bundle id's).
+// HTTP v1. Only paired, signed targets receive high-priority data messages.
 import type { PushApp } from "../../../packages/protocol/src/push-routing";
+import { b64u, fromB64, utf8 } from "../../shared/encoding";
 import type { Env } from "./env";
+import type { Sealed, SendOutcome } from "./apns";
+import { pushTimeoutMs } from "./env";
 
-export interface FcmTarget {
-  /** The app's FCM registration token. */
-  token: string;
-  app: PushApp;
-}
-
-/** What a registration token looks like: URL-safe characters and the `:` of its id, a hundred characters or more. */
+export interface FcmTarget { token: string; app: PushApp }
 export const FCM_TOKEN_RE = /^[A-Za-z0-9_:-]{100,4096}$/;
+interface FcmConfig { project_id: string; client_email: string; private_key: string }
 
-export interface FcmConfig {
-  projectId: string;
+export function fcmConfig(env: Env): FcmConfig | null {
+  try {
+    const c = JSON.parse(env.FCM_SERVICE_ACCOUNT ?? "") as FcmConfig;
+    return /^[a-z][a-z0-9-]{4,29}$/.test(c.project_id) && c.client_email && c.private_key ? c : null;
+  } catch { return null; }
 }
 
-/** The FCM credentials, or null while there are none (always, for now). */
-export function fcmConfig(_env: Env): FcmConfig | null {
-  return null;
+const oauth = "https://oauth2.googleapis.com/token";
+let cached: { email: string; until: number; access: string } | undefined;
+
+async function accessToken(config: FcmConfig, now: number, timeout: number): Promise<string> {
+  if (cached?.email === config.client_email && now < cached.until) return cached.access;
+  const iat = Math.floor(now / 1000);
+  const claims = { iss: config.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging", aud: oauth, iat, exp: iat + 3600 };
+  const input = b64u(utf8(JSON.stringify({ alg: "RS256", typ: "JWT" }))) + "." + b64u(utf8(JSON.stringify(claims)));
+  const der = fromB64(config.private_key.replace(/-----(BEGIN|END) PRIVATE KEY-----/g, ""));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, utf8(input));
+  const assertion = input + "." + b64u(new Uint8Array(signature));
+  const response = await fetch(oauth, {
+    method: "POST", signal: AbortSignal.timeout(timeout), redirect: "manual",
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
+  });
+  const result = await response.json<{ access_token?: string; expires_in: number }>();
+  if (!response.ok || !result.access_token) throw new Error("FCM unavailable");
+  cached = { email: config.client_email, until: now + (result.expires_in - 60) * 1000, access: result.access_token };
+  return cached.access;
+}
+
+export async function sendFcm(env: Env, target: FcmTarget, sealed: Sealed | undefined, now: number): Promise<SendOutcome> {
+  const config = fcmConfig(env);
+  if (!config || !sealed) return { ok: false, gone: false, status: 0, reason: "not_configured" };
+  const timeout = pushTimeoutMs(env);
+  const access = await accessToken(config, now, timeout);
+  const response = await fetch("https://fcm.googleapis.com/v1/projects/" + config.project_id + "/messages:send", {
+    method: "POST", signal: AbortSignal.timeout(timeout), redirect: "manual",
+    headers: { authorization: "Bearer " + access, "content-type": "application/json" },
+    body: JSON.stringify({ message: { token: target.token, data: sealed, android: { priority: "HIGH", ttl: "86400s" } } }),
+  });
+  if (response.ok) return { ok: true };
+  if (response.status === 401) cached = undefined;
+  const error = await response.json<{ error?: { details?: { errorCode?: string }[] } }>().catch(() => null);
+  const gone = error?.error?.details?.some(d => d.errorCode === "UNREGISTERED") === true;
+  return { ok: false, gone, status: response.status, reason: "fcm" };
 }

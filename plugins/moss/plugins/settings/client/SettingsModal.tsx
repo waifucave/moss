@@ -662,6 +662,11 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "notifications":
       return (
         <>
+          {values.phoneAlerts?.map(e => (
+            <Row key={e.id} label={e.title} help={e.help}>
+              <Toggle label={e.title} on={e.value} path={e.id} onChange={v => onChange(e.id, v)} />
+            </Row>
+          ))}
           <Row label={S.notifyNeedsYou} help={S.notifyNeedsYouDetail}>
             <Toggle label={S.notifyNeedsYou} on={values.notifications.needsYou} onChange={(v) => onChange("notifications.needsYou", v)} path="notifications.needsYou" />
           </Row>

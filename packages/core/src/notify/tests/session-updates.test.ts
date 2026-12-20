@@ -48,13 +48,25 @@ function world(phones: PairedPhone[] = PHONES) {
     grants: () => ["devices.read"],
   });
   const host = new DurableSessionHost({ home, clock, approvals, warn: () => {} });
-  const notices = new CoreNotices({ host, sink: service });
+  const previews: { kind: string; text?: string }[] = [];
+  const notices = new CoreNotices({ host, sink: service, phone: (update, text) => previews.push({ kind: update.kind, text }) });
   cleanups.push(() => { notices.close(); service.close(); rmSync(home, { recursive: true, force: true }); });
   const open = (spec: SessionSpec) => { const driver = new FakeSessionDriver(); host.open(spec, driver); return driver; };
   const user = (id: string, text = "go") => host.sendUser(id, { text, device: "phone0000000000000", sentAt: clock.now(), clientMessageId: `m-${text}-${clock.now()}` });
   const settle = async () => { await flush(); await new Promise((r) => setTimeout(r, 5)); };
-  return { host, clock, approvals, heard, cleared, open, user, settle };
+  return { host, clock, approvals, heard, cleared, open, user, settle, previews };
 }
+
+test("a reply to the person's own message reaches the private preview path only", async () => {
+  const w = world();
+  const driver = w.open({ id: "b_luna", kind: "bot", bot: "luna", computer: "Studio" });
+  await w.user("b_luna");
+  await w.settle();
+  driver.end({ text: "Ready to read" });
+  await w.settle();
+  expect(w.heard).toEqual([]);
+  expect(w.previews).toEqual([{ kind: "message", text: "Ready to read" }]);
+});
 
 const CODING: SessionSpec = { id: "s_code", kind: "coding", computer: "Studio", root: "home/Studio/project1" };
 const QUESTION = { type: "question_asked", callId: "q1", questions: [{ question: "Which folder?", header: "Folder", options: [{ label: "a" }, { label: "b" }], multiSelect: false }] };

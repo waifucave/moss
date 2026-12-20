@@ -23,10 +23,9 @@
 // stopped, no finish of an agent a bot or a routine started (its report reaches the bot's conversation, which pushes it to the
 // MOSS phones above), and nothing for a side thread (a routine's run: its result reaches the bot's conversation).
 //
-// A turn the user started in a bot is not announced (they are waiting for it, and the app shows it), nor are the turns an
+// A user-started reply is for the sealed phone path alone when away. Plugins hear no preview. Nor are the turns an
 // agent's report starts (its own kind said it). A turn that ends having said nothing (a routine's report the bot
-// deliberately left quiet: nothing for the person in it) announces no message either. No text of any message, card or
-// question is read beyond whether a turn said anything at all.
+// deliberately left quiet: nothing for the person in it) announces no message either.
 import type { Unsubscribe } from "../contracts/common";
 import type { SessionKind, SessionView } from "@waifucave/moss-protocol";
 import type { SessionHost, SessionRecord } from "../contracts/session-host";
@@ -76,6 +75,7 @@ interface Followed {
   turnStartedAt?: number;
   /** Whether the running turn has said anything visible (an assistant text or delta with words in it). */
   said?: boolean;
+  preview?: string;
   /** Whether the end of a turn here is announced (a coding session or an agent the person started). */
   finishes: boolean;
   cards: number;
@@ -86,7 +86,7 @@ export class CoreNotices {
   readonly #followed = new Map<string, Followed>();
   readonly #offWatch: Unsubscribe;
 
-  constructor(private readonly o: { host: Pick<SessionHost, "watch" | "list" | "subscribe">; sink: CoreNoticeSink; log?: (line: string) => void }) {
+  constructor(private readonly o: { host: Pick<SessionHost, "watch" | "list" | "subscribe">; sink: CoreNoticeSink; phone?: (update: Parameters<CoreNoticeSink["core"]>[0], preview?: string) => void; log?: (line: string) => void }) {
     this.#offWatch = o.host.watch((view) => this.#view(view));
     for (const kind of ["bot", "coding", "agent"] as const) for (const view of o.host.list({ kind })) this.#view(view);
   }
@@ -100,6 +100,11 @@ export class CoreNotices {
   /** The update's own words: a bot's names its bot, a session's names only the session and its kind. */
   #named(f: Followed, id: string): { bot?: string; session: string; sessionKind: SessionKind } {
     return f.as === "bot" ? { bot: f.bot as string, session: id, sessionKind: "bot" } : { session: id, sessionKind: f.as };
+  }
+
+  #announce(update: Parameters<CoreNoticeSink["core"]>[0], preview?: string) {
+    this.o.sink.core(update);
+    this.o.phone?.(update, preview);
   }
 
   #view(view: SessionView): void {
@@ -127,8 +132,8 @@ export class CoreNotices {
     if (as !== "bot") f.finishes = startedByPerson(view);
     const cards = view.needsYou?.cards ?? 0;
     const questions = view.needsYou?.questions ?? 0;
-    if (cards > f.cards) this.o.sink.core({ kind: "card", ...this.#named(f, view.id) });
-    if (questions > f.questions) this.o.sink.core({ kind: "question", ...this.#named(f, view.id) });
+    if (cards > f.cards) this.#announce({ kind: "card", ...this.#named(f, view.id) });
+    if (questions > f.questions) this.#announce({ kind: "question", ...this.#named(f, view.id) });
     // Something taken off (answered, withdrawn, timed out): the user has caught up with it.
     if (cards < f.cards || questions < f.questions) this.o.sink.answered(f.key);
     f.cards = cards;
@@ -144,10 +149,10 @@ export class CoreNotices {
         if (input.from === "user") this.o.sink.answered(f.key);
         // A bot's conversation hears an agent's report and a routine's result; a coding session or an agent is told neither.
         else if (f.as !== "bot") return;
-        else if (input.from === "task-notification") this.o.sink.core({ kind: "agent-finished", ...this.#named(f, id) });
+        else if (input.from === "task-notification") this.#announce({ kind: "agent-finished", ...this.#named(f, id) });
         // A routine report given as a notification is the bot's to write up (its turn's end is the message above);
         // a posted result — the fallback, or one written before the flag — is the person's in the conversation.
-        else if (input.from === "routine" && input.notify !== true) this.o.sink.core({ kind: "routine-result", ...this.#named(f, id), ...(input.failed === undefined ? {} : { failed: input.failed }) });
+        else if (input.from === "routine" && input.notify !== true) this.#announce({ kind: "routine-result", ...this.#named(f, id), ...(input.failed === undefined ? {} : { failed: input.failed }) });
         return;
       }
       case "driver": {
@@ -155,21 +160,31 @@ export class CoreNotices {
         const event = record.event;
         const said = event.type === "assistant_message" && typeof event["text"] === "string" ? event["text"] : event.type === "assistant_delta" && typeof event["delta"] === "string" ? event["delta"] : undefined;
         if (said !== undefined && said.trim() !== "") f.said = true;
+        if (this.o.phone && said !== undefined && f.as === "bot") {
+          f.preview = ((event.type === "assistant_delta" ? f.preview ?? "" : "") + said).slice(0, 512);
+        }
         return;
       }
       case "turn_started":
         f.origin = record.origin;
         f.turnStartedAt = record.ts;
         f.said = false;
+        f.preview = "";
         return;
       case "turn_ended": {
         const ran = f.turnStartedAt === undefined ? 0 : record.ts - f.turnStartedAt;
         if (f.as === "bot") {
           // A turn that ended quietly (nothing said, its end text empty too) is no message to announce.
           const said = f.said === true || (record.end.text ?? "").trim() !== "";
-          if (record.end.reason === "end_turn" && f.origin !== undefined && MESSAGE_ORIGINS.has(f.origin) && said) this.o.sink.core({ kind: "message", ...this.#named(f, id) });
+          if (record.end.reason === "end_turn" && f.origin !== undefined && said) {
+            const update = { kind: "message" as const, ...this.#named(f, id) };
+            const text = record.end.text?.trim() || f.preview;
+            if (MESSAGE_ORIGINS.has(f.origin)) this.#announce(update, text);
+            else if (f.origin === "user") this.o.phone?.(update, text);
+          }
+          f.preview = undefined;
         } else if (f.finishes && FINISH_REASONS.has(record.end.reason) && ran >= FINISH_MIN_MS) {
-          this.o.sink.core({ kind: "agent-finished", ...this.#named(f, id) });
+          this.#announce({ kind: "agent-finished", ...this.#named(f, id) });
         }
         f.origin = undefined;
         f.turnStartedAt = undefined;

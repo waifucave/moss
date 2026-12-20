@@ -1,3 +1,4 @@
+# For notification extensions and APNs signing, generate project-real-push.yml instead.
 # The apps on the real engine (lane IW): what a person runs, signed by a PAID Apple Developer team. project-real-core.yml holds
 # the apps, the phone core under them, the engine tests and the Keychain entitlement; this adds the one thing a paid team
 # can sign: each app's Associated Domains entitlement for `moss.waifucave.com`, so a pairing QR's link

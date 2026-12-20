@@ -653,6 +653,7 @@ export const Settings = z.object({
   computers: z.object({
     mode: z.string().max(32).optional(),
   }).optional(),
+  phoneAlerts: z.record(z.string(), z.boolean()).optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -937,6 +938,7 @@ export const SYNCED_SETTINGS_KEYS = [
 
 /** The top-level keys that never sync (see `SYNCED_SETTINGS_KEYS`). */
 export const DEVICE_LOCAL_SETTINGS_KEYS = [
+  "phoneAlerts",
   "schemaVersion",
   "permissions",
   "mcpServers",
