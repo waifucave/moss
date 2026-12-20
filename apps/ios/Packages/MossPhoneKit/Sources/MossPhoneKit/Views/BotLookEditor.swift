@@ -172,7 +172,7 @@ struct BotLookEditor: View {
                         .frame(width: 31, height: 31)
                 } else {
                     BotFaceView(name: name, face: BotLook.updated(face, key: key, value: choice), size: 32)
-                        .environment(\.accessibilityReduceMotion, true)
+                        .environment(\.drawerFacesPaused, true)
                 }
                 if selected { Circle().strokeBorder(.primary, lineWidth: 2).frame(width: 43, height: 43) }
             }
