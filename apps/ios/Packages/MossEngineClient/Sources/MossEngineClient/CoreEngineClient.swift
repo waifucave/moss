@@ -310,7 +310,12 @@ public actor CoreEngineClient: EngineClient {
             emit(.eventsMissed)
             await afterReconnect()
             await cardsAgain()
-        case .notification, .tamperedCard, .messageDropped, .closed:
+        case .notification(let method, let json):
+            // The core forwards untyped session events as ConnEvent::Notification.
+            if app == .code, method == "core.event", let pair = SessionConnection.live(json) {
+                emit(.sessionLink(pair))
+            }
+        case .tamperedCard, .messageDropped, .closed:
             break
         }
     }

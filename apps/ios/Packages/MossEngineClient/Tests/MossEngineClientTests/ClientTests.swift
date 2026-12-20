@@ -331,6 +331,25 @@ final class ClientTests: XCTestCase {
         return (CoreEngineClient(factory: CoreFactory(make: { core }, wipeStore: wiped, visible: { $0.replacingOccurrences(of: "\u{202E}", with: "\\u202E") }), app: .moss), core)
     }
 
+    func testCodeConsumesOnlySessionLinksFromCoreEvents() async throws {
+        let conn = FakeConnection()
+        let core = FakeCore(conn, computers: [LinkComputer(id: "c1", name: "Studio", app: .code, pairedAt: 1)])
+        let client = CoreEngineClient(factory: CoreFactory(make: { core }, wipeStore: {}, visible: { $0 }), app: .code)
+        let stream = await client.events()
+        _ = await client.pairedComputer
+        let wire = #"{"type":"session_link","ts":123,"from":{"end":"session","session":"a","kind":"coding"},"to":{"session":"b","kind":"agent"},"link":"spawn"}"#
+        conn.push(.up)
+        conn.push(.notification(method: "event", paramsJSON: wire))
+        conn.push(.notification(method: "core.event", paramsJSON: wire))
+        conn.push(.sessionRemoved(id: "b"))
+        var pairs = [SessionConnection]()
+        for await event in stream {
+            if case .sessionLink(let pair) = event { pairs.append(pair) }
+            if case .sessionRemoved = event { break }
+        }
+        XCTAssertEqual(pairs, [try XCTUnwrap(SessionConnection.live(wire))])
+    }
+
     func testCardsComeFromTheCoresIssueAndAreAnsweredWithIt() async throws {
         let conn = FakeConnection()
         let (c, _) = client(conn)

@@ -541,6 +541,7 @@ public enum EngineEvent: Hashable, Sendable {
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
     case delivered(subject: String, id: String, mark: Delivery?)
     case sessionChanged(SessionRow)
+    case sessionLink(SessionConnection)
     case cardRequested(Card)
     case cardResolved(id: String)
     case connection(ConnectionState)
