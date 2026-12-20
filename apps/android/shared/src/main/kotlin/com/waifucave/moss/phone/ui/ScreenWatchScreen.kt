@@ -21,7 +21,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -121,8 +120,7 @@ fun ScreenDisplaysScreen(model: ScreenDisplaysModel, computerName: String, onOpe
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (val s = model.state) {
                 ScreenDisplaysModel.State.Loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    if (LocalStill.current) CircularProgressIndicator(progress = { 0.3f }, color = c.secondary, trackColor = c.softButton)
-                    else CircularProgressIndicator(color = c.secondary)
+                    Loading { model.load() }
                 }
                 is ScreenDisplaysModel.State.Loaded -> {
                     Column(Modifier.fillMaxWidth().background(c.card, RoundedCornerShape(20.dp)).padding(vertical = 4.dp)) {
@@ -218,8 +216,7 @@ private fun ScreenPictureArea(model: ScreenWatchModel, computerName: String) {
         is ScreenWatchModel.State.Failed -> if (model.framesShown > 0) ScreenPicture(model, computerName) else said(s.words)
         is ScreenWatchModel.State.Ended -> if (model.framesShown > 0) ScreenPicture(model, computerName) else said(s.words)
         ScreenWatchModel.State.Starting -> if (model.framesShown == 0) {
-            if (LocalStill.current) CircularProgressIndicator(progress = { 0.3f }, color = Color.White, trackColor = Color.DarkGray)
-            else CircularProgressIndicator(color = Color.White)
+            Connecting(loading = "Opening the screen", retry = { model.retry() })
         } else ScreenPicture(model, computerName)
         ScreenWatchModel.State.Live -> ScreenPicture(model, computerName)
     }

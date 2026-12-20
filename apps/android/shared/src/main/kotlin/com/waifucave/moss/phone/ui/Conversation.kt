@@ -164,6 +164,10 @@ fun ConversationScreen(
             is ConversationModel.Source.OfSession -> card.session == s.session.id
         }
     }
+    if (waitingCards.isEmpty() && model.messages.isEmpty() && !model.gone && (!model.firstRead || model.initialLoadFailed)) {
+        Connecting(loading = "Opening the conversation", failed = model.initialLoadFailed, retry = { model.load() })
+        return
+    }
     val speaker = when (val s = model.source) {
         is ConversationModel.Source.OfBot -> s.bot.name
         is ConversationModel.Source.OfSession -> AgentLook.of(s.session.backend).name

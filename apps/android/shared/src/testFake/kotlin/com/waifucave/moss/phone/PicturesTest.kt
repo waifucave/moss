@@ -7,6 +7,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.ui.Connecting
+import com.waifucave.moss.phone.ui.Daybreak
+import com.waifucave.moss.phone.ui.Destination
+import com.waifucave.moss.phone.ui.LocalDestination
 import com.waifucave.moss.phone.ui.BotFace
 import com.waifucave.moss.phone.ui.LocalFaceSampleSteps
 import com.waifucave.moss.phone.ui.LocalStill
@@ -60,6 +64,10 @@ val PICTURES = listOf(
     Picture("code-63-shard-places", true, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), press = "shard-places"),
     Picture("code-60-session-actions", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "Session actions"),
     Picture("code-61-list-actions", true, FakeLaunch.of(Screen.search, scenario = Scenario.longNames).still(), press = "Session list actions"),
+    moss("daybreak-welcome", FakeLaunch.of(scenario = Scenario.unpaired), waitFor = "Get started"),
+    code("daybreak-welcome", FakeLaunch.of(scenario = Scenario.unpaired), waitFor = "Get started"),
+    moss("daybreak-pair", FakeLaunch.of(Screen.pairScan), waitFor = "Scan a code"),
+    code("daybreak-pair", FakeLaunch.of(Screen.pairScan), waitFor = "Scan a code"),
     Picture("code-58-selected-session", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "Open the side panel"),
     code("59-working-dots", FakeLaunch.of(Screen.session, scenario = Scenario.midTurn, openID = "c1")),
     code("55-empty-home", FakeLaunch.of(scenario = Scenario.quiet)),
@@ -238,7 +246,11 @@ val PICTURES = listOf(
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
-)
+) + listOf(Daybreak.Reaching, Daybreak.Waiting, Daybreak.Offline, Daybreak.Unavailable).flatMap { phase ->
+    val launch = FakeLaunch.of(scenario = Scenario.multiHost)
+    val name = "daybreak-${phase.name.lowercase()}"
+    listOf(moss(name, launch), code(name, launch))
+}
 
 /**
  * A PNG per screen in light and dark, drawn on the JVM (Robolectric's native graphics, no emulator), written to
@@ -272,6 +284,17 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 Themed(dark, picture.fontScale) {
+                    if (picture.name.contains("-daybreak-") && picture.launch.scenario == Scenario.multiHost) {
+                        val phase = Daybreak.entries.first { it.name.lowercase() == picture.name.substringAfter("-daybreak-") }
+                        val app = if (picture.code) PhoneApp.code else PhoneApp.moss
+                        val destination = Destination(app, sampleClient, PairedComputer("Studio", "Phone"), picture.launch.launch.sample) {}
+                        MossTheme(dark) {
+                            CompositionLocalProvider(LocalStill provides true, LocalDestination provides destination) {
+                                Connecting(preview = phase)
+                            }
+                        }
+                        return@Themed
+                    }
                     if (materials != null) {
                         val mood = BotMood.valueOf(picture.name.removePrefix("moss-materials-").substringBefore("-"))
                         MossTheme(dark) {
