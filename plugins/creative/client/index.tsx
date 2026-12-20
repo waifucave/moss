@@ -12,12 +12,12 @@ import { LibraryController, type LibraryView } from "./library";
 import { lightEditor, type LightLike } from "./light";
 import { LIBRARY, LIBRARY_NOTICE, libraryCredit } from "../shared/library";
 
-type PanelProps = { props?: { app?: string; documentId?: string; session?: string; bot?: string } };
+type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
-export function CreativePanel({ app, documentId, session, editor }: { app: CreativeApp; documentId?: string; session?: string; editor?: EditorLike }) {
+export function CreativePanel({ app, documentId, usedLast, session, editor }: { app: CreativeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike }) {
   const api = usePluginApi();
   const ed = useMemo<EditorLike>(() => editor ?? editorFor(app), [editor, app]);
   const tokens = useTokens();
@@ -26,6 +26,7 @@ export function CreativePanel({ app, documentId, session, editor }: { app: Creat
     if (app.id === "figcraft") ed.setTheme?.(editorTheme(tokens));
   }, [app, ed, tokens]);
   const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed, ...(app.bundled ? { bundle: () => findBundled(app, pluginId) } : {}) }), [api, app, ed, pluginId]);
+  useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -117,7 +118,7 @@ function Header({ app, view, ctl }: { app: CreativeApp; view: PanelView; ctl: Pa
 const panelFor = (id: AppId) => {
   const app = appById(id)!;
   return function Panel({ props }: PanelProps) {
-    return <CreativePanel app={app} documentId={props?.documentId} {...(props?.session !== undefined ? { session: props.session } : {})} />;
+    return <CreativePanel app={app} documentId={props?.documentId} usedLast={props?.usedLast} {...(props?.session !== undefined ? { session: props.session } : {})} />;
   };
 };
 

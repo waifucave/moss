@@ -302,7 +302,7 @@ const inTreeHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => {
 
 /** An Office panel's selectors: its button on the session's bar, its view, its root in the plugin's frame. */
 interface PanelSel { title: string; key: string; app: string; button: string; view: string; root: string }
-const panelOf = (title: string, key: string, app: string): PanelSel => ({ title, key, app, button: `[data-own-panel="${PLUGIN_ID}#${key}"]`, view: `[data-view="${PLUGIN_ID}#${key}"]`, root: `[data-office-panel=${app}]` });
+const panelOf = (title: string, key: string, app: string): PanelSel => ({ title, key, app, button: `[data-own-panel="${PLUGIN_ID}#${key}"]`, view: `[data-view="${PLUGIN_ID}#${key}"], [data-view^="${PLUGIN_ID}#${key}:"]`, root: `[data-office-panel=${app}]` });
 const SHEETS = panelOf("Sheets", "sheets", "gridcraft");
 const DOCS = panelOf("Documents", "documents", "wordcraft");
 const stateOf = (ctx: ExampleCtx, p: PanelSel) => inLayer<string>(ctx, `(document.querySelector(${JSON.stringify(p.root)}) || {}).getAttribute?.('data-office-state') || ''`);
@@ -516,11 +516,10 @@ export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
 /** The Files panel, the workbook in its tree, and the preview's "Open in Sheets" (a real press: it opens the panel). */
 async function openFromPreview(ctx: ExampleCtx): Promise<void> {
   await until("the Files toggle", 30_000, async () => {
-    // The Files tab in front of the open panel. The bar draws its shortcuts only while the panel is closed: with it open on another tab, the panel
-    // button closes it first, and the Files shortcut then shows the panel with Files in front.
+    // Switch through the shared tab row. Hiding an editor to reach the
+    // old shortcut would ask about its unsaved document.
     if (await inTreeHas(ctx, ".cl-panel__view[data-view=files]:not([hidden])")) return true;
-    if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files]")) await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files]", undefined, 5_000).catch(() => undefined);
-    else await pressInTree(ctx, "the panel button (to show the shortcuts)", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]", undefined, 5_000).catch(() => undefined);
+    await openOwnPanel(ctx.cdp, "Files", 5_000);
     return undefined;
   });
   await pressInTree(ctx, `${WORKBOOK} in the Files tree`, "[role=treeitem]", WORKBOOK, 20_000);

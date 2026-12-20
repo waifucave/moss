@@ -649,6 +649,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const said = shared(tab.kind) ? undefined : tabTitles.titleOf(viewOf(tab));
     const typeIcon = o?.icon ?? <IconGlobe />;
     return {
+      typeTitle: o?.title,
       title: info?.title ?? said ?? nameOf(tab, o?.title ?? tab.kind),
       icon: tab.kind === "browser" ? <SiteIcon icon={info?.icon} fallback={typeIcon} /> : typeIcon,
       ...(info?.loading ? { mark: <span className="cl-panel-tabs__loading" aria-hidden="true" /> } : {}),

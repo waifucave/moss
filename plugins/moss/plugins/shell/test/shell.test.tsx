@@ -1370,6 +1370,7 @@ describe("a panel tab is titled with what it shows, its icon its type's", () => 
     fireEvent.click(document.querySelector("[data-rename]")!);
     await act(() => settle(20));
     expect(rowTitles()).toEqual(["Terminal", "Quarterly budget forecast 2026.xlsx"]);
+    expect(document.querySelector('[data-panel-tab="sheets#sheets"]')?.getAttribute("data-panel-type")).toBe("Sheets");
     expect(document.querySelector('[data-panel-tab="sheets#sheets"] .cl-tab__tail')?.textContent).toBe(".xlsx");
     expect(document.querySelector('[data-panel-tab="sheets#sheets"] img[data-site-icon]')).toBeNull();
     expect(screen.getByRole("button", { name: "Close Quarterly budget forecast 2026.xlsx" })).toBeTruthy();

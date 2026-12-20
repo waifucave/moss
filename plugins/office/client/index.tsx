@@ -8,14 +8,14 @@ import { editorFor, findBundled, type Bundled, type CellFormat, type EditorLike 
 import { editorTheme } from "./craft-theme";
 import { lookOf, SheetsToolbar, type Look } from "./toolbar";
 
-type PanelProps = { props?: { app?: string; documentId?: string; session?: string; bot?: string } };
+type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: the download card until its editor is there, then a slim header above the editor's canvas. An editor MOSS
  *  builds itself (`app.bundled`) has no download: it starts from the plugin's own folder, in MOSS's look (the layer's
  *  tokens, live), and with the look setting's "MOSS toolbar" its own chrome is off and MOSS's toolbar stands in. */
-export function OfficePanel({ app, documentId, session, editor, bundle }: { app: OfficeApp; documentId?: string; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found (`null`: none is looked for). */ bundle?: (() => Promise<Bundled | undefined>) | null }) {
+export function OfficePanel({ app, documentId, usedLast, session, editor, bundle }: { app: OfficeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found (`null`: none is looked for). */ bundle?: (() => Promise<Bundled | undefined>) | null }) {
   const api = usePluginApi();
   const pluginId = useEntry()?.pluginId ?? "office";
   const tokens = useTokens();
@@ -36,6 +36,7 @@ export function OfficePanel({ app, documentId, session, editor, bundle }: { app:
   useEffect(() => {
     if (app.bundled !== undefined) ed.setTheme?.(editorTheme(tokens));
   }, [app, ed, tokens]);
+  useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -201,7 +202,7 @@ function Notes({ app, view, ctl, about }: { app: OfficeApp; view: PanelView; ctl
 const panelFor = (id: AppId) => {
   const app = appById(id)!;
   return function Panel({ props }: PanelProps) {
-    return <OfficePanel app={app} documentId={props?.documentId} {...(props?.session !== undefined ? { session: props.session } : {})} />;
+    return <OfficePanel app={app} documentId={props?.documentId} usedLast={props?.usedLast} {...(props?.session !== undefined ? { session: props.session } : {})} />;
   };
 };
 

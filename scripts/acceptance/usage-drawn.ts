@@ -175,12 +175,12 @@ export async function islandUsageText(cdp: Cdp, shoot?: (name: string) => Promis
   });
   await shoot?.("3-open-usage");
   // The Devices tab (a bundled plugin of its own, `devices.watch`): its rows are read, not only its dot chosen: this computer's
-  // own row, in the Computers group, says it is this device.
+  // own row, in the Environments group, says it is this device.
   await choose("Devices");
   const devices = await until("the Devices tab's rows", 30_000, async () => {
     for (const d of await here()) {
       const v = await cdp.evaluate(d.session, "document.body ? document.body.innerText.replace(/\\s+/g, ' ') : ''").catch(() => "");
-      if (typeof v === "string" && /Computers\s+\d+ of \d+ online/.test(v) && /this device/i.test(v)) return v;
+      if (typeof v === "string" && /Environments\s+\d+ of \d+ online/.test(v) && /this device/i.test(v)) return v;
     }
     return undefined;
   }, async () => {
@@ -188,7 +188,7 @@ export async function islandUsageText(cdp: Cdp, shoot?: (name: string) => Promis
     for (const d of await here()) seen.push(`${d.url.slice(0, 50)}: ${String(await cdp.evaluate(d.session, "document.body ? document.body.innerText.replace(/\\s+/g, ' ').slice(0, 300) : ''").catch(() => "")).slice(0, 300)}`);
     return seen.join(" | ");
   });
-  const rows = /Computers\s+\d+ of \d+ online.*/.exec(devices)?.[0] ?? devices;
+  const rows = /Environments\s+\d+ of \d+ online.*/.exec(devices)?.[0] ?? devices;
   await sleep(1_000);
   await shoot?.("4-open-devices");
   // A third-party plugin's tab, on the same dots (labelled with its plugin's name), drawn by that plugin's own frame.

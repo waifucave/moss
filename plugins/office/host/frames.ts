@@ -139,7 +139,12 @@ export class Frames {
       this.#claims.set(nonce, (f) => {
         if (f.app !== app) return;
         clearTimeout(timer);
-        resolve(f);
+        // The claim identifies the session. Several tabs there can answer
+        // together, so choose the visible tab, then the last one used.
+        const same = frames.filter(other => other.session === f.session);
+        resolve(f.session === undefined ? f : same.sort((a, b) =>
+          Number(a.state?.hidden === true) - Number(b.state?.hidden === true) ||
+          (b.state?.activeAt ?? 0) - (a.state?.activeAt ?? 0))[0] ?? f);
       });
     });
     try {

@@ -957,3 +957,17 @@ test("two pending previews reach only their own frames even when they start in r
   }
   expect(previous.asked).toEqual([]);
 });
+
+test("the first claim does not choose a background workbook over the visible one in the same session", async () => {
+  let first: Channel;
+  const frames = new Frames({ send: (_, data) => {
+    void first.send({ op: "mine", nonce: (data as { nonce: string }).nonce });
+  } });
+  const a = await panel(frames, "gridcraft", { session: "s", state: { name: "A.xlsx", hidden: true, activeAt: 8 } });
+  first = a.ui;
+  const b = await panel(frames, "gridcraft", { session: "s", state: { name: "B.xlsx", hidden: false, activeAt: 7 } });
+  expect((await frames.choose("gridcraft"))?.channel.id).toBe(b.host.id);
+  await b.tell({ hidden: true, activeAt: 9 });
+  await a.tell({ hidden: false, activeAt: 10 });
+  expect((await frames.choose("gridcraft"))?.channel.id).toBe(a.host.id);
+});

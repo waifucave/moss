@@ -8,15 +8,16 @@ import { PanelController, type PanelView } from "./controller";
 import type { EditorLike } from "./editor";
 import { editorFor } from "./editors";
 
-type PanelProps = { props?: { app?: string; documentId?: string; session?: string; bot?: string } };
+type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: the download card until its editor is there, then a slim header above the editor's canvas. */
-export function MediaPanel({ app, documentId, session, editor }: { app: MediaApp; documentId?: string; session?: string; editor?: EditorLike }) {
+export function MediaPanel({ app, documentId, usedLast, session, editor }: { app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike }) {
   const api = usePluginApi();
   const ed = useMemo(() => editor ?? editorFor(app), [editor, app]);
   const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
+  useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -113,7 +114,7 @@ function Header({ app, view, ctl }: { app: MediaApp; view: PanelView; ctl: Panel
 const panelFor = (id: AppId) => {
   const app = appById(id)!;
   return function Panel({ props }: PanelProps) {
-    return <MediaPanel app={app} documentId={props?.documentId} {...(props?.session !== undefined ? { session: props.session } : {})} />;
+    return <MediaPanel app={app} documentId={props?.documentId} usedLast={props?.usedLast} {...(props?.session !== undefined ? { session: props.session } : {})} />;
   };
 };
 

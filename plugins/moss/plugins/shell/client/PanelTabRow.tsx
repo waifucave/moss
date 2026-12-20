@@ -53,6 +53,8 @@ export function layoutFor(room: number | undefined, tabs: number, front = -1, ex
 
 /** What the row draws for one tab: its name and its picture. */
 export interface PanelTabLook {
+  /** Stable type label even when a file or page names the tab. */
+  typeTitle?: string;
   title: string;
   icon: ReactNode;
   /** The browser's "page is loading" mark and the like: shown after the title. */
@@ -136,6 +138,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
             onKeyDown={(e) => onKey(e, tab.id)}
             outer={{
               "data-panel-tab": tab.id,
+              "data-panel-type": l.typeTitle,
               draggable: onReorder !== undefined,
               onDragStart: (e) => { dragging.current = tab.id; e.dataTransfer?.setData("text/plain", tab.id); },
               onDragOver: (e) => { if (dragging.current !== undefined) e.preventDefault(); },

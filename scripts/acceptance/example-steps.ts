@@ -123,11 +123,13 @@ export type AimTrace = { first?: { x: number; y: number }; last?: { x: number; y
 const PANEL_FACTS = (title: string) => `(() => {
   const t = JSON.stringify(${JSON.stringify(title)});
   const q = (s) => document.querySelector(s);
-  const tab = [...document.querySelectorAll('[data-panel-tab] [role=tab]')].find((e) => (e.getAttribute('title') || '') === ${JSON.stringify(title)});
+  const matches = [...document.querySelectorAll('[data-panel-tab] [role=tab]')].filter(e =>
+    (e.closest('[data-panel-tab]').getAttribute('data-panel-type') || e.getAttribute('title')) === ${JSON.stringify(title)});
+  const tab = matches.find(e => e.getAttribute('aria-selected') === 'true') ?? matches[0];
   const option = [...document.querySelectorAll('[data-panel-option]')].find((e) => (e.innerText || '').trim() === ${JSON.stringify(title)});
-  return JSON.stringify({ tab: !!tab, front: !!tab && tab.getAttribute('aria-selected') === 'true', panel: !!q('.cl-panel'), button: !!q('button[data-panel-button]'), options: !!q('[data-panel-options]'), more: !!q('[data-more-panels]'), plus: !!q('button[aria-label="New tab"]'), option: !!option, t });
+  return JSON.stringify({ tab: tab?.closest('[data-panel-tab]').getAttribute('data-panel-tab'), front: !!tab && tab.getAttribute('aria-selected') === 'true', panel: !!q('.cl-panel'), button: !!q('button[data-panel-button]'), options: !!q('[data-panel-options]'), more: !!q('[data-more-panels]'), plus: !!q('button[aria-label="New tab"]'), option: !!option, t });
 })()`;
-type PanelFacts = { tab: boolean; front: boolean; panel: boolean; button: boolean; options: boolean; more: boolean; plus: boolean; option: boolean };
+type PanelFacts = { tab?: string; front: boolean; panel: boolean; button: boolean; options: boolean; more: boolean; plus: boolean; option: boolean };
 
 export async function setOwnPanel(cdp: Cdp, title: string, open: boolean, ms = 45_000, o: { aim?: AimTrace } = {}): Promise<"bar" | "menu" | "already"> {
   void o;
@@ -145,7 +147,8 @@ export async function setOwnPanel(cdp: Cdp, title: string, open: boolean, ms = 4
       if (typeof raw !== "string") continue;
       const f = JSON.parse(raw) as PanelFacts;
       if (!f.button) continue; // not the shell's document
-      const tabSel = `[data-panel-tab] [role=tab][title=${JSON.stringify(title)}]`;
+      const row = `[data-panel-tab=${JSON.stringify(f.tab)}]`;
+      const tabSel = row + " [role=tab]";
       if (open) {
         if (f.tab && f.front && f.panel) return "already" as const;
         if (f.tab) { if (await press(d.session, tabSel)) { tried.push("its tab"); return "bar" as const; } continue; }
@@ -158,7 +161,7 @@ export async function setOwnPanel(cdp: Cdp, title: string, open: boolean, ms = 4
       if (!f.tab) return "already" as const;
       // Its close mark shows on the tab in front: front it first.
       if (!f.front) { if (await press(d.session, tabSel)) tried.push("its tab"); continue; }
-      if (await press(d.session, `button.cl-panel-tabs__close[aria-label=${JSON.stringify(`Close ${title}`)}]`)) { tried.push("its close mark"); return "bar" as const; }
+      if (await press(d.session, row + " button.cl-panel-tabs__close")) { tried.push("its close mark"); return "bar" as const; }
     }
     return undefined;
   }, async () => `tried: ${tried.join(", ") || "nothing found to press"}; the panel's tabs and buttons: ${(await Promise.all((await treeDocs(cdp)).map((d) => cdp.evaluate(d.session, "[...document.querySelectorAll('[data-panel-tab] [role=tab], [data-panel-option], button[data-panel-button], button[data-more-panels]')].map((b) => (b.getAttribute('aria-label') || b.getAttribute('title') || b.innerText || '').trim() + (b.getAttribute('aria-selected') !== null ? '=' + b.getAttribute('aria-selected') : '')).join(', ')").catch(() => "")))).filter(Boolean).join(" | ") || "none"}`);

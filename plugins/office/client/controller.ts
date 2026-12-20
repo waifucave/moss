@@ -83,6 +83,14 @@ export class PanelController {
   #session?: string;
   #disposed = false;
   #activeAt: number;
+  // A tab behind another can still have a visible iframe document.
+  #front = true;
+  setFront(front: boolean): void {
+    if (this.#front === front) return;
+    this.#front = front;
+    if (front) this.touched();
+    else this.#push();
+  }
   /** When the open document was handed to the editor. */
   #openedAt = 0;
   /** Opens in progress: the editor's own new document waits for them (it would take the place of the file's). */
@@ -151,7 +159,7 @@ export class PanelController {
   /** The state the host half keeps for this panel. */
   state(): PanelState {
     const v = this.view;
-    const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
+    const hidden = !this.#front || (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden === true;
     return {
       app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
       fetched: v.fetched === "checking" ? "absent" : v.fetched === "unbundled" ? "failed" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
