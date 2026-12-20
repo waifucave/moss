@@ -898,6 +898,25 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               await win.webContents.executeJavaScript(HANDLE_CHECK(scene.pointer, at.y, at.width, by)).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: ${String(err)}`); });
             }
           }
+          if (scene.name === "pair-chat-words" || scene.name.startsWith("pair-card-")) {
+            const frame = win.webContents.mainFrame.framesInSubtree.find(f => !f.detached && f.url.startsWith("moss-sealed://card/"));
+            // Observe the actual geometry independently, without a press or any change to the frame.
+            const observe = (selector: string) => `new Promise(resolve => {
+              const elements = [...document.querySelectorAll("${selector}")];
+              const observer = new IntersectionObserver(entries => {
+                observer.disconnect();
+                resolve(entries.map(e => {
+                  const r = e.boundingClientRect;
+                  return [e.isVisible, e.intersectionRatio, r.x, r.y, r.width, r.height, document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.tagName];
+                }));
+              }, {threshold:[0,1], trackVisibility:true, delay:100});
+              elements.forEach(e => observer.observe(e));
+              setTimeout(() => { observer.disconnect(); resolve([]); }, 2000);
+            })`;
+            const outer = await win.webContents.executeJavaScript(observe("iframe[data-card-frame]"));
+            const inner = await frame?.executeJavaScript(observe(".seal-button"));
+            approvalReport += " | frame " + JSON.stringify(outer) + " buttons " + JSON.stringify(inner);
+          }
           const image = await win.webContents.capturePage(scene.go.menu === "flight" ? { x: 0, y: 0, width: 720, height: 750 } : scene.go.menu === "marks" ? { x: 0, y: 0, width: 720, height: 440 } : scene.go.menu ? { x: 0, y: 0, width: 480, height: scene.go.menu === "fern" ? 240 : 570 } : undefined);
           if (scene.name === "face-capsule" || scene.name === "face-asleep-panel") {
             // The previews can also be at rest. Check each body against its neutral button.
