@@ -3164,8 +3164,19 @@ jobs:
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
 
       # The holder runs a peer's Bash under the Windows fence, which starts only once `moss-core sandbox setup` has run.
-      - name: Windows fence · build srt-win from the pinned source
+      # These jobs consume only the launcher. Avoid a second Rust source
+      # tree on the acceptance disk. The pin is checked on a hit too.
+      - name: Restore the pinned x64 launcher
+        id: launcher-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: vendor/srt-win/srt-win.exe
+          key: srt-win-x64-v1-${{ hashFiles('packages/core/src/fence/windows-launcher.ts', 'scripts/build-srt-win.ps1', 'scripts/ci/windows-fence/build-launcher.ps1', 'scripts/ci/windows-fence/pinned-msvc.ps1', 'vendor/srt-win/patches/**') }}
+
+      - name: Windows fence · build on a miss and check the launcher digest
         shell: pwsh
+        env:
+          LAUNCHER_CACHE_HIT: ${{ steps.launcher-cache.outputs.cache-hit }}
         run: scripts/ci/windows-fence/build-launcher.ps1
 
       - name: Windows fence · build moss-core.exe
@@ -3287,8 +3298,19 @@ jobs:
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
 
       # The holder runs a peer's Bash under the Windows fence, which starts only once `moss-core sandbox setup` has run.
-      - name: Windows fence · build srt-win from the pinned source
+      # These jobs consume only the launcher. Avoid a second Rust source
+      # tree on the acceptance disk. The pin is checked on a hit too.
+      - name: Restore the pinned x64 launcher
+        id: launcher-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: vendor/srt-win/srt-win.exe
+          key: srt-win-x64-v1-${{ hashFiles('packages/core/src/fence/windows-launcher.ts', 'scripts/build-srt-win.ps1', 'scripts/ci/windows-fence/build-launcher.ps1', 'scripts/ci/windows-fence/pinned-msvc.ps1', 'vendor/srt-win/patches/**') }}
+
+      - name: Windows fence · build on a miss and check the launcher digest
         shell: pwsh
+        env:
+          LAUNCHER_CACHE_HIT: ${{ steps.launcher-cache.outputs.cache-hit }}
         run: scripts/ci/windows-fence/build-launcher.ps1
 
       - name: Windows fence · build moss-core.exe

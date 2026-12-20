@@ -311,8 +311,8 @@ async function barContrast([normal, ground]) {
   return { peak, edge };
 }
 
-/** Compare the full bar with and without lettering, and each card edge
- *  with and without the transcript behind it, at their own pixel limits. */
+/** Pixel check of two bands, in a screen that has a pinned card: the 6 px just below the card's bottom edge (its list-facing side), and the 6 px of the
+ *  bar just above its rule. Each is shot as it is and again with the list's text hidden (the ground); no pixel may differ by more than EDGE_GROUND. */
 async function checkEdgePixels(page, id) {
   const geo = await page.evaluate((id) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
@@ -323,8 +323,7 @@ async function checkEdgePixels(page, id) {
     for (const u of units) u.scrollTop = 0;
     const v = viewport.getBoundingClientRect();
     const b = bar.getBoundingClientRect();
-    const inkOnly = getComputedStyle(bar).getPropertyValue("--cl-bar-cover").trim() === "92%";
-    const bands = [{ what: "the whole bar above its rule (the list's text under it)", x: v.left, y: b.top, w: v.width, h: Math.max(4, b.height - 2), hide: ".cl-conv__unit", inkOnly, limit: 6 }];
+    const bands = [{ what: "the whole bar above its rule (the list's text under it)", x: v.left, y: b.top, w: v.width, h: Math.max(4, b.height - 2), hide: ".cl-conv__unit", limit: 6 }];
     for (const u of units) {
       const card = u.querySelector(".cl-conv-approval__card") ?? u;
       const r = card.getBoundingClientRect();
@@ -362,8 +361,7 @@ async function checkEdgePixels(page, id) {
   const worst = [];
   for (const band of geo) {
     const clip = { x: band.x, y: band.y, width: band.w, height: band.h };
-    const style = band.inkOnly ? backingStyle : undefined;
-    const normal = await page.screenshot({ clip, style, animations: "disabled", caret: "hide" });
+    const normal = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
     if (band.fail) { failures.push(band.what); continue; }
     if (band.border) {
       // The nearest pixel to the border's colour in the three rows at the card's foot (of 255, per channel).
@@ -385,22 +383,30 @@ async function checkEdgePixels(page, id) {
       continue;
     }
     const normalShot = normal;
-    await page.evaluate(([id, hide, inkOnly]) => {
+    await page.evaluate(([id, hide]) => {
       const st = document.createElement("style");
       st.setAttribute("data-edge-ground", "");
-      // For the bar, remove lettering alone. Removing the whole card would
-      // also remove the surface colour sampled by ultra-thin glass.
-      const selector = `[data-story="${id}"] ${hide}`;
-      st.textContent = inkOnly
-        ? `${selector}, ${selector} * { -webkit-text-fill-color: transparent !important; text-shadow: none !important }`
-        : `${selector} { visibility: hidden !important }`;
+      st.textContent = `[data-story="${id}"] ${hide} { visibility: hidden !important }`;
       document.head.append(st);
-    }, [id, band.hide, band.inkOnly]);
-    const ground = await page.screenshot({ clip, style, animations: "disabled", caret: "hide" });
+    }, [id, band.hide]);
+    const ground = await page.screenshot({ clip, animations: "disabled", caret: "hide" });
     await page.evaluate(() => document.querySelectorAll("[data-edge-ground]").forEach((e) => e.remove()));
-    const { peak, edge } = await page.evaluate(barContrast, [normalShot.toString("base64"), ground.toString("base64")]);
-    const max = band.inkOnly ? edge : peak;
-    worst.push(`${band.what}: ${max} (total tint change ${peak})`);
+    const max = await page.evaluate(async ([a, b]) => {
+      const load = async (b64) => {
+        const img = new Image();
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        return g.getImageData(0, 0, img.width, img.height).data;
+      };
+      const [x, y] = [await load(a), await load(b)];
+      let m = 0;
+      for (let i = 0; i < x.length; i += 4) m = Math.max(m, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
+      return m;
+    }, [normal.toString("base64"), ground.toString("base64")]);
+    worst.push(`${band.what}: ${max}`);
     const limit = band.limit ?? EDGE_GROUND;
     if (max > limit) failures.push(`text meets a layer's edge hard: ${band.what} differs from its ground by ${max} of 255 (at most ${limit})`);
   }
