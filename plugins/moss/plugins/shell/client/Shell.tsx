@@ -418,7 +418,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         ? x.attachedComputer === undefined ? x.computer : environments.find((c) => c.device === x.attachedComputer)?.name
         : undefined;
       const label = x?.title?.trim() ? x.title : S.untitled;
-      const title = x?.project ? (x.project.id === id ? `Project · ${x.project.name}` : `${label} · ${x.project.name}`) : label;
+      const title = x?.project ? (x.project.id === id ? `${x.project.name} · Project` : `${label} · ${x.project.name}`) : label;
       return { id, title, ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
     });
   // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),

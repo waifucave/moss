@@ -67,6 +67,79 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
 const notification = (w: World) => w.parentInputs("task-notification")[0]?.input as { stopReason?: string; text?: string } | undefined;
 
 describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
+  test("a project runs two lasting sessions and the main agent sums up both reports without another user message", async () => {
+    // A fake provider on the real coding backend. Only its prompts and MCP results inform its answer.
+    // The second member runs in another process through the scripted ACP backend.
+    const query = ((args: { prompt: AsyncIterable<unknown>; options: Options }) => {
+      async function* run() {
+        yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" };
+        const reports = new Set<string>();
+        const bridge = (args.options.mcpServers as Record<string, { instance: {
+          callTool(name: string, input: unknown): Promise<{ isError: boolean; content: { text: string }[] }>;
+        } }>)[BRIDGE]!.instance;
+        for await (const input of args.prompt) {
+          const prompt = JSON.stringify(input);
+          let text = "Waiting for the other report.";
+          if (prompt.includes("Prepare the storefront")) {
+            for (const [role, brief, backend] of [["Design", "Review the layout", MOSS_CODE_ID], ["API", "Check the catalog", "fake"]]) {
+              const created = await bridge.callTool("ProjectCreate", { role, brief, backend });
+              if (created.isError) throw new Error(created.content[0]!.text);
+            }
+            text = "I asked Design and API to check the storefront.";
+          } else if (prompt.includes("Review the layout")) {
+            text = "Layout fits.";
+          } else {
+            for (const answer of ["Layout fits.", "Catalog works."]) if (prompt.includes(answer)) reports.add(answer);
+            if (reports.size === 2) text = "Storefront ready. " + [...reports].sort().join(" ");
+          }
+          yield { type: "assistant", message: { content: [{ type: "text", text }] } };
+          yield { type: "result", subtype: "success", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 } };
+        }
+      }
+      return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+    }) as unknown as MossCodeDeps["query"];
+    const w = make(spawn, { durableHost: true, query, script: [[{ say: "Catalog works." }]] });
+    const methods = agentMethods({ manager: w.manager, backends: () => [w.backend], computer: "Studio", localDevice: () => "a".repeat(32) });
+    const { session } = await methods["agent.start"]!({
+      projectName: "Storefront", backend: MOSS_CODE_ID, model: MODEL, computer: "Studio", root: "home/Studio/project1", prompt: "Prepare the storefront",
+    }, { caller: { kind: "user", client: "app" } }) as { session: string };
+    await waitFor(() => w.host.history(session).some((r) => r.type === "turn_ended" && r.end.text === "Storefront ready. Catalog works. Layout fits."), "the lead's summary");
+    const inputs = w.host.history(session).flatMap((r) => r.type === "input" ? [r.input] : []);
+    expect(inputs.filter((i) => i.from === "user")).toHaveLength(1);
+    const members = w.host.list().filter((v) => v.project?.id === session && v.id !== session);
+    expect(members.map((v) => v.title).sort()).toEqual(["API", "Design"]);
+    expect(members.every((v) => v.kind === "coding" && v.status === "idle")).toBe(true);
+    expect(inputs.flatMap((i) => i.from === "task-notification" ? [i.agent] : []).sort()).toEqual(members.map((v) => v.id).sort());
+  });
+
+  test("an external project lead delegates over its stdio bridge and receives the MOSS member's report", async () => {
+    const w = make(spawn, { durableHost: true, script: [[
+      { mcp: { server: "$bridge", tool: "ProjectCreate", input: { role: "Reviewer", brief: "Review the index", backend: MOSS_CODE_ID, model: MODEL } } },
+    ], [{ mcp: { server: "$bridge", tool: "ProjectList", input: {} } }, { say: "Review received." }]] });
+    const lead = await w.manager.start({
+      caller: { kind: "user", clientMessageId: "start", device: "a".repeat(32) },
+      backend: "fake", projectName: "Books", root: "home/Studio/project1", prompt: "Have the index reviewed.",
+    });
+    await waitFor(() => w.report("mcp-result").length === 2, "the lead's report lookup");
+    const [create, list] = w.report("mcp-result");
+    expect(create?.isError).toBe(false);
+    expect(list?.isError).toBe(false);
+    const { member } = JSON.parse(String(create?.text));
+    expect(JSON.parse(String(list?.text))).toMatchObject([{ member, role: "Reviewer", report: { reason: "end_turn" } }]);
+    expect(w.host.get(member)).toMatchObject({ kind: "coding", backend: MOSS_CODE_ID, project: { id: lead.sessionId } });
+    expect(w.report("prompt")[1]?.text).toContain(member);
+  });
+
+  test("the embedded calls provider can delegate from the lead through its in-process project bridge", async () => {
+    const w = make(spawn, { durableHost: true, script: [[{ say: "Checked." }]] });
+    const lead = await w.manager.start({
+      caller: { kind: "user", clientMessageId: "start", device: "a".repeat(32) },
+      backend: MOSS_CODE_ID, projectName: "Books", root: "home/Studio/project1", model: MODEL,
+      prompt: `CALL mcp__${BRIDGE}__ProjectCreate {"role":"Review","brief":"Check the index","backend":"fake"}`,
+    });
+    await waitFor(() => w.host.history(lead.sessionId).some((r) => r.type === "input" && r.input.from === "task-notification" && r.input.text === "Checked."), "the reviewer's report");
+    expect(w.host.list().filter((v) => v.project?.id === lead.sessionId)).toHaveLength(2);
+  });
   test("a delegation runs in its root; a write asks through ACP and the level; the bot gets the report", async () => {
     const w = make(spawn);
     const file = join(w.project, "fixed.txt");

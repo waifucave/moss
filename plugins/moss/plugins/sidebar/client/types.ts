@@ -85,6 +85,8 @@ export interface SidebarSession {
 
 /** A project folder and the sessions in it. */
 export interface SidebarProject {
+  /** Named projects own their sessions across folders. */
+  lead?: string;
   id: string;
   name: string;
   /** Its tree path (`home/<Computer>/…`). */
