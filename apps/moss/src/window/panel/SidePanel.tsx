@@ -1,6 +1,6 @@
 // The right panel, opened on demand from the conversation's header (spec §6.10): the bot's own screen, live and watch
 // only, and under it the bot's routines (name, schedule in words, paused or not, §7), each with Run now, Pause or Resume,
-// and Edit (its name, schedule and what it does: the engine rewrites its file, `routine.edit`). Settings and close at the
+// and Edit (its name, schedule, what it does and its model: the engine rewrites its file, `routine.edit`). Settings and close at the
 // top; the owner's picture also has "share", which is left out until item 126 says what it does.
 //
 // The screen is a tool's live picture (§3.6): inert pixels, an <img> fed with the frames main checked (a data URL of a
@@ -11,7 +11,7 @@
 // tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106).
 import { useEffect, useState } from "react";
 import { bridge, shortTime } from "../bridge";
-import type { BotRow, PictureRow, RoutineEdit, RoutineRow } from "../../shared/view";
+import type { BotRow, ModelRow, PictureRow, RoutineEdit, RoutineRow } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
 import { takeOverPort, type TakeOverTab } from "./takeover";
 
@@ -142,7 +142,7 @@ function Routines(props: { bot: BotRow; cardsKey?: string; readAgain?: number })
     setBusy(r.id);
     const out = await bridge().runRoutine(r.id);
     setBusy(undefined);
-    setSaid({ id: r.id, words: out.ok ? "Started. Its result posts in the conversation." : out.why });
+    setSaid({ id: r.id, words: out.ok ? "Started. The bot will tell you about it." : out.why });
     setReload((n) => n + 1);
   };
   const pause = async (r: RoutineRow, paused: boolean): Promise<void> => {
@@ -182,8 +182,10 @@ function Routines(props: { bot: BotRow; cardsKey?: string; readAgain?: number })
   );
 }
 
-/** A routine's edit form: its name, its schedule and what it does, as its file has them now (`routine.get`), so a save
- *  never writes over words the person couldn't see. Only what changed is sent. */
+/** A routine's edit form: its name, its schedule, what it does and the model its runs go on, as its file has them
+ *  now (`routine.get`), so a save never writes over words the person couldn't see. Only what changed is sent. The
+ *  model rows are the bot settings' own (`BotPanel`'s ModelRows): a base model once, its faster modes as Speed,
+ *  and its effort levels when it lists them; no model picked runs on the bot's own model. */
 function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (words?: string) => void }) {
   const r = props.routine;
   const [name, setName] = useState(r.name);
@@ -192,6 +194,19 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (words?:
   const [loaded, setLoaded] = useState<string | undefined>(undefined);
   const [why, setWhy] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
+  const [model, setModel] = useState(r.model ?? "");
+  const [effort, setEffort] = useState(r.effort ?? "");
+  useEffect(() => {
+    let live = true;
+    void bridge().models().then((m) => { if (live) setModels("waiting" in m ? "waiting" : m); });
+    return () => { live = false; };
+  }, []);
+  const listed = models === undefined || models === "waiting" ? [] : models;
+  const baseOf = (id: string): string => listed.find((m) => m.id === id)?.variantOf?.model ?? id;
+  const picked = model === "" ? undefined : listed.find((m) => m.id === model);
+  const levels = picked?.efforts ?? [];
+  const modes = model === "" ? [] : listed.filter((m) => m.variantOf?.model === baseOf(model));
   useEffect(() => {
     let live = true;
     void bridge().routineInstructions(props.bot, r.id).then((got) => {
@@ -205,6 +220,10 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (words?:
     if (name.trim() !== "" && name.trim() !== r.name) patch.name = name.trim();
     if (schedule.trim() !== "" && schedule.trim() !== (r.scheduleSpec ?? "")) patch.schedule = schedule.trim();
     if (instructions !== undefined && instructions.trim() !== "" && instructions.trim() !== (loaded ?? "").trim()) patch.instructions = instructions.trim();
+    if (model !== (r.model ?? "")) patch.model = model === "" ? null : model;
+    // An effort the picked model doesn't list goes with it, as in the bot's own model rows.
+    const finalEffort = effort !== "" && !levels.includes(effort) && models !== undefined && models !== "waiting" ? "" : effort;
+    if (finalEffort !== (r.effort ?? "")) patch.effort = finalEffort === "" ? null : finalEffort;
     if (Object.keys(patch).length === 0) { props.onDone(); return; }
     setSaving(true);
     const out = await bridge().editRoutine(props.bot, r.id, patch);
@@ -216,6 +235,32 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (words?:
     <form className="routine__form" data-routine-form onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <label>Name<input data-routine-name value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
       <label>Schedule<input data-routine-schedule value={schedule} maxLength={200} placeholder="every 6h, or 0 8 * * 1-5" onChange={(e) => setSchedule(e.target.value)} /></label>
+      <label>Model
+        <select data-routine-model value={model === "" ? "" : baseOf(model)} onChange={(e) => setModel(e.target.value)}>
+          <option value="">The bot's own model</option>
+          {model !== "" && !listed.some((m) => m.id === model) ? <option value={model}>{model}</option> : null}
+          {listed.filter((m) => m.variantOf === undefined).map((m) => (
+            <option key={m.id} value={m.id}>{`${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}`}</option>
+          ))}
+        </select>
+      </label>
+      {modes.length > 0 ? (
+        <label>Speed
+          <select data-routine-speed value={model} onChange={(e) => setModel(e.target.value)}>
+            <option value={baseOf(model)}>Standard</option>
+            {modes.map((m) => <option key={m.id} value={m.id}>{m.variantOf!.label}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {levels.length > 0 ? (
+        <label>Effort
+          <select data-routine-effort value={effort} onChange={(e) => setEffort(e.target.value)}>
+            <option value="">{picked?.defaultEffort === undefined ? "Default" : `Default (${picked.defaultEffort})`}</option>
+            {effort !== "" && !levels.includes(effort) ? <option value={effort}>{effort}</option> : null}
+            {levels.map((l) => <option key={l} value={l}>{l}</option>)}
+          </select>
+        </label>
+      ) : null}
       <label>What it does
         {instructions === undefined ? <span className="muted">{why === undefined ? "Reading…" : ""}</span>
           : <textarea data-routine-instructions rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}

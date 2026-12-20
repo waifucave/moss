@@ -1,9 +1,10 @@
-// D-M3 on the bot side: the `Routine` tool writes a file the engine runs in a side thread whose result posts into the
-// bot's conversation; the routine methods; webhooks through the ingress; sessions' ends reach lane J.
+// D-M3 on the bot side: the `Routine` tool writes a file the engine runs in a side thread whose report reaches the
+// bot's conversation as a notification it writes up; the routine methods; webhooks through the ingress; sessions'
+// ends reach lane J.
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { MOSS_ERR, RoutineResultEvent, SESSIONS_METHODS as M, type Caller } from "@waifucave/moss-protocol";
+import { MOSS_ERR, RoutineNotificationEvent, SESSIONS_METHODS as M, type Caller } from "@waifucave/moss-protocol";
 import { projectRecords } from "../../sessions/wire";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakePluginHost } from "../../contracts/fakes/plugin-host";
@@ -30,7 +31,7 @@ async function side(opts: { clock?: FakeClock; levelOf?: (c: string) => "ask-ris
 }
 
 describe("the Routine tool and the engine on the bot side", () => {
-  test("a routine the bot writes runs on its schedule in a side thread, and its result posts into the conversation", async () => {
+  test("a routine the bot writes runs on its schedule in a side thread, and its report reaches the bot as a notification it writes up", async () => {
     const { b, clock, routine } = await side();
     const r = await routine().run({ name: "Morning brief", instructions: "Summarize the overnight issues.", schedule: "0 8 * * *" });
     expect(r.isError).toBe(false);
@@ -49,6 +50,12 @@ describe("the Routine tool and the engine on the bot side", () => {
     await flush();
     const posted = b.host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "routine");
     expect(posted.map((r) => (r.type === "input" && r.input.from === "routine" ? r.input.text : ""))).toEqual(["Two new issues, nothing urgent."]);
+    expect(posted.map((r) => (r.type === "input" && r.input.from === "routine" ? r.input.notify : undefined))).toEqual([true]);
+    // The bot took a turn on it (its write-up), and no raw result is drawn in the conversation.
+    expect(b.drivers.for("b_alpha").turns.at(-1)).toMatchObject({ origin: "routine", input: { from: "routine", name: "Morning brief" } });
+    expect(projectRecords(b.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result")).toEqual([]);
+    b.drivers.for("b_alpha").end({ text: "Two new issues, nothing urgent." });
+    await flush();
     expect(b.side.routines!.runs(view!.id).runs[0]).toMatchObject({ outcome: "done", summary: "Two new issues, nothing urgent." });
     await b.shutdown();
   });
@@ -67,13 +74,29 @@ describe("the Routine tool and the engine on the bot side", () => {
     end("Timeout", { reason: "failed", failure: "stalled" });
     end("Refusal", { reason: "refusal", text: "I won't do that." });
     await flush();
-    const results = projectRecords(b.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result");
-    const failedOf = (name: string) => results.find((e) => e.type === "routine_result" && e.name === name)!;
+    // Each report reached the bot as a notification saying whether it failed; none is drawn raw.
+    const results = projectRecords(b.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_notification");
+    const failedOf = (name: string) => results.find((e) => e.type === "routine_notification" && e.name === name)!;
     expect(failedOf("Ok")).toMatchObject({ failed: false, text: "All good." });
     for (const name of ["Error", "Timeout", "Refusal"]) expect([name, (failedOf(name) as unknown as { failed: boolean }).failed]).toEqual([name, true]);
-    for (const r of results) expect(RoutineResultEvent.safeParse(r).success).toBe(true);
+    for (const r of results) expect(RoutineNotificationEvent.safeParse(r).success).toBe(true);
+    expect(projectRecords(b.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result")).toEqual([]);
     const outcomes = Object.fromEntries(b.side.routines!.list().map((v) => [v.name, b.side.routines!.runs(v.id).runs[0]?.outcome]));
     expect(outcomes).toEqual({ Ok: "done", Error: "failed", Timeout: "failed", Refusal: "failed" });
+    await b.shutdown();
+  });
+
+  test("the Routine tool's model and effort go in the file and its view; a bad one is refused", async () => {
+    const { b, routine } = await side();
+    const r = await routine().run({ name: "Deep check", instructions: "Check deeply.", schedule: "every 1d", model: "anthropic/claude-opus-5-5", effort: "high" });
+    expect(r.isError).toBe(false);
+    const file = routineFilePath(b.home, "alpha", "deep-check");
+    expect(readFileSync(file, "utf8")).toContain('model: "anthropic/claude-opus-5-5"');
+    expect(readFileSync(file, "utf8")).toContain('effort: "high"');
+    const [view] = b.side.routines!.list("alpha");
+    expect(view).toMatchObject({ name: "Deep check", model: "anthropic/claude-opus-5-5", effort: "high" });
+    expect((await routine().run({ name: "Bad model", instructions: "x", schedule: "every 1d", model: "" })).text).toContain("model tag");
+    expect((await routine().run({ name: "Bad effort", instructions: "x", schedule: "every 1d", effort: "   " })).text).toContain("effort is text");
     await b.shutdown();
   });
 
@@ -90,12 +113,12 @@ describe("the Routine tool and the engine on the bot side", () => {
     await b.shutdown();
   });
 
-  test("refused: no trigger, a bad schedule or zone, an unknown computer, a name taken; another computer needs the tree", async () => {
+  test("refused: no trigger, a bad schedule or zone, an unknown environment, a name taken; another environment needs the tree", async () => {
     const { b, routine } = await side();
     expect((await routine().run({ name: "x", instructions: "y" })).text).toContain("needs a trigger");
     expect((await routine().run({ name: "x", instructions: "y", schedule: "every week" })).text).toContain("doesn't read");
     expect((await routine().run({ name: "x", instructions: "y", schedule: "every 1h", timezone: "Mars/Olympus" })).text).toContain("isn't a time zone");
-    expect((await routine().run({ name: "x", instructions: "y", schedule: "every 1h", computer: "Nowhere" })).text).toContain("no computer Nowhere");
+    expect((await routine().run({ name: "x", instructions: "y", schedule: "every 1h", computer: "Nowhere" })).text).toContain("no environment Nowhere");
     expect((await routine().run({ name: "Dup", instructions: "y", schedule: "every 1h" })).isError).toBe(false);
     expect((await routine().run({ name: "Dup", instructions: "z", schedule: "every 1h" })).text).toContain("exists already");
     expect((await routine().run({ name: "Remote", instructions: "y", schedule: "every 1h", computer: "Box" })).text).toContain("can't reach Box's files");

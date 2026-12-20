@@ -65,7 +65,7 @@ describe("the bots, from the engine", () => {
     expect(v.pieces).toMatchObject({ bots: "ready", summaries: "ready", activity: "ready" });
   });
 
-  test("who runs the bots: here says nothing, another computer is named, unreachable is paused, and a lease moving is followed", async () => {
+  test("who runs the bots: here says nothing, another environment is named, unreachable is paused, and a lease moving is followed", async () => {
     const laptop = { main: "devlaptop000000001", holder: "devlaptop000000001", heldBy: { kind: "computer", computer: "Laptop" }, epoch: 2, expiresAt: null, refresher: "devlaptop000000001", state: "held" };
     const { e, engine } = await setup([], undefined, { lease: laptop });
     // Read at connect (`main.get`): another computer runs the bots.
@@ -76,15 +76,15 @@ describe("the bots, from the engine", () => {
     e.setLease({ ...laptop, state: "unreachable" });
     await until(() => last.botsRun?.state === "paused");
     expect(last.botsRun).toEqual({ state: "paused", name: "Laptop" });
-    // The bots moved here: the line goes.
+    // The bots moved here: the line follows.
     e.setLease({ main: "devstudio0000000001", holder: "devstudio0000000001", heldBy: { kind: "self" }, epoch: 3, expiresAt: null, refresher: "devstudio0000000001", state: "held" });
-    await until(() => last.botsRun === undefined);
-    expect(last.botsRun).toBeUndefined();
+    await until(() => last.botsRun?.name === "Studio");
+    expect(last.botsRun).toEqual({ state: "running", name: "Studio" });
   });
 
-  test("who runs the bots: held here at connect says nothing", async () => {
+  test("who runs the bots: held here at connect names this environment", async () => {
     const { engine } = await setup();
-    expect(engine.view().botsRun).toBeUndefined();
+    expect(engine.view().botsRun).toEqual({ state: "running", name: "Studio" });
   });
 
   test("a piece the engine doesn't serve yet is waiting, and nothing is made up for it", async () => {
@@ -129,6 +129,8 @@ describe("the conversation", () => {
     // The engine's own words for a failure carry its why; with no words at all it still says it failed.
     expect(messageOf({ type: "routine_result", seq: 10, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "The run failed (provider): the model refused the key.", failed: true })).toMatchObject({ from: "note", routineFailed: true, text: 'Routine "Brief": The run failed (provider): the model refused the key.' });
     expect(messageOf({ type: "routine_result", seq: 11, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "  ", failed: true })?.text).toBe('Routine "Brief" failed, and said nothing about why.');
+    // A routine report given to the bot as a notification is not drawn at all: the bot's own reply follows it.
+    expect(messageOf({ type: "routine_notification", seq: 12, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "Done: 3 mails.", failed: false, at: 1 })).toBeUndefined();
     expect(messageOf({ type: "turn_completed", seq: 8, sessionId: "s", ts: 1, stopReason: "end_turn" })).toBeUndefined();
   });
 

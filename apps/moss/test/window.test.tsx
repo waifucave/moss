@@ -7,7 +7,7 @@ import type { ConversationPage, MossBridge, MossView } from "../src/shared/view"
 
 GlobalRegistrator.register();
 // The kit draws on a canvas, which happy-dom has none of: a 2D context that draws nothing.
-const noop = new Proxy({}, { get: () => () => undefined });
+const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" || key === "createLinearGradient") ? () => ({ addColorStop() {} }) : () => undefined });
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
@@ -44,14 +44,14 @@ let heightTo: ((cardId: string, height: number) => void)[] = [];
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
   return {
-    view: async () => v, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
+    retryEngine: async () => {}, view: async () => v, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
     send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {},
     routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     editRoutine: async () => ({ ok: false, why: "no" }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
     cardFrame: async () => undefined, onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
-    botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, appearance: async () => ({ theme: "system" as const }), setAppearance: async () => false, notifications: async () => ({ waiting: true as const }), setNotification: async () => ({ ok: false as const, why: "no" }), relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
+    botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, appearance: async () => ({ theme: "system" as const }), setAppearance: async () => false, appIcon: async () => "auto", setAppIcon: async () => true, notifications: async () => ({ waiting: true as const }), setNotification: async () => ({ ok: false as const, why: "no" }), relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
     setPermission: async () => false, signIn: async () => ({ ok: false, why: "no" }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "no" }), accountSignOut: async () => ({ ok: false, why: "no" }),
     botRecord: async () => ({ waiting: true }), botInstructions: async () => ({ waiting: true }), editBot: async () => false, models: async () => ({ waiting: true }),
     setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), openTerms: async () => false, setDefaultModel: async () => ({ ok: false, why: "no" }), skipSetup: async () => false, sandbox: async () => ({ waiting: true }), setUpSandbox: async () => ({ waiting: true }), screenGrants: async () => ({ waiting: true }), askScreenGrants: async () => ({ waiting: true }), cliPath: async () => ({ waiting: true }), setCliPath: async () => ({ waiting: true }),
@@ -203,7 +203,10 @@ describe("MOSS's window", () => {
     const r = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "working", tool: "Read", detail: "notes.txt", unread: false }] }), page);
     const lines = r.container.querySelectorAll("[data-status-line]");
     expect(lines.length).toBe(1);
-    expect(lines[0]?.querySelector("[data-status-text]")?.textContent).toBe("Reading notes.txt");
+    expect(lines[0]?.querySelector(".visually-hidden[data-status-text]")?.textContent).toBe("Reading notes.txt");
+    expect(lines[0]?.querySelector('.bubble--bot canvas[data-turn-dots]')).not.toBeNull();
+    expect(lines[0]?.querySelector("[data-face]")).toBeNull();
+    expect(r.container.querySelector('.conversation__head canvas[data-mood="working"]')).not.toBeNull();
     expect(lines[0]?.querySelector("button, a, input, [tabindex], [role=button]")).toBeNull();
     expect(lines[0]?.querySelector("[role=status][aria-live=polite]")).not.toBeNull();
     // The words of a tool call never appear as a row of the conversation.
@@ -213,6 +216,55 @@ describe("MOSS's window", () => {
     const idle = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "idle", unread: false }] }), page);
     expect(idle.container.querySelector("[data-status-line]")).toBeNull();
     idle.unmount();
+  });
+
+  test("the same pinned face follows the feed in the list and header, with dots during work", async () => {
+    viewTo = [];
+    const current = (mood: "thinking" | "asking" | "working" | "done" | "asleep") => view({ bots: [{ id: "juniper", name: "Juniper", mood, face: { shape: "cup", color: "violet" }, unread: false }] });
+    const r = await draw(current("thinking"), { bot: "juniper", hasMore: false, messages: [] });
+    for (const mood of ["thinking", "asking", "working", "done", "asleep"] as const) {
+      await act(async () => { for (const f of viewTo) f(current(mood)); });
+      const face = `canvas[data-face="Juniper"][data-pin-shape="cup"][data-pin-color="violet"][data-mood="${mood}"]`;
+      for (const place of ["[data-bot-row=juniper]", ".conversation__head"]) expect(r.container.querySelector(`${place} ${face}`)).not.toBeNull();
+      if (mood === "done" || mood === "asleep") expect(r.container.querySelector("[data-status-line]")).toBeNull();
+      else if (mood === "asking") expect(r.container.querySelector(`[data-status-line] ${face}`)).not.toBeNull();
+      else expect(r.container.querySelector("[data-status-line] .bubble--bot [data-turn-dots]")).not.toBeNull();
+    }
+    r.unmount();
+  });
+
+  test("reading history keeps the scroll position until a jump or the person's own message", async () => {
+    messageTo = []; viewTo = [];
+    const current = (mood: "idle" | "thinking") => view({ bots: [{ id: "juniper", name: "Juniper", mood, unread: false }] });
+    const r = await draw(current("idle"), { bot: "juniper", hasMore: false, messages: [] });
+    const log = r.container.querySelector(".messages") as HTMLElement;
+    let top = 1500;
+    Object.defineProperties(log, {
+      clientHeight: { value: 500 }, scrollHeight: { value: 2000 },
+      scrollTop: { get: () => top, set: (y: number) => { top = Math.min(y, 1500); } },
+    });
+    const button = () => r.container.querySelector<HTMLButtonElement>("[data-jump]");
+    const send = async (id: string, from: "bot" | "user") => {
+      await act(async () => { for (const f of messageTo) f("juniper", { from, id, text: id, at: Date.now() }); });
+    };
+    fireEvent.scroll(log);
+    top = 800;
+    fireEvent.scroll(log);
+    expect(button()?.dataset.jump).toBe("end");
+    await act(async () => { for (const f of viewTo) f(current("thinking")); });
+    expect(button()?.querySelector("[data-turn-dots]")).toBeTruthy();
+    await send("a1", "bot");
+    expect(top).toBe(800);
+    expect(button()?.textContent).toBe("Answer");
+    fireEvent.click(button()!);
+    expect(top).toBe(1500);
+    expect(button()).toBeNull();
+    top = 900;
+    fireEvent.scroll(log);
+    await send("u1", "user");
+    expect(top).toBe(1500);
+    expect(button()).toBeNull();
+    r.unmount();
   });
 
   test("a reply hides the status line for that state only; the next turn's line shows again", async () => {
@@ -468,7 +520,7 @@ describe("the composer and dropped things", () => {
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     const bridge = (window as unknown as { moss: MossBridge }).moss;
     const sent: unknown[][] = [];
-    const busy = "Your computer was too busy to confirm that press in time. Nothing was lost: press again.";
+    const busy = "Your environment was too busy to confirm that press in time. Nothing was lost: press again.";
     const answers: (() => Promise<{ ok: true } | { ok: false; why: string }>)[] = [
       async () => ({ ok: false, why: busy }),
       async () => { throw new Error("Error invoking remote method 'moss:send': Error: not MOSS's window"); },
@@ -569,6 +621,10 @@ describe("the setup guide (2026-11-20)", () => {
         row("p/none", []),
       ],
     });
+    expect(r.container.querySelectorAll("[data-setup-provider]")).toHaveLength(3);
+    expect(r.container.querySelector('.day-providers input[type="search"]')).toBeNull();
+    fireEvent.click(r.container.querySelector("[data-more-providers]")!);
+    expect(r.container.querySelector('.day-providers input[type="search"]')).not.toBeNull();
     const ways = (id: string) => r.container.querySelector(`[data-setup-ways='${id}']`)?.textContent ?? null;
     expect(ways("p/oauth")).toBe("Sign in");
     expect(ways("p/custom")).toBe("Sign in");
@@ -660,6 +716,66 @@ describe("the setup guide (2026-11-20)", () => {
     }
   });
 
+  test("a ready home ignores every saved guide position on launch", async () => {
+    for (const checkpoint of ["level", "done", "face", "finished"]) {
+      const r = await withGuide(view({ firstRun: true, checkpoint, setup: { ...NOT_SET, ready: true, missing: [] } }), {});
+      expect(r.container.querySelector("[data-setup-step]")).toBeNull();
+      r.unmount();
+    }
+  });
+
+  test("the guide shows the device controls and saves the chosen face with the new bot", async () => {
+    const { SetupGuide } = await import("../src/window/setup/SetupGuide");
+    const writes: unknown[] = [];
+    const b = stub(view(), { waiting: true });
+    b.createBot = async (name, model, face) => { writes.push({ name, face }); return { ok: true, id: "pip" }; };
+    b.pairBegin = async () => { writes.push("begin"); return { ok: true }; };
+    window.moss = b;
+    const r = render(h(SetupGuide, { firstRun: true, setup: undefined, botName: "MOSS", initialStep: "done", onClose() {}, onDone() {} }));
+    const click = async (selector: string) => act(async () => { fireEvent.click(r.container.querySelector(selector)!); });
+    await click("[data-setup=devices]");
+    expect(r.container.querySelector("[data-pair-code]")?.getAttribute("type")).toBe("password");
+    expect(writes).toEqual([]);
+    await click("[data-pair-begin]");
+    await click("[data-setup=return]");
+    r.rerender(h(SetupGuide, { firstRun: true, setup: undefined, botName: "MOSS", initialStep: "level", onClose() {}, onDone() {} }));
+    await act(async () => { await new Promise(res => setTimeout(res, 20)); });
+    await click("[data-setup=level]");
+    expect(r.container.querySelector("[data-setup-step=face]")).not.toBeNull();
+    fireEvent.change(r.container.querySelector('[aria-label="Bot name"]')!, { target: { value: "Pip" } });
+    await click("[data-shape=drop]");
+    await click("[data-color=gold]");
+    await click("[data-eyes=calm]");
+    for (const material of ["clay", "glass", "fold"]) {
+      await click(`button[data-material=${material}]`);
+      expect(r.container.querySelector(".day-hero")?.getAttribute("data-material")).toBe(material);
+      expect(r.container.querySelector(".day-hero svg clipPath, .day-hero svg clippath")).not.toBeNull();
+    }
+    await click("[data-material=glow]");
+    expect(r.container.querySelector(".day-hero")?.getAttribute("data-material")).toBe("glow");
+    await click("[data-setup=create]");
+    expect(writes).toEqual(["begin", { name: "Pip", face: { shape: "drop", color: "gold", eyes: "calm", material: "glow" } }]);
+    r.unmount();
+  });
+
+  test("the guide requests only the chosen local approval level", async () => {
+    const { SetupGuide } = await import("../src/window/setup/SetupGuide");
+    const b = stub(view(), { waiting: true });
+    const writes: string[][] = [];
+    b.settings = async () => ({ account: "waiting", signIns: "waiting", devices: [], computers: [{ name: "Away", level: "read-only" }, { name: "Here", level: "ask-risky", self: true }] });
+    b.setLevel = async (name, level) => { writes.push([name, level]); return true; };
+    window.moss = b;
+    const r = render(h(SetupGuide, { firstRun: true, setup: undefined, botName: "MOSS", initialStep: "level", onClose() {}, onDone() {} }));
+    await act(async () => { await new Promise(res => setTimeout(res, 15)); });
+    const choices = r.container.querySelectorAll(".day-choice");
+    expect(choices.length).toBe(3);
+    fireEvent.click(choices[1]!);
+    expect(writes).toEqual([]);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-setup=level]")!); });
+    expect(writes).toEqual([["Here","ask"]]);
+    r.unmount();
+  });
+
   test("the terms come before a provider's way in", async () => {
     const r = await withGuide(view({ setup: NOT_SET }), {
       setupProviders: async () => [{ pluginId: "moss/model-anthropic", name: "Anthropic", terms: { text: "Be kind." }, auth: [{ index: 0, method: "api-key", state: "signed-out" }] }],
@@ -668,6 +784,31 @@ describe("the setup guide (2026-11-20)", () => {
     expect((r.container.querySelector(".setup__ways") as HTMLFieldSetElement).disabled).toBe(true);
     await act(async () => { (r.container.querySelector("[data-setup-terms]") as HTMLInputElement).click(); });
     expect((r.container.querySelector(".setup__ways") as HTMLFieldSetElement).disabled).toBe(false);
+    r.unmount();
+  });
+
+  test("the model and bot effort are on the page and the effort applies only when starting the bot", async () => {
+    const model = "studio/text";
+    const setup = { ...NOT_SET, providers: ["studio"], default: { model, source: "chosen" as const, effort: "medium" } };
+    const edits: unknown[] = [];
+    const r = await withGuide(view({ setup }), {
+      setup: async () => setup,
+      setupProviders: async () => [{ pluginId: "studio", name: "Studio", providers: ["studio"], auth: [] }],
+      models: async () => [{ id: model, title: "Text", provider: "Studio", ready: true, efforts: ["medium", "high"] }],
+      editBot: async (id, patch) => { edits.push([id, patch]); return true; },
+    });
+    const click = async (id: string) => act(async () => { r.container.querySelector<HTMLButtonElement>(`[data-setup=${id}]`)!.click(); await new Promise(res => setTimeout(res, 25)); });
+    await click("next");
+    expect(r.container.querySelector("[data-setup-model-picker]")?.getAttribute("data-setup-default")).toBe(model);
+    expect(r.container.querySelector("select")).toBeNull();
+    expect(r.container.querySelector("[data-setup=change]")).toBeNull();
+    expect(r.container.querySelector("[data-guide-effort]")).toBeNull();
+    fireEvent.click(r.container.querySelector("[data-advanced]")!);
+    fireEvent.click(r.container.querySelector("[data-guide-effort=high]")!);
+    await click("next");
+    expect(edits).toEqual([]);
+    await click("start");
+    expect(edits).toEqual([["juniper", { effort: "high" }]]);
     r.unmount();
   });
 
@@ -703,11 +844,16 @@ describe("the setup guide (2026-11-20)", () => {
     });
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
     expect(r.container.querySelector("[data-setup-step=model]")).not.toBeNull();
-    const select = r.container.querySelector("[data-setup-model-picker]") as HTMLSelectElement;
-    // Only the added providers' models, the first added provider's recommended one pre-filled.
-    expect([...select.querySelectorAll("option")].map((o) => o.value)).toEqual(["anthropic/b", "openai/a"]);
-    expect(select.value).toBe("anthropic/b");
-    await act(async () => { select.value = "openai/a"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    const summary = r.container.querySelector("[data-setup-model-picker]")!;
+    expect(summary.textContent).toBe("Choose a model");
+    expect(r.container.querySelector("select")).toBeNull();
+    expect(r.container.querySelector<HTMLButtonElement>("[data-setup=next]")?.disabled).toBe(true);
+    fireEvent.click(summary);
+    expect([...r.container.querySelectorAll("[data-guide-model]")].map(o => o.getAttribute("data-guide-model"))).toEqual(["anthropic/b", "openai/a"]);
+    expect(r.container.querySelector("[data-guide-model][aria-pressed=true]")).toBeNull();
+    expect(picked).toEqual([]);
+    fireEvent.click(r.container.querySelector('[data-guide-model="openai/a"]')!);
+    expect(r.container.querySelector("[data-guide-model]")).toBeNull();
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
     expect(picked).toEqual(["openai/a"]);
     expect(r.container.querySelector("[data-setup-step=done]")?.textContent).toContain("MOSS will answer with A through OpenAI.");
@@ -723,7 +869,7 @@ describe("the engine's notices in the window", () => {
     unseen: 2,
     items: [
       { id: "n-2", text: `A command from Studio made more in /work/app than MOSS could check. ${EVIL}`, where: "Studio · /work/app", at: now - 120_000, count: 3, seen: false },
-      { id: "n-1", text: "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", at: now - 3_600_000, count: 1, seen: false },
+      { id: "n-1", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", at: now - 3_600_000, count: 1, seen: false },
     ],
     ...over,
   });
@@ -773,7 +919,7 @@ describe("the engine's notices in the window", () => {
 });
 
 describe("the Windows sandbox's button (the guide's Windows step and the Settings row)", () => {
-  const MISSING = { supported: true, kind: "missing" as const, say: "Bots can't run commands on this computer yet.", button: "Set up", working: false };
+  const MISSING = { supported: true, kind: "missing" as const, say: "Bots can't run commands on this environment yet.", button: "Set up", working: false };
   async function panel(first: unknown, press: unknown[]) {
     let asked = 0;
     const calls: string[] = [];
@@ -787,7 +933,7 @@ describe("the Windows sandbox's button (the guide's Windows step and the Setting
     return { r, asked: () => asked, calls };
   }
 
-  test("a computer where it isn't set up shows the sentence and the button; pressing asks the engine once and shows it working", async () => {
+  test("an environment where it isn't set up shows the sentence and the button; pressing asks the engine once and shows it working", async () => {
     const p = await panel(MISSING, [{ ...MISSING, working: true, say: "Setting up.", button: undefined }]);
     expect(p.r.container.querySelector("[data-sandbox=missing]")?.textContent).toContain("Bots can't run commands");
     await act(async () => { (p.r.container.querySelector("[data-sandbox-button]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
@@ -798,14 +944,14 @@ describe("the Windows sandbox's button (the guide's Windows step and the Setting
   });
 
   test("a No at Windows' prompt leaves the sentence and the button", async () => {
-    const p = await panel(MISSING, [{ ...MISSING, last: { result: "declined", say: "You said no, so bots can't run commands on this computer." } }]);
+    const p = await panel(MISSING, [{ ...MISSING, last: { result: "declined", say: "You said no, so bots can't run commands on this environment." } }]);
     await act(async () => { (p.r.container.querySelector("[data-sandbox-button]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
     expect(p.r.container.querySelector("[data-sandbox-last=declined]")?.textContent).toContain("You said no");
     expect((p.r.container.querySelector("[data-sandbox-button]") as HTMLButtonElement).textContent).toBe("Set up");
     p.r.unmount();
   });
 
-  test("the guide has a fourth step for it on a Windows computer that needs it, with Next always open (a No is allowed), and three steps elsewhere", async () => {
+  test("the guide has a fourth step for it on a Windows environment that needs it, with Next always open (a No is allowed), and three steps elsewhere", async () => {
     (window as unknown as { moss: Partial<MossBridge> }).moss = { sandbox: async () => MISSING, setUpSandbox: async () => MISSING, setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), models: async () => ({ waiting: true }) };
     const { SetupGuide } = await import("../src/window/setup/SetupGuide");
     const r = render(h(SetupGuide, { setup: undefined, botName: "Juniper", initialStep: "sandbox", onClose: () => {}, onDone: () => {} }));
@@ -997,4 +1143,25 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     expect(asleep.container.querySelector('.conversation__head canvas.face[data-mood="asleep"]')).not.toBeNull();
     asleep.unmount();
   });
+});
+
+test("the menu composer sends to the selected bot through the conversation bridge", async () => {
+  const { MenuPanel } = await import("../src/window/MenuPanel");
+  const api = stub(view(), { bot: "kite", hasMore: false, messages: [] });
+  const calls: string[] = [];
+  api.menuPreferences = async () => ({ enabled: true, shortcut: "Command+Option+Shift+M", tip: true, selected: "juniper" });
+  api.send = async (id, text) => { calls.push(id, text); return { ok: true }; };
+  window.moss = api;
+  const r = render(h(MenuPanel, {}));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+  const find = (selector: string) => r.container.querySelector<HTMLElement>(selector)!;
+  try {
+    expect(find(".menu-name").textContent).toBe("Juniper");
+    await act(async () => { fireEvent.click(find(".menu-name")); });
+    await act(async () => { fireEvent.click(find(".menu-bots button:last-child")); });
+    expect(find(".menu-name").textContent).toBe("Kite");
+    await act(async () => { fireEvent.change(find("textarea"), { target: { value: "Hello" } }); });
+    await act(async () => { fireEvent.click(find("button.send")); });
+    expect(calls).toEqual(["kite", "Hello"]);
+  } finally { r.unmount(); }
 });

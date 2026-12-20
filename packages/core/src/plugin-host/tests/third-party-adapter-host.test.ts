@@ -146,7 +146,7 @@ describe("a third-party code model plugin through a real plugin host", () => {
     const ph = await startPluginHost({ home, computer: "Studio", registry: opened.registry, secrets, fence: false });
     let started: Awaited<ReturnType<typeof startModelPlugins>> | undefined;
     try {
-      expect(opened.folders.okText("acceptance-models", "macos").lines).toContain(`It can reach services on this computer or your local network: 127.0.0.1:${local.port}.`);
+      expect(opened.folders.okText("acceptance-models", "macos").lines).toContain(`It can reach services on this environment or your local network: 127.0.0.1:${local.port}.`);
       const { card } = await opened.registry.installed("acceptance-models", "app");
       const shown = broker.cards().find((c) => c.id === card)!;
       await broker.answer(card!, { optionId: "approve", hash: shown.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card!)!, input: "click", at: Date.now() }, ...((shown.children ?? []).some((c) => c.checked) ? { children: shown.children!.filter((c) => c.checked).map((c) => c.id) } : {}) }, { role: "app" });

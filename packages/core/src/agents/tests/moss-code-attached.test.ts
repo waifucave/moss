@@ -97,7 +97,7 @@ const served = async (options: Options) => {
   return server?.instance?.listTools().map((t) => t.name) ?? [];
 };
 
-test("a coding session recorded as attached: its calls go to the attached computer through the door and are answered there; its tools are served", async () => {
+test("a coding session recorded as attached: its calls go to the attached environment through the door and are answered there; its tools are served", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, gamma, ran } = await computers();
   const recorded: string[] = [];
@@ -135,7 +135,7 @@ test("a coding session recorded as attached: its calls go to the attached comput
   }
 }, 60_000);
 
-test("a coding session that is by-folder, or has no record, is what it was: no hook of the door, no computer tools", async () => {
+test("a coding session that is by-folder, or has no record, is what it was: no hook of the door, no environment tools", async () => {
   if (process.platform === "win32") return;
   const { alpha } = await computers();
   const baseline = await started(alpha, undefined);
@@ -155,7 +155,7 @@ test("a coding session that is by-folder, or has no record, is what it was: no h
   }
 }, 60_000);
 
-test("a recorded computer that is paired but off fails the call and stays; one that is no longer paired starts on its own computer and is told so", async () => {
+test("a recorded environment that is paired but off fails the call and stays; one that is no longer paired starts on its own environment and is told so", async () => {
   if (process.platform === "win32") return;
   const { alpha, beta, ran } = await computers();
   const factory = agentRouting({ tree: tree(alpha), home: join(root, ".moss"), os: hostOs() });

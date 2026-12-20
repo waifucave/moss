@@ -81,7 +81,7 @@ describe("the daemon's links", () => {
     expect(hooks.size).toBe(0);
   });
 
-  test("lane J's computer node gets the transport, the registry and this computer's tree name", async () => {
+  test("lane J's environment node gets the transport, the registry and this environment's tree name", async () => {
     const net = new MemoryNetwork();
     const a = await daemon(net, "Studio");
     const handoff = computerNodeLinks(a.links);
@@ -91,7 +91,7 @@ describe("the daemon's links", () => {
     expect(a.links.registry.boxKey(a.links.key.id)).toBe(a.links.boxKey.publicKeyBase64Url);
   });
 
-  test("the revoke door's own registry tells the key sync, which says once what the removed computer held", async () => {
+  test("the revoke door's own registry tells the key sync, which says once what the removed environment held", async () => {
     const net = new MemoryNetwork();
     const a = await daemon(net, "Studio");
     const b = await daemon(net, "Laptop");
@@ -109,7 +109,7 @@ describe("the daemon's links", () => {
     await a.links.revokeOptions().registry.revoke(b.links.key.id);
     expect(notices).toEqual([{
       kind: "keys-held-revoked",
-      text: "You removed a computer from your devices. It held copies of these keys and sign-ins: OpenAI API key, Codex sign-in. If that computer is no longer yours, change these keys and sign out of these sign-ins at their providers.",
+      text: "You removed an environment from your devices. It held copies of these keys and sign-ins: OpenAI API key, Codex sign-in. If that environment is no longer yours, change these keys and sign out of these sign-ins at their providers.",
       where: { computer: "Laptop" },
     }]);
     console.log(`[evidence] notices of the kind after the door's revoke: ${notices.length}`);

@@ -498,8 +498,8 @@ describe("a refused sealed press names its check and its ms in the log", () => {
 });
 
 describe("what the person is told", () => {
-  test("a press that was theirs and only late says the computer was busy and nothing was lost; anything else is the old sentence", () => {
-    expect(writeRefusalWords({ check: "the write came too late", late: true })).toBe("Your computer was too busy to confirm that press in time. Nothing was lost: press again.");
+  test("a press that was theirs and only late says the environment was busy and nothing was lost; anything else is the old sentence", () => {
+    expect(writeRefusalWords({ check: "the write came too late", late: true })).toBe("Your environment was too busy to confirm that press in time. Nothing was lost: press again.");
     expect(writeRefusalWords({ check: "the page's report came too late", late: true })).toContain("too busy");
     expect(writeRefusalWords({ check: "two presses close together on a stalled machine" })).toContain("too busy");
     expect(writeRefusalWords({ check: "no press seen" })).toBe("Words go only right after your own key press or click.");

@@ -45,9 +45,9 @@ export interface ConflictWords {
 }
 
 export function sayConflict(what: string[], words?: ConflictWords): string {
-  if (what.length === 1) return `Your ${words ? words.one(what[0]!) : what[0]} was changed on two of your computers at about the same time; the one from the computer shown is kept.`;
+  if (what.length === 1) return `Your ${words ? words.one(what[0]!) : what[0]} was changed on two of your environments at about the same time; the one from the environment shown is kept.`;
   const list = what.length === 2 ? `${what[0]} and ${what[1]}` : `${what[0]}, ${what[1]} and ${what.length - 2} more`;
-  return `Your ${words ? words.many(list) : list} were changed on two of your computers at about the same time; the ones from the computer shown are kept.`;
+  return `Your ${words ? words.many(list) : list} were changed on two of your environments at about the same time; the ones from the environment shown are kept.`;
 }
 
 export class ConflictNotifier {

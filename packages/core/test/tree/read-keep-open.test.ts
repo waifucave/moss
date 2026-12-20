@@ -102,7 +102,7 @@ describe("a peer's read leaves its file open for the next piece, and only while 
     opens(h, { opened: 2, reused: 0 });
   });
 
-  test("a link down closes that computer's kept opens, and the engine's stop every one", async () => {
+  test("a link down closes that environment's kept opens, and the engine's stop every one", async () => {
     const { h, text } = setup({ keepOpenMs: 60_000 });
     await text();
     h.closeKept("dev_b");
@@ -115,14 +115,14 @@ describe("a peer's read leaves its file open for the next piece, and only while 
     opens(h, { opened: 3, reused: 1 });
   });
 
-  test("another session of the same computer does not use the open kept for the first", async () => {
+  test("another session of the same environment does not use the open kept for the first", async () => {
     const { h, text } = setup({ keepOpenMs: 60_000 });
     await text();
     await text(A, { as: { kind: "peer", device: "dev_a", sessionId: "s_b" } });
     opens(h, { opened: 2, reused: 0 });
   });
 
-  test("at most 64 files are kept open for one computer, the oldest closed first", async () => {
+  test("at most 64 files are kept open for one environment, the oldest closed first", async () => {
     const { h, home, text } = setup({ keepOpenMs: 60_000 });
     for (let i = 0; i < 65; i++) writeFileSync(join(home, "work", `f${i}.txt`), `f${i}`);
     for (let i = 0; i < 65; i++) await text(`home/Studio/work/f${i}.txt`);

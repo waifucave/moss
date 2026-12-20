@@ -43,14 +43,15 @@ import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatc
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { NetworkLease, SessionNetworkFacts } from "../../fence/session-network";
 import type { EmbeddedPerCommand } from "../embedded";
-import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
+import type { Caller, Level, Os, ReplyFile, TurnOrigin } from "@waifucave/moss-protocol";
+import type { ReplyFilesDeps } from "../../sessions/reply-files";
 import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
 import { liveFolderOf } from "../../fence/live-mounts";
 import type { MountWrites } from "../../mount/writes";
 import { namedPaths } from "../../mount/grant-folders";
 import { strictestLevel } from "../../contracts/approval-broker";
-import type { Unsubscribe } from "../../contracts/common";
+import { ContractError, type Unsubscribe } from "../../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
 import type { BotSessionContext } from "../../bots/service";
 import { writeJsonAtomic } from "../../sessions/atomic-file";
@@ -60,13 +61,15 @@ import { ToolApps, type AppSite, type McpAppsService } from "../../mcp-apps/serv
 import type { UiResourceContent } from "../../mcp-apps/resource";
 import { clearQueuedInput, hostInputFoldedCount } from "../fold";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
-import { testProviderNameFor } from "../provider-selection";
+import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-selection";
 import { modelProviderKey } from "../model-plugins";
 import { mossSessions } from "../sessions";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote } from "./plugin-mcp";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
+import { BackgroundChildren } from "./background";
+import { withBackgroundStart } from "../../plugin-host/background";
 import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "./input";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
 import { embeddedSessionOptions, fillProvider } from "./embedded-session";
@@ -316,6 +319,12 @@ export interface BotDriverDeps {
   pluginDrops?: { folder: string; dropped(name: string, bot: string): void };
   /** The approval check for a session's tool calls (lanes B and C's broker, through the approval bridge). */
   canUseTool(ctx: BotSessionContext, origin: () => TurnOrigin | undefined): CanUseTool;
+  /** The device line due before a user's message (`sessions/device-line.ts`); undefined when none is due. */
+  deviceLine?(ctx: BotSessionContext, input: TurnInput): string | undefined;
+  /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
+  replyFiles?(ctx: BotSessionContext): ReplyFilesDeps | undefined;
+  /** Records the files one `send_file` call showed, in that session's conversation. */
+  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean;
   /** What the conversation saw, for the approvals (lane C's `SeenUrls`: a page whose address came from the user or a
    *  search hit runs without asking, a few a user's turn): each new turn's start (never a fold) with the origin the
    *  host gave it, each input as it arrived (folds too), and each tool's result as the tool returned it, before any
@@ -696,6 +705,7 @@ function backendIdFor(): string {
 }
 
 export class BotSessionDriver implements SessionDriver {
+  readonly #children = new BackgroundChildren();
   readonly canFold = true;
   /** Tells the host which of a turn's inputs the model took (`TurnControl.inputsTaken`); the host keeps the rest. */
   readonly acksInputs = true;
@@ -1016,6 +1026,9 @@ export class BotSessionDriver implements SessionDriver {
       elsewhereHint: (input, ranOn) => this.#elsewhereHint(input, ranOn),
       hereHint: (path) => this.#hereHint(path),
       ...(ctx.attachedChanged === undefined ? {} : { attachedChanged: (device) => ctx.attachedChanged!(device) }),
+      folder: ctx.paths.root,
+      replyFiles: () => this.#d.replyFiles?.(ctx),
+      recordReplyFiles: (entries, caption) => this.#d.recordReplyFiles?.(ctx.sessionId, entries, caption) ?? false,
       ...(ctx.visitedChanged === undefined ? {} : { visitedChanged: (visited) => ctx.visitedChanged!(visited) }),
     }, this.#router, deps.tree);
     this.#log = deps.log ?? (() => {});
@@ -2132,17 +2145,65 @@ export class BotSessionDriver implements SessionDriver {
     const displays = new ToolDisplays();
     const apps = new ToolApps();
     if (this.#d.mcp !== undefined) {
+      const runner = this.#d.mcp.runner;
+      const route = (server: BotMcpServer, run: McpRunner, from: typeof origin, background = false) => routedMcpServer({
+        server, runner: run, session: ctx.sessionId, as: ctx.caller,
+        ...(background ? {} : { displays, apps: this.#appsFor(ctx, from, server, apps) }),
+        place: (tool) => this.#placeFor(server, tool),
+        here: (command, signal) => this.#hereFor(ctx, from, command, signal),
+        ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
+        ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }),
+      });
+      // Only a parent call has a start function. Child calls go through the same
+      // routed server with the original runner and cannot delegate again.
+      const parent: McpRunner = {
+        run: (server, name, input, call) => {
+          const from = origin();
+          const as = withBackgroundStart(call.as, (request) => {
+            if (!ctx.wake || this.#stopped || life.closing || call.signal?.aborted || this.#turn?.interrupted) {
+              throw new ContractError("refused", "The calling session cannot start a background child now.");
+            }
+            return this.#children.start(request, {
+              offered: merged, current: () => mergedServers(this.#mcpServers(), undefined, this.#reservedNames()),
+              namedModel: input.model, query: this.#d.query ?? sdkQuery,
+              server: (s, beforeRun) => route(s, {
+                run: (server, tool, args, c) => {
+                  beforeRun(server, tool);
+                  return runner.run(server, tool, args, c);
+                },
+              }, () => from, true),
+              options: async (chosen, signal) => {
+                if (chosen && chosen !== bot.model) {
+                  const row = rowForTag(chosen);
+                  if (!row || toolsRefusedFor(row)) throw new ContractError("refused", "That model cannot run these tools.");
+                  const consent = await ctx.providerCheck?.(chosen, from);
+                  if (!consent?.ok) throw new ContractError("refused", "That model is unavailable to this session.");
+                }
+                if (await this.#gate(signal) || signal.aborted) throw new ContractError("cancelled", "The session stopped.");
+                await this.#hostSandboxReady();
+                const child = embeddedSessionOptions(this.#d, { model: chosen ?? bot.model, effort: bot.effort, cwd });
+                const hooks = this.#toolHooks(life);
+                // A child's prompt is not a notification from the parent's runtime.
+                delete hooks.UserPromptSubmit;
+                child.hooks = mergedHooks(child.hooks, hooks, { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } });
+                child.canUseTool = this.#gatedCanUseTool(this.#d.canUseTool(ctx, () => from));
+                child.permissionMode = "default";
+                child.sandbox = botSandbox(withBotKeyReads(withSecretReads(this.#hostSandbox(), this.#fileFence), this.#fileFence), this.#denyFormsHome());
+                child.sandboxFromHost = true;
+                if (this.#d.provider) await fillProvider({ provider: (m, o) => this.#d.provider!(m, o, ctx) }, child);
+                return child;
+              },
+              save: (task, markdown) => saveBackgroundReport(this.#d.home, cwd, task, markdown),
+              wake: (w) => ctx.wake!(w),
+            });
+          });
+          return runner.run(server, name, input, { ...call, as });
+        },
+      };
       for (const server of merged) {
         if (server.server === "moss_core" || mcpServers[server.server] !== undefined) continue;
         for (const t of server.tools) if (t.title !== undefined) titles.set(`mcp__${server.server}__${t.name}`, t.title);
-        mcpServers[server.server] = routedMcpServer({
-          server, runner: this.#d.mcp.runner, session: ctx.sessionId, as: ctx.caller, displays,
-          place: (tool) => this.#placeFor(server, tool),
-          here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
-          apps: this.#appsFor(ctx, origin, server, apps),
-          ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
-          ...(this.#d.mcp.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }),
-        });
+        mcpServers[server.server] = route(server, parent, origin);
       }
     }
     this.#builtServers = serversSignature(this.#d.mcp === undefined ? [] : merged);
@@ -2701,7 +2762,7 @@ export class BotSessionDriver implements SessionDriver {
         return;
       }
       if (this.#ctx.mayAct()) return;
-      this.#log(`bot driver ${this.#ctx.sessionId}: the pause holds (this computer may not act for its bots now): stopping ${inc.tasks.size} background task(s)`);
+      this.#log(`bot driver ${this.#ctx.sessionId}: the pause holds (this environment may not act for its bots now): stopping ${inc.tasks.size} background task(s)`);
       // Kept looking while tasks remain and the pause holds: a stop that failed is tried again at the next look.
       void this.#stopTasks(inc);
     };
@@ -2770,11 +2831,11 @@ export class BotSessionDriver implements SessionDriver {
     // The turn's own input first through the hooks, then each fold behind it (`#inChain`). Subscribed for the whole host
     // turn, its runtime turns and the gaps between and after them: a fold that comes while no runtime turn runs is never
     // lost to an empty channel; it waits for the next runtime turn, or goes back to the host's line when none comes.
-    const firstIn = this.#messageIn(formatTurnInput(input, this.#ctx.kind), ctl.signal);
+    const firstIn = this.#messageIn(formatTurnInput(input, this.#ctx.kind, this.#deviceLine(input)), ctl.signal);
     const offFold = ctl.onFold((folded) => {
       try { this.#d.observe?.input?.(this.#ctx, folded); } catch { /* an observer never fails the turn */ }
       const index = ++book.given;
-      this.#messageIn(formatTurnInput(folded, this.#ctx.kind), ctl.signal, (text) => this.#foldIn(book, { text, index }), () => book.closed);
+      this.#messageIn(formatTurnInput(folded, this.#ctx.kind, this.#deviceLine(folded)), ctl.signal, (text) => this.#foldIn(book, { text, index }), () => book.closed);
     });
     try {
       return await this.#hostTurn(ctl, inc, book, notes, await firstIn, loading);
@@ -2842,6 +2903,11 @@ export class BotSessionDriver implements SessionDriver {
     return {
       ...t,
       run: async (input, extra) => {
+        if (t.name === "TaskStop") {
+          const args = input as { id?: unknown; task_id?: unknown } | null;
+          const id = args?.id ?? args?.task_id;
+          if (typeof id === "string" && this.#children.stop(id)) return { text: `Stopped ${id}.`, isError: false };
+        }
         const r = await t.run(input, extra);
         if (r.endTurn !== undefined && this.#turn !== undefined && !this.#turn.ended) this.#continueWith = r.endTurn.note;
         return r;
@@ -2944,6 +3010,11 @@ export class BotSessionDriver implements SessionDriver {
 
   /** An input through the `message.in` hooks, behind every input that arrived before it (`#inChain`): what the hooks
    *  made of it, or the input as it was when a hook fails. */
+  /** The device line due before this input, or none; a failing lookup says nothing. */
+  #deviceLine(input: TurnInput): string | undefined {
+    try { return this.#d.deviceLine?.(this.#ctx, input); } catch { return undefined; }
+  }
+
   #messageIn(raw: string, signal: AbortSignal, use?: (text: string) => void, skip?: () => boolean): Promise<string> {
     const hs = this.#hookSession;
     // An input whose host turn ended before its hooks' turn came (`skip`) isn't run through them: the host has it back.
@@ -2975,6 +3046,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   async interrupt(): Promise<void> {
+    this.#children.stopAll();
     const t = this.#turn;
     const inc = this.#inc;
     if (t === undefined || t.ended || inc === undefined) return;
@@ -3045,6 +3117,7 @@ export class BotSessionDriver implements SessionDriver {
 
   /** Lets the runtime go without ending the session (a shutdown): it resumes with the next daemon. */
   async release(): Promise<void> {
+    this.#children.stopAll();
     const inc = this.#inc;
     if (inc !== undefined) await this.#closeIncarnation(inc, "end");
     await this.#sweepCopies(true);
@@ -3137,6 +3210,15 @@ function modelOf(key: string): string {
 
 /** `open`'s flags for a copy: a new file only (never one that's there), never through a link. */
 const EXCLUSIVE_NEW_FILE = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0);
+
+/** Both session drivers use their own scratch path and an engine-issued task id. */
+export async function saveBackgroundReport(home: string, scratch: string, task: string, markdown: string): Promise<string> {
+  ownedFolderChain(home, scratch);
+  const path = join(scratch, `${task}.md`);
+  const file = await open(path, EXCLUSIVE_NEW_FILE, 0o600);
+  try { await file.writeFile(markdown); } finally { await file.close(); }
+  return path;
+}
 
 /** Makes `dir` under `root`, one level at a time (mode 0700, never recursively), and checks every part from `root`
  *  down by lstat: a real folder (never a link), owned by this process's user where the OS says. Throws on anything

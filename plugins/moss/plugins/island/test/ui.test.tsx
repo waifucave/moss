@@ -222,7 +222,7 @@ describe("NeedsYou", () => {
 
 describe("rows", () => {
   test("a row's title lifts under the pointer and its details show", () => {
-    const { container, rerender } = render(<LiftRow title="Studio" side="this computer" trailing={<StatusWord mark={{ kind: "dot", color: "#4CC38A" }} word="Connected" />} />);
+    const { container, rerender } = render(<LiftRow title="Studio" side="this environment" trailing={<StatusWord mark={{ kind: "dot", color: "#4CC38A" }} word="Connected" />} />);
     expect(container.querySelector(".clv-row")?.getAttribute("data-hovered")).toBe("false");
     rerender(<LiftRow title="Studio" hovered below={<span>Paired 3 days ago</span>} />);
     expect(container.querySelector(".clv-row")?.getAttribute("data-hovered")).toBe("true");

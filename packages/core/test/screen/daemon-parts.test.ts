@@ -45,12 +45,12 @@ async function start(screen: DaemonPartsInput["screen"]) {
 const as = (device: string): MossConn => ({ connId: 1, role: "remote", caller: { kind: "user", client: "ios", device }, features: [], clientName: "test", areas: new Set(), send() {}, notify() {}, follows: new Map() }) as unknown as MossConn;
 
 describe("startDaemonParts and the screen", () => {
-  test("serves screen.displays, screen.watch and screen.stop, and a computer with no helper answers an empty list with its reason", async () => {
+  test("serves screen.displays, screen.watch and screen.stop, and an environment with no helper answers an empty list with its reason", async () => {
     const { handlers } = await start({ helper: { unavailable: "screen control isn't on Linux yet" } });
     for (const name of ["screen.displays", "screen.watch", "screen.stop"]) expect([name, typeof handlers[name]]).toEqual([name, "function"]);
     const phone = "p".repeat(32);
     expect(await handlers["screen.displays"]!(as(phone), {})).toMatchObject({ displays: [], reason: "screen control isn't on Linux yet" });
-    await expect(handlers["screen.watch"]!(as(phone), { display: 1 })).rejects.toThrow(/not on this computer yet/);
+    await expect(handlers["screen.watch"]!(as(phone), { display: 1 })).rejects.toThrow(/not on this environment yet/);
   });
 
   test("an engine whose helper isn't beside it has none, and starts no process", async () => {

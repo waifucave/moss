@@ -11,7 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import {
-  ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD, encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
+  ADD_CARD_ROW_LABELS, ADD_CARD_WORDS_LEAD, BotFaceInput, encodeLine, LineDecoder, programCardAnswerSigningInput, RELEASE_DOOR_METHODS, releaseStanding, SURFACE_MOUNTS, MOSS_ERR,
   type ActivityState, type Card, type CardPlacement, type RoutineView, type Surface,
 } from "@waifucave/moss-protocol";
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
@@ -394,7 +394,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "bot.create": {
         piece("bots", method);
-        const v = await bots.create({ name: String(params.name), ...(typeof params.model === "string" ? { model: params.model } : {}) }, { kind: "user" });
+        const v = await bots.create({ name: String(params.name), ...(params.face !== undefined ? { face: BotFaceInput.parse(params.face) } : {}), ...(typeof params.model === "string" ? { model: params.model } : {}) }, { kind: "user" });
         talk.set(v.id, []);
         summaries.set(v.id, { id: v.id, unread: false });
         feed.set({ subject: { kind: "bots", id: v.id }, state: "idle", name: String(params.name), since: Date.now() });
@@ -416,13 +416,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "routine.get": {
         piece("routines", method);
         const r = routinesFor(String(params.bot)).find((x) => x.id === params.id);
-        if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this computer`);
+        if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
         return { routine: r, instructions: routineText.get(r.id) ?? `What ${r.name} does.\n` };
       }
       case "routine.runNow": {
         piece("routines", method);
         const r = [...routines.values()].flat().find((x) => x.id === params.id);
-        if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} on this computer`);
+        if (r === undefined) throw new RpcError(-32004, `no routine ${String(params.id)} on this environment`);
         if (r.state !== "active") throw new RpcError(-32600, `the routine ${r.id} is ${r.state}`);
         return { session: `s_side_${r.id}` };
       }
@@ -430,13 +430,17 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         piece("routines", method);
         const list = routinesFor(String(params.bot));
         const i = list.findIndex((x) => x.id === params.id);
-        if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this computer`);
-        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean };
+        if (i < 0) throw new RpcError(-32004, `no routine ${String(params.id)} of this bot on this environment`);
+        const patch = params.patch as { name?: string; schedule?: string; instructions?: string; paused?: boolean; model?: string | null; effort?: string | null };
         if (patch.schedule !== undefined && !/^(every \d+[smhd]|(\S+ ){4}\S+)$/.test(patch.schedule)) throw new RpcError(-32602, `the schedule doesn't read: "${patch.schedule}"`);
         const r = { ...list[i]! };
         if (patch.name !== undefined) r.name = patch.name;
         if (patch.schedule !== undefined) r.triggers = [{ type: "schedule", summary: patch.schedule }, ...r.triggers.filter((t) => t.type !== "schedule")];
         if (patch.instructions !== undefined) routineText.set(r.id, `${patch.instructions}\n`);
+        if (patch.model === null) delete r.model;
+        else if (patch.model !== undefined) r.model = patch.model;
+        if (patch.effort === null) delete r.effort;
+        else if (patch.effort !== undefined) r.effort = patch.effort;
         if (patch.paused === true) r.state = "paused";
         if (patch.paused === false && r.state === "paused") r.state = "active";
         list[i] = r;
@@ -674,9 +678,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         event("devices", { type: "account_changed", account });
         return { ok: true };
       case "device.list":
-        return { devices: [{ id: FAKE_DEVICE, name: "Studio", kind: "desktop", isThis: true }, { id: "devphone000000000001", name: "Phone", kind: "phone", lastSeenAt: 1_780_000_000_000 }, ...(pairedName !== undefined ? [{ id: "devphone000000000002", name: pairedName, kind: "phone", lastSeenAt: 1_780_000_100_000 }] : [])] };
+        return { devices: [{ id: FAKE_DEVICE, name: "Studio", kind: "desktop", isThis: true }, { id: "devphone000000000001", name: "Phone", kind: "phone", apps: ["moss", "code"], lastSeenAt: 1_780_000_000_000 }, ...(pairedName !== undefined ? [{ id: "devphone000000000002", name: pairedName, kind: "phone", lastSeenAt: 1_780_000_100_000 }] : [])] };
       case "computer.list":
-        return { computers: [{ name: "Studio", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
+        return { computers: [{ name: "Studio", link: "self", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
       // Pairing and removing a device, as the engine answers them for the app's own press: a code, the words, and a sealed card
       // for the add and the removal (`applied: false`).
       case "cli.path.get":
@@ -699,15 +703,11 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         relay = { mode: params.mode as "n0" | "off" | "custom", ...(params.mode === "custom" ? { url: String(params.url) } : {}) };
         return relay;
       case "device.pair.begin":
-        if (o.pairCard === true) pairSteps("pair_host", "Pixel");
+        if (o.pairCard === true) pairSteps("pair_host", pairCount === 1 ? "Anastasia's travelling phone with the cracked blue case, the old one" : "Pixel");
         return { pairingId: "pair_host", qr: "clover-pair:1:AAAA", code: "KQ7-M2P", expiresAt: now + 600_000 };
       case "device.pair.join":
-        // The engine gives an app no words (its sealed card draws them): the fake sends none either.
-        if (o.pairCard === true) {
-          const code = String(params.code ?? "");
-          pairSteps("pair_join", code.startsWith("LONG") ? "Anastasia's travelling phone with the cracked blue case, the old one" : "Pixel", code === "PAIRED");
-        }
-        return { pairingId: "pair_join", expiresAt: now + 600_000 };
+        if (o.pairCard === true && params.code === "PAIRED") pairSteps("pair_join", "Pixel", true);
+        return { pairingId: "pair_join", peerName: "Studio", words: ["amber", "river", "lantern", "moss"], expiresAt: now + 600_000 };
       case "device.pair.confirm":
         return { applied: false, card: "card_pair" };
       case "device.pair.cancel":

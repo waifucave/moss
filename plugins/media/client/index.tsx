@@ -2,7 +2,7 @@
 // Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
 // in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useHoldAwake, usePluginApi, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import type { EditorLike } from "./editor";
@@ -34,6 +34,7 @@ export function MediaPanel({ app, session, editor }: { app: MediaApp; session?: 
     if (stage.current !== null) ed.attach(stage.current);
   }, [ed]);
   // The shell's "Close X? It has changes that aren't saved" follows the shown project's own report.
+  useTabTitle(view.name);
   useHoldAwake(view.dirty);
 
   const started = view.fetched === "ready" && view.editor !== "idle";

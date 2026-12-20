@@ -112,7 +112,7 @@ describe("plugin.* over the registry", () => {
       expect(await call("plugin.dev.list", {})).toEqual({ folders: [] });
 
       // Not served yet: refused with why.
-      expect((await call("plugin.install", { source: { from: "npm", name: "x" } }).catch((e: Error) => e.message)) as string).toContain("isn't served on this computer yet");
+      expect((await call("plugin.install", { source: { from: "npm", name: "x" } }).catch((e: Error) => e.message)) as string).toContain("isn't served on this environment yet");
       expect(await call("plugin.index.list", {})).toEqual({ indexes: [] });
 
       // Removing deletes the folder; the registry forgets it.
@@ -176,7 +176,7 @@ describe("plugin.* over the registry", () => {
       writeFileSync(join(pluginDataFolder(home, "tarot"), "deck.json"), "the second deck");
       // From the page: its card says the data goes for good; the yes deletes it all.
       expect(await m["plugin.remove"]!({ id: "tarot", card: true, deleteData: true }, APP)).toEqual({ applied: false, card: "card_1" });
-      expect(JSON.stringify(asked[0]!.fields)).toContain("Its saved keys, settings and data on this computer are deleted, for good.");
+      expect(JSON.stringify(asked[0]!.fields)).toContain("Its saved keys, settings and data on this environment are deleted, for good.");
       for (let i = 0; i < 50 && existsSync(join(home, "plugins", "tarot")); i++) await Bun.sleep(20);
       expect(existsSync(join(home, "plugins", "tarot"))).toBe(false);
       expect(existsSync(join(home, "plugin-data", "tarot"))).toBe(false);
@@ -351,7 +351,7 @@ describe("plugin.* over the registry", () => {
       expect(readdirSync(join(home, "plugins")).sort()).toEqual(["tarot"]);
       expect(readdirSync(join(home, "run", "plugin-install"))).toEqual([]);
       // npm and the index wait for their clients.
-      expect(((await call("plugin.install", { source: { from: "npm", name: "x" } }).catch((e: Error) => e.message)) as string)).toContain("this computer has no index client");
+      expect(((await call("plugin.install", { source: { from: "npm", name: "x" } }).catch((e: Error) => e.message)) as string)).toContain("this environment has no index client");
       // In the terminal, the provenance says so.
       const other = join(temp("moss-b2-src-"), "luna");
       mkdirSync(other);

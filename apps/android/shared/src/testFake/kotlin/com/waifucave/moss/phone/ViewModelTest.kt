@@ -185,6 +185,29 @@ class ViewModelTest {
         assertTrue(c.sessions().any { it.id == id })
     }
 
+    @Test fun searchFindsOlderMessagesWithoutMarkingTheConversationRead() = runTest {
+        val c = fake()
+        val model = BotsListModel(c, MemoryPinStore())
+        model.load()
+        c.setConversation("s_alpha", List(75) { index ->
+            ChatMessage("s_alpha#$index", MessageRole.user, if (index == 3) "Earlier match" else "Recent", index.toLong())
+        })
+        val hits = mutableListOf<String>()
+        assertTrue(model.search("earlier match") { _, message -> hits.add(message.id) })
+        assertEquals(listOf("s_alpha#3"), hits)
+        assertTrue(c.markedRead.isEmpty())
+    }
+
+    @Test fun activityUsesEveryEngineMoodAndIgnoresOlderUpdates() = runTest {
+        val model = BotsListModel(fake(), MemoryPinStore())
+        model.load()
+        for ((index, mood) in BotMood.entries.withIndex()) {
+            model.apply(EngineEvent.Activity(BotActivity("alpha", mood, index.toLong() + 1)))
+            model.apply(EngineEvent.Activity(BotActivity("alpha", BotMood.idle, 0)))
+            assertEquals(mood, model.rows.single { it.id == "alpha" }.activity)
+        }
+    }
+
     @Test fun retryKeepsStartChoices() = runTest {
         val c = fake()
         val m = NewSessionModel(c, "Studio")
@@ -202,8 +225,15 @@ class ViewModelTest {
         assertEquals("low", m.effort)
         assertEquals(folder, m.folder)
         m.chooseBackend("moss-code")
+        m.typedFolder = "personal/project"
+        val chosen = m.model to m.effort
+        c.failNext = FakeEngineClient.Failure("down")
+        m.load()
+        assertTrue(m.loadFailed)
         m.load()
         assertEquals("moss-code", m.backend)
+        assertEquals("personal/project", m.folder)
+        assertEquals(chosen, m.model to m.effort)
     }
 
     @Test fun newSessionDefaultsFollowTheAgentChosen() = runTest {
@@ -358,7 +388,7 @@ class ViewModelTest {
         assertEquals(6, rows.size)
         assertTrue(rows.none { it.closing })
         assertEquals(
-            listOf("Answered", "Answered by a plugin", "Skipped", "Withdrawn", "Ended: your computer stopped", "Closed"),
+            listOf("Answered", "Answered by a plugin", "Skipped", "Withdrawn", "Ended: your environment stopped", "Closed"),
             rows.map { it.state.status?.title },
         )
         assertEquals("calendar-sync", rows[1].state.status?.detail)

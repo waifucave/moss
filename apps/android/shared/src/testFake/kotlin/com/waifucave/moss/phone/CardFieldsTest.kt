@@ -132,7 +132,7 @@ class CardFieldsTest {
         }
         val c = card(mapOf("title" to SealedValue.Text("T"), "newfield" to SealedValue.Text("x")))
         compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = { error("no button may answer it") }, onSettle = {}) } }
-        assertTrue(compose.onAllNodes(hasContentDescription("Answer this one on your computer")).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(hasContentDescription("Answer this one on your environment")).fetchSemanticsNodes().isNotEmpty())
         assertTrue(compose.onAllNodes(hasContentDescription("Yes")).fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodes(hasContentDescription("No")).fetchSemanticsNodes().isEmpty())
     }

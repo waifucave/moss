@@ -25,7 +25,7 @@ export const S = {
   levelNote: "A change raises a card for you to answer, and applies only then.",
   attached: (name: string) => `Attached to ${name}`,
   attachedMenu: "Attached environment",
-  attachedHere: "This computer",
+  attachedHere: "This environment",
   attachedAway: "Off",
   attachedNote: "Your agent attaches to another environment when it moves. This list is read-only: you watch, the agent attaches.",
   levels: {

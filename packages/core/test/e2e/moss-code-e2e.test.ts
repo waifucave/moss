@@ -227,7 +227,7 @@ describeWithEmbeddedRuntime("code on the MOSS leg — the built binary through a
     rmSync(cwd, { recursive: true, force: true });
   }, 40_000);
 
-  test("(c) the per-session computer capability reaches the daemon's ComputerUseService (spy) and is code-only", async () => {
+  test("(c) the per-session environment capability reaches the daemon's ComputerUseService (spy) and is code-only", async () => {
     // MOSS_CAPABILITY_TOOLS: computer is a code/dispatch tool, never chat.
     const modes = MOSS_CAPABILITY_TOOLS["mcp__moss__computer__computer"].modes as readonly string[];
     expect(modes).toContain("code");

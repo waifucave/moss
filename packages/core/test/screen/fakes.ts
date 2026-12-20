@@ -62,7 +62,7 @@ export class FakeHelper {
           if (m.type === 0) this.onOp(JSON.parse(new TextDecoder().decode(m.payload)) as Op);
         }
       },
-      kill: () => this.exit(null),
+      kill: () => { if (this.io === io) this.exit(null); },
     };
     if (!this.silent) queueMicrotask(() => this.event({ ev: "ready", version: 1, pid: 4242 }));
     return proc;
@@ -127,7 +127,8 @@ export class FakeHelper {
         });
         break;
       case "shutdown":
-        queueMicrotask(() => this.exit(0));
+        const owner = this.io;
+        queueMicrotask(() => { if (this.io === owner) this.exit(0); });
         break;
       default:
         break;

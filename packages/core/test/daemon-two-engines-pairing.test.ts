@@ -1,8 +1,7 @@
 // Two real engines pair with no account (spec §8.1, lane DV's row): each a `startDaemon` on a home of its own, over one in-memory
 // network (a source run has no link sidecar, and nothing here leaves the process). The app of each reaches its engine's socket as
-// the app does: A shows a code, B joins it. An app is not a terminal: the engine raises the add card itself on each side, drawing
-// the four words only there (never in the app's join result nor in any event an app hears; the user's terminal gets them), and
-// the add takes effect only when the person presses each card in its sealed frame. Then the device list on both sides, the
+// the app does: A shows a code, B joins it. A approves its sealed card while B displays the comparison words.
+// Then the device list on both sides, the
 // removal's own card, and the relay choice kept across a restart.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
@@ -108,8 +107,6 @@ test("two engines on two temp homes pair without an account, list each other, an
   // A shows a code; B joins it, both from the app.
   const begun = await ok<{ pairingId: string; qr: string }>(a, "device.pair.begin", {});
   const joined = await ok<{ pairingId: string; words?: string[] }>(b, "device.pair.join", { code: begun.qr });
-  // B's app is given no words in the join's answer.
-  expect(joined.words).toBeUndefined();
   const stepOf = (c: { heard: Record<string, unknown>[] }, step: string) => c.heard.map((m) => (m["params"] ?? m) as Record<string, unknown>).map((p) => (p["event"] ?? p) as Record<string, unknown>).find((ev) => ev["type"] === "pairing_changed" && ev["step"] === step);
   await until("A's terminal hearing the words", async () => stepOf(terminal, "words") !== undefined);
   const words = stepOf(terminal, "words")!["words"] as string[];
@@ -121,24 +118,22 @@ test("two engines on two temp homes pair without an account, list each other, an
   // alone proves nothing: what must never be heard is the four together, in any form the engine writes them (the phrase, a list, a joined string).
   const heardAll = JSON.stringify([a.app.heard, b.app.heard]);
   for (const form of [words.join(" "), words.join(","), words.join("-"), JSON.stringify(words), words.join(`","`)]) expect(heardAll).not.toContain(form);
-  // Nobody asked for a card: the engine drew one on each side, with the four words, and nothing is added yet.
+  expect(joined.words).toEqual(words);
+  // The host alone has a card and nothing is added yet.
   const brokerA = a.daemon.mossParts.broker()!;
   const brokerB = b.daemon.mossParts.broker()!;
-  await until("a card on each side", async () => brokerA.cards().length === 1 && brokerB.cards().length === 1);
+  await until("the host card alone", async () => brokerA.cards().length === 1 && brokerB.cards().length === 0);
   expect(JSON.stringify(brokerA.cards()[0])).toContain(words.join(" "));
-  expect(JSON.stringify(brokerB.cards()[0])).toContain(words.join(" "));
+  expect(brokerB.cards()).toHaveLength(0);
   expect((await ok<Devices>(a, "device.list", {})).devices).toHaveLength(1);
   // A page that asks to confirm (any caller but the terminal) gets the same card back, never a second.
   const again = await ok<{ applied: boolean; card?: string }>(a, "device.pair.confirm", { pairingId: begun.pairingId, words });
   expect(again).toEqual({ applied: false, card: brokerA.cards()[0]!.id });
   expect(brokerA.cards()).toHaveLength(1);
-  // The person presses A's card: still nothing, B's has not been pressed.
+  expect((await ok<Devices>(b, "device.list", {})).devices).toHaveLength(1);
   await approve(a, brokerA.cards()[0]!.id);
-  await Bun.sleep(100);
-  expect((await ok<Devices>(a, "device.list", {})).devices).toHaveLength(1);
-  await approve(b, brokerB.cards()[0]!.id);
   terminal.close();
-  await until("both lists holding both computers", async () => (await ok<Devices>(a, "device.list", {})).devices.length === 2 && (await ok<Devices>(b, "device.list", {})).devices.length === 2);
+  await until("both lists holding both environments", async () => (await ok<Devices>(a, "device.list", {})).devices.length === 2 && (await ok<Devices>(b, "device.list", {})).devices.length === 2);
   const listA = (await ok<Devices>(a, "device.list", {})).devices;
   const listB = (await ok<Devices>(b, "device.list", {})).devices;
   expect(listA.map((d) => d.name).sort()).toEqual(["Laptop", "Studio"]);

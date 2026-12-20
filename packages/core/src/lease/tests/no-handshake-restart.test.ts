@@ -56,7 +56,7 @@ async function pair(names: string[] = ["Alpha", "Beta"], atClock: Clock = clock)
 }
 
 describe("a paired pair with no handshake service", () => {
-  test("the main computer restarts, the other untouched: it is the main again with nothing pressed", async () => {
+  test("the main environment restarts, the other untouched: it is the main again with nothing pressed", async () => {
     const w = await pair();
     w.start("Alpha"); w.start("Beta");
     // Linked first, so Alpha's choice reaches Beta (unlinked, Beta never hears it and, when it is the automatic main, starts the bots itself
@@ -73,7 +73,7 @@ describe("a paired pair with no handshake service", () => {
     expect(w.holds("Beta")).toBe(false);
   }, 20_000);
 
-  test("the other computer was made the main while this one was down: it keeps the bots when this one comes back", async () => {
+  test("the other environment was made the main while this one was down: it keeps the bots when this one comes back", async () => {
     const w = await pair();
     w.start("Alpha"); w.start("Beta");
     await w.live.get("Alpha")!.coordinator.chooseSelf();
@@ -92,7 +92,7 @@ describe("a paired pair with no handshake service", () => {
     expect({ alpha: w.holds("Alpha"), beta: w.holds("Beta"), main: w.live.get("Alpha")!.choice.current() === w.id("Beta") }).toEqual({ alpha: false, beta: true, main: true });
   }, 20_000);
 
-  test("the main restarts while the other computer cannot be reached: it starts the bots anyway; the other one, back with an older state, leaves them there", async () => {
+  test("the main restarts while the other environment cannot be reached: it starts the bots anyway; the other one, back with an older state, leaves them there", async () => {
     const w = await pair();
     w.start("Alpha"); w.start("Beta");
     await w.live.get("Alpha")!.coordinator.chooseSelf();
@@ -111,7 +111,7 @@ describe("a paired pair with no handshake service", () => {
     expect({ alpha: w.holds("Alpha"), main: w.live.get("Beta")!.choice.current() === w.id("Alpha") }).toEqual({ alpha: true, main: true });
   }, 20_000);
 
-  test("a coordinator built while a link is already up tells that peer what this computer was made, with nothing sent by hand", async () => {
+  test("a coordinator built while a link is already up tells that peer what this environment was made, with nothing sent by hand", async () => {
     const w = await pair();
     w.start("Alpha");
     await w.live.get("Alpha")!.coordinator.chooseSelf();
@@ -124,7 +124,7 @@ describe("a paired pair with no handshake service", () => {
     await waitFor(() => w.live.get("Beta")!.choice.record()?.device === w.id("Alpha"), 5_000);
   }, 20_000);
 
-  test("the person's newer choice of the other computer wins over the restarted main", async () => {
+  test("the person's newer choice of the other environment wins over the restarted main", async () => {
     const w = await pair();
     w.start("Alpha"); w.start("Beta");
     await w.live.get("Alpha")!.coordinator.chooseSelf();
@@ -140,7 +140,7 @@ describe("a paired pair with no handshake service", () => {
     await waitFor(() => !w.holds("Alpha") && w.holds("Beta"), 10_000);
   }, 20_000);
 
-  test("two computers made the main in the same millisecond: exactly one runs the bots, the lower device id, whichever side asks", async () => {
+  test("two environments made the main in the same millisecond: exactly one runs the bots, the lower device id, whichever side asks", async () => {
     const w = await pair();
     const at = Date.now();
     for (const n of ["Alpha", "Beta"] as const) {
@@ -170,7 +170,7 @@ describe("a paired pair with no handshake service", () => {
     expect(choice.acceptClaim(other, 1_001)).toBe(true);
   });
 
-  test("no main was chosen: the computer that ran the bots restarts and runs them again, though it is not the automatic main; with no memory of it, the automatic main does", async () => {
+  test("no main was chosen: the environment that ran the bots restarts and runs them again, though it is not the automatic main; with no memory of it, the automatic main does", async () => {
     const w = await pair();
     // Which one the automatic choice names, read before anything is chosen or remembered.
     w.start("Alpha");
@@ -206,7 +206,7 @@ describe("a paired pair with no handshake service", () => {
     await w.c.devices.get("Alpha")!.transport.connect(w.id("Beta"));
   };
 
-  test("two linked computers restart, each with itself as the last runner and no choice: exactly one keeps the bots, the earlier start, and both name it", async () => {
+  test("two linked environments restart, each with itself as the last runner and no choice: exactly one keeps the bots, the earlier start, and both name it", async () => {
     const w = await pair();
     remember(w, "Alpha", w.id("Alpha"));
     remember(w, "Beta", w.id("Beta"));
@@ -222,7 +222,7 @@ describe("a paired pair with no handshake service", () => {
     expect(w.live.get("Beta")!.choice.record()).toBeUndefined();
   }, 30_000);
 
-  test("one computer has run the bots all day; the other restarts with itself as the last runner, linked: nothing moves", async () => {
+  test("one environment has run the bots all day; the other restarts with itself as the last runner, linked: nothing moves", async () => {
     const w = await pair();
     remember(w, "Alpha", w.id("Alpha"));
     remember(w, "Beta", w.id("Beta"));
@@ -235,7 +235,7 @@ describe("a paired pair with no handshake service", () => {
     expect(w.live.get("Beta")!.choice.lastRunner()).toBe(w.id("Alpha"));
   }, 30_000);
 
-  test("a person's choice on the restarted computer takes the bots at once, over an automatic start", async () => {
+  test("a person's choice on the restarted environment takes the bots at once, over an automatic start", async () => {
     const w = await pair();
     remember(w, "Alpha", w.id("Alpha"));
     w.start("Alpha");
@@ -254,7 +254,7 @@ describe("a paired pair with no handshake service", () => {
     expect({ alpha: w.holds("Alpha"), beta: w.holds("Beta") }).toEqual({ alpha: false, beta: true });
   }, 30_000);
 
-  test("a person's choice on a computer with no other runner takes the bots at once", async () => {
+  test("a person's choice on an environment with no other runner takes the bots at once", async () => {
     const w = await pair();
     w.start("Beta");
     await w.live.get("Beta")!.coordinator.chooseSelf();
@@ -316,7 +316,7 @@ describe("a paired pair with no handshake service", () => {
     expect(w.live.get("Beta")!.choice.lastRunner()).toBe(w.id(lower));
   }, 30_000);
 
-  test("a third computer hears both starts, in either order, and names the earlier one", async () => {
+  test("a third environment hears both starts, in either order, and names the earlier one", async () => {
     const w = await pair(["Alpha", "Beta", "Gamma"]);
     remember(w, "Alpha", w.id("Alpha"));
     remember(w, "Beta", w.id("Beta"));
@@ -333,7 +333,7 @@ describe("a paired pair with no handshake service", () => {
     expect(w.live.get("Gamma")!.choice.expected()).toBe(w.id("Alpha"));
   }, 30_000);
 
-  test("the 'Make main' button the refusal line names is shown for this computer exactly when the line names it (Settings reads the list's main)", async () => {
+  test("the 'Make main' button the refusal line names is shown for this environment exactly when the line names it (Settings reads the list's main)", async () => {
     const w = await pair();
     w.start("Alpha");
     const auto = w.live.get("Alpha")!.choice.expected()!;

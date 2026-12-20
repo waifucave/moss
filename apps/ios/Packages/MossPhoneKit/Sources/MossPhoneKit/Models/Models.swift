@@ -9,9 +9,10 @@ public struct BotFaceSpec: Codable, Hashable, Sendable {
     public var color: String?
     public var eyes: String?
     public var temper: String?
+    public var material: String?
     public var seed: UInt32?
-    public init(shape: String? = nil, color: String? = nil, eyes: String? = nil, temper: String? = nil, seed: UInt32? = nil) {
-        self.shape = shape; self.color = color; self.eyes = eyes; self.temper = temper; self.seed = seed
+    public init(shape: String? = nil, color: String? = nil, eyes: String? = nil, temper: String? = nil, seed: UInt32? = nil, material: String? = nil) {
+        self.shape = shape; self.color = color; self.eyes = eyes; self.temper = temper; self.seed = seed; self.material = material
     }
 }
 
@@ -112,6 +113,22 @@ public struct ChatFile: Hashable, Sendable {
     public init(name: String, detail: String) { self.name = name; self.detail = detail }
 }
 
+/// One file a reply showed the person (`send_file`, or a reply's Markdown picture): its name, kind, state and
+/// size, and a picture's small preview (base64 JPEG) — never a path. The full file is fetched on a tap
+/// (`session.replyFile`, by the message's `seq` and this entry's `n`).
+public struct ChatReplyFile: Hashable, Sendable {
+    public var n: Int
+    public var name: String
+    public var picture: Bool
+    /// `ok`, `too_large` or `unchecked`, as the engine recorded it.
+    public var state: String
+    public var size: Int64?
+    public var preview: String?
+    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil) {
+        self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
+    }
+}
+
 public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var id: String
     public var role: MessageRole
@@ -136,8 +153,12 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// A note about a command that waited for the person (`role == .note`): how it stands, drawn as the person's own
     /// sentence and the command below it; `text` stays the note's label and words, for a phone that can't read it.
     public var approval: CommandApproval?
-    /// The person's own message: it waits for the next turn, or it was dropped. `nil`: nothing is drawn.
+    /// The latest explicit delivery state. A missing state does not imply the model took this message.
     public var delivery: Delivery?
+    /// The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words.
+    public var files: [ChatReplyFile] = []
+    /// The one short line a `send_file` call gave over its files, when it gave one.
+    public var replyCaption: String?
     /// A reasoning block (`role == .thinking`): its row's title, state and text.
     public var thinking: ThinkingBlock?
     public var markdownOnly = false
@@ -156,11 +177,13 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
 
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
                 question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil,
-                approval: CommandApproval? = nil, delivery: Delivery? = nil, thinking: ThinkingBlock? = nil) {
+                approval: CommandApproval? = nil, delivery: Delivery? = nil, files: [ChatReplyFile] = [], replyCaption: String? = nil, thinking: ThinkingBlock? = nil) {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
         self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
         self.approval = approval
         self.delivery = delivery
+        self.files = files
+        self.replyCaption = replyCaption
         self.thinking = thinking
     }
 }
@@ -477,10 +500,39 @@ public struct PairingProposal: Hashable, Sendable {
     public init(pairingId: String, computer: String, words: [String]) { self.pairingId = pairingId; self.computer = computer; self.words = words }
 }
 
-public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, unreachable, openInOtherApp(PhoneApp) }
+public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, computerDeclined, unreachable, openInOtherApp(PhoneApp) }
+
+/// Only the state and identity from the engine's activity feed.
+public struct PhoneActivity: Decodable, Hashable, Sendable {
+    public struct Subject: Decodable, Hashable, Sendable {
+        public let kind: String
+        public let id: String
+    }
+    public let subject: Subject
+    public let state: String
+    public let since: Int64
+}
+
+public struct PhoneRoutine: Identifiable, Decodable, Sendable {
+    public struct Trigger: Decodable, Sendable {
+        public let summary: String
+        public init(summary: String) { self.summary = summary }
+    }
+    public let id, bot, name, state: String
+    public let triggers: [Trigger]
+    public let lastRunAt: Int64?
+    public let nextRunAt: Int64?
+    public let pausedWhy: String?
+    public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil) {
+        self.id = id; self.bot = bot; self.name = name; self.state = state
+        self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
+    }
+}
 
 /// What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use).
 public enum EngineEvent: Hashable, Sendable {
+    case activity(PhoneActivity)
+    case answerFinished
     case botChanged(Bot)
     case botSummaryChanged(BotSummary)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
@@ -489,6 +541,7 @@ public enum EngineEvent: Hashable, Sendable {
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
     case delivered(subject: String, id: String, mark: Delivery?)
     case sessionChanged(SessionRow)
+    case sessionLink(SessionConnection)
     case cardRequested(Card)
     case cardResolved(id: String)
     case connection(ConnectionState)

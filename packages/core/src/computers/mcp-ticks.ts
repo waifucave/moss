@@ -142,7 +142,7 @@ export class FileMcpTicks implements McpTicks {
     if (this.#file.plugins[plugin] === true) return;
     // A tick before any listing is a record of its own: the migration is over.
     this.#adopting = false;
-    if (Object.keys(this.#file.plugins).length >= MAX_ENTRIES) throw new Error("too many plugins ticked on this computer");
+    if (Object.keys(this.#file.plugins).length >= MAX_ENTRIES) throw new Error("too many plugins ticked on this environment");
     this.#file.plugins[plugin] = true;
     this.#save();
     this.#onChange();
@@ -151,7 +151,7 @@ export class FileMcpTicks implements McpTicks {
   set(server: string, on: boolean): void {
     if (this.#file.servers[server] === on) return;
     this.#adopting = false;
-    if (!(server in this.#file.servers) && Object.keys(this.#file.servers).length >= MAX_ENTRIES) throw new Error("too many servers ticked on this computer");
+    if (!(server in this.#file.servers) && Object.keys(this.#file.servers).length >= MAX_ENTRIES) throw new Error("too many servers ticked on this environment");
     this.#file.servers[server] = on;
     this.#save();
     this.#onChange();

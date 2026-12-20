@@ -122,6 +122,7 @@ pub struct BotFace {
     pub color: Option<String>,
     pub eyes: Option<String>,
     pub temper: Option<String>,
+    pub material: Option<String>,
     pub seed: Option<u32>,
 }
 
@@ -132,6 +133,7 @@ fn face(v: Option<&Value>) -> Option<BotFace> {
         color: value(v, "color", 64),
         eyes: value(v, "eyes", 32),
         temper: value(v, "temper", 32),
+        material: value(v, "material", 32),
         seed: int(v, "seed").and_then(|n| u32::try_from(n).ok()),
     })
 }
@@ -398,8 +400,10 @@ pub enum ItemKind {
     /// the conversation draws it as that question's answer, from the question's own record, never from these words.
     /// `disposition` is what the engine did with it when it arrived (`queued`: it waits for the next turn).
     User { text: String, device: Option<String>, answers_question: Option<String>, disposition: Option<Disposition> },
-    /// The bot's or the agent's reply (`assistant_message`).
-    Assistant { text: String },
+    /// The bot's or the agent's reply (`assistant_message`), with the pictures its Markdown images named.
+    Assistant { text: String, files: Vec<ReplyFile> },
+    /// The files one `send_file` call showed (`reply_files`), at the call's place.
+    ReplyFiles { files: Vec<ReplyFile>, caption: Option<String> },
     /// A message from another bot (`bot_message`).
     FromBot { bot: Option<String>, text: String },
     /// A message from another session (`session_message`).
@@ -439,6 +443,49 @@ pub enum ItemKind {
     /// hidden. A delta's `title` absent means unchanged, never cleared.
     Thinking { block_id: String, live: bool, title: Option<String>, text: String, hidden: bool, truncated: bool, duration_ms: Option<i64> },
     Other { kind: String },
+}
+
+/// One file a reply showed the person (`ReplyFile` as the phone receives it: its name, kind, state and size, and
+/// a picture's small preview — never a path). `picture` draws inline when a preview rode along; the full file is
+/// fetched on a tap (`session.replyFile`, by this item's `seq` and this entry's `n`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ReplyFile {
+    pub n: u32,
+    pub name: String,
+    pub picture: bool,
+    /// `ok`, `too_large` or `unchecked` as the engine recorded it.
+    pub state: String,
+    pub size: Option<u64>,
+    /// Base64 JPEG, at most the engine's preview cap; `None` draws a card.
+    pub preview: Option<String>,
+}
+
+/// A reply event's `files` entries (at most 20), each held only when it parses whole.
+fn reply_files(v: &Value) -> Vec<ReplyFile> {
+    arr(v, "files")
+        .iter()
+        .take(20)
+        .filter_map(|f| {
+            let name = text(f, "name", 255).filter(|t| !t.is_empty())?;
+            let n = u32::try_from(int(f, "n")?).ok()?;
+            if !(1..=20).contains(&n) {
+                return None;
+            }
+            let state = value(f, "state", 16).unwrap_or_else(|| "unchecked".to_string());
+            if !["ok", "too_large", "unchecked", "missing", "refused"].contains(&state.as_str()) {
+                return None;
+            }
+            let preview = raw_str(f, "preview").filter(|p| !p.is_empty() && p.len() <= 90_000 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')).map(str::to_string);
+            Some(ReplyFile {
+                n,
+                name,
+                picture: raw_str(f, "kind") == Some("picture"),
+                state,
+                size: int(f, "size").and_then(|s| u64::try_from(s).ok()),
+                preview,
+            })
+        })
+        .collect()
 }
 
 /// The protocol's bounds for a reasoning block (`THINKING_*_MAX_LENGTH`, UTF-16 units).
@@ -629,6 +676,30 @@ pub fn question_end(by: Option<&str>, skipped: bool, cause: Option<&str>) -> Que
     }
 }
 
+/// Display metadata only. Never copy a tool's arguments, script or output into a phone action row.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ToolAction {
+    pub call_id: String,
+    pub parent_call_id: Option<String>,
+    pub name: Option<String>,
+    pub failed: Option<bool>,
+}
+
+fn tool_action(v: &Value, kind: &str) -> Option<ToolAction> {
+    let (name, failed) = match kind {
+        "tool_call" => (Some(value(v, "name", 256)?), None),
+        "tool_result" => (None, Some(boolean(v, "isError")?)),
+        _ => return None,
+    };
+    let id = call_id(v, "callId", 256)?;
+    // The projector uses a parent tool's call id as the child's threadId. The root thread is "main".
+    // A direct parent wins for nested actions that share their outer call's thread.
+    let parent = call_id(v, "parentCallId", 256)
+        .or_else(|| call_id(v, "threadId", 256).filter(|thread| thread != "main"))
+        .filter(|p| p != &id);
+    Some(ToolAction { call_id: id, parent_call_id: parent, name, failed })
+}
+
 /// One event of a session's log.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct SessionItem {
@@ -640,6 +711,8 @@ pub struct SessionItem {
     /// It reached the log late (`late`): it happened earlier than its place says.
     pub late: bool,
     pub kind: ItemKind,
+    #[uniffi(default = None)]
+    pub action: Option<ToolAction>,
 }
 
 const MESSAGE_MAX: usize = 1_000_000;
@@ -688,7 +761,14 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
     let msg = |k: &str| text(v, k, MESSAGE_MAX);
     let kind = match kind_name {
         "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v) },
-        "assistant_message" => ItemKind::Assistant { text: msg("text")? },
+        "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v) },
+        "reply_files" => {
+            let files = reply_files(v);
+            if files.is_empty() {
+                return other_item(v, kind_name, session, seq);
+            }
+            ItemKind::ReplyFiles { files, caption: text(v, "caption", 500).filter(|c| !c.trim().is_empty()) }
+        }
         "bot_message" => ItemKind::FromBot { bot: raw_str(v, "from").filter(|b| is_bot_id(b)).map(str::to_string), text: msg("text")? },
         "session_message" => ItemKind::FromSession { session: raw_str(v, "fromSession").filter(|id| is_session_id(id)).map(str::to_string), text: msg("text")? },
         "plugin_message" => ItemKind::FromPlugin { text: msg("text")? },
@@ -734,12 +814,12 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         },
         x => ItemKind::Other { kind: other(x) },
     };
-    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind })
+    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind, action: tool_action(v, kind_name) })
 }
 
 /// An event this phone can't use (a kind it doesn't know, or a known one that says nothing usable): `Other`, never dropped.
 fn other_item(v: &Value, kind_name: &str, session: String, seq: u64) -> Option<SessionItem> {
-    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind: ItemKind::Other { kind: other(kind_name) } })
+    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), action: None, kind: ItemKind::Other { kind: other(kind_name) } })
 }
 
 /// A page of a conversation's log, oldest first (`bot.conversation`, `session.history`).
@@ -1443,6 +1523,22 @@ pub struct WatchableTab {
     pub loading: bool,
     /// The person holds the tab in the computer's browser view: the bot's commands are refused meanwhile.
     pub held_by_user: bool,
+    /// An inline site image from the computer. A viewer never fetches a URL for it.
+    pub icon: Option<String>,
+}
+
+fn is_tab_icon(s: &str) -> bool {
+    if s.len() > 16 * 1024 {
+        return false;
+    }
+    let Some((kind, body)) = s.strip_prefix("data:image/").and_then(|v| v.split_once(";base64,")) else {
+        return false;
+    };
+    let data = body.trim_end_matches('=');
+    matches!(kind, "png" | "x-icon" | "vnd.microsoft.icon" | "svg+xml" | "gif" | "webp" | "jpeg")
+        && !data.is_empty()
+        && body.len() - data.len() <= 2
+        && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/'))
 }
 
 pub fn watchable_tab(v: &Value) -> Option<WatchableTab> {
@@ -1467,6 +1563,7 @@ pub fn watchable_tab(v: &Value) -> Option<WatchableTab> {
         height: side("height"),
         loading: boolean(v, "loading").unwrap_or(false),
         held_by_user: boolean(v, "heldByUser").unwrap_or(false),
+        icon: raw_str(v, "icon").filter(|s| is_tab_icon(s)).map(str::to_owned),
     })
 }
 
@@ -2018,7 +2115,7 @@ fn opt(s: &Option<String>) -> usize {
 
 impl Bot {
     pub fn size(&self) -> usize {
-        let face = self.face.as_ref().map_or(0, |f| opt(&f.shape) + opt(&f.color) + opt(&f.eyes) + opt(&f.temper));
+        let face = self.face.as_ref().map_or(0, |f| opt(&f.shape) + opt(&f.color) + opt(&f.eyes) + opt(&f.temper) + opt(&f.material));
         self.id.len() + self.name.len() + opt(&self.model) + opt(&self.effort) + face + self.state.as_ref().map_or(FIELD, BotState::size) + opt(&self.computer) + self.main_session.len()
     }
 }
@@ -2069,7 +2166,8 @@ impl SessionItem {
         let kind = match &self.kind {
             ItemKind::User { text, device, answers_question, disposition } =>
                 text.len() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
-            ItemKind::Assistant { text } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
+            ItemKind::ReplyFiles { files, .. } => files.iter().map(|f| f.name.len() + f.preview.as_ref().map_or(0, String::len)).sum::<usize>(),
             ItemKind::FromSession { session, text } => opt(session) + text.len(),
             ItemKind::Agent { agent, text } => opt(agent) + text.len(),
             ItemKind::AgentFinished { agent, backend, end, text } =>
@@ -2088,5 +2186,6 @@ impl SessionItem {
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind
+            + self.action.as_ref().map_or(0, |a| a.call_id.len() + opt(&a.parent_call_id) + opt(&a.name) + 2)
     }
 }

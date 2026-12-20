@@ -11,7 +11,7 @@ import { FileSelfStateStore, selfStatePath } from "../../src/computers/store";
 const clock = { now: () => 1 };
 const rejection = async (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e);
 
-describe("the computer registry", () => {
+describe("the environment registry", () => {
   test("names are unique ignoring case, found in any case, and never one Windows keeps", async () => {
     const reg = new CoreComputerRegistry({ clock, self: { name: "Studio", device: "studio00000000000000" }, others: [{ name: "Laptop1", device: "laptop00000000000000" }] });
     expect(reg.get("laptop1")?.name).toBe("Laptop1");
@@ -23,7 +23,7 @@ describe("the computer registry", () => {
     expect(reg.self().name).toBe("studio");
   });
 
-  test("this computer's level and old names survive a restart, in the levels folder, owner-only", async () => {
+  test("this environment's level and old names survive a restart, in the levels folder, owner-only", async () => {
     const home = mkdtempSync(join(tmpdir(), "lane-j-reg-"));
     const store = new FileSelfStateStore(selfStatePath(home));
     const a = new CoreComputerRegistry({ clock, self: { name: "Studio", device: "studio00000000000000" }, store });

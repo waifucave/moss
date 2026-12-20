@@ -295,11 +295,11 @@ export function transferParse(command: string, cwd: string): Transfer | { refuse
   if (unknown.length > 0) return { refused: `${verb} between environments takes -r, -a, -f, -p, -n, -i and -v; not ${unknown.map((f) => `-${f}`).join(", ")}` };
   if (verb === "mv" && ["r", "R", "a"].some((f) => flags.has(f))) return { refused: "mv takes no -r: it moves a folder as it is" };
   for (const o of operands) {
-    if (!o.quoted && o.text.startsWith("~")) return { refused: `${verb} between environments doesn't expand ~: write the path out (home/<Computer>/…)` };
+    if (!o.quoted && o.text.startsWith("~")) return { refused: `${verb} between environments doesn't expand ~: write the path out (home/<Environment>/…)` };
     if (!o.quoted && o.text.includes("$")) return { refused: `${verb} between environments doesn't expand $ variables: write the path out` };
     if (!o.quoted && /[{}]/.test(o.text)) return { refused: `${verb} between environments doesn't expand {…}: name each path` };
   }
-  if (operands.length < 2) return { refused: `${verb}: a source and a destination, as tree paths (home/<Computer>/…)` };
+  if (operands.length < 2) return { refused: `${verb}: a source and a destination, as tree paths (home/<Environment>/…)` };
   const to = operands.at(-1)!;
   if (!to.quoted && /[*?[]/.test(to.text)) return { refused: `${verb}: the destination can't be a pattern` };
   try {
@@ -447,7 +447,7 @@ export class TreeTools {
           // Not text (a NUL byte): said with the way that does copy it.
           const notTextHere = (e: unknown): never => {
             if (isContractError(e) && /is not a text file \(\d+ bytes\)$/.test(e.message)) {
-              throw new ContractError("invalid", `${e.message}. To copy it to another environment use Bash: cp ${path} home/<Computer>/…`, e.detail);
+              throw new ContractError("invalid", `${e.message}. To copy it to another computer use Bash: cp ${path} home/<Environment>/…`, e.detail);
             }
             throw e;
           };
@@ -735,7 +735,7 @@ export class TreeTools {
       if (d.sources.every((x) => this.#o.tree.computersFor([x.path])[0] === computer)) {
         return { output: `${d.sources.map((x) => x.path).join(", ")} and ${d.to} are all on ${computer}: this is not a transfer between environments; copy or move them with cp or mv in a shell on ${computer}${computer === this.#o.directory.self() ? ", on their real paths" : " (attach to it)"}.`, isError: true, computer };
       }
-      return await this.#transfer(d, ctx, as, computer, d.to);
+      return await this.#transfer(d, ctx, as, computer, d.to, true);
     } catch (e) {
       if (isContractError(e)) return { output: `${e.message}`, isError: true, computer: "" };
       throw e;
@@ -744,7 +744,7 @@ export class TreeTools {
 
   /** `mv` or `cp` between computers by the direct path, answering the way the shell would: a pattern expanded on the
    *  computer that holds it, several sources into a folder, an existing file kept unless `-f` (skipped with `-n`). */
-  async #transfer(d: Transfer, ctx: TreeToolContext, as: Caller, computer: string, cwd: string): Promise<TreeToolResult> {
+  async #transfer(d: Transfer, ctx: TreeToolContext, as: Caller, computer: string, cwd: string, reportSpeed = false): Promise<TreeToolResult> {
     const tree = this.#o.tree;
     const opts = {
       as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
@@ -858,10 +858,21 @@ export class TreeTools {
     }
     const said: string[] = [];
     const done: string[] = [];
+    // A remote holder can ask after the local checks. Leave time spent answering out of the rate.
+    let bytes = 0;
+    let askedAt = 0;
+    let waiting = 0;
+    const cardNotice: CardNotice = (notice) => {
+      if (notice.state === "up") askedAt = performance.now();
+      else waiting += performance.now() - askedAt;
+      ctx.cardNotice?.(notice);
+    };
+    const transferOpts = reportSpeed ? { ...opts, cardNotice, transferred: (count: number) => { bytes += count; } } : opts;
+    const start = performance.now();
     for (const x of plan) {
       try {
-        if (d.move) await tree.move(x.from, x.to, opts);
-        else await tree.copy(x.from, x.to, opts);
+        if (d.move) await tree.move(x.from, x.to, transferOpts);
+        else await tree.copy(x.from, x.to, transferOpts);
       } catch (e) {
         // Part-way through several sources (the review's should-fix 4): what was done, and where it stopped and why.
         const why = e instanceof Error ? e.message : String(e);
@@ -870,6 +881,10 @@ export class TreeTools {
       }
       done.push(x.from);
       if (d.verbose) said.push(`${x.from} -> ${x.to}`);
+    }
+    if (reportSpeed) {
+      const seconds = Math.max(0.001, (performance.now() - start - waiting) / 1000);
+      said.push(`Transferred ${bytes} bytes in ${seconds.toFixed(3)} seconds (${(bytes / 1e6 / seconds).toFixed(2)} MB/s).`);
     }
     return { output: said.join("\n"), isError: false, computer, cwd };
   }

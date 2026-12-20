@@ -5,6 +5,7 @@
 // elsewhere (asked from another device) shows here as asked for, beside the level that holds.
 // Its sections are MOSS's own (spec §5.8, §12); a page with nothing to set yet says so.
 
+import type { ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import type { ReactNode } from "react";
 import type { AccountControls } from "./account";
 
@@ -61,6 +62,7 @@ export interface SettingsDevice {
   id: string;
   name: string;
   kind: "computer" | "phone" | "web";
+  apps?: ("moss" | "code")[];
   /** This device. */
   here?: boolean;
   main?: boolean;
@@ -86,6 +88,7 @@ export interface SettingsAttachEntry {
 
 /** One computer's level (spec §9.1: levels are per computer). */
 export interface SettingsComputerLevel {
+  screenUnavailable?: "Offline" | "No display";
   computer: string;
   /** This device. */
   here?: boolean;
@@ -96,7 +99,7 @@ export interface SettingsComputerLevel {
 
 export interface SettingsValues {
   account: { name: string; main: string };
-  appearance: { theme: "light" | "dark" | "system"; textSize: "small" | "default" | "large" };
+  appearance: { theme: "light" | "dark" | "system"; textSize: "small" | "default" | "large"; appIcon: "auto" | "1" | "2" | "3" | "4" | "5" | "6" };
   language: { id: string; name: string };
   notifications: { needsYou: boolean; agentDone: boolean; routineFailed: boolean; sounds: boolean };
   plugins: SettingsPlugin[];
@@ -107,6 +110,7 @@ export interface SettingsValues {
   /** MOSS's levels, from the most careful. */
   levelOptions: { id: string; label: string }[];
   devices: SettingsDevice[];
+  botsRun?: string;
   /** The bots, for the Bots page: each opens in the bot editor. */
   bots?: { id: string; name: string }[];
 }
@@ -133,6 +137,8 @@ export interface OneAtATimeView {
 }
 
 export interface SettingsModalProps {
+  shard?: { value: ShardDesign; save: (design: ShardDesign) => Promise<void> };
+  onEditShard?: () => void;
   /** The sealed cards this page's own changes raised (a device added, a level changed, a plugin removed), placed over the page's body: a person confirms what they started where they started it. */
   cards?: import("react").ReactNode;
   /** A change that didn't take, said at the top of the page (the control has gone back to what is real). */
@@ -169,7 +175,7 @@ export interface SettingsModalProps {
   onKeyDialog?: (id: string) => Promise<string | undefined>;
   onKeyRemove?: (id: string) => Promise<string | undefined>;
   /** Account rows this app has no setting for (MOSS keeps no name of yours and names no main computer): left out. */
-  hideRows?: readonly ("main" | "themePlugin" | "textSize")[];
+  hideRows?: readonly ("main" | "themePlugin" | "textSize" | "appIcon")[];
   /** Watch another computer's screen, from its row on Approval level (MOSS's side panel shows it); none: no button. */
   onWatchScreen?: (computer: string) => void;
   /** The core's call for the Windows sandbox row (`sandbox.state`, `sandbox.setup`); none: no row. */
@@ -234,7 +240,7 @@ export interface SettingsModalProps {
 }
 
 /** A pairing under way: the code (and the picture a phone scans) to enter on the other device and when it stops working, then the
- *  engine's own card, which draws the four words. This page never has the words: it is told the step and the other device's name. */
+ *  engine's own card, which draws the four words. The joiner displays the words while waiting. */
 export interface SettingsPairing {
   /** The short code to type on the other device, when the engine has one. */
   code?: string;
@@ -244,6 +250,9 @@ export interface SettingsPairing {
   expiresAt?: number;
   /** Another device is in: the add card is up (or on its way), and the words are on it. */
   checking?: boolean;
+  /** Only on the joining device, for comparison with the host's card. */
+  joining?: boolean;
+  words?: string[];
   /** The name the other device gave itself, once it is known. */
   peerName?: string;
   /** While the code waits: a device tried to join and was turned away, in the engine's words (never the other device's own text). */

@@ -149,7 +149,7 @@ export const IMAGE_DAEMON_PIN: Download | undefined = undefined;
  *  Refuses, plainly, when either isn't pinned: nothing is created then. */
 export function imageDownloads(daemon: Download | undefined = IMAGE_DAEMON_PIN): { daemon: Download; browser: Download } {
   const browser = headlessPins.assets.find((a) => a.platform === "linux64");
-  if (browser === undefined) throw new ContractError("not_installed", "the cloud computer image has no pinned headless browser for Linux; nothing was created");
-  if (daemon === undefined) throw new ContractError("not_installed", "this version of MOSS has no Linux build of its engine for a cloud computer to download yet; nothing was created");
+  if (browser === undefined) throw new ContractError("not_installed", "the cloud environment image has no pinned headless browser for Linux; nothing was created");
+  if (daemon === undefined) throw new ContractError("not_installed", "this version of MOSS has no Linux build of its engine for a cloud environment to download yet; nothing was created");
   return { daemon, browser: { url: browser.url, sha256: browser.sha256 } };
 }

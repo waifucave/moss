@@ -66,7 +66,7 @@ export class RemoteTake {
     if (held === undefined) throw new BrowserError("no_tab", `there's no tab ${tab}`);
     const current = this.holders.get(tab);
     if (current !== undefined && current.device !== device) throw new BrowserError("held", "another of the person's devices has this tab");
-    if (current === undefined && held.heldByUser) throw new BrowserError("held", "the person is using this tab at the computer it is on");
+    if (current === undefined && held.heldByUser) throw new BrowserError("held", "the person is using this tab at the environment it is on");
     this.holders.set(tab, { device, stream });
     if (!held.heldByUser) this.o.service.hold(tab, true);
   }

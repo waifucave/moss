@@ -76,7 +76,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
   const device = (computer: string): string => {
     const id = deviceOfComputer(o.registry, computer);
     // Removed from the person's computers (revoked, or gone from the registry): final, never held for it.
-    if (!id) throw new ContractError("refused", `${computer} was removed from your computers`);
+    if (!id) throw new ContractError("refused", `${computer} was removed from your environments`);
     return id;
   };
   const timeoutMs = o.timeoutMs ?? DELIVERY_TIMEOUT_MS;
@@ -87,11 +87,11 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
     },
     async sendUser(computer, session, p, x) {
       const id = deviceOfComputer(o.registry, computer);
-      if (!id) throw new ContractError("refused", `Not delivered: ${computer} was removed from your computers`);
+      if (!id) throw new ContractError("refused", `Not delivered: ${computer} was removed from your environments`);
       // The time the try may take counts from here, the dial included: what the dial used is not given to the request again.
       const began = performance.now();
       const link = await o.transport.connect(id).catch((err: unknown) => {
-        if (err instanceof ContractError && err.detail?.["revoked"] === true) throw new ContractError("refused", `Not delivered: ${computer} has removed this computer from your computers`);
+        if (err instanceof ContractError && err.detail?.["revoked"] === true) throw new ContractError("refused", `Not delivered: ${computer} has removed this environment from your environments`);
         throw err;
       });
       const left = x?.timeoutMs === undefined ? timeoutMs : Math.min(timeoutMs, x.timeoutMs - (performance.now() - began));
@@ -103,7 +103,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
       } catch (err) {
         // An older MOSS takes this door for a bot's conversation only, and says so.
         if (err instanceof ContractError && err.code === "refused" && err.message.includes("reaches only a bot's main conversation")) {
-          throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message for ${session} from another computer; update MOSS on ${computer}, then send it again`);
+          throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message for ${session} from another environment; update MOSS on ${computer}, then send it again`);
         }
         if (!servesNo(err, DEVICES_METHODS.peerSessionDeliver.name)) throw err;
         // No door for the person's message there: an older MOSS (it has the delivery door, not this one), or a computer whose doors are down
@@ -112,7 +112,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
         const spare = x?.timeoutMs === undefined ? timeoutMs : Math.min(timeoutMs, x.timeoutMs - (performance.now() - began));
         if (spare < 1) throw err;
         const older = await link.request(SESSION_DELIVER, {}, { timeoutMs: Math.floor(spare) }).then(() => true, (probe: unknown) => failureOf(probe) === "final");
-        if (older) throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message for ${session} from another computer; update MOSS on ${computer}, then send it again`);
+        if (older) throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message for ${session} from another environment; update MOSS on ${computer}, then send it again`);
         throw err;
       }
     },
@@ -130,7 +130,7 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
         // request that is no message as such ("invalid") and does nothing; an older MOSS's stop is final at once, so it
         // holds back nothing else for that computer.
         const older = await link.request(SESSION_DELIVER, {}, { timeoutMs }).then(() => true, (probe: unknown) => failureOf(probe) === "final");
-        if (older) throw new ContractError("refused", `${computer}'s MOSS is older and can't take a stop from another computer; update MOSS on ${computer}, then stop ${session} again`);
+        if (older) throw new ContractError("refused", `${computer}'s MOSS is older and can't take a stop from another environment; update MOSS on ${computer}, then stop ${session} again`);
         throw err;
       }
     },
@@ -168,12 +168,12 @@ export function inputForPeer(input: DeliveredInput, peerFeatures: readonly strin
 export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; fence?: () => CallFence; /** How long the person's message is tried at most (`OUTBOX_USER_ANSWER_MS`); tests shorten it. */ userAnswerMs?: number }): LinkBotRelay {
   const device = (computer: string): string => {
     const id = deviceOfComputer(o.registry, computer);
-    if (!id) throw new ContractError("bot_asleep", `${computer} isn't a paired computer`);
+    if (!id) throw new ContractError("bot_asleep", `${computer} isn't a paired environment`);
     return id;
   };
   const asleep = (computer: string, err: unknown): never => {
     // The computer running the bot can't be reached: the draft is kept (§6.4), and the error says so.
-    if (err instanceof ContractError && (err.code === "offline" || err.code === "computer_offline")) throw new ContractError("bot_asleep", `can't reach ${computer}, the computer running the bot`);
+    if (err instanceof ContractError && (err.code === "offline" || err.code === "computer_offline")) throw new ContractError("bot_asleep", `can't reach ${computer}, the environment running the bot`);
     throw err;
   };
   return {
@@ -199,7 +199,7 @@ export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; reg
         // stopping), which is asleep as far as the person is concerned.
         if (left() < 1) return asleep(computer, new ContractError("offline", `${computer} serves no message door`));
         const older = await link.request(SESSION_DELIVER, {}, { timeoutMs: left() }).then(() => true, (probe: unknown) => failureOf(probe) === "final");
-        if (older) throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message from another computer; update MOSS on ${computer}, then send it again`);
+        if (older) throw new ContractError("refused", `Not delivered: ${computer}'s MOSS is older and can't take a message from another environment; update MOSS on ${computer}, then send it again`);
         return asleep(computer, new ContractError("offline", `${computer} serves no message door`));
       }
     },
@@ -367,13 +367,13 @@ export function botSenderCheck(
  *  naming the link's own peer as its computer, with no earlier lease's fence. Returns the peer's tree name. */
 function peerComputer(registry: Pick<FileDeviceRegistry, "get">, from: string, named: string, raw: unknown, isStale?: (epoch: number, scope?: string) => boolean): string {
   const d = registry.get(from);
-  if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired computer delivers a session's message");
+  if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired environment delivers a session's message");
   if (d.computer === undefined || d.computer.toLowerCase() !== named.toLowerCase()) {
-    throw new ContractError("refused", "the message names another computer than the one sending it");
+    throw new ContractError("refused", "the message names another environment than the one sending it");
   }
   // An old main's message is refused, not taken late (H-M2's review).
   const fence = fenceOf(raw);
-  if (fence && isStale?.(fence.epoch, fence.scope)) throw new ContractError("not_main", "the message comes from a main computer that has since lost the lease", { fence });
+  if (fence && isStale?.(fence.epoch, fence.scope)) throw new ContractError("not_main", "the message comes from a main environment that has since lost the lease", { fence });
   return d.computer;
 }
 
@@ -386,7 +386,7 @@ export function mountSessionDelivery(
   opts: { isStale?(epoch: number, scope?: string): boolean; check?: DeliveryCheck } = {},
 ): Unsubscribe {
   return transport.handle(SESSION_DELIVER, async (raw, from) => {
-    if (!registry.get(from)?.runsCore) throw new ContractError("refused", "only a paired computer delivers a session's message");
+    if (!registry.get(from)?.runsCore) throw new ContractError("refused", "only a paired environment delivers a session's message");
     // Never the user's: a user's message comes only through `peer.session.send`, with its device's signature. The
     // input is exactly one of the protocol's kinds (strict: no field it doesn't name).
     const p = DEVICES_METHODS.linkSessionDeliver.params.safeParse(raw);
@@ -428,7 +428,7 @@ export function mountSessionStop(
   opts: { isStale?(epoch: number, scope?: string): boolean; check: StopCheck },
 ): Unsubscribe {
   return transport.handle(SESSION_STOP, async (raw, from) => {
-    if (!registry.get(from)?.runsCore) throw new ContractError("refused", "only a paired computer stops a session here");
+    if (!registry.get(from)?.runsCore) throw new ContractError("refused", "only a paired environment stops a session here");
     const p = DEVICES_METHODS.linkSessionStop.params.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "not a session's stop");
     const computer = peerComputer(registry, from, p.data.computer, raw, opts.isStale);

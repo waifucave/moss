@@ -137,7 +137,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       const fromPhone = isPhoneCaller(ctx.caller);
       if (fromPhone) {
         if (ctx.caller.device === undefined || o.phoneMayStart?.(ctx.caller.device) !== true) throw new ContractError("refused", "this phone isn't paired with an answer key any more, so it can't start a session here");
-        if (p.computer !== o.computer) throw new ContractError("refused", `a phone starts a session on the computer it is linked to (${o.computer}), not on ${p.computer.slice(0, 80)}`);
+        if (p.computer !== o.computer) throw new ContractError("refused", `a phone starts a session on the environment it is linked to (${o.computer}), not on ${p.computer.slice(0, 80)}`);
       }
       if (o.backends().find((b) => b.id === p.backend)?.userStartable === false) throw new ContractError("refused", `${p.backend.slice(0, 64)} is not an agent a person opens a session with`);
       const def = p.definition === undefined ? undefined : o.definition?.(p.definition, p.backend);
@@ -216,7 +216,7 @@ export function lateAgentMethods(
   const names = [AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
   return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: { caller: Caller }) => {
     const a = agents();
-    if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this computer yet: try again in a moment");
+    if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this environment yet: try again in a moment");
     try {
       return await methodsOf(a)[name]!(params, ctx);
     } catch (err) {

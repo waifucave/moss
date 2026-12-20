@@ -377,7 +377,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expectShell(r);
     expect(r.all).toContain("welcome: this home isn't set up for a first reply; the setup guide opens");
     const rootFrame = r.facts!.frames.find((x) => x.origin === "moss-core://app")!;
-    expect(rootFrame.text).toContain("Welcome to MOSS");
+    expect(rootFrame.text).toContain("Choose a provider");
     expect(rootFrame.text).toContain("Use it kindly.");
     expect(rootFrame.text).toContain("Signed in");
     const signIn = readCalls(r.home).find((c) => c.event === "request" && c.method === "plugin.auth.signIn");

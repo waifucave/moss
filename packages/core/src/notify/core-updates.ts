@@ -3,9 +3,11 @@
 // replayed: a daemon boot raises no banner for what happened before it).
 //
 // A bot's conversation (`sessionKind: "bot"`, the MOSS phones' pushes):
-// * a bot's turn the user didn't start ends normally (origin `bot`, `agent`, `plugin` or `peer`)      -> `message`
+// * a bot's turn the user didn't start ends normally having said something (its origin is `bot`, `agent`, `plugin`,
+//   `peer` or `routine` — a routine's write-up of its report)                                            -> `message`
 // * an agent's report reaches the bot's conversation (a `task-notification` input)                      -> `agent-finished`
-// * a routine's result is posted into the bot's conversation (a `routine` input; `failed` as it says)   -> `routine-result`
+// * a routine's raw result is posted into the bot's conversation (a posted `routine` input, the fallback when
+//   its bot could not write it up; `failed` as it says)                                                  -> `routine-result`
 // * a card or a question now waits in a conversation (`needsYou` went up)                                -> `card`, `question`
 // * the user answers in it (their message, a card or a question taken off)                              -> `answered`: the count
 //   starts again and the notifiers' banners go.
@@ -21,8 +23,10 @@
 // stopped, no finish of an agent a bot or a routine started (its report reaches the bot's conversation, which pushes it to the
 // MOSS phones above), and nothing for a side thread (a routine's run: its result reaches the bot's conversation).
 //
-// A turn the user started in a bot is not announced (they are waiting for it, and the app shows it), nor are the turns a
-// routine's result or an agent's report start (their own kinds said it). No text of any message, card or question is read.
+// A turn the user started in a bot is not announced (they are waiting for it, and the app shows it), nor are the turns an
+// agent's report starts (its own kind said it). A turn that ends having said nothing (a routine's report the bot
+// deliberately left quiet: nothing for the person in it) announces no message either. No text of any message, card or
+// question is read beyond whether a turn said anything at all.
 import type { Unsubscribe } from "../contracts/common";
 import type { SessionKind, SessionView } from "@waifucave/moss-protocol";
 import type { SessionHost, SessionRecord } from "../contracts/session-host";
@@ -35,7 +39,7 @@ export interface CoreNoticeSink {
 }
 
 /** The origins whose turn's end is a bot's message to the user. */
-const MESSAGE_ORIGINS: ReadonlySet<string> = new Set(["bot", "agent", "plugin", "peer"]);
+const MESSAGE_ORIGINS: ReadonlySet<string> = new Set(["bot", "agent", "plugin", "peer", "routine"]);
 
 /** A coding session's or an agent's turn is announced as finished only when it ran at least this long: a shorter one is
  *  the person's own wait, in front of the app. */
@@ -70,6 +74,8 @@ interface Followed {
   origin?: string;
   /** When the running turn started, on the shared clock. */
   turnStartedAt?: number;
+  /** Whether the running turn has said anything visible (an assistant text or delta with words in it). */
+  said?: boolean;
   /** Whether the end of a turn here is announced (a coding session or an agent the person started). */
   finishes: boolean;
   cards: number;
@@ -139,22 +145,35 @@ export class CoreNotices {
         // A bot's conversation hears an agent's report and a routine's result; a coding session or an agent is told neither.
         else if (f.as !== "bot") return;
         else if (input.from === "task-notification") this.o.sink.core({ kind: "agent-finished", ...this.#named(f, id) });
-        else if (input.from === "routine") this.o.sink.core({ kind: "routine-result", ...this.#named(f, id), ...(input.failed === undefined ? {} : { failed: input.failed }) });
+        // A routine report given as a notification is the bot's to write up (its turn's end is the message above);
+        // a posted result — the fallback, or one written before the flag — is the person's in the conversation.
+        else if (input.from === "routine" && input.notify !== true) this.o.sink.core({ kind: "routine-result", ...this.#named(f, id), ...(input.failed === undefined ? {} : { failed: input.failed }) });
+        return;
+      }
+      case "driver": {
+        // Whether this turn said anything the person can see (its words are never read beyond that).
+        const event = record.event;
+        const said = event.type === "assistant_message" && typeof event["text"] === "string" ? event["text"] : event.type === "assistant_delta" && typeof event["delta"] === "string" ? event["delta"] : undefined;
+        if (said !== undefined && said.trim() !== "") f.said = true;
         return;
       }
       case "turn_started":
         f.origin = record.origin;
         f.turnStartedAt = record.ts;
+        f.said = false;
         return;
       case "turn_ended": {
         const ran = f.turnStartedAt === undefined ? 0 : record.ts - f.turnStartedAt;
         if (f.as === "bot") {
-          if (record.end.reason === "end_turn" && f.origin !== undefined && MESSAGE_ORIGINS.has(f.origin)) this.o.sink.core({ kind: "message", ...this.#named(f, id) });
+          // A turn that ended quietly (nothing said, its end text empty too) is no message to announce.
+          const said = f.said === true || (record.end.text ?? "").trim() !== "";
+          if (record.end.reason === "end_turn" && f.origin !== undefined && MESSAGE_ORIGINS.has(f.origin) && said) this.o.sink.core({ kind: "message", ...this.#named(f, id) });
         } else if (f.finishes && FINISH_REASONS.has(record.end.reason) && ran >= FINISH_MIN_MS) {
           this.o.sink.core({ kind: "agent-finished", ...this.#named(f, id) });
         }
         f.origin = undefined;
         f.turnStartedAt = undefined;
+        f.said = undefined;
         return;
       }
       default:

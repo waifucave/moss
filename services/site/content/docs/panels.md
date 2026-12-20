@@ -5,11 +5,11 @@ description: Beside a coding session's conversation, MOSS Code has panels for it
 
 > **Not released yet.** This page describes MOSS Code as it is being built for the first release.
 
-A session's tab in MOSS Code has a row of panels beside its conversation. Each panel works in the session's own folder, on the computer that holds it.
+A session's tab in MOSS Code has a row of panels beside its conversation. Each panel works in the session's own folder, on the environment that holds it.
 
 | Panel | What it shows |
 | :- | :- |
-| **Terminal** | A terminal in the session's folder, on its computer. |
+| **Terminal** | A terminal in the session's folder, on its environment. |
 | **Changes** | What the session changed: each file against the version it started from, side by side or in one column. |
 | **Files** | The session's folder as a tree you can filter, and the file that's open. |
 | **Browser** | The MOSS Browser: tabs, back, forward and reload, an address bar, and the page itself, the same browser your bots use. |

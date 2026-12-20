@@ -120,7 +120,7 @@ describe("session.setIcon", () => {
     for (const role of ["app", "remote"] as const) expect([role, (got[role][0] as { session: { icon?: string } }).session.icon]).toEqual([role, "rocket"]);
   });
 
-  test("deleting a session clears its icon, so the other computers drop it too", async () => {
+  test("deleting a session clears its icon, so the other environments drop it too", async () => {
     const s = await setup();
     await s.call(M.sessionSetIcon, { id: "c_one", icon: "rocket" }, thePhone);
     const cleared: string[] = [];
@@ -134,7 +134,7 @@ describe("session.setIcon", () => {
     await s.b.shutdown();
   });
 
-  test("a session the other computer runs, copied here, takes an icon here and keeps showing its own computer's", async () => {
+  test("a session the other environment runs, copied here, takes an icon here and keeps showing its own environment's", async () => {
     const s = await setup();
     const desk = await boot({ home: tempDir(), clock: s.clock, computer: "Desk", plugins: [] });
     desk.host.open({ id: "c_desk1", kind: "coding", computer: "Desk", title: "Desk project" }, new FakeSessionDriver());
@@ -150,7 +150,7 @@ describe("session.setIcon", () => {
     await s.b.shutdown();
   });
 
-  test("a session another computer runs: an attach here receives that computer's next record live (the copy takes it as the sync brings it)", async () => {
+  test("a session another environment runs: an attach here receives that environment's next record live (the copy takes it as the sync brings it)", async () => {
     const s = await setup();
     const desk = await boot({ home: tempDir(), clock: s.clock, computer: "Desk", plugins: [] });
     const driver = new FakeSessionDriver();

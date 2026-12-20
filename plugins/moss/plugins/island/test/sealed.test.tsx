@@ -364,3 +364,18 @@ describe("the gallery's stories", () => {
     }
   });
 });
+
+test("an environment tool card expands in place and its own sealed buttons receive the first click", () => {
+  for (const approve of [false, true]) {
+    const answers: unknown[] = [];
+    const card = { ...APPROVAL, tool: true, computer: "Beta" };
+    const k = mockSealedKit({ [card.id]: { title: "Beta asks you to approve this", detail: "PowerShell" } }, (id, yes) => answers.push([id, yes]));
+    const view = render(withKit(<Island shape={NOTCH} cards={[card]} reducedMotion />, k));
+    fireEvent.click(view.container.querySelector(".clv-show-all")!);
+    expect(view.container.textContent).toContain("PowerShell");
+    expect(answers).toEqual([]);
+    fireEvent.click(view.container.querySelector(approve ? '[data-sealed="approve"]' : '[data-sealed="deny"]')!);
+    expect(answers).toEqual([[card.id, approve]]);
+    view.unmount();
+  }
+});

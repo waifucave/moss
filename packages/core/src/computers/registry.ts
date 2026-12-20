@@ -29,7 +29,7 @@ const WINDOWS_DEVICE_NAMES = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 
 /** Whether `name` can be a computer's name: letters, digits and hyphens, and not a name Windows reserves. */
 export function computerNameProblem(name: string): string | null {
-  if (!COMPUTER_NAME_RE.test(name)) return "a computer's name is letters, digits and hyphens";
+  if (!COMPUTER_NAME_RE.test(name)) return "an environment's name is letters, digits and hyphens";
   if (WINDOWS_DEVICE_NAMES.test(name)) return `${name} is a name Windows keeps for a device`;
   // `home/memory/` is a bot's memory, beside the computers (the owner's ruling for J-M3).
   if (name.toLowerCase() === MEMORY_FOLDER) return `${name} is the tree's name for a bot's memory (home/${MEMORY_FOLDER})`;
@@ -136,7 +136,7 @@ export class CoreComputerRegistry implements ComputerRegistry {
     const problem = computerNameProblem(input.name);
     if (problem) throw new ContractError("invalid", problem);
     if (this.#find(input.name) || this.#findFolded(input.name)) throw new ContractError("conflict", `${input.name} is taken`);
-    if (this.byDevice(input.device)) throw new ContractError("conflict", `device ${input.device} is already a computer here`);
+    if (this.byDevice(input.device)) throw new ContractError("conflict", `device ${input.device} is already an environment here`);
     const view: ComputerView = {
       aliases: [], os: "macos", hasDisplay: true, agents: [], level: DEFAULT_LEVEL, state: "online", isMain: false,
       ...(isSelf ? { link: "self" as const } : { link: "lan" as const }),
@@ -226,7 +226,7 @@ export class CoreComputerRegistry implements ComputerRegistry {
     }
     if (levelAbove(level, c.level)) {
       const why = await this.#checkRaise(c.name, level, proof);
-      if (why !== null) throw new ContractError("refused", `raising a computer's level takes the user's answer: ${why}`);
+      if (why !== null) throw new ContractError("refused", `raising an environment's level takes the user's answer: ${why}`);
     }
     if (c.level === level) return;
     c.level = level;
@@ -377,7 +377,7 @@ export class CoreComputerRegistry implements ComputerRegistry {
 
   #must(nameOrAlias: string): ComputerView {
     const c = this.#find(nameOrAlias);
-    if (!c) throw new ContractError("not_found", `no computer ${nameOrAlias}`);
+    if (!c) throw new ContractError("not_found", `no environment ${nameOrAlias}`);
     return c;
   }
 

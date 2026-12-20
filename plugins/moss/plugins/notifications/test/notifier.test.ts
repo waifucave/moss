@@ -159,7 +159,7 @@ describe("DesktopNotifier", () => {
 describe("the host half and the manifest", () => {
   afterEach(() => host.stop());
 
-  test("runs on each computer, its handler an export of host.entry with notify and clear", () => {
+  test("runs on each environment, its handler an export of host.entry with notify and clear", () => {
     expect(manifest.contributes.notifiers).toEqual([{ id: "desktop", name: "Desktop notifications", handler: "notifier", runsOn: "each" }]);
     expect(typeof host.notifier.notify).toBe("function");
     expect(typeof host.notifier.clear).toBe("function");

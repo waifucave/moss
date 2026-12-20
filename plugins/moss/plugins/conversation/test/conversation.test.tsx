@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { ConversationView, workingText, type ConversationViewProps } from "../client/ConversationView";
 import { thinkingLabel } from "../client/messages/ThinkingRow";
 import { MAX_OUTPUT_LINES, outputPreview } from "../client/messages/ToolRun";
+import { project } from "../client/project";
 import { buildTimeline } from "../client/timeline";
 import type { ConversationItem } from "../client/types";
 import {
@@ -128,6 +129,26 @@ describe("the view", () => {
 
     renderView({ items: [user(at(0, 1, 0), "x")], turn: { running: true, phase: "working" } });
     expect(screen.getByRole("status").textContent).toContain("Alpha is working");
+  });
+
+  test("a script expands to its actions, including their results, and missing parents leave a visible row", () => {
+    const child = { type: "tool_call", callId: "read", name: "Read", parentCallId: "script", ts: NOW };
+    const result = { type: "tool_result", callId: "read", output: "file contents", ts: NOW };
+    expect(project([child, result]).items).toHaveLength(1);
+    const { items } = project([{ type: "tool_call", name: "Script", callId: "script", ts: NOW }, child, result]);
+    expect(items).toHaveLength(1);
+    const { container } = renderView({ items });
+    expect(container.querySelector(".cl-conv-call")).toBeNull();
+    fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
+    expect(container.querySelector(".cl-conv-call .cl-conv-call")?.getAttribute("data-status")).toBe("succeeded");
+    expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")?.textContent).toBe("Line 1");
+  });
+
+  test("a pinned card leaves one waiting announcement without a second visible working row", async () => {
+    const { container } = await renderSettled({ items: APPROVAL_PENDING, waitingStatus: true, turn: { running: true, phase: "waiting" } });
+    expect(container.querySelector(".cl-conv__stack")).toBeTruthy();
+    expect(container.querySelector(".cl-conv-working")).toBeNull();
+    expect(container.querySelector(".cl-conv__announce")?.textContent).toBe("Alpha is waiting for you");
   });
 
   test("Show earlier calls the host", () => {
@@ -447,24 +468,24 @@ describe("thinking", () => {
     expect(live.closest(".cl-conv-thinking")?.getAttribute("data-running")).toBe("true");
   });
 
-  test("the thinking and working line draws the session's own animated shard", () => {
+  test("the thinking and working line draws the person's animated shard", () => {
     const { container, rerenderWith } = renderView({
       session: "s_code_42",
       items: [user(at(0, 1, 0), "Check the build")],
       turn: { running: true, phase: "thinking" },
     });
-    expect(container.querySelector('.cl-conv-working [data-shard="s_code_42"][data-mood="thinking"]')).not.toBeNull();
+    expect(container.querySelector('.cl-conv-working [data-shard="session-5"][data-mood="thinking"]')).not.toBeNull();
     rerenderWith({
       session: "s_code_42",
       items: [user(at(0, 1, 0), "Check the build")],
       turn: { running: true, phase: "working" },
     });
-    expect(container.querySelector('.cl-conv-working [data-shard="s_code_42"][data-mood="working"]')).not.toBeNull();
+    expect(container.querySelector('.cl-conv-working [data-shard="session-5"][data-mood="working"]')).not.toBeNull();
   });
 });
 
 describe("tool runs", () => {
-  test("a run reads as one sentence with its computer, and opens to each call", () => {
+  test("a run reads as one sentence with its environment, and opens to each call", () => {
     renderView({ items: TOOLS.slice(0, 6) });
     const summary = screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ });
     expect(summary.textContent).toContain("on Studio");
@@ -690,14 +711,14 @@ describe("questions", () => {
     renderView({ items: [QUESTION_MULTI], onAnswerQuestion });
     expect(screen.getByText("Computers")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Studio"));
-    fireEvent.click(screen.getByLabelText(/Cloud computer/));
+    fireEvent.click(screen.getByLabelText(/Cloud environment/));
     const [first, second] = screen.getAllByRole("textbox") as HTMLInputElement[];
     fireEvent.change(first!, { target: { value: "the old NAS" } });
     fireEvent.click(screen.getByLabelText("2:00"));
     fireEvent.change(second!, { target: { value: "3:30" } });
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     expect(onAnswerQuestion).toHaveBeenCalledWith(QUESTION_MULTI.callId, {
-      answers: { "Which computers should run the nightly backup?": "Studio, Cloud computer, the old NAS", "When should it run?": "3:30" },
+      answers: { "Which environments should run the nightly backup?": "Studio, Cloud environment, the old NAS", "When should it run?": "3:30" },
     });
   });
 
@@ -744,6 +765,19 @@ describe("events and notes", () => {
     expect(onOpenAgent).toHaveBeenCalledWith("agent-island");
     fireEvent.click(screen.getAllByRole("button", { name: "Open transcript" })[0]!);
     expect(onOpenFile).toHaveBeenCalledWith("bots/alpha/agents/agent-island.jsonl");
+  });
+
+  test("a bot reply that writes up a routine carries the quiet way to open its run, with no other text", () => {
+    const onOpenThread = mock((_id: string) => undefined);
+    renderView({
+      items: [
+        { id: "b1", kind: "bot", at: 1, text: "Rain at 3 today.", threadId: "side-9" },
+      ],
+      onOpenThread,
+    });
+    expect(screen.getByText("Rain at 3 today.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open run" }));
+    expect(onOpenThread).toHaveBeenCalledWith("side-9");
   });
 
   test("a long report starts folded", () => {
@@ -1081,5 +1115,41 @@ describe("the window's title bar over the view (spec §5.5: a covered card count
       globalThis.requestAnimationFrame = originalRaf;
       globalThis.cancelAnimationFrame = originalCancel;
     }
+  });
+});
+
+describe("reply files", () => {
+  const FILES: ConversationItem[] = [
+    bot(at(0, 14, 0), "here you go", {
+      seq: 41,
+      files: [
+        { n: 1, name: "cat.png", kind: "picture", state: "ok", previewUrl: "data:image/jpeg;base64,QUJD", path: "home/Studio/cat.png", seq: 41 },
+        { n: 2, name: "report.pdf", kind: "file", state: "ok", path: "home/Studio/report.pdf", seq: 41 },
+      ],
+    }),
+    { kind: "files", id: "f42", at: at(0, 14, 1), seq: 42, caption: "the build", files: [{ n: 1, name: "app.dmg", kind: "file", state: "ok", path: "home/Studio/app.dmg", seq: 42 }] },
+  ];
+
+  test("a picture draws inline and a file as a chip; a click opens by entry", async () => {
+    const onReplyFile = mock(async (_seq: number, _n: number, _action: string) => ({ exists: true }));
+    const r = await renderSettled({ items: FILES, onReplyFile });
+    const img = r.container.querySelector("img.cl-conv-reply__img") as HTMLImageElement | null;
+    expect(img?.getAttribute("src")).toBe("data:image/jpeg;base64,QUJD");
+    expect(img?.getAttribute("alt")).toBe("cat.png");
+    fireEvent.click(within(r.container).getByText("report.pdf").closest("button")!);
+    expect(onReplyFile).toHaveBeenCalledWith(41, 2, "open");
+    fireEvent.click(within(r.container).getByText("app.dmg").closest("button")!);
+    expect(onReplyFile).toHaveBeenCalledWith(42, 1, "open");
+    expect(within(r.container).getByText("the build")).toBeTruthy();
+  });
+
+  test("a file the host says is gone shows its name greyed with not found", async () => {
+    const onReplyFile = mock(async (_seq: number, n: number, action: string) => (action === "stat" && n === 2 ? { exists: false } : { exists: true }));
+    const r = await renderSettled({ items: FILES, onReplyFile });
+    await act(() => settle(2));
+    const chip = within(r.container).getByText("report.pdf").closest("button") as HTMLButtonElement;
+    expect(chip.dataset.gone).toBe("");
+    expect(chip.textContent).toContain("not found");
+    expect((chip as HTMLButtonElement).disabled).toBe(true);
   });
 });

@@ -56,7 +56,7 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun Group(content: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors
-    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(c.card, RoundedCornerShape(20.dp)).padding(vertical = 4.dp), content = content)
+    Column(Modifier.padding(horizontal = 22.dp).fillMaxWidth().background(c.softButton, RoundedCornerShape(20.dp)).padding(vertical = 4.dp), content = content)
 }
 
 /**
@@ -72,6 +72,9 @@ fun PairingScreen(
     onCancel: (() -> Unit)? = null,
     onPaired: (PairedComputer) -> Unit,
 ) {
+    val waiting = model.step is PairingModel.Step.Confirming
+    androidx.activity.compose.BackHandler(enabled = waiting) { /* The computer owns the pending decision. */ }
+    LaunchedEffect(model, waiting) { if (waiting) model.confirm() }
     val codeEntry = sampleCode == null
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
@@ -79,21 +82,19 @@ fun PairingScreen(
         containerColor = c.background,
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(if (onCancel != null) "Add a host" else "Pair with your computer", style = MossType.title) },
+                modifier = Modifier.softTop(),
+                title = { Text(if (onCancel != null) "Add a host" else "Pair with your environment", style = MossType.title) },
                 navigationIcon = {
-                    if (onCancel != null) {
-                        IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, "Cancel", tint = c.text) }
+                    if (onCancel != null && !waiting) {
+                        RoundButton(Icons.Filled.Close, "Cancel", onClick = onCancel)
                     }
                 },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.background),
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
         bottomBar = {
             when (val step = model.step) {
-                is PairingModel.Step.Confirming -> BottomButtons {
-                    PrimaryButton("They match") { scope.launch { model.confirm() } }
-                    OutlinedButton(onClick = { scope.launch { model.cancel() } }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("They don't match", color = c.text) }
-                }
+                is PairingModel.Step.Confirming -> Unit
                 PairingModel.Step.AskingLink -> BottomButtons {
                     PrimaryButton("Go on") { scope.launch { model.goOn() } }
                     OutlinedButton(onClick = { model.declineLink() }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Cancel", color = c.text) }
@@ -105,12 +106,12 @@ fun PairingScreen(
         },
     ) { pad ->
         Column(
-            Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 16.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(top = 16.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when (val step = model.step) {
                 PairingModel.Step.Scanning, PairingModel.Step.Checking -> {
-                    Text("On your computer, open $appName and choose Pair a phone. Then point this camera at the code.",
+                    Text("On your environment, open $appName and choose Pair a phone. Then point this camera at the code.",
                         style = MossType.body, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                     Spacer(Modifier.height(20.dp))
                     Box(
@@ -147,7 +148,7 @@ fun PairingScreen(
                     }
                 }
                 is PairingModel.Step.Confirming -> Words(step.proposal)
-                PairingModel.Step.AskingLink -> Done(Icons.Outlined.QrCodeScanner, "Pair this phone with a computer?", "Go on only if this code is on your own computer's screen.")
+                PairingModel.Step.AskingLink -> Done(Icons.Outlined.QrCodeScanner, "Pair this phone with an environment?", "Go on only if this code is on your own environment's screen.")
                 is PairingModel.Step.Paired -> Done(Icons.Outlined.CheckCircle, "Paired with ${step.computer.name}", "This phone can now see $appName and answer cards from it.")
                 is PairingModel.Step.Failed -> Done(Icons.Outlined.ErrorOutline, null, step.error.message)
             }
@@ -171,7 +172,7 @@ private fun PrimaryButton(text: String, onClick: () -> Unit) {
 @Composable
 private fun Words(p: PairingProposal) {
     val c = MossTheme.colors
-    Text("Do these four words match the ones on ${p.computer}?", style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text,
+    Text("Waiting for ${p.computer}", style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text,
         textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() })
     Spacer(Modifier.height(14.dp))
     Column(
@@ -187,7 +188,7 @@ private fun Words(p: PairingProposal) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    Text("Only confirm if all four are the same.", style = MossType.footnote, color = c.secondary)
+    Text("Check these words and confirm on your environment.", style = MossType.footnote, color = c.secondary)
 }
 
 @Composable
@@ -208,21 +209,22 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
     val scope = rememberCoroutineScope()
     LaunchedEffect(model) { model.load() }
     Scaffold(
-        containerColor = c.grouped,
+        containerColor = c.background,
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
+                modifier = Modifier.softTop(),
                 title = { Text("New session", style = MossType.title) },
-                navigationIcon = { IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, "Cancel") } },
+                navigationIcon = { RoundButton(Icons.Filled.Close, "Cancel", onClick = onCancel) },
                 actions = {
                     TextButton(onClick = { scope.launch { model.start()?.let(onStarted) } }, enabled = model.canStart) {
-                        Text("Start", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
+                        Text(if (model.prompt.isBlank()) "Start" else "Start and send", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = c.grouped),
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).padding(bottom = 24.dp)) {
             when {
                 model.loadFailed -> Group { UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.padding(16.dp)) }
                 model.loading -> Loading(Modifier.padding(top = 48.dp))
@@ -230,7 +232,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                     SectionTitle("Agent")
                     Group {
                         model.backends.forEachIndexed { i, b ->
-                            if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp), color = c.stroke)
+                            if (i > 0) Spacer(Modifier.height(2.dp))
                             ChoiceRow(b.name, model.backend == b.id, { scope.launch { model.chooseBackend(b.id) } }) { AgentMark(b.id, 26.dp) }
                         }
                     }
@@ -242,7 +244,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                         Group {
                             val groups = model.modelGroups
                             groups.forEachIndexed { i, g ->
-                                if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                                if (i > 0) Spacer(Modifier.height(2.dp))
                                 ChoiceRow(g.title, g.contains(model.model), { if (!g.contains(model.model)) model.chooseModel(g.base.id) })
                             }
                         }
@@ -275,7 +277,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                             ChoiceRow(f, model.typedFolder.isEmpty() && model.pickedFolder == f, { model.pickedFolder = f; model.typedFolder = "" }) {
                                 Icon(Icons.Outlined.Folder, null, tint = c.text, modifier = Modifier.size(24.dp))
                             }
-                            HorizontalDivider(Modifier.padding(start = 56.dp), color = c.stroke)
+                            Spacer(Modifier.height(2.dp))
                         }
                         OutlinedTextField(
                             model.typedFolder, { model.typedFolder = it }, placeholder = { Text("Another folder: type or paste a path", fontFamily = FontFamily.Monospace) },
@@ -284,7 +286,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text),
                         )
                     }
-                    Text("Folders of your existing sessions come first. A path is the folder's place on your computer.", style = MossType.footnote,
+                    Text("Folders of your existing sessions come first. A path is the folder's place on your environment.", style = MossType.footnote,
                         color = c.secondary, modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
                     model.errorText?.let { e ->
                         Row(Modifier.padding(horizontal = 32.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -330,7 +332,7 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text, focusedLabelColor = c.text),
             )
-            Text("The bot is made on ${computer ?: "your computer"} and its conversation opens here.", style = MossType.footnote, color = c.secondary,
+            Text("The bot is made on ${computer ?: "your environment"} and its conversation opens here.", style = MossType.footnote, color = c.secondary,
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp))
             Spacer(Modifier.height(16.dp))
             val o = model.options

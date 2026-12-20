@@ -226,6 +226,28 @@ describe("the MOSS Editor panel", () => {
     }
   });
 
+  test("in a narrow panel the look it opens with folds the editor's bars whole; measured wide, it keeps them", async () => {
+    const f = fakes(READY);
+    const realWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get() { return 460; } });
+    try {
+      mount(f);
+      await flush();
+      const open = f.calls.find((c) => c.name === "open")!;
+      expect(open.args.look).toMatchObject({ "workbench.primarySideBar.defaultVisibility": "hidden", "breadcrumbs.enabled": false });
+    } finally {
+      if (realWidth !== undefined) Object.defineProperty(HTMLElement.prototype, "clientWidth", realWidth);
+      else delete (HTMLElement.prototype as { clientWidth?: unknown }).clientWidth;
+    }
+    // Measured wide (here: not measured at all, as above): no fold in the look it opens with.
+    const f2 = fakes(READY);
+    mount(f2);
+    await flush();
+    const open2 = f2.calls.find((c) => c.name === "open")!;
+    expect(open2.args.look["workbench.primarySideBar.defaultVisibility"]).toBeUndefined();
+    expect(open2.args.look["breadcrumbs.enabled"]).toBeUndefined();
+  });
+
   test("while it shows the editor it beats with its lease, and when it closes it releases that lease", async () => {
     const f = fakes(READY);
     const realSet = globalThis.setInterval;

@@ -1,13 +1,9 @@
-// Coding sessions drawn as their own shards, beside Living bots (`../faces`).
-// The generator (`shard-bots.js`) stays unmodified: VERSION 1, cuts, timings and seed rule as designed.
-// `SessionShard` renders one shard per session id, moving by real session mood (`idle`, `thinking`, `working`,
-// `done`, `asleep`), stopping animations when off screen, hidden, or under reduced motion, and drawing the
-// approved attention badge at the shard's lower right.
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+// One account design, with movement and attention local to the session.
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { ActivityState } from "@waifucave/moss-protocol";
 import { endOfSession } from "../../session-words";
 import type { SessionView } from "../../views";
-import { botLiveSVG, botSVG, makeBot, type Bot, type Mood } from "./shard-bots";
+import { botLiveSVG, botSVG, makeBot, SHAPES, type MakeOptions, type Mood } from "./shard-bots";
 
 export * from "./shard-bots";
 
@@ -19,20 +15,47 @@ export type ShardAttention = "needs-you" | "stalled" | "failed" | "crashed" | "s
 /** Whether shards hold still (for deterministic renders/tests; system reduced-motion applies otherwise). */
 export const shardMotion = { calm: undefined as boolean | undefined };
 
-const BOT_CACHE_MAX = 256;
-const botCache = new Map<string, Bot>();
+export type ShardDesign = MakeOptions & { seed: string };
+export const DEFAULT_SHARD: ShardDesign = { seed: "session-5" };
+export const SHARD_KEY = "appearance.shard";
+export const SHARD_ID = `plugin:moss/shell.${SHARD_KEY}`;
 
-/** Deterministic shard data for a session id, cached so large session lists do not recompute polygons on re-render. */
-export function cachedShardBot(id: string): Bot {
-  const hit = botCache.get(id);
-  if (hit !== undefined) return hit;
-  const made = makeBot(id);
-  if (botCache.size >= BOT_CACHE_MAX) {
-    const first = botCache.keys().next().value;
-    if (first !== undefined) botCache.delete(first);
+// The list carries text. A seed alone is convenient at the terminal. Only pass known
+// options to the generator, especially the seam interpolated into SVG styles.
+export function readShard(value: unknown): ShardDesign {
+  if (typeof value !== "string" || !value.trim() || value.length > 8192) return DEFAULT_SHARD;
+  if (!value.trimStart().startsWith("{")) return { seed: value };
+  try {
+    const { seed, shape, pieces, seam } = JSON.parse(value);
+    if (typeof seed !== "string" || !seed.trim()) return DEFAULT_SHARD;
+    return {
+      seed,
+      ...(SHAPES.includes(shape) ? { shape } : {}),
+      ...([3, 4, 5].includes(pieces) ? { pieces } : {}),
+      ...(typeof seam === "string" && /^#[0-9a-f]{6}$/i.test(seam) ? { seam } : {}),
+    };
+  } catch {
+    return DEFAULT_SHARD;
   }
-  botCache.set(id, made);
-  return made;
+}
+
+const bots = new WeakMap<ShardDesign, ReturnType<typeof makeBot>>();
+export function shardBot(design: ShardDesign) {
+  let bot = bots.get(design);
+  if (!bot) {
+    bot = makeBot(design.seed, design);
+    bots.set(design, bot);
+  }
+  return bot;
+}
+
+const Design = createContext(DEFAULT_SHARD);
+const Paused = createContext(false);
+export function ShardProvider({ value, paused = false, children }: { value: ShardDesign; paused?: boolean; children: ReactNode }) {
+  return <Design.Provider value={value}><Paused.Provider value={paused}>{children}</Paused.Provider></Design.Provider>;
+}
+export function useShard() {
+  return useContext(Design);
 }
 
 export interface SessionShardStateInput {
@@ -100,7 +123,7 @@ function observeElement(el: Element, cb: (seen: boolean) => void): () => void {
       (entries) => {
         for (const entry of entries) visibilityCallbacks.get(entry.target)?.(entry.isIntersecting);
       },
-      { rootMargin: "64px" },
+      { rootMargin: "0px" },
     );
   }
   visibilityCallbacks.set(el, cb);
@@ -159,7 +182,7 @@ function subscribeReducedMotion(cb: (reduced: boolean) => void): () => void {
   };
 }
 
-function badgeStyle(attention: ShardAttention, ring?: string): CSSProperties {
+export function badgeStyle(attention: ShardAttention, ring?: string): CSSProperties {
   const ringColor = ring ?? "var(--moss-shard-ring, var(--moss-color-surface))";
   const base: CSSProperties = {
     position: "absolute",
@@ -180,8 +203,6 @@ function badgeStyle(attention: ShardAttention, ring?: string): CSSProperties {
 }
 
 export interface SessionShardProps {
-  /** Session id: seeds the shard deterministically (VERSION 1). */
-  id: string;
   /** Session mood from real state; defaults to `idle`. */
   mood?: ShardMood;
   /** Attention state drawn at the lower right with a ring of the row's background. */
@@ -199,39 +220,49 @@ export interface SessionShardProps {
   className?: string;
 }
 
-/** A coding session's animated shard, generated deterministically from its session id. Off-screen rows, hidden
+/** The person's shard with the current session's mood. Off-screen rows, hidden
  *  documents, and reduced motion render the still cut with zero running CSS animations. */
-export function SessionShard({ id, mood = "idle", attention, size = 16, label, title, ring, calm, className }: SessionShardProps) {
+export function SessionShard({ mood = "idle", attention, size = 16, label, title, ring, calm, className }: SessionShardProps) {
+  // A draft with the same seed but different facets must not overwrite live session keyframes.
+  const animationId = useId();
   const hostRef = useRef<HTMLSpanElement>(null);
   // Start still when IntersectionObserver is present so off-screen shards never inject `<style>` keyframes on mount;
   // visible shards transition to animated on the observer's initial delivery.
+  const paused = useContext(Paused);
+  const observe = calm !== true && !paused;
   const [seen, setSeen] = useState(() => typeof IntersectionObserver !== "function");
   const [docVisible, setDocVisible] = useState(documentVisible);
   const [reduced, setReduced] = useState(reducedMotionMatches);
 
   useEffect(() => {
     const el = hostRef.current;
-    if (el === null) return;
+    if (el === null || !observe) return;
     return observeElement(el, setSeen);
-  }, []);
-
-  useEffect(() => subscribeVisibility(setDocVisible), []);
+  }, [observe]);
 
   useEffect(() => {
+    if (!observe) return;
+    setDocVisible(documentVisible());
+    return subscribeVisibility(setDocVisible);
+  }, [observe]);
+
+  useEffect(() => {
+    if (!observe) return;
     setReduced(reducedMotionMatches());
     return subscribeReducedMotion(setReduced);
-  }, []);
+  }, [observe]);
 
   const isCalm = calm ?? shardMotion.calm ?? reduced;
-  const still = isCalm || !seen || !docVisible;
-  const bot = useMemo(() => cachedShardBot(id), [id]);
+  const still = paused || isCalm || !seen || !docVisible;
+  const design = useShard();
+  const bot = useMemo(() => shardBot(design), [design]);
   const svgTitle = title ?? label;
   const svg = useMemo(
     () =>
       still
         ? botSVG(bot, { size, piece: "currentColor", ...(svgTitle !== undefined ? { title: svgTitle } : {}) })
-        : botLiveSVG(bot, { size, mood, piece: "currentColor", ...(svgTitle !== undefined ? { title: svgTitle } : {}) }),
-    [bot, size, mood, still, svgTitle],
+        : botLiveSVG(bot, { id: `shard${animationId}`, size, mood, piece: "currentColor", ...(svgTitle !== undefined ? { title: svgTitle } : {}) }),
+    [animationId, bot, size, mood, still, svgTitle],
   );
 
   const svgWrapStyle: CSSProperties = {
@@ -246,7 +277,7 @@ export function SessionShard({ id, mood = "idle", attention, size = 16, label, t
     <span
       ref={hostRef}
       className={className ? `moss-shard ${className}` : "moss-shard"}
-      data-shard={id}
+      data-shard={design.seed}
       data-mood={mood}
       data-attention={attention}
       data-still={still ? "" : undefined}

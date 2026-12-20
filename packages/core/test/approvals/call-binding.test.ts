@@ -26,7 +26,7 @@ function world() {
   const answered = async (over: Partial<ApprovalRequest>, option = "approve"): Promise<CardRecord | undefined> => {
     const req: ApprovalRequest = {
       kind: "change", change: "computer-level", origin: "user", computers: ["Studio"], effect: "other",
-      fields: { title: { type: "text", text: "Raise this computer's level" } }, ...over,
+      fields: { title: { type: "text", text: "Raise this environment's level" } }, ...over,
     };
     const decision = broker.request(req);
     await flush();
@@ -71,11 +71,11 @@ describe("rule 9: a bound card as a level raise's proof", () => {
     expect(studio.self().level).toBe("ask");
   });
 
-  test("a binding for a computer the request doesn't touch is refused, with no card to prove anything", async () => {
+  test("a binding for an environment the request doesn't touch is refused, with no card to prove anything", async () => {
     const { broker } = world();
     const decision = await broker.request({
       kind: "change", change: "computer-level", origin: "user", computers: ["Studio"], effect: "other",
-      fields: { title: { type: "text", text: "Raise this computer's level" } }, binds: raise("Laptop1"),
+      fields: { title: { type: "text", text: "Raise this environment's level" } }, binds: raise("Laptop1"),
     });
     expect(decision).toEqual({ allowed: false, by: "unbound" });
     expect(boundCardRecord(broker, decision)).toBeUndefined();

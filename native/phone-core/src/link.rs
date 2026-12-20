@@ -66,8 +66,9 @@ const PROBE_DIRECT: Duration = Duration::from_secs(2);
 const PROBE_RELAY: Duration = Duration::from_secs(4);
 /// The probe's call: an existing read the computer answers to any phone, with a small answer (the main computer's lease).
 const PROBE_METHOD: &str = "main.get";
-/// The engine's redial backoff (`redialBackoffMs`).
-const BACKOFF_MS: [u64; 7] = [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000];
+/// The engine's redial backoff (`redialBackoffMs` in `packages/core/src/links/timings.ts`): seconds at first, then
+/// growing to a 5-minute ceiling, so a phone left dialling a computer that stays away does not retry every 30 s for hours.
+const BACKOFF_MS: [u64; 11] = [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 120_000, 240_000, 300_000];
 const MAX_SEQ_JUMP: u64 = 1_000_000;
 /// A lane carries the link's own small messages (hellos, pings, the computer's link requests): 1 MiB is far above any.
 pub const LANE_FRAME_MAX: usize = 1024 * 1024;
@@ -1297,6 +1298,46 @@ impl Inner {
         Ok(StagedFile { computers_name: computers_words(given, 256), path })
     }
 
+    /// Fetches a file a reply listed (`session.replyFile`), in chunks: the entry at `seq`/`n` in this session's
+    /// log, at most 64 MiB. Only a file such an entry lists; the computer checks it again.
+    async fn reply_file(self: &Arc<Self>, session: &str, seq: u64, n: u32) -> Result<Vec<u8>, CoreError> {
+        use base64::Engine;
+        const MAX: u64 = 64 * 1024 * 1024;
+        let mut out: Vec<u8> = Vec::new();
+        let mut offset: u64 = 0;
+        let mut size: Option<u64> = None;
+        loop {
+            let r = self.call("session.replyFile", json!({ "id": session, "seq": seq, "n": n, "offset": offset })).await?;
+            let total = r.get("size").and_then(Value::as_u64).ok_or_else(|| CoreError::protocol("session.replyFile answered no size"))?;
+            if total > MAX {
+                return Err(CoreError::refused("that file is too large to fetch"));
+            }
+            if let Some(was) = size {
+                if was != total {
+                    return Err(CoreError::protocol("the file changed size while it was fetched"));
+                }
+            }
+            size = Some(total);
+            let chunk = r.get("dataBase64").and_then(Value::as_str).unwrap_or_default();
+            let bytes = base64::engine::general_purpose::STANDARD.decode(chunk).map_err(|_| CoreError::protocol("session.replyFile answered bytes that are not base64"))?;
+            out.extend_from_slice(&bytes);
+            if out.len() as u64 > total {
+                return Err(CoreError::protocol("session.replyFile answered more bytes than the file has"));
+            }
+            let next = r.get("offset").and_then(Value::as_u64).unwrap_or(offset + bytes.len() as u64);
+            if r.get("done").and_then(Value::as_bool) == Some(true) || next >= total {
+                if out.len() as u64 != total {
+                    return Err(CoreError::protocol("session.replyFile ended before every byte arrived"));
+                }
+                return Ok(out);
+            }
+            if bytes.is_empty() || next <= offset {
+                return Err(CoreError::protocol("session.replyFile didn't move forward"));
+            }
+            offset = next;
+        }
+    }
+
     /// Sends a picture for a session's next message in chunks (`session.stagePicture`).
     async fn stage_picture(self: &Arc<Self>, session: &str, media_type: &str, data: &[u8]) -> Result<String, CoreError> {
         let mut first = serde_json::Map::new();
@@ -1401,6 +1442,13 @@ impl Connection {
 
     /// Sends a picture for the session's next message (`session.stagePicture`, in 512 KiB chunks; `media_type` as
     /// `image/png`); name it in `send_message`'s `images` by the returned path.
+    /// Fetches a file a reply listed (`session.replyFile`, in chunks): the entry at `seq`/`n` in this session's
+    /// log. Only a file such an entry lists; the computer checks it again when it is fetched.
+    pub async fn reply_file(&self, session: String, seq: u64, n: u32) -> Result<Vec<u8>, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.reply_file(&session, seq, n).await }).await
+    }
+
     pub async fn stage_image(&self, session: String, media_type: String, data: Vec<u8>) -> Result<String, CoreError> {
         let inner = self.inner.clone();
         crate::runtime::spawn(async move { inner.stage_picture(&session, &media_type, &data).await }).await

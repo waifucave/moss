@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { fileDuration, IMAGE_MAX_BYTES, videoCapBytes, videoLimitBytes, WEB_FETCH_TOTAL_MS } from "@waifucave/clover-web/media";
+import { fileDuration, IMAGE_MAX_BYTES, notAvailableYet, videoCapBytes, videoLimitBytes, WEB_FETCH_TOTAL_MS, type CookieFetch, type SignInSeam } from "@waifucave/clover-web/media";
 import type { ResourceLinkItem } from "@waifucave/clover-web/media";
 import { JobManager } from "@waifucave/clover-web/media";
 import { webTools, type CoreFetch, type ToolResult } from "../src/tools";
@@ -554,6 +554,20 @@ describe("posts, prompts and the reader", () => {
     expect(calls.map((c) => c.url)).toEqual([oembed, "https://t.co/abc"]);
   });
 
+  test("an X post with a video goes to the video tools for its file (here: not installed, said once)", async () => {
+    const oembed = `https://publish.x.com/oembed?url=${encodeURIComponent("https://x.com/u/status/20")}`;
+    const htmlBody = `<blockquote class="twitter-tweet"><p lang="en">watch <a href="https://t.co/abc">this</a></p>&mdash; U Ser (@u) <a href="https://twitter.com/u/status/20">March 1, 2024</a></blockquote>`;
+    const { tools } = fake({
+      [oembed]: () => new Response(JSON.stringify({ html: htmlBody, author_name: "U Ser" }), { headers: { "content-type": "application/json" } }),
+      "https://t.co/abc": () => new Response("", { status: 302, headers: { location: "https://x.com/u/status/20/video/1" } }),
+    });
+    const r = await tools.call("WebFetch", { url: "https://x.com/u/status/20" }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(docText(r)).toContain("https://x.com/u/status/20/video/1");
+    expect(textOf(r)).toContain("aren't installed");
+    expect(links(r)).toEqual([]);
+  });
+
   test("a Reddit post without sign-in gives its title, author and community only", async () => {
     const R = "https://www.reddit.com/r/example/comments/abc123/a_title/";
     const oembed = `https://www.reddit.com/oembed?url=${encodeURIComponent(R)}`;
@@ -598,6 +612,50 @@ describe("posts, prompts and the reader", () => {
     expect(docText(r)).toContain("hello bluesky");
     expect(docText(r)).toContain("https://cdn.bsky.app/img/1.jpg");
     expect(docText(r)).toContain("a reply");
+  });
+
+  test("a Reddit post Reddit refuses without sign-in is retried once with the person's cookies and read whole", async () => {
+    const LISTING = [
+      { kind: "Listing", data: { children: [{ kind: "t3", data: {
+        title: "A title", author: "someone", subreddit: "example", permalink: "/r/example/comments/abc123/a_title/",
+        score: 42, num_comments: 3, created_utc: 1709251200, selftext: "the body text", is_video: false,
+        preview: { images: [{ source: { url: "https://i.redd.it/pic.jpg" } }] }, media_metadata: {},
+      } }] } },
+      { kind: "Listing", data: { children: [{ kind: "t1", data: {
+        author: "commenter", body: "a comment", created_utc: 1709254800, score: 5,
+        replies: { data: { children: [{ kind: "t1", data: { author: "replier", body: "a reply", created_utc: 1709258400, score: 2, replies: "" } }] } },
+      } }] } },
+    ];
+    const asked: { url: string; what?: string }[] = [];
+    const cookieSeen: (string | null)[] = [];
+    const seam: SignInSeam = {
+      ...notAvailableYet("MOSS"),
+      cookies: async (url, what) => {
+        asked.push({ url, ...(what === undefined ? {} : { what }) });
+        return { kind: "jar", jar: `# Netscape HTTP Cookie File\n.reddit.com\tTRUE\t/\tFALSE\t0\tsession\tPROBE_SESSION\n.other.example\tTRUE\t/\tFALSE\t0\ts\tPROBE_OTHER\n` };
+      },
+    };
+    const cookieFetch: CookieFetch = async (_url, init) => {
+      cookieSeen.push(new Headers(init?.headers).get("cookie"));
+      return new Response(JSON.stringify(LISTING), { headers: { "content-type": "application/json" } });
+    };
+    const jsonUrl = "https://www.reddit.com/comments/abc123.json?raw_json=1&limit=100&depth=2";
+    const { tools, calls } = fake({ [jsonUrl]: () => new Response("blocked", { status: 403 }) }, undefined, { video: { signIn: { ...seam, cookieFetch } } });
+    const r = await tools.call("WebFetch", { url: "https://www.reddit.com/r/example/comments/abc123/a_title/" }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(asked).toEqual([{ url: "https://www.reddit.com/r/example/comments/abc123/a_title/", what: "post" }]);
+    expect(cookieSeen).toHaveLength(1);
+    expect(cookieSeen[0]).toContain("session=PROBE_SESSION");
+    expect(cookieSeen[0]).not.toContain("PROBE_OTHER");
+    expect(calls.map((c) => c.url)).toEqual([jsonUrl]);
+    expect(textOf(r)).toContain("Reddit post");
+    expect(textOf(r)).toContain("read with the person's reddit.com cookies");
+    expect(docText(r)).toContain("# A title");
+    expect(docText(r)).toContain("the body text");
+    expect(docText(r)).toContain("![Picture 1](https://i.redd.it/pic.jpg)");
+    expect(docText(r)).toContain("a comment");
+    expect(docText(r)).toContain("a reply");
+    expect(docText(r)).not.toContain("PROBE_SESSION");
   });
 
   test("a prompt is answered by the reader over the document, the file still named; model overrides the reader", async () => {

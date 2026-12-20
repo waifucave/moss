@@ -1067,7 +1067,8 @@ interface Ui {
 
 ### 6.9 The living bots
 
-* **[D]** MOSS draws its bots with the living-bots kit (the default bot, MOSS, is pinned to the whole tile in coral with round eyes, as the app's icon draws her, 2026-11-20): each bot is one flat shape in one colour with two eyes, a name makes a bot, and the same name always makes the same one. Its traits are the shape, the colour (one of ten, or any hex), the eyes and the temper; **[P]** the user may pin shape and colour (G8). **[P]** (G8) A bot's face is a built-in living bot made from its name. No plugin ships one. The kit is held outside the repo until the owner says how it ships (item 110).
+* **[D]** MOSS draws its bots with the living-bots kit (the default bot, MOSS, is pinned to the whole tile in coral with round eyes, as the app's icon draws her, 2026-11-20): each bot is one shape in one colour with two eyes, a name makes a bot, and the same name always makes the same one. Its traits are the shape, the colour (one of ten, or any hex), the eyes and the temper; **[P]** the user may pin shape and colour (G8). **[P]** (G8) A bot's face is a built-in living bot made from its name. No plugin ships one. The kit is held outside the repo until the owner says how it ships (item 110).
+* **Material.** New bot and the bot’s Face tab preview Flat, Glow, Clay, Glass and Fold on that bot. Flat is the default for every existing bot. Glow adds the app icon’s deeper centre and light rim. Change it anytime with the picker or `moss settings set bot:<id>.material glow` (or `flat`, `clay`, `glass`, `fold`). See [the face recipe](bot-materials.md).
 * **[D] Moods:** idle, listening, thinking, working, asking, stuck, done and asleep. **[P]** They are read from the activity feed (§3.6), so a face shows what the bot is doing.
 * **[D]** MOSS Code does not draw bots. It uses the Shards kit's icon and mark (§1.2). **[Q]** What the Shards kit's shard figures are for in an app with no bots is open (item 127).
 

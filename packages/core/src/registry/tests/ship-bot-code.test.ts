@@ -29,7 +29,7 @@ describe("JavaScript a plugin ships as it is", () => {
   });
 
   test("a #! line that holds the builder's home path is still refused", () => {
-    expect(scan({ "bin/cli.mjs": `#!${join(homedir(), "bin", "node")}\nexport {};\n` })).toEqual(["bin/cli.mjs: holds the home folder, a path of the computer that built it"]);
+    expect(scan({ "bin/cli.mjs": `#!${join(homedir(), "bin", "node")}\nexport {};\n` })).toEqual(["bin/cli.mjs: holds the home folder, a path of the environment that built it"]);
   });
 
   test("in a botCode folder, import() of a computed specifier, createRequire() and a Worker from a path go through; elsewhere each is refused", () => {
@@ -60,7 +60,7 @@ describe("JavaScript a plugin ships as it is", () => {
       "runtime/d.mjs: 1 process.dlopen() call(s), which can't be checked",
       "runtime/e.mjs: 1 process.getBuiltinModule() of a computed name, which can't be checked",
       "runtime/f.mjs: 1 module resolution call(s), which can't be checked",
-      "runtime/g.mjs: holds the home folder, a path of the computer that built it",
+      "runtime/g.mjs: holds the home folder, a path of the environment that built it",
     ]);
   });
 });

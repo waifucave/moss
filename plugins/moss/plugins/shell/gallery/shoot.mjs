@@ -9,6 +9,7 @@
 // below the bar's bottom, and a point at each sealed button's centre must reach that button and nothing
 // else. In `PINNED`, the transcript goes on past the card, so at its end the card must be pinned just
 // below the bar. Each screen is shot scrolled to its end.
+import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -572,7 +573,7 @@ page.on("console", (m) => {
   problems.push(`console error: ${m.text()} (${m.location().url})`);
 });
 
-await page.goto(pathToFileURL(join(site, "index.html")).href);
+await page.goto(pathToFileURL(join(site, "index.html")).href + "?shoot");
 try {
   await page.waitForSelector("[data-gallery-ready]", { timeout: 30_000 });
 } catch (e) {
@@ -610,9 +611,17 @@ for (const [id, label] of presses) {
 const focusEdges = new Set(await page.$$eval("[data-story] [data-focus-edge]", (els) => els.map((e) => e.closest("[data-story]").getAttribute("data-story"))));
 const broken = await page.$$eval("[data-story-error]", (els) => els.map((e) => e.getAttribute("data-story-error")));
 console.log(`${ids.length} stories`);
-
 // CI shares the work between legs (MOSS_GALLERY_SHARD=i/n, shard.mjs): this run shoots and checks only the (theme, story) pairs it owns.
 const shard = parseShard(process.env.MOSS_GALLERY_SHARD);
+if (shard.index === 1) {
+  const timings = await page.locator('[data-story="materials/idle"] canvas').evaluate(canvas => {
+    canvas.dispatchEvent(new Event("measure-materials"));
+    if (!canvas.dataset.timings) throw new Error("Missing material frame measurements");
+    return canvas.dataset.timings;
+  });
+  console.log(`Animated bot materials, median microseconds per frame: ${timings}`);
+}
+
 const themes = ["light", "dark"];
 let shotCount = 0;
 const startedAt = Date.now();
@@ -631,8 +640,25 @@ for (const [themeAt, theme] of themes.entries()) {
     shotCount++;
     const frame = page.locator(`[data-story="${id}"] .g-frame`);
     await frame.scrollIntoViewIfNeeded();
+    if (id.startsWith("materials/")) {
+      await frame.locator(`canvas[data-drawn="${theme}"]`).waitFor({ state: "visible", timeout: 5000 });
+    }
+    const guide = frame.locator("iframe.guide-frame");
+    if (id.startsWith("daybreak/") && await guide.count()) {
+      await guide.evaluate((el, tone) => {
+        const url = new URL(el.dataset.source, document.baseURI);
+        url.searchParams.set("theme", tone);
+        el.src = url.href;
+      }, theme);
+      const child = frame.frameLocator("iframe.guide-frame");
+      await child.locator(`html[data-theme="${theme}"] body[data-ready]`).waitFor({ timeout: 15000 });
+      await child.locator("body").evaluate(async () => { await Promise.all([...document.images].map(img => img.decode())); });
+    }
     // No story is shot with the pointer over something (a tab shaded by hover would read as selected): it rests at the page corner.
     await page.mouse.move(0, 0);
+    if (id.startsWith("daybreak/code-")) {
+      await frame.locator(".day-hero img").evaluateAll(async images => Promise.all(images.map(img => img.decode())));
+    }
     let tabsAt;
     if (id.startsWith("screen/tabs-")) {
       // The selected tab's shaded shape stands in the bar's room (above its bottom line) with the same gap above and below, and its title's text box is
@@ -825,6 +851,14 @@ for (const [themeAt, theme] of themes.entries()) {
     const shot = frameBox
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, animations: "disabled", caret: "hide" })
       : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), animations: "disabled", caret: "hide" });
+    // Keep the measured sheets in the job log even if another story fails before artifact upload.
+    if (id.startsWith("materials/")) {
+      const name = `${theme}_${id.replaceAll("/", "--")}.png`;
+      console.log(`@@BEGIN bot-materials ${name} ${shot.length} ${createHash("sha256").update(shot).digest("hex")}`);
+      const data = shot.toString("base64");
+      for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
+      console.log(`@@END bot-materials ${name}`);
+    }
     await done?.release();
     if (frameBox && focusEdges.has(id)) {
       // The DRAWN result: in the picture itself, the column of pixels at the panel's edge (inside its hairline) must differ from the panel's own ground

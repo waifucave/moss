@@ -25,7 +25,7 @@ afterEach(async () => {
   for (const c of closers.splice(0).reverse()) await c();
 });
 
-describe("a turn on another computer whose engine was killed and started again before the link read down", () => {
+describe("a turn on another environment whose engine was killed and started again before the link read down", () => {
   test("ends cut off, said once, without waiting for the link to drop by itself", async () => {
     // The links' own clock never moves: the 10 s silence limit is never reached, so only the new engine's hello can say it restarted.
     const linkClock = new FakeClock();

@@ -8,7 +8,7 @@
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
 // Until lanes CA and CG serve them, the calls that aren't served yet fail soft: the agent's own default, the dialog.
-import { useKept, usePluginApi, useCore, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { SessionShard, useKept, usePluginApi, useCore, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
@@ -166,6 +166,7 @@ export function CanvasBar({ props }: { props: CanvasBarProps }) {
   if (!bar.ready) return <div className="cv-barline" />;
   return (
     <div className="cv-barline">
+      <SessionShard size={20} calm />
       <span className="cv-summary" role="status">{S.summary(bar.sessions)}</span>
       {bar.folded > 0 && (
         <button type="button" className="cv-folded" aria-pressed={bar.showEnded} onClick={() => link.toggleEnded()}>

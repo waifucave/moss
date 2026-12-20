@@ -22,7 +22,7 @@ import { SiteIcon } from "./SiteIcon";
 import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
-import { sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { SessionWindowAsk, ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -71,6 +71,9 @@ export interface ShellStart {
 }
 
 export interface ShellProps {
+  /** The setup guide asked for the first folder and agent, in the shell's regular dialog layer. */
+  closeFirstProject?: () => void;
+  firstChoice?: { model?: string; effort?: string };
   /** The window has a system material behind it (lane E): the sidebar lets it through. */
   translucent?: boolean;
   start?: ShellStart;
@@ -156,6 +159,20 @@ function useDeviceWidth(api: ReturnType<typeof usePluginApi>, key: string, valid
 
 export function Shell({ props }: EntryProps<ShellProps>) {
   const api = usePluginApi();
+  const [design, setDesign] = useState(DEFAULT_SHARD);
+  useEffect(() => {
+    let revision = 0;
+    const read = async () => {
+      const current = ++revision;
+      try {
+        const value = await api.settings.get(SHARD_KEY);
+        if (current === revision) setDesign(readShard(value));
+      } catch { /* Keep the last known design while disconnected. */ }
+    };
+    void read();
+    const stop = api.settings.watch(SHARD_KEY, read);
+    return () => { revision++; stop(); };
+  }, [api]);
   // Where the user is (the route, the tab under Settings, each tab's open panels and agent) outlives a reload of this
   // document: installing, turning on or updating a plugin with its own layer loads it again, and the window shows the
   // same place from its first frame (`useKept`, the window's own session storage). A kept route that names a bot (from
@@ -190,6 +207,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const listed = useLiveList<SessionView>(() => api.sessions?.list?.() ?? Promise.resolve([] as SessionView[]), api.sessions?.watch ? (l) => api.sessions!.watch(l) : undefined, (a, b) => a.id === b.id, [api]);
   // Live session moods (`activity.read.sessions`) and computer online state (`computers.read`) drive each tab's shard.
   const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
+  const [environments, setEnvironments] = useState<ComputerView[]>([]);
   const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     let live = true;
@@ -215,7 +233,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       });
     }, () => undefined);
     const known = new Map<string, ComputerView>();
-    const syncComputers = () => setOfflineComputers(new Set([...known.values()].filter((c) => c.link !== "self" && c.state !== "online").map((c) => c.name)));
+    const syncComputers = () => {
+      setEnvironments([...known.values()]);
+      setOfflineComputers(new Set([...known.values()].filter((c) => c.link !== "self" && c.state !== "online").map((c) => c.name)));
+    };
     void api.computers?.list?.().then((all) => { if (!live) return; for (const c of all) known.set(c.name, c); syncComputers(); }, () => undefined);
     const stopComputers = api.computers?.watch?.((c: ComputerView) => {
       for (const [k, v] of known) if (v.device === c.device && k !== c.name) known.delete(k);
@@ -393,7 +414,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       // A card waiting in a session marks its tab as the sidebar's row does (the engine keeps such a turn at "prompting"), unless the session ended badly.
       const mark = x !== undefined ? (cardSessions.has(id) && (markOf(x) === undefined || markOf(x) === "running") ? "needs-you" as const : markOf(x)) : undefined;
       const shard = x !== undefined ? sessionShardState({ status: x.status, failure: x.failure, needsYou: x.needsYou, activity: sessionActivity.get(id), environmentOff: offlineComputers.has(x.computer), hasCard: cardSessions.has(id) }) : undefined;
-      return { id, title: x?.title?.trim() ? x.title : S.untitled, ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
+      const environment = environments.length > 1 && x?.shellMode === "attached" && (x.kind === "coding" || x.kind === "agent")
+        ? x.attachedComputer === undefined ? x.computer : environments.find((c) => c.device === x.attachedComputer)?.name
+        : undefined;
+      return { id, title: x?.title?.trim() ? x.title : S.untitled, ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
     });
   // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),
   // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.
@@ -794,7 +818,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [props.panelEscape, panelFull]);
 
   return (
-    <>
+    <ShardProvider value={design} paused={dialog !== undefined}>
     <Window
       translucent={props.translucent}
       panelWidth={panelWidth}
@@ -817,9 +841,16 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       side={side}
       panelFull={panelFull}
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
-      dialog={dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
+      dialog={props.closeFirstProject ? (
+        <section className="cl-first-project" role="dialog" aria-modal="true" aria-label="First session">
+          <NewSession layout="panel" firstProject onSkip={props.closeFirstProject} initialChoice={props.firstChoice} onStarted={session => {
+            props.closeFirstProject?.();
+            navigate({ route: "agent", params: { session } });
+          }} />
+        </section>
+      ) : dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
       cardPending={cardPending}
-      onCloseDialog={closeDialog}
+      onCloseDialog={props.closeFirstProject ?? closeDialog}
       status={status}
     >
       {main}
@@ -830,6 +861,6 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         <Spot name="panel" spotKey="browser" props={{ app: "browser", session: tabSession, sessionKind: kind, pages: pages.watchHost }} />
       </div>
     )}
-    </>
+    </ShardProvider>
   );
 }

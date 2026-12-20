@@ -156,7 +156,7 @@ describeWithEmbeddedRuntime("a bot's file tools on home/memory/ (lane XC)", (spa
     }
   }, 60_000);
 
-  darwinTest("with the tree: home/<a name no computer has>/ is refused with the computers' names, never written into scratch; home/Memory/ is the memory", async () => {
+  darwinTest("with the tree: home/<a name no environment has>/ is refused with the environments' names, never written into scratch; home/Memory/ is the memory", async () => {
     const { ctx, driver } = setup(true);
     try {
       const r = results(await driver.turn(user([

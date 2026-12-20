@@ -27,12 +27,28 @@ describe("the sources", () => {
     expect(readdirSync(BRAND).sort()).toEqual(["app-icon", "mark", "outputs.json"]);
   });
 
-  test("plain shapes only, in the kit's colours: no script, style, link, image or foreign content", () => {
+  // The split (the owner's shaded app icons, 2026-12-19): an app-icon master may use gradients, its own refs
+  // (url(#ball)) included; the marks (tray templates, the tinted layers, the in-app mark) stay plain shapes.
+  test("plain shapes only for the marks, in the kit's colours: no script, style, link, image or foreign content", () => {
     const colours = ["#E5A72E", "#F6F4EE", "#1B1D2B", "#111111", "#FFFFFF", "#161A33"];
-    for (const s of SOURCES) {
+    for (const s of SOURCES.filter((x) => !x.startsWith("app-icon/"))) {
       const svg = readFileSync(sourcePath(s), "utf8");
       expect([s, /<script|<style|<image|<foreignObject|href=|url\(|\son[a-z]+=/i.test(svg)]).toEqual([s, false]);
       expect(svg.match(/<(?!\/)([a-z]+)/g)!.map((t) => t.slice(1)).filter((t) => !["svg", "title", "rect", "path", "g"].includes(t))).toEqual([]);
+      for (const colour of svg.match(/#[0-9A-Fa-f]{6}/g)!) expect([s, colours.includes(colour.toUpperCase())]).toEqual([s, true]);
+    }
+  });
+
+  test("the app-icon masters: the owner's shaded gem palette, its tile and size, no embedded bitmap, text or link", () => {
+    // The gradient stops and facet colours actually used by the picked gem, beside the tile colours.
+    const colours = ["#221D1C", "#FFF9EF", "#FFF1A0", "#FFC334", "#E5740E", "#FFF7CC", "#FFF5C3", "#CE5700"];
+    for (const s of SOURCES.filter((x) => x.startsWith("app-icon/"))) {
+      const svg = readFileSync(sourcePath(s), "utf8");
+      expect([s, /<script|<style|<image|<foreignObject|<text|href=|url\((?!#)|\son[a-z]+=/i.test(svg)]).toEqual([s, false]);
+      expect(svg.match(/<(?!\/)([a-zA-Z]+)/g)!.map((t) => t.slice(1)).filter((t) => !["svg", "title", "rect", "path", "g", "defs", "radialGradient", "stop"].includes(t))).toEqual([]);
+      expect(svg).toContain('width="1024" height="1024" viewBox="0 0 1024 1024"');
+      // The tile: a full-canvas rect in one of the gem's tile colours, seams included.
+      expect(svg.match(/<rect[^>]*fill="(#[0-9A-Fa-f]{6})"/g)!.length).toBeGreaterThan(0);
       for (const colour of svg.match(/#[0-9A-Fa-f]{6}/g)!) expect([s, colours.includes(colour.toUpperCase())]).toEqual([s, true]);
     }
   });

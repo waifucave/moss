@@ -48,7 +48,7 @@ describe("makeApply", () => {
     expect(order).toContain("register");
   });
 
-  test("computerUse false→true registers the computer tool + builds service", async () => {
+  test("computerUse false→true registers the environment tool + builds service", async () => {
     const build = mock(() => ({}) as any);
     const register = mock(() => {});
     const apply = makeApply(baseDeps({ buildComputerService: build, registerComputer: register }));

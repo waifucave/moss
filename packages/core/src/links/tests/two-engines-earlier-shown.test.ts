@@ -143,12 +143,14 @@ const wordsHeard = (c: Conn): string[] | undefined => c.heard
 
 async function pairEngines(a: Engine, b: Engine): Promise<void> {
   const begun = await ok<{ pairingId: string; qr: string }>(a.app, "device.pair.begin", {});
-  await ok(b.app, "device.pair.join", { code: begun.qr });
+  const joined = await ok<{ words: string[] }>(b.app, "device.pair.join", { code: begun.qr });
   const wa = await until("Alpha's terminal hearing the words", () => wordsHeard(a.terminal));
   const wb = await until("Beta's terminal hearing the words", () => wordsHeard(b.terminal));
   expect(wa).toEqual(wb);
-  for (const e of [a, b]) {
-    const broker = e.daemon.mossParts.broker()!;
+  expect(joined.words).toEqual(wa);
+  expect(b.daemon.mossParts.broker()!.cards().some((k) => k.change === "device-add")).toBe(false);
+  {
+    const broker = a.daemon.mossParts.broker()!;
     const card = await until("the add card", () => broker.cards().find((k) => JSON.stringify(k).includes(wa.join(" "))));
     expect(await broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
   }
@@ -269,7 +271,7 @@ describe.skipIf(!built || process.platform === "win32")("two paired engines keep
   }
 
   for (const restarting of ["runner", "other"] as const) {
-    test(`d) the ${restarting} restarts between set-aside and delivery: nothing is lost and nothing is shown twice, on either computer`, async () => {
+    test(`d) the ${restarting} restarts between set-aside and delivery: nothing is lost and nothing is shown twice, on either environment`, async () => {
       const runner: Name = "Beta";
       const rest = other(runner);
       const own = { Alpha: ["alpha-d-1"], Beta: ["beta-d-1"] };
@@ -278,7 +280,7 @@ describe.skipIf(!built || process.platform === "win32")("two paired engines keep
       try {
         // As soon as the other computer has set its records aside, the restarting one stops (delivery may or may not have
         // happened yet; the rows hold either way) and starts again on the same home.
-        await until("one computer's records set aside", async () => {
+        await until("one environment's records set aside", async () => {
           lastSeenText = p.look();
           await p.sample(own);
           return (["Alpha", "Beta"] as const).some((n) => host(p.engines[n]).get("b_alpha") !== undefined && host(p.engines[n]).earlier("b_alpha").length > 0) ? true : undefined;

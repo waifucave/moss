@@ -1565,7 +1565,7 @@ export const NOTIFIER_OK_LINE = "It is told when your bots need you or have answ
 export const PILL_TARGET_OK_LINE = "It can be picked as a target in the Dispatch pill: what you then type there goes to it, as your own words, and not to a bot.";
 
 export const HOST_START_OK_LINES = {
-  each: "It runs in the background from the moment MOSS or MOSS Code starts, on every computer it's installed on.",
+  each: "It runs in the background from the moment MOSS or MOSS Code starts, on every environment it's installed on.",
   main: "It runs in the background from the moment MOSS or MOSS Code starts, on your main computer.",
   chosen: "It runs in the background from the moment MOSS or MOSS Code starts, on the computer you add it on.",
 } as const;
@@ -1796,7 +1796,7 @@ export function mergedProgramOkLines(
     if (f === undefined) continue;
     const parts = [`Careful: it downloads "${f.title}" (${f.size}) from ${f.host} when it first needs it, checked against the hash in its manifest, and runs ${parsed.path} from it outside MOSS's sandbox, with whatever arguments it chooses and your own access (your sign-ins, your Keychain, your files and your network).`];
     for (const s of spawns) parts.push(`It keeps it running as its process "${s.name}" and talks to it through its input and output.`);
-    for (const s of servers) parts.push(`It keeps it running as its server "${s.name}" on this computer.`);
+    for (const s of servers) parts.push(`It keeps it running as its server "${s.name}" on this environment.`);
     out.lines.push(parts.join(" "));
     out.programs.add(program);
     out.downloads.add(parsed.name);
@@ -1838,9 +1838,9 @@ export function describeOk(
   } = {},
 ): string[] {
   const lines: string[] = [];
-  const what = report.class === "code" ? "runs code on your computers" : report.class === "web" ? "shows web pages" : "is data only: files, no code";
+  const what = report.class === "code" ? "runs code on your environments" : report.class === "web" ? "shows web pages" : "is data only: files, no code";
   lines.push(`${report.id ?? "This plugin"} ${what}.`);
-  if (opts.networkOpen === true) lines.push("It can reach any host on the network, including services on this computer and your local network: it's a server you added, which names no hosts, so MOSS doesn't hold its programs to a list. They are still fenced from your files.");
+  if (opts.networkOpen === true) lines.push("It can reach any host on the network, including services on this environment and your local network: it's a server you added, which names no hosts, so MOSS doesn't hold its programs to a list. They are still fenced from your files.");
   if (report.class === "code" && opts.os && opts.os !== "macos") lines.push("Its code could read MOSS's logins and approve its own cards.");
   if (report.contributions.length > 0) lines.push(`It adds: ${report.contributions.map((c) => c.point).join(", ")}.`);
   lines.push(...botPartLines(report.manifest));
@@ -1871,7 +1871,7 @@ export function describeOk(
     return host === undefined || host === "" || host.includes("${") ? [] : [`network:${host}`];
   });
   const local = [...new Set(localNetworkHosts([...report.capabilities, ...httpLocal]))];
-  if (local.length > 0) lines.push(`It can reach services on this computer or your local network: ${local.join(", ")}.`);
+  if (local.length > 0) lines.push(`It can reach services on this environment or your local network: ${local.join(", ")}.`);
   if (report.dynamicHosts) lines.push("Some of the hosts it reaches come from its settings.");
   // An agent backend is a process the plugin starts for the user (the controller's ruling): named on the card, with its
   // program; adding or changing one asks again on an update.
@@ -1900,7 +1900,7 @@ export function describeOk(
   // Its host code's programs (`host.programs`): held to its own folder and the user's picks where the fence holds them;
   // elsewhere the line below says they run without the sandbox.
   if (report.hostPrograms === true) lines.push(opts.sandboxed === false ? HOST_PROGRAMS_OK_LINE_UNFENCED : report.hostProgramsPicksViaFiles === true ? HOST_PROGRAMS_FILES_OK_LINE : HOST_PROGRAMS_OK_LINE);
-  if (opts.sandboxed === false && report.class === "code") lines.push("Its programs run without MOSS's sandbox on this computer.");
+  if (opts.sandboxed === false && report.class === "code") lines.push("Its programs run without MOSS's sandbox on this environment.");
   // One program the plugin lists, runs as a spawn or server and downloads is one line, not three.
   const merged = mergedProgramOkLines(report, opts.platform);
   const outside = report.outside ?? { programs: [], read: [] };
@@ -2125,9 +2125,9 @@ export function helperUseOkLine(owner: string): string {
 }
 
 /** The OK card's line for a host half that runs programs (`host.programs`), where the plugin fence holds them. */
-export const HOST_PROGRAMS_OK_LINE = "It runs programs on this computer, limited to its own folder and the files you pick.";
+export const HOST_PROGRAMS_OK_LINE = "It runs programs on this environment, limited to its own folder and the files you pick.";
 /** The same for `host.programs: { picks: "files" }`: the files the user picks reach the plugin through MOSS's files only. */
-export const HOST_PROGRAMS_FILES_OK_LINE = "It runs programs on this computer, limited to its own folders; the files you pick reach its host only through MOSS's files.";
+export const HOST_PROGRAMS_FILES_OK_LINE = "It runs programs on this environment, limited to its own folders; the files you pick reach its host only through MOSS's files.";
 /** `host.programs` as declared: `true`, or `{ picks: "files" }`. */
 export function hostProgramsDeclared(v: unknown): boolean {
   return v === true || (isObject(v) && v.picks === "files");
@@ -2137,7 +2137,7 @@ export function hostProgramsPicksViaFilesOf(v: unknown): boolean {
   return isObject(v) && v.picks === "files";
 }
 /** The same where this computer has no plugin fence (the no-sandbox line follows it). */
-export const HOST_PROGRAMS_OK_LINE_UNFENCED = "It runs programs on this computer.";
+export const HOST_PROGRAMS_OK_LINE_UNFENCED = "It runs programs on this environment.";
 
 // ---- read-only MCP tools (lane C's ask) ----
 

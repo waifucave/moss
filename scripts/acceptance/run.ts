@@ -117,7 +117,7 @@ import { BACKGROUND_IDS, writeBackground } from "./manifest-fields-step";
 import { checkPageReport } from "./layer-page-step";
 import { shellDoc, dumpFrames, failureShot, renderNewUser, treeDocs, treeText, UI_STEPS, uiSteps } from "./ui-steps";
 import { FIGURE_PACK_STEP, seedOldFigure } from "./figure-steps";
-import { craftPictures } from "./craft-pictures";
+import { craftPictures, pictureOpenEditor } from "./craft-pictures";
 import { parseEditors } from "./craft-pictures-lib";
 import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP, SIDEBAR_ITEMS, exampleNotesStep, exampleWeatherStep, callTurn, pluginListingLines, waitToolListed, type ExampleCtx } from "./example-steps";
 import { BUNDLED_TOOLS_STEP, bundledToolsStep } from "./bundled-tools-step";
@@ -141,7 +141,7 @@ import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
 import { EDITOR_LOOK_STEP, editorLookStep } from "./editor-look-step";
 import { MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
-import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep } from "./preview-device-step";
+import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep, previewHardwareUnit } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
 import { SECOND_PROVIDER, SETUP_STEPS, setupUnit } from "./setup-step";
@@ -1502,9 +1502,8 @@ async function outsideTurns(c: MossClient, session: string): Promise<{ status: S
   const url = `http://127.0.0.1:${site.port}/moss-outside-probe`;
   const command = netCommand(url);
   /** Waits for the event in Alpha's conversation (after `from`) that carries one of `marks`, and, with `turnAfter`, for a
-   *  turn of hers to end after it. A child agent's report starts her a turn (or folds into a running one); a side
-   *  thread's result is a note, kept for her next turn, which starts none (packages/core/src/sessions/durable-host.ts
-   *  #post). */
+   *  turn of hers to end after it. A child agent's report and a side thread's result (given as a notification she
+   *  writes up) each start her a turn (or fold into a running one). */
   const settled = async (what: string, from: number, marks: string[], turnAfter: boolean) => until(what, 120_000, async () => {
     const evs = (await history(c, session)).filter((e) => typeof e.seq === "number" && e.seq > from);
     const at = evs.find((e) => marks.some((m) => JSON.stringify(e).includes(m)));
@@ -1561,8 +1560,9 @@ async function outsideTurns(c: MossClient, session: string): Promise<{ status: S
       .catch((err: unknown) => fail(`${why(err)} (the side thread ${side}; ${fake!.requests.length - asked} request(s) reached the fake)`));
     // A refusal comes back as the tool's result, not flagged as an error (as the denial above): read by what it says.
     if (!sideCall.text.includes("a side thread has no user to approve it")) fail(`the side thread's flagged call wasn't refused as a side thread's: ${sideCall.text.slice(0, 300)}`);
-    // Its result posts into Alpha's conversation, as a note her next turn reads.
-    await settled("the routine's result in Alpha's conversation (a note for her next turn)", alphaSeq, [side, "Outside probe"], false);
+    // Its result reaches Alpha as a notification she writes up: her turn on it ends, and no raw result is drawn.
+    await settled("the routine's result in Alpha's conversation (a notification she writes up)", alphaSeq, [side, "Outside probe"], true);
+    if ((await history(c, session)).some((e) => e.type === "routine_result" && (e as { sideThread?: string }).sideThread === side)) fail("the side thread's raw result is drawn in Alpha's conversation beside her notification");
     const sideCards = [...(await cards(c).catch(() => [])), ...raised].filter((k) => !before.has(k.id));
     if (sideCards.length > 0) fail(`the side thread's flagged call raised ${sideCards.map((k) => k.kind).join(", ")} (it should be refused with no card)`);
     if (hits !== 1) fail(`the side thread's flagged call reached the run's server`);
@@ -4390,6 +4390,7 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
   // front first, so the engine places the card there. Unwritten, the app's state is as without the seam.
   const codeFront = join(root, "canvas-code-front");
   await canvasAppUnit({
+    home, requests: () => fake?.requests ?? [],
     root, logs, userHome, launchDir, keyedModel: KEYED_MODEL,
     driver: async () => (await appDriver()).client,
     installFixture: (c) => installFixture(c, "acceptance-canvas"),
@@ -4898,14 +4899,17 @@ async function computersRun(): Promise<void> {
         });
       }
       const begun = await c.request<{ pairingId: string; qr: string }>("device.pair.begin", {});
-      await betaApp.request<{ pairingId: string }>("device.pair.join", { code: begun.qr });
+      const joining = await betaApp.request<{ pairingId: string; words: string[] }>("device.pair.join", { code: begun.qr });
       const wa = await until("Alpha's terminal hearing the four words", 60_000, () => ta.words[0]);
       const wb = await until("Beta's terminal hearing the four words", 60_000, () => tb.words[0]);
       if (wa.join(" ") !== wb.join(" ")) fail(`the two terminals heard different words (${wa.length} and ${wb.length} words)`);
-      for (const [cl, who] of [[c, "Alpha"], [betaApp, "Beta"]] as const) {
+      if (joining.words.join(" ") !== wa.join(" ")) fail("Beta did not show the host's words");
+      if ((await cards(betaApp)).some((k) => k.change === "device-add")) fail("Beta raised a second add card");
+      {
+        const cl = c, who = "Alpha";
         const card = await until(`${who}'s add card with the four words`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
         if (card.change !== "device-add") fail(`${who}'s pairing card has the wrong subject`);
-        // Pairing is confirmed in each local app's visible window. Report it for the duration of the comparison.
+        // Pairing is confirmed in the host app's visible window. Report it for the duration of the comparison.
         await cl.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
         try {
           await approve(cl, card);
@@ -4922,7 +4926,7 @@ async function computersRun(): Promise<void> {
         const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
         return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
       });
-      put(COMPUTERS_PAIR_STEP, "PASS", (packaged === undefined ? "" : `the packaged engines (${core}, the helper or launcher ${packaged.helper}): `) + "paired over the two sidecars on loopback as a person does in the apps (Alpha's QR, Beta's join, the engine's add card on each side with the four words, each answered); each terminal heard the same words; both list Alpha and Beta; Beta online on Alpha");
+      put(COMPUTERS_PAIR_STEP, "PASS", (packaged === undefined ? "" : `the packaged engines (${core}, the helper or launcher ${packaged.helper}): `) + "paired over the two sidecars on loopback as a person does in the apps (Alpha's QR, Beta's join, Alpha's add card with the four words, no card on Beta); each terminal heard the same words; both list Alpha and Beta; Beta online on Alpha");
     } catch (err) {
       put(COMPUTERS_PAIR_STEP, statusOf(err), why(err));
       throw err;
@@ -6938,6 +6942,7 @@ function keyPresser(file: string): (key: string, modifiers: string[], type?: "do
 function exampleCtxFor(cdp: Cdp, rpc: MossClient, log: string, pickFile: string, appearanceFile?: string, frontFile?: string, pressKey?: ExampleCtx["pressKey"], windowFile?: string): ExampleCtx {
   return {
     cdp, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,
+    pictureOpenEditor(key) { return pictureOpenEditor(this, key); },
     // This app's own output and the home's app log, whichever it wrote to.
     appLog: () => `${readLog(log)}\n${readLog(join(home, "logs", "app.log"))}`,
     daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)),
@@ -7416,6 +7421,18 @@ async function scheduledRoutineTurn(c: MossClient, session: string): Promise<{ s
     const done = runs.find((r) => r.routine === listed.id && r.outcome === "done")!;
     const sideAsked = fake!.requests.slice(asked).filter((r) => r.lastUserText.includes(tag)).length;
     if (sideAsked === 0) fail("no request of its side thread reached the model");
+    // Its report reached Alpha as a notification (not drawn raw), she took a turn on it, and her written reply
+    // is in her conversation.
+    await until("her written reply to the scheduled run's report", 90_000, async () => {
+      const events = (await c.request<{ events: { type: string; text?: string; sideThread?: string }[] }>("bot.conversation", { id: "alpha", limit: 400 })).events;
+      if (events.some((e) => e.type === "routine_result" && e.sideThread === done.session)) fail("the raw result of the scheduled run is drawn in her conversation beside her notification");
+      const notice = events.find((e) => e.type === "routine_notification" && e.sideThread === done.session);
+      if (notice === undefined) return undefined;
+      if (!(notice.text ?? "").includes(`ACCEPTANCE-REPLY-OK ${tag}`)) fail(`the scheduled run's notification isn't its side thread's reply: ${(notice.text ?? "").slice(0, 200)}`);
+      const askedModel = fake!.requests.slice(asked).some((q) => q.lastUserText.includes(`<routine-result`) && q.lastUserText.includes(tag));
+      if (!askedModel) return undefined;
+      return events.some((e) => e.type === "assistant_message" && (e.text ?? "").includes(tag)) ? true : undefined;
+    }, 1_000).catch((err: unknown) => fail(`the scheduled run's report was not written up by Alpha: ${why(err)}`));
     // Removed as the Routine tool says a routine is: its file deleted. It leaves routine.list, so it fires no more.
     rmSync(file, { force: true });
     await until("the routine gone from routine.list once its file is deleted", 30_000, async () => ((await c.request<{ routines: Listed[] }>("routine.list", { bot: "alpha" })).routines.some((r) => r.id === listed.id) ? undefined : true), 500);
@@ -9814,7 +9831,7 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
     }
 
     // A pairing with a second engine, the old build's own, through the product's own path (computersRun's way): this
-    // engine's QR, the peer's join, the add card on each side with the four words, each answered.
+    // engine's QR, the peer's join, the matching words and the required approval.
     try {
       const link = upgradeLinkBin();
       if ("why" in link) block(`not run: ${link.why}`);
@@ -9865,11 +9882,17 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
         await approve(c!, card);
       }
       const begun = await c!.request<{ pairingId: string; qr: string }>("device.pair.begin", {});
-      await peerApp.request("device.pair.join", { code: begun.qr });
+      const joining = await peerApp.request<{ words?: string[] }>("device.pair.join", { code: begun.qr });
       const wa = await until("this engine's terminal hearing the four words", 60_000, () => ta.words[0]);
       const wb = await until("the peer's terminal hearing the four words", 60_000, () => tb.words[0]);
       if (wa.join(" ") !== wb.join(" ")) fail(`the two terminals heard different words (${wa.length} and ${wb.length} words)`);
-      for (const [cl, who] of [[c!, SELF_NAME], [peerApp, PEER_NAME]] as const) {
+      // This harness also runs inside the pre-upgrade tree. Older engines require both cards.
+      if (joining.words !== undefined) {
+        if (joining.words.join(" ") !== wa.join(" ")) fail("The joining app did not show the host's words");
+        if ((await cards(peerApp)).some((k) => k.change === "device-add")) fail("The joining app raised a second add card");
+      }
+      const approvals = joining.words === undefined ? [[c!, SELF_NAME], [peerApp, PEER_NAME]] as const : [[c!, SELF_NAME]] as const;
+      for (const [cl, who] of approvals) {
         const card = await until(`${who}'s add card with the four words`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
         await approve(cl, card);
       }
@@ -9911,7 +9934,7 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       if (before.self !== undefined) await ta.t.request("computer.setLevel", { name: selfName, level: before.self });
       if (before.peer !== undefined) await tb.t.request("computer.setLevel", { name: PEER_NAME, level: before.peer });
       keptFacts.peer = { user: peer.user, home: peer.home, daemon: peer.daemon, cwd: peer.cwd, alphaPort, betaPort, file: PEER_FILE, text, self: selfName };
-      put(KEEP_PAIR_STEP, "PASS", `${selfName} chosen main on its terminal first; main after pairing: ${mainSeen.self} here, ${mainSeen.peer} on ${PEER_NAME}; paired with ${PEER_NAME} (this build's own engine, its home under the state dir) as a person does (the QR, the join, the add card on each side with the four words); both list ${both}; both at fully automatic for the Read, then back to ${before.self ?? "their"} and ${before.peer ?? "their"}; the bot read home/${PEER_NAME}/${PEER_FILE} through the link`);
+      put(KEEP_PAIR_STEP, "PASS", `${selfName} chosen main on its terminal first; main after pairing: ${mainSeen.self} here, ${mainSeen.peer} on ${PEER_NAME}; paired with ${PEER_NAME} (this build's own engine, its home under the state dir) as a person does (the QR, the join, matching words and the required approval); both list ${both}; both at fully automatic for the Read, then back to ${before.self ?? "their"} and ${before.peer ?? "their"}; the bot read home/${PEER_NAME}/${PEER_FILE} through the link`);
     } catch (err) {
       keptFacts.peerMissing = `the old half's pairing row: ${statusOf(err)}: ${why(err)}`.slice(0, 400);
       put(KEEP_PAIR_STEP, statusOf(err), why(err));
@@ -10343,6 +10366,12 @@ try {
     console.error("acceptance: WARNING: the keychain search list differs from before the run");
     code = 2;
   }
+}
+// Keep the app's card, headless, log and cleanup checks intact before the hosted
+// Mac uses its limited memory for the Simulator and the just-approved helper.
+if (shardUnits?.includes("preview-device")) {
+  try { await previewHardwareUnit(); }
+  catch (err) { console.error("acceptance: preview hardware failed: " + why(err)); code = 1; }
 }
 // One row per step (a --cold-start run: the cold-start row alone); a step recorded twice reads FAIL (steps.ts).
 rows.splice(0, rows.length, ...finishTable(rows, STEPS, craftOut !== undefined ? [] : oldHalf ? oldHalfRowNumbers() : coldOnly ? stepNumber(FULL_STEPS, COLD_START_STEP) : stageOnly ? stepNumber(FULL_STEPS, STAGE_STEP) : workshopOnly ? stepNumber(FULL_STEPS, WORKSHOP_STEP) : tabFlashOnly ? stepNumber(FULL_STEPS, TAB_FLASH_STEP) : codeAdapterOnly ? stepNumber(FULL_STEPS, CODE_ADAPTER_STEP) : thirdPartyOnly ? stepNumber(FULL_STEPS, THIRD_PARTY_MODEL_STEP) : oauthOnly ? stepNumber(FULL_STEPS, OAUTH_SIGN_IN_STEP) : browserOnly ? stepNumber(FULL_STEPS, BROWSER_STEP) : routineOnly ? stepNumber(FULL_STEPS, SCHEDULED_ROUTINE_STEP) : botRecordsOnly ? stepNumber(FULL_STEPS, BOT_RECORDS_STEP) : installOnly ? [1, 2, 3, 4, 5] : manifestOnly ? [1, 2, 3, 4, stepNumber(FULL_STEPS, MANIFEST_FIELDS_STEP), FULL_STEPS.findIndex((x) => x.startsWith(CLI_PREFIX)) + 1] : onlyUi !== undefined ? uiRowNumbers(onlyUi) : appRowsOnly !== undefined ? appRowsOnly.map((n) => stepNumber(FULL_STEPS, n)) : undefined));

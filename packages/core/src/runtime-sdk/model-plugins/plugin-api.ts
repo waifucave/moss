@@ -74,7 +74,7 @@ export interface ModelPluginApiOptions {
 /** The error `net.fetch` with `auth: "waifucave"` fails with while no account is signed in here: the keyed fetch's
  *  `no_account`, which the plugin reads as its `code` and waits on, rather than retrying on a timer. */
 export function noAccount(): Error & { code: "no_account" } {
-  return Object.assign(new Error("no waifucave account is signed in on this computer"), { code: "no_account" as const });
+  return Object.assign(new Error("no waifucave account is signed in on this environment"), { code: "no_account" as const });
 }
 
 /** The pinned fetch to one origin the user set: its host may be at a loopback or private address, and every hop
@@ -266,7 +266,7 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
       if (userOrigin !== undefined && originOf(url) === userOrigin) {
         // Plain http reaches only this computer (the keyed fetch's rule); say so in words, not as `insecure_url`.
         if (new URL(userOrigin).protocol === "http:" && !isLoopbackHost(new URL(userOrigin))) {
-          throw new ContractError("refused", `your endpoint for this provider (${userOrigin}) is on the local network over plain http: an endpoint on the local network needs https; plain http reaches only this computer (localhost or 127.0.0.1)`);
+          throw new ContractError("refused", `your endpoint for this provider (${userOrigin}) is on the local network over plain http: an endpoint on the local network needs https; plain http reaches only this environment (localhost or 127.0.0.1)`);
         }
         try {
           return maskResponse(await userFetchFor(ctx.record, userOrigin)(url, keyedInit(init), fetchOpts), keys);

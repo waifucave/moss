@@ -120,7 +120,7 @@ export function sortedServers(servers: readonly PromptMcpServer[]): PromptMcpSer
 }
 
 function serverEntry(s: PromptMcpServer): string {
-  const where = s.computers !== undefined && s.computers.length > 0 ? ` computers="${attr(s.computers.join(", "))}"` : "";
+  const where = s.computers !== undefined && s.computers.length > 0 ? ` environments="${attr(s.computers.join(", "))}"` : "";
   const off = s.reachable === false ? " state=\"offline\"" : "";
   const text = cappedInstructions(s.instructions);
   const head = `<mcp-server plugin="${attr(s.plugin)}" name="${attr(s.server)}"${where}${off}>`;
@@ -171,7 +171,7 @@ export function devicesBlock(computer: string, computers: readonly PromptCompute
     ...lines,
     attached
       ? `A tool that works on files or runs commands works in the environment that holds them; one that is off answers "environment offline". A plugin tool that takes a \`computer\` field says where it runs. Your shell and file tools act on the environment you are attached to (list_environments, attach_environment; an attach lasts across turns until you attach again); transfer_files carries files between environments. The Browser tool opens a new tab on the attached environment, and a tab stays where it was opened; a phone has the Browser only.`
-      : `A tool that works on files or runs commands works in the environment that holds them; one that is off answers "environment offline". A plugin tool that takes a \`computer\` field says where it runs. ${mounted ? "A shell command runs in one environment, and reaches the others' files as a live folder in your scratch folder, home/<Computer>/…." : "A shell command runs in one environment; only `cp` and `mv` move files between environments."}`,
+      : `A tool that works on files or runs commands works in the environment that holds them; one that is off answers "environment offline". A plugin tool that takes a \`computer\` field says where it runs. ${mounted ? "A shell command runs in one environment, and reaches the others' files as a live folder in your scratch folder, home/<Environment>/…." : "A shell command runs in one environment; only `cp` and `mv` move files between environments."}`,
     ...(attachedNote === undefined ? [] : [attachedNote]),
     "</devices>",
   ].join("\n");
@@ -218,6 +218,8 @@ const HOW_YOU_WORK = [
   "- Only when a command truly needs the network or a place the sandbox blocks (a `git push`, a package install, a commit in a project folder), run it again with the outside-the-sandbox option (`dangerouslyDisableSandbox: true`): the user is asked on a card each time, and it never runs without one.",
   "- Writes to protected start-up places (shell start files, login items, editor and tool settings) and to the folders your tools are run from (a PATH folder such as ~/go/bin, or a tool's own home such as ~/.bun or a JDK: a global install puts programs where your shells find them) are never opened by RequestAccess, nor is a folder the user's read rules rule out or hold a ruled-out place in: a bot can ask to run that one command outside the sandbox (`dangerouslyDisableSandbox: true`; the user approves it on a card); a coding session can't, so it says which command and place and tells the person.",
   `- Your memory lives at ${MEMORY_TREE_PATH} in your folder tree. Keep ${MEMORY_TREE_PATH}/MEMORY.md as its index: one line per memory file, linking to it (the index is shown to you below). Read the other memory files with Read when they bear on what you are doing, and write them with Write and Edit; there is no memory tool. Your background agents can't see your memory: put what they need in their brief.`,
+  "- A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
+  "- To show the person a file or a picture, call send_file with its path: it appears in the conversation straight away, mid-turn too.",
   "</harness>",
 ].join("\n");
 

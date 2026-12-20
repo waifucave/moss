@@ -92,7 +92,7 @@ object Sealed {
  */
 val CARD_FIELDS = listOf("title", "what", "command", "computer", "risk", "reason", "source", "host", "paths", "detail", "expires", "rule")
 val CARD_FIELD_LABELS = mapOf(
-    "title" to "What", "what" to "Tool", "command" to "Command", "computer" to "Computer", "risk" to "Risk", "reason" to "Why",
+    "title" to "What", "what" to "Tool", "command" to "Command", "computer" to "Environment", "risk" to "Risk", "reason" to "Why",
     "source" to "From", "host" to "Site", "paths" to "Files", "detail" to "Everything it sends", "expires" to "Expires", "rule" to "What \"Always allow\" covers",
 )
 
@@ -347,8 +347,8 @@ fun CardView(
         if (changed) Text("This card changed while it was shown. Read it again before you answer.", style = MossType.footnote, color = c.secondary)
         if (!card.drawable()) {
             // A field this build can't draw: the person would approve less than what they were asked. No buttons.
-            Text("Answer this one on your computer: it holds something this phone can't show.", style = MossType.footnote, color = c.secondary,
-                modifier = Modifier.semantics { contentDescription = "Answer this one on your computer" })
+            Text("Answer this one on your environment: it holds something this phone can't show.", style = MossType.footnote, color = c.secondary,
+                modifier = Modifier.semantics { contentDescription = "Answer this one on your environment" })
         } else if (note == null && unopened.isNotEmpty()) {
             Text("Some of this card is cut short. Open each \"Show all\" above to allow.", style = MossType.footnote, color = c.secondary,
                 modifier = Modifier.semantics { contentDescription = "Open each cut part to allow" })
@@ -431,21 +431,22 @@ fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, onBack: () -> Unit)
     val scope = rememberCoroutineScope()
     LaunchedEffect(model) { model.run() }
     Scaffold(
-        containerColor = c.grouped,
+        containerColor = c.background,
         topBar = {
             CenterAlignedTopAppBar(
+                modifier = Modifier.softTop(),
                 title = { Text("Needs you", style = MossType.title) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.grouped),
+                navigationIcon = { RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
+        Box(Modifier.fillMaxSize().padding(bottom = pad.calculateBottomPadding())) {
             when {
                 !model.loaded -> Loading(Modifier.align(Alignment.Center))
                 model.cards.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.CheckCircle, "Nothing needs you",
                     "When a bot or an agent needs your answer, it shows here.", modifier = Modifier.align(Alignment.Center))
-                else -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                else -> LazyColumn(contentPadding = PaddingValues(top = pad.calculateTopPadding() + 12.dp, start = 22.dp, end = 22.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     if (model.loadFailed) item {
                         UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.cardSurface(c).padding(14.dp))
                     }

@@ -22,6 +22,9 @@ import type { TransferResult } from "./transfer";
 import { foldName } from "./names";
 import type { TreeWatchEvent } from "./watch";
 
+/** Local receipt for a completed direct transfer. Never sent to a holder. */
+type TransferOptions = TreeCallOptions & { transferred?: (bytes: number) => void };
+
 /** One computer, as the tree needs it. */
 export interface TreeComputer {
   name: string;
@@ -110,7 +113,7 @@ export class CoreTree implements Tree {
   /** `as`: who asks, for `home/memory/` (the calling bot's memory, here). */
   resolve(path: string, as?: Caller): TreeLocation {
     const parts = splitTreePath(path);
-    if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Computer>/… or bots/<bot>/…)`);
+    if (!parts) throw new ContractError("invalid", `${path} isn't in the folder tree (home/<Environment>/… or bots/<bot>/…)`);
     if (parts.area === "disk") {
       const c = this.#o.directory.get(parts.name);
       if (!c) throw new ContractError("not_found", `no environment ${parts.name}`);
@@ -210,7 +213,7 @@ export class CoreTree implements Tree {
 
   /** A move between computers is judged by both holders, each at the stricter of its level and the call's, so it may
    *  need the user's answer at each: `answer` and `answers` go to the holder whose card each binds. */
-  async move(from: string, to: string, opts: TreeCallOptions): Promise<void> {
+  async move(from: string, to: string, opts: TransferOptions): Promise<void> {
     const src = this.#computerOf(from);
     const dst = this.#computerOf(to);
     if (src === dst) {
@@ -223,11 +226,11 @@ export class CoreTree implements Tree {
 
   /** Copies a file or a folder, on one computer or between two, by the direct path: the files never pass through
    *  this computer unless it holds one end. */
-  async copy(from: string, to: string, opts: TreeCallOptions): Promise<void> {
+  async copy(from: string, to: string, opts: TransferOptions): Promise<void> {
     await this.#direct(false, from, to, opts);
   }
 
-  async #direct(move: boolean, from: string, to: string, opts: TreeCallOptions): Promise<void> {
+  async #direct(move: boolean, from: string, to: string, opts: TransferOptions): Promise<void> {
     const src = this.#computerOf(from);
     const dst = this.#computerOf(to);
     const { call } = this.#reach([from, to], opts);
@@ -242,6 +245,7 @@ export class CoreTree implements Tree {
     if (r.kept > 0) {
       throw new ContractError("conflict", `${to} has the files; ${r.kept} of them changed at ${from} while they moved, so they stay there too`, { kept: r.kept });
     }
+    opts.transferred?.(r.bytes);
   }
 
   async glob(pattern: string, opts: TreeCallOptions & { cwd: string }): Promise<string[]> {

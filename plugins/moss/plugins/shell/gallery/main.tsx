@@ -118,7 +118,11 @@ function StoryView({ story }: { story: Story }) {
 function Gallery() {
   const params = new URLSearchParams(globalThis.location?.search ?? "");
   const only = params.get("story");
-  const [theme, setTheme] = useState(params.get("theme") === "dark" ? "dark" : "light");
+  const [theme, setTheme] = useState(() => {
+    const initial = params.get("theme") === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = initial;
+    return initial;
+  });
   const [ready, setReady] = useState(false);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;

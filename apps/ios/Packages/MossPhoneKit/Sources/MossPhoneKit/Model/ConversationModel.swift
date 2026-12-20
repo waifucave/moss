@@ -11,6 +11,13 @@ public final class ConversationModel {
 
     public let source: Source
     public private(set) var messages: [ChatMessage] = []
+    /// The same identity is used for drawing, VoiceOver and the real-engine receipt check.
+    public var seenMessageID: String? {
+        guard kind == .bot, let newest = messages.last(where: { $0.role == .user }),
+              newest.delivery == .taken else { return nil }
+        return newest.id
+    }
+
     /// The turn's own line ("Alpha is thinking"), as the computer says it.
     public private(set) var turnLine: String?
     /// The app's link (its root's): while the link comes back, the conversation stays as it was with a quiet line under it.
@@ -23,6 +30,7 @@ public final class ConversationModel {
     public private(set) var errorText: String?
     /// A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice).
     public private(set) var failedSend: (text: String, id: String)?
+    var reply: MessageQuote?
     public var draft = "" {
         didSet {
             if draft != oldValue {
@@ -119,6 +127,16 @@ public final class ConversationModel {
         loaded = true
     }
 
+    /// Fetches a file a reply listed, to a temp file for the share sheet: only a file an entry in this
+    /// conversation lists (by the message's own `seq` and the entry's `n`); the computer checks it again.
+    public func fetchReplyFile(_ file: ChatReplyFile, in message: ChatMessage) async -> URL? {
+        guard let seq = message.id.split(separator: "#").last.flatMap(String.init).flatMap(Int64.init) else { return nil }
+        guard let data = try? await client.replyFile(session: sessionID, seq: seq, n: file.n) else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name)
+        do { try data.write(to: url, options: .atomic) } catch { return nil }
+        return url
+    }
+
     public func loadEarlier() async {
         guard let first = messages.first, hasEarlier else { return }
         do {
@@ -187,6 +205,9 @@ public final class ConversationModel {
             if messages.isEmpty { Task { await self.load() } } else { reread() }
         case .delivered(let subject, let id, let mark) where subject == sessionID:
             if let i = messages.firstIndex(where: { $0.id == id }) { messages[i].delivery = mark }
+            if rereading, let i = heardWhileRereading.firstIndex(where: { $0.id == id }) {
+                heardWhileRereading[i].delivery = mark
+            }
         case .statusLine(let subject, let line) where subject == sessionID:
             turnLine = line
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
@@ -264,12 +285,15 @@ public final class ConversationModel {
     /// Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture).
     @discardableResult
     public func send() async -> Bool {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !gone else { return false }
+        let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, !gone else { return false }
+        let quoted = reply
+        let text = quoted?.attaching(to: body) ?? body
         let id = failedSend?.text == text ? failedSend!.id : makeID()
         do {
             try await client.send(session: sessionID, text: text, clientMessageId: id, images: staged.map(\.path), files: stagedFiles.map(\.path))
-            draft = ""
+            if reply == quoted { reply = nil }
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
             staged = []; stagedFiles = []
             errorText = nil
             failedSend = nil

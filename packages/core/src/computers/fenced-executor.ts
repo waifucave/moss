@@ -83,11 +83,11 @@ export function holderNoticeText(p: EndProblems): string {
   const what = p.unswept.length > 0
     ? "left files MOSS couldn't check"
     : "left a file MOSS couldn't move aside";
-  return `A command from another computer ${what}. Look there before you run git or open it in an editor.`;
+  return `A command from another environment ${what}. Look there before you run git or open it in an editor.`;
 }
 
 /** The plain line the asking bot reads first when its call's folder wasn't left clean (the exit code stays). */
-export const PEER_END_NOT_CLEAN = "[MOSS] This command's folder on this computer couldn't be fully checked after it ran (see the note); the person here has been told to look. Don't treat this run as a clean success.";
+export const PEER_END_NOT_CLEAN = "[MOSS] This command's folder on this environment couldn't be fully checked after it ran (see the note); the person here has been told to look. Don't treat this run as a clean success.";
 
 /** Where another computer's calls get their own folders: one parent per MOSS home (`moss-peer-<hash>` in the fence's
  *  temp folder), so a daemon on another home never sweeps them, and this daemon sweeps what a crash left
@@ -113,7 +113,7 @@ export function removePeerRoot(root: string, log?: (line: string) => void): void
   };
   open(root);
   try { rmSync(root, { recursive: true, force: true }); } catch (e) {
-    log?.(`[computers] another computer's call left its temp folder ${root} (${e instanceof Error ? e.message : String(e)}); the next start removes it`);
+    log?.(`[environments] another environment's call left its temp folder ${root} (${e instanceof Error ? e.message : String(e)}); the next start removes it`);
   }
 }
 
@@ -173,7 +173,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
     // Its name here (the peer caller carries only its device), or plain words: never a device id (the security reviewer's item 4).
     let named: string | undefined;
     if (as.kind === "peer") { try { named = o.computerName?.(as.device); } catch { named = undefined; } }
-    const computer = typeof named === "string" && named.trim() !== "" ? named.trim() : "another computer";
+    const computer = typeof named === "string" && named.trim() !== "" ? named.trim() : "another environment";
     try { o.holderNotice(holderNoticeText(p), { computer, folder, what: p.unswept.length > 0 ? "unchecked" : "not-moved", ...(p.unswept.length > 0 ? {} : { file: p.notMoved[0]!.path }) }); } catch { /* a notice never fails the call */ }
   };
   const floor = o.peerFloor === undefined ? undefined : { ...o.peerFloor, userHome: realOr(o.peerFloor.userHome), mossHome: realOr(o.peerFloor.mossHome) };
@@ -183,7 +183,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
    *  identity before and after the run, `peerFolderSpawnerWindows`, which says itself when the folder can't be given). */
   const prepare = (folder: string, level?: Level, heldLinks?: readonly string[]): { folder: PeerWriteFolder } | { why: string } => {
     const held = (os: Os | undefined) => os === "macos" || os === "linux" || os === "windows";
-    if (floor === undefined || !held(floor.os) || !held(o.os) || floor.os !== o.os) return { why: `this computer gives another computer's commands no folder, so it ran without access to ${folder}` };
+    if (floor === undefined || !held(floor.os) || !held(o.os) || floor.os !== o.os) return { why: `this environment gives another environment's commands no folder, so it ran without access to ${folder}` };
     let real: string;
     try { real = realpathSync.native(folder); } catch { real = ""; }
     if (real !== folder || !lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return { why: `${folder} changed before the command started, so it ran without access to it` };
@@ -203,7 +203,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       // Only another computer's call, judged by this computer's tree service (tree/service.ts `#run`): a session of
       // this computer's runs its commands in its own shell under the runtime's sandbox, never here, where the level and
       // the secret places don't apply (lane XC's C). Any other caller is refused, fail closed.
-      if (!EXECUTOR_CALLERS.has(ctx.as.kind)) return { output: { error: `refused: this computer's executor runs only another computer's commands, not a ${ctx.as.kind} caller's` }, isError: true };
+      if (!EXECUTOR_CALLERS.has(ctx.as.kind)) return { output: { error: `refused: this environment's executor runs only another environment's commands, not a ${ctx.as.kind} caller's` }, isError: true };
       const wants = ctx.as.kind === "peer" && ctx.write !== undefined && "folder" in ctx.write ? ctx.write.folder : undefined;
       if (wants !== undefined) return oneAtATime(realOr(wants), () => runOnce(tool, input, ctx, wants));
       return runOnce(tool, input, ctx, undefined);
@@ -211,13 +211,13 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
   };
 
   async function runOnce(tool: string, input: unknown, ctx: ToolRunContext, wants: string | undefined): Promise<{ output: unknown; isError: boolean }> {
-      if (tool !== "Bash") return { output: { error: `${tool} doesn't run through this computer's executor; only Bash does` }, isError: true };
+      if (tool !== "Bash") return { output: { error: `${tool} doesn't run through this environment's executor; only Bash does` }, isError: true };
       const i = (typeof input === "object" && input !== null ? input : {}) as { command?: unknown; timeoutMs?: unknown; shell?: unknown };
       if (typeof i.command !== "string" || i.command.length === 0) return { output: { error: "Bash: no command" }, isError: true };
       // The call's own shell choice (`shell: "powershell"`): only Windows has PowerShell; on a Mac or Linux
       // environment it is refused here, in one plain line, before anything runs. No choice: as before (bash).
       const shell = i.shell === undefined ? undefined : i.shell === "bash" || i.shell === "powershell" ? i.shell : null;
-      if (shell === null) return { output: { error: `refused: a shell of ${JSON.stringify(String(i.shell))} isn't one this computer runs; name "bash" or "powershell"` }, isError: true };
+      if (shell === null) return { output: { error: `refused: a shell of ${JSON.stringify(String(i.shell))} isn't one this environment runs; name "bash" or "powershell"` }, isError: true };
       if (shell === "powershell" && o.os !== "windows") return { output: { error: `refused: PowerShell runs only on a Windows environment; this one is ${o.os === "macos" ? "macOS" : o.os}` }, isError: true };
       const background = (i as { background?: unknown }).background === true && ctx.background === true;
       const asked = typeof i.timeoutMs === "number" && Number.isInteger(i.timeoutMs) && i.timeoutMs > 0 ? i.timeoutMs : BASH_DEFAULT_TIMEOUT_MS;
@@ -238,7 +238,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
         let spawner = o.spawner;
         let tmp: string | undefined;
         if (ctx.as.kind === "peer") {
-          if (o.peerSpawner === undefined || o.temp === undefined) return { output: { error: "refused: this computer runs no commands for other computers" }, isError: true };
+          if (o.peerSpawner === undefined || o.temp === undefined) return { output: { error: "refused: this environment runs no commands for other environments" }, isError: true };
           const parent = peerFolderParent(o.temp, o.mossHome);
           mkdirNoLinks(parent);
           peerRoot = mkdtempSync(join(parent, "peer-"));
@@ -258,7 +258,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
         });
       } catch (e) {
         // A spawner that throws ran nothing we can vouch for: refused, with the reason.
-        return { output: { error: `this computer's fenced process failed to start: ${e instanceof Error ? e.message : String(e)}` }, isError: true };
+        return { output: { error: `this environment's fenced process failed to start: ${e instanceof Error ? e.message : String(e)}` }, isError: true };
       } finally {
         if (peerRoot !== undefined) removePeerRoot(peerRoot, o.log);
       }
@@ -298,5 +298,5 @@ export const WRITE_REFUSED = /Operation not permitted|Read-only file system|Perm
  *  yes granted (the one it started in, by its tree path) and how to ask for another (a command started in that one,
  *  which raises this computer's card for it). No folder is ever widened on its own. */
 export function grantedOnlyNote(treeCwd: string): string {
-  return `This command could write only in ${treeCwd}, the folder it was started in (never a .git or a setting that runs later there); a write anywhere else is refused. To write in another folder, start a command in that folder (cd <that folder> && …): this computer then asks for that folder.`;
+  return `This command could write only in ${treeCwd}, the folder it was started in (never a .git or a setting that runs later there); a write anywhere else is refused. To write in another folder, start a command in that folder (cd <that folder> && …): this environment then asks for that folder.`;
 }

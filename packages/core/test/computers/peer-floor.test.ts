@@ -107,12 +107,12 @@ darwinDescribe("a peer's Bash on the real fenced process (Seatbelt)", () => {
     const exec = fencedExecutor({ spawner: fencedSpawner({ fence }), home, temp: tmp, mossHome: moss, os: hostOs() });
     const r = await exec.run("Bash", { command: "echo hi" }, { as: PEER, session: "s", callId: "c", cwd: home, treeCwd: "home/Beta", signal: new AbortController().signal, output: () => {} });
     expect(r.isError).toBe(true);
-    expect(JSON.stringify(r.output)).toContain("runs no commands for other computers");
+    expect(JSON.stringify(r.output)).toContain("runs no commands for other environments");
   });
 });
 
 describe("the direct path between computers: every entry judged where it lands", () => {
-  test("a folder that brings a .git or a shell's start file onto the other computer is refused whole and leaves nothing; a plain one moves", async () => {
+  test("a folder that brings a .git or a shell's start file onto the other environment is refused whole and leaves nothing; a plain one moves", async () => {
     const cluster = new Cluster();
     try {
       const studio = await cluster.add("Studio");
@@ -181,7 +181,7 @@ describe("a peer's file calls through the tree (LocalHolder): the same floor", (
 // The reader's item 2: what a peer READS of this computer's MOSS home (`runLaterByName` is false inside it, so the
 // fence's own MOSS-home rules decide): what a bot here reads, never more; the run folder's token and the secrets file
 // never, through the tree or through Bash.
-describe("a peer's reads in this computer's MOSS home", () => {
+describe("a peer's reads in this environment's MOSS home", () => {
   function homeWorld() {
     const w = world();
     const files: Record<string, string> = {

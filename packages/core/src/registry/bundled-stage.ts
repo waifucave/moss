@@ -20,7 +20,7 @@
 //   edit to `plugins/alpha` is MOSS's own there (its model asks nothing, `stagedBotChoice`).
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import {
   BUNDLED_MANIFEST_FILE, bundledPluginIds, formatBundledManifest, measureBundledTree, parseBundledManifest, readBundledFile, readBundledFileAsync, readBundledPlugin, readBundledPluginAsync,
@@ -172,6 +172,40 @@ export class BundledStageStopped extends Error {
   }
 }
 
+/** Recheck the private copy against this build's manifest. No saved index, version file or path
+ *  chooses what to trust or replace. A miss goes through the full staging path below. */
+async function reuseBundled(o: { root: string; manifest: BundledManifest; out: string }, ids: string[], stopped: () => void): Promise<Tally | undefined> {
+  const t = new Tally(o.manifest);
+  try {
+    if (!(await lstat(o.out)).isDirectory()) return;
+    const entries = await readdir(o.out, { withFileTypes: true });
+    if (entries.length !== ids.length || entries.some((e) => !e.isDirectory() || !ids.includes(e.name))) return;
+    let source: string | undefined;
+    for (const id of ids) {
+      stopped();
+      const rel = listRel(id);
+      const list = listFrom(id, Object.hasOwn(o.manifest.files, rel) ? await readBundledFileAsync(o.out, rel, o.manifest) : undefined);
+      if ("refusal" in list) return;
+      if (list.note === "no list") t.unlisted++;
+      else if (list.note !== undefined) return;
+      // The private copy must contain no placed files, even if they belong to the build.
+      const copied = list.folders.length === 0 ? o.manifest : {
+        files: Object.fromEntries(Object.entries(o.manifest.files).filter(([path]) =>
+          path.startsWith(`${id}/`) && !inPlaced(list.folders, path.slice(id.length + 1)))),
+      };
+      const read = await readBundledPluginAsync(o.out, id, copied);
+      if (!read.ok) return;
+      for (const path of read.files.keys()) t.verified.push(path);
+      if (list.folders.length > 0) t.place(id, list.folders, o.manifest, (source ??= await realpath(o.root)));
+      t.staged.push(id);
+    }
+    return t;
+  } catch (err) {
+    if (err instanceof BundledStageStopped) throw err;
+    return;
+  }
+}
+
 /** `stageBundledPlugins` on node:fs/promises, for the daemon's start: the same order, the same all-or-nothing tmp folder,
   *  the same modes, refusals, log lines, `digests` and placed folders, but each file's I/O yields the event loop instead of
  *  holding it. With `stopping`, an engine that stops meanwhile ends it before its next folder, file or rename
@@ -180,6 +214,14 @@ export async function stageBundledPluginsAsync(o: { root: string; manifest: Bund
   const stopped = (): void => { if (o.stopping?.() === true) throw new BundledStageStopped(); };
   const ids = bundledPluginIds(o.manifest);
   stopped();
+  const reused = ids.length ? await reuseBundled(o, ids, stopped) : undefined;
+  if (reused) {
+    stopped();
+    const line = reused.line();
+    if (line !== undefined) o.log?.(line);
+    o.log?.(`reused ${reused.verified.length} files verified against the bundled manifest`);
+    return reused.result(o.out, await realpath(o.out));
+  }
   await rm(o.out, { recursive: true, force: true });
   const t = new Tally(o.manifest);
   if (ids.length === 0) return t.result(undefined, undefined);

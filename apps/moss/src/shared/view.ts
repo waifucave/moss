@@ -60,6 +60,10 @@ export interface NoticeRow {
 }
 
 export interface MossView {
+  localEnvironment?: string;
+  firstRun?: boolean;
+  checkpoint?: string;
+  sharedSetup?: boolean;
   connection: { kind: ConnectionKind; reason?: string };
   pieces: Partial<Record<Piece, PieceState>>;
   /** The bots list has not been read yet on this connection (the engine is slow to answer, or not ready): the window says
@@ -85,13 +89,11 @@ export interface MossView {
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
    *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
   notices?: { unseen: number; items: NoticeRow[] };
-  /** Who runs the bots now (the engine's lease, `main.get` and `lease_changed`), when it isn't this computer: another
-   *  computer runs them, or this one can't reach that computer and they are paused. Absent while this computer runs
-   *  them (or while the lease hasn't been read). `name` is that computer's name when this computer knows it. */
+  /** Who runs the bots now (the engine's lease, `main.get` and `lease_changed`), when known. Absent before the first read. `name` is that computer's name when this computer knows it. */
   botsRun?: BotsRunRow;
 }
 
-/** One quiet line in the bots list: who runs the bots, when it isn't this computer. */
+/** One quiet line in the bots list: who runs the bots. */
 export interface BotsRunRow {
   state: "running" | "paused";
   name?: string;
@@ -106,9 +108,9 @@ export interface RelayRow {
 }
 
 /** A pairing of this computer with another device (spec §8.1): the code this computer shows (and the text a phone scans) with the time
- *  it stops working, then the step the engine's add card is at. The four words are never here: the engine draws them on its sealed
- *  card, and no part of the window is given them. */
+ *  it stops working, then the step the engine's add card is at. The joining window shows the words for comparison. */
 export interface PairingRow {
+  joined?: true;
   /** The short code to enter on the other device, when the engine has one. */
   code?: string;
   /** The pairing's text: what the picture a phone scans holds, and what is typed or pasted on a computer when there is no short code. */
@@ -117,6 +119,9 @@ export interface PairingRow {
   expiresAt?: number;
   /** Another device is in: the engine's add card is up (or on its way) and holds the four words. */
   checking?: boolean;
+  /** Only on the joining device, for comparison with the host's card. */
+  joining?: boolean;
+  words?: string[];
   /** The name the other device gave itself, once known. */
   peerName?: string;
   /** While the code waits: a device tried to join and was turned away, said in the engine's words (never the other device's own text). */
@@ -188,6 +193,13 @@ export interface Attachment {
   /** The file's name as shown (its last path segment), never its contents. */
   name: string;
   kind: "file" | "image";
+  /** A reply file's preview picture (a data URL the engine made), when the reply drew it inline. */
+  preview?: string;
+  /** The entry's `n` and its event's `seq`, for a reply file the engine's door opens by entry. */
+  n?: number;
+  seq?: number;
+  /** The entry's state as recorded (`ok`, `too_large`, `unchecked`). */
+  state?: string;
 }
 
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */
@@ -226,6 +238,8 @@ export interface Message {
   text: string;
   at: number;
   files?: Attachment[];
+  /** The one short line a `send_file` call gave over its files, drawn over the chips. */
+  replyCaption?: string;
   /** The question this bubble answers or skips (the person's answer to a bot's question), drawn small under the words. */
   quoted?: string;
   /** The call id of the question this bubble answers or skips: that question's settled card is not drawn beside it. */
@@ -266,15 +280,21 @@ export interface RoutineRow {
   pausedWhy?: string;
   /** Its schedule trigger as written (`every 6h`, `0 8 * * 1-5`), for the edit form; none when it has no schedule. */
   scheduleSpec?: string;
+  /** The model its file names for its runs, and its effort; absent: its bot's own model runs it. */
+  model?: string;
+  effort?: string;
   nextRunAt?: number;
 }
 
-/** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. */
+/** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `model`/`effort`:
+ *  a string sets it, null takes it out (the bot's own model runs it then). */
 export interface RoutineEdit {
   name?: string;
   schedule?: string;
   instructions?: string;
   paused?: boolean;
+  model?: string | null;
+  effort?: string | null;
 }
 
 /** One file of a bot's memory, as the engine serves it to MOSS (`memory.list`): read only here. */
@@ -324,8 +344,8 @@ export interface SettingsView {
   /** The keys and sign-ins of the plugins that have any (models, voices): their state, never a key. */
   signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
   /** The approval level of each computer (this one first). */
-  computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true }[] | "waiting";
-  devices: { id: string; name: string; kind: string; here?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
+  computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true; screenUnavailable?: "Offline" | "No display" }[] | "waiting";
+  devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
   /** How agents reach other environments (`computers.mode`), as the one settings list describes it: its title, choices
    *  and help, and the choice in force. Absent while the engine hasn't answered the list. */
   attach?: { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } | "waiting";
@@ -392,7 +412,7 @@ export interface ModelRow {
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string }
 
 /** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
-export type ShowWhat = { bot: string } | { page: "settings" };
+export type ShowWhat = { bot: string } | { page: "settings"; section?: "menu-bar" };
 
 /** The notifier's switches, by its own field names. */
 export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sounds"] as const;
@@ -403,6 +423,9 @@ export type NotificationSwitches = Record<NotificationKey, boolean>;
 export type Theme = "light" | "dark" | "system";
 
 export interface MossBridge {
+  menuDraft?(bot: string): Promise<string>;
+  menuPreferences?(change?: { enabled: boolean; shortcut: string }): Promise<MenuPreferences | undefined>;
+  menuAction?(action: MenuAction): void;
   view(): Promise<MossView>;
   onView(fn: (view: MossView) => void): () => void;
   /** What the window shows now: a bot's conversation, or a page with none (presence's `showing`). */
@@ -429,7 +452,7 @@ export interface MossBridge {
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
   releaseAttachments(ids: readonly string[]): void;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
-  createBot(name: string, model?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
+  createBot(name: string, model?: string, face?: BotFace, effort?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
   routines(bot: string): Promise<RoutineRow[] | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */
@@ -462,9 +485,15 @@ export interface MossBridge {
   setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean>;
   /** The look the person chose (`ui.settings`' appearance, the one MOSS Code's Settings sets too): light, dark or the system's.
    *  Main applies it to the window as it answers. */
+  guideStep?(step: string): Promise<void>;
+  retryEngine(): Promise<void>;
   appearance(): Promise<{ theme: Theme } | { waiting: true }>;
   /** A person's pick of the look; main takes it only right after their own press, and applies it once the engine kept it. */
   setAppearance(theme: Theme): Promise<boolean>;
+  /** The app-icon choice main keeps (`app-icon.json`): automatic, or one face of the six. */
+  appIcon(): Promise<string>;
+  /** A person's pick of the app icon; main takes it only right after their own press and wears it at once. */
+  setAppIcon(choice: string): Promise<boolean>;
   /** The notifier's own switches (the `moss/notifications` plugin's settings, as MOSS Code's Settings and its Plugins page edit
    *  them): none when the engine has no such plugin. */
   notifications(): Promise<NotificationSwitches | { waiting: true }>;
@@ -475,9 +504,8 @@ export interface MossBridge {
   /** How agents reach other environments (`computers.mode`, through the one settings list): the person's own pick in
    *  Settings. Absent on an older main process. */
   setAttachMode?(mode: string): Promise<boolean>;
-  /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. The window is
-   *  never given the four words, and has no call that confirms: adding the device and removing one are each the engine's sealed card,
-   *  which the router places here. The engine's why on a refusal. */
+  /** Pairing another device (spec §8.1), each the person's own press: show a code here, or enter the other device's. Only the host approves.
+   *  The joining window shows the words for comparison. The engine's why on a refusal. */
   pairBegin(): Promise<{ ok: true } | { ok: false; why: string }>;
   pairJoin(code: string): Promise<{ ok: true } | { ok: false; why: string }>;
   pairCancel(): Promise<boolean>;
@@ -528,6 +556,9 @@ export interface MossBridge {
   stop(bot: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Opens a link of a bot's reply in the person's browser: http, https or mailto, after the person's own click. */
   openLink(url: string): Promise<boolean>;
+  /** A file a reply listed, by its entry (`seq` + `n` in this bot's conversation): open it, show it in its folder
+   *  (after the person's own press), or ask whether it is still there (`stat`). */
+  openReplyFile?(bot: string, seq: number, n: number, action: "open" | "reveal" | "stat"): Promise<{ ok: boolean; exists?: boolean; size?: number }>;
   /** The person tried to act on a bot's screen (a click, a key, a scroll): it is watch only, and main says so. */
   pictureInput(kind: "pointer" | "key" | "wheel"): void;
   /** Taking a bot's browser tab over from the side panel (the owner's ruling of 2026-12-10). Absent: every picture is watch only. */
@@ -595,3 +626,6 @@ export const MOOD_WORDS: Readonly<Record<ActivityState, string>> = {
   done: "Done",
   asleep: "Asleep",
 };
+
+export interface MenuPreferences { enabled: boolean; shortcut: string; tip: boolean; selected?: string; unavailable?: boolean }
+export type MenuAction = { bot: string; draft: string } | { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true };

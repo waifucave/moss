@@ -62,10 +62,10 @@ export class MountStatusTracker {
     const p = this.#phase;
     if (p?.kind === "waiting-for-approval") return { status: "waiting-for-approval", detail: "Windows is asking for your OK to add the file system the live folders use (WinFsp); answer its prompt to go on." };
     if (p?.kind === "installing") return { status: "installing", detail: `Adding the file system the live folders use (WinFsp, ${WINFSP_CREDIT}).` };
-    if (p?.kind === "declined") return { status: "declined", detail: "You said no to Windows' prompt, so no live folder is made; by-folder still works by running each command on the computer that holds the folder." };
-    if (p?.kind === "failed") return { status: "failed", detail: `The file system the live folders use couldn't be added (${p.why}); by-folder still works by running each command on the computer that holds the folder.` };
+    if (p?.kind === "declined") return { status: "declined", detail: "You said no to Windows' prompt, so no live folder is made; by-folder still works by running each command on the environment that holds the folder." };
+    if (p?.kind === "failed") return { status: "failed", detail: `The file system the live folders use couldn't be added (${p.why}); by-folder still works by running each command on the environment that holds the folder.` };
     const attached = newSessionShellMode(this.#d.mode()) === "attached";
-    if (attached && this.#d.byFolderSessions() === 0) return { status: "off", detail: "Nothing is mounted: sessions are attached to one computer at a time." };
+    if (attached && this.#d.byFolderSessions() === 0) return { status: "off", detail: "Nothing is mounted: sessions are attached to one environment at a time." };
     const s = this.#d.support();
     if ("none" in s) return { status: "unsupported", detail: this.#d.os === "windows" ? `${s.none} (${WINFSP_REPOSITORY})` : s.none };
     return { status: "ready", detail: "Live folders are available to by-folder sessions on this computer." };

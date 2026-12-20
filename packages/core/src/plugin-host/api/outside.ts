@@ -85,7 +85,7 @@ function stagedSite(program: string, path: string, pluginId: string, staged: Sta
     copy = realpathSync(inPlace ? dirname(placed.tree) : staged.dir);
     tree = realpathSync(inPlace ? placed.tree : join(staged.dir, topPluginIdOf(pluginId)));
   } catch {
-    throw new ContractError("refused", `${program} isn't staged on this computer, so it doesn't run`);
+    throw new ContractError("refused", `${program} isn't staged on this environment, so it doesn't run`);
   }
   if (tree === copy || !inside(tree, copy)) throw new ContractError("refused", `${program} isn't in MOSS's verified build, so it doesn't run`);
   let at = join(tree, ...path.split("/"));
@@ -367,6 +367,7 @@ export const OUTSIDE_CLOSE_GRACE_MS = 2_000;
 const CLOSE_AFTER_MAX = 1_000;
 
 export function outsideApi(o: {
+  preview?: import("../preview-lifetime").PreviewLifetime;
   userHome?: string; mossHome: string; log?: (line: string) => void; path?: () => string | undefined; writable?: (pluginId: string) => readonly string[];
   /** The engine's download store: a program in one of the plugin's downloads (`download:<name>/<path>`) runs only with it. */
   downloads?: Pick<PluginDownloads, "program">;
@@ -435,6 +436,14 @@ export function outsideApi(o: {
       }
       try {
         const [out, err, code] = await Promise.all([capped(child.stdout, OUTSIDE_OUTPUT_MAX, onText), capped(child.stderr, OUTSIDE_OUTPUT_MAX), child.exited]);
+        if (!timedOut && code === 0 && !child.signalCode && ctx.pluginId === "preview" && ctx.record.source === "bundled" && program === "xcrun" && at === "/usr/bin/xcrun") {
+          const id = argv[2];
+          o.preview?.observed(argv, ctx.caller.kind === "session" ? ctx.caller.sessionId : undefined, async () => {
+            const cleanup = Bun.spawn(["/usr/bin/xcrun", "simctl", "shutdown", id], { cwd, env, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+            const limit = setTimeout(() => cleanup.kill(), 5000);
+            try { await cleanup.exited; } finally { clearTimeout(limit); }
+          });
+        }
         const ended = timedOut ? "its time ran out" : child.signalCode !== null && child.signalCode !== undefined ? `signal ${child.signalCode}` : `exit ${code}`;
         o.log?.(`[plugins] ${ctx.pluginId} ran ${program} outside its sandbox: ${ended}`);
         return {

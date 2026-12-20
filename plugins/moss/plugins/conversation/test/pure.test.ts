@@ -121,7 +121,7 @@ describe("tool phrases", () => {
     expect(runStatus([call("Bash")])).toBe("succeeded");
   });
 
-  test("a shared computer only when every call names the same one", () => {
+  test("a shared environment only when every call names the same one", () => {
     expect(sharedComputer([call("Bash", { computer: "Studio" }), call("Read", { computer: "Studio" })])).toBe("Studio");
     expect(sharedComputer([call("Bash", { computer: "Studio" }), call("Read", { computer: "Laptop" })])).toBeUndefined();
     expect(sharedComputer([call("Bash"), call("Read")])).toBeUndefined();

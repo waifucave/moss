@@ -24,7 +24,7 @@ describe("peer-files/ is the engine's alone", () => {
     });
   }
 
-  test("the same refusals through the fence's own check (the holder's door for a bot and for a paired computer's call)", () => {
+  test("the same refusals through the fence's own check (the holder's door for a bot and for a paired environment's call)", () => {
     for (const caller of [{ kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" }, { kind: "peer", device: "dev_a" }] as const) {
       const ctx = fence.forCaller(caller as never);
       for (const p of paths.slice(1)) {

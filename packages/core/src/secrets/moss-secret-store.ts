@@ -696,7 +696,7 @@ async function chooseFileStoreInner(o: FileStoreOptions, seen: { osStore?: "abse
     if (service === "unlocked") { try { vaultHasKey = (await keys.get("secrets-file-key")) !== null; } catch { /* unreachable: no evidence either way */ } }
     const strongest = vaultHasKey ? 2 : present(sealedFile) ? 1 : 0;
     if (rank[recorded] < strongest) {
-      return { source: recorded, key: async () => { throw new ContractError("locked", "the secrets file may have been replaced"); }, locked: "the secrets file claims a weaker key than this computer keeps: it may have been replaced, so saved logins stay locked" };
+      return { source: recorded, key: async () => { throw new ContractError("locked", "the secrets file may have been replaced"); }, locked: "the secrets file claims a weaker key than this environment keeps: it may have been replaced, so saved logins stay locked" };
     }
   }
   const credsOf = async () => (o.systemdCreds !== undefined ? o.systemdCreds : await probeSystemdCreds(o.credsRunner));

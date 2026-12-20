@@ -454,7 +454,7 @@ describe("the words for where a card is and where a press came from", () => {
   const moss = { program: "moss", window: "main" } as const;
   test("each place of the router has its own name", () => {
     expect(cardPlaceName({ kind: "island" })).toBe("on the island");
-    expect(cardPlaceName({ kind: "elsewhere" })).toBe("nowhere on this computer (no window of MOSS's is in front)");
+    expect(cardPlaceName({ kind: "elsewhere" })).toBe("nowhere on this environment (no window of MOSS's is in front)");
     expect(cardPlaceName({ kind: "conversation", ...code })).toBe("in MOSS Code's window, its conversation");
     expect(cardPlaceName({ kind: "strip", ...code })).toBe("in MOSS Code's window, its own card");
     expect(cardPlaceName({ kind: "conversation", ...moss })).toBe("in MOSS's window, its conversation");
@@ -476,7 +476,7 @@ describe("the words for where a card is and where a press came from", () => {
     expect(pressRefusal("island", { kind: "strip", ...code })).toEqual({ log: "sealed: answer refused (a press from the island for a card the router placed in MOSS Code's window, its own card)", reason: "this card is in MOSS Code's window now" });
     expect(pressRefusal("island", { kind: "conversation", ...moss }).reason).toBe("this card is in MOSS's window now");
     expect(pressRefusal("window", { kind: "elsewhere" }).reason).toBe("this card is waiting: no window of MOSS's was in front to take it; bring MOSS Code forward and press it again");
-    expect(pressRefusal("window", { kind: "elsewhere" }).log).toBe("sealed: answer refused (a press from MOSS Code's window for a card the router placed nowhere on this computer (no window of MOSS's is in front))");
+    expect(pressRefusal("window", { kind: "elsewhere" }).log).toBe("sealed: answer refused (a press from MOSS Code's window for a card the router placed nowhere on this environment (no window of MOSS's is in front))");
     expect(pressRefusal("fallback", { kind: "strip", ...moss }).log).toBe("sealed: answer refused (a press from MOSS Code's own card for a card the router placed in MOSS's window, its own card)");
     expect(pressRefusal("fallback", undefined)).toEqual({ log: "sealed: answer refused (a press from MOSS Code's own card for a card the router has not placed yet)", reason: "this card has no place yet; try again in a moment" });
   });

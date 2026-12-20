@@ -12,6 +12,9 @@ struct MarkdownText: View {
     private let speaker: String?
     private let readAsOne: Bool
     private let renderFence: ((MarkdownBlock) -> AnyView?)?
+    private var hugs = false
+    /// In a bubble the column is as wide as its words, so a short reply is a short bubble.
+    func hugging(_ on: Bool) -> MarkdownText { var copy = self; copy.hugs = on; return copy }
     /// `speaker`: who says it, for VoiceOver, which reads the words as drawn (never the Markdown marks).
     init(_ text: String, speaker: String? = nil, renderFence: ((MarkdownBlock) -> AnyView?)? = nil) {
         blocks = Markdown.cachedBlocks(text); self.speaker = speaker; readAsOne = speaker != nil; self.renderFence = renderFence
@@ -37,7 +40,7 @@ struct MarkdownText: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: hugs ? nil : .infinity, alignment: .leading)
         if readAsOne, !drawsAFence {
             let words = Markdown.plainText(blocks)
             column.accessibilityElement(children: .ignore).accessibilityLabel(speaker.map { "\($0): \(words)" } ?? words)
@@ -49,6 +52,7 @@ struct MarkdownText: View {
 
 /// One block, as Markdown draws it (also the plain code a reply's interface falls back to).
 struct MarkdownBlockView: View {
+    @Environment(\.replyStyle) private var style
     let block: MarkdownBlock
 
     var body: some View {
@@ -58,9 +62,9 @@ struct MarkdownBlockView: View {
                 Text(verbatim: String(block.text.characters))
                     .font(.system(.footnote, design: .monospaced))
                     .fixedSize(horizontal: true, vertical: true)
-                    .padding(10)
+                    .padding(.horizontal, 16).padding(.vertical, 11)
             }
-            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .padding(.leading, quoted)
             .overlay(alignment: .leading) { quoteBar }
             .accessibilityElement(children: .ignore)
@@ -72,8 +76,15 @@ struct MarkdownBlockView: View {
                 if block.listDepth > 0 {
                     Text(block.marker ?? " ").frame(minWidth: 18, alignment: .trailing).opacity(block.marker == nil ? 0 : 1).accessibilityHidden(block.marker == nil)
                 }
+                if style == .fullWidth, block.listDepth == 0, let url = block.text.runs.first?.link,
+                   ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+                   block.text.runs.allSatisfy({ $0.link == url }) {
+                    Image(systemName: "globe").font(.footnote).accessibilityHidden(true)
+                }
                 Text(block.text).font(font).foregroundStyle(block.quoteDepth > 0 ? Theme.subtle : Color.primary)
             }
+            // A 17 pt body on a roughly 26 pt baseline grid in Code.
+            .lineSpacing(style == .fullWidth ? 4 : 0)
             .padding(.leading, CGFloat(max(0, block.listDepth - 1)) * 16 + quoted)
             .overlay(alignment: .leading) { quoteBar }
         }

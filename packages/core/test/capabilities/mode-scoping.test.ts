@@ -61,8 +61,8 @@ function expectedToolsOf(key: string, mode: SessionMode): string[] {
     .sort();
 }
 
-describe("ComputerV2 (2026-10-08): exactly one computer server", () => {
-  test("computer_v2 by default; the old computer with legacyComputer; neither with computer use off", () => {
+describe("ComputerV2 (2026-10-08): exactly one environment server", () => {
+  test("computer_v2 by default; the old environment with legacyComputer; neither with computer use off", () => {
     const keys = (d: CapabilityDeps) => Object.keys(buildCapabilitiesFor(SESSION, d)).filter((k) => k.startsWith("moss__computer"));
     expect(keys(deps())).toEqual(["moss__computer_v2"]);
     expect(keys({ ...deps(), legacyComputer: () => false })).toEqual(["moss__computer_v2"]);

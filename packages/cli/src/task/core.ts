@@ -128,6 +128,8 @@ export async function startBotTask(deps: TaskDeps, a: StartBotTask): Promise<{ t
 
 export interface StartAgentTask {
   backend: string;
+  /** A local shortcut such as send new uses the computer owning its working directory. */
+  local?: boolean;
   /** A folder-tree path, or a local folder (the current one when left out); see `treeRootOf`. */
   folder?: string;
   /** The environment to run on; left out (and no `MOSS_COMPUTER`, and a folder that names none): this computer, when it is the only one. */
@@ -162,12 +164,14 @@ export function unknownLevel(name: string): TaskError {
 
 /** The environment a task runs on when none is named: this computer, when the home has it alone; with several, their names
  *  in one line. */
-async function onlyEnvironment(call: Call): Promise<string> {
+async function onlyEnvironment(call: Call, local = false): Promise<string> {
   const listed = (await call("computer.list", {})) as { computers?: { name: string; link?: string }[] };
   const all = listed.computers ?? [];
+  const self = all.find(c => c.link === "self");
+  if (local && self) return self.name;
   if (all.length === 1) return all[0]!.name;
   if (all.length === 0) throw new TaskError("name the environment to run on with --computer <Name>", "bad_folder");
-  const names = all.map((c) => (c.link === "self" ? `${c.name} (this computer)` : c.name)).join(", ");
+  const names = all.map((c) => (c.link === "self" ? `${c.name} (this environment)` : c.name)).join(", ");
   throw new TaskError(`name the environment to run on with --computer <Name>: ${names}`, "which_computer");
 }
 
@@ -184,11 +188,11 @@ export async function startAgentTask(deps: TaskDeps, a: StartAgentTask): Promise
   if (a.level !== undefined && !isTaskLevel(a.level)) throw unknownLevel(a.level);
   let computer = a.computer ?? (a.env ?? process.env)["MOSS_COMPUTER"];
   // A folder that names its environment (`home/<Name>/…`) says where; anything else runs on this computer when it is the only one.
-  if (!computer && !(a.folder !== undefined && /^home\/[^/]+/.test(a.folder))) computer = await onlyEnvironment(deps.call);
+  if (!computer && !(a.folder !== undefined && /^home\/[^/]+/.test(a.folder))) computer = await onlyEnvironment(deps.call, a.local);
   const root = treeRootOf(a.folder, { cwd: a.cwd ?? process.cwd(), home: a.home ?? homedir(), ...(computer ? { computer } : {}) });
   if (!root.ok) throw new TaskError(root.message, "bad_folder");
   const on = computer ?? root.computer;
-  if (!on) throw new TaskError("name the computer to run on with --computer <Name>", "bad_folder");
+  if (!on) throw new TaskError("name the environment to run on with --computer <Name>", "bad_folder");
   const level = a.level as Level | undefined;
   // With a level, the session opens first, takes its level while idle (so it holds from the first turn), then gets the prompt.
   const withLevel = level !== undefined;
@@ -289,7 +293,7 @@ export function botVerdict(events: readonly Ev[], ourSeq: number, o: { joined?: 
   // numbers its records its own way) nothing is matched, rather than someone else's reply taken.
   // No record at that seq yet: on a computer that doesn't run the bot, `session.send` relays and answers with the runner's
   // seq before the local copy has it. `taskInfo` reads that as "running" for a while.
-  if (ours === undefined) throw new TaskError(`the message this task sent (record ${ourSeq}) isn't in this computer's copy of the conversation yet`, "not_here");
+  if (ours === undefined) throw new TaskError(`the message this task sent (record ${ourSeq}) isn't in this environment's copy of the conversation yet`, "not_here");
   if (ours.type !== "user_message") throw new TaskError(`the record at ${ourSeq} in this conversation isn't the message this task sent, so its reply can't be told from another's`, "not_ours");
   // A message the engine steered into the turn that was running (`disposition: "folded"`, an agent that takes one mid-turn)
   // is answered by that turn, not a later one.
@@ -370,7 +374,7 @@ export async function taskInfo(deps: TaskDeps, id: string, o: { withText: boolea
       const at = (deps.now ?? Date.now)();
       if (o.arrival) {
         o.arrival.since ??= at;
-        if (at - o.arrival.since >= ARRIVAL_WAIT_MS) throw new TaskError(`${err.message}, ${Math.round(ARRIVAL_WAIT_MS / 1000)} seconds after it was sent: the computer running the bot may be unreachable`, "not_arrived");
+        if (at - o.arrival.since >= ARRIVAL_WAIT_MS) throw new TaskError(`${err.message}, ${Math.round(ARRIVAL_WAIT_MS / 1000)} seconds after it was sent: the environment running the bot may be unreachable`, "not_arrived");
       }
       v = { state: "running" };
     }

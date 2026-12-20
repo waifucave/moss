@@ -177,7 +177,7 @@ export interface BrowserServiceOptions {
 /** What a phone's answer means for a tab on it: the tab is not there any more. */
 const PHONE_TAB_GONE: ReadonlySet<string> = new Set(["no_app", "no_tab", "tab_closed", "no_computer"]);
 
-const NO_APP = "the MOSS app isn't running on this computer, so neither is its browser; it starts again by itself";
+const NO_APP = "the MOSS app isn't running on this environment, so neither is its browser; it starts again by itself";
 
 export class BrowserService {
   private readonly entries = new Map<string, Entry>();
@@ -314,7 +314,7 @@ export class BrowserService {
     if (caller.kind === "agent" && caller.device !== undefined && caller.device !== device) {
       throw new BrowserError("not_yours", "a stream goes to the device that asked for it, not to another one");
     }
-    if (this.streams === undefined) throw new BrowserError("no_computer", "this computer has no link to other devices, so it streams no tab");
+    if (this.streams === undefined) throw new BrowserError("no_computer", "this environment has no link to other devices, so it streams no tab");
     if (args.maxKbps !== undefined && (!Number.isInteger(args.maxKbps) || args.maxKbps < 50 || args.maxKbps > 50_000)) {
       throw new BrowserError("bad_viewport", "maxKbps is a whole number from 50 to 50000");
     }
@@ -401,7 +401,7 @@ export class BrowserService {
     const phone = args.computer !== undefined && args.computer !== this.opts.computer ? this.phones?.resolve(args.computer) : undefined;
     if (args.computer !== undefined && args.computer !== this.opts.computer && phone === undefined) {
       if (args.url !== undefined) this.checkUrl(args.url);
-      if (typeof args.show === "object") throw new BrowserError("not_yours", `a tab on ${args.computer} is shown only in that computer's app; watch it as a stream`);
+      if (typeof args.show === "object") throw new BrowserError("not_yours", `a tab on ${args.computer} is shown only in that environment's app; watch it as a stream`);
       partitionFor(args.owner);
       return this.peer(args.computer).open(caller, args.computer, { owner: args.owner, ...(args.url !== undefined ? { url: args.url } : {}) });
     }
@@ -468,7 +468,7 @@ export class BrowserService {
   }
 
   async show(caller: BrowserCaller, id: string, view: string, viewport: Viewport): Promise<TabView> {
-    if (this.isRemote(id)) throw new BrowserError("not_yours", `a tab on ${this.remote!.computerOf(id)} is shown only in that computer's app; watch it as a stream`);
+    if (this.isRemote(id)) throw new BrowserError("not_yours", `a tab on ${this.remote!.computerOf(id)} is shown only in that environment's app; watch it as a stream`);
     const here = this.entry(caller, id, { lookOnly: false });
     if (here.phone !== undefined) throw new BrowserError("not_yours", `a tab on ${here.view.computer} is shown only on the phone`);
     checkViewport(viewport);
@@ -707,7 +707,7 @@ export class BrowserService {
   }
 
   private peer(computer: string): RemoteBrowsers {
-    if (this.remote === undefined) throw new BrowserError("no_computer", `tabs on another computer (${computer.slice(0, 128)}) aren't reachable from here: this computer has no link to it`);
+    if (this.remote === undefined) throw new BrowserError("no_computer", `tabs on another environment (${computer.slice(0, 128)}) aren't reachable from here: this environment has no link to it`);
     return this.remote;
   }
 

@@ -77,7 +77,7 @@ describe("deleting the account", () => {
     expect(await studio.account.tokens.current("push.waifucave.com")).toBeNull();
   });
 
-  test("the other computer learns of it at its next contact, signs out once, and never asks again", async () => {
+  test("the other environment learns of it at its next contact, signs out once, and never asks again", async () => {
     const s = stack();
     const studio = await device(s, "Studio");
     const laptop = await device(s, "Laptop");
@@ -97,7 +97,7 @@ describe("deleting the account", () => {
     expect(ended).toBe(1);
   });
 
-  test("with the sign-in itself deleted (production), the other computer's refused refresh is checked with the sign-in project: the user is gone, so its account-only peers are forgotten", async () => {
+  test("with the sign-in itself deleted (production), the other environment's refused refresh is checked with the sign-in project: the user is gone, so its account-only peers are forgotten", async () => {
     const s = stack();
     const studio = await device(s, "Studio");
     const laptop = await device(s, "Laptop");
@@ -118,7 +118,7 @@ describe("deleting the account", () => {
     expect(laptop.registry.get(studio.key.id)).toBeUndefined();
   });
 
-  test("a refresh refused for any other reason (signed out everywhere on the web) only signs this computer out: the devices the account added stay", async () => {
+  test("a refresh refused for any other reason (signed out everywhere on the web) only signs this environment out: the devices the account added stay", async () => {
     const s = stack();
     const studio = await device(s, "Studio");
     const laptop = await device(s, "Laptop");
@@ -135,7 +135,7 @@ describe("deleting the account", () => {
     expect(laptop.registry.get(studio.key.id)).toBeDefined();
   });
 
-  test("half done: the service accepted but this computer stopped before its own part; the next start finishes it here and sends nothing", async () => {
+  test("half done: the service accepted but this environment stopped before its own part; the next start finishes it here and sends nothing", async () => {
     const s = stack();
     const studio = await device(s, "Studio");
     s.service.pendingOnDelete = ["sign-in"];
@@ -222,7 +222,7 @@ describe("account.delete: who may ask", () => {
   for (const [who, caller] of [
     ["a bot's session", { kind: "session", sessionId: "b_alpha" }],
     ["a plugin", { kind: "plugin", pluginId: "acme/thing" }],
-    ["a peer computer", { kind: "peer", device: "x" }],
+    ["a peer environment", { kind: "peer", device: "x" }],
     // The person, but through a paired phone or the web page: refused at the function too, not only by the role lists.
     ["a paired phone", { kind: "user", client: "ios", device: "x" }],
     ["an Android phone", { kind: "user", client: "android", device: "x" }],

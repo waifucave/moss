@@ -558,7 +558,7 @@ test("a window may give a tab back (browser.hold held:false) only while it has a
   expect(holds).toEqual([["bot-tab", false], ["bot-tab", true], ["own-tab", false]]);
 });
 
-test("R12: host.surfaces is the ready host's alone, kept as this computer's MOSS windows, and cleared when it goes", async () => {
+test("R12: host.surfaces is the ready host's alone, kept as this environment's MOSS windows, and cleared when it goes", async () => {
   const kept: unknown[][] = [];
   const t = setup({ surfacesAt: (w) => { kept.push([...w]); } });
   const island = { id: "moss#island", x: 600, y: 0, width: 400, height: 340 };
@@ -680,7 +680,7 @@ test("B2: the press gate takes a press on an elsewhere card from MOSS Code's rep
   router.report({ connId: 2, program: "moss" }, win);
   expect(router.pending({ id: "card_1" })).toEqual({ kind: "elsewhere" });
   expect(cardPressGate({ door, router }, 1, "card_1")).toBeUndefined();
-  expect(cardPressGate({ door, router }, 2, "card_1")).toBe("this card isn't drawn on this computer now");
+  expect(cardPressGate({ door, router }, 2, "card_1")).toBe("this card isn't drawn on this environment now");
   // A code connection that reports no window (it draws no fallback card) is refused.
-  expect(cardPressGate({ door, router }, 3, "card_1")).toBe("this card isn't drawn on this computer now");
+  expect(cardPressGate({ door, router }, 3, "card_1")).toBe("this card isn't drawn on this environment now");
 });

@@ -113,7 +113,7 @@ export function placementFields(server: McpServerPlacement, tools: readonly McpT
       fields: { computer: field },
       tools: tools.map((t) => {
         const s = structuredClone(t.inputSchema);
-        s.properties = { ...(s.properties ?? {}), [field]: { type: "string", enum: [...server.computers], description: "The computer to run this on." } };
+        s.properties = { ...(s.properties ?? {}), [field]: { type: "string", enum: [...server.computers], description: "The environment to run this on." } };
         s.required = [...new Set([...(s.required ?? []), field])];
         return { ...structuredClone(t), inputSchema: s };
       }),
@@ -124,7 +124,7 @@ export function placementFields(server: McpServerPlacement, tools: readonly McpT
     fields: { saveTo: field },
     tools: tools.map((t) => {
       const s = structuredClone(t.inputSchema);
-      s.properties = { ...(s.properties ?? {}), [field]: { type: "string", description: "A folder in the tree (home/<Computer>/…) for the files this returns; the computer that holds it makes the call." } };
+      s.properties = { ...(s.properties ?? {}), [field]: { type: "string", description: "A folder in the tree (home/<Environment>/…) for the files this returns; the environment that holds it makes the call." } };
       return { ...structuredClone(t), inputSchema: s };
     }),
   };
@@ -190,7 +190,7 @@ export function handedFile(c: McpContent, tmp: string | undefined, env: { win32?
   let path: string;
   try {
     const url = new URL((c as { uri: string }).uri);
-    if (url.host !== "" && url.host.toLowerCase() !== "localhost") return notSaved("a file address names this computer's own files only");
+    if (url.host !== "" && url.host.toLowerCase() !== "localhost") return notSaved("a file address names this environment's own files only");
     path = fileURLToPath(url);
   } catch {
     return notSaved("its address isn't a file path");
@@ -280,7 +280,7 @@ const moveFailure = (e: unknown): string => (e instanceof NoRoomToCopy ? e.messa
  *  build hands such a link back as it came), so it never reaches the model. */
 export function withoutFileLinks(result: McpResult): McpResult {
   if (!(result.content ?? []).some((c) => isFileLink(c))) return result;
-  return { ...result, content: result.content.map((c) => (isFileLink(c) ? notSaved("the computer that ran the tool didn't save it") : c)) };
+  return { ...result, content: result.content.map((c) => (isFileLink(c) ? notSaved("the environment that ran the tool didn't save it") : c)) };
 }
 
 /** Another computer's answer: its pictures as pictures only within the bounds this computer keeps them to here (an image type,
@@ -295,7 +295,7 @@ export function boundedImages(result: McpResult): McpResult {
       if (c.type !== "image") return c;
       const { data, mimeType } = c as { data?: unknown; mimeType?: unknown };
       const ok = typeof data === "string" && typeof mimeType === "string" && /^image\/[a-z0-9.+-]+$/i.test(mimeType) && /^[A-Za-z0-9+/=\r\n]*$/.test(data) && data.length <= left;
-      if (!ok) return { type: "text" as const, text: "(a picture in this result wasn't shown: it isn't one this computer shows, or the result's pictures are too large)" };
+      if (!ok) return { type: "text" as const, text: "(a picture in this result wasn't shown: it isn't one this environment shows, or the result's pictures are too large)" };
       left -= (data as string).length;
       return c;
     }),
@@ -320,11 +320,11 @@ async function saveHandedFilesInner(result: McpResult, folder: (() => { real: st
   for (const c of result.content ?? []) {
     const link = handed.get(c);
     if (link === undefined) {
-      out.push(isFileLink(c) ? notSaved("this computer didn't take it from a plugin's own host half") : c);
+      out.push(isFileLink(c) ? notSaved("this environment didn't take it from a plugin's own host half") : c);
       continue;
     }
     if (folder === undefined) {
-      out.push(notSaved("this computer has no folder to save it in"));
+      out.push(notSaved("this environment has no folder to save it in"));
       continue;
     }
     const saved = savedFileName(callId, i++, c);
@@ -370,7 +370,7 @@ async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: 
   // its own scratch folder, which the engine names, never a folder the model named; the fence still applies.
   const scratchOnly = as.kind === "session" && here === undefined && ownScratch;
   if (as.kind === "session" && files.length > 0 && !scratchOnly) {
-    if (here === undefined) throw new ContractError("refused", "this computer can't judge where this call's files would be saved, so none was saved");
+    if (here === undefined) throw new ContractError("refused", "this environment can't judge where this call's files would be saved, so none was saved");
     folder = typeof folderOf === "string" ? folderOf : folderOf();
     const realFolder = holder.realPathOf(folder.replace(/\/+$/, ""), as);
     const reals = [realFolder, ...files.map((c, k) => joinPath(realFolder, savedFileName(callId, k, c)))];
@@ -409,7 +409,7 @@ async function saveFilesInner(holder: LocalHolder, result: McpResult, folderOf: 
     }
     // A `file:` link nothing checked never goes on to the model.
     if (isFileLink(c)) {
-      out.push(notSaved("this computer didn't take it from a plugin's own host half"));
+      out.push(notSaved("this environment didn't take it from a plugin's own host half"));
       continue;
     }
     const file = c.type === "image" ? { data: (c as { data: string }).data, base64: true }
@@ -504,7 +504,7 @@ export class McpRouter {
     let saveTo: string | undefined;
     const self = this.#o.directory.self();
     if (placement.kind === "local") {
-      if (placement.computers.length === 0) throw new ContractError("not_installed", `${server} isn't installed on any computer`);
+      if (placement.computers.length === 0) throw new ContractError("not_installed", `${server} isn't installed on any environment`);
       if (ctx.at !== undefined) {
         if (fields.computer) delete input[fields.computer];
         const c = this.#o.directory.get(ctx.at);
@@ -514,7 +514,7 @@ export class McpRouter {
       } else if (fields.computer) {
         const named = input[fields.computer];
         delete input[fields.computer];
-        if (typeof named !== "string" || named === "") throw new ContractError("invalid", `say which computer runs this in ${fields.computer}: ${placement.computers.join(", ")}`);
+        if (typeof named !== "string" || named === "") throw new ContractError("invalid", `say which environment runs this in ${fields.computer}: ${placement.computers.join(", ")}`);
         const c = this.#o.directory.get(named);
         const name = c?.name ?? named;
         if (!placement.computers.includes(name)) throw new ContractError("invalid", `${server} isn't on ${named}; it is on ${placement.computers.join(", ")}`);
@@ -527,14 +527,14 @@ export class McpRouter {
         const folder = input[fields.saveTo];
         delete input[fields.saveTo];
         if (folder !== undefined) {
-          if (!isTreePath(folder)) throw new ContractError("invalid", `${fields.saveTo} is a folder in the tree (home/<Computer>/…)`);
+          if (!isTreePath(folder)) throw new ContractError("invalid", `${fields.saveTo} is a folder in the tree (home/<Environment>/…)`);
           saveTo = folder.replace(/\/+$/, "");
         }
       }
       target = saveTo ? this.#o.tree.resolve(saveTo).computer : self;
     }
     const c = this.#o.directory.get(target);
-    if (!c) throw new ContractError("not_found", `no computer ${target}`);
+    if (!c) throw new ContractError("not_found", `no environment ${target}`);
     if (!c.online) throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
     if (c.name === self) {
       const sessionLevel = ctx.sessionLevel;
@@ -581,7 +581,7 @@ export class McpRouter {
     // names a local session's folder), written by the engine and by no one else.
     let own: ReturnType<NonNullable<McpRouterOptions["peerFiles"]>> | undefined;
     const peerOwn = () => {
-      if (p.as.kind !== "peer" || this.#o.peerFiles === undefined) throw new ContractError("refused", "this computer has no folder for another computer's files, so none was saved");
+      if (p.as.kind !== "peer" || this.#o.peerFiles === undefined) throw new ContractError("refused", "this environment has no folder for another environment's files, so none was saved");
       return (own ??= this.#o.peerFiles(p.as.device));
     };
     const saved = await saveFiles(this.#o.holder, result, () => saveTo ?? peerOwn().folder, p.callId, p.as, undefined, false, saveTo === undefined ? (name, file) => peerOwn().write(name, file) : undefined, { inlineImages: p.images === "inline" });
@@ -599,7 +599,7 @@ const MirrorParams = z.object({ server: z.string().min(1).max(256), config: z.un
  *  own card, bound to the server and its config, whatever the levels: a server runs commands. */
 export function serveMirror(o: { transport: LinkTransport; self: () => string; mayCall: (device: string) => boolean; install?: McpInstaller; answers?: Answers; clock: { now(): number }; fence?: ActFence }): Unsubscribe {
   return o.transport.handle("mcp.mirror", async (raw, from) => {
-    if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+    if (!o.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
     const p = MirrorParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", `mcp.mirror: ${p.error.issues[0]?.message ?? "bad params"}`);
     checkActFence(o.fence, p.data.fence, "mcp.mirror", from);
@@ -636,7 +636,7 @@ export async function mirror(o: {
   for (const name of o.computers) {
     const c = o.directory.get(name);
     try {
-      if (!c) throw new ContractError("not_found", `no computer ${name}`);
+      if (!c) throw new ContractError("not_found", `no environment ${name}`);
       if (!c.online) throw new ContractError("computer_offline", `${c.name} is offline`, { computer: c.name });
       const device = o.deviceOf(c.name);
       if (!device) throw new ContractError("computer_offline", `${c.name} can't be reached`, { computer: c.name });

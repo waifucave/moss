@@ -11,6 +11,20 @@ import org.junit.Test
 
 /** What the Android side still reads from engine JSON (a card to draw, the device list), against the protocol's fixtures. */
 class DecodeTest {
+    @Test fun transientSessionLinksNeedTwoDistinctSessionEndpoints() {
+        val event = fixture("session_link")
+        assertEquals(EngineEvent.SessionLink("s_code_1", "s_code_2"), Decode.sessionLink(event))
+        assertNull(Decode.sessionLink(Decode.parse("""{"type":"session_link","from":{"end":"user"},"to":{"session":"s2"},"link":"message"}""")))
+        assertNull(Decode.sessionLink(Decode.parse("""{"type":"session_link","from":{"end":"session","session":7},"to":{"session":"s2"},"link":"spawn"}""")))
+    }
+
+    @Test fun theActivityFeedMapsOnlyKnownBotStates() {
+        val row = fixture("activity_changed")["activity"]
+        assertEquals("working", Decode.activity(row)?.mood?.name)
+        assertNull(Decode.activity(Decode.parse("""{"subject":{"kind":"sessions","id":"a"},"state":"working","since":0}""")))
+        assertNull(Decode.activity(Decode.parse("""{"subject":{"kind":"bots","id":"a"},"state":"future","since":0}""")))
+    }
+
     private fun fixture(name: String) = Decode.parse(File("../../../packages/protocol/generated/moss/fixtures/$name.json").readText())!!
 
     @Test

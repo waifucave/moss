@@ -89,7 +89,7 @@ describe("refusalOf", () => {
     }
   });
 
-  test("no refusal text says computer", () => {
+  test("no refusal text says environment", () => {
     const texts = [
       refusalOf("no", app, { title: "Usage" }),
       refusalOf("here", phone, { title: "Screen viewing" }),

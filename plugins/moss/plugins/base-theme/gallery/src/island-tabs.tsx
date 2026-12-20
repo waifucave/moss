@@ -31,7 +31,7 @@ const loaded = () => new Promise<void>((resolve) => setTimeout(resolve, 150));
 export const ISLAND_TAB_STORIES: TabStory[] = [
   {
     id: "island/open-devices",
-    title: "Open island: Devices, the computers then the phones, one row under the pointer",
+    title: "Open island: Devices, the environments then the phones, one row under the pointer",
     width: W,
     height: 220,
     render: () => (

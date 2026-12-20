@@ -189,7 +189,7 @@ export function unsafeSegment(name: string, os: Os): string | undefined {
 
 /** The one line for a command or file tool refused at or under the scratch folder's `home/` where it is held (the
  *  coordinator's ruling: said once per session, whether or not another computer is paired). */
-export const HOME_HELD_LINE = "`home/` in your scratch folder is where other computers' folders appear; only MOSS makes entries there, so nothing you run can create, change or remove anything directly in it.";
+export const HOME_HELD_LINE = "`home/` in your scratch folder is where other environments' folders appear; only MOSS makes entries there, so nothing you run can create, change or remove anything directly in it.";
 
 /** Whether a call touched the scratch folder's `home/` itself, outside every live folder the session has (`live`, the
  *  computers' names): a Bash command that names such a place (`home/…` from the scratch folder, or its absolute path),
@@ -223,7 +223,7 @@ export function leftoversLine(shown: string): string {
 
 /** The line a bot is told once when a computer's live folder can't be had (the brief's words). */
 export function unavailableLine(computer: string, why: string): string {
-  return `The live folder for ${computer} could not be made here (${why}); \`cd home/${computer}/…\` to run a command there, and the copy commands (\`cp\`, \`mv\` between home/<Computer>/ paths) still work.`;
+  return `The live folder for ${computer} could not be made here (${why}); \`cd home/${computer}/…\` to run a command there, and the copy commands (\`cp\`, \`mv\` between home/<Environment>/ paths) still work.`;
 }
 
 /** How soon after a command a live folder that ended by itself is still told as that command's (the kernel writes a
@@ -366,7 +366,7 @@ export class MountManager implements SessionMounts {
     // there was support ends now (the security review: never a mount left without what kept it safe).
     if (!("scope" in support)) {
       if (this.#saidNone !== support.none) { this.#saidNone = support.none; this.#o.log?.(`mount: no live folder on this computer: ${support.none}`); }
-      await this.#endLive("this computer can't keep a live folder now");
+      await this.#endLive("this environment can't keep a live folder now");
       // What the person can do something about (install a missing piece): each online computer unavailable with it, said
       // once, and tried again at the next command (`retry`).
       if (support.tell === true) {
@@ -377,7 +377,7 @@ export class MountManager implements SessionMounts {
     if (support.scope === "session") {
       const refused = this.#sessionRefusal();
       if (refused !== undefined && "none" in refused) {
-        await this.#endLive("this computer can't keep a live folder now");
+        await this.#endLive("this environment can't keep a live folder now");
         return [];
       }
       if (refused !== undefined) {
@@ -419,7 +419,7 @@ export class MountManager implements SessionMounts {
         if (e.state.kind === "unavailable" && e.retry) place.computers.delete(c.name);
         else return e.starting;
       }
-      const why = unsafeSegment(c.name, this.#o.os) ?? ((byFold.get(this.#fold(c.name)) ?? 0) > 1 ? "another computer's name is the same folder on this disk" : undefined);
+      const why = unsafeSegment(c.name, this.#o.os) ?? ((byFold.get(this.#fold(c.name)) ?? 0) > 1 ? "another environment's name is the same folder on this disk" : undefined);
       if (why !== undefined) { place.computers.set(c.name, { state: { kind: "unavailable", why } }); return; }
       const entry: Entry = { state: { kind: "starting" } };
       place.computers.set(c.name, entry);
@@ -485,7 +485,7 @@ export class MountManager implements SessionMounts {
   /** The paired computers or their online state changed: a mount of a computer gone or off ends; an unavailable one is
    *  tried again at the next command. */
   async computersChanged(): Promise<void> {
-    passed("live folders: computers changed");
+    passed("live folders: environments changed");
     const now = new Map(this.#o.others().map((c) => [c.name, c.online]));
     const ends: Promise<void>[] = [];
     for (const place of this.#places.values()) {
@@ -502,7 +502,7 @@ export class MountManager implements SessionMounts {
       }
     }
     await Promise.all(ends);
-    passed("live folders: computers changed, ends done");
+    passed("live folders: environments changed, ends done");
   }
 
   /** Every mount ends (this computer stops being main; the engine stops). */
@@ -770,7 +770,7 @@ export class MountManager implements SessionMounts {
         base = realpathSync.native(scratch);
       } catch { return { why: "the scratch folder isn't there" }; }
       const homeReal = join(base, "home"), pointReal = join(homeReal, computer);
-      if (!validWalkStop(pointReal)) return { why: `home/${computer} in your scratch folder has a character in its path (one of * ? [ ] { }) that the sandbox reads as a pattern, so it can't be kept apart from the sandbox's searches; rename the computer, or the folder it sits in, and the live folder comes back` };
+      if (!validWalkStop(pointReal)) return { why: `home/${computer} in your scratch folder has a character in its path (one of * ? [ ] { }) that the sandbox reads as a pattern, so it can't be kept apart from the sandbox's searches; rename the environment, or the folder it sits in, and the live folder comes back` };
       const mine = this.#o.uid;
       /** One folder below a handle: looked at and, if missing, made, through that handle; then opened and read back. */
       const below = (under: number, name: string, shown: string): { fd: number } | { why: string } => {
@@ -876,7 +876,7 @@ export class MountManager implements SessionMounts {
     const point = join(home, computer);
     // The point is named to the agent runtime as a walk stop while it is live (`HostCodeProtection.walkStops`), and the runtime takes a
     // stop only as a literal, canonical path: one with a pattern character in it can't be named, so nothing is mounted there.
-    if (!validWalkStop(point)) return { why: `home/${computer} in your scratch folder has a character in its path (one of * ? [ ] { }) that the sandbox reads as a pattern, so it can't be kept apart from the sandbox's searches; rename the computer, or the folder it sits in, and the live folder comes back` };
+    if (!validWalkStop(point)) return { why: `home/${computer} in your scratch folder has a character in its path (one of * ? [ ] { }) that the sandbox reads as a pattern, so it can't be kept apart from the sandbox's searches; rename the environment, or the folder it sits in, and the live folder comes back` };
     const parts: [string, string, boolean][] = [[home, "home/ in your scratch folder", false]];
     if (mode !== "above") parts.push([point, `home/${computer} in your scratch folder`, mode === "make"]);
     for (const [path, shown, mustBeEmpty] of parts) {

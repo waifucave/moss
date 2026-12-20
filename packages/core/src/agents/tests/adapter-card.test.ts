@@ -139,7 +139,7 @@ describe("the download card", () => {
     expect(rows["Size"]).toMatch(/under 1 MB, 2 packages/);
     expect(rows["Kept in"]).toBe(join(s.w.mossHome, "run", "agent-adapters", "@fake__claude-adapter", "1.0.0"));
     expect(rows["Runs on"]).toBe("MOSS's own runtime, never your own node");
-    expect(rows["Drives, from your computer"]).toBe("claude");
+    expect(rows["Drives, from your environment"]).toBe("claude");
     // Nothing is fetched while the card waits, and an answer that isn't the app's sealed card (a bot's) is no yes.
     await new Promise((r) => setTimeout(r, 300));
     expect(s.reg.asked).toEqual([]);
@@ -208,11 +208,11 @@ describe("the download card", () => {
     expect(adapterCards(s.w)).toEqual([]);
   });
 
-  test("no `claude` on this computer: no card, no fetch, the notice says which program is missing", async () => {
+  test("no `claude` on this environment: no card, no fetch, the notice says which program is missing", async () => {
     const s = make({ claude: false });
     await s.w.delegate("Fix the tests.", { backend: "claude-code" }).catch(() => undefined);
     const n = await waitFor(() => notification(s.w), "the notice");
-    expect(n.text).toContain("claude isn't installed on this computer");
+    expect(n.text).toContain("claude isn't installed on this environment");
     expect(adapterCards(s.w)).toEqual([]);
     expect(s.reg.asked).toEqual([]);
   });
@@ -328,7 +328,7 @@ describe("one card for the download and the start", () => {
     expect(rows["Started by"]).toBe("You");
     expect(rows["Folder"]).toBeDefined();
     expect(rows["Gets from your environment"]).toContain("PATH, HOME");
-    expect(rows["Drives, from your computer"]).toBe("claude");
+    expect(rows["Drives, from your environment"]).toBe("claude");
     expect(rows["Kept in"]).toBeUndefined();
     expect(rows["Program"]).toBeUndefined();
     expect(s.reg.asked).toEqual([]);

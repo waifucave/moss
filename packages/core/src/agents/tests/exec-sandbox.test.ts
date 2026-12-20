@@ -6,7 +6,7 @@ import { World } from "./world";
 let world: World | undefined;
 afterEach(async () => { await world?.close(); world = undefined; });
 
-test("an agent started below its computer's level draws the exec sandbox at its own level, whatever the computer's level is now", async () => {
+test("an agent started below its environment's level draws the exec sandbox at its own level, whatever the environment's level is now", async () => {
   // The session is held open (a `say` alone ends the turn, and a session whose turn ended can end before the row reads its sandbox).
   // No PATH folders from the machine running the test (its own PATH may name folders of the person's real home), as moss-code.test.ts's bot child.
   world = new World({ level: "automatic", script: [[{ say: "ready" }, { wait: true }]], pathFolders: () => [] });

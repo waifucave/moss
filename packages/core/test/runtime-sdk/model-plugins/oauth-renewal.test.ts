@@ -130,7 +130,7 @@ test("the refresh goes with the plugin's pinned fetch, the 15 s timeout and no r
   expect(TOKEN_TIMEOUT_MS).toBe(15_000);
 });
 
-test("the real refresh: a token endpoint on this computer is reached only when the plugin's OK names it with its port; a redirect is never followed; nothing is signed out for either", async () => {
+test("the real refresh: a token endpoint on this environment is reached only when the plugin's OK names it with its port; a redirect is never followed; nothing is signed out for either", async () => {
   let hits = 0;
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => {
     hits += 1;

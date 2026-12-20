@@ -16,6 +16,9 @@ import { botChildFor } from "../bot-child";
 import { MOSS_CODE_ID, MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 import { IN_PROCESS_BACKEND_ID, inProcessAgentBackend } from "../../runtime-sdk/turn-loop/subagent-backend";
 import { agentMethods } from "../rpc";
+import { agentPluginTools } from "../plugin-reach";
+import { InvocationTable } from "../../plugin-host/invocations";
+import { startBackground } from "../../plugin-host/background";
 import { waitFor, World, type WorldOptions } from "./world";
 
 setDefaultTimeout(60_000);
@@ -67,6 +70,37 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
 const notification = (w: World) => w.parentInputs("task-notification")[0]?.input as { stopReason?: string; text?: string } | undefined;
 
 describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
+  test("a coding session's plugin child uses the bridge judge and reports to that session", async () => {
+    const judged: string[] = [];
+    const table = new InvocationTable();
+    const tools = agentPluginTools({
+      registry: { get: () => undefined, list: () => [], entries: () => [], points: () => [] } as never,
+      servers: () => [{ server: "charts", plugin: "charts", tools: ["Start", "Lookup"].map((name) => ({ name, inputSchema: { type: "object" as const }, load: "preload" as const })) }],
+      judge: async (_s, _ctx, c) => { judged.push(c.served); return { allowed: true, input: c.input }; },
+      runner: { run: async (server, tool, _input, c) => {
+        const id = crypto.randomUUID();
+        const close = table.open(id, { pluginId: "charts", server, tool, caller: c.as });
+        try {
+          const text = tool === "Start" ? startBackground(table.infoFor("charts", id)!, {
+            tools: ["mcp__charts__Lookup"], prompt: "CALL mcp__charts__Lookup {}",
+          }).taskId : "recorded chart";
+          return { result: { content: [{ type: "text", text }] }, computer: "Studio" };
+        } finally { close(); }
+      } },
+    });
+    const w = make(spawn, { pluginTools: tools });
+    const r = await w.manager.start({
+      caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: `CALL mcp__${BRIDGE}__charts__Start {}`, model: MODEL,
+    });
+    const wake = await waitFor(() => w.host.history(r.sessionId).flatMap((record) =>
+      record.type === "input" && record.input.from === "task" ? [record.input] : [])[0], "the child's notification");
+    expect(judged).toEqual(["mcp__charts__Start", "mcp__charts__Lookup"]);
+    expect(wake.status).toBe("completed");
+    expect(wake.text).toContain("recorded chart");
+    expect(wake.text).toContain(wake.task + ".md");
+  });
+
   test("a delegation runs in its root; a write asks through ACP and the level; the bot gets the report", async () => {
     const w = make(spawn);
     const file = join(w.project, "fixed.txt");
@@ -85,7 +119,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(transcript).toContain("moss-code");
   });
 
-  test("a MOSS coding session records how it picks its computer when it is first made, and, attached, where it starts: its delegating bot's computer", async () => {
+  test("a MOSS coding session records how it picks its environment when it is first made, and, attached, where it starts: its delegating bot's environment", async () => {
     const attached = make(spawn, { durableHost: true, shellMode: () => "attached", attachedOf: (session) => (session === "s_alpha" ? "dev_beta_0000" : undefined) });
     const r = await attached.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "A", prompt: "hello", model: MODEL });
     expect(attached.host.get(r.sessionId)).toMatchObject({ shellMode: "attached", attachedComputer: "dev_beta_0000" });
@@ -204,7 +238,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     for (const fn of listeners) fn();
   }, 60_000);
 
-  test("it lists as an ACP backend of this computer, sandboxed, at the SDK's version", async () => {
+  test("it lists as an ACP backend of this environment, sandboxed, at the SDK's version", async () => {
     const w = make(spawn);
     const methods = agentMethods({ manager: w.manager, backends: () => [new MossCodeBackend({ clock: { now: () => 0 } as never, defaultModel: () => MODEL, baseOptions: baseOptionsFor(w.mossHome, spawn), sandboxReady: SANDBOX_READY })], computer: "Studio", localDevice: () => "a".repeat(32) });
     const view = (await methods["agent.backends"]!({}, { caller: { kind: "user", client: "app" } })) as { backends: Record<string, unknown>[] };

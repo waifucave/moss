@@ -76,7 +76,7 @@ export class KnownAddresses {
         }
       }
     } catch (e) {
-      if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") log?.(`[links] the recorded addresses of the paired computers couldn't be read (${e instanceof Error ? e.message : String(e)}); starting with none`);
+      if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") log?.(`[links] the recorded addresses of the paired environments couldn't be read (${e instanceof Error ? e.message : String(e)}); starting with none`);
     }
     if (pruned) book.#save();
     return book;
@@ -112,7 +112,7 @@ export class KnownAddresses {
     try {
       writeJsonFile(this.#file, { version: 1, devices } satisfies FileShape);
     } catch (e) {
-      this.#log?.(`[links] the paired computers' addresses couldn't be kept for the next start: ${e instanceof Error ? e.message : String(e)}`);
+      this.#log?.(`[links] the paired environments' addresses couldn't be kept for the next start: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 }

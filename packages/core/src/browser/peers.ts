@@ -52,7 +52,7 @@ const METHODS = ["browser.tabs", "browser.open", "browser.close", "browser.navig
 
 function asOf(caller: BrowserCaller): As {
   if (caller.kind !== "agent") {
-    throw new BrowserError("not_yours", "another computer's tabs are reachable only from a session (a bot's, or a coding session), never as the person or a plugin's own code");
+    throw new BrowserError("not_yours", "another environment's tabs are reachable only from a session (a bot's, or a coding session), never as the person or a plugin's own code");
   }
   return { ...(caller.session !== undefined ? { session: caller.session } : {}), ...(caller.bot !== undefined ? { bot: caller.bot } : {}) };
 }
@@ -103,7 +103,7 @@ export function serveBrowserPeers(o: { service: BrowserService; peers: BrowserPe
     void t.connect(device).then((l: Link) => l.notify(method, params, { priority: "tokens" }), () => undefined);
   };
   const guard = (from: string) => {
-    if (!o.peers.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+    if (!o.peers.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
   };
   const handle = (method: (typeof METHODS)[number], fn: (p: Record<string, unknown>, caller: BrowserCaller, from: string) => unknown) => {
     offs.push(t.handle(method, async (raw, from) => {
@@ -129,8 +129,8 @@ export function serveBrowserPeers(o: { service: BrowserService; peers: BrowserPe
   // bot's or session's own partition passes (nothing it does reaches a file or a command).
   const mayAct = (what: string) => {
     const level = o.peers.level?.() ?? "ask";
-    if (level === "read-only") throw new BrowserError("read_only", `this computer is read-only: another computer's session may only look at its tabs, not ${what}`);
-    if (level === "ask") throw new BrowserError("needs_ok", `this computer asks before anything acts, and its card can't be shown for another computer's session yet: ${what} needs the person's OK here`);
+    if (level === "read-only") throw new BrowserError("read_only", `this environment is read-only: another environment's session may only look at its tabs, not ${what}`);
+    if (level === "ask") throw new BrowserError("needs_ok", `this environment asks before anything acts, and its card can't be shown for another environment's session yet: ${what} needs the person's OK here`);
   };
   /** A session's tabs here are its (device, session) pair's own. */
   const ownerFor = (raw: unknown, from: string): TabOwner | undefined => {
@@ -144,7 +144,7 @@ export function serveBrowserPeers(o: { service: BrowserService; peers: BrowserPe
     return { tabs: o.service.tabs(caller, owner !== undefined ? { owner } : {}) };
   });
   handle("browser.open", async (p, caller, from) => {
-    if (p["show"] !== undefined) throw new BrowserError("not_yours", "a tab on another computer is shown only in that computer's app; watch it as a stream");
+    if (p["show"] !== undefined) throw new BrowserError("not_yours", "a tab on another environment is shown only in that environment's app; watch it as a stream");
     mayAct("opening a tab");
     const tab = await o.service.open(caller, { owner: ownerFor(p["owner"], from)!, ...(typeof p["url"] === "string" ? { url: p["url"] } : {}) });
     follow(from, tab.id);
@@ -374,7 +374,7 @@ export class RemoteBrowsers {
 
   private where(computer: string): { device: string } {
     const c = this.peers.computer(computer);
-    if (c === undefined) throw new BrowserError("no_computer", `there's no computer called ${computer.slice(0, 128)} among yours`);
+    if (c === undefined) throw new BrowserError("no_computer", `there's no environment called ${computer.slice(0, 128)} among yours`);
     if (!c.online) throw new BrowserError("computer_offline", `${computer} is offline, so its browser can't be reached; try again when it's back`);
     return c;
   }

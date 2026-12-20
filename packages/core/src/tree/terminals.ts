@@ -95,11 +95,11 @@ const HERE: Owner = { device: null };
 const owns = (t: Open, o: Owner) => (o.device === null && t.device === null) || (t.device === o.device && t.session === o.session);
 
 /** Why a paste of several lines wasn't pasted, for the terminal panel to show (never dropped silently). */
-export const PASTE_CANT_ASK = "Nothing was pasted: a paste of several lines needs your OK, and this computer can't ask for it yet. Paste one line at a time.";
+export const PASTE_CANT_ASK = "Nothing was pasted: a paste of several lines needs your OK, and this environment can't ask for it yet. Paste one line at a time.";
 export const PASTE_NOT_CONFIRMED = "Nothing was pasted: the paste of several lines wasn't confirmed.";
 /** A paste whose card was taken down before its answer counted (the terminal closed, the link to the calling computer
  *  was lost, or the caller cancelled): nothing is pasted, a late yes included. */
-export const PASTE_WITHDRAWN = "Nothing was pasted: the paste's card was withdrawn (its terminal closed, the other computer's link was lost, or the paste was cancelled).";
+export const PASTE_WITHDRAWN = "Nothing was pasted: the paste's card was withdrawn (its terminal closed, the other environment's link was lost, or the paste was cancelled).";
 
 /** Said once in the engine's log when a Windows terminal runs its shell on pipes instead of a pseudo-console. */
 export const PIPES_NOTE = "[terminal] a Windows terminal runs its shell on pipes, without a pseudo-console (no colours, cursor control or interactive programs)";
@@ -449,7 +449,7 @@ export function serveTerminals(o: {
   const t = o.transport;
   const offs: Unsubscribe[] = [];
   const guard = (from: string) => {
-    if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
+    if (!o.mayCall(from)) throw new ContractError("refused", "this environment isn't paired with yours");
   };
   offs.push(t.handle("terminal.open", async (raw, from) => {
     guard(from);
@@ -458,7 +458,7 @@ export function serveTerminals(o: {
     // Stamped as tool.run is (review N2): a peer, for the session it names, fenced at the folder.
     const as: Caller = { kind: "peer", device: from, ...(p.session ? { sessionId: p.session } : {}) };
     // At most `TERMINALS_PER_DEVICE` open for one computer here (#177's review).
-    if (o.terminals.countFor(from) >= TERMINALS_PER_DEVICE) throw new ContractError("refused", `your computer already has ${TERMINALS_PER_DEVICE} terminals open here`);
+    if (o.terminals.countFor(from) >= TERMINALS_PER_DEVICE) throw new ContractError("refused", `your environment already has ${TERMINALS_PER_DEVICE} terminals open here`);
     const real = await o.holder.realFolder(p.cwd, { as });
     // An interactive shell has nothing for a reviewer to read: below `automatic` it takes the user's answer.
     await judgePeer({
@@ -554,7 +554,7 @@ export class TerminalRouter {
    *  is who asked: the user's app, or a layer with the `terminal` capability, which a computer at read-only refuses. */
   async open(p: { computer: string; cwd?: string; cols: number; rows: number; session?: string; answer?: SignedCardAnswer; origin?: TurnOrigin }, as: Caller = { kind: "user", client: "app" }): Promise<{ terminalId: string }> {
     const where = this.#o.computer(p.computer);
-    if (!where) throw new ContractError("not_found", `no computer ${p.computer}`);
+    if (!where) throw new ContractError("not_found", `no environment ${p.computer}`);
     if (!where.online) throw new ContractError("computer_offline", `${where.computer} is offline`, { computer: where.computer });
     const cwd = p.cwd ?? `home/${where.computer}`;
     // A terminal is the person's own shell, outside every sandbox (lane XC's C, the review's last items): a session

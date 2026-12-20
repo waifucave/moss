@@ -103,7 +103,7 @@ class LargestTextLayoutTest(private val dark: Boolean) {
         val list = compose.onNodeWithTag("conversation-list").fetchSemanticsNode()
         val lastBottom = list.children.maxByOrNull { it.boundsInRoot.bottom }!!.boundsInRoot.bottom
         val composerTop = compose.onNodeWithTag("composer-area").fetchSemanticsNode().boundsInRoot.top
-        val barTop = compose.onNodeWithTag("tab-bar").fetchSemanticsNode().boundsInRoot.top
+        val barTop = compose.onNodeWithTag("phone-tabs").fetchSemanticsNode().boundsInRoot.top
         return Triple(lastBottom, composerTop, barTop)
     }
 

@@ -5,21 +5,22 @@ import com.waifucave.moss.phone.ui.ReplyStyle
 import com.waifucave.moss.phone.ui.openui.VisualWidth
 import org.junit.Assert.*
 import org.junit.Test
+import androidx.compose.ui.unit.dp
 
-/** MOSS Code's answers run full width with no bubble; a card for a table or chart takes the column, a form a readable width, any other its content. MOSS keeps its bubbles. */
+/** MOSS Code's answers run in a full-width bubble; a card for a table or chart takes the column, a form a readable width, any other its content. MOSS keeps its bubbles. */
 class ReplyWidthTest {
-    @Test fun aCodingSessionRunsFullWidthWithNoBubbleAndABotKeepsItsBubble() {
+    @Test fun bothUseBubblesWithDifferentWidths() {
         assertEquals(ReplyStyle.FullWidth, ReplyStyle.of(ConversationKind.codingSession))
-        assertFalse(ReplyStyle.FullWidth.hasBubble)
+        assertTrue(ReplyStyle.FullWidth.hasBubble)
         assertEquals(ReplyStyle.Bubbles, ReplyStyle.of(ConversationKind.bot))
         assertTrue(ReplyStyle.Bubbles.hasBubble)
     }
 
-    @Test fun theBubbleLeavesItsRoomAndFullWidthLeavesNone() {
-        assertEquals(64f, ReplyStyle.Bubbles.trailingInset(hasBlocks = false).value, 0f)
-        assertEquals(16f, ReplyStyle.Bubbles.trailingInset(hasBlocks = true).value, 0f)
-        assertEquals(0f, ReplyStyle.FullWidth.trailingInset(hasBlocks = false).value, 0f)
-        assertEquals(0f, ReplyStyle.FullWidth.trailingInset(hasBlocks = true).value, 0f)
+    @Test fun proseHasAPageRelativeCapAndWideBlocksHaveBothMarginsOnly() {
+        assertEquals(280.16f, ReplyStyle.Bubbles.proseWidth(412.dp, false).value, .01f)
+        assertEquals(368.dp, ReplyStyle.Bubbles.proseWidth(412.dp, true))
+        assertEquals(368.dp, ReplyStyle.FullWidth.proseWidth(412.dp, false))
+        assertEquals(368.dp, ReplyStyle.FullWidth.proseWidth(412.dp, true))
     }
 
     @Test fun aTableOrAChartTakesTheWholeColumn() {

@@ -585,7 +585,7 @@ export class StdioMcpLauncher {
     c.times = [...c.times.filter((t) => now - t < STDIO_MCP_CRASH_WINDOW_MS), now];
     if (c.times.length >= STDIO_MCP_CRASHES_TO_STOP) c.stopped = `it crashed ${c.times.length} times in 10 minutes (last: ${reason})`;
     this.#crashes.set(r.pluginId, c);
-    this.#o.log?.(`stdio MCP ${r.pluginId}/${r.server}: crashed (${reason})${c.stopped === undefined ? "" : `; the plugin stopped on this computer`}`);
+    this.#o.log?.(`stdio MCP ${r.pluginId}/${r.server}: crashed (${reason})${c.stopped === undefined ? "" : `; the plugin stopped on this environment`}`);
   }
 
   /** Signals `child`'s group (its tree on Windows). Only while it runs, unless `afterExit` (the sweep right after its

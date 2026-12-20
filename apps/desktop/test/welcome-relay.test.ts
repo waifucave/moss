@@ -14,7 +14,7 @@ afterAll(async () => {
 const wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
 describe("the guide's relay page", () => {
-  test("from the done step: n0's relays by default, an installed relay plugin not offered, a server of your own saved, back to the done step", async () => {
+  test("from the provider step: n0's relays by default, an installed relay plugin not offered, a server of your own saved, back to the provider step", async () => {
     const host = document.createElement("div");
     host.id = "moss-page";
     document.body.append(host);
@@ -38,11 +38,6 @@ describe("the guide's relay page", () => {
     const t = (key: string) => key;
     await showWelcome(host, t as never, call as never, () => {});
     await wait();
-    (host.querySelector("[data-moss-welcome=next]") as HTMLButtonElement).click();
-    await wait();
-    (host.querySelector("[data-moss-welcome=next]") as HTMLButtonElement).click();
-    await wait();
-    expect(host.querySelector("[data-moss-welcome-step=done]")).not.toBeNull();
     (host.querySelector("[data-moss-welcome=relay]") as HTMLButtonElement).click();
     await wait();
     expect(host.querySelector("[data-moss-welcome-step=relay]")).not.toBeNull();
@@ -69,14 +64,14 @@ describe("the guide's relay page", () => {
     await wait();
     expect(sets.at(-1)).toEqual({ mode: "custom", url: "https://relay.example.test" });
     expect(host.querySelector(".moss-page__status")?.textContent).toBe("welcome.relay-saved");
-    // No relay, then Back to the done step.
+    // No relay, then Back to the provider step.
     radio("off").click();
     save().click();
     await wait();
     expect(kept).toEqual({ mode: "off" });
     (host.querySelector("[data-moss-welcome=back]") as HTMLButtonElement).click();
     await wait();
-    expect(host.querySelector("[data-moss-welcome-step=done]")).not.toBeNull();
+    expect(host.querySelector("[data-moss-welcome-step=providers]")).not.toBeNull();
   });
 
   test("the page's calls reach the engine's relay methods, and only with a known mode", async () => {

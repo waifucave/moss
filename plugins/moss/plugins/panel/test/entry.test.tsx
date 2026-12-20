@@ -55,7 +55,7 @@ describe("the session column", () => {
   test("a coding session's: its agents, where it runs, context, connectors, outputs and changes", async () => {
     const { core, routes, opened } = mount((navigate, open) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate, onOpenAgent: open }} />);
     await act(() => settle());
-    expect(screen.getByText("This computer")).toBeTruthy();
+    expect(screen.getByText("This environment")).toBeTruthy();
     expect(screen.getByText("Level: Ask before risky actions")).toBeTruthy();
     expect(screen.getByText("moss · ~/projects")).toBeTruthy();
     expect(screen.getByRole("meter", { name: "20% of the context used" })).toBeTruthy();

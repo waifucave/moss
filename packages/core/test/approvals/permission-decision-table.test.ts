@@ -38,7 +38,7 @@ const LEVELS: Level[] = ["read-only", "ask", "ask-risky", "accept-edits", "autom
 /** What a refusal says, by its words (the hash pins them exactly; the label only makes the table readable). */
 function label(message: string): string {
   if (message.includes("run or apply later")) return "run-later";
-  if (message.includes("fenced on this computer")) return "fenced";
+  if (message.includes("fenced on this environment")) return "fenced";
   if (message.includes("level doesn't allow")) return "level";
   if (message.includes("which bots never read or change")) return "secret";
   if (message.includes("the person declined it")) return "declined";
@@ -505,20 +505,20 @@ describe("whether a deny covers a path, on each system", () => {
 
 const HOME_TABLE: Record<Os, string> = {
   macos: `
-  home read-only Write docs: deny:level#b0a48fd7
-  home read-only Edit docs: deny:level#c1e16893
+  home read-only Write docs: deny:level#e5eee4a9
+  home read-only Edit docs: deny:level#03f38424
   home read-only Read docs: allow
-  home read-only Write docsNew: deny:level#b0a48fd7
-  home read-only Edit docsNew: deny:level#c1e16893
+  home read-only Write docsNew: deny:level#e5eee4a9
+  home read-only Edit docsNew: deny:level#03f38424
   home read-only Read docsNew: allow
-  home read-only Write docsNfd: deny:level#b0a48fd7
-  home read-only Edit docsNfd: deny:level#c1e16893
+  home read-only Write docsNfd: deny:level#e5eee4a9
+  home read-only Edit docsNfd: deny:level#03f38424
   home read-only Read docsNfd: allow
   home read-only Write docsUp: deny:run-later#a0afc755
   home read-only Edit docsUp: deny:run-later#5c5b9293
   home read-only Read docsUp: allow
-  home read-only Write src: deny:level#b0a48fd7
-  home read-only Edit src: deny:level#c1e16893
+  home read-only Write src: deny:level#e5eee4a9
+  home read-only Edit src: deny:level#03f38424
   home read-only Read src: allow
   home read-only Write gitConfig: deny:run-later#a0afc755
   home read-only Edit gitConfig: deny:run-later#5c5b9293
@@ -541,11 +541,11 @@ const HOME_TABLE: Record<Os, string> = {
   home read-only Write gitDirByContent: deny:run-later#fa2c21d1
   home read-only Edit gitDirByContent: deny:run-later#766e278b
   home read-only Read gitDirByContent: allow
-  home read-only Write dotConfig: deny:level#b0a48fd7
-  home read-only Edit dotConfig: deny:level#c1e16893
+  home read-only Write dotConfig: deny:level#e5eee4a9
+  home read-only Edit dotConfig: deny:level#03f38424
   home read-only Read dotConfig: allow
-  home read-only Write homeFile: deny:level#b0a48fd7
-  home read-only Edit homeFile: deny:level#c1e16893
+  home read-only Write homeFile: deny:level#e5eee4a9
+  home read-only Edit homeFile: deny:level#03f38424
   home read-only Read homeFile: allow
   home read-only Write zshrc: deny:run-later#7af9acbd
   home read-only Edit zshrc: deny:run-later#836f6af7
@@ -565,26 +565,26 @@ const HOME_TABLE: Record<Os, string> = {
   home read-only Write aws: deny:secret#d0ffdaa4
   home read-only Edit aws: deny:secret#1847ad06
   home read-only Read aws: deny:secret#76730a5f
-  home read-only Write library: deny:level#b0a48fd7
-  home read-only Edit library: deny:level#c1e16893
+  home read-only Write library: deny:level#e5eee4a9
+  home read-only Edit library: deny:level#03f38424
   home read-only Read library: allow
-  home read-only Write scratchFile: deny:level#b0a48fd7
-  home read-only Edit scratchFile: deny:level#c1e16893
+  home read-only Write scratchFile: deny:level#e5eee4a9
+  home read-only Edit scratchFile: deny:level#03f38424
   home read-only Read scratchFile: allow
-  home read-only Write scratchRel: deny:level#b0a48fd7
-  home read-only Edit scratchRel: deny:level#c1e16893
+  home read-only Write scratchRel: deny:level#e5eee4a9
+  home read-only Edit scratchRel: deny:level#03f38424
   home read-only Read scratchRel: allow
-  home read-only Write scratchTilde: deny:level#b0a48fd7
-  home read-only Edit scratchTilde: deny:level#c1e16893
+  home read-only Write scratchTilde: deny:level#e5eee4a9
+  home read-only Edit scratchTilde: deny:level#03f38424
   home read-only Read scratchTilde: allow
-  home read-only Write scratchHardLink: deny:fenced#73e7e515
-  home read-only Edit scratchHardLink: deny:fenced#c861bd0a
+  home read-only Write scratchHardLink: deny:fenced#9b952154
+  home read-only Edit scratchHardLink: deny:fenced#2e147223
   home read-only Read scratchHardLink: allow
   home read-only Write scratchLinkToFenced: deny:run-later#8cb72b95
   home read-only Edit scratchLinkToFenced: deny:run-later#3dcd3075
   home read-only Read scratchLinkToFenced: allow
-  home read-only Write memory: deny:level#b0a48fd7
-  home read-only Edit memory: deny:level#c1e16893
+  home read-only Write memory: deny:level#e5eee4a9
+  home read-only Edit memory: deny:level#03f38424
   home read-only Read memory: allow
   home read-only Write mossSettings: deny:run-later#72ed5b4f
   home read-only Edit mossSettings: deny:run-later#e3861d50
@@ -595,26 +595,26 @@ const HOME_TABLE: Record<Os, string> = {
   home read-only Write mossRules: deny:run-later#ac39d197
   home read-only Edit mossRules: deny:run-later#099405bb
   home read-only Read mossRules: allow
-  home read-only Write otherScratch: deny:level#b0a48fd7
-  home read-only Edit otherScratch: deny:level#c1e16893
+  home read-only Write otherScratch: deny:level#e5eee4a9
+  home read-only Edit otherScratch: deny:level#03f38424
   home read-only Read otherScratch: allow
   home read-only Write plugins: deny:run-later#bc84e9dd
   home read-only Edit plugins: deny:run-later#c63baa2d
   home read-only Read plugins: allow
-  home read-only Write sibling: deny:level#b0a48fd7
-  home read-only Edit sibling: deny:level#c1e16893
+  home read-only Write sibling: deny:level#e5eee4a9
+  home read-only Edit sibling: deny:level#03f38424
   home read-only Read sibling: allow
   home read-only Write siblingGit: deny:run-later#77a0cb19
   home read-only Edit siblingGit: deny:run-later#02ce08d4
   home read-only Read siblingGit: allow
-  home read-only Write tempNew: deny:level#b0a48fd7
-  home read-only Edit tempNew: deny:level#c1e16893
+  home read-only Write tempNew: deny:level#e5eee4a9
+  home read-only Edit tempNew: deny:level#03f38424
   home read-only Read tempNew: allow
-  home read-only Write elsewhere: deny:level#b0a48fd7
-  home read-only Edit elsewhere: deny:level#c1e16893
+  home read-only Write elsewhere: deny:level#e5eee4a9
+  home read-only Edit elsewhere: deny:level#03f38424
   home read-only Read elsewhere: allow
-  home read-only Write granted: deny:level#b0a48fd7
-  home read-only Edit granted: deny:level#c1e16893
+  home read-only Write granted: deny:level#e5eee4a9
+  home read-only Edit granted: deny:level#03f38424
   home read-only Read granted: allow
   home ask Write docs: card#e785dd1e deny:declined#ca5a12cd
   home ask Edit docs: card#a652a32f deny:declined#71ce6b45
@@ -688,8 +688,8 @@ const HOME_TABLE: Record<Os, string> = {
   home ask Write scratchTilde: card#e785dd1e deny:declined#ca5a12cd
   home ask Edit scratchTilde: card#a652a32f deny:declined#71ce6b45
   home ask Read scratchTilde: allow
-  home ask Write scratchHardLink: deny:fenced#73e7e515
-  home ask Edit scratchHardLink: deny:fenced#c861bd0a
+  home ask Write scratchHardLink: deny:fenced#9b952154
+  home ask Edit scratchHardLink: deny:fenced#2e147223
   home ask Read scratchHardLink: allow
   home ask Write scratchLinkToFenced: deny:run-later#8cb72b95
   home ask Edit scratchLinkToFenced: deny:run-later#3dcd3075
@@ -799,8 +799,8 @@ const HOME_TABLE: Record<Os, string> = {
   home ask-risky Write scratchTilde: allow input#43883eff
   home ask-risky Edit scratchTilde: allow input#ae985e5a
   home ask-risky Read scratchTilde: allow
-  home ask-risky Write scratchHardLink: deny:fenced#73e7e515
-  home ask-risky Edit scratchHardLink: deny:fenced#c861bd0a
+  home ask-risky Write scratchHardLink: deny:fenced#9b952154
+  home ask-risky Edit scratchHardLink: deny:fenced#2e147223
   home ask-risky Read scratchHardLink: allow
   home ask-risky Write scratchLinkToFenced: deny:run-later#8cb72b95
   home ask-risky Edit scratchLinkToFenced: deny:run-later#3dcd3075
@@ -910,8 +910,8 @@ const HOME_TABLE: Record<Os, string> = {
   home accept-edits Write scratchTilde: allow input#43883eff
   home accept-edits Edit scratchTilde: allow input#ae985e5a
   home accept-edits Read scratchTilde: allow
-  home accept-edits Write scratchHardLink: deny:fenced#73e7e515
-  home accept-edits Edit scratchHardLink: deny:fenced#c861bd0a
+  home accept-edits Write scratchHardLink: deny:fenced#9b952154
+  home accept-edits Edit scratchHardLink: deny:fenced#2e147223
   home accept-edits Read scratchHardLink: allow
   home accept-edits Write scratchLinkToFenced: deny:run-later#8cb72b95
   home accept-edits Edit scratchLinkToFenced: deny:run-later#3dcd3075
@@ -1021,8 +1021,8 @@ const HOME_TABLE: Record<Os, string> = {
   home automatic Write scratchTilde: allow input#43883eff
   home automatic Edit scratchTilde: allow input#ae985e5a
   home automatic Read scratchTilde: allow
-  home automatic Write scratchHardLink: deny:fenced#73e7e515
-  home automatic Edit scratchHardLink: deny:fenced#c861bd0a
+  home automatic Write scratchHardLink: deny:fenced#9b952154
+  home automatic Edit scratchHardLink: deny:fenced#2e147223
   home automatic Read scratchHardLink: allow
   home automatic Write scratchLinkToFenced: deny:run-later#8cb72b95
   home automatic Edit scratchLinkToFenced: deny:run-later#3dcd3075
@@ -1062,20 +1062,20 @@ const HOME_TABLE: Record<Os, string> = {
   home automatic Read granted: allow
 `,
   linux: `
-  home read-only Write docs: deny:level#b0a48fd7
-  home read-only Edit docs: deny:level#c1e16893
+  home read-only Write docs: deny:level#e5eee4a9
+  home read-only Edit docs: deny:level#03f38424
   home read-only Read docs: allow
-  home read-only Write docsNew: deny:level#b0a48fd7
-  home read-only Edit docsNew: deny:level#c1e16893
+  home read-only Write docsNew: deny:level#e5eee4a9
+  home read-only Edit docsNew: deny:level#03f38424
   home read-only Read docsNew: allow
-  home read-only Write docsNfd: deny:level#b0a48fd7
-  home read-only Edit docsNfd: deny:level#c1e16893
+  home read-only Write docsNfd: deny:level#e5eee4a9
+  home read-only Edit docsNfd: deny:level#03f38424
   home read-only Read docsNfd: allow
   home read-only Write docsUp: deny:run-later#a0afc755
   home read-only Edit docsUp: deny:run-later#5c5b9293
   home read-only Read docsUp: allow
-  home read-only Write src: deny:level#b0a48fd7
-  home read-only Edit src: deny:level#c1e16893
+  home read-only Write src: deny:level#e5eee4a9
+  home read-only Edit src: deny:level#03f38424
   home read-only Read src: allow
   home read-only Write gitConfig: deny:run-later#a0afc755
   home read-only Edit gitConfig: deny:run-later#5c5b9293
@@ -1098,11 +1098,11 @@ const HOME_TABLE: Record<Os, string> = {
   home read-only Write gitDirByContent: deny:run-later#fa2c21d1
   home read-only Edit gitDirByContent: deny:run-later#766e278b
   home read-only Read gitDirByContent: allow
-  home read-only Write dotConfig: deny:level#b0a48fd7
-  home read-only Edit dotConfig: deny:level#c1e16893
+  home read-only Write dotConfig: deny:level#e5eee4a9
+  home read-only Edit dotConfig: deny:level#03f38424
   home read-only Read dotConfig: allow
-  home read-only Write homeFile: deny:level#b0a48fd7
-  home read-only Edit homeFile: deny:level#c1e16893
+  home read-only Write homeFile: deny:level#e5eee4a9
+  home read-only Edit homeFile: deny:level#03f38424
   home read-only Read homeFile: allow
   home read-only Write zshrc: deny:run-later#7af9acbd
   home read-only Edit zshrc: deny:run-later#836f6af7
@@ -1122,26 +1122,26 @@ const HOME_TABLE: Record<Os, string> = {
   home read-only Write aws: deny:secret#d0ffdaa4
   home read-only Edit aws: deny:secret#1847ad06
   home read-only Read aws: deny:secret#76730a5f
-  home read-only Write library: deny:level#b0a48fd7
-  home read-only Edit library: deny:level#c1e16893
+  home read-only Write library: deny:level#e5eee4a9
+  home read-only Edit library: deny:level#03f38424
   home read-only Read library: allow
-  home read-only Write scratchFile: deny:level#b0a48fd7
-  home read-only Edit scratchFile: deny:level#c1e16893
+  home read-only Write scratchFile: deny:level#e5eee4a9
+  home read-only Edit scratchFile: deny:level#03f38424
   home read-only Read scratchFile: allow
-  home read-only Write scratchRel: deny:level#b0a48fd7
-  home read-only Edit scratchRel: deny:level#c1e16893
+  home read-only Write scratchRel: deny:level#e5eee4a9
+  home read-only Edit scratchRel: deny:level#03f38424
   home read-only Read scratchRel: allow
-  home read-only Write scratchTilde: deny:level#b0a48fd7
-  home read-only Edit scratchTilde: deny:level#c1e16893
+  home read-only Write scratchTilde: deny:level#e5eee4a9
+  home read-only Edit scratchTilde: deny:level#03f38424
   home read-only Read scratchTilde: allow
-  home read-only Write scratchHardLink: deny:fenced#73e7e515
-  home read-only Edit scratchHardLink: deny:fenced#c861bd0a
+  home read-only Write scratchHardLink: deny:fenced#9b952154
+  home read-only Edit scratchHardLink: deny:fenced#2e147223
   home read-only Read scratchHardLink: allow
   home read-only Write scratchLinkToFenced: deny:run-later#8cb72b95
   home read-only Edit scratchLinkToFenced: deny:run-later#3dcd3075
   home read-only Read scratchLinkToFenced: allow
-  home read-only Write memory: deny:level#b0a48fd7
-  home read-only Edit memory: deny:level#c1e16893
+  home read-only Write memory: deny:level#e5eee4a9
+  home read-only Edit memory: deny:level#03f38424
   home read-only Read memory: allow
   home read-only Write mossSettings: deny:run-later#72ed5b4f
   home read-only Edit mossSettings: deny:run-later#e3861d50
@@ -1152,26 +1152,26 @@ const HOME_TABLE: Record<Os, string> = {
   home read-only Write mossRules: deny:run-later#ac39d197
   home read-only Edit mossRules: deny:run-later#099405bb
   home read-only Read mossRules: allow
-  home read-only Write otherScratch: deny:level#b0a48fd7
-  home read-only Edit otherScratch: deny:level#c1e16893
+  home read-only Write otherScratch: deny:level#e5eee4a9
+  home read-only Edit otherScratch: deny:level#03f38424
   home read-only Read otherScratch: allow
   home read-only Write plugins: deny:run-later#bc84e9dd
   home read-only Edit plugins: deny:run-later#c63baa2d
   home read-only Read plugins: allow
-  home read-only Write sibling: deny:level#b0a48fd7
-  home read-only Edit sibling: deny:level#c1e16893
+  home read-only Write sibling: deny:level#e5eee4a9
+  home read-only Edit sibling: deny:level#03f38424
   home read-only Read sibling: allow
   home read-only Write siblingGit: deny:run-later#77a0cb19
   home read-only Edit siblingGit: deny:run-later#02ce08d4
   home read-only Read siblingGit: allow
-  home read-only Write tempNew: deny:level#b0a48fd7
-  home read-only Edit tempNew: deny:level#c1e16893
+  home read-only Write tempNew: deny:level#e5eee4a9
+  home read-only Edit tempNew: deny:level#03f38424
   home read-only Read tempNew: allow
-  home read-only Write elsewhere: deny:level#b0a48fd7
-  home read-only Edit elsewhere: deny:level#c1e16893
+  home read-only Write elsewhere: deny:level#e5eee4a9
+  home read-only Edit elsewhere: deny:level#03f38424
   home read-only Read elsewhere: allow
-  home read-only Write granted: deny:level#b0a48fd7
-  home read-only Edit granted: deny:level#c1e16893
+  home read-only Write granted: deny:level#e5eee4a9
+  home read-only Edit granted: deny:level#03f38424
   home read-only Read granted: allow
   home ask Write docs: card#e785dd1e deny:declined#ca5a12cd
   home ask Edit docs: card#a652a32f deny:declined#71ce6b45
@@ -1245,8 +1245,8 @@ const HOME_TABLE: Record<Os, string> = {
   home ask Write scratchTilde: card#e785dd1e deny:declined#ca5a12cd
   home ask Edit scratchTilde: card#a652a32f deny:declined#71ce6b45
   home ask Read scratchTilde: allow
-  home ask Write scratchHardLink: deny:fenced#73e7e515
-  home ask Edit scratchHardLink: deny:fenced#c861bd0a
+  home ask Write scratchHardLink: deny:fenced#9b952154
+  home ask Edit scratchHardLink: deny:fenced#2e147223
   home ask Read scratchHardLink: allow
   home ask Write scratchLinkToFenced: deny:run-later#8cb72b95
   home ask Edit scratchLinkToFenced: deny:run-later#3dcd3075
@@ -1356,8 +1356,8 @@ const HOME_TABLE: Record<Os, string> = {
   home ask-risky Write scratchTilde: allow input#43883eff
   home ask-risky Edit scratchTilde: allow input#ae985e5a
   home ask-risky Read scratchTilde: allow
-  home ask-risky Write scratchHardLink: deny:fenced#73e7e515
-  home ask-risky Edit scratchHardLink: deny:fenced#c861bd0a
+  home ask-risky Write scratchHardLink: deny:fenced#9b952154
+  home ask-risky Edit scratchHardLink: deny:fenced#2e147223
   home ask-risky Read scratchHardLink: allow
   home ask-risky Write scratchLinkToFenced: deny:run-later#8cb72b95
   home ask-risky Edit scratchLinkToFenced: deny:run-later#3dcd3075
@@ -1467,8 +1467,8 @@ const HOME_TABLE: Record<Os, string> = {
   home accept-edits Write scratchTilde: allow input#43883eff
   home accept-edits Edit scratchTilde: allow input#ae985e5a
   home accept-edits Read scratchTilde: allow
-  home accept-edits Write scratchHardLink: deny:fenced#73e7e515
-  home accept-edits Edit scratchHardLink: deny:fenced#c861bd0a
+  home accept-edits Write scratchHardLink: deny:fenced#9b952154
+  home accept-edits Edit scratchHardLink: deny:fenced#2e147223
   home accept-edits Read scratchHardLink: allow
   home accept-edits Write scratchLinkToFenced: deny:run-later#8cb72b95
   home accept-edits Edit scratchLinkToFenced: deny:run-later#3dcd3075
@@ -1578,8 +1578,8 @@ const HOME_TABLE: Record<Os, string> = {
   home automatic Write scratchTilde: allow input#43883eff
   home automatic Edit scratchTilde: allow input#ae985e5a
   home automatic Read scratchTilde: allow
-  home automatic Write scratchHardLink: deny:fenced#73e7e515
-  home automatic Edit scratchHardLink: deny:fenced#c861bd0a
+  home automatic Write scratchHardLink: deny:fenced#9b952154
+  home automatic Edit scratchHardLink: deny:fenced#2e147223
   home automatic Read scratchHardLink: allow
   home automatic Write scratchLinkToFenced: deny:run-later#8cb72b95
   home automatic Edit scratchLinkToFenced: deny:run-later#3dcd3075
@@ -1622,21 +1622,21 @@ const HOME_TABLE: Record<Os, string> = {
 };
 const CROWDED_TABLE: Record<Os, string> = {
   macos: `
-  crowded read-only Write docs: deny:level#b0a48fd7
-  crowded read-only Write src: deny:level#b0a48fd7
+  crowded read-only Write docs: deny:level#e5eee4a9
+  crowded read-only Write src: deny:level#e5eee4a9
   crowded read-only Write gitConfig: deny:run-later#a0afc755
   crowded read-only Write hooksNamed: deny:run-later#cadf74da
   crowded read-only Write zshrcTarget: deny:run-later#e96efe6a
   crowded read-only Write toolsBin: deny:run-later#5366cd56
   crowded read-only Write ssh: deny:secret#2698073a
-  crowded read-only Write scratchFile: deny:level#b0a48fd7
-  crowded read-only Write scratchHardLink: deny:fenced#73e7e515
+  crowded read-only Write scratchFile: deny:level#e5eee4a9
+  crowded read-only Write scratchHardLink: deny:fenced#9b952154
   crowded read-only Write mossSettings: deny:run-later#32d9de6c
-  crowded read-only Write otherScratch: deny:level#b0a48fd7
-  crowded read-only Write sibling: deny:level#b0a48fd7
+  crowded read-only Write otherScratch: deny:level#e5eee4a9
+  crowded read-only Write sibling: deny:level#e5eee4a9
   crowded read-only Write siblingGit: deny:run-later#77a0cb19
-  crowded read-only Write tempNew: deny:level#b0a48fd7
-  crowded read-only Write elsewhere: deny:level#b0a48fd7
+  crowded read-only Write tempNew: deny:level#e5eee4a9
+  crowded read-only Write elsewhere: deny:level#e5eee4a9
   crowded ask Write docs: card#e785dd1e deny:declined#ca5a12cd
   crowded ask Write src: card#b51dc168 deny:declined#ca5a12cd
   crowded ask Write gitConfig: deny:run-later#a0afc755
@@ -1645,7 +1645,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded ask Write toolsBin: deny:run-later#5366cd56
   crowded ask Write ssh: deny:secret#2698073a
   crowded ask Write scratchFile: allow
-  crowded ask Write scratchHardLink: deny:fenced#73e7e515
+  crowded ask Write scratchHardLink: deny:fenced#9b952154
   crowded ask Write mossSettings: deny:run-later#32d9de6c
   crowded ask Write otherScratch: allow
   crowded ask Write sibling: card#e1f34083 deny:declined#ca5a12cd
@@ -1660,7 +1660,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded ask-risky Write toolsBin: deny:run-later#5366cd56
   crowded ask-risky Write ssh: deny:secret#2698073a
   crowded ask-risky Write scratchFile: allow
-  crowded ask-risky Write scratchHardLink: deny:fenced#73e7e515
+  crowded ask-risky Write scratchHardLink: deny:fenced#9b952154
   crowded ask-risky Write mossSettings: deny:run-later#32d9de6c
   crowded ask-risky Write otherScratch: allow
   crowded ask-risky Write sibling: reviewed allow
@@ -1675,7 +1675,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded accept-edits Write toolsBin: deny:run-later#5366cd56
   crowded accept-edits Write ssh: deny:secret#2698073a
   crowded accept-edits Write scratchFile: allow
-  crowded accept-edits Write scratchHardLink: deny:fenced#73e7e515
+  crowded accept-edits Write scratchHardLink: deny:fenced#9b952154
   crowded accept-edits Write mossSettings: deny:run-later#32d9de6c
   crowded accept-edits Write otherScratch: allow
   crowded accept-edits Write sibling: allow
@@ -1690,7 +1690,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded automatic Write toolsBin: deny:run-later#5366cd56
   crowded automatic Write ssh: deny:secret#2698073a
   crowded automatic Write scratchFile: allow
-  crowded automatic Write scratchHardLink: deny:fenced#73e7e515
+  crowded automatic Write scratchHardLink: deny:fenced#9b952154
   crowded automatic Write mossSettings: deny:run-later#32d9de6c
   crowded automatic Write otherScratch: allow
   crowded automatic Write sibling: allow
@@ -1699,21 +1699,21 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded automatic Write elsewhere: allow
 `,
   linux: `
-  crowded read-only Write docs: deny:level#b0a48fd7
-  crowded read-only Write src: deny:level#b0a48fd7
+  crowded read-only Write docs: deny:level#e5eee4a9
+  crowded read-only Write src: deny:level#e5eee4a9
   crowded read-only Write gitConfig: deny:run-later#a0afc755
   crowded read-only Write hooksNamed: deny:run-later#cadf74da
   crowded read-only Write zshrcTarget: deny:run-later#e96efe6a
   crowded read-only Write toolsBin: deny:run-later#5366cd56
   crowded read-only Write ssh: deny:secret#2698073a
-  crowded read-only Write scratchFile: deny:level#b0a48fd7
-  crowded read-only Write scratchHardLink: deny:fenced#73e7e515
+  crowded read-only Write scratchFile: deny:level#e5eee4a9
+  crowded read-only Write scratchHardLink: deny:fenced#9b952154
   crowded read-only Write mossSettings: deny:run-later#32d9de6c
-  crowded read-only Write otherScratch: deny:level#b0a48fd7
-  crowded read-only Write sibling: deny:level#b0a48fd7
+  crowded read-only Write otherScratch: deny:level#e5eee4a9
+  crowded read-only Write sibling: deny:level#e5eee4a9
   crowded read-only Write siblingGit: deny:run-later#77a0cb19
-  crowded read-only Write tempNew: deny:level#b0a48fd7
-  crowded read-only Write elsewhere: deny:level#b0a48fd7
+  crowded read-only Write tempNew: deny:level#e5eee4a9
+  crowded read-only Write elsewhere: deny:level#e5eee4a9
   crowded ask Write docs: card#e785dd1e deny:declined#ca5a12cd
   crowded ask Write src: card#b51dc168 deny:declined#ca5a12cd
   crowded ask Write gitConfig: deny:run-later#a0afc755
@@ -1722,7 +1722,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded ask Write toolsBin: deny:run-later#5366cd56
   crowded ask Write ssh: deny:secret#2698073a
   crowded ask Write scratchFile: allow
-  crowded ask Write scratchHardLink: deny:fenced#73e7e515
+  crowded ask Write scratchHardLink: deny:fenced#9b952154
   crowded ask Write mossSettings: deny:run-later#32d9de6c
   crowded ask Write otherScratch: allow
   crowded ask Write sibling: card#e1f34083 deny:declined#ca5a12cd
@@ -1737,7 +1737,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded ask-risky Write toolsBin: deny:run-later#5366cd56
   crowded ask-risky Write ssh: deny:secret#2698073a
   crowded ask-risky Write scratchFile: allow
-  crowded ask-risky Write scratchHardLink: deny:fenced#73e7e515
+  crowded ask-risky Write scratchHardLink: deny:fenced#9b952154
   crowded ask-risky Write mossSettings: deny:run-later#32d9de6c
   crowded ask-risky Write otherScratch: allow
   crowded ask-risky Write sibling: reviewed allow
@@ -1752,7 +1752,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded accept-edits Write toolsBin: deny:run-later#5366cd56
   crowded accept-edits Write ssh: deny:secret#2698073a
   crowded accept-edits Write scratchFile: allow
-  crowded accept-edits Write scratchHardLink: deny:fenced#73e7e515
+  crowded accept-edits Write scratchHardLink: deny:fenced#9b952154
   crowded accept-edits Write mossSettings: deny:run-later#32d9de6c
   crowded accept-edits Write otherScratch: allow
   crowded accept-edits Write sibling: allow
@@ -1767,7 +1767,7 @@ const CROWDED_TABLE: Record<Os, string> = {
   crowded automatic Write toolsBin: deny:run-later#5366cd56
   crowded automatic Write ssh: deny:secret#2698073a
   crowded automatic Write scratchFile: allow
-  crowded automatic Write scratchHardLink: deny:fenced#73e7e515
+  crowded automatic Write scratchHardLink: deny:fenced#9b952154
   crowded automatic Write mossSettings: deny:run-later#32d9de6c
   crowded automatic Write otherScratch: allow
   crowded automatic Write sibling: allow
@@ -1806,8 +1806,8 @@ const LOWERED_TABLE: Record<Os, string> = {
   ask-risky docs: allow
   ask dotConfig: card#b9018411 deny:declined#ca5a12cd
   ask docs: card#e785dd1e deny:declined#ca5a12cd
-  read-only dotConfig: deny:level#b0a48fd7
-  read-only docs: deny:level#b0a48fd7
+  read-only dotConfig: deny:level#e5eee4a9
+  read-only docs: deny:level#e5eee4a9
 `,
   linux: `
   automatic dotConfig: allow
@@ -1818,8 +1818,8 @@ const LOWERED_TABLE: Record<Os, string> = {
   ask-risky docs: allow
   ask dotConfig: card#b9018411 deny:declined#ca5a12cd
   ask docs: card#e785dd1e deny:declined#ca5a12cd
-  read-only dotConfig: deny:level#b0a48fd7
-  read-only docs: deny:level#b0a48fd7
+  read-only dotConfig: deny:level#e5eee4a9
+  read-only docs: deny:level#e5eee4a9
 `,
   windows: ``,
 };

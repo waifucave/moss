@@ -119,7 +119,7 @@ describe("hidden characters (review SF5)", () => {
 });
 
 describe("a code session's folder (the owner's scope ruling)", () => {
-  test("the header names the session's folder and its computer", () => {
+  test("the header names the session's folder and its environment", () => {
     render(<FilesTitle root={ROOT} computer={COMPUTER} />);
     expect(screen.getByLabelText("Files in moss, on Studio")).toBeTruthy();
     expect(screen.getByText("on Studio")).toBeTruthy();

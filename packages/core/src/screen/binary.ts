@@ -23,7 +23,7 @@ import { spawnHelperDirect, spawnHelperProcess, windowsHelperEnv, type HelperLau
 import { fileRestoreTokenStore, restoreTokenPath, type RestoreTokenStore } from "./restore-token";
 
 const NOT_INSTALLED = "the screen helper isn't installed with this program";
-const NO_HELPER_HERE = "screen control isn't on this kind of computer";
+const NO_HELPER_HERE = "screen control isn't on this kind of environment";
 
 export function screenBinaryName(platform: NodeJS.Platform = process.platform): string {
   return platform === "win32" ? "moss-screen.exe" : "moss-screen";

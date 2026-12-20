@@ -2,6 +2,9 @@ package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +61,8 @@ fun SettingsScreen(
     onScreen: (() -> Unit)? = null,
     onHostChanged: ((PairedComputer?, String?) -> Unit)? = null,
     sampleCode: String? = null,
+    bot: Bot? = null,
+    settingsFollowed: Boolean = false,
 ) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
@@ -66,7 +71,19 @@ fun SettingsScreen(
     var choicePickerEntry by remember { mutableStateOf<SettingsEntry?>(null) }
     var addHostModel by remember { mutableStateOf<PairingModel?>(null) }
 
-    LaunchedEffect(model) { model.run() }
+    if (!settingsFollowed) LaunchedEffect(model) { model.run() }
+    var previewShard by remember { mutableStateOf(false) }
+    if (previewShard) {
+        ShardCreator(model) { previewShard = false }
+        return
+    }
+    val resumed = inFront()
+    var wasInFront by remember(model) { mutableStateOf(resumed) }
+    LaunchedEffect(model, resumed) {
+        val returning = resumed && !wasInFront
+        wasInFront = resumed
+        if (returning) model.reloadSettings()
+    }
 
     val activeAddHost = addHostModel
     val activeChoicePicker = choicePickerEntry
@@ -102,40 +119,57 @@ fun SettingsScreen(
         }
     }
 
-    var page by remember(model) { mutableStateOf<String?>(if (model.confirmingUnpair) "" else null) }
+    var page by remember(model) { mutableStateOf<String?>(when { bot != null -> "look"; model.confirmingUnpair -> ""; else -> null }) }
     var focus by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
-    val sections = model.sections
+    val sections = if (bot == null) model.appSections else model.botTabs(bot.id)
     val current = sections.firstOrNull { it.id == page }
-    val back: () -> Unit = { if (page == null) onBack() else { page = null; focus = null } }
+    val preview = if (bot != null && page == "look") current?.entries.orEmpty().fold(bot) { value, entry ->
+        value.withLook(entry, if (entry.knownKind == SettingKind.text) model.draft(entry) else entry.value?.editableText)
+    } else null
+    val back: () -> Unit = { if (bot != null || page == null) onBack() else { page = null; focus = null } }
     BackHandler(enabled = page != null, onBack = back)
     val scroll = key(page, query) { rememberScrollState() }
 
     Scaffold(
-        containerColor = c.grouped,
+        containerColor = c.background,
         topBar = {
             CenterAlignedTopAppBar(
-                title = { NameText(if (page == "") "This phone" else current?.title ?: "Settings", MossType.title, c.text) },
+                modifier = Modifier.softTop(),
+                title = { NameText(bot?.name ?: if (page == "") "This phone" else current?.title ?: "Settings", MossType.title, c.text) },
                 navigationIcon = {
-                    IconButton(onClick = back) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.text)
-                    }
+                    RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = back)
                 },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.grouped),
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
         Column(
             Modifier
-                .padding(pad)
                 .fillMaxSize()
                 .verticalScroll(scroll)
+                .padding(pad)
                 .padding(bottom = 28.dp),
         ) {
-            if (page == null) {
+            if (bot != null) {
+                val index = sections.indexOfFirst { it.id == page }.coerceAtLeast(0)
+                ScrollableTabRow(selectedTabIndex = index, edgePadding = 12.dp, containerColor = c.grouped) {
+                    sections.forEachIndexed { i, section ->
+                        Tab(selected = index == i, onClick = { page = section.id }, text = { Text(section.title) })
+                    }
+                }
+                if (preview != null) Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
+                    BotFace(preview.name, preview.face, size = 96.dp, modifier = Modifier.testTag("look-preview"))
+                }
+                if (current?.entries.isNullOrEmpty() && model.loadedSettings) Text(
+                    "No settings available here.", color = c.secondary, modifier = Modifier.padding(24.dp))
+            }
+            if (page == null && bot == null) {
                 val q = query.trim()
                 OutlinedTextField(query, { query = it }, singleLine = true,
-                    placeholder = { Text("Find a setting") },
+                    placeholder = { Text("Find a setting") }, shape = RoundedCornerShape(24.dp),
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = c.softButton, focusedContainerColor = c.softButton,
+                        unfocusedBorderColor = Color.Transparent, focusedBorderColor = c.secondary),
                     modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("settings-search"))
                 if (q.isEmpty()) SettingsGroup {
                     TabLink("", "This phone", model.computer?.name ?: "Not paired") { page = "" }
@@ -144,13 +178,20 @@ fun SettingsScreen(
                         .filter { it.contains(q, true) || "This phone".contains(q, true) }
                         .forEach { label -> TabLink("", label, "This phone") { page = ""; focus = label } }
                 }
+                if (model.app == PhoneApp.code && "Shard".contains(q, true)) SettingsGroup {
+                    Row(Modifier.fillMaxWidth().testTag("settings-shard").clickable { previewShard = true }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        PersonalShard(null, 32.dp)
+                        Text("Shard", style = MossType.body, color = c.text)
+                    }
+                }
             }
             if (page == "") {
                 PhoneTarget(focus, "Hosts")
                 SettingsSectionHeader("Hosts")
                 SettingsGroup {
                     model.hosts.forEachIndexed { index, host ->
-                        if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                        if (index > 0) Spacer(Modifier.height(2.dp))
                         HostRow(
                             host = host,
                             enabled = !model.switchingHost,
@@ -165,7 +206,7 @@ fun SettingsScreen(
                         )
                     }
                     if (model.hosts.isNotEmpty()) {
-                        HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                        Spacer(Modifier.height(2.dp))
                     }
                     PhoneTarget(focus, "Add a host")
                     Row(
@@ -293,10 +334,10 @@ fun SettingsScreen(
                 SettingsGroup {
                     current.entries.forEachIndexed { idx, entry ->
                         key(entry.id) {
-                            if (idx > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                            if (idx > 0) Spacer(Modifier.height(2.dp))
                             val request = remember { BringIntoViewRequester() }
                             Box(Modifier.bringIntoViewRequester(request)) {
-                                SettingEntryRow(model, entry.copy(title = entry.tabName()),
+                                SettingEntryRow(model, entry.copy(title = entry.tabName()), preview,
                                     onHelp = { helpEntry = entry }, onOpenChoices = { choicePickerEntry = entry })
                             }
                             LaunchedEffect(focus) {
@@ -314,10 +355,10 @@ fun SettingsScreen(
                     if (pc != null) {
                         PhoneTarget(focus, "Environment")
                         FadingDetailRow("Environment", pc.name)
-                        HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                        Spacer(Modifier.height(2.dp))
                         PhoneTarget(focus, "This phone")
                         FadingDetailRow("This phone", pc.deviceName)
-                        HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                        Spacer(Modifier.height(2.dp))
                         PhoneTarget(focus, "Status")
                         FadingDetailRow("Status", model.lastSeenText(now))
                     } else {
@@ -521,6 +562,7 @@ private fun HostRow(
 private fun SettingEntryRow(
     model: SettingsModel,
     entry: SettingsEntry,
+    preview: Bot?,
     onHelp: () -> Unit,
     onOpenChoices: () -> Unit,
 ) {
@@ -571,7 +613,12 @@ private fun SettingEntryRow(
 
             SettingKind.choice -> {
                 val current = model.displayTitle(entry)
-                if (entry.choicesFrom != null) {
+                if (preview != null && entry.id == "bot:${preview.id}.material" && !entry.choices.isNullOrEmpty()) {
+                    SettingTitleBar(entry, onHelp)
+                    MaterialSwatches(preview, model.choices(entry), entry.value, editable) { choice ->
+                        scope.launch { model.choose(entry, choice.value, choice) }
+                    }
+                } else if (entry.choicesFrom != null) {
                     val rowMod = if (editable) Modifier.clickable(role = Role.Button, onClick = onOpenChoices) else Modifier
                     Box(rowMod.fillMaxWidth()) {
                         SettingRowLayout(entry = entry, onHelp = onHelp, largeText = largeText) {
@@ -809,6 +856,40 @@ private fun SettingEntryRow(
 }
 
 @Composable
+internal fun MaterialSwatches(bot: Bot, choices: List<SettingChoice>, current: SettingValue?,
+                              editable: Boolean, choose: (SettingChoice) -> Unit) {
+    val c = MossTheme.colors
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+        val columns = (maxWidth.value / (88f * scale)).toInt().coerceIn(1, 3).coerceAtMost(choices.size.coerceAtLeast(1))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            choices.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { choice ->
+                        val active = choice.value == current
+                        val face = (bot.face ?: BotFaceSpec()).copy(material = choice.value.editableText)
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                            .background(if (active) c.barPill else c.softButton)
+                            .testTag("material-" + choice.value.editableText)
+                            .selectable(active, enabled = editable, role = Role.RadioButton) { choose(choice) }
+                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                BotFace(bot.name, face, size = 38.dp)
+                                if (active) Icon(Icons.Filled.Check, null, tint = c.text,
+                                    modifier = Modifier.align(Alignment.TopEnd).size(16.dp))
+                            }
+                            FadingText(choice.title, MossType.footnote, c.text, maxLines = 2, textAlign = TextAlign.Center)
+                        }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingRowLayout(
     entry: SettingsEntry,
     onHelp: () -> Unit,
@@ -960,24 +1041,23 @@ private fun SettingsChoicePickerScreen(
     }
 
     Scaffold(
-        containerColor = c.grouped,
+        containerColor = c.background,
         topBar = {
             CenterAlignedTopAppBar(
+                modifier = Modifier.softTop(),
                 title = { FadingText(currentEntry.title, MossType.title, c.text, maxLines = 1) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = c.text)
-                    }
+                    RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
                 },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = c.grouped),
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
         },
     ) { pad ->
         Column(
             Modifier
-                .padding(pad)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .padding(pad)
                 .padding(bottom = 24.dp),
         ) {
             OutlinedTextField(
@@ -1013,7 +1093,7 @@ private fun SettingsChoicePickerScreen(
                 else -> {
                     SettingsGroup {
                         filtered.forEachIndexed { idx, choice ->
-                            if (idx > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
+                            if (idx > 0) Spacer(Modifier.height(2.dp))
                             val isSelected = choice.value == currentEntry.value
                             Row(
                                 modifier = Modifier
@@ -1070,7 +1150,7 @@ private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
         Modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .background(c.card, RoundedCornerShape(20.dp))
+            .background(c.softButton, RoundedCornerShape(20.dp))
             .padding(vertical = 4.dp),
         content = content,
     )

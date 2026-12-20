@@ -7,7 +7,7 @@
 //
 // Every verb takes --json (one JSON object on stdout). Exit codes: 0 done (start: started), 1 failed, refused or
 // cancelled, 2 timed out (wait) or not finished yet (result).
-import { TASK_LEVELS, TERMINAL_STATES, TaskError, cancelTask, isTaskLevel, startAgentTask, startBotTask, taskResult, taskStatus, unknownLevel, waitTask, type Call, type TaskInfo } from "./core";
+import { TASK_LEVELS, TERMINAL_STATES, TaskError, parseTaskId, cancelTask, isTaskLevel, startAgentTask, startBotTask, taskResult, taskStatus, unknownLevel, waitTask, type Call, type TaskInfo } from "./core";
 
 export const TASK_USAGE = `usage:
   moss task start --bot <name|id> [--file <path in the folder tree>]... "<text>"
@@ -15,7 +15,8 @@ export const TASK_USAGE = `usage:
   moss task status <id> | result <id> | cancel <id>
   moss task wait <id> [--timeout <seconds>]      (default 600)
   add --json to any of them for one JSON object on stdout.
---computer: left out, this computer when it is the only one (a folder home/<Name>/... names its own).
+--agent moss-code (or moss) starts the built-in coding agent.
+--computer: left out, this environment when it is the only one (a folder home/<Name>/... names its own).
 --level: the coding session's approval level: ${TASK_LEVELS.join(", ")}. automatic needs your confirmation in MOSS,
   which this command never gives: the task starts at the level it has, and you set automatic in the session's level control.
 A task that needs a card answered waits until you answer it in MOSS or on your phone: moss task never answers one.
@@ -24,6 +25,8 @@ status exits 0 for any task that is still going, a waiting card included: read i
 
 export interface TaskCliDeps {
   call: Call;
+  local?: boolean;
+  watch?: (session: string) => Promise<import("./core").TaskDeps & { close(): void }>;
   log(line: string): void;
   error(line: string): void;
   cwd?: string;
@@ -107,7 +110,7 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
         if (text.trim() === "") return fail(`say what the task is\n${TASK_USAGE}`);
         const level = one("--level");
         if (level !== undefined && !isTaskLevel(level)) return fail(unknownLevel(level).message, "unknown_level");
-        if (bot !== undefined && level !== undefined) return fail("a bot uses its computer's level, set in Settings: --level is for an agent task");
+        if (bot !== undefined && level !== undefined) return fail("a bot uses its environment's level, set in Settings: --level is for an agent task");
         if (bot !== undefined) {
           const r = await startBotTask(td, { bot, text, ...(p.flags.has("--file") ? { files: p.flags.get("--file")! } : {}) });
           if (p.json) deps.log(JSON.stringify({ ok: true, ...r }));
@@ -116,7 +119,7 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
           const folder = one("--folder");
           if (folder === undefined) return fail(`an agent task needs --folder <path>\n${TASK_USAGE}`);
           const r = await startAgentTask(td, {
-            backend: agent!, folder, prompt: text,
+            backend: agent === "moss" ? "moss-code" : agent!, folder, prompt: text, ...(deps.local ? { local: true } : {}),
             ...(one("--computer") ? { computer: one("--computer")! } : {}), ...(one("--model") ? { model: one("--model")! } : {}), ...(one("--effort") ? { effort: one("--effort")! } : {}),
             ...(level === undefined ? {} : { level }),
             ...(deps.cwd ? { cwd: deps.cwd } : {}), ...(deps.home ? { home: deps.home } : {}), ...(deps.env ? { env: deps.env } : {}),
@@ -138,10 +141,11 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
         const t = one("--timeout");
         const sec = t === undefined ? undefined : Number(t);
         if (sec !== undefined && (!Number.isFinite(sec) || sec < 0)) return fail("--timeout is a number of seconds");
-        const i = await waitTask(td, id, {
+        const stream = await deps.watch?.(parseTaskId(id).session);
+        const i = await waitTask(stream ?? td, id, {
           ...(sec === undefined ? {} : { timeoutSec: sec }),
           onState: (s) => { if (s.state === "waiting_for_you" && !p.json) deps.error(describe(s)); },
-        });
+        }).finally(() => stream?.close());
         show(i);
         return i.timedOut ? 2 : exitOf(i);
       }
@@ -150,6 +154,13 @@ export async function runTaskCommand(argv: readonly string[], deps: TaskCliDeps)
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    if (verb === "start" && one("--agent") && /no agent backend named|not an agent a person opens/.test(message)) {
+      try {
+        const { backends } = await deps.call("agent.backends", {}) as { backends: { id: string; userStartable: boolean }[] };
+        const names = backends.filter(b => b.userStartable).map(b => b.id);
+        if (names.length) return fail(message + ". Choose one of " + names.join(", "), "unknown_agent");
+      } catch { /* Keep the original refusal if discovery is unavailable. */ }
+    }
     return fail(message, err instanceof TaskError ? err.code : typeof (err as { code?: unknown }).code === "string" ? (err as { code: string }).code : "error");
   }
 }

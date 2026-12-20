@@ -114,7 +114,7 @@ async function answerCloseQuestion(ctx: ExampleCtx): Promise<boolean> {
 
 async function closeEditor(ctx: ExampleCtx, e: EditorSpec): Promise<void> {
   for (let attempt = 0; attempt < 3 && (await isOpen(ctx, e)); attempt++) {
-    await closeOwnPanel(ctx.cdp, e.title, 10_000).catch(() => undefined);
+    await closeOwnPanel(ctx.cdp, e.title, 10_000, `${e.plugin}#${e.panelKey}`).catch(() => undefined);
     for (let i = 0; i < 10 && (await isOpen(ctx, e)); i++) {
       await answerCloseQuestion(ctx);
       await sleep(400);
@@ -157,7 +157,7 @@ async function openPanel(ctx: ExampleCtx, e: EditorSpec): Promise<string> {
 
 /** The panel's tab in the side panel's tab row in front (a no-op when it is). */
 async function frontPanelTab(ctx: ExampleCtx, e: EditorSpec): Promise<void> {
-  const tab = `[data-panel-tab-row] button[role=tab][title=${JSON.stringify(e.title)}]`;
+  const tab = `[data-panel-tab="${e.plugin}#${e.panelKey}"] button[role=tab]`;
   if (await inTreeHas(ctx, `${tab}[aria-selected=true]`)) return;
   await pressInTree(ctx, `the ${e.title} tab`, `${tab}[aria-selected=false]`, undefined, 15_000);
   await until(`the ${e.title} tab in front`, 10_000, async () => ((await inTreeHas(ctx, `${tab}[aria-selected=true]`)) ? true : undefined));
@@ -446,7 +446,7 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
 
 /** The window's content size now, as its main page sees it, and the panel column's width (0 with no panel). */
 async function readLayout(ctx: ExampleCtx): Promise<{ inner: [number, number]; panel: number }> {
-  const v = await inTree<string>(ctx, `(() => { const p = document.querySelector('.cl-window__panel'); return JSON.stringify({ inner: [innerWidth, innerHeight], panel: p ? p.getBoundingClientRect().width : 0 }); })()`);
+  const v = await inTree<string>(ctx, `(() => { if (!document.querySelector('.cl-window')) return ''; const p = document.querySelector('.cl-window__panel'); return JSON.stringify({ inner: [innerWidth, innerHeight], panel: p ? p.getBoundingClientRect().width : 0 }); })()`);
   if (v === undefined) fail("the window's main page didn't answer");
   return JSON.parse(v!) as { inner: [number, number]; panel: number };
 }
@@ -560,9 +560,9 @@ async function pressToolbar(ctx: ExampleCtx, plugin: string): Promise<string[]> 
 }
 
 /** The panel's view in the window (CSS pixels), where the panel stack puts it; undefined when it is not there. */
-async function viewRect(ctx: ExampleCtx, e: EditorSpec): Promise<Rect | undefined> {
-  const v = await inTree<string>(ctx, `(() => { const v = document.querySelector(${JSON.stringify(selectorsOf(e).view)}); if (!v) return ''; const r = v.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, width: r.width, height: r.height }); })()`);
-  return v === undefined ? undefined : (JSON.parse(v) as Rect);
+async function viewRect(ctx: ExampleCtx, e: EditorSpec): Promise<(Rect & { viewportWidth: number }) | undefined> {
+  const v = await inTree<string>(ctx, `(() => { const v = document.querySelector(${JSON.stringify(selectorsOf(e).view)}); if (!v) return ''; const r = v.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, width: r.width, height: r.height, viewportWidth: innerWidth }); })()`);
+  return v === undefined ? undefined : (JSON.parse(v) as Rect & { viewportWidth: number });
 }
 
 /** A frame drawn after the change (an offscreen window with nothing new to paint can hand back its last frame), then the app's own capture of the main window. */
@@ -578,6 +578,42 @@ async function capture(ctx: ExampleCtx): Promise<Uint8Array> {
 }
 
 const sha = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex").slice(0, 16);
+
+/** Keep the acceptance fixture as it stands. Do not select another tab or edit the document
+ *  for the picture: some rows deliberately open a second file in a background editor. */
+export async function pictureOpenEditor(ctx: ExampleCtx, key: string): Promise<void> {
+  const out = process.env.MOSS_ACCEPT_RENDERS;
+  if (!out) return;
+  const panel = ALL_PANELS.find((e) => e.key === key) ?? fail(`unknown editor ${key}`);
+  const file = (scheme: Scheme) => join(out, `editor-${key}-${scheme}.png`);
+  if (SCHEMES.every((scheme) => existsSync(file(scheme)))) return;
+  if (!(await inTreeHas(ctx, `[data-panel-tab="${panel.plugin}#${panel.panelKey}"] [role=tab][aria-selected=true]`))) return;
+  mkdirSync(out, { recursive: true });
+  const hashes = new Set<string>();
+  try {
+    for (const scheme of SCHEMES) {
+      await setScheme(ctx, scheme, panel.plugin);
+      const rect = await viewRect(ctx, panel);
+      if (!rect || rect.width <= 0 || rect.height <= 0) return fail(`${key} has no visible panel in ${scheme}`);
+      const png = await capture(ctx);
+      writeFileSync(file(scheme), png);
+      const size = pngSize(png) ?? fail(`${key} ${scheme} did not return a PNG`);
+      const blank = blankPicture(png);
+      if (blank.blank) fail(`${key} ${scheme}: ${blank.reason}`);
+      hashes.add(sha(png));
+      // The tree also has small child frames. Scale from the document that owns this
+      // rectangle, never from whichever frame answered first.
+      const scale = size.width / rect.viewportWidth;
+      const body = regionStats(png, bodyOf(rect), scale);
+      const strip = regionStats(png, stripOf(rect), scale);
+      if (!body.pixels) fail(`${key} ${scheme} has no editor pixels: ${JSON.stringify({ rect, size, scale })}`);
+      say(`${key} ${scheme}: body lightness ${body.lightness.toFixed(3)}, top strip saturated ${(100 * strip.saturated).toFixed(2)}%`);
+    }
+    if (hashes.size !== SCHEMES.length) fail(`${key} returned identical light and dark pictures`);
+  } finally {
+    ctx.setAppearance?.("system");
+  }
+}
 
 // ---- the job ----
 

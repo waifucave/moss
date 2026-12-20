@@ -74,8 +74,8 @@ describe("the Browser tool's tabs follow the session's attach", () => {
     expect(r.isError).toBe(true);
     expect(r.content[0]!.text).toContain("The phone's browser is asleep: MOSS isn't open on the phone");
     // This computer's own app being down keeps its own sentence.
-    h.browser.failures.set("open", apiError("no_app", "the MOSS app isn't running on this computer"));
-    expect((await h.call({ verb: "open" })).content[0]!.text).toContain("The MOSS app isn't running on this computer");
+    h.browser.failures.set("open", apiError("no_app", "the MOSS app isn't running on this environment"));
+    expect((await h.call({ verb: "open" })).content[0]!.text).toContain("The MOSS app isn't running on this environment");
   });
 
   test("the schema has no place field, the description says tabs follow the attach, and the words are the protocol's", () => {
@@ -110,19 +110,19 @@ describe("a tab on the phone: what the tool says when it is held or the phone sl
     expect((await g.call({ verb: "navigate", tab: "t2", url: "https://example.org/" })).content[0]!.text).toBe(HELD_SENTENCE);
   });
 
-  test("the asleep sentence says the phone's tab is closed and sends the bot to something that works: attach to a computer and open a tab there", async () => {
+  test("the asleep sentence says the phone's tab is closed and sends the bot to something that works: attach to an environment and open a tab there", async () => {
     const h = await harness();
     h.browser.failures.set("open", apiError("no_app", PHONE_BROWSER_ASLEEP));
     const text = (await h.call({ verb: "open" }, onPhone)).content[0]!.text!;
     expect(text).toContain("the tab you had there is closed");
-    expect(text).toContain("Attach to a computer with attach_environment and open a new tab there");
+    expect(text).toContain("Attach to an environment with attach_environment and open a new tab there");
     h.browser.failures.delete("open");
     expect(await h.text({ verb: "open" })).toStartWith("Opened a blank tab");
   });
 
   test("a phone no longer paired says so in words the bot can act on", async () => {
     const h = await harness();
-    h.browser.failures.set("open", apiError("no_computer", "that phone isn't paired with this computer any more"));
-    expect((await h.call({ verb: "open" }, onPhone)).content[0]!.text).toContain("isn't paired with this computer any more, so its tabs are closed");
+    h.browser.failures.set("open", apiError("no_computer", "that phone isn't paired with this environment any more"));
+    expect((await h.call({ verb: "open" }, onPhone)).content[0]!.text).toContain("isn't paired with this environment any more, so its tabs are closed");
   });
 });

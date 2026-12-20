@@ -77,7 +77,7 @@ async function waitFor(cond: () => boolean | Promise<boolean>, ms = 10_000): Pro
 }
 
 describe("the account channel", () => {
-  test("two signed-in computers take each other from the account, publish sealed addresses, and link", async () => {
+  test("two signed-in environments take each other from the account, publish sealed addresses, and link", async () => {
     const s = await stack();
     const net = new MemoryNetwork();
     const a = await daemon(s, net, "Studio");
@@ -112,7 +112,7 @@ describe("the account channel", () => {
     await waitFor(async () => (await a.links.accountDirectory!.dialNow(b.key.id)) === true);
   }, 30_000);
 
-  test("the lease lives on the account's record: one computer holds it, the other follows the socket's pushes", async () => {
+  test("the lease lives on the account's record: one environment holds it, the other follows the socket's pushes", async () => {
     const s = await stack();
     const net = new MemoryNetwork();
     const a = await daemon(s, net, "Studio");

@@ -120,15 +120,17 @@ const wordsHeard = (c: Conn): string[] | undefined => c.heard
   .find((ev) => ev["type"] === "pairing_changed" && ev["step"] === "words")?.["words"] as string[] | undefined;
 
 /** As a person pairs today (in the apps): Alpha's app begins, Beta's joins with the QR, the engine raises its own add card
- *  on each side with the four words, and each is pressed. */
+ *  on Alpha with the four words. */
 async function pairEngines(a: Engine, b: Engine): Promise<void> {
   const begun = await ok<{ pairingId: string; qr: string }>(a.app, "device.pair.begin", {});
-  await ok(b.app, "device.pair.join", { code: begun.qr });
+  const joined = await ok<{ words: string[] }>(b.app, "device.pair.join", { code: begun.qr });
   const wa = await until("Alpha's terminal hearing the words", () => wordsHeard(a.terminal));
   const wb = await until("Beta's terminal hearing the words", () => wordsHeard(b.terminal));
   expect(wa).toEqual(wb);
-  for (const e of [a, b]) {
-    const broker = e.daemon.mossParts.broker()!;
+  expect(joined.words).toEqual(wa);
+  expect(b.daemon.mossParts.broker()!.cards().some((k) => k.change === "device-add")).toBe(false);
+  {
+    const broker = a.daemon.mossParts.broker()!;
     const card = await until("the add card", () => broker.cards().find((k) => JSON.stringify(k).includes(wa.join(" "))));
     expect(await broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
   }
@@ -196,14 +198,14 @@ async function sendThrough(e: Engine, session: string, text: string, id: string,
   }, 60_000);
 }
 
-describe.skipIf(!built || process.platform === "win32")("a bot made as engine data on one of two paired computers", () => {
-  test("a bot the person makes on the computer that is not the main takes their message: its turn runs on the main computer", async () => {
+describe.skipIf(!built || process.platform === "win32")("a bot made as engine data on one of two paired environments", () => {
+  test("a bot the person makes on the environment that is not the main takes their message: its turn runs on the main environment", async () => {
     const p = await recordBotPair("moss-defs-made-other-");
     try {
       const made = await ok<{ bot: { id: string; mainSession: string } }>(p.other.app, "bot.create", { name: "Made on the other", instructions: "You were made on the other computer." });
       console.log(`[made on the other] ${made.bot.id}: ${p.look()}`);
       await sendThrough(p.other, made.bot.mainSession, "hello to the bot made on the other", "m-defs-other-1", p.look);
-      await p.wait("the main computer's turn for it", () => (turnsWith(p.mainDrivers, "hello to the bot made on the other").length === 1 ? true : undefined), 60_000);
+      await p.wait("the main environment's turn for it", () => (turnsWith(p.mainDrivers, "hello to the bot made on the other").length === 1 ? true : undefined), 60_000);
       console.log(`[made on the other] after the turn: ${p.look()}`);
       expect(turnsWith(p.otherDrivers, "hello to the bot made on the other")).toHaveLength(0);
     } finally {
@@ -211,17 +213,17 @@ describe.skipIf(!built || process.platform === "win32")("a bot made as engine da
     }
   }, 300_000);
 
-  test("a bot the person makes on the main computer is listed on the other computer, and a message sent from there runs its turn on the main", async () => {
+  test("a bot the person makes on the main environment is listed on the other environment, and a message sent from there runs its turn on the main", async () => {
     const p = await recordBotPair("moss-defs-made-main-");
     try {
       const made = await ok<{ bot: { id: string; mainSession: string } }>(p.main.app, "bot.create", { name: "Made on the main", instructions: "You were made on the main computer." });
       console.log(`[made on the main] ${made.bot.id}: ${p.look()}`);
       // Listed on the other computer, through its own IPC.
-      await p.wait("the bot listed on the other computer", async () => ((await ok<{ bots: { id: string }[] }>(p.other.app, "bot.list", {})).bots.some((x) => x.id === made.bot.id) ? true : undefined), 60_000);
-      await sendThrough(p.other, made.bot.mainSession, "hello from the other computer", "m-defs-main-1", p.look);
-      await p.wait("the main computer's turn for it", () => (turnsWith(p.mainDrivers, "hello from the other computer").length === 1 ? true : undefined), 60_000);
+      await p.wait("the bot listed on the other environment", async () => ((await ok<{ bots: { id: string }[] }>(p.other.app, "bot.list", {})).bots.some((x) => x.id === made.bot.id) ? true : undefined), 60_000);
+      await sendThrough(p.other, made.bot.mainSession, "hello from the other environment", "m-defs-main-1", p.look);
+      await p.wait("the main environment's turn for it", () => (turnsWith(p.mainDrivers, "hello from the other environment").length === 1 ? true : undefined), 60_000);
       console.log(`[made on the main] after the turn: ${p.look()}`);
-      expect(turnsWith(p.otherDrivers, "hello from the other computer")).toHaveLength(0);
+      expect(turnsWith(p.otherDrivers, "hello from the other environment")).toHaveLength(0);
     } finally {
       for (const e of p.engines) { e.app.close(); e.terminal.close(); }
     }

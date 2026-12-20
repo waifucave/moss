@@ -66,7 +66,7 @@ async function world(off: string[] = []) {
     for (const f of ["a", "b", "c", "w", "x", "y", "z"]) writeFileSync(join(c.home, "proj", f), `${f}@${c.name}\n`);
   }
   for (const c of gone) cluster.net.partition(c.device);
-  await until(() => gone.every((c) => alpha.node.registry.get(c.name)?.state !== "online"), 5000, "the off computers off on Alpha");
+  await until(() => gone.every((c) => alpha.node.registry.get(c.name)?.state !== "online"), 5000, "the off environments off on Alpha");
   return { alpha, beta, delta, log: [] as Log };
 }
 
@@ -163,7 +163,7 @@ describeWithEmbeddedRuntime("one assistant message, an attached session: each ca
     }
   }, 120_000);
 
-  test("[Read x, Read y, attach Delta, Read z, Read w]: x and y on the computer it started on, z and w on Delta", async () => {
+  test("[Read x, Read y, attach Delta, Read z, Read w]: x and y on the environment it started on, z and w on Delta", async () => {
     if (process.platform === "win32") return;
     const { alpha, log } = await world();
     const driver = driverOn(alpha, log, spawn);
@@ -186,7 +186,7 @@ describeWithEmbeddedRuntime("one assistant message, an attached session: each ca
     }
   }, 120_000);
 
-  test("[attach Beta, Read a, attach Offline, Read b]: the attach to a computer that is off says so and the session is still on Beta, where b goes", async () => {
+  test("[attach Beta, Read a, attach Offline, Read b]: the attach to an environment that is off says so and the session is still on Beta, where b goes", async () => {
     if (process.platform === "win32") return;
     const { alpha, log } = await world(["Offline"]);
     const driver = driverOn(alpha, log, spawn);

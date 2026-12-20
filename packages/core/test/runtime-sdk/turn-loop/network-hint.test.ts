@@ -54,7 +54,7 @@ test("a git failure against the command's own machine gets no line; against a fa
   expect(showsNoNetwork("fatal: unable to access 'https://github.com/x/y.git/': Could not resolve host: github.com")).toBe(true);
 });
 
-test("a session that cannot ask to leave the sandbox is told to tell the person; another computer's call gets nothing", () => {
+test("a session that cannot ask to leave the sandbox is told to tell the person; another environment's call gets nothing", () => {
   const out = "curl: (6) Could not resolve host: example.com";
   expect(noNetworkHint(sandboxed, out, true, true)).toBe(NO_NETWORK_HINT);
   const told = noNetworkHint(sandboxed, out, true, false);

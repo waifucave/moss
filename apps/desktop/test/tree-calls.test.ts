@@ -126,7 +126,7 @@ describe("the door for parts: by capability, never by id (F2)", () => {
     }
   });
 
-  test("a new session (spec §9.4): agent.start takes only the part's own pick token for a folder in this computer's home, never a path", async () => {
+  test("a new session (spec §9.4): agent.start takes only the part's own pick token for a folder in this environment's home, never a path", async () => {
     const tokens = new PickTokens();
     const sent: unknown[] = [];
     const go = (params: unknown) => {
@@ -144,8 +144,8 @@ describe("the door for parts: by capability, never by id (F2)", () => {
     expect(await go({ backend: "codex", root: tokens.issue("someone-else", join(homedir(), "x"), "agent.start") })).toBe("pick the session's folder first");
     expect(await go({ backend: "codex", root: tokens.issue(THIRD, join(homedir(), "x"), "plugin.install") })).toBe("pick the session's folder first");
     // A folder outside the home, or the home itself: refused.
-    expect(await go({ backend: "codex", root: tokens.issue(THIRD, "/opt/elsewhere", "agent.start") })).toBe("a session works in a folder of this computer's home: pick one inside it");
-    expect(await go({ backend: "codex", root: tokens.issue(THIRD, homedir(), "agent.start") })).toBe("a session works in a folder of this computer's home: pick one inside it");
+    expect(await go({ backend: "codex", root: tokens.issue(THIRD, "/opt/elsewhere", "agent.start") })).toBe("a session works in a folder of this environment's home: pick one inside it");
+    expect(await go({ backend: "codex", root: tokens.issue(THIRD, homedir(), "agent.start") })).toBe("a session works in a folder of this environment's home: pick one inside it");
     expect(await go({ backend: "../x", root: tokens.issue(THIRD, join(homedir(), "x"), "agent.start") })).toBe("which agent?");
     expect(sent.filter((x) => (x as string[])[0] === "agent.start")).toEqual([]);
     // Its own capability: neither sessions.read nor user.send ("sends as you") starts a session, or picks its folder.
@@ -767,7 +767,21 @@ describe("the door, table by table: what each entry needs, with what press", () 
     for (const [m, w] of Object.entries(WORST)) if (w === "read") expect([m, EXPECTED[m]!.gesture]).toEqual([m, false]);
   });
 
-  test("each entry: a third party's part holding the capability passes (with the press where one is needed); without the press, or with none of the capabilities, nothing reaches the app's connection", async () => {
+  test("only the bundled Settings page with a fresh press can join and show comparison words", async () => {
+    const method = "device.pair.join";
+    const calls: string[] = [];
+    const result = { pairingId: "pair", peerName: "Studio", words: ["apple", "tree", "green", "field"] };
+    const join = (gesture: boolean) => routeCall(route({
+      tree: { windowId: 1, pluginId: SETTINGS_PART }, method, params: { code: "example" }, gesture,
+      request: async (name) => { calls.push(name); return result; },
+    }).r);
+    await expect(join(false)).rejects.toThrow("only right after the user's own");
+    expect(calls).toEqual([]);
+    expect(await join(true)).toEqual(result);
+    expect(calls).toEqual([method]);
+  });
+
+  test("each entry enforces its capabilities, press and Settings-only restrictions", async () => {
     for (const [method, want] of Object.entries(EXPECTED)) {
       expect([method, needsOf(TREE_CALLS[method]!, paramsFor(method, THIRD, new PickTokens())).slice().sort()]).toEqual([method, want.needs.slice().sort()]);
       expect([method, TREE_CALLS[method]!.disposition === "gesture"]).toEqual([method, want.gesture]);
@@ -781,8 +795,8 @@ describe("the door, table by table: what each entry needs, with what press", () 
           const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
-          // The settings list is the bundled settings part's alone: a third party holding app.settings is refused it.
-          if (SETTINGS_LIST_CALLS.has(method)) {
+          // A third party cannot supply a pairing code, even when it holds devices.manage and a fresh press.
+          if (SETTINGS_LIST_CALLS.has(method) || method === "device.pair.join") {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, `${method} is MOSS's own Settings page's`, []]);
             continue;
           }
@@ -817,7 +831,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
     };
     for (const [part, methods] of Object.entries(makes)) for (const m of methods) expect([part, m, verdict(part, m, paramsFor(m, part, new PickTokens(), part === BOT_EDITOR_PART ? "bots.edit" : part === SHELL_PART ? "sessions.start" : "")).ok]).toEqual([part, m, true]);
     const src = readFileSync(join(import.meta.dir, "../src/main/ui/tree-calls.ts"), "utf8");
-    // The one bundled id the door names: the settings part, for the settings list alone (SETTINGS_PART).
+    // The one bundled id the door names: the settings part, for the settings list and entering a pairing code (SETTINGS_PART).
     expect(src.match(/"moss\/[a-z-]+"/g)).toEqual(['"moss/settings"']);
   });
 
@@ -886,7 +900,7 @@ describe("the Screen panel's calls", () => {
     }
   });
 
-  test("the Screen panel's computer list is already in the table (computers.read), and the panel holds it", () => {
+  test("the Screen panel's environment list is already in the table (environments.read), and the panel holds it", () => {
     expect(TREE_CALLS["computer.list"]?.needs).toBe("computers.read");
     expect(capsOf("moss/screen-view").has("computers.read")).toBe(true);
   });
@@ -1035,7 +1049,7 @@ describe("the Plugins page's calls as main sends them", () => {
     expect(await go(["sessions.start", "user.send"], { backend: "codex", root: root(), prompt: "" })).toBe("what should the first message say?");
   });
 
-  test("agent.recent gives no folder; ui.pick {recent, dialog:false} gives this computer's still-existing recent folders as tokens, with no press and no dialog", async () => {
+  test("agent.recent gives no folder; ui.pick {recent, dialog:false} gives this environment's still-existing recent folders as tokens, with no press and no dialog", async () => {
     const tokens = new PickTokens();
     const made = mkdtempSync(join(homedir(), ".moss-recent-test-"));
     try {

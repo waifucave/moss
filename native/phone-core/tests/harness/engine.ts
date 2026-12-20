@@ -88,7 +88,7 @@ const ok = async <T>(method: string, params?: unknown): Promise<T> => {
 };
 const hello = await app.request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token: readFileSync(join(home, "run", "app.token"), "utf8"), clientName: "phone-core-harness", features: [] });
 if (hello.error !== undefined) throw new Error(`hello: ${JSON.stringify(hello.error)}`);
-await ok("events.subscribe", { areas: ["devices"] });
+await ok("events.subscribe", { areas: ["devices", "bots"] });
 
 const until = async (what: string, f: () => boolean | Promise<boolean>, ms = 30_000): Promise<void> => {
   const end = Date.now() + ms;
@@ -158,6 +158,19 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
     }
     case "cancel":
       return ok("device.pair.cancel", { pairingId: cmd.pairingId });
+    case "makeLookBot": {
+      const result = await ok<{ bot: { id: string; face: { seed: number } } }>("bot.create", { name: "Meadow", face: { color: "mint", shape: "cup" } });
+      return { id: result.bot.id, seed: result.bot.face.seed };
+    }
+    case "desktopLook": {
+      // The desktop updates from this event without restarting or reopening Settings.
+      await until("the app's face event", () => heard.some((m) => {
+        const event = m.params as { type?: string; bot?: { id: string; face?: { color?: string } } } | undefined;
+        return event?.type === "bot_record_changed" && event.bot?.id === cmd.bot && event.bot?.face?.color === "coral";
+      }));
+      const { bots } = await ok<{ bots: { id: string; face: unknown }[] }>("bot.records", {});
+      return bots.find((bot) => bot.id === cmd.bot)?.face;
+    }
     case "devices":
       return ok("device.list", {});
     case "waitDevice":

@@ -9,9 +9,9 @@
 // * Two calls for the same download share one fetch; a failed one is remembered (its reason, for `status`) until the
 //   next `fetch` tries again. A plugin's removal stops its fetches and removes its folder. A name its loaded manifest no
 //   longer declares is an orphan: `dropUndeclared` removes that name's folder (never anything outside the plugin's own).
-import { randomBytes } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { lstat, readdir, rm } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { copyFile, lstat, readdir, rm } from "node:fs/promises";
 import { isAbsolute, join, normalize, relative } from "node:path";
 import { DOWNLOAD_READ_MAX_BYTES, type Download } from "@waifucave/moss-plugin-sdk";
 import { ContractError } from "../contracts/common";
@@ -34,6 +34,7 @@ export interface DownloadStatusView { state: DownloadState; size: number; got?: 
 export interface DownloadStamp { v: 1; name: string; url: string; sha256: string; size: number; unpack: Download["unpack"]; root?: string; files: PlacedFile[]; mtimes?: Record<string, number> }
 
 export interface PluginDownloadsOptions {
+  carriedPreview?: string;
   home: string;
   /** The pinned https fetch by default; tests pass their own seam (a loopback server behind an https name). */
   platform?: PlatformFetch;
@@ -129,6 +130,18 @@ export class PluginDownloads {
     return { state: "absent", size: d.size };
   }
 
+  /** A status check may place the local archive. It never initiates a network request. */
+  async prepare(pluginId: string, name: string, d: Download): Promise<DownloadStatusView> {
+    const current = this.status(pluginId, name, d);
+    const dir = this.#o.carriedPreview;
+    if (!dir || pluginId !== "preview" || name !== "baguette" || !SHA256_RE.test(d.sha256) || current.state !== "absent") return current;
+    const archive = join(dir, d.sha256 + ".tar.gz");
+    const removals = this.#removals.get(pluginId) ?? 0;
+    if (!await lstat(archive).catch(() => undefined)) return current;
+    await this.#fetch(pluginId, name, d, removals, archive).catch(() => {});
+    return this.status(pluginId, name, d);
+  }
+
   /** Fetches the download unless it is ready, sharing a fetch already running; resolves with its `base`. */
   fetch(pluginId: string, name: string, d: Download): Promise<{ base: string }> {
     return this.#fetch(pluginId, name, d, this.#removals.get(pluginId) ?? 0);
@@ -136,21 +149,21 @@ export class PluginDownloads {
 
   /** `fetch`, asked while the plugin had seen `removals` removals: one that waits (for a stopping fetch) is cancelled by a
    *  removal made after it was asked. */
-  #fetch(pluginId: string, name: string, d: Download, removals: number): Promise<{ base: string }> {
+  #fetch(pluginId: string, name: string, d: Download, removals: number, archive?: string): Promise<{ base: string }> {
     if ((this.#removals.get(pluginId) ?? 0) !== removals) return Promise.reject(new ContractError("failed", `${name} couldn't be downloaded: it was cancelled (its plugin was removed)`));
     if (this.ready(pluginId, name, d)) return Promise.resolve({ base: downloadBase(pluginId, name) });
     const key = keyOf(pluginId, name, d);
     const running = this.#flights.get(key);
     // A fetch of this very pin that is being stopped (the manifest flipped away and back) isn't joined: this one waits
     // for it to end, then fetches afresh.
-    if (running !== undefined && running.abort.signal.aborted) return running.promise.catch(() => undefined).then(() => this.#fetch(pluginId, name, d, removals));
+    if (running !== undefined && running.abort.signal.aborted) return running.promise.catch(() => undefined).then(() => this.#fetch(pluginId, name, d, removals, archive));
     if (running !== undefined) return running.promise;
     // A fetch of another pin of the same name (the manifest changed since) is stopped: only the pin now may land.
     for (const [k, f] of this.#flights) if (k.startsWith(`${pluginId}\u0000${name}\u0000`)) f.abort.abort(new Error("its pinned hash changed"));
     this.#failed.delete(key);
     const abort = new AbortController();
     const flight: Flight = { got: 0, abort, promise: Promise.resolve({ base: "" }), seq: ++this.#seq };
-    flight.promise = this.#place(pluginId, name, d, abort.signal, (got) => { flight.got = got; }).then(
+    flight.promise = this.#place(pluginId, name, d, abort.signal, (got) => { flight.got = got; }, archive).then(
       () => {
         this.#flights.delete(key);
         return { base: downloadBase(pluginId, name) };
@@ -282,7 +295,7 @@ export class PluginDownloads {
     }
   }
 
-  async #place(pluginId: string, name: string, d: Download, signal: AbortSignal, progress: (got: number) => void): Promise<void> {
+  async #place(pluginId: string, name: string, d: Download, signal: AbortSignal, progress: (got: number) => void, archive?: string): Promise<void> {
     if (!SHA256_RE.test(d.sha256)) throw new Error("its pinned hash isn't a SHA-256");
     // A removal of its plugin in progress ends first: its folder goes, then this one is made.
     await this.#forgetting.get(pluginId);
@@ -297,7 +310,20 @@ export class PluginDownloads {
     const tmp = join(tmpDir, `${tag}.part`);
     const stage = join(parent, `.stage-${tag}`);
     try {
-      const { sha256 } = await streamDownload(d.url, { size: d.size, dest: tmp, signal, progress, ...(this.#o.platform !== undefined ? { platform: this.#o.platform } : {}), ...(this.#o.limits !== undefined ? { limits: this.#o.limits } : {}) });
+      let sha256: string;
+      if (archive) {
+        const file = await lstat(archive);
+        if (!file.isFile() || file.size !== d.size) throw new Error("The bundled preview archive has the wrong size");
+        await copyFile(archive, tmp, constants.COPYFILE_EXCL);
+        const hash = createHash("sha256");
+        let size = 0;
+        for await (const chunk of createReadStream(tmp, { signal })) {
+          size += chunk.length;
+          hash.update(chunk);
+        }
+        if (size !== d.size) throw new Error("The bundled preview archive changed size");
+        sha256 = hash.digest("hex");
+      } else ({ sha256 } = await streamDownload(d.url, { size: d.size, dest: tmp, signal, progress, ...(this.#o.platform !== undefined ? { platform: this.#o.platform } : {}), ...(this.#o.limits !== undefined ? { limits: this.#o.limits } : {}) }));
       if (sha256 !== d.sha256) throw new Error(`its SHA-256 is ${sha256}, not the ${d.sha256} its manifest pins, so nothing was unpacked`);
       if (signal.aborted) throw new Error("it was cancelled");
       mkdirSync(stage, { mode: 0o700 });

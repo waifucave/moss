@@ -14,7 +14,7 @@ export function makeV1CliCall(clientName: string, deps: V1CliDeps, timeoutMs = 3
   return async (method, params) => {
     ready ??= (async () => {
       const path = deps.socketPath();
-      if (!(await deps.endpointAnswers(path))) throw new Error("MOSS isn't running on this computer: start it, then try again");
+      if (!(await deps.endpointAnswers(path))) throw new Error("MOSS isn't running on this environment: start it, then try again");
       const token = await deps.token();
       if (!token) throw new Error("this terminal can't reach MOSS: its token isn't readable");
       return { path, token };

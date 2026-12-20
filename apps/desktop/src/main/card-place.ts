@@ -79,7 +79,7 @@ const programName = (program: string): string => PROGRAM_NAME[program] ?? progra
 export function cardPlaceName(placed: CardPlacement | undefined): string {
   if (placed === undefined) return "not placed yet";
   if (placed.kind === "island") return "on the island";
-  if (placed.kind === "elsewhere") return "nowhere on this computer (no window of MOSS's is in front)";
+  if (placed.kind === "elsewhere") return "nowhere on this environment (no window of MOSS's is in front)";
   return `in ${programName(placed.program)}'s window, ${placed.kind === "conversation" ? "its conversation" : "its own card"}`;
 }
 
@@ -285,7 +285,7 @@ export class PresenceReporter {
 
 /** The areas the app's own connection hears: the registry's, the app's, the cards' (`card_requested`, `card_resolved`) and
  *  where the engine's router places each card (`card_placed`, lane RT), and the release channel's. */
-export const APP_EVENT_AREAS: readonly string[] = ["plugins", "app", "approvals", "surfaces", "release"];
+export const APP_EVENT_AREAS: readonly string[] = ["plugins", "app", "approvals", "surfaces", "release", "sessions"];
 
 /** On each connection: the cards' events subscribed FIRST, then the cards already waiting listed, each handed to
  *  `waiting`. A connection's calls are answered in order and `card.list` waits for the engine's late doors (its parts):

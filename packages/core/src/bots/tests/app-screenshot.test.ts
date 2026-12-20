@@ -90,8 +90,8 @@ describe("AppScreenshot", () => {
     expect(r).toMatchObject({ isError: true });
     expect(r.text).toBe("app:reel wasn't drawn: the page reel didn't show within 20 s.\nConsole lines from your plugin while it tried:\nerror: [reel] boom");
     expect(r.images).toBeUndefined();
-    const t = setup(() => { throw new Error("the app isn't running on this computer"); });
-    expect(await t.tool.run({ target: "plugins" })).toEqual({ text: "Couldn't draw plugins: the app isn't running on this computer", isError: true });
+    const t = setup(() => { throw new Error("the app isn't running on this environment"); });
+    expect(await t.tool.run({ target: "plugins" })).toEqual({ text: "Couldn't draw plugins: the app isn't running on this environment", isError: true });
   });
 
   test("window: the user's own window, named so", async () => {

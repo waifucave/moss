@@ -40,7 +40,7 @@ describe("a rule key's shape", () => {
 });
 
 describe("a coding agent's card (lane MC)", () => {
-  test("its edit of one file offers an always, whose rows say the file, no bot and the computer; pressed, the same edit is answered by it", async () => {
+  test("its edit of one file offers an always, whose rows say the file, no bot and the environment; pressed, the same edit is answered by it", async () => {
     const b = broker();
     const agentReq = (): MossApprovalRequest => req({ kind: "agent-permission", bot: undefined, effect: "edit", paths: ["/Users/k/p/a.md"], ruleKey: "Agent(moss-code):Write(/Users/k/p/a.md)" });
     const card = answerNext(b, "always");
@@ -54,7 +54,7 @@ describe("a coding agent's card (lane MC)", () => {
 });
 
 describe("the card's rule rows", () => {
-  test("a card that offers an always carries the rule's kind, thing, bot and computers", async () => {
+  test("a card that offers an always carries the rule's kind, thing, bot and environments", async () => {
     const cases: [string, string, string][] = [
       ["builtin:Bash(ls build)", "command", "ls build"], ["builtin:Edit(/Users/k/a.md)", "file", "/Users/k/a.md"],
       ["builtin:WebFetch", "tool", "WebFetch"], ["tool:mcp__x__thing", "plugin-tool", "mcp__x__thing"],
@@ -89,7 +89,7 @@ describe("the card's rule rows", () => {
 });
 
 describe("the words match the stored rule", () => {
-  test("an always for one bot answers that bot's same call, not another bot's, and not the same call on another computer", async () => {
+  test("an always for one bot answers that bot's same call, not another bot's, and not the same call on another environment", async () => {
     const b = broker();
     const first = answerNext(b, "always");
     expect(await b.request(req())).toMatchObject({ allowed: true, remembered: true });

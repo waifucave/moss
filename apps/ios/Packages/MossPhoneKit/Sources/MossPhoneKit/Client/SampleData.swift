@@ -13,7 +13,7 @@ public enum SampleData {
     public static let phoneName = "Phone"
 
     public static let bots: [Bot] = [
-        Bot(id: "alpha", name: "Alpha", model: "fireworks/kimi-k3", effort: "medium", face: BotFaceSpec(color: "coral"), state: .idle, computer: computerName, mainSession: "s_alpha"),
+        Bot(id: "alpha", name: "Alpha", model: "fireworks/kimi-k3", effort: "medium", face: BotFaceSpec(shape: "drop", color: "coral", eyes: "round", temper: "steady", seed: 777), state: .idle, computer: computerName, mainSession: "s_alpha"),
         Bot(id: "luna", name: "Luna", model: "anthropic/claude-sonnet", face: nil, state: .thinking, computer: computerName, mainSession: "s_luna"),
         Bot(id: "juniper", name: "Juniper", model: "openai/gpt-5", face: nil, state: .idle, computer: computerName, mainSession: "s_juniper"),
         Bot(id: "pip", name: "Pip", face: BotFaceSpec(shape: "drop", color: "sky"), state: .idle, computer: computerName, mainSession: "s_pip"),
@@ -309,6 +309,27 @@ public enum SampleData {
         ]
     }
 
+    static let codeReview = [
+        ChatMessage(id: "review-request", role: .user, text: "What should I check on the phone?", at: ago(640)),
+        ChatMessage(id: "review-response", role: .agent, text: """
+        Start with the **folder picker**. Open a project you used yesterday, then return to the session list.
+
+        1. **Check the title.** A long name should fade before the buttons.
+        2. **Change environments.** Only projects in the chosen environment should appear.
+        3. **Open a session.** Check the folder name under the title.
+
+        **Before sending**
+
+        - Open the keyboard and type a few lines.
+        - Switch tabs and come back to the same draft.
+        - Close the keyboard to see the last answer.
+
+        **Your draft should still be there.** You can repeat these checks with larger text.
+
+        [Review notes](https://example.com/review)
+        """, at: ago(120))
+    ]
+
     public static func sessionMessages(for id: String) -> [ChatMessage] {
         switch id {
         case "c1":
@@ -512,6 +533,11 @@ public enum SampleData {
     public static var settingsEnvironments: [SettingsComputerList] {
         let studioAt = ago(30)
         let laptopAt = ago(7200)
+        func trait(_ key: String, _ label: String, _ value: String, _ options: [String]) -> SettingsEntry {
+            SettingsEntry(id: "bot:alpha." + key, section: "bot:alpha", title: "Alpha: " + label, apps: ["moss"],
+                          kind: "choice", choices: options.map { SettingChoice(value: .text($0), title: $0.capitalized) },
+                          value: .text(value), belongs: .bot("alpha"), change: .yes, asOf: studioAt)
+        }
         return [
             SettingsComputerList(
                 computer: computerName,
@@ -563,6 +589,9 @@ public enum SampleData {
                             SettingChoice(value: .text("system"), title: "System"),
                         ],
                         value: .text("system"), belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(id: ShardDesign.setting, section: "appearance", title: "Shard",
+                                  apps: ["moss-code"], kind: "text", value: .text("session-5"),
+                                  belongs: .person, change: .yes, asOf: studioAt),
                     SettingsEntry(
                         id: "plugin:moss/settings.appearance.textSize", section: "appearance", title: "Text size",
                         help: "Base text size in points.",
@@ -599,6 +628,11 @@ public enum SampleData {
                         id: "bot:alpha.name", section: "bot:alpha", title: "Alpha: name",
                         apps: ["moss"], kind: "text", value: .text("Alpha"),
                         belongs: .bot("alpha"), change: .yes, asOf: studioAt),
+                    trait("shape", "shape", "drop", ["ball", "drop", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"]),
+                    trait("color", "colour", "coral", ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"]),
+                    trait("eyes", "eyes", "round", ["round", "tall", "dot", "calm"]),
+                    trait("temper", "temper", "steady", ["steady", "restless", "slow", "bright"]),
+                    trait("material", "material", "flat", ["flat", "glow", "clay", "glass", "fold"]),
                     SettingsEntry(
                         id: "bot:alpha.visualAnswers", section: "bot:alpha", title: "Alpha: visual answers",
                         help: "Buttons, charts and forms in its replies.",

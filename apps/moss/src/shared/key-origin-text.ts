@@ -33,7 +33,7 @@ export function renewsLine(r: RowRenewsOn | undefined): { text: string; renewHer
 
 /** What the row says after "Renew here instead". */
 export function renewedNote(state: "renewed" | "sign-in" | "failed"): string {
-  if (state === "renewed") return "Renewed. This computer renews it from now on.";
+  if (state === "renewed") return "Renewed. This environment renews it from now on.";
   if (state === "sign-in") return "That sign-in has ended. Sign in here to go on.";
   return "It wasn't renewed. Try again, or sign in here.";
 }

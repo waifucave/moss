@@ -36,7 +36,7 @@ describe("a peer's write at accept edits", () => {
     expect(await code(h.write(tree("Elsewhere", "b.txt"), text("x"), { as: P, level: "accept-edits" }))).toBe("refused:needs-answer");
     expect(existsSync(join(home, "Elsewhere", "b.txt"))).toBe(false);
   });
-  test("the call's level counts too: this computer at automatic, the call at accept edits, is the same rule", async () => {
+  test("the call's level counts too: this environment at automatic, the call at accept edits, is the same rule", async () => {
     const { h, tree } = setup("automatic");
     expect(await code(h.write(tree("Elsewhere", "b.txt"), text("x"), { as: P, level: "accept-edits" }))).toBe("refused:needs-answer");
   });

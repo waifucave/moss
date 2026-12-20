@@ -52,9 +52,9 @@ export function cardRaiseProblem(
 ): string | null {
   if (!c.cardRecord) return "no approval broker here to check a card";
   const own = c.cardRecord(handed.card.id);
-  if (!own) return "this computer's approval broker holds no such card";
+  if (!own) return "this environment's approval broker holds no such card";
   const { card, outcome, optionId, resolvedAt } = own;
-  if (card.id !== handed.card.id || c.sha256(cardHashInput(card)) !== card.hash || card.hash !== handed.card.hash) return "the card isn't the one this computer's approval broker holds";
+  if (card.id !== handed.card.id || c.sha256(cardHashInput(card)) !== card.hash || card.hash !== handed.card.hash) return "the card isn't the one this environment's approval broker holds";
   if (outcome !== "approved" || card.options.find((o) => o.id === optionId)?.kind !== "approve") return "the card wasn't approved";
   if (resolvedAt === undefined || resolvedAt < c.since || resolvedAt > c.now || c.now - resolvedAt > CARD_PROOF_MAX_AGE_MS) return "the card's answer is too old";
   const { method, params } = levelRaiseCall(c.name, c.level);

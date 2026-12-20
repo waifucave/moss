@@ -1,7 +1,6 @@
 import XCTest
 
-/// MOSS Code's sessions panel on the system's own parts: the navigation bar (the bell while something waits, plus), search at
-/// the bottom, the hosts and the profile at its bottom edge; no row has a left-to-right swipe.
+/// The sessions drawer keeps the covered transcript inaccessible and uses the native navigation bar and tab row.
 final class FirstScreenCodeUITests: XCTestCase {
     private var running: XCUIApplication?
     override func record(_ issue: XCTIssue) {
@@ -27,21 +26,71 @@ final class FirstScreenCodeUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'list-row' AND label BEGINSWITH %@", title)).firstMatch
     }
 
-    func testThePanelHasTheSystemBarAndTheHostsAtItsBottom() {
+    func testThePanelHasTheSystemBarAndHostMenu() {
         let app = launch(["-screen", "sessions", "-scenario", "threeHosts"])
         XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 30))
-        let plus = app.buttons["new"]
-        XCTAssertTrue(plus.isHittable); XCTAssertEqual(plus.label, "New session")
-        XCTAssertTrue(app.navigationBars.firstMatch.exists)
+        // UIKit may retain the scroll container to preserve the reading position.
+        // Its text and actions must be inaccessible beneath the modal panel.
+        let transcript = app.scrollViews["conversation-transcript"].firstMatch
+        XCTAssertFalse(transcript.exists && transcript.isHittable)
+        XCTAssertFalse(transcript.descendants(matching: .staticText).matching(NSPredicate(format: "label != ''")).firstMatch.exists)
+        XCTAssertFalse(transcript.descendants(matching: .button).firstMatch.exists)
+        let plus = app.buttons["New session in moss"]
+        XCTAssertTrue(plus.isHittable)
+        XCTAssertTrue(app.navigationBars["Sessions"].exists)
+        XCTAssertTrue(app.buttons["sessions-back"].isHittable)
+        XCTAssertTrue(app.buttons["All"].isSelected)
+        let tabs = app.segmentedControls["phone-tabs"]
+        XCTAssertTrue(tabs.isHittable)
+        XCTAssertGreaterThan(tabs.frame.minY, app.windows.firstMatch.frame.height * 0.7)
+        app.buttons["sessions-more"].tap()
         let settings = app.buttons["rail-settings"]
-        XCTAssertTrue(settings.exists && settings.isHittable, "the profile at the panel's bottom edge")
+        XCTAssertTrue(settings.waitForExistence(timeout: 10) && settings.isHittable)
         let hosts = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'rail-host-'"))
         XCTAssertEqual(hosts.count, 3)
-        XCTAssertGreaterThan(settings.frame.minY, app.windows.firstMatch.frame.height * 0.6)
         // Another host: its sessions, and the panel closes.
         app.buttons["rail-host-workstation"].tap()
-        XCTAssertTrue(settings.waitForNonExistence(timeout: 10), "the panel closed")
+        XCTAssertTrue(plus.waitForNonExistence(timeout: 10), "the panel closed")
         XCTAssertFalse(row(app, "Fix the flaky pairing test").exists)
+    }
+
+    func testPanelSearchFiltersProjectsFromTheMenu() {
+        let app = launch(["-screen", "sessions", "-scenario", "threeHosts"])
+        let more = app.buttons["sessions-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 30))
+        more.tap()
+        app.buttons["Search"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(search.frame.width, app.windows.firstMatch.frame.width * 0.5)
+        XCTAssertLessThan(search.frame.midY, app.windows.firstMatch.frame.height * 0.4)
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        search.typeText("flaky")
+        XCTAssertTrue(row(app, "Fix the flaky pairing test").waitForExistence(timeout: 10))
+    }
+
+    func testMenuOpensSettings() {
+        let app = launch(["-screen", "sessions"])
+        let more = app.buttons["sessions-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 30))
+        more.tap()
+        let profile = app.buttons["rail-settings"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 30))
+        profile.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+    }
+
+    func testEnvironmentFilterAndProjectDraft() {
+        let app = launch(["-screen", "sessions", "-scenario", "codeLayout"])
+        let notebook = app.buttons["Notebook"]
+        XCTAssertTrue(notebook.waitForExistence(timeout: 30))
+        notebook.tap()
+        XCTAssertTrue(notebook.isSelected)
+        XCTAssertFalse(row(app, "Read the failing CI log").exists)
+        app.buttons["New session in website"].tap()
+        XCTAssertTrue(app.buttons["Folder, home/Studio/website"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Notebook"].exists)
     }
 
     func testASessionRowHasNoLeftToRightSwipe() {

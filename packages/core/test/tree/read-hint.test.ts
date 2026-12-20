@@ -54,12 +54,12 @@ test("a read that misses on Beta but exists on this computer: told where; one th
   expect((search as { text: string }).text).toContain("is not on Beta; where this session runs it is home/Alpha/proj.");
 });
 
-test("a write to a missing path is never redirected: no hint, nothing written on this computer, the call goes to Beta as asked", async () => {
+test("a write to a missing path is never redirected: no hint, nothing written on this environment, the call goes to Beta as asked", async () => {
   const { door, asked } = setup();
   const target = join(home, "newdir", "made.txt");
   const out = await door.dispatchRoutedCall({ name: "Write", input: { file_path: target, content: "x" }, callId: "w1" }, sig);
   expect(out.kind === "answered" && out.isError).toBe(true);
-  expect((out as { text: string }).text).not.toContain("on this computer");
+  expect((out as { text: string }).text).not.toContain("on this environment");
   expect(asked.at(-1)).toEqual({ tool: "Write", input: { file_path: "home/Beta/newdir/made.txt", content: "x" } });
   expect(existsSync(target)).toBe(false);
   expect(existsSync(join(home, "newdir"))).toBe(false);

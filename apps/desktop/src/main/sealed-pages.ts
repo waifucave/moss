@@ -160,11 +160,23 @@ export function pairFieldPage(input: { cardId: string; token: string; fields: Re
   return page(input, body, "seal-what", true, SIZE_SCRIPT);
 }
 
+const COMMAND_FIT = `addEventListener("DOMContentLoaded", () => {
+  const line = document.querySelector(".command-line");
+  if (!line) return;
+  const fit = () => {
+    const cut = line.scrollWidth > line.clientWidth;
+    line.style.maskImage = cut ? "linear-gradient(to right,black calc(100% - 24px),transparent)" : "";
+    line.nextElementSibling.hidden = !cut;
+  };
+  new ResizeObserver(fit).observe(line);
+  fit();
+});`;
+
 /** What the app says about a tool card in a line (`field:summary`) or a short preview (`field:preview`), composed from
  *  the card's own sealed fields (card-summary.ts) and drawn here, in the card's tokens, like any sealed field. */
 export function summaryFieldPage(input: { cardId: string; token: string; field: "summary" | "preview" | "always"; summary?: CardSummary; always?: string; tokens?: Readonly<Record<string, TokenValue>> }): string {
   const body = input.field === "always" ? alwaysHtml(input.always) : input.summary === undefined ? "" : input.field === "summary" ? `<p class="ask">${askHtml(input.summary)}</p>` : previewHtml(input.summary);
-  return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT);
+  return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT + (input.field === "preview" && input.summary?.preview?.kind === "command" ? COMMAND_FIT : ""));
 }
 
 /** "Alpha wants to edit ~/Downloads/story.md": the file is the path the core resolved, drawn whole (never only a name),
@@ -192,6 +204,8 @@ export function previewHtml(s: CardSummary): string {
   const shortened = s.shortened ? `<p class="more shortened">Shortened here. Show everything to see all of it before you decide.</p>` : "";
   const block = ((): string => {
     switch (p.kind) {
+      case "command":
+        return `<div class="codeblock command-line" style="white-space:pre;overflow:hidden">${e(p.command)}</div><p class="more" hidden>Show everything to read the full command.</p>`;
       case "diff": {
         const lines = [
           ...p.removed.map((l) => `<div class="line del"><span class="sign">−</span><span class="text">${e(l)}</span></div>`),
@@ -611,7 +625,7 @@ ${kidsHtml(kids)}
 ${review}
 <div class="own-foot">${input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons">${buttons}</div>
 <p class="state" data-state="waiting" role="status"></p>${footnote}</div>
-</main>`, "seal-own", true, script);
+</main>`, "seal-own", true, script + (input.summary?.preview?.kind === "command" ? COMMAND_FIT : ""));
 }
 
 /** The card's boxes: one checkbox per child, one line each, with the engine's own ticks. More than a few are a cut list, shut until it is
@@ -626,7 +640,7 @@ export function kidsHtml(d: DrawnChildren): string {
 
 /** The words that head each sealed field on the card's own page. */
 const FIELD_TITLES: Record<string, string> = {
-  title: "What", what: "Tool", command: "Command", computer: "Computer", risk: "Risk", reason: "Why", source: "From", host: "Site",
+  title: "What", what: "Tool", command: "Command", computer: "Environment", risk: "Risk", reason: "Why", source: "From", host: "Site",
   paths: "Files", detail: "Everything it sends", expires: "Expires",
 };
 
@@ -670,11 +684,11 @@ export const REFUSED_TEXT = "Couldn't confirm — try again.";
 
 /** What a card says when MOSS holds a different answer key for this desktop than the app has (one made by an
  *  earlier build or another app on this home): trying again can't help, so the card doesn't ask for it. */
-export const KEY_CHANGED_TEXT = "Couldn't confirm: this computer's answer key isn't the one MOSS has for it, so answers from here can't be checked.";
+export const KEY_CHANGED_TEXT = "Couldn't confirm: this environment's answer key isn't the one MOSS has for it, so answers from here can't be checked.";
 
 /** What a card says when MOSS couldn't take this desktop's answer key at all (its answers told nothing, again and
  *  again): reconnecting starts a fresh registration, so the card says that may help. */
-export const KEY_FAULT_TEXT = "Couldn't confirm: MOSS couldn't take this computer's key. Reconnecting may help: a reconnect registers it again.";
+export const KEY_FAULT_TEXT = "Couldn't confirm: MOSS couldn't take this environment's key. Reconnecting may help: a reconnect registers it again.";
 
 /** What a render window (`app.window.render`: a bot's AppScreenshot) gets where a card's sealed frame would be: the
  *  real page's layout with every word hidden and no script of its own, under a plain box that says "approval button"

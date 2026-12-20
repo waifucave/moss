@@ -47,7 +47,8 @@ async function world(o: { singleKey?: boolean } = {}) {
   door.watch(() => router.hostLive(door.islandLive()));
   routeBrokerCards(broker, router);
   let acting = false;
-  const methods = cardMethods(() => broker, () => undefined, { press: (c, id) => cardPressGate({ door, router }, c.connId, id), acting: () => acting });
+  const logs: string[] = [];
+  const methods = cardMethods(() => broker, () => undefined, { log: (line) => logs.push(line), press: (c, id) => cardPressGate({ door, router }, c.connId, id), acting: () => acting });
   // Today's app (MOSS Code's window, which draws the island until the host is built) and MOSS's window.
   const code = conn(1, "code");
   const moss = conn(2, "moss");
@@ -67,7 +68,7 @@ async function world(o: { singleKey?: boolean } = {}) {
     const proof = { via: "device" as const, device: link.id, at, signature: toBase64(await signer.sign(enc(input))), ...(named !== undefined ? { program: named } : {}) };
     return methods["card.answer"]!(from, { id: card.id, hash: card.hash, option: "approve", proof }) as Promise<{ accepted: boolean; reason?: string }>;
   };
-  return { router, code, moss, host, raise, answer, keys: { codeKey, mossKey, hostKey }, setActing: (on: boolean) => { acting = on; } };
+  return { logs, router, code, moss, host, raise, answer, keys: { codeKey, mossKey, hostKey }, setActing: (on: boolean) => { acting = on; } };
 }
 
 describe("card.answer across the door, the router and the program keys", () => {
@@ -83,6 +84,7 @@ describe("card.answer across the door, the router and the program keys", () => {
     expect(await w.answer(w.moss, card, w.keys.codeKey, undefined)).toMatchObject({ accepted: false });
     // MOSS Code's right key, but the card is drawn in MOSS's window: never forwarded.
     expect(await w.answer(w.code, card, w.keys.codeKey, undefined)).toEqual({ accepted: false, reason: "this card is drawn in another program's window now" });
+    expect(w.logs.at(-1)).toBe(`card ${card.id} answer refused: this card is drawn in another program's window now`);
     expect(await w.answer(w.moss, card, w.keys.mossKey, "moss")).toEqual({ accepted: true });
   });
 
@@ -103,6 +105,7 @@ describe("card.answer across the door, the router and the program keys", () => {
     expect(w.router.placementOf(card.id)).toEqual({ kind: "conversation", program: "code", window: "main" });
     w.setActing(true);
     expect(await w.answer(w.code, card, w.keys.codeKey, undefined)).toEqual({ accepted: false, reason: "computer use is acting right now" });
+    expect(w.logs.at(-1)).toBe(`card ${card.id} answer refused: computer use is acting right now`);
     w.setActing(false);
     // MOSS Code's key named as `code` (the program form) verifies too: its key is the device's single key.
     expect(await w.answer(w.code, card, w.keys.codeKey, "code")).toEqual({ accepted: true });
@@ -110,7 +113,7 @@ describe("card.answer across the door, the router and the program keys", () => {
 });
 
 describe("computer use and MOSS Code's key in the program table", () => {
-  test("while computer use acts on this computer, card.answer from every program is refused with that reason, whatever its place or key", async () => {
+  test("while computer use acts on this environment, card.answer from every program is refused with that reason, whatever its place or key", async () => {
     const w = await world();
     w.router.report({ connId: 2, program: "moss" }, { windows: [{ window: "moss", focused: true, visible: true, showing: { kind: "bot", id: "bot-a" } }] });
     const card = await w.raise("bot-a");

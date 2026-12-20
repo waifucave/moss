@@ -22,7 +22,7 @@ async function two() {
   await studio.node.registry.setLevel("Studio", "automatic", { via: "terminal" });
   await laptop.node.registry.setLevel("Laptop1", "automatic", { via: "terminal" });
   await cluster.join();
-  await until(() => studio.node.registry.get("Laptop1")?.level === "automatic" && laptop.node.registry.get("Studio")?.level === "automatic", 5000, "both computers at fully automatic");
+  await until(() => studio.node.registry.get("Laptop1")?.level === "automatic" && laptop.node.registry.get("Studio")?.level === "automatic", 5000, "both environments at fully automatic");
   return { studio, laptop };
 }
 

@@ -49,7 +49,7 @@ describe("requests while connections are being retired", () => {
     expect(bad).toEqual([]);
   }, 60_000);
 
-  test("both computers dialling at once: every request sent meanwhile is answered (S6.9)", async () => {
+  test("both environments dialling at once: every request sent meanwhile is answered (S6.9)", async () => {
     const clock = new SystemClock();
     const c = await makeLinkCluster(["a", "b"], { clock });
     closers.push(() => c.close());

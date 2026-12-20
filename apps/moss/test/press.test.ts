@@ -168,7 +168,7 @@ describe("a press on a card MOSS draws", () => {
     expect(stackingRule({ kind: "conversation", program: "moss", window: "main" }, { window: "main", visible: true, focused: true, minimized: false })).toBeUndefined();
   });
 
-  test("while computer use acts the engine refuses the answer, and MOSS says its refusal plainly; MOSS asks no computer.acting of its own", async () => {
+  test("while computer use acts the engine refuses the answer, and MOSS says its refusal plainly; MOSS asks no environment.acting of its own", async () => {
     const r = await rig();
     const lines: string[] = [];
     r.e.setActing(true);
@@ -248,7 +248,7 @@ describe("a press on a card MOSS draws", () => {
 
   test("refused while MOSS's key isn't registered", async () => {
     const r = await rig({ register: false });
-    expect(await go(r, r.press("card_juniper_book"))).toMatchObject({ accepted: false, reason: "this computer's answer key for MOSS isn't registered yet" });
+    expect(await go(r, r.press("card_juniper_book"))).toMatchObject({ accepted: false, reason: "this environment's answer key for MOSS isn't registered yet" });
   });
 
   test("while MOSS's new key waits on its card, a press says where that card is answered, never to try again", async () => {

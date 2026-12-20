@@ -144,7 +144,7 @@ async function world(names: string[]) {
 }
 
 describe("the signed record stream", () => {
-  test("a record set on one computer appears on the others; an edit and a removal follow; nothing echoes back", async () => {
+  test("a record set on one environment appears on the others; an edit and a removal follow; nothing echoes back", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.link("Studio", "Laptop");
     await w.link("Studio", "Server");
@@ -174,7 +174,7 @@ describe("the signed record stream", () => {
     expect(w.at("Laptop").stream.meta("k:openai")).toEqual(before!);
   });
 
-  test("origin: the value first: while a value already reads as stored, the record names the computer it came from", async () => {
+  test("origin: the value first: while a value already reads as stored, the record names the environment it came from", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");
     const laptop = w.at("Laptop");
@@ -221,7 +221,7 @@ describe("the signed record stream", () => {
     expect(w.at("C").d.transport.links().some((l) => l.peer === w.at("A").d.id && l.up)).toBe(false);
   });
 
-  test("a computer that was off catches up when its link comes up, both ways", async () => {
+  test("an environment that was off catches up when its link comes up, both ways", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.at("Studio").set("k:a", DUMMY[0]!);
     await w.at("Laptop").set("k:b", DUMMY[1]!);
@@ -229,7 +229,7 @@ describe("the signed record stream", () => {
     await waitFor(() => w.at("Laptop").source.items.get("k:a") === DUMMY[0] && w.at("Studio").source.items.get("k:b") === DUMMY[1]);
   });
 
-  test("concurrent writes: the later wins on both computers, the loser is dropped and reported", async () => {
+  test("concurrent writes: the later wins on both environments, the loser is dropped and reported", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.at("Studio").set("k:openai", DUMMY[0]!);
     await w.at("Laptop").set("k:openai", DUMMY[1]!); // later on the shared clock
@@ -288,7 +288,7 @@ describe("the signed record stream", () => {
     expect(l.stream.meta("k:x")).toMatchObject({ deleted: true });
   });
 
-  test("computers that get the same versions in any order end with the same record and value (an edit, a removal and an edit made apart; edits only)", async () => {
+  test("environments that get the same versions in any order end with the same record and value (an edit, a removal and an edit made apart; edits only)", async () => {
     const writers = new Map<string, DeviceKey>([["A", await makeDeviceKey()], ["B", await makeDeviceKey()]]);
     const a = writers.get("A")!;
     const b = writers.get("B")!;
@@ -387,7 +387,7 @@ describe("the signed record stream", () => {
   });
 });
 
-describe("only the user's computers take part", () => {
+describe("only the user's environments take part", () => {
   test("a phone and a browser get nothing: their heads list nothing, their pull and push are refused, no push goes to them", async () => {
     const l = await lone([{ name: "Phone", kind: "phone" }, { name: "Browser", kind: "browser" }, { name: "Laptop", kind: "desktop" }]);
     await l.set("k:openai", DUMMY[0]!);
@@ -395,8 +395,8 @@ describe("only the user's computers take part", () => {
     expect(l.sent.filter((s) => s.method === "sync.push").map((s) => s.peer)).toEqual([l.id("Laptop")]);
     for (const n of ["Phone", "Browser"]) {
       expect(await l.call("sync.heads", { prefixes: ["test:"] }, n)).toEqual({ heads: {} });
-      await expect(l.call("sync.pull", { stream: STREAM }, n)).rejects.toThrow("only a paired computer syncs");
-      await expect(l.call("sync.push", { stream: STREAM, entries: [l.signed(n, "k:x", DUMMY[1]!)] }, n)).rejects.toThrow("only a paired computer syncs");
+      await expect(l.call("sync.pull", { stream: STREAM }, n)).rejects.toThrow("only a paired environment syncs");
+      await expect(l.call("sync.push", { stream: STREAM, entries: [l.signed(n, "k:x", DUMMY[1]!)] }, n)).rejects.toThrow("only a paired environment syncs");
     }
     expect(l.source.items.get("k:x")).toBeUndefined();
     // The laptop is answered.
@@ -406,14 +406,14 @@ describe("only the user's computers take part", () => {
     expect(page.entries.map((e) => [e.id, e.value])).toEqual([["k:openai", DUMMY[0]!]]);
   });
 
-  test("a revoked computer gets nothing new and its push is refused", async () => {
+  test("a revoked environment gets nothing new and its push is refused", async () => {
     const l = await lone([{ name: "Laptop", kind: "desktop" }, { name: "Old", kind: "desktop" }]);
     await l.registry.revoke(l.id("Old"));
     await l.set("k:openai", DUMMY[0]!);
     expect(l.sent.filter((s) => s.method === "sync.push").map((s) => s.peer)).toEqual([l.id("Laptop")]);
     expect(await l.call("sync.heads", {}, "Old")).toEqual({ heads: {} });
-    await expect(l.call("sync.pull", { stream: STREAM }, "Old")).rejects.toThrow("only a paired computer syncs");
-    await expect(l.call("sync.push", { stream: STREAM, entries: [l.signed("Old", "k:x", DUMMY[1]!)] }, "Old")).rejects.toThrow("only a paired computer syncs");
+    await expect(l.call("sync.pull", { stream: STREAM }, "Old")).rejects.toThrow("only a paired environment syncs");
+    await expect(l.call("sync.push", { stream: STREAM, entries: [l.signed("Old", "k:x", DUMMY[1]!)] }, "Old")).rejects.toThrow("only a paired environment syncs");
     // A version the revoked computer wrote, passed on by a current one, is skipped; the rest is taken.
     const r = await l.call("sync.push", { stream: STREAM, entries: [l.signed("Old", "k:x", DUMMY[1]!), l.signed("Laptop", "k:y", DUMMY[2]!)] }, "Laptop");
     expect(r).toEqual({ ok: true, took: 1, conflicts: 0, skipped: [{ id: "k:x", reason: "not_writer" }] });
@@ -445,7 +445,7 @@ describe("only the user's computers take part", () => {
     });
   });
 
-  test("a computer revoked after the first change is sent nothing for the next", async () => {
+  test("an environment revoked after the first change is sent nothing for the next", async () => {
     const l = await lone([{ name: "Laptop", kind: "desktop" }, { name: "Old", kind: "desktop" }]);
     await l.set("k:a", DUMMY[0]!);
     expect(l.sent.filter((s) => s.method === "sync.push").map((s) => s.peer).sort()).toEqual([l.id("Laptop"), l.id("Old")].sort());
@@ -491,7 +491,7 @@ describe("only the user's computers take part", () => {
     expect(sent.entries[0]!.vv).toEqual({ [l.id("Laptop")]: 1, [l.self]: 1 });
   });
 
-  test("writers names every computer that wrote a version this one has seen, whoever wrote the last, also after forget and a restart", async () => {
+  test("writers names every environment that wrote a version this one has seen, whoever wrote the last, also after forget and a restart", async () => {
     const l = await lone([{ name: "Laptop", kind: "desktop" }]);
     expect(l.stream.writers("k:a")).toEqual([]);
     const theirs = l.signed("Laptop", "k:a", DUMMY[0]!);

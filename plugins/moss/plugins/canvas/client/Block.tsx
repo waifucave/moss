@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { fitOpenCard, OPEN_GROW, type OpenRoom, type Rect } from "./layout";
 import type { BackendLook } from "./look";
 import type { Reaction } from "./message";
-import { AgentMark, BotFace, SessionShard } from "@waifucave/moss-plugin-sdk/ui";
+import { SessionIdentity, BotFace } from "@waifucave/moss-plugin-sdk/ui";
 import type { Block } from "./model";
 import { S } from "./strings";
 
@@ -162,32 +162,20 @@ export function BlockView(p: BlockViewProps) {
           ) : (
             <>
               <span className="cv-row">
-                <span className="cv-shardwrap">
-                  <SessionShard
-                    id={b.id}
-                    mood={b.shardMood ?? "idle"}
-                    attention={b.shardAttention}
-                    size={b.type === "sub" ? 22 : 26}
-                    ring="var(--moss-color-surface)"
-                  />
-                </span>
-                <span className="cv-text">
-                  <span className="cv-title" title={b.title}>
+                <SessionIdentity className="cv-markwrap" backend={markLook} variant={b.type === "sub" ? "sub" : "block"}
+                  mood={b.shardMood ?? "idle"} attention={b.shardAttention}
+                  title={<span className="cv-title" title={b.title}>
                     {b.title}
                     {b.type === "sub" && <span className="cv-tag">{S.sub}</span>}
-                  </span>
-                  {/* Empty until the model is known: the line keeps its height, so nothing jumps when it arrives. The backend's vendor mark stays beside its name/model line. */}
-                  <span className="cv-meta-row" title={b.meta || undefined}>
-                    <span className="cv-markwrap" title={b.agent}>
-                      <AgentMark backend={markLook} size={13} />
-                    </span>
+                  </span>}
+                  detail={<span className="cv-meta-row" title={b.meta || undefined}>
                     <span className="cv-meta">{b.meta || " "}</span>
-                  </span>
-                </span>
+                  </span>}
+                />
               </span>
               <span className="cv-status">
                 <span className="cv-dot" aria-hidden="true" />
-                <span className="cv-status__text">{b.status}</span>
+                <span className="cv-status__text">{b.status}{b.environment && ` · ${b.environment}`}</span>
               </span>
             </>
           )}

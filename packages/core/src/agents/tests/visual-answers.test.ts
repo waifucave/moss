@@ -85,8 +85,8 @@ const sectionOf = (w: World) => String(w.report("prompt")[0]?.["text"] ?? "");
 const startOnLaptop = (p: Pair, caller: Caller, visual: boolean) =>
   p.a.manager.start({ caller: caller as unknown as AgentRequest["caller"], backend: "fake", root: "home/Laptop/project1", computer: "Laptop", title: "Fix it", prompt: "Fix it.", ...(visual ? { visual: true } : {}) });
 
-describe("a coding agent's visual answers on another computer", () => {
-  test("a session the person starts from MOSS's window on another computer carries the section there; its record here keeps it", async () => {
+describe("a coding agent's visual answers on another environment", () => {
+  test("a session the person starts from MOSS's window on another environment carries the section there; its record here keeps it", async () => {
     const p = makePair({ b: { script: [[{ say: "Done." }]] } });
     const r = await startOnLaptop(p, { kind: "user", client: "app" }, true);
     await waitFor(() => p.b.report("prompt").length >= 1, "the agent's first prompt on Laptop");
@@ -94,7 +94,7 @@ describe("a coding agent's visual answers on another computer", () => {
     expect(readAgentRecord(p.a.mossHome, r.sessionId)?.visual).toBe(true);
   });
 
-  test("a person's start without the flag, and a bot's agent, carry no section on the other computer", async () => {
+  test("a person's start without the flag, and a bot's agent, carry no section on the other environment", async () => {
     const p = makePair({ b: { script: [[{ say: "Done." }], [{ say: "Done." }]] } });
     const plain = await startOnLaptop(p, { kind: "user", client: "app" }, false);
     await waitFor(() => p.b.report("prompt").length >= 1, "the first prompt");
@@ -119,7 +119,7 @@ describe("a coding agent's visual answers on another computer", () => {
     return id;
   }
 
-  test("an agent.open with a field this computer does not know still opens, the field ignored", async () => {
+  test("an agent.open with a field this environment does not know still opens, the field ignored", async () => {
     const p = makePair({ b: { script: [[{ say: "Done." }]] } });
     const id = await openOverLink(p, { aFieldANewerVersionSends: { any: "thing" } });
     expect(p.b.manager.peerHosted(id)).toBeDefined();

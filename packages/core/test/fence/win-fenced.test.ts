@@ -56,7 +56,7 @@ describe("the plan", () => {
     expect(windowsRoots(["C:\\Users\\me\\AppData\\Local\\Temp\\mine"], o)).toEqual(["C:\\Users\\me\\AppData\\Local\\Temp\\mine"]);
   });
 
-  test("another computer's call (lane XC): its one write root is its own folder, never the shared temp folder or its working folder", () => {
+  test("another environment's call (lane XC): its one write root is its own folder, never the shared temp folder or its working folder", () => {
     const temp = "C:\\Users\\me\\AppData\\Local\\Temp\\moss";
     const peerRoot = `${temp}\\peer-abc`;
     const fence = {
@@ -383,7 +383,7 @@ describe("the Windows leg refuses, whole, before anything runs", () => {
     expect(await s.run({ ...runOf(m.home), shell: "powershell" })).toMatchObject({ kind: "refused" });
   });
 
-  test("another computer's command with no Git Bash here runs in PowerShell instead of being refused; this computer's own Bash still is refused", async () => {
+  test("another environment's command with no Git Bash here runs in PowerShell instead of being refused; this environment's own Bash still is refused", async () => {
     const peer: Caller = { kind: "peer", device: "d_other", computer: "Other" } as Caller;
     const noBash = { bash: null, powershell: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" };
     // This computer's own: refused with the Git Bash reason, as before (the agent here has its PowerShell tool).
@@ -1101,7 +1101,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     for (let i = 0; i < WIN_SHELL_BACKGROUND_PER_SESSION; i++) ids.push(/win_bg_[0-9a-f]{8}/.exec((await t.Bash!.run({ command: `c${i}`, run_in_background: true })).text)![0]);
     const third = await t.PowerShell!.run({ command: "c3", run_in_background: true });
     expect(third.isError).toBe(true);
-    expect(third.text).toContain("running on this computer already");
+    expect(third.text).toContain("running on this environment already");
     expect(await stopWindowsBackground("someone-else", ids[0]!)).toBeNull();
     const stopped = await stopWindowsBackground("bg-b", ids[0]!);
     expect(stopped).toMatchObject({ isError: false });
@@ -1147,7 +1147,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     const [a, b, c] = ["bg-g1", "bg-g2", "bg-g3"].map((id) => make(s.spawner, id, [], undefined, { sandboxReady: ready }));
     const all = await Promise.all([a!, b!, c!].map((x) => x.t.Bash!.run({ command: "x", run_in_background: true })));
     expect(all.filter((r) => r.isError).length).toBe(1);
-    expect(all.find((r) => r.isError)!.text).toContain("running on this computer already");
+    expect(all.find((r) => r.isError)!.text).toContain("running on this environment already");
     expect(s.runs).toHaveLength(2);
     for (const session of ["bg-g1", "bg-g2", "bg-g3"]) for (const id of windowsBackgroundOf(session)) await stopWindowsBackground(session, id);
   });
@@ -1158,7 +1158,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     const ids = [idOf((await a.t.Bash!.run({ command: "x", run_in_background: true })).text), idOf((await b.t.Bash!.run({ command: "x", run_in_background: true })).text)];
     const third = await c.t.Bash!.run({ command: "x", run_in_background: true });
     expect(third.isError).toBe(true);
-    expect(third.text).toContain("running on this computer already");
+    expect(third.text).toContain("running on this environment already");
     expect(third.text).toContain("kept for ordinary commands");
     expect(s.runs).toHaveLength(2);
     // A foreground command of the third session still runs.
@@ -1181,7 +1181,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     expect(end!.text).toContain("run it again");
     expect(windowsBackgroundOf("bg-g")).toEqual([]);
   }, 30_000);
-  test("ended from outside, each told why: the pause, this computer no longer running the bots, a removed bot, a lowered level, a conversation ended", async () => {
+  test("ended from outside, each told why: the pause, this environment no longer running the bots, a removed bot, a lowered level, a conversation ended", async () => {
     let paused = false, runs = true;
     const gateFns: (() => void)[] = [], botFns: ((e: { type: string; id?: unknown }) => void)[] = [], levelFns: (() => void)[] = [];
     const off = endWindowsBackgroundOn({
@@ -1194,7 +1194,7 @@ describe("a background command on Windows (rule B, lane WS7)", () => {
     const start = async (session: string, more: Parameters<typeof make>[4] = {}) => idOf((await make(s.spawner, session, wakes, undefined, more).t.Bash!.run({ command: "x", run_in_background: true })).text);
     const cases: [string, () => void, string, Parameters<typeof make>[4]?][] = [
       ["bg-h1", () => { paused = true; gateFns.forEach((f) => f()); }, "the user paused the bots"],
-      ["bg-h2", () => { paused = false; runs = false; gateFns.forEach((f) => f()); }, "this computer stopped running the bots"],
+      ["bg-h2", () => { paused = false; runs = false; gateFns.forEach((f) => f()); }, "this environment stopped running the bots"],
       ["bg-h3", () => { runs = true; botFns.forEach((f) => f({ type: "bot_removed", id: "nova" })); }, "its bot was removed or archived", { bot: "nova" }],
       // An agent's command (`sessionKind: "agent"`) ends with the pause too, as a bot's does.
       ["bg-h6", () => { paused = true; gateFns.forEach((f) => f()); }, "the user paused the bots", { sessionKind: "agent" }],
@@ -2122,7 +2122,7 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
   });
 });
 
-describe("a session grant while another process writes the profile grant (srt-win exit 25; computers row 150)", () => {
+describe("a session grant while another process writes the profile grant (srt-win exit 25; environments row 150)", () => {
   const BUSY = { code: 25, stdout: "", stderr: "srt-win: error: the read grant on the user profile is being written or removed {\"code\":\"profile_operation_in_progress\",\"message\":\"…\"}" };
   const isSessionGrant = (a: readonly string[]) => a[1] === "acl" && a[2] === "grant" && a.includes("--holder-pid");
   const spawnerWith = (busyTimes: number, waitMs: number) => {

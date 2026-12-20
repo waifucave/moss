@@ -53,8 +53,8 @@ export function treeRootOf(folder: string | undefined, o: { cwd: string; home: s
     const name = /^home\/([^/]+)/.exec(folder)?.[1];
     return { ok: true, root: folder.replace(/\/+$/, ""), ...(name ? { computer: name } : {}) };
   }
-  if (!o.computer) return { ok: false, message: "name this computer as the folder tree does, with --computer <Name> (or MOSS_COMPUTER)" };
-  if (!COMPUTER_NAME_RE.test(o.computer)) return { ok: false, message: `${o.computer} isn't a computer name (letters, digits and hyphens)` };
+  if (!o.computer) return { ok: false, message: "name this environment as the folder tree does, with --computer <Name> (or MOSS_COMPUTER)" };
+  if (!COMPUTER_NAME_RE.test(o.computer)) return { ok: false, message: `${o.computer} isn't an environment name (letters, digits and hyphens)` };
   const abs = resolve(o.cwd, folder ?? ".");
   const rel = relative(o.home, abs);
   if (rel.startsWith("..") || isAbsolute(rel)) return { ok: false, message: `${abs} isn't inside your home folder, so it has no place in the folder tree` };
@@ -88,7 +88,7 @@ export async function runCodeCommand(argv: readonly string[], deps: CodeDeps): P
   }
   const on = computer ?? root.computer;
   if (!on) {
-    deps.error("name the computer to run on with --computer <Name>");
+    deps.error("name the environment to run on with --computer <Name>");
     return 1;
   }
   try {

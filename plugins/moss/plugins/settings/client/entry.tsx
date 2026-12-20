@@ -8,7 +8,7 @@
 // device) comes back as a sealed card, which this page places over its body (`SettingsCards`): Settings stays open while it waits.
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
-import { type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
+import { readShard, SHARD_ID, type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -29,7 +29,7 @@ export function botNameOf(id: string): string {
 
 interface ToolsRaw { plugins: { pluginId: string; name: string; server: string; tools: { name: string; title?: string; permission: ToolPermission; availability?: ToolAvailability; declared?: "preload" | "on-demand"; isNew?: boolean; cardRules: { bot: string; computers: string[] }[] }[] }[] }
 
-const DEFAULT_APPEARANCE: SettingsValues["appearance"] = { theme: "system", textSize: "default" };
+const DEFAULT_APPEARANCE: SettingsValues["appearance"] = { theme: "system", textSize: "default", appIcon: "auto" };
 const DEFAULT_NOTIFICATIONS: SettingsValues["notifications"] = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
 
 export interface SettingsEntryProps {
@@ -51,11 +51,11 @@ const OK_WORDS: Record<string, string> = {
   "memory.read": "Reads your bots' memories",
   "bots.read": "Sees your bots",
   "routines.read": "Sees your routines",
-  "computers.read": "Sees your computers",
-  "computers.control": "Controls the screen and input of your computers",
+  "computers.read": "Sees your environments",
+  "computers.control": "Controls the screen and input of your environments",
   approvals: "Restyles approval cards",
   files: "Reads and writes files in your folders",
-  terminal: "Runs commands on your computers",
+  terminal: "Runs commands on your environments",
   browser: "Drives the MOSS Browser",
   "usage.read": "Reads your usage",
   "logs.read": "Reads MOSS's logs",
@@ -257,8 +257,8 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   // value as it was and must not put it back on the screen (the stored value is the press's already; window row 13).
   const pressedSince = useRef(new Set<string>());
   // Pairing and removing a device (spec §8.1): the user's own press in this page's frame (`devices.manage`). Adding a device is the
-  // engine's sealed card, raised by the engine itself once the other device is in: it draws the four words, this page never has them
-  // (the door cuts them from every result, the engine from every event) and has no call that confirms. What the page is told is the
+  // engine's sealed card, raised by the engine itself once the other device is in: only the join result carries the comparison words
+  // (the engine cuts them from every app event) and has no call that confirms. What the page is told is the
   // step and the other device's name (`pairing_changed`); removing a device is a card too (`device.revoke` answers `applied: false`
   // and its id, and the window closes Settings while the card waits).
   const [pairing, setPairing] = useState<SettingsPairing | undefined>(undefined);
@@ -315,15 +315,23 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   // stands (title, choices, help, value); a pick goes back through `settings.set` and the entry is read again after it
   // or when the app signals a change or reconnect.
   const [attach, setAttach] = useState<{ computer: string; entry: { title: string; help?: string; value: string; choices: { value: string; title: string }[]; change: string } } | undefined>(undefined);
+  const [botsRun, setBotsRun] = useState<string>();
+  const [shard, setShard] = useState<{ computer: string; value: ReturnType<typeof readShard> }>();
   const [attachRev, setAttachRev] = useState(0);
   useEffect(() => core?.on("moss.settings.invalidate", () => setAttachRev((n) => n + 1)), [core]);
   useEffect(() => {
     if (core === undefined) return;
     let live = true;
-    void (core.call as (m: string, p: unknown) => Promise<{ computers?: { computer: string; self: boolean; entries?: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] }>)("settings.list", {})
+    void (core.call as (m: string, p: unknown) => Promise<{ botsRun?: { heldBy?: { kind: string; computer?: string } | null; paused: boolean }; computers?: { computer: string; self: boolean; entries?: { id: string; title: string; help?: string; value?: unknown; choices?: { value: unknown; title: string }[]; change: string }[] }[] }>)("settings.list", {})
       .then((r) => {
         if (!live) return;
         const mine = (r.computers ?? []).find((c) => c.self);
+        const holder = r.botsRun?.heldBy;
+        const name = holder?.kind === "self" ? mine?.computer ?? "this environment" : holder?.computer;
+        setBotsRun(r.botsRun?.paused ? `Bots paused. Can't reach ${name ?? "the other environment"}`
+          : holder ? `Bots running on ${name ?? "another environment"}` : undefined);
+        const design = mine?.entries?.find((x) => x.id === SHARD_ID);
+        setShard(mine && design?.change === "yes" ? { computer: mine.computer, value: readShard(design.value) } : undefined);
         const e = mine?.entries?.find((x) => x.id === "computers.mode");
         if (mine === undefined || e === undefined || !Array.isArray(e.choices)) return;
         setAttach({ computer: mine.computer, entry: { title: e.title, ...(e.help !== undefined ? { help: e.help } : {}), value: typeof e.value === "string" ? e.value : "", choices: e.choices.map((c) => ({ value: String(c.value), title: c.title })), change: e.change } });
@@ -333,7 +341,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
   const pairingFailed = (err: unknown): void => {
     pairingRef.current = undefined;
-    setPairing({ ended: S.pairFailed(err instanceof Error ? err.message : "") });
+    setPairing({ ended: S.pairFailed(item !== "setup-join" && err instanceof Error ? err.message : "") });
   };
   // The core's choice, read again, is what the control shows from then on.
   useEffect(() => setThemePick(undefined), [loaded]);
@@ -415,7 +423,8 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       { id: "accept-edits", label: "Ask before risky actions, edits allowed" },
       { id: "automatic", label: "Fully automatic" },
     ],
-    devices: devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
+    ...(botsRun ? { botsRun } : {}),
+    devices: devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
   };
 
   const onChange = (path: string, value: unknown) => {
@@ -489,6 +498,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       {...(item !== undefined ? { item } : {})}
       onClose={() => props.close?.()}
       values={values}
+      hideRows={["appIcon"]}
       onChange={onChange}
       onOpenLanguage={() => setPicking(true)}
       {...(accountControls !== undefined ? { account: accountControls } : {})}
@@ -523,7 +533,10 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
             },
             onPairJoin: (code: string) => {
               void pairCall("device.pair.join", { code }).then(
-                (r: { pairingId: string }) => { pairingRef.current = { id: r.pairingId }; setPairing({ checking: true }); },
+                (r: { pairingId: string; peerName?: string; words?: string[] }) => {
+                  pairingRef.current = { id: r.pairingId };
+                  setPairing({ checking: true, joining: true, ...(r.peerName ? { peerName: r.peerName } : {}), ...(r.words ? { words: r.words } : {}) });
+                },
                 pairingFailed,
               );
             },
@@ -559,6 +572,14 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
           }
         : {})}
       {...(relay ? { relay } : {})}
+      {...(shard && core ? { shard: {
+        value: shard.value,
+        save: async (design: ReturnType<typeof readShard>) => {
+          const result = await pairCall("settings.set", { computer: shard.computer, id: SHARD_ID, value: JSON.stringify(design) });
+          if (!result?.applied) throw new Error("Shard was not saved");
+          setShard({ computer: shard.computer, value: readShard(result.entry.value) });
+        },
+      } } : {})}
       {...(attach ? { attach: attach.entry } : {})}
       {...(core && attach
         ? {

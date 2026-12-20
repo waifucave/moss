@@ -464,6 +464,10 @@ async function f5Clause(ctx: ExampleCtx, session: string, fixture: BrowserFixtur
   try {
     const surfCard = await install(F5_IDS.surf, folders.surf);
     await install(F5_IDS.term, folders.term);
+    // The plugin running is not Surf listed: its host MCP server's listing reaches the engine a moment later, and a
+    // turn started before it is offered no Surf (run 50475905749, the runner held up 14.4 s: the model answered text
+    // with 100 tools and no Surf). Wait for the listing itself, as the Browser turns above do for Browser.
+    await waitToolListed(ctx, SURF_TOOL);
     const surf = async (input: Record<string, unknown>) => {
       const r = await callTurn(ctx, session, SURF_TOOL, input);
       return { text: r.result.text.replace(/\s+/g, " ").trim(), cards: r.cards };

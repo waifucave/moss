@@ -16,7 +16,7 @@ import { EncryptedFileValues, MossSecretStore, keyFileKey } from "../../src/secr
 // green run means the property was tried. It runs in the `core · linux` jobs (packages/core's tests).
 const onLinuxCi = process.platform === "linux" && process.env.CI !== undefined;
 
-describe.skipIf(!onLinuxCi)("another account on this computer", () => {
+describe.skipIf(!onLinuxCi)("another account on this environment", () => {
   test("sudo works on this CI runner, so the proof below runs (a runner without it fails here, never skips)", () => {
     expect(Bun.spawnSync(["sudo", "-n", "true"]).exitCode).toBe(0);
   });

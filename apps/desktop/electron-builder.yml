@@ -103,6 +103,9 @@ publish:
   owner: waifucave
   repo: moss
 mac:
+  extraResources:
+    - from: out/daemon/preview
+      to: preview
   # The dmg to install, and the zip electron-updater updates from. Apple silicon only (spec §3.1).
   target:
     - target: dmg
@@ -111,7 +114,7 @@ mac:
       arch: arm64
   category: public.app-category.productivity
   artifactName: MOSS-Code-${version}-mac.${ext}
-  # The app icon (the Shards kit's), supplied by the kit (lane G; drawn by scripts/brand-icons.ts, docs/moss-brand.md).
+  # The app icon (the gold gem; scripts/make-app-icons.py draws it, docs/moss-brand.md).
   icon: build/icon.icns
   # Unsigned unless the release signs it: `scripts/release/build.ts --sign` names the Developer ID identity and turns
   # notarization on (with notarytool's stored profile, APPLE_KEYCHAIN_PROFILE). The hardened runtime is on for both.
@@ -137,13 +140,13 @@ win:
   target:
     - target: nsis
       arch: x64
-  # The app and installer icon, 16 to 256 px (lane G; scripts/brand-icons.ts).
+  # The app and installer icon, 16 to 256 px (scripts/make-app-icons.py).
   icon: build/icon.ico
 linux:
   target:
     - target: dir
   category: Utility
-  # The PNG set, 16 to 512 px, named <n>x<n>.png, for the deb, the rpm and the AppImage (lane G; scripts/brand-icons.ts).
+  # The PNG set, 16 to 512 px, named <n>x<n>.png, for the deb, the rpm and the AppImage (scripts/make-app-icons.py).
   icon: build/icons
   # The app's own executable, /opt/moss-code/moss-code; `moss` on the PATH is the daemon's command line
   # (packaging/linux/after-install.sh), as on macOS.

@@ -31,7 +31,7 @@ import { toBase64Url } from "../identity/bytes";
 import { decode, encode } from "./codec";
 import { mountTrace, mountTraceOn } from "../mount/trace";
 import { FrameReader, frame } from "./frames";
-import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS, nextRedialWaitMs } from "./timings";
+import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS, REDIAL_LADDER_MS, nextRedialWaitMs } from "./timings";
 import {
   ALPN_LINK, CLOSE_PROTOCOL, LIVE_STREAM_WINDOW, STREAM_WINDOW, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED, type DialTarget,
   type PathInfo, RESET_ABORTED, RESET_CONN_LOST, RESET_NOT_FOUND, WIRE_PRIORITY, type WireConn, type WireEndpoint,
@@ -121,7 +121,7 @@ const DEFAULTS = {
   idleTimeoutMs: LEGACY_IDLE_TIMEOUT_MS,
   helloTimeoutMs: 5_000,
   retireGraceMs: 5_000,
-  redialBackoffMs: [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000] as readonly number[],
+  redialBackoffMs: REDIAL_LADDER_MS,
   unpairedGraceMs: 60_000,
 };
 
@@ -155,21 +155,20 @@ const LATE_SAID_EVERY_MS = 60_000;
 /** A request nobody awaited that the link's end (or a failed dial) rejected: it is not a crash, but it is said once in the log, with
  *  the method's name and the reason's code (never params, a payload or a peer key), so a dropped request stays visible. Whether anyone
  *  awaited is whether a `then`, `catch` or `finally` was ever called on the promise handed out; checked a macrotask after the
- *  rejection so a late attach still counts. Returns the same promise. */
-function droppedRequestSaid<R>(asked: Promise<R>, method: string, log: ((line: string) => void) | undefined): Promise<R> {
-  const out = new WatchedRequest<R>((resolve, reject) => { asked.then(resolve, reject); });
-  Promise.prototype.then.call(out, undefined, (e: unknown) => {
+ *  rejection so a late attach still counts. */
+function droppedRequestSaid<R>(asked: WatchedRequest<R>, method: string, log: ((line: string) => void) | undefined): Promise<R> {
+  // Register directly on the request, without counting our own listener as the caller.
+  Promise.prototype.then.call(asked, undefined, (e: unknown) => {
     setTimeout(() => {
-      if (out.observed) return;
+      if (asked.observed) return;
       const why = e instanceof ContractError ? e.code : e instanceof Error ? e.name : "failed";
       try { log?.(`links: a request nobody waited for (${method}) ended with ${why}`); } catch { /* a log line is never a reason to fail */ }
     }, 0);
   });
-  return out;
+  return asked;
 }
 
-/** A promise that knows whether anyone attached to it. A subclass, so `await` (which skips `then` on a plain native promise) goes
- *  through `then`; `catch` and `finally` route through it too. Derived promises are plain ones. */
+/** A real promise, so native consumers can use it. Await, catch and finally all call then on a subclass. */
 class WatchedRequest<T> extends Promise<T> {
   observed = false;
   static override get [Symbol.species](): PromiseConstructor { return Promise; }
@@ -298,7 +297,7 @@ export class MossLinkTransport implements LinkTransport {
     if (this.#closed) return;
     this.networkChanges++;
     this.#o.wire.networkChanged();
-    for (const l of this.#links.values()) if (l.wanted && !l.revoked) l.redialNow({ restartFastWindow: true });
+    for (const l of this.#links.values()) if (l.wanted && !l.revoked) l.redialNow();
   }
 
   async close(): Promise<void> {
@@ -351,7 +350,7 @@ export class MossLinkTransport implements LinkTransport {
     const fn = this.#handlers.get(method);
     if (!fn && this.#starting) {
       const me = this.#o.registry.get(this.self);
-      throw new ContractError("busy", `${me?.computer ?? me?.name ?? "the other computer"} is still starting; try again in a moment`, { reason: "starting" });
+      throw new ContractError("busy", `${me?.computer ?? me?.name ?? "the other environment"} is still starting; try again in a moment`, { reason: "starting" });
     }
     if (!fn) throw new ContractError("not_found", `${this.self} serves no \`${method}\``);
     return fn(params, from);
@@ -424,15 +423,22 @@ export class MossLinkTransport implements LinkTransport {
     l.shutdown(CLOSE_REVOKED, "the device was revoked");
   }
 
+  /** @internal A session was adopted: the tick runs only while sessions live (its work is their keepalives and
+   *  silence closes), so adoption starts it again. */
+  sessionAdopted(): void { this.#schedule(); }
+
   #schedule(): void {
-    if (this.#closed) return;
+    if (this.#closed || this.#tick !== undefined) return;
     const every = Math.max(250, Math.floor(Math.min(this.#o.keepaliveMs, this.#o.directKeepaliveMs) / 2));
     const due = this.#o.clock.monotonic() + every;
     this.#tick = this.#o.clock.setTimeout(() => {
+      this.#tick = undefined;
       // How late this check itself ran: after a stall of THIS engine's loop the peer's bytes may sit unread.
       const late = Math.max(0, this.#o.clock.monotonic() - due);
       for (const l of this.#links.values()) l.tick(late);
-      this.#schedule();
+      // Nothing connected: the tick has no session to keep alive or close for silence, so it stops here and the
+      // next adoption starts it again. An idle engine with its links down pays no tick a second for that.
+      if ([...this.#links.values()].some((l) => l.sessions.size > 0)) this.#schedule();
     }, every);
   }
 }
@@ -580,19 +586,23 @@ class PeerLink implements Link {
       return Promise.reject(err);
     }
     const t1 = t0 === undefined ? 0 : performance.now();
-    const asked = this.ready(opts.signal).then((s) => {
-      // A peer on an older protocol would drop what it doesn't know (a `noFollow` read, and follow links): refused here,
-      // judged by what the peer's hello named on the connection the call would take, never trusted to the peer.
-      if (!peerTakesTreeCall(method, params, s.peerFeatures)) {
-        const has = treeProtocolOf(s.peerFeatures);
-        throw new ContractError("unsupported", `${this.peer} speaks tree protocol ${has.major}.${has.minor}, which can't take ${method} as asked`, { peer: this.peer, method });
-      }
-      if (t0 === undefined) return s.request<R>(method, payload, opts);
-      const t2 = performance.now();
-      return s.request<R>(method, payload, opts).then((r) => {
-        mountTrace(`split ${tag}: encode ${(t1 - t0).toFixed(3)}, ready ${(t2 - t1).toFixed(3)}, request ${(performance.now() - t2).toFixed(3)}, bytes ${payload.byteLength}`);
-        return r;
-      });
+    // Resolve the public request with the session's promise as soon as the connection is ready.
+    // No intermediate rejected copy is created for the dropped-request diagnostic.
+    const asked = new WatchedRequest<R>((resolve, reject) => {
+      void this.ready(opts.signal).then((s) => {
+        // A peer on an older protocol would drop what it doesn't know (a `noFollow` read, and follow links): refused here,
+        // judged by what the peer's hello named on the connection the call would take, never trusted to the peer.
+        if (!peerTakesTreeCall(method, params, s.peerFeatures)) {
+          const has = treeProtocolOf(s.peerFeatures);
+          throw new ContractError("unsupported", `${this.peer} speaks tree protocol ${has.major}.${has.minor}, which can't take ${method} as asked`, { peer: this.peer, method });
+        }
+        if (t0 === undefined) return resolve(s.request<R>(method, payload, opts));
+        const t2 = performance.now();
+        resolve(s.request<R>(method, payload, opts).then((r) => {
+          mountTrace(`split ${tag}: encode ${(t1 - t0).toFixed(3)}, ready ${(t2 - t1).toFixed(3)}, request ${(performance.now() - t2).toFixed(3)}, bytes ${payload.byteLength}`);
+          return r;
+        }));
+      }).catch(reject);
     });
     return droppedRequestSaid(asked, method, this.#t.opts.log);
   }
@@ -618,6 +628,7 @@ class PeerLink implements Link {
       return;
     }
     this.sessions.add(s);
+    this.#t.sessionAdopted();
     this.lastSeq = Math.max(this.lastSeq, s.seq);
     const wasUp = this.#best !== undefined;
     // The peer's engine started again while this side still held the link as up (it was gone and back before the silence
@@ -706,12 +717,12 @@ class PeerLink implements Link {
     this.#changed();
   }
 
-  redialNow(o: { restartFastWindow?: boolean } = {}): void {
-    // This computer woke or changed network: the fast redial window begins again, from the early ladder.
-    if (o.restartFastWindow === true) {
-      this.#windowStart = this.#t.opts.clock.monotonic();
-      this.#attempt = 0;
-    }
+  redialNow(): void {
+    // A reset event dials at once and starts the ladder and the fast window again: this computer woke or changed
+    // network, or a person's action dialled now (`dialNow`). A device that has been unreachable long enough to be
+    // at the ladder's ceiling wait is therefore retried within seconds of any of those, not after the ceiling.
+    this.#windowStart = this.#t.opts.clock.monotonic();
+    this.#attempt = 0;
     this.#fullDueAt = undefined;
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
@@ -1127,7 +1138,7 @@ class Session {
     }
     if (now - this.#lastIn > idleTimeoutMs) {
       this.#lostInFlight = true;
-      this.#t.opts.log?.(`links: ${this.#link.peer} heard nothing for ${((now - this.#lastIn) / 1000).toFixed(1)} s (limit ${idleTimeoutMs / 1000} s, ${direct ? "direct link between computers" : "phone, browser or relay-carried link"}); closed as silent`);
+      this.#t.opts.log?.(`links: ${this.#link.peer} heard nothing for ${((now - this.#lastIn) / 1000).toFixed(1)} s (limit ${idleTimeoutMs / 1000} s, ${direct ? "direct link between environments" : "phone, browser or relay-carried link"}); closed as silent`);
       this.close(CLOSE_SUPERSEDED, "nothing heard from the peer");
       return;
     }

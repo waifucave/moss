@@ -15,7 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Notifications
@@ -49,45 +49,33 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun largeText(): Boolean = LocalDensity.current.fontScale >= 1.6f
 
-/** A light round button, as in the owner's reference: 40 dp in a 48 dp touch area, the soft fill of the canvas. */
+/** Material toolbar action with a standard touch target and optional count. */
 @Composable
 fun RoundButton(icon: ImageVector, label: String, badge: Int = 0, onClick: () -> Unit) {
     val c = MossTheme.colors
-    Box(
-        Modifier.size(48.dp).clickable(onClickLabel = null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(40.dp).background(c.softButton, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = c.text, modifier = Modifier.size(22.dp))
-        }
-        if (badge > 0) {
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp).defaultMinSize(18.dp, 18.dp)
-                    .background(c.waiting, CircleShape).padding(horizontal = 5.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("$badge", style = MossType.small, fontWeight = FontWeight.Bold, color = Color.White) }
+    FilledTonalIconButton(onClick = onClick, modifier = Modifier.size(48.dp),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = c.softButton)) {
+        BadgedBox(badge = { if (badge > 0) Badge(containerColor = c.waiting) { Text(badge.toString()) } }) {
+            Icon(icon, label, tint = c.text)
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () -> Unit, onPlus: () -> Unit) {
+fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () -> Unit, onPlus: () -> Unit, surface: androidx.compose.ui.graphics.Color = MossTheme.colors.background) {
     val c = MossTheme.colors
     TopAppBar(
+        modifier = Modifier.softTop(surface),
         title = {},
         windowInsets = WindowInsets(0, 0, 0, 0),
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = c.background),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         navigationIcon = {
-            if (onDrawer != null) IconButton(onClick = onDrawer) { Icon(Icons.Filled.Menu, "Computers", tint = c.text) }
+            if (onDrawer != null) PanelButton(onDrawer)
         },
         actions = {
-            if (waiting > 0) IconButton(onClick = onBell) {
-                BadgedBox(badge = { Badge { Text(waiting.toString()) } }) {
-                    Icon(Icons.Outlined.Notifications, if (waiting == 1) "1 thing needs you" else "$waiting things need you", tint = c.text)
-                }
-            }
-            IconButton(onClick = onPlus) { Icon(Icons.Filled.Add, plusLabel, tint = c.text) }
+            if (waiting > 0) RoundButton(Icons.Outlined.Notifications, if (waiting == 1) "1 thing needs you" else "$waiting things need you", waiting, onBell)
+            RoundButton(Icons.Filled.Add, plusLabel, onClick = onPlus)
         },
     )
 }
@@ -171,11 +159,11 @@ fun UnreachableNotice(computer: String?, since: Long?, onRetry: () -> Unit, modi
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.WifiOff, null, tint = c.text, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
-            Text("Can't reach ${computer ?: "your computer"}", style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
+            Text("Can't reach ${computer ?: "your environment"}", style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "Check that it is on and awake, and that it has a network connection. This phone and your computer don't need to be on the same network.",
+            "Check that it is on and awake, and that it has a network connection. This phone and your environment don't need to be on the same network.",
             style = MossType.line, color = c.secondary,
         )
         if (since != null) {
@@ -228,3 +216,8 @@ fun GroupHeading(text: String, modifier: Modifier = Modifier) {
 /** The rounded, outlined surface cards and file tiles sit on. */
 fun Modifier.cardSurface(c: MossColors, radius: Dp = 18.dp): Modifier =
     this.background(c.card, RoundedCornerShape(radius)).border(0.5.dp, c.stroke, RoundedCornerShape(radius))
+
+/** Keep scrolling text behind the Material app bar. */
+@Composable
+internal fun Modifier.softTop(surface: Color = MossTheme.colors.background): Modifier =
+    background(surface)

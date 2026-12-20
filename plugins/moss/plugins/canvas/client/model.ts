@@ -44,6 +44,7 @@ export interface Block {
   shardMood?: ShardMood;
   shardAttention?: ShardAttention;
   backend?: string;
+  environment?: string;
   /** When it started, for the layout's order. */
   startedAt: number;
   /** A person may message it (a code session that has not ended). */
@@ -73,7 +74,7 @@ export const subBlockId = (session: string, row: string) => `sub:${session}:${ro
 const isBotKind = (s: SessionView) => s.kind === "bot" || s.kind === "side-thread";
 
 /** A bot's face pins from its record (any trait left out is drawn from its name). */
-export interface BotFacePins { shape?: string; color?: string; eyes?: string; temper?: string; seed?: number }
+export interface BotFacePins { shape?: string; color?: string; eyes?: string; material?: string; temper?: string; seed?: number }
 
 /** The model of `sessions` (latest views by id), with each backend's look and each bot's name. Archived sessions are
  *  left out, as the sidebar leaves them out. */
@@ -173,7 +174,7 @@ export function buildModel(
       meta: metaLine([look?.icon === undefined ? agent : undefined, modelLabel(s.model), s.effort]),
       ...(agent !== undefined ? { agent } : {}),
       status: statusLine(s), motion, ...brandOf(s.backend, look), ...(s.backend !== undefined ? { backend: s.backend } : {}),
-      shardMood: shard.mood, ...(shard.attention !== undefined ? { shardAttention: shard.attention } : {}),
+      environment: s.computer, shardMood: shard.mood, ...(shard.attention !== undefined ? { shardAttention: shard.attention } : {}),
       startedAt: s.startedAt, messageable: motion !== "ended",
     });
   }
@@ -189,7 +190,7 @@ export function buildModel(
         ...(parent.agent !== undefined ? { agent: parent.agent } : {}),
         status: row.state === "running" ? S.running : row.state === "failed" ? S.failed : S.done,
         motion: row.state === "running" ? "running" : "ended",
-        shardMood: subMood, ...(subAttention !== undefined ? { shardAttention: subAttention } : {}),
+        environment: s.computer, shardMood: subMood, ...(subAttention !== undefined ? { shardAttention: subAttention } : {}),
         ...(parent.brand !== undefined ? { brand: parent.brand } : {}), ...(parent.brand2 !== undefined ? { brand2: parent.brand2 } : {}), ...(parent.backend !== undefined ? { backend: parent.backend } : {}),
         startedAt: row.startedAt, messageable: false,
       });

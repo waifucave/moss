@@ -247,3 +247,36 @@ describe("the app's own key dialog (the Plugins page's ui.secret)", () => {
     expect(stored.size).toBe(0);
   });
 });
+
+test("the guide reads the local level and leaves higher levels in Settings", async () => {
+  const c = client({
+    "computer.list": () => ({ computers: [{ name: "Away", link: "relay", level: "ask" }, { name: "Here", link: "self", level: "ask-risky" }] }),
+    "computer.setLevel": () => ({ applied: false }),
+  });
+  const d = deps(c);
+  expect(await pageCall("welcome.level", {}, d)).toEqual({ level: "ask-risky" });
+  await expect(pageCall("welcome.level", { level: "automatic" }, d)).rejects.toThrow("Settings");
+  await pageCall("welcome.level", { level: "ask-risky" }, d);
+  await pageCall("welcome.level", { level: "read-only", name: "Away" }, d);
+  expect(c.calls.filter(x => x.method === "computer.setLevel").map(x => x.params)).toEqual([{ name: "Here", level: "read-only" }]);
+  expect(c.calls.some(x => x.method.startsWith("card."))).toBe(false);
+});
+
+test("the guide reads and writes only the editable shard on this computer", async () => {
+  const id = "plugin:moss/shell.appearance.shard";
+  const value = JSON.stringify({ seed: "Garden", shape: "egg" });
+  const c = client({
+    "settings.list": () => ({ computers: [{ computer: "Away", self: false, entries: [] }, { computer: "Here", self: true, entries: [{ id, change: "yes", value }] }] }),
+    "settings.set": () => ({ applied: true }),
+  });
+  const d = deps(c);
+  expect(await pageCall("welcome.shard", {}, d)).toBe(value);
+  await pageCall("welcome.shard", { computer: "Away", id: "wrong", value }, d);
+  expect(c.calls.filter(x => x.method === "settings.set").map(x => x.params)).toEqual([{ computer: "Here", id, value }]);
+});
+
+test("a ready home only welcomes a genuinely new sibling, and dismissal is shared", () => {
+  expect(guideOpens({ ready: true, dismissed: false })).toBe(false);
+  expect(guideOpens({ ready: true, dismissed: false }, true)).toBe(true);
+  expect(guideOpens({ ready: true, dismissed: true }, true)).toBe(false);
+});

@@ -1803,7 +1803,7 @@ export function winFencedSpawner(o: {
           // (its folder's access list, a disk error) waits for whoever can fix it.
           const damaged = listState.kind === "damaged";
           console.error(`[win-fence] the new folders in the home (${hn}) aren't made readable to sandboxed commands: this user's list of MOSS homes (${mossHomesRegistryFile(mossHomesRegistryDirWin())}) ${damaged ? "doesn't parse (the next start of MOSS sets it aside and makes it again)" : "can't be read"}, so none of them can be told from another MOSS's home`);
-          homeNote = `${hn} ${homes.length === 1 ? "is" : "are"} new in your home and not readable to commands ${damaged ? "until MOSS starts again" : "for now"}: MOSS's list of its homes on this computer ${damaged ? "is damaged (MOSS makes it again when it starts)" : "can't be read"}, so it can't tell ${homes.length === 1 ? "it" : "them"} from another MOSS's home`;
+          homeNote = `${hn} ${homes.length === 1 ? "is" : "are"} new in your home and not readable to commands ${damaged ? "until MOSS starts again" : "for now"}: MOSS's list of its homes on this environment ${damaged ? "is damaged (MOSS makes it again when it starts)" : "can't be read"}, so it can't tell ${homes.length === 1 ? "it" : "them"} from another MOSS's home`;
         } else {
           console.error(`[win-fence] the new folders in the home (${hn}) are, or hold, a MOSS home: not made readable to sandboxed commands until the engine's next start`);
           homeNote = `${hn} ${homes.length === 1 ? "is" : "are"} new in your home and ${homes.length === 1 ? "is, or holds," : "are, or hold,"} another MOSS's home: not readable to commands until MOSS starts again`;
@@ -1841,7 +1841,7 @@ export function winFencedSpawner(o: {
         const unsaid = fresh.filter((f) => !state.toldWaiting.has(f.toLowerCase()));
         for (const f of unsaid) state.toldWaiting.add(f.toLowerCase());
         if (unsaid.length > 0) console.error(`[win-fence] the new folders in the home (${named}) wait: ${busy.join(", ")} ${busy.length === 1 ? "is" : "are"} in use by another process (another MOSS home's command, or a reset it asked for)`);
-        return { listMs, stampMs: 0, note: unsaid.length === 0 ? null : `${unsaid.slice(0, 3).join(", ")}${unsaid.length > 3 ? ", …" : ""} ${unsaid.length === 1 ? "is" : "are"} new in your home and will be readable to commands once another MOSS on this computer has finished with its sandbox accounts (a command it runs, or the clean-up after one)` };
+        return { listMs, stampMs: 0, note: unsaid.length === 0 ? null : `${unsaid.slice(0, 3).join(", ")}${unsaid.length > 3 ? ", …" : ""} ${unsaid.length === 1 ? "is" : "are"} new in your home and will be readable to commands once another MOSS on this environment has finished with its sandbox accounts (a command it runs, or the clean-up after one)` };
       }
       if (!(await stampRunningFor(fresh))) return failed("a command already running couldn't be kept from what the fence holds inside them");
       const until = refreshAt + (deps.newFoldersRefreshMs ?? NEW_FOLDERS_REFRESH_MS);

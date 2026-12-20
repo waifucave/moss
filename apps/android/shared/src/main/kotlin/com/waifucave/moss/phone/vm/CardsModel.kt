@@ -183,7 +183,7 @@ class CardsModel(
         // Inside the wait: refused, whatever the screen drew (a second tap after the card above it went).
         if (waitLeft(card) > 0) return refuse("Wait a moment: this card just moved.")
         // A card this phone can't show whole (a field it can't draw, children, too much) is answered on the computer.
-        if (!card.drawable()) return refuse("Answer this one on your computer.")
+        if (!card.drawable()) return refuse("Answer this one on your environment.")
         // A refusal never waits to be read (only the moment above): saying no must always be possible. An approval waits
         // until every cut part was opened and the screen has shown the values whole.
         if (option.kind == CardOption.Kind.approve) {

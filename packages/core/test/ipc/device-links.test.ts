@@ -36,7 +36,7 @@ async function boot(net: MemoryNetwork, name: string) {
 }
 
 describe("the daemon's links (H-M1 wiring)", () => {
-  test("no sidecar: the links start local-only (one computer on its own), say so, and reach no other device", async () => {
+  test("no sidecar: the links start local-only (one environment on its own), say so, and reach no other device", async () => {
     const lines: string[] = [];
     const handlers: Record<string, MossHandler> = {};
     const d = await startDaemonLinks({
@@ -77,7 +77,7 @@ describe("the daemon's links (H-M1 wiring)", () => {
     expect(await (await refuseUntilBroker({} as never)).allowed).toBe(false);
   });
 
-  test("peer.call from a paired computer reaches dispatch as that peer; a network change re-dials", async () => {
+  test("peer.call from a paired environment reaches dispatch as that peer; a network change re-dials", async () => {
     const net = new MemoryNetwork();
     const a = await boot(net, "Studio");
     const b = await boot(net, "Laptop");
@@ -183,7 +183,7 @@ describe("the daemon's links (H-M1 wiring)", () => {
     expect(cleanName(defaultDeviceName("\u{E0041}\u{E0042}x.local"))).toBe(true);
   });
 
-  test("until the parts are up, the links tell a paired computer they are still starting (busy) for what no part serves; after, not_found (lane XC)", async () => {
+  test("until the parts are up, the links tell a paired environment they are still starting (busy) for what no part serves; after, not_found (lane XC)", async () => {
     const net = new MemoryNetwork();
     const home = mkdtempSync(join(tmpdir(), "moss-int-starting-"));
     const store = new MossSecretStore({ home, values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });

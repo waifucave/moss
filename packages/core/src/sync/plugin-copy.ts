@@ -52,7 +52,7 @@ export function servePluginCopy(o: PluginCopyServeOptions): Unsubscribe {
    *  follows every change of the folder) is checked on every call. */
   const listings = new Map<string, Listing>();
   const folderOf = (raw: unknown, from: string): Listing => {
-    if (!isSyncComputer(o.devices.get(from))) throw new ContractError("refused", "only a paired computer copies a plugin");
+    if (!isSyncComputer(o.devices.get(from))) throw new ContractError("refused", "only a paired environment copies a plugin");
     const p = (raw ?? {}) as { id?: unknown; treeHash?: unknown };
     if (typeof p.id !== "string" || !TopPluginId.safeParse(p.id).success || typeof p.treeHash !== "string" || !TreeHash.safeParse(p.treeHash).success) {
       throw new ContractError("invalid", "link.plugins: bad params");
@@ -137,18 +137,18 @@ export function linkCopier(o: {
   devices: { get(id: string): DeviceRecord | undefined };
 }): (a: { id: string; treeHash: string; from: string; into: string }) => Promise<string> {
   return async ({ id, treeHash, from, into }) => {
-    if (!isSyncComputer(o.devices.get(from))) throw new ContractError("refused", "it can only be copied from one of your computers");
+    if (!isSyncComputer(o.devices.get(from))) throw new ContractError("refused", "it can only be copied from one of your environments");
     // The transport keeps one link per peer (`connect` dials only when there is none), so nothing is closed here.
     const link = await o.transport.connect(from);
     const listed = await link.request<{ files?: unknown }>(PLUGIN_COPY_LINK.files, { id, treeHash });
-    if (!Array.isArray(listed.files) || listed.files.length > INSTALL_MAX_FILES) throw new ContractError("invalid", "the other computer's file list isn't one MOSS takes");
+    if (!Array.isArray(listed.files) || listed.files.length > INSTALL_MAX_FILES) throw new ContractError("invalid", "the other environment's file list isn't one MOSS takes");
     const root = join(into, id);
     mkdirSync(root, { recursive: true, mode: 0o700 });
     let total = 0;
     for (const raw of listed.files as unknown[]) {
       const f = raw as { path?: unknown; size?: unknown; executable?: unknown; sha256?: unknown };
       if (typeof f.path !== "string" || typeof f.size !== "number" || !Number.isSafeInteger(f.size) || f.size < 0 || typeof f.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(f.sha256)) {
-        throw new ContractError("invalid", "the other computer's file list isn't one MOSS takes");
+        throw new ContractError("invalid", "the other environment's file list isn't one MOSS takes");
       }
       const path = safeArchivePath(f.path);
       total += f.size;

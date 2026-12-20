@@ -24,6 +24,10 @@
         {
           "name": "stream",
           "program": "download:baguette/Baguette"
+        },
+        {
+          "name": "input",
+          "program": "download:baguette/Baguette"
         }
       ]
     }
@@ -64,6 +68,20 @@
         "lang": "en",
         "file": "locales/en.json"
       }
-    ]
+    ],
+    "mcpServers": {
+      "preview": {
+        "type": "host",
+        "scope": "agents",
+        "when": {
+          "os": [
+            "macos"
+          ]
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      }
+    }
   }
 }

@@ -25,6 +25,7 @@ import com.waifucave.moss.phonecore.SessionKind as CKind
 import com.waifucave.moss.phonecore.SessionRow as CRow
 import com.waifucave.moss.phonecore.SessionStatus as CStatus
 import com.waifucave.moss.phonecore.Notice as CNotice
+import com.waifucave.moss.phonecore.ReplyFile as CReplyFile
 import com.waifucave.moss.phonecore.SettingBelongs as CSettingBelongs
 import com.waifucave.moss.phonecore.SettingChange as CSettingChange
 import com.waifucave.moss.phonecore.SettingChoice as CSettingChoice
@@ -37,7 +38,7 @@ import com.waifucave.moss.phonecore.SettingsEntry as CSettingsEntry
  * models. Pure mapping, no JSON: a value the core reads as `Other` maps to its plainest meaning here.
  */
 object Typed {
-    fun face(f: CFace?): BotFaceSpec? = f?.let { BotFaceSpec(it.shape, it.color, it.eyes, it.temper, it.seed?.toLong()) }
+    fun face(f: CFace?): BotFaceSpec? = f?.let { BotFaceSpec(it.shape, it.color, it.eyes, it.temper, it.seed?.toLong(), it.material) }
 
     fun state(s: CBotState?): BotState? = when (s) {
         is CBotState.Idle -> BotState.idle
@@ -94,6 +95,10 @@ object Typed {
      * bot's, a coding session's the agent's; `deviceName` names another device a user message came from (`null`: this phone).
      */
     fun message(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {
+        if (!bot) i.action?.let { action ->
+            return ChatMessage(i.id, MessageRole.note, "", i.at,
+                action = ToolAction(action.callId, action.parentCallId, action.name, action.failed))
+        }
         fun note(t: String) = t.takeIf { it.isNotBlank() }?.let { ChatMessage(i.id, MessageRole.note, it, i.at) }
         return when (val k = i.kind) {
             // A message that arrived `queued` waits for the next turn; later events change that (`DeliveryTracker`).
@@ -103,7 +108,14 @@ object Typed {
                 delivery = if (k.disposition is CDisposition.Queued) Delivery.Queued else null,
                 answersQuestion = k.answersQuestion,
             )
-            is ItemKind.Assistant -> k.text.takeIf { it.isNotEmpty() }?.let { ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, it, i.at) }
+            is ItemKind.Assistant -> {
+                val files = k.files.map { replyFile(it) }
+                if (k.text.isEmpty() && files.isEmpty()) null
+                else ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, k.text, i.at, files = files)
+            }
+            is ItemKind.ReplyFiles -> k.files.takeIf { it.isNotEmpty() }?.let {
+                ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, "", i.at, files = it.map { f -> replyFile(f) }, replyCaption = k.caption)
+            }
             // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
             is ItemKind.Agent -> ChatMessage.agentMessage(i.id, null, k.text, i.at, k.agent)
             is ItemKind.AgentFinished -> ChatMessage.agentFinished(i.id, k.backend, agentEnd(k.end), k.text, i.at, k.agent)
@@ -137,6 +149,12 @@ object Typed {
             else -> null
         }
     }
+
+    /** One file a reply showed, as the screens draw it: no path ever crosses. */
+    fun replyFile(f: CReplyFile) = ChatReplyFile(
+        n = f.n.toInt(), name = f.name, picture = f.picture, state = f.state,
+        size = f.size?.takeIf { it in 0uL..Long.MAX_VALUE.toULong() }?.toLong(), preview = f.preview,
+    )
 
     /** A command's approval note as the screens' model: the outcome, the exit code, who stopped it and the command's first line. */
     fun approval(a: CApproval) = CommandApproval(

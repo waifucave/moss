@@ -22,7 +22,7 @@ Deleting is for good. Open the bot's settings, the **Archive and delete** tab, a
 
 An archived bot is deleted from **Archived bots** in Settings, with **Delete** beside it. Each time, a card says what goes and what stays, and nothing is deleted until you say yes on it.
 
-Deleting removes it from **this computer only**. Your other computers keep their copies until you delete it there too, and this computer never takes them back.
+Deleting removes it from **this environment only**. Your other environments keep their copies until you delete it there too, and this environment never takes them back.
 
 From a terminal, `moss session delete <session>` and `moss bot delete <bot>` do the same, after you type DELETE.
 

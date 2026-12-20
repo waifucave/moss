@@ -85,7 +85,7 @@ export class WebhookIngress {
     const keyHash = await webhookKeyHash(key);
     const i = this.#pick(name);
     const r = await this.#o.host.invoke<{ url: string } | { conflict: { device: string } }>({ pluginId: i.pluginId, handler: i.handler, method: "register", args: { routine, keyHash }, caller: { kind: "core" } });
-    if (!("url" in r)) throw new Error(`${routine}'s webhook is held by another computer (${r.conflict.device}) at ${i.pluginId}`);
+    if (!("url" in r)) throw new Error(`${routine}'s webhook is held by another environment (${r.conflict.device}) at ${i.pluginId}`);
     const before = this.#chosen.get(routine);
     this.#chosen.set(routine, i.pluginId);
     this.#failed.delete(routine);

@@ -13,7 +13,7 @@ export function OpenSourceRow({ windows = onWindows(), onOpenLink }: { windows?:
     <div className="cl-settings__row" role="group" aria-label="Open-source software" data-item="open-source">
       <div className="cl-settings__text">
         <span className="cl-settings__label">Open-source software</span>
-        <span className="cl-settings__detail">{WINFSP_CREDIT}. MOSS installs it for the live folders of your other computers.</span>
+        <span className="cl-settings__detail">{WINFSP_CREDIT}. MOSS installs it for the live folders of your other environments.</span>
       </div>
       <div className="cl-settings__control">
         <a className="cl-settings__value" href={WINFSP_REPOSITORY} data-winfsp-link onClick={(e) => { e.preventDefault(); onOpenLink?.(WINFSP_REPOSITORY); }}>{WINFSP_REPOSITORY}</a>

@@ -726,7 +726,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     rmSync(project, { recursive: true, force: true });
   }, 300_000);
 
-  test("a bot's read-only command at the ask level (lane WS9): no card while this computer's fence is set up; a writing one asks", async () => {
+  test("a bot's read-only command at the ask level (lane WS9): no card while this environment's fence is set up; a writing one asks", async () => {
     // The daemon's wiring: the fence's own word that it can run here (`winSpawner.available`).
     const spawner = fencedSpawner({ fence });
     const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask", localComputer: "Studio" });
@@ -764,7 +764,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     try {
       if (!ok) {
         // Mapping a drive can't be done for every runner user; the unit tests hold the rule (fold-paths.test.ts).
-        console.log("[e2e] mapped drive: SKIPPED here: no drive could be mapped to a share of this computer");
+        console.log("[e2e] mapped drive: SKIPPED here: no drive could be mapped to a share of this environment");
         return;
       }
       const root = `${letter}:\\`;
@@ -954,7 +954,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     }
   }, 300_000);
 
-  test("a share back to this computer (lane WS8, the reviewer's finding): whether Windows opens it for this user, and both file tools refuse it", () => {
+  test("a share back to this environment (lane WS8, the reviewer's finding): whether Windows opens it for this user, and both file tools refuse it", () => {
     let opened = false;
     try { opened = readFileSync("\\\\localhost\\C$\\Windows\\win.ini").length >= 0; } catch { opened = false; }
     const elevated = Bun.spawnSync(["net", "session"]).exitCode === 0;
@@ -2893,7 +2893,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     // Lane XC's C: the node's executor runs only another computer's commands.
     const node = fencedExecutor({ spawner: fencedSpawner({ fence }), home, temp: fence.temp, mossHome: moss, os: "windows" });
     const refused = await node.run("Bash", { command: "echo out > refused.txt" }, { as, cwd: outputs, signal: new AbortController().signal, output: () => {} } as unknown as Parameters<ReturnType<typeof fencedExecutor>["run"]>[2]);
-    expect([refused.isError, JSON.stringify(refused.output)]).toEqual([true, expect.stringContaining("runs only another computer's commands")]);
+    expect([refused.isError, JSON.stringify(refused.output)]).toEqual([true, expect.stringContaining("runs only another environment's commands")]);
     expect(existsSync(join(outputs, "refused.txt"))).toBe(false);
     const exec = codingSpawn();
     const ctx = { as, cwd: outputs };

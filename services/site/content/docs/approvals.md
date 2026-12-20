@@ -9,9 +9,9 @@ description: Before a bot does something its level doesn't allow on its own, it 
 
 When a bot wants to do something its level doesn't let it do on its own, it stops and asks you on a card. A coding agent in MOSS Code asks the same way.
 
-{{picture moss-card "A card in MOSS: Juniper wants to click Book on example-air.test. Under it: Submit the booking form? and the computer's name, Studio. Then what the press does: Press Book, 8:05 nonstop to Lisbon, seat 14A, $312.40. A link, Show everything this approves, and two buttons, Not now and Book it." "A card, as MOSS draws it."}}
+{{picture moss-card "A card in MOSS: Juniper wants to click Book on example-air.test. Under it: Submit the booking form? and the environment's name, Studio. Then what the press does: Press Book, 8:05 nonstop to Lisbon, seat 14A, $312.40. A link, Show everything this approves, and two buttons, Not now and Book it." "A card, as MOSS draws it."}}
 
-A card says who wants to do what, on which computer, and what exactly you're approving. **Show everything this approves** opens the full details. Its buttons say what they do: *Book it* or *Not now*, *Allow* or *Deny*. Many cards also offer **Always allow**, which keeps that permission for the bot that asked, never for every bot.
+A card says who wants to do what, on which environment, and what exactly you're approving. **Show everything this approves** opens the full details. Its buttons say what they do: *Book it* or *Not now*, *Allow* or *Deny*. Many cards also offer **Always allow**, which keeps that permission for the bot that asked, never for every bot.
 
 **Only a real press answers a card.** A bot can't answer its own card, and neither can a command it runs. MOSS draws the cards itself, apart from the rest of the window, so a plugin's code in the window can neither read a card's words nor press its buttons. (On Windows and Linux, a plugin's other code runs as you, and the card that installs such a plugin says it could answer cards.) If another window is covering the button when you press, MOSS doesn't count the press and tells you to bring MOSS to the front.
 
@@ -21,7 +21,7 @@ A card says who wants to do what, on which computer, and what exactly you're app
 
 ## The levels
 
-The level says how much a bot may do on its own on a computer. You set it for each computer in **Settings**, under **Approval level**, and changing it asks you on a card first. Every bot gets the same level: it depends on the computer, never on which bot is acting.
+The level sets what bots may do on an environment. Open **Settings** → **Approval level** and check the environment’s name. Choosing **Fully automatic** in the app asks for confirmation on the device you’re using, including a paired phone. The level applies to all bots on that environment.
 
 | Level | Reads and searches | Changes files | Runs commands, opens pages | Deletes, buys |
 | :- | :- | :- | :- | :- |
@@ -33,7 +33,7 @@ The level says how much a bot may do on its own on a computer. You set it for ea
 
 **Checked** means MOSS's safety reviewer, a model, looks at the action first. If it is sure the action is safe, the bot goes ahead; if it isn't sure, you get a card.
 
-**Ask before risky actions** is the default on a new computer. **Read only** is absolute: nothing you saved, and no card, lets anything but a read through.
+**Ask before risky actions** is the default on a new environment. **Read only** is absolute: nothing you saved, and no card, lets anything but a read through.
 
 ## The default level, in detail
 
@@ -96,4 +96,4 @@ The first time Claude Code or Codex needs the adapter MOSS downloads for it from
 
 Each coding agent runs as its own program, with its own sign-in and its own sandbox, which MOSS starts with its fenced places denied. When an agent asks permission for something, the request goes through the same level: answered on its own where the level allows, otherwise shown to you as a card. A model never answers them.
 
-An agent that has no sandbox on a computer starts there, when you start it yourself, only after you OK it, on a card that says what that means. A bot's start of it follows the level instead, as above.
+An agent that has no sandbox on an environment starts there, when you start it yourself, only after you OK it, on a card that says what that means. A bot's start of it follows the level instead, as above.

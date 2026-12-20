@@ -185,7 +185,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "computer.setLevel": { disposition: "card" },
   // The devices page: showing or entering a pairing code, cancelling and removing a device are the user's own
   // press in the page's frame (`devices.manage`). Adding a device is the engine's sealed card, raised by the engine itself the moment a
-  // pairing reaches its four words (it draws them; a page never has them), and removing one is the card `device.revoke` raises: nothing
+  // pairing reaches its four words (the host draws them), and removing one is the card `device.revoke` raises: nothing
   // here applies either. `device.pair.confirm` is not this door's at all (`NEVER`): there is nothing for a page to confirm. Settings stays
   // open while a card raised from it waits (the shell's `cardPending` only keeps one from opening over a waiting card).
   "device.pair.begin": press(DEVICES_MANAGE),
@@ -613,7 +613,8 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     throw r.refuse(verdict.why);
   }
   // The settings list is the app's own Settings page's: another holder of `app.settings` is refused, as before the list.
-  if (SETTINGS_LIST_CALLS.has(r.method) && part !== SETTINGS_PART) {
+  // Entering the code now authorizes this end. Another plugin cannot supply a code of its own.
+  if ((SETTINGS_LIST_CALLS.has(r.method) || r.method === "device.pair.join") && part !== SETTINGS_PART) {
     const why = `${r.method} is MOSS's own Settings page's`;
     r.log(`tree: ${part}: ${loggedMethod(r.method)} refused (${why})`);
     throw r.refuse(why);
@@ -705,8 +706,9 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     ? Object.fromEntries(Object.entries(r.params).filter(([k]) => !CALLER_KEYS.has(k)))
     : r.params;
   const got = await r.request(r.method, logsCapped(r.method, params));
-  // The pairing's four words are the engine's sealed card's, never a page's: a result that carries them (the engine gives them to the
-  // user's own terminal only) is cut here as well.
+  // Only the bundled Settings page that took the Join press displays the joiner's comparison.
+  // The host's words stay in its sealed card. No page can call device.pair.confirm.
+  if (r.method === "device.pair.join" && part === SETTINGS_PART) return got;
   if (r.method.startsWith("device.pair.") && got !== null && typeof got === "object" && !Array.isArray(got)) {
     const { words: _words, ...rest } = got as Record<string, unknown>;
     return rest;
@@ -980,9 +982,9 @@ async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ 
   if (path === undefined) throw r.refuse("pick the session's folder first");
   const listed = obj(await r.request("computer.list", {}));
   const self = (Array.isArray(listed.computers) ? listed.computers : []).map(obj).find((c) => c.link === "self");
-  if (typeof self?.name !== "string") throw r.refuse("this computer isn't known yet");
+  if (typeof self?.name !== "string") throw r.refuse("this environment isn't known yet");
   const root = homeTreePathOf(path, self.name);
-  if (root === undefined) throw r.refuse("a session works in a folder of this computer's home: pick one inside it");
+  if (root === undefined) throw r.refuse("a session works in a folder of this environment's home: pick one inside it");
   const got = obj(await r.request("agent.start", {
     backend: raw.backend, computer: self.name, root,
     ...(raw.model === undefined ? {} : { model: raw.model }), ...(raw.effort === undefined ? {} : { effort: raw.effort }), ...(raw.prompt === undefined ? {} : { prompt: raw.prompt }),

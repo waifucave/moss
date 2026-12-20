@@ -56,7 +56,7 @@ const raw = (h: string) => readFileSync(join(h, SECRETS_FILE_NAME));
 const posix = process.platform !== "win32";
 const mkDevices = (h: string) => { mkdirSync(join(h, "devices"), { recursive: true }); writeFileSync(join(h, "devices", "registry.json"), "{}"); };
 
-describe("a headless computer with a locked keyring and no systemd-creds (systemd 255)", () => {
+describe("a headless environment with a locked keyring and no systemd-creds (systemd 255)", () => {
   test("a FRESH home: a key file is chosen at once and recorded in the header; tokens are made, a secret is saved and read back after a restart", async () => {
     const h = home(), k = keyring();
     const c = await choose(h, k.vault);
@@ -261,7 +261,7 @@ describe("what makes a home fresh", () => {
       expect(homeIsFresh(h), rel.join("/")).toBe(false);
     }
   });
-  test("a fresh home on a computer with a display and a locked keyring still waits for the person to unlock (the headless choice is only for a session nothing can unlock)", async () => {
+  test("a fresh home on an environment with a display and a locked keyring still waits for the person to unlock (the headless choice is only for a session nothing can unlock)", async () => {
     const h = home(), k = keyring();
     const c = await choose(h, k.vault, { interactive: true });
     expect(c.locked).toBe(KEYS_LOCKED);

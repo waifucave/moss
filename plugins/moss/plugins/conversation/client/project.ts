@@ -4,7 +4,8 @@
 //   assistant_message, thinking_delta and thinking_block, tool_call and tool_result, question_asked and
 //   question_resolved, turn_completed, session_titled; and approval_requested and approval_resolved, which only old
 //   sessions from the app MOSS replaces hold (the archive), drawn as notes since no sealed card exists for them;
-// - MOSS's session events (`sessions.ts`): bot_message, agent_message, session_message, agent_finished, routine_result, note,
+// - MOSS's session events (`sessions.ts`): bot_message, agent_message, session_message, agent_finished, routine_result
+//   (only when its bot could not write the run up), routine_notification (never drawn: the bot's reply carries it), note,
 //   plugin_message;
 // - the cards (`approvals.ts`): card_pending and card_resolved, for this session's cards. A card carries no text; the
 //   view places its sealed frames.
@@ -12,7 +13,7 @@
 import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
 import { S } from "./strings";
 import type {
-  AgentReportItem, ApprovalItem, ApprovalState, ConversationItem, Delivery, NoteItem, Question, QuestionItem, ReasoningKind, RoutineResultItem,
+  AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
   ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
 } from "./types";
 
@@ -66,6 +67,36 @@ function seqsOf(v: unknown): number[] {
 
 const OUTCOME: Record<string, ApprovalState> = { approved: "approved", denied: "denied", expired: "expired", withdrawn: "withdrawn", cancelled: "cancelled" };
 
+const REPLY_FILE_STATES = new Set(["ok", "missing", "refused", "too_large", "unchecked"]);
+
+/** A reply's file entries (`ReplyFile` in the protocol — read as plain records, like every other field here):
+ *  only an entry that parses whole is carried; its preview rides as a data URL. */
+export function readReplyFiles(v: unknown, seq?: number): ReplyFileView[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: ReplyFileView[] = [];
+  for (const f of v) {
+    if (f === null || typeof f !== "object") continue;
+    const r = f as Record<string, unknown>;
+    const n = num(r.n);
+    const name = str(r.name);
+    const kind = r.kind === "picture" || r.kind === "file" ? r.kind : undefined;
+    const state = typeof r.state === "string" && REPLY_FILE_STATES.has(r.state) ? (r.state as ReplyFileView["state"]) : undefined;
+    if (n === undefined || !name || kind === undefined || state === undefined) continue;
+    const preview = str(r.preview);
+    const treePath = str(r.treePath);
+    const written = str(r.written);
+    out.push({
+      n, name, kind, state,
+      ...(num(r.size) !== undefined ? { size: num(r.size) } : {}),
+      ...(str(r.reason) ? { reason: str(r.reason) } : {}),
+      ...(preview ? { previewUrl: `data:image/jpeg;base64,${preview}` } : {}),
+      ...((treePath ?? written) ? { path: treePath ?? written } : {}),
+      ...(seq !== undefined ? { seq } : {}),
+    });
+  }
+  return out.length === 0 ? undefined : out;
+}
+
 /** Projects a session's events, oldest first, into the view's items and the turn's state. */
 /** A plugin's one-line text: a string without line breaks or control characters, cut to `max`; otherwise nothing. */
 export function oneLine(v: unknown, max: number): string | undefined {
@@ -89,6 +120,8 @@ export function readDisplay(v: unknown): ToolCall["display"] | undefined {
 export function project(events: readonly CoreEvent[], options: ProjectOptions = {}): Projection {
   const name = (kind: "bot" | "agent" | "plugin" | "device" | "session", id: string) => options.name?.(kind, id) ?? id;
   const items: ConversationItem[] = [];
+  // Keep nested calls in the working list until results, stops and approvals have updated them.
+  const nested = new Set<ToolCall>();
   const byId = new Map<string, ConversationItem>();
   const add = <T extends ConversationItem>(item: T): T => {
     items.push(item);
@@ -105,6 +138,22 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   let failedWhy: string | undefined;
   /** The messages that can carry a delivery mark, by the seq of the event each was first shown as. */
   const marked = new Map<number, ConversationItem & { delivery?: Delivery }>();
+  /** Routine runs whose report arrived as a notification (not drawn): the bot's next written reply carries the
+   *  quiet way to open its run, so its side thread stays reachable from the words that replace the result. */
+  const pendingThreads: string[] = [];
+  const takeThread = (item: BotItem): void => {
+    if (item.threadId === undefined && pendingThreads.length > 0) item.threadId = pendingThreads.shift();
+  };
+  /** A turn that ended saying nothing (a routine's report deliberately left quiet) leaves no bubble behind:
+   *  its empty streaming item goes, files-bearing ones stay. */
+  const pruneEmpty = (item: BotItem): boolean => {
+    if (item.text.trim() !== "" || item.files !== undefined) return false;
+    const at = items.indexOf(item);
+    if (at >= 0) items.splice(at, 1);
+    byId.delete(item.id);
+    if (streaming === item.id) streaming = undefined;
+    return true;
+  };
   /** A message as the log first showed it: its `disposition` (the protocol's `MessageDisposition`; this view reads core events as plain
    *  records, as it does every other field, and imports no protocol type). `queued` is the only one that marks; later events change the mark (`turn_started`, `message_delivery`). */
   const mark = <T extends ConversationItem & { delivery?: Delivery }>(item: T, seq: number | undefined, e: CoreEvent): T => {
@@ -144,20 +193,38 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "assistant_delta": {
         const delta = str(e.delta) ?? "";
         const open = streaming ? byId.get(streaming) : undefined;
-        if (open && open.kind === "bot") open.text += delta;
-        else streaming = add({ id: `s${++streams}`, kind: "bot", at, text: delta, streaming: true }).id;
+        if (open && open.kind === "bot") { open.text += delta; takeThread(open); }
+        else if (delta.trim() !== "") {
+          const item = add<BotItem>({ id: `s${++streams}`, kind: "bot", at, text: delta, streaming: true });
+          takeThread(item);
+          streaming = item.id;
+        }
         turn = { running: true, phase: "working" };
         break;
       }
       case "assistant_message": {
         const text = str(e.text) ?? "";
+        const files = readReplyFiles(e.files, seq);
         const open = streaming ? byId.get(streaming) : undefined;
         if (open && open.kind === "bot") {
           open.text = text;
           delete open.streaming;
           if (seq !== undefined) open.seq = seq;
-        } else if (text) add({ id: `m${key}`, kind: "bot", at, text, ...(seq !== undefined ? { seq } : {}) });
+          if (files !== undefined) open.files = files;
+          if (!pruneEmpty(open)) takeThread(open);
+        } else if (text.trim() !== "" || files !== undefined) {
+          const item = add<BotItem>({ id: `m${key}`, kind: "bot", at, text, ...(seq !== undefined ? { seq } : {}), ...(files !== undefined ? { files } : {}) });
+          takeThread(item);
+        }
         streaming = undefined;
+        break;
+      }
+      case "reply_files": {
+        const files = readReplyFiles(e.files, seq);
+        if (files !== undefined) {
+          const caption = str(e.caption);
+          add<FilesItem>({ id: `f${key}`, kind: "files", at, files, ...(caption ? { caption } : {}), ...(seq !== undefined ? { seq } : {}) });
+        }
         break;
       }
       case "thinking_delta":
@@ -187,6 +254,13 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if (computer) call.computer = computer;
         const title = oneLine(e.displayTitle, 60);
         if (title) call.displayTitle = title;
+        const parentId = str(e.parentCallId);
+        const parent = parentId && parentId !== callId ? byId.get(`c${parentId}`) : undefined;
+        // A transcript page can start inside a script. Keep those actions visible on their own.
+        if (parent?.kind === "tool") {
+          (parent.call.children ??= []).push(call);
+          nested.add(call);
+        }
         add<ToolItem>({ id: `c${callId}`, kind: "tool", at, call });
         turn = { running: true, phase: "working" };
         break;
@@ -271,11 +345,14 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       }
       case "turn_completed": {
+        // A notification this turn never wrote up carries no run link into the next turn's reply.
+        pendingThreads.length = 0;
         failedNote = undefined;
         const open = streaming ? byId.get(streaming) : undefined;
         if (open && open.kind === "bot") {
           delete open.streaming;
           if (e.stopReason === "aborted") open.interrupted = true;
+          pruneEmpty(open);
         }
         streaming = undefined;
         for (const it of items) if (it.kind === "tool" && (it.call.status === "running" || it.call.status === "waiting")) it.call.status = "interrupted";
@@ -338,6 +415,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         }), seq, e);
         break;
       }
+      case "routine_notification": {
+        // The bot's report, not the person's: never drawn. Its run waits for the bot's written reply to carry.
+        const thread = str(e.sideThread);
+        if (thread) pendingThreads.push(thread);
+        break;
+      }
       case "routine_result": {
         const routine = str(e.routine) ?? "routine";
         mark(add<RoutineResultItem>({
@@ -388,5 +471,6 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   }
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
   if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
-  return { items, turn, ...(title ? { title } : {}) };
+  const visible = nested.size ? items.filter((item) => item.kind !== "tool" || !nested.has(item.call)) : items;
+  return { items: visible, turn, ...(title ? { title } : {}) };
 }

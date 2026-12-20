@@ -1,5 +1,8 @@
 // The host half, with fakes only: `outside.run` records what it is asked, the stream source gives baguette's AVCC chunks, and the stream to the
 // panel is a writable that can hold its writes. No Simulator, no baguette.
+import { existsSync, writeFileSync } from "node:fs";
+import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
+import { runPreview, servePreview } from "../host/tools";
 import { describe, expect, test } from "bun:test";
 import { PreviewHost, type PreviewHostApi } from "../host/index";
 import { makeStartStream, SPAWN_NAME, SPAWNS_ENTRY } from "../host/stream-source";
@@ -9,7 +12,7 @@ import { bytes, chunk, fakeRun, fakeStream, fakeStreams, IPAD, SE, simctlAnswer,
 
 type Download = { state: "absent" | "fetching" | "ready" | "failed"; size: number; got?: number; error?: string };
 
-function make(o: { download?: Download; run?: ReturnType<typeof fakeRun>; streams?: ReturnType<typeof fakeStreams>; source?: ReturnType<typeof fakeStream> | "fail"; spawn?: (program: string, args?: readonly string[], opts?: { name?: string; restart?: boolean }) => Promise<unknown> } = {}) {
+function make(o: { graceMs?: number; input?: PreviewHostApi["outside"]["spawn"]; download?: Download; run?: ReturnType<typeof fakeRun>; streams?: ReturnType<typeof fakeStreams>; source?: ReturnType<typeof fakeStream> | "fail"; spawn?: (program: string, args?: readonly string[], opts?: { name?: string; restart?: boolean }) => Promise<unknown> } = {}) {
   const run = o.run ?? fakeRun(simctlAnswer);
   const streams = o.streams ?? fakeStreams();
   const fetched: string[] = [];
@@ -17,7 +20,7 @@ function make(o: { download?: Download; run?: ReturnType<typeof fakeRun>; stream
   const sent: { event: string; data: unknown }[] = [];
   const started: { program: string; args: readonly string[] }[] = [];
   const api: PreviewHostApi = {
-    outside: { run: run.run, stop: async () => {}, spawn: (o.spawn ?? (async () => { throw new Error("no spawn in this test"); })) as never },
+    outside: { run: run.run, stop: async () => {}, spawn: (o.input ?? o.spawn ?? (async () => { throw new Error("no spawn in this test"); })) as never },
     ui: { send: (event, data) => { sent.push({ event, data }); } },
     streams: streams.api,
     downloads: {
@@ -26,10 +29,11 @@ function make(o: { download?: Download; run?: ReturnType<typeof fakeRun>; stream
     },
   };
   const host = new PreviewHost(api, o.spawn !== undefined ? {} : {
+    graceMs: o.graceMs ?? 30_000,
     startStream: async (r) => {
       started.push(r);
       if (o.source === "fail") throw new Error("the tool didn't start");
-      return (o.source ?? fakeStream([])).handle;
+      return (started.length === 1 ? o.source ?? fakeStream([]) : { handle: { ...fakeStream([]).handle, stdout: new ReadableStream<Uint8Array>() } }).handle;
     },
   });
   return { host, run, streams, fetched, started, download, sent };
@@ -82,10 +86,42 @@ describe("the simulators", () => {
     expect(t.run.calls[0]).toMatchObject({ program: XCRUN, args: ["simctl", "list", "devices", "available", "-j"] });
     expect(s.devices).toEqual([
       { udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "profile", points: { width: 402, height: 874 } },
-      { udid: "11111111-2222-3333-4444-555555555555", name: "iPhone 17 Pro", state: "Shutdown", runtime: "iOS 26.2", scale: 3, scaleSource: "profile", points: { width: 402, height: 874 } },
-      { udid: IPAD, name: "iPad Pro 11-inch", state: "Booted", runtime: "iOS 26.2", scale: 2, scaleSource: "profile", points: { width: 834, height: 1194 } },
-      { udid: SE, name: "iPhone SE (3rd generation)", state: "Shutdown", runtime: "iOS 26.2", scale: 2, scaleSource: "profile", points: { width: 375, height: 667 } },
+      { udid: "11111111-2222-3333-4444-555555555555", name: "iPhone 17 Pro", state: "Shutdown", runtime: "iOS 26.2", scale: 3, scaleSource: "productFamily" },
+      { udid: IPAD, name: "iPad Pro 11-inch", state: "Booted", runtime: "iOS 26.2", scale: 2, scaleSource: "productFamily" },
+      { udid: SE, name: "iPhone SE (3rd generation)", state: "Shutdown", runtime: "iOS 26.2", scale: 3, scaleSource: "productFamily" },
     ]);
+  });
+
+  test("a cold boot outlives a layer call and progress checks never issue another boot", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((done) => { finish = done; });
+    const run = fakeRun();
+    const t = make({ run: { calls: run.calls, run: async (program, args, opts) => {
+      if (args?.[1] === "bootstatus") await pending;
+      return run.run(program, args, opts);
+    } } });
+    expect(await t.host.panelBoot({ udid: UDID }, 5)).toEqual({ pending: true });
+    expect(await t.host.panelBoot({ udid: UDID, poll: true }, 5)).toEqual({ pending: true });
+    finish();
+    expect(await t.host.panelBoot({ udid: UDID, poll: true })).toEqual({ ok: true });
+    expect(run.calls.map((c) => c.args[1])).toEqual(["boot", "bootstatus"]);
+    await t.host.dispose();
+  });
+
+  test("a delayed layer keeps the completed boot until it opens or closes, and a lost reply checks state", async () => {
+    const t = make({ graceMs: 10 });
+    const request = { owner: "window", udid: UDID };
+    await t.host.panelBoot(request);
+    await Bun.sleep(35);
+    expect(await t.host.panelBoot({ ...request, poll: true })).toEqual({ ok: true });
+    expect(t.run.calls.map((c) => c.args[1])).toEqual(["boot", "bootstatus"]);
+    await t.host.close(request);
+    await Bun.sleep(35);
+    expect(t.run.calls.at(-1)?.args).toEqual(["simctl", "shutdown", UDID]);
+    const fresh = make();
+    expect(await fresh.host.panelBoot({ ...request, poll: true })).toEqual({ ok: true });
+    await fresh.host.dispose();
+    expect(fresh.run.calls.some((c) => ["boot", "shutdown"].includes(c.args[1]!))).toBe(false);
   });
 
   test("boot, install and launch go through xcrun simctl, one call each", async () => {
@@ -117,7 +153,7 @@ describe("the stream", () => {
   test("open starts baguette's stream for the device, as AVCC at 30 frames a second, and opens the frames stream to the panel", async () => {
     const t = make({ source: fakeStream([]) });
     expect(await t.host.open({ udid: UDID })).toEqual({ kind: "streaming", udid: UDID });
-    expect(t.started).toEqual([{ program: BAGUETTE, args: ["stream", "--udid", UDID, "--format", "avcc", "--fps", "30", "--scale", "2"] }]);
+    expect(t.started).toEqual([{ program: BAGUETTE, args: ["stream", "--udid", UDID, "--format", "avcc", "--fps", "30", "--scale", "1"] }]);
     expect(t.streams.opened).toEqual([{ name: FRAMES_STREAM, meta: { udid: UDID } }]);
   });
 
@@ -237,14 +273,12 @@ describe("touch and typing", () => {
     expect(t.run.calls.find((c) => c.program === BAGUETTE)).toMatchObject({ program: BAGUETTE, args: ["tap", "--udid", UDID, "--x", "201", "--y", "437", "--width", "402", "--height", "874"] });
   });
 
-  test("the scale is the device type's own mainScreenScale, read by plutil from its profile.plist: a 2x iPhone is divided by two", async () => {
+  test("the scale is the device type's own display scale from capabilities.plist: a 2x iPhone is divided by two", async () => {
     const t = make();
     await t.host.tap({ udid: SE, x: 374, y: 666, frameWidth: 750, frameHeight: 1334 });
     expect(t.run.calls.find((c) => c.program === BAGUETTE)?.args).toEqual(["tap", "--udid", SE, "--x", "187", "--y", "333", "--width", "375", "--height", "667"]);
     const plists = t.run.calls.filter((c) => c.program === PLUTIL).map((c) => c.args.join(" "));
-    for (const key of ["mainScreenScale", "mainScreenWidth", "mainScreenHeight"]) expect(plists).toContain(`-extract ${key} raw -o - /Xcode/iPhone SE 3.simdevicetype/Contents/Resources/profile.plist`);
-    // Each type's profile is read once.
-    expect(new Set(plists).size).toBe(plists.length);
+    expect(plists).toEqual(["-extract capabilities.displays.0 json -o - /Xcode/iPhone SE 3.simdevicetype/Contents/Resources/capabilities.plist"]);
   });
 
   test("when the profile can't be read the product family's usual scale stands, and the list says so", async () => {
@@ -255,15 +289,11 @@ describe("touch and typing", () => {
     ]);
   });
 
-  test("a profile that couldn't be read is not remembered: the next listing tries again, and a good read is kept", async () => {
-    let failing = true;
-    const t = make({ run: fakeRun((c) => (c.program === PLUTIL ? (failing ? { code: 1, stderr: "busy" } : simctlAnswer(c)) : simctlAnswer(c))) });
-    expect((await t.host.status()).devices.map((d) => d.scaleSource)).toEqual(["productFamily", "productFamily", "productFamily", "productFamily"]);
-    failing = false;
-    expect((await t.host.status()).devices.map((d) => d.scaleSource)).toEqual(["profile", "profile", "profile", "profile"]);
-    const reads = t.run.calls.filter((c) => c.program === PLUTIL).length;
+  test("a missing capability costs just one call for the selected type across refreshes", async () => {
+    const t = make({ run: fakeRun((c) => c.program === PLUTIL ? { code: 1 } : simctlAnswer(c)) });
     await t.host.status();
-    expect(t.run.calls.filter((c) => c.program === PLUTIL).length).toBe(reads);
+    await t.host.status();
+    expect(t.run.calls.filter((c) => c.program === PLUTIL)).toHaveLength(1);
   });
 
   test("a scale plutil prints that is no scale is not used", async () => {
@@ -369,4 +399,137 @@ describe("touch and typing", () => {
     expect(await t.host.tap({ udid: UDID, x: 1, y: 1, frameWidth: 1206, frameHeight: 2622 })).toEqual({ ok: false, message: "needs the tool" });
     expect(t.run.calls).toEqual([]);
   });
+});
+
+describe("one picture and input process", () => {
+  const tap = { udid: UDID, x: 603, y: 1311, frameWidth: 1206, frameHeight: 2622 };
+  const held = () => ({ source: fakeStream([bytes(1)]), streams: fakeStreams({ hold: true }) });
+  test("ten taps, a drag, text and a key use one input process, with a new one after exit", async () => {
+    const commands: unknown[] = [];
+    let starts = 0;
+    let exit!: () => void;
+    const t = make({ ...held(), input: async (program, args, opts) => {
+      expect([program, args, opts?.name]).toEqual([BAGUETTE, ["input", "--udid", UDID], "input"]);
+      starts++;
+      let output!: ReadableStreamDefaultController<Uint8Array>;
+      const stdout = new ReadableStream<Uint8Array>({ start(c) { output = c; } });
+      const stdin = new WritableStream<Uint8Array>({ write(b) {
+        commands.push(JSON.parse(new TextDecoder().decode(b)));
+        output.enqueue(bytes(123, 34));
+        output.enqueue(new TextEncoder().encode('ok":true}\n'));
+      } });
+      return { name: "input", stdout, stdin, exited: new Promise((resolve) => { exit = () => resolve({ code: 1, signal: null }); }) };
+    } });
+    expect(await t.host.open({ udid: UDID })).toMatchObject({ liveInput: true });
+    for (let i = 0; i < 10; i++) expect(await t.host.tap(tap)).toEqual({ ok: true });
+    for (const phase of ["down", "move", "up"]) await t.host.touch({ ...tap, phase });
+    await t.host.type({ udid: UDID, text: "hello" });
+    await t.host.key({ udid: UDID, code: "Enter" });
+    expect(starts).toBe(1);
+    expect(commands.slice(0, 10)).toEqual(Array(10).fill({ type: "tap", x: 201, y: 437, width: 402, height: 874 }));
+    expect(commands.slice(10).map((c) => (c as { type: string }).type)).toEqual(["touch1-down", "touch1-move", "touch1-up", "type", "key"]);
+    exit();
+    await Bun.sleep(350);
+    expect(starts).toBe(2);
+    expect(await t.host.tap(tap)).toEqual({ ok: true });
+    expect(t.run.calls.filter((c) => c.program === BAGUETTE)).toHaveLength(0);
+    await t.host.dispose();
+    t.streams.release();
+  });
+
+  test("input startup failure falls back to one-shot taps, and a second panel cannot steal or close the first", async () => {
+    const t = make(held());
+    await t.host.open({ udid: UDID, owner: "one" });
+    expect(await t.host.open({ udid: UDID, owner: "two" })).toMatchObject({ kind: "failed" });
+    await t.host.close({ owner: "two" });
+    expect(t.streams.aborted()).toBeUndefined();
+    await t.host.tap(tap);
+    expect(t.run.calls.filter((c) => c.program === BAGUETTE)).toHaveLength(1);
+    await t.host.dispose();
+    t.streams.release();
+  });
+
+  const shutdowns = (t: ReturnType<typeof make>) => t.run.calls.filter((c) => c.args[1] === "shutdown").map((c) => c.args[2]);
+  test("closing or switching releases only a simulator we booted after the grace", async () => {
+    for (const switching of [false, true]) {
+      const t = make({ ...held(), graceMs: 20 });
+      await t.host.boot({ udid: UDID });
+      await t.host.open({ udid: UDID });
+      if (switching) await t.host.open({ udid: IPAD });
+      else await t.host.close();
+      expect(shutdowns(t)).toEqual([]);
+      await Bun.sleep(45);
+      expect(shutdowns(t)).toEqual([UDID]);
+      await t.host.dispose();
+      t.streams.release();
+    }
+  });
+  test("reopening cancels the grace and stopping the plugin releases immediately", async () => {
+    const t = make({ graceMs: 30, source: { ...fakeStream([]), handle: { ...fakeStream([]).handle, stdout: new ReadableStream() } } });
+    await t.host.boot({ udid: UDID });
+    await t.host.open({ udid: UDID });
+    await t.host.close();
+    await t.host.open({ udid: UDID });
+    await Bun.sleep(60);
+    expect(shutdowns(t)).toEqual([]);
+    await t.host.dispose();
+    expect(shutdowns(t)).toEqual([UDID]);
+  });
+  test("an already running device stays up until explicitly shut down", async () => {
+    const t = make({ ...held(), graceMs: 10 });
+    await t.host.open({ udid: UDID });
+    await t.host.close();
+    await Bun.sleep(30);
+    expect(shutdowns(t)).toEqual([]);
+    expect(await t.host.shutdown({ udid: UDID })).toEqual({ ok: true });
+    expect(shutdowns(t)).toEqual([UDID]);
+    t.streams.release();
+  });
+  test("an agent's boot is released by that session ending unless a panel is using it", async () => {
+    const t = make(held());
+    await t.host.boot({ udid: UDID }, "s");
+    await t.host.boot({ udid: IPAD }, "s");
+    await t.host.open({ udid: IPAD });
+    await t.host.endAgent("s");
+    expect(shutdowns(t)).toEqual([UDID]);
+    await t.host.dispose();
+    expect(shutdowns(t)).toEqual([UDID, IPAD]);
+    t.streams.release();
+  });
+});
+
+test("a coding agent uses the preview server without a panel, including a real image response from the fake command", async () => {
+  let picture = "";
+  const t = make({ run: fakeRun((c) => {
+    if (c.args[1] === "io") {
+      picture = c.args.at(-1)!;
+      writeFileSync(picture, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
+    }
+    return simctlAnswer(c);
+  }) });
+  const caller = { currentCaller: async () => ({ sessionId: "agent_test", sessionKind: "coding" as const }) };
+  const responses: Record<string, unknown>[] = [];
+  const transport: McpServerTransport = { start: async () => {}, close: async () => {}, send: async (m) => { responses.push(m); } };
+  await servePreview(transport, t.host, caller);
+  transport.onmessage!({ id: 1, method: "tools/list" });
+  const tools = (responses[0]!.result as { tools: { name: string }[] }).tools;
+  expect(tools.map((d) => d.name)).toEqual(["PreviewDevices", "PreviewBoot", "PreviewInstall", "PreviewLaunch", "PreviewScreenshot", "PreviewTap", "PreviewSwipe", "PreviewType", "PreviewKey"]);
+  const run = (name: string, a = {}) => runPreview(t.host, caller, name, { udid: UDID, ...a });
+  expect(JSON.stringify(await run("PreviewDevices"))).toContain(UDID);
+  await run("PreviewBoot");
+  await run("PreviewInstall", { path: "/tmp/Example.app" });
+  await run("PreviewLaunch", { bundle: "com.example.App" });
+  const shot = await run("PreviewScreenshot", { path: "/tmp/never-use-this.png" });
+  expect(shot.content[1]).toMatchObject({ type: "image", mimeType: "image/png", data: expect.stringContaining("iVBOR") });
+  expect(picture).not.toBe("/tmp/never-use-this.png");
+  expect(existsSync(picture)).toBe(false);
+  await run("PreviewTap", { x: 1, y: 1, frameWidth: 1206, frameHeight: 2622 });
+  await run("PreviewSwipe", { fromX: 1, fromY: 1, toX: 1, toY: 10, frameWidth: 1206, frameHeight: 2622 });
+  await run("PreviewType", { text: "hello" });
+  await run("PreviewKey", { code: "Enter" });
+  expect(t.run.calls.filter((c) => c.program === BAGUETTE).map((c) => c.args[0])).toEqual(["tap", "swipe", "type", "key"]);
+  expect(t.run.calls.filter((c) => c.program === XCRUN).map((c) => c.args[1])).toEqual(expect.arrayContaining(["boot", "install", "launch", "io"]));
+  await expect(run("PreviewScreenshot", { udid: "all" })).rejects.toThrow("simulator");
+  await t.host.endAgent("agent_test");
+  expect(t.run.calls.at(-1)?.args).toEqual(["simctl", "shutdown", UDID]);
 });

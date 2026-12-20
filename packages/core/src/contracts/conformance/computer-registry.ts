@@ -52,13 +52,13 @@ export function runComputerRegistryConformance(make: ComputerRegistryFactory): v
   }
 
   describe("ComputerRegistry", () => {
-    test("new computers start at ask for risky actions", () => {
+    test("new environments start at ask for risky actions", () => {
       const reg = setup();
       expect(reg.self()).toMatchObject({ name: "Studio", level: "ask-risky", state: "online", link: "self", aliases: [] });
       expect(reg.list().map((c) => c.name)).toEqual(["Studio", "Laptop1"]);
     });
 
-    test("a renamed computer keeps its old name as an alias; names are unique letters, digits and hyphens", async () => {
+    test("a renamed environment keeps its old name as an alias; names are unique letters, digits and hyphens", async () => {
       const reg = setup();
       await reg.rename("Laptop1", "Laptop-2");
       expect(reg.get("Laptop1")).toMatchObject({ name: "Laptop-2", aliases: ["Laptop1"] });
@@ -67,7 +67,7 @@ export function runComputerRegistryConformance(make: ComputerRegistryFactory): v
       expect(isContractError(err(() => reg.add({ name: "Laptop1", device: "x000000000000000" })), "conflict")).toBe(true);
     });
 
-    test("a raise takes the approved card binding this computer and level, once; lowering takes nothing", async () => {
+    test("a raise takes the approved card binding this environment and level, once; lowering takes nothing", async () => {
       const clock = new FakeClock();
       const broker = new Map<string, CardRecord>();
       const reg = setup({ clock, cardRecord: (id) => broker.get(id) });
@@ -165,13 +165,13 @@ export function runComputerRegistryConformance(make: ComputerRegistryFactory): v
       reg.takeHold({ computer: "Studio", target: { kind: "app", app: "Figma" }, session: "s_a", pluginId: "opensky" });
     });
 
-    test("an offline computer refuses a hold at once", () => {
+    test("an offline environment refuses a hold at once", () => {
       const reg = setup();
       reg.setOnline("Laptop1", false);
       expect(isContractError(err(() => reg.takeHold({ computer: "Laptop1", target: { kind: "app", app: "Excel" }, pluginId: "opensky" })), "computer_offline")).toBe(true);
     });
 
-    test("the action-running signal and MOSS's windows, per computer", () => {
+    test("the action-running signal and MOSS's windows, per environment", () => {
       const reg = setup();
       const changes: ComputerChange[] = [];
       reg.watch((c) => changes.push(c));

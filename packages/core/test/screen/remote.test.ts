@@ -57,7 +57,32 @@ async function watched(s: Setup, owner = 1, args: { display?: number; window?: n
   return { answer, app };
 }
 
-describe("the app's view watches another computer's display through its own engine", () => {
+describe("the app's view watches another environment's display through its own engine", () => {
+  test("preview has no input, then take over, move and type on the same display and stop", async () => {
+    const s = setup();
+    const display = (await s.a.displays("Studio")).displays[0]!.id;
+    const preview = await s.a.watch(1, { computer: "Studio", display, preview: true });
+    expect(preview.mode).toBe("stills");
+    const stills = new AppDuplex();
+    s.a.attach(preview.session, stills);
+    expect(s.helper.ops("start")[0]!.codec).toBe("jpeg");
+    stills.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "move", x: 1, y: 1 }));
+    await flush();
+    expect(s.helper.ops("input")).toHaveLength(0);
+    s.a.stop(1, preview.session);
+    const { answer, app } = await watched(s, 1, { display });
+    expect(answer.mode).toBeUndefined();
+    await until(() => s.b.host.sessions()[0]?.control === true);
+    app.up(encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "move", x: 30, y: 50 }),
+      encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "keyDown", code: 36 }),
+      encodeJsonFrame(SCREEN_FRAME_INPUT, { kind: "keyUp", code: 36 }));
+    await until(() => s.helper.ops("input").length === 3);
+    expect(s.helper.ops("input").map(op => op.kind)).toEqual(["move", "keyDown", "keyUp"]);
+    s.a.stop(1, answer.session);
+    await until(() => s.helper.ops("stop").length === 2);
+    expect(s.b.host.sessions()).toEqual([]);
+    expect(s.a.list()).toEqual([]);
+  });
   test("lists B's displays through peer.call as the person", async () => {
     const s = setup();
     const out = await s.a.displays("Studio");
@@ -149,7 +174,7 @@ describe("the app's view watches another computer's display through its own engi
     expect(app.frames()).toEqual([jpegConfig, picture]);
   });
 
-  test("the view going away stops B; B's stream ending ends the view; a computer that goes away ends it as failed", async () => {
+  test("the view going away stops B; B's stream ending ends the view; an environment that goes away ends it as failed", async () => {
     const one = setup();
     const a1 = await watched(one);
     a1.app.cut();
@@ -212,7 +237,7 @@ describe("the app's view watches another computer's display through its own engi
 });
 
 describe("one view of a display at a time", () => {
-  test("a second watch of the same computer and display is refused cleanly, and the first view goes on", async () => {
+  test("a second watch of the same environment and display is refused cleanly, and the first view goes on", async () => {
     const s = setup();
     const { answer, app } = await watched(s);
     await expect(s.a.watch(2, { computer: "Studio", display: 1 })).rejects.toMatchObject({ code: "refused", message: expect.stringContaining("already being watched") });
@@ -250,7 +275,7 @@ describe("one view of a display at a time", () => {
 });
 
 describe("who may do what", () => {
-  test("another connection can't stop the session; an unknown session or a second view is refused; a computer that isn't there is not found", async () => {
+  test("another connection can't stop the session; an unknown session or a second view is refused; an environment that isn't there is not found", async () => {
     const s = setup();
     const answer = await s.a.watch(1, { computer: "Studio", display: 1 });
     expect(() => s.a.stop(2, answer.session)).toThrow(/no such screen session/);

@@ -34,8 +34,8 @@ async function waitFor(cond: () => boolean, ms = 8_000): Promise<void> {
   }
 }
 
-describe("acts between computers carry the lease's fencing token", () => {
-  test("after a takeover, a former main's acts are refused at the other computers, end to end", async () => {
+describe("acts between environments carry the lease's fencing token", () => {
+  test("after a takeover, a former main's acts are refused at the other environments, end to end", async () => {
     const names = ["Studio", "Laptop", "Server"];
     const c = await makeLinkCluster(names, { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 } });
     stops.push(() => c.close());

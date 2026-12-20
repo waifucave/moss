@@ -12,7 +12,7 @@ let cluster: Cluster;
 afterEach(() => cluster?.close());
 
 describe("offlineAs", () => {
-  test("offline and closed are a computer offline; a frame too large is said as that; anything else is left as it is", () => {
+  test("offline and closed are an environment offline; a frame too large is said as that; anything else is left as it is", () => {
     expect((offlineAs("Beta", new ContractError("closed", "x")) as ContractError).code).toBe("computer_offline");
     const big = offlineAs("Beta", new ContractError("refused", "a frame is at most 16777216 bytes")) as ContractError;
     expect(big.code).toBe("invalid");
@@ -22,7 +22,7 @@ describe("offlineAs", () => {
   });
 });
 
-describe("a Write to another computer past one link message", () => {
+describe("a Write to another environment past one link message", () => {
   test("refused before sending, in the holder's words with the cp hint; one just under goes", async () => {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");

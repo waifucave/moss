@@ -12,6 +12,7 @@ import type { TurnInputItem } from "../../providers/types";
 import type { ModelTag } from "../../runtime-sdk/model-tag";
 import type { Settings } from "../../settings";
 import type { ApiHandlers } from "./router";
+import { startBackground } from "../background";
 
 /** What the handler needs from the daemon, read at each call: the internal-jobs router (service-built, under the
  *  session's provider credentials), the live settings, and the model tag a session runs on. */
@@ -52,6 +53,12 @@ function messagesOf(raw: unknown): TurnInputItem[] {
 
 export function modelApi(deps: ModelApiDeps): ApiHandlers {
   return {
+    "model.background": (ctx, args) => {
+      if (ctx.process === "ui" || ctx.caller.kind !== "session" || !ctx.invocation?.tool || !ctx.invocation.server) {
+        throw new ContractError("refused", "model.background runs only while serving a session's tool call");
+      }
+      return startBackground(ctx.invocation, args[0]);
+    },
     "model.complete": async (ctx, args) => {
       if (ctx.process === "ui") throw new ContractError("refused", "model.complete is a host half's: a component serves no tool call");
       const c = ctx.caller;

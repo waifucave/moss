@@ -149,7 +149,7 @@ export function sweepPeerFiles(o: PeerFilesOptions & { paired?: readonly string[
       o.log?.(`[peer-files] ${name} couldn't be swept: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  if (files > 0 || folders > 0) o.log?.(`[peer-files] swept another computers' saved files: ${files} file(s) and ${folders} folder(s) removed`);
+  if (files > 0 || folders > 0) o.log?.(`[peer-files] swept another environments' saved files: ${files} file(s) and ${folders} folder(s) removed`);
   if (left.length > 0) o.log?.(`[peer-files] left alone (not regular files): ${left.length} item(s), such as ${left[0]}`);
   return { files, folders };
 }
@@ -179,10 +179,10 @@ export function removePeerFiles(home: string, device: string, log?: (line: strin
   try {
     const r = emptyFolder(dir);
     const gone = r.left.length === 0 && removeEmptyFolder(parent, dir);
-    log?.(gone ? "[peer-files] an unpaired computer's saved files were removed" : `[peer-files] an unpaired computer's folder was emptied but ${r.left.length} item(s) that are not regular files were left`);
+    log?.(gone ? "[peer-files] an unpaired environment's saved files were removed" : `[peer-files] an unpaired environment's folder was emptied but ${r.left.length} item(s) that are not regular files were left`);
     return gone;
   } catch (e) {
-    log?.(`[peer-files] an unpaired computer's folder couldn't be removed: ${e instanceof Error ? e.message : String(e)}`);
+    log?.(`[peer-files] an unpaired environment's folder couldn't be removed: ${e instanceof Error ? e.message : String(e)}`);
     return false;
   }
 }

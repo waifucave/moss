@@ -45,6 +45,7 @@ import { PointMessages } from "./api/point-messages";
 import { confirmApi } from "./api/confirm";
 import { keysApi } from "./api/keys";
 import { logsApi } from "./api/logs";
+import { PreviewLifetime } from "./preview-lifetime";
 import { toolsApi } from "./api/tools";
 import { envValue, noUserHome, outsideApi, outsideOf, outsideReadFolders, outsideServersApi, outsideSpawnsApi, resolveOutsideProgramAsync, type StagedPrograms } from "./api/outside";
 import { PluginServers } from "./api/outside-servers";
@@ -115,6 +116,7 @@ export function hostProcessFence(o: {
 }
 
 export interface DaemonPluginHost {
+  readonly preview?: PreviewLifetime;
   /** The one host: processes `moss`, `shared` and `own:<id>`, with the router and API channel inside. */
   readonly host: PluginHost;
   /** The registry it serves. */
@@ -664,8 +666,13 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   // streams and its acceptors; a host half that stops or restarts loses those its process wrote or read.
   const streams = new StreamHub({ log });
   // A live picture ends with its plugin (stopped, off, removed) and with the tool call it was tied to (`endsWithCall`).
+  const preview = new PreviewLifetime(async (session) => {
+    if (o.registry.get("preview")?.source !== "bundled") return;
+    await host.invoke({ pluginId: "preview", handler: "previewReleased", args: session ? { session } : {}, caller: { kind: "core" }, timeoutMs: 5000 });
+  });
   const offStreamsRegistry = o.registry.watch((c) => {
     if (c.type === "removed") {
+      if (c.id === "preview") void preview.stop();
       o.pictures?.pluginStopped(c.id);
       return streams.endPlugin(c.id, "its plugin was removed");
     }
@@ -673,6 +680,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     const r = o.registry.get(c.id);
     if (r === undefined || !r.enabled || !RUNNING_STATES.has(r.state)) {
       o.pictures?.pluginStopped(c.id);
+      if (c.id === "preview") void preview.stop();
       streams.endPlugin(c.id, `its plugin is ${r === undefined ? "gone" : r.enabled ? r.state : "off"}`);
     }
   });
@@ -692,7 +700,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     if (r === undefined || !r.enabled || !RUNNING_STATES.has(r.state)) pointMessages.endPlugin(c.id);
   });
   // A plugin's pinned downloads (`downloads.*`): fetched when it asks, removed with it.
-  const downloads = new PluginDownloads({ home: o.home, log });
+  const downloads = new PluginDownloads({ home: o.home, log, ...(process.platform === "darwin" && process.arch === "arm64" ? { carriedPreview: join(dirname(process.execPath), "..", "preview") } : {}) });
   /** Set below, once the servers and spawns exist: it asks them what still runs from a download. */
   let sweepDownloads: (id: string) => void = () => {};
   const offDownloadsRegistry = o.registry.watch((c) => {
@@ -738,6 +746,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     keysApi({ secrets: o.secrets }),
     // P5: the programs a plugin's manifest names, run by the daemon outside its sandbox with the user's own access.
     outsideApi({
+      preview,
       userHome: o.userHome ?? noUserHome(), mossHome: o.home, log, writable: (id) => o.picked?.(id)?.write ?? [], downloads,
       // A file the build staged for a tree (`staged:`): only for a plugin of the build's verified copy, checked at each start.
       ...(staged !== undefined ? { staged } : {}),
@@ -893,7 +902,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       if (r.manifest?.host?.start !== "main" || startsHere(r.id)) continue;
       const state = host.status(r.id).state;
       if (state === "idle" || state === "stopped") continue;
-      log(`[plugin-host] ${r.id}: this computer is no longer the main, so its host half stops here`);
+      log(`[plugin-host] ${r.id}: this environment is no longer the main, so its host half stops here`);
       void host.removed(r.id).catch((err: unknown) => log(`[plugin-host] ${r.id}: ${(err as Error).message}`));
     }
   };
@@ -959,7 +968,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   };
 
   return {
-    host,
+    host, preview,
     registry: o.registry,
     streams,
     pluginSecrets: pluginSecretsOf(o.secrets),
@@ -1098,6 +1107,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       offTurnsHost();
       turns.close();
       offStreamsRegistry();
+      await preview.stop();
       offMessagesRegistry();
       offDownloadsRegistry();
       // The servers end while the plugins stop; the stop waits for both (a server's children with it, lane CE12).

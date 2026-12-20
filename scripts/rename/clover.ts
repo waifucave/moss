@@ -198,9 +198,9 @@ export const CLOVER_ALLOWLIST: readonly AllowlistEntry[] = [
   {
     id: "live-winter-notes",
     // Exact phrases from C0's own notes, so no older text is ever protected by this entry.
-    regex: /It grows from Winter, a Mac assistant|and never Winter's: `Winter\.app`, with\s+its `~\/\.winter` home and `com\.winter\.core` Keychain|\(and plain `winter` is Winter's\)|or Winter's `~\/\.winter`|is Winter's production key, which its live update/g,
-    files: ["README.md", "CONTRIBUTING.md"],
-    why: "the README's status note and CONTRIBUTING's rules name Winter, the live install a Clover developer must never touch, and where Clover comes from",
+    regex: /and never Winter's: `Winter\.app`, with\s+its `~\/\.winter` home and `com\.winter\.core` Keychain|\(and plain `winter` is Winter's\)|or Winter's `~\/\.winter`|is Winter's production key, which its live update/g,
+    files: ["CONTRIBUTING.md"],
+    why: "CONTRIBUTING names the live Winter install that developers must never touch",
   },
   {
     id: "release-notes-history",

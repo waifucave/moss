@@ -19,7 +19,7 @@ const PEER = { kind: "peer", device: "dev_x" } as const;
 const HOMES = ["Jo (Work)", "Jo Work", "Jo [x]", "Jo & Co", "Jo ^ $ x", "Jo (A) (B)"];
 
 for (const name of HOMES) {
-  test(`a home named "${name}": Read(~/notes/**), Read(~/keys/id_*) and Read(**/.env) hold for the file-tool hook and for a paired computer's read`, async () => {
+  test(`a home named "${name}": Read(~/notes/**), Read(~/keys/id_*) and Read(**/.env) hold for the file-tool hook and for a paired environment's read`, async () => {
     const base = realpathSync.native(mkdtempSync(join(tmpdir(), "br-odd-")));
     temps.push(base);
     const home = join(base, name);

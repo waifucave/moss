@@ -36,6 +36,9 @@ import { projectRecords } from "../sessions/wire";
 import { mountSyncStreams } from "./streams";
 
 const PREFIX = "transcript:";
+// AgentManager and CodeAgentService open agent_ ids as coding or agent views locally.
+// They use the agent protocol (agents/remote.ts), outside the host's c_ and a_ transcript namespaces.
+const AGENT_STREAM_ID = /^agent_[A-Za-z0-9_-]{6,64}$/;
 /** Entries per push or pull. */
 const BATCH = 500;
 
@@ -121,7 +124,7 @@ export class SessionRecordSync {
     this.#o = o;
     const t = o.transport;
     this.#offs.push(o.host.tap(({ record, view }) => {
-      if (view.computer !== o.computer()) return;
+      if (view.computer !== o.computer() || AGENT_STREAM_ID.test(view.id)) return;
       const box = this.#outbox.get(record.sessionId) ?? { view, records: [] };
       box.view = view;
       box.records.push(record);
@@ -137,6 +140,7 @@ export class SessionRecordSync {
         this.#mustBeComputer(from);
         const heads: Record<string, { seq: number; epoch: number }> = {};
         for (const v of o.host.list()) {
+          if (AGENT_STREAM_ID.test(v.id)) continue;
           const stream = `${PREFIX}${v.id}`;
           if (names && !names.has(stream)) continue;
           const n = o.host.head(v.id);
@@ -152,7 +156,7 @@ export class SessionRecordSync {
         const id = sessionOf(p?.stream);
         if (!id || typeof p?.after !== "number" || typeof p.limit !== "number") throw new ContractError("invalid", "sync.pull: bad params");
         const view = o.host.get(id);
-        if (!view) return { entries: [], more: false };
+        if (!view || AGENT_STREAM_ID.test(id)) return { entries: [], more: false };
         const limit = Math.min(Math.max(1, Math.floor(p.limit)), BATCH);
         const records = o.host.history(id, { afterSeq: p.after, limit: limit + 1 });
         const page = records.slice(0, limit);
@@ -162,6 +166,7 @@ export class SessionRecordSync {
         this.#mustBeComputer(from);
         const p = raw as { stream?: unknown; base?: unknown; entries?: unknown; head?: unknown; late?: unknown } | undefined;
         const id = sessionOf(p?.stream);
+        if (id && AGENT_STREAM_ID.test(id)) return { ok: false, reason: "refused" };
         if (p?.late === true && id && Array.isArray(p.entries)) return this.#takeLate(id, p.entries as Entry[], from, typeof (p as { earlierId?: unknown }).earlierId === "string" ? (p as { earlierId: string }).earlierId : undefined);
         if (!id || typeof p?.base !== "number" || !Array.isArray(p.entries)) throw new ContractError("invalid", "sync.push: bad params");
         return this.#take(id, p.base, p.entries as Entry[], from, typeof p.head === "number" ? p.head : undefined);
@@ -179,7 +184,7 @@ export class SessionRecordSync {
             if (this.#firstSynced.has(v.peer)) return;
             this.#firstSynced.add(v.peer);
             const d = this.#o.registry.get(v.peer);
-            this.#log(`first sync with ${d?.computer ?? d?.name ?? "a paired computer"} done (${records} records, ${((Date.now() - began) / 1000).toFixed(1)} s)`);
+            this.#log(`first sync with ${d?.computer ?? d?.name ?? "a paired environment"} done (${records} records, ${((Date.now() - began) / 1000).toFixed(1)} s)`);
           }, (e: unknown) => this.#log(`catching up from ${v.peer}: ${errText(e)}`));
           void this.#sendAllLate();
         }
@@ -244,12 +249,18 @@ export class SessionRecordSync {
   }
 
   async #catchUpOnce(peer: string): Promise<number> {
+    this.#mustBeComputer(peer);
     const link = await this.#o.transport.connect(peer);
     const { heads } = await link.request<{ heads: Record<string, { seq: number; epoch: number }> }>("sync.heads", { prefixes: [PREFIX] });
+    this.#mustBeComputer(peer);
+    let skipped = 0;
     let taken = 0;
     for (const [stream, head] of Object.entries(heads)) {
       const id = sessionOf(stream);
       if (!id || this.#o.deleted?.(id, undefined, Number.POSITIVE_INFINITY)) continue;
+      // Older peers advertised these alongside ordinary sessions. Skip the entire stream before
+      // any overlap comparison, fork recovery or ingest, even when it has more than one page.
+      if (AGENT_STREAM_ID.test(id)) { skipped++; continue; }
       // This computer holds more than the writer: the record at the writer's head tells whether it's the same log
       // (the epoch first, then the record itself); what follows it here is this computer's own, a fork.
       const have = this.#o.host.head(id);
@@ -272,6 +283,7 @@ export class SessionRecordSync {
         const after = Math.max(-1, have - 2);
         const page = await link.request<{ entries: Entry[]; more: boolean }>("sync.pull", { stream, after, limit: BATCH });
         if (page.entries.length === 0) break;
+        this.#mustBeComputer(peer);
         const r = this.#take(id, after, page.entries, peer);
         if (!r.ok) {
           if (r.reason === "fork") await this.#forkDone(id);
@@ -281,6 +293,7 @@ export class SessionRecordSync {
         if (!page.more) break;
       }
     }
+    if (skipped) this.#log(`skipped ${skipped} agent transcript(s) during catch-up from ${peer}`);
     return taken;
   }
 
@@ -453,7 +466,7 @@ export class SessionRecordSync {
         }
       }
       const aside = this.#o.host.setAside(id, from, { from: peer });
-      this.#log(`session ${id}: its log here parted from ${peer}'s at ${from}; ${aside.length} record(s) set aside for the computer running it`);
+      this.#log(`session ${id}: its log here parted from ${peer}'s at ${from}; ${aside.length} record(s) set aside for the environment running it`);
       this.#forking.delete(id);
       // The writer's records from there.
       for (;;) {
@@ -462,6 +475,7 @@ export class SessionRecordSync {
         const after = Math.max(-1, have - 2);
         const page = await link.request<{ entries: Entry[]; more: boolean }>("sync.pull", { stream, after, limit: BATCH });
         if (page.entries.length === 0) break;
+        this.#mustBeComputer(peer);
         const r = this.#take(id, after, page.entries, peer);
         if (!r.ok || !page.more) break;
       }
@@ -486,7 +500,7 @@ export class SessionRecordSync {
    *  once it took them. What it can't take now (its own turn running: lane D refuses then, to be asked again; or no
    *  link) is tried again on the next link and on a timer, backing off to a minute. */
   async #sendLate(id: string): Promise<void> {
-    if (this.#sendingLate.has(id) || this.#closed) return;
+    if (AGENT_STREAM_ID.test(id) || this.#sendingLate.has(id) || this.#closed) return;
     this.#sendingLate.add(id);
     let again = false;
     try {
@@ -505,7 +519,7 @@ export class SessionRecordSync {
             const runner = this.#o.registry.list().find((d) => d.computer === view.computer && d.runsCore && d.revokedAt === undefined);
             if (!runner) {
               // Kept here, shown in the conversation meanwhile; sent once a paired computer of that name is known.
-              this.#lateSaid(id, `session ${id}: what this computer set aside waits: no paired computer here is ${view.computer}, the one it names as running it`);
+              this.#lateSaid(id, `session ${id}: what this environment set aside waits: no paired environment here is ${view.computer}, the one it names as running it`);
               again = true;
               return;
             }
@@ -513,13 +527,13 @@ export class SessionRecordSync {
             try {
               link = await this.#o.transport.connect(runner.id);
             } catch (err) {
-              this.#lateSaid(id, `session ${id}: what this computer set aside waits: ${view.computer} can't be reached (${errText(err)}); sent when it can`);
+              this.#lateSaid(id, `session ${id}: what this environment set aside waits: ${view.computer} can't be reached (${errText(err)}); sent when it can`);
               again = true;
               return;
             }
             const r = await link.request<{ ok: boolean; reason?: string }>("sync.push", { stream: `${PREFIX}${id}`, late: true, earlierId: e.id, entries: records.map((rec) => this.#entry(rec, undefined)) });
             if (!r.ok) {
-              this.#lateSaid(id, `session ${id}: ${view.computer} didn't take what this computer set aside (${r.reason ?? "refused"}); trying again: ${lateRefusalWhy(r.reason)}; kept and shown here meanwhile`);
+              this.#lateSaid(id, `session ${id}: ${view.computer} didn't take what this environment set aside (${r.reason ?? "refused"}); trying again: ${lateRefusalWhy(r.reason)}; kept and shown here meanwhile`);
               again = true;
               return;
             }
@@ -530,7 +544,7 @@ export class SessionRecordSync {
       this.#lateTries.delete(id);
       this.#lateSaidLast.delete(id);
     } catch (err) {
-      this.#lateSaid(id, `session ${id}: sending what this computer set aside failed (${errText(err)}); trying again`);
+      this.#lateSaid(id, `session ${id}: sending what this environment set aside failed (${errText(err)}); trying again`);
       again = true;
     } finally {
       this.#sendingLate.delete(id);
@@ -571,8 +585,8 @@ export class SessionRecordSync {
       return { ok: false, reason };
     };
     const view = this.#o.host.get(id);
-    if (!view) return no("refused", "this computer doesn't hold that session");
-    if (view.computer !== this.#o.computer()) return no("not_runner", `this computer reads ${view.computer} as running it`);
+    if (!view) return no("refused", "this environment doesn't hold that session");
+    if (view.computer !== this.#o.computer()) return no("not_runner", `this environment reads ${view.computer} as running it`);
     const records: SessionRecord[] = [];
     for (const e of entries) {
       const r = e?.payload?.record;
@@ -580,7 +594,7 @@ export class SessionRecordSync {
       records.push(r);
     }
     const computer = this.#o.registry.get(from)?.computer;
-    if (computer === undefined) return no("refused", "the sender isn't a paired computer here");
+    if (computer === undefined) return no("refused", "the sender isn't a paired environment here");
     try {
       // The run's id names its one "Earlier on <computer>" note there, however many pages it comes in.
       this.#o.host.appendLate(id, records, { from, computer, ...(earlierId !== undefined && earlierId.length <= 128 ? { earlierId } : {}) });
@@ -603,7 +617,7 @@ export class SessionRecordSync {
   }
 
   #mustBeComputer(id: string): void {
-    if (!this.#isComputer(id)) throw new ContractError("refused", "only a paired computer syncs");
+    if (!this.#isComputer(id)) throw new ContractError("refused", "only a paired environment syncs");
   }
 
   #log(line: string): void {
@@ -615,7 +629,7 @@ export class SessionRecordSync {
  *  answers `refused` also when it runs the session but hasn't opened it yet: it takes them once it has. */
 function lateRefusalWhy(reason: string | undefined): string {
   switch (reason) {
-    case "not_runner": return "it reads another computer as running the session";
+    case "not_runner": return "it reads another environment as running the session";
     case "busy": return "a turn of the session is running there; they go in when it ends";
     case "not_found": return "it doesn't hold the session";
     case "invalid": return "it found them malformed";

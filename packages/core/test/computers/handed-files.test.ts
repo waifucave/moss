@@ -131,7 +131,7 @@ describe("a file handed back by path", () => {
 
   test("a link from a process that isn't a plugin's own host half is refused", () => {
     expect((handedFile(link("/tmp/x.mp4"), undefined) as { text: string }).text).toContain("plugin's own host half");
-    expect((handedFile({ type: "resource_link", uri: "file://other-host/x.mp4" }, "/tmp") as { text: string }).text).toContain("this computer's own files");
+    expect((handedFile({ type: "resource_link", uri: "file://other-host/x.mp4" }, "/tmp") as { text: string }).text).toContain("this environment's own files");
   });
 
   test("an https resource_link passes through unchanged", async () => {
@@ -145,7 +145,7 @@ describe("a file handed back by path", () => {
     const w = world();
     const raw = link(w.file("c.mp4"));
     const r = await saveFiles(holderFor(w.scratch), { content: [raw] }, "home/Studio/s", "call_5", as, JUDGED);
-    expect(textOf(r)).toEqual(["A file the tool returned wasn't saved: this computer didn't take it from a plugin's own host half"]);
+    expect(textOf(r)).toEqual(["A file the tool returned wasn't saved: this environment didn't take it from a plugin's own host half"]);
     expect(JSON.stringify(r)).not.toContain("file:");
     // An item that looks like a checked one (a copy of it) is no better than a raw link.
     const checked = handedFile(link(w.file("d.mp4")), w.tmp);
@@ -153,7 +153,7 @@ describe("a file handed back by path", () => {
     expect(textOf(await saveFiles(holderFor(w.scratch), { content: [forged] }, "home/Studio/s", "call_6", as, JUDGED))[0]).toContain("wasn't saved");
   });
 
-  test("another computer's call: the file is moved into the peer's own folder", async () => {
+  test("another environment's call: the file is moved into the peer's own folder", async () => {
     const w = world();
     const peer = join(w.dir, "peer-0123456789abcdef01234567");
     mkdirSync(peer);
@@ -181,7 +181,7 @@ describe("a file handed back by path", () => {
     expect(JSON.stringify(bare.result)).not.toContain("file:");
   });
 
-  test("another computer's answer has its file: links taken out; other links and items stay", () => {
+  test("another environment's answer has its file: links taken out; other links and items stay", () => {
     const web: McpContent = { type: "resource_link", uri: "https://example.com/a.mp4", name: "a" };
     const r = withoutFileLinks({ content: [{ type: "text", text: "ok" }, link("/Users/x/secret.mp4"), web] });
     expect(JSON.stringify(r)).not.toContain("file:");

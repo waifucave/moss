@@ -158,7 +158,7 @@ export async function runPluginDev(args: readonly string[], call: MossPluginCall
     if (!r.applied) return { code: 0, output: `adding ${p.path} waits for your answer on its card in MOSS` };
     return {
       code: 0,
-      output: `${p.path} is a development folder on this computer: it reloads on every change, and turns off in 24 hours unless you renew it (\`moss plugin dev renew ${p.path}\`)`,
+      output: `${p.path} is a development folder on this environment: it reloads on every change, and turns off in 24 hours unless you renew it (\`moss plugin dev renew ${p.path}\`)`,
     };
   } catch (err) {
     return fail(`couldn't add ${p.path}: ${message(err)}`);
@@ -371,7 +371,7 @@ async function runRemove(args: readonly string[], call: MossPluginCall, io: CliI
   const id = oneId(args.filter((a) => a !== "--yes" && a !== "-y" && a !== "--delete-data"), usage);
   if (typeof id !== "string") return id;
   const name = await plainName(call, id);
-  const what = deleteData ? "Its saved keys, settings and data on this computer are deleted, for good." : "Its saved keys and settings on this computer are deleted. Its data is set aside.";
+  const what = deleteData ? "Its saved keys, settings and data on this environment are deleted, for good." : "Its saved keys and settings on this environment are deleted. Its data is set aside.";
   if (!yes && !(await io.confirm(`Remove ${name} (${id})? ${what} [y/N] `))) {
     return fail(`${id} wasn't removed (answer y, or add --yes)`);
   }

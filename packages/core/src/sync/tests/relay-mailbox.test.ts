@@ -56,7 +56,7 @@ describe("PluginRelayMailbox", () => {
     expect(await box.take()).toEqual([]);
     expect(plugin.calls).toEqual([]);
     expect(told).toEqual([TWO_RELAYS_NOTICE]);
-    expect(TWO_RELAYS_NOTICE).toBe("Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.");
+    expect(TWO_RELAYS_NOTICE).toBe("Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.");
     on = [CF];
     await box.put(piece("m3"));
     expect(relay.held("laptop0000000000aa").length).toBe(1);

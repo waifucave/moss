@@ -311,9 +311,7 @@ export class ScreenHost {
     this.busy++;
     this.clearIdle();
     try {
-      const helper = await this.ensureHelper();
-      // Screen Recording off: the list is empty, and says what to allow and where (a phone shows this reason as it is).
-      const grants = await this.readGrants(helper);
+      const { helper, grants } = await this.readGrants(await this.ensureHelper());
       if (grants !== undefined && !grants.screenRecording) return { displays: [], reason: SCREEN_RECORDING_OFF };
       return { displays: await helper.displays() };
     } catch (e) {
@@ -364,11 +362,7 @@ export class ScreenHost {
     try {
       const helper = await this.ensureHelper();
       if (!helper.knowsPermissions) return { available: false, reason: "this screen helper can't say what is allowed", ...off };
-      const grants = await (ask ? helper.ask() : helper.permissions());
-      if (this.helper === helper) {
-        this.grants = grants;
-        this.grantsReadAt = this.now();
-      }
+      const { grants } = await this.checkedGrants(helper, ask);
       return { available: true, ...grants };
     } catch (e) {
       return { available: false, reason: e instanceof Error ? e.message : "the screen helper didn't answer", ...off };
@@ -427,23 +421,46 @@ export class ScreenHost {
     this.dialogHold = release;
   }
 
-  /** The grants as `helper` says them now (kept for the control stream's Accessibility line); `undefined` for a helper that doesn't report them or doesn't answer. */
-  private async readGrants(helper: HelperClient): Promise<ScreenGrants | undefined> {
-    if (!helper.knowsPermissions) return undefined;
-    try {
-      const grants = await helper.permissions();
-      if (this.helper === helper) {
-        this.grants = grants;
-        this.grantsReadAt = this.now();
+  // macOS may keep reporting a pre-grant value for this process. Replace only an idle
+  // Mac helper, once per read. Never repeat the prompt on its replacement.
+  private refreshPending = false;
+  private async checkedGrants(helper: HelperClient, ask: boolean) {
+    let grants = await (ask ? helper.ask() : helper.permissions());
+    if (this.helper === helper && (this.opts.helper as ScreenHelperStart).os === undefined) {
+      this.refreshPending ||= ask || !grants.screenRecording;
+      if (this.refreshPending && this.busy === 1 && !this.capture && !this.settling && !this.viewers.size) {
+        this.retireHelper();
+        helper = await this.ensureHelper();
+        grants = await helper.permissions();
       }
-      return grants;
-    } catch {
-      return undefined;
     }
+    if (this.helper === helper) {
+      this.grants = grants;
+      this.grantsReadAt = this.now();
+    }
+    return { helper, grants };
+  }
+
+  private retireHelper(): void {
+    this.refreshPending = false;
+    const helper = this.helper;
+    this.helper = undefined;
+    this.grants = undefined;
+    this.shapes.clear();
+    this.lastCursor = undefined;
+    helper?.shutdown();
+  }
+
+  private async readGrants(helper: HelperClient) {
+    if (helper.knowsPermissions) {
+      try { return await this.checkedGrants(helper, false); }
+      catch (error) { if (this.helper !== helper) throw error; }
+    }
+    return { helper, grants: undefined };
   }
 
   /** `screen.watch`: a session for `device` on `display`, its video stream opened to that device. Asking again for the same display answers the same session. */
-  watch(args: { device: string; display: number; maxKbps?: number; window?: number }): Promise<WatchAnswer> {
+  watch(args: { device: string; display: number; preview?: boolean; maxKbps?: number; window?: number }): Promise<WatchAnswer> {
     this.busy++;
     this.clearIdle();
     return this.exclusive(() => this.watchLocked(args)).finally(() => {
@@ -534,15 +551,14 @@ export class ScreenHost {
     return undefined;
   }
 
-  private async watchLocked(a: { device: string; display: number; maxKbps?: number; window?: number }): Promise<WatchAnswer> {
-    if (this.closed) throw new ScreenError("closed", "this computer's screen control is closing");
+  private async watchLocked(a: { device: string; display: number; preview?: boolean; maxKbps?: number; window?: number }): Promise<WatchAnswer> {
+    if (this.closed) throw new ScreenError("closed", "this environment's screen control is closing");
     const none = this.unavailable;
-    if (none !== undefined) throw new ScreenError("unavailable", `screen control is not on this computer yet (${none})`);
+    if (none !== undefined) throw new ScreenError("unavailable", `screen control is not on this environment yet (${none})`);
     const same = this.find(a.device, a.display);
     if (same !== undefined && same.live) return answerOf(same);
-    const helper = await this.ensureHelper();
+    const { helper, grants } = await this.readGrants(await this.ensureHelper());
     this.clearIdle();
-    const grants = await this.readGrants(helper);
     if (grants !== undefined && !grants.screenRecording) {
       this.touch();
       throw new ScreenError("unavailable", SCREEN_RECORDING_OFF);
@@ -550,11 +566,11 @@ export class ScreenHost {
     const display = (await helper.displays()).find((d) => d.id === a.display);
     if (display === undefined) {
       this.touch();
-      throw new ScreenError("no_display", `this computer has no display ${a.display}`);
+      throw new ScreenError("no_display", `this environment has no display ${a.display}`);
     }
     if (this.settling !== undefined) await this.settling;
     if (this.capture !== undefined && this.capture.display.id !== display.id) {
-      throw new ScreenError("busy", `this computer's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
+      throw new ScreenError("busy", `this environment's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
     }
     let link: Link;
     try {
@@ -563,10 +579,10 @@ export class ScreenHost {
       this.touch();
       throw new ScreenError("offline", e instanceof Error ? e.message : "that device can't be reached");
     }
-    if (this.closed) throw new ScreenError("closed", "this computer's screen control is closing");
+    if (this.closed) throw new ScreenError("closed", "this environment's screen control is closing");
     if (helper.closed || this.helper !== helper) throw new ScreenError("failed", "the screen helper stopped");
     if (this.capture !== undefined && this.capture.display.id !== display.id) {
-      throw new ScreenError("busy", `this computer's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
+      throw new ScreenError("busy", `this environment's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
     }
     // A relayed link carries about 92 KB/s: no video, but still pictures (JPEG, half size, one a second). The capture is one for
     // every viewer, so a relayed viewer makes it stills for the others too, until its viewers have gone.
@@ -576,7 +592,7 @@ export class ScreenHost {
     const maxKbps = relayed
       ? Math.max(t.minKbps, Math.min(t.relayMaxKbps, Math.round(a.maxKbps ?? t.relayKbps)))
       : Math.max(t.minKbps, Math.round(a.maxKbps ?? t.defaultKbps));
-    const mode: CaptureMode = relayed || this.capture?.mode === "stills" ? "stills" : "video";
+    const mode: CaptureMode = relayed || (!this.capture && a.preview) || this.capture?.mode === "stills" ? "stills" : "video";
     const id = this.newId();
     const stream = link.openStream(SCREEN_STREAM_LABEL, "screenshots", { v: 1, stream: id, display: display.id, acks: true, window, ...(relayed ? { relayed: true } : {}), ...(mode === "stills" ? { mode: "stills" } : {}) });
     const viewer: Viewer = {
@@ -659,7 +675,7 @@ export class ScreenHost {
       const line = helperNotice(text);
       if (line === undefined) { this.noticeDropped(); return; }
       cap.waiting = line;
-      this.opts.log?.("the screen helper is waiting for someone at the computer to allow the watch");
+      this.opts.log?.("the screen helper is waiting for someone at the environment to allow the watch");
       for (const v of cap.viewers) if (v.control !== undefined) this.noticeTo(v.control, line);
       seen();
     };
@@ -699,7 +715,7 @@ export class ScreenHost {
   // -----------------------------------------------------------------------------------------------
 
   private ensureHelper(): Promise<HelperClient> {
-    if (this.closed) return Promise.reject(new ScreenError("closed", "this computer's screen control is closing"));
+    if (this.closed) return Promise.reject(new ScreenError("closed", "this environment's screen control is closing"));
     if (this.helper !== undefined && !this.helper.closed) return Promise.resolve(this.helper);
     if (this.helperUp !== undefined) return this.helperUp;
     const choice = this.opts.helper;
@@ -727,7 +743,7 @@ export class ScreenHost {
       }
       if (this.closed) {
         client.shutdown();
-        throw new ScreenError("closed", "this computer's screen control is closing");
+        throw new ScreenError("closed", "this environment's screen control is closing");
       }
       this.helper = client;
       return client;
@@ -1120,12 +1136,12 @@ export class ScreenHost {
   private forwardInput(v: Viewer, c: Control, input: ScreenInput): void {
     const cap = this.capture;
     const helper = this.helper;
-    if (cap === undefined || helper === undefined || !cap.viewers.has(v)) return;
-    // Viewing works without Accessibility, control doesn't. Before input is refused for it, the grants are read again (at most once in
-    // `GRANTS_REREAD_MS`): one the person turned on in System Settings since works at once, nothing reopened. The input that arrives
+    if (cap === undefined || helper === undefined || !cap.viewers.has(v) || v.control !== c) return;
+    // Recheck on input so both a new Accessibility grant and its withdrawal reach an
+    // existing session. No background polling or process restart. The input that arrives
     // while that read is in flight waits for it, in order (a button's down is never sent without its up). Refused input is answered once
     // with one plain line, and dropped.
-    if (this.grants?.accessibility === false) {
+    if (this.grants !== undefined) {
       if (this.inputAwaitingGrants !== undefined) {
         // Full: a move is the one input that may go (a later move says where the pointer is); anything else takes the oldest move's place,
         // so a button's up or a key is never dropped for the moves before it.
@@ -1144,7 +1160,14 @@ export class ScreenHost {
         this.inputAwaitingGrants = held;
         this.grantsReadAt = this.now();
         void helper.permissions().then(
-          (g) => { if (this.helper === helper) this.grants = g; },
+          (g) => {
+            if (this.helper !== helper || this.capture !== cap) return;
+            this.grants = g;
+            this.grantsReadAt = this.now();
+            if (!g.screenRecording) {
+              for (const viewer of [...cap.viewers]) this.removeViewer(viewer, "failed", PERMISSION_STOPPED, true);
+            }
+          },
           () => undefined,
         ).finally(() => {
           if (this.inputAwaitingGrants === held) this.inputAwaitingGrants = undefined;
@@ -1152,6 +1175,8 @@ export class ScreenHost {
         });
         return;
       }
+    }
+    if (this.grants?.accessibility === false) {
       if (!c.noticed) {
         c.noticed = true;
         this.writeLine(c, JSON.stringify({ ev: "notice", text: ACCESSIBILITY_OFF } satisfies ScreenControlNotice));
@@ -1270,12 +1295,11 @@ export class ScreenHost {
   private touch(): void {
     this.clearIdle();
     if (this.closed || this.helper === undefined || this.busy > 0) return;
+    if (this.refreshPending && !this.capture && !this.settling && !this.viewers.size) return this.retireHelper();
     this.idleTimer = setTimeout(() => {
       this.idleTimer = undefined;
       if (this.capture !== undefined || this.settling !== undefined || this.viewers.size > 0 || this.busy > 0) return;
-      const helper = this.helper;
-      this.helper = undefined;
-      helper?.shutdown();
+      this.retireHelper();
     }, this.tuning.idleMs);
     (this.idleTimer as { unref?: () => void }).unref?.();
   }

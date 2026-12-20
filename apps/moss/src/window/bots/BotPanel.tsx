@@ -9,6 +9,7 @@
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { useEffect, useRef, useState } from "react";
 import { bridge, shortTime } from "../bridge";
+import { MaterialPicker } from "../faces/MaterialPicker";
 import { Face } from "../faces/Face";
 import { EYES, makeBot, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
@@ -182,7 +183,7 @@ function BuiltIn(props: {
           <Card title="Archive" id="archive" help={`Archiving puts ${rec.name} away: nothing is deleted. Its conversation, memory and routines come back with it from Settings.`}>
             <button type="button" className="text-button" data-archive-bot={rec.id} onClick={() => void bridge().archiveBot(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't archive the bot."); })}>Archive {rec.name}</button>
           </Card>
-          <Card title="Delete" id="delete" note="Deleting is for good, on this computer." help="Your other computers keep their copies until you delete it there too; this computer never takes them back. You confirm on a card that says what goes and what stays.">
+          <Card title="Delete" id="delete" note="Deleting is for good, on this environment." help="Your other environments keep their copies until you delete it there too; this environment never takes them back. You confirm on a card that says what goes and what stays.">
             <div className="ma2-pair__row">
             <button type="button" className="text-button" data-delete-conversation={rec.id} onClick={() => void bridge().deleteConversation(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't take the ask to delete the conversation."); })}>Delete the conversation with {rec.name}</button>
             <button type="button" className="text-button text-button--danger" data-delete-bot={rec.id} onClick={() => void bridge().deleteBot(rec.id).then((ok) => { if (!ok) props.setNote("The engine didn't take the ask to delete the bot."); })}>Delete {rec.name}</button>
@@ -380,7 +381,7 @@ const TEMPER_WORDS: Record<Temper, string> = { steady: "Steady", restless: "Rest
 /** The face: its four traits (shape, colour, eyes, temper, §6.9, the controller's ruling of 2026-11-17), each row its real options with
  *  the one the bot has now selected, whether the person pinned it or the name gave it (the owner, 2026-12-18: no "from the name"
  *  choice). A press pins that trait; the other pins stay as they are. */
-function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFace, said: string) => void }) {
+export function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFace, said: string) => void }) {
   const pinned: BotFace = props.face ?? {};
   const made = makeBot(props.name, {
     ...(pinned.shape !== undefined ? { shape: pinned.shape as Shape } : {}), ...(pinned.color !== undefined ? { color: pinned.color } : {}),
@@ -388,7 +389,7 @@ function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFac
     ...(pinned.seed !== undefined ? { seed: pinned.seed } : {}),
   });
   // The look the bot has now (the engine stores all four traits as its own); pressing the one already chosen does nothing.
-  const now: Record<string, string> = { shape: made.shape, color: made.colorName, eyes: made.eye.kind, temper: made.temper };
+  const now: Record<string, string> = { material: pinned.material ?? "flat", shape: made.shape, color: made.colorName, eyes: made.eye.kind, temper: made.temper };
   const set = (change: Partial<BotFace>): void => {
     if (Object.entries(change).every(([k, v]) => now[k] === v)) return;
     props.onPick({ ...pinned, ...change }, "Face saved.");
@@ -411,6 +412,8 @@ function FacePicker(props: { name: string; face?: BotFace; onPick: (face: BotFac
           </button>
         ))}
       </div>
+      <p className="ma2-face__label">Material</p>
+      <MaterialPicker name={props.name} face={pinned} onPick={(material) => set({ material })} />
       <p className="ma2-face__label">Eyes</p>
       <div className="ma2-swatches" role="radiogroup" aria-label="Eyes">
         {EYES.map((x) => (

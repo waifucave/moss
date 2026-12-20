@@ -11,10 +11,11 @@
 // scene_add_model, posed by its scene_pose (a hand target, the feet pinned, balance on), selected in the panel and shown in Pose
 // mode with the Pose bar and the target handles; pictured (`scene-pose`) and read from the capture as the box was.
 import { randomUUID } from "node:crypto";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ownTurnEvents } from "./turn-end";
-import { openOwnPanel } from "./example-steps";
+import { closeOwnPanel, openOwnPanel } from "./example-steps";
+import { pictureOf } from "./office-step";
 import { readPng } from "./ui-steps";
 import type { Cdp } from "./cdp";
 import type { MossClient } from "./client";
@@ -22,6 +23,8 @@ import type { MossClient } from "./client";
 export const SCENE_PANEL_STEP = "the 3D panel draws in the real app: a coding session's panel bar opens the bundled 3D plugin's panel, a box added from its Add list shows in its list, and the panel's canvas in the window's own capture is not blank (its pixels vary, and its middle changed when the box came); the row says the frame's WebGL renderer; then a humanoid figure added and posed by the session's scene_add_model and scene_pose shows in Pose mode with the Pose bar, its canvas changed again";
 
 export interface SceneRowCtx {
+  home: string;
+  requests(): readonly { toolResult?: { images?: number } }[];
   c: MossClient;
   cdp: Cdp;
   until<T>(what: string, ms: number, fn: () => Promise<T | undefined>, every?: number): Promise<T>;
@@ -220,10 +223,10 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
     }
     return undefined;
   };
-  const pressIn = async (what: string, selector: string): Promise<void> => {
+  const pressIn = async (what: string, selector: string, text?: string): Promise<void> => {
     const at = await s.until(what, 30_000, async () => {
       for (const d of await cdp.documents()) {
-        const p = await cdp.centerOf(d.session, selector).catch(() => undefined);
+        const p = await cdp.centerOf(d.session, selector, text).catch(() => undefined);
         if (p !== undefined) return { session: d.session, p };
       }
       return undefined;
@@ -261,10 +264,47 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
   if (fit !== undefined) await cdp.click(facts0.session, fit.x, fit.y);
   await sleep(1_500);
   const f1 = (await cdp.evaluate(facts0.session, FACTS_JS)) as Facts;
+  const reopen = async (detail: string) => {
+    await closeOwnPanel(cdp, "3D", 30_000, panel);
+    await s.until("the 3D tab closed", 15_000, async () => (await tree(`!!document.querySelector('[data-panel-tab="${panel}"]')`)) ? undefined : true);
+    await openOwnPanel(cdp, "3D", 30_000);
+    await s.until("the figure loaded again after reopening 3D", 60_000, async () => {
+      const shown = await inLayer<boolean>(cdp, id, ".moss-scene", `!!document.querySelector('.moss-scene__view canvas') && !document.querySelector('.moss-scene__overlay[role=status]') && [...document.querySelectorAll('.moss-scene__tree [role=treeitem]')].some(e => /Figure/.test(e.textContent))`);
+      return shown?.value ? true : undefined;
+    });
+    // Go through Files as a person does. The earlier model came from a tool, which does not
+    // exercise Files' extension table or the scene plugin's model/* entry.
+    await openOwnPanel(cdp, "Files", 30_000);
+    await pressIn("the exported GLB in Files", "[role=treeitem]", "figure.glb");
+    const preview = await s.until("the exported GLB loaded in the model preview", 60_000, async () =>
+      inLayer<boolean>(cdp, id, '.moss-scene--preview[data-state="ready"] canvas', "true"));
+    // The canvas is cleared on composition. Read it in the frame OrbitControls requested,
+    // after the draw and before composition. This also works without Page.captureScreenshot on Linux.
+    const wheelFrame = async (delta: number, name: string) => {
+      const url = await cdp.evaluate(preview.session, `(async () => {
+        const c = document.querySelector('.moss-scene--preview canvas');
+        c.dispatchEvent(new WheelEvent('wheel', { deltaY: ${delta}, bubbles: true, cancelable: true }));
+        return new Promise(resolve => requestAnimationFrame(() => resolve(c.toDataURL('image/png'))));
+      })()`);
+      if (typeof url !== "string" || !url.startsWith("data:image/png;base64,")) return s.fail("no PNG from the model preview");
+      const png = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+      s.keep(name, png);
+      const frame = stats(png, { x: 0, y: 0, w: png.readUInt32BE(16), h: png.readUInt32BE(20) }, 1);
+      if (frame.variance < MIN_VARIANCE) s.fail(`blank model preview in ${name} (variance ${frame.variance})`);
+      return frame;
+    };
+    await sleep(500);
+    const near = await wheelFrame(-100, "model-near.png");
+    const far = await wheelFrame(500, "model-far.png");
+    const motion = changed(near, far);
+    if (motion.share < MIN_POSE_SHARE) s.fail(`the preview camera wheel changed only ${pct(motion.share)} of the canvas`);
+    if (!NO_CAPTURE) await s.picture("scene-file-preview");
+    return `${detail}; 3D closed and reopened with Figure; Files drew figure.glb, zoom changed ${pct(motion.share)} of its preview`;
+  };
   if (NO_CAPTURE) {
     const boxedL = `${id}'s 3D panel opened from the session's ${where === "menu" ? "options page" : "tab row"}, a box added from its Add list showed in its list; graphics: ${graphics}`;
     try {
-      return `${NOT_ON_LINUX}; checked here: ${await figureHalf(s, { cdp, session: facts0.session, capture, region, dpr, boxed: boxedL, noCapture: true })}`;
+      return await reopen(`${NOT_ON_LINUX}; checked here: ${await figureHalf(s, { cdp, session: facts0.session, capture, region, dpr, boxed: boxedL, noCapture: true })}`);
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       s.fail(`the figure half failed: ${why} (the box half passed, without pictures on Linux: ${boxedL})`);
@@ -289,7 +329,7 @@ export async function sceneRow(s: SceneRowCtx): Promise<string> {
   // ---- the posed figure ----------------------------------------------------------------------------------------------
   // Every failure from here says the box half passed, so the picture-path verdict reads from a failed row too.
   try {
-    return await figureHalf(s, { cdp, session: facts0.session, capture, region, dpr, boxed });
+    return await reopen(await figureHalf(s, { cdp, session: facts0.session, capture, region, dpr, boxed }));
   } catch (e) {
     // A red reads as the figure's, never the panel's: the figure half names itself, and the box half's verdict follows.
     const why = e instanceof Error ? e.message : String(e);
@@ -373,12 +413,24 @@ async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
   const added2 = await callTool(s, "scene_add_model", { path: `${s.treeFolder}/alpha.vrm`, name: "Figure", position: [1.4, 0, 0] });
   if (added2.isError) s.fail(`scene_add_model refused the figure: ${added2.output.slice(0, 300)}`);
   await s.until("the figure in the panel's list, loaded", 90_000, async () => ((await inFrame("[...document.querySelectorAll('.moss-scene__tree [role=treeitem]')].some((e) => /Figure/.test(e.textContent || '')) && !document.querySelector('.moss-scene__overlay[role=status]')")) === true ? true : undefined), 500);
+  const seen = s.requests().length;
+  const look = await callTool(s, "scene_look", { focus: "Figure", width: 320, height: 240 });
+  if (look.isError) s.fail(`scene_look refused: ${look.output.slice(0, 300)}`);
+  const images = s.requests().slice(seen).reduce((n, q) => Math.max(n, q.toolResult?.images ?? 0), 0);
+  const picture = pictureOf(s, { text: look.output, images });
+  if (picture.startsWith("none:")) s.fail(`scene_look: ${picture} (${look.output.slice(0, 300)})`);
+  const exported = await callTool(s, "scene_export", { path: `${s.treeFolder}/figure.glb` });
+  if (exported.isError) s.fail(`scene_export refused: ${exported.output.slice(0, 300)}`);
+  const glb = readFileSync(join(s.folder, "figure.glb"));
+  if (glb.toString("ascii", 0, 4) !== "glTF" || glb.readUInt32LE(4) !== 2 || glb.readUInt32LE(8) !== glb.length) s.fail("scene_export did not write a complete GLB 2 file");
+  const tools = `scene_look: ${picture}, scene_export: ${glb.length} GLB bytes`;
+  console.error(`acceptance: ${tools}`);
   // Linux: no capture, so the figure is added and posed and the tool results and the Pose bar are what is checked.
   if (k.noCapture === true) {
     const posedL = await callTool(s, "scene_pose", { node: "Figure", targets: { rightHand: [1.2, 1.45, 0.3], leftHand: [1.75, 1.05, 0.35] }, pins: { leftFoot: true, rightFoot: true }, balance: true });
     if (posedL.isError) s.fail(`scene_pose refused: ${posedL.output.slice(0, 300)}`);
     const barL = await poseBar();
-    return `${k.boxed}; the box removed, the figure (the alpha VRM) added by scene_add_model${added2.pressed.length > 0 ? ` (${added2.pressed.join("; ")})` : ""} and loaded in the list, posed by scene_pose ("${posedL.output.slice(0, 160)}"), and the Pose bar shown for it (${barL})`;
+    return `${k.boxed}; ${tools}; the box removed, the figure (the alpha VRM) added by scene_add_model${added2.pressed.length > 0 ? ` (${added2.pressed.join("; ")})` : ""} and loaded in the list, posed by scene_pose ("${posedL.output.slice(0, 160)}"), and the Pose bar shown for it (${barL})`;
   }
   // The figure selected in the list and framed by the panel's own Fit to view, as a person does, so the whole figure is in view.
   const pick = await cdp.centerOf(facts0.session, ".moss-scene__tree [role=treeitem] .moss-scene__name", "Figure").catch(() => undefined);
@@ -425,6 +477,15 @@ async function figureHalf(s: SceneRowCtx, k: FigureCtx): Promise<string> {
   const measured2 = `${figureMeasured}; in Pose mode luminance variance ${p2.variance.toFixed(1)}, ${p2.colours} colours`;
   console.error(`acceptance: scene pose pixels: ${measured2}; pose bar: ${bar}`);
   if (p2.variance < MIN_VARIANCE) s.fail(`the posed figure's canvas is blank in Pose mode (${measured2}; capture ${shot2})`);
+  // Measure on the same appearance, after the light and dark pictures have finished.
+  const baseline = stats(await capture(), region(f2), dpr);
+  await inFrame(`document.querySelector('.moss-scene__view canvas').dispatchEvent(new WheelEvent('wheel', { deltaY: 500, bubbles: true, cancelable: true }))`);
+  await sleep(800);
+  const zoomed = await capture();
+  const zoom = changed(baseline, stats(zoomed, region(f2), dpr));
+  s.keep("scene-zoom.png", zoomed);
+  if (zoom.share < MIN_POSE_SHARE) s.fail(`the camera wheel changed only ${pct(zoom.share)} of the canvas`);
+  await s.picture("scene-zoom");
   const pressedNote = added2.pressed.length > 0 ? ` (${added2.pressed.join("; ")})` : "";
-  return `${k.boxed}; then the box was removed, the figure (the alpha VRM) added by scene_add_model${pressedNote}, drawn, and posed by scene_pose ("${posed.output.slice(0, 160)}"), shown in Pose mode with the Pose bar (${bar}): ${measured2}${pictures2.length > 0 ? `; pictures: ${pictures2.length}` : ""}`;
+  return `${k.boxed}; ${tools}; camera zoom changed ${pct(zoom.share)}; then the box was removed, the figure (the alpha VRM) added by scene_add_model${pressedNote}, drawn, and posed by scene_pose ("${posed.output.slice(0, 160)}"), shown in Pose mode with the Pose bar (${bar}): ${measured2}${pictures2.length > 0 ? `; pictures: ${pictures2.length}` : ""}`;
 }

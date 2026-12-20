@@ -79,7 +79,7 @@ describe("a live folder's reads reuse a file's attributes within the bound", () 
     expect(last.eof).toBe(true);
   });
 
-  test("a change on the other computer is seen within the bound", async () => {
+  test("a change on the other environment is seen within the bound", async () => {
     const s = setup();
     await s.read(0);
     // Beta's file grows there, not through the folder.
@@ -90,7 +90,7 @@ describe("a live folder's reads reuse a file's attributes within the bound", () 
     expect(after.attr.size).toBe(6 * MIB);
   });
 
-  test("a file shrunk on the other computer inside the bound: a short read asks the size, never a stale one", async () => {
+  test("a file shrunk on the other environment inside the bound: a short read asks the size, never a stale one", async () => {
     const s = setup();
     await s.read(0);
     s.files.set("home/Beta/proj/big.bin", Buffer.alloc(MIB + 10, 0x61));
@@ -146,7 +146,7 @@ describe("a live folder's reads reuse a file's attributes within the bound", () 
     expect(t.asked.stat).toBe(2);
   });
 
-  test("a write through one mount of a computer drops what another mount of it kept", async () => {
+  test("a write through one mount of an environment drops what another mount of it kept", async () => {
     const a = setup();
     const b = setup({ grants: a.grants });
     await a.read(0);

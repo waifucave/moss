@@ -97,7 +97,7 @@ export function pluginHookSpawner(o: PluginHookSpawnerOptions): FencedSpawner {
       if (pluginId === undefined || pluginId === "") return refused("a hook's run names no plugin, so it has no fence of its own");
       if (!available) return refused("the plugin fence (sandbox-exec) isn't on this Mac");
       const root = o.pluginRoot(pluginId);
-      if (root === undefined || root === "") return refused("the plugin has no folder on this computer");
+      if (root === undefined || root === "") return refused("the plugin has no folder on this environment");
       const sessionId = r.who.caller.kind === "session" ? r.who.caller.sessionId : undefined;
       const project = sessionId === undefined ? undefined : o.projectFor?.(pluginId, sessionId);
       let tool: ReturnType<typeof toolFence>;

@@ -1,13 +1,35 @@
 package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.foundation.clickable
+import com.waifucave.moss.phone.model.ChatMessage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.model.CodeEnvironment
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.selected
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -15,7 +37,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.ui.input.pointer.pointerInput
-import com.waifucave.moss.phone.model.PairedComputer
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material.icons.outlined.Terminal
@@ -89,53 +110,183 @@ private fun ListWithTop(bottom: @Composable () -> Unit, top: @Composable ColumnS
 }
 
 @Composable
-private fun BottomSearch(searching: Boolean, query: String, prompt: String, change: (String) -> Unit, open: (Boolean) -> Unit) {
-    if (searching) SearchField(query, change, prompt) { change(""); open(false) }
-    else IconButton(onClick = { open(true) }) { Icon(Icons.Filled.Search, "Search", tint = MossTheme.colors.text) }
+private fun BottomSearch(query: String, prompt: String, change: (String) -> Unit) {
+    OutlinedTextField(query, change, singleLine = true, shape = CircleShape,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("panel-search"),
+        placeholder = { NameText(prompt, MossType.body, MossTheme.colors.secondary) },
+        leadingIcon = { Icon(Icons.Filled.Search, null) },
+        trailingIcon = if (query.isBlank()) null else ({ IconButton(onClick = { change("") }) { Icon(Icons.Filled.Close, "Clear search") } }))
+}
+
+private val PanelCorners = RoundedCornerShape(24.dp)
+@Composable
+private fun panelColor() = MossTheme.colors.background
+
+@Composable
+private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,
+                    onSettings: () -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit) {
+    val c = MossTheme.colors
+    val rows = model.pinned + model.others
+    val rail = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val still = LocalStill.current || animationsOff()
+    val selectedIndex = rows.indexOfFirst { it.id == current }
+    val marker = remember(current, selectedIndex) { Animatable(selectedIndex.toFloat()) }
+    var selectedId by remember(current) { mutableStateOf(current) }
+    val chosen = rows.firstOrNull { it.id == selectedId }
+    val accent = chosen?.let { CardPalette.botAccent(it.bot.name, it.bot.face) }
+    val color = accent?.let { CardPalette.colour(it, c.dark) } ?: c.text
+    fun select(bot: Bot) {
+        val target = rows.indexOfFirst { it.id == bot.id }
+        if (still || selectedIndex < 0 || target == selectedIndex) { pick(bot); return }
+        selectedId = bot.id
+        scope.launch {
+            marker.animateTo(target.toFloat(), tween(220))
+            pick(bot)
+        }
+    }
+    Box(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 8.dp).clipToBounds()) {
+        Box(Modifier.fillMaxSize().padding(vertical = 52.dp).clipToBounds()) {
+            LazyColumn(Modifier.fillMaxSize().testTag("bot-rail"), state = rail, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)) {
+                items(rows, key = { it.id }) { row ->
+                    val waiting = cards.cards.any { (it.bot == row.id || it.session == row.bot.mainSession) && cards.note(it) == null }
+                    var menu by remember { mutableStateOf(false) }
+                    val active = row.id == selectedId
+                    val mood = moodOf(row, waiting)
+                    Box(Modifier.size(56.dp).pointerInput(row.id) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, dx ->
+                                if (dx < 0) change.consume()
+                            } ?: return@awaitEachGesture
+                            var end = drag.position.x
+                            if (horizontalDrag(drag.id) { change -> end = change.position.x; change.consume() }
+                                && down.position.x - end >= 24.dp.toPx()) menu = true
+                        }
+                    }.clip(CircleShape)
+                        .combinedClickable(onClick = { select(row.bot) }, onLongClick = { menu = true })
+                        .semantics { contentDescription = row.bot.name + ", " + mood.name; selected = active }
+                        .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
+                        BotFace(row.bot.name, row.bot.face, mood, 40.dp, onRail = true)
+                        if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
+                        if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(7.dp))
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Bot settings") }, onClick = { menu = false; botSettings(row.bot) })
+                            DropdownMenuItem({ Text(if (model.isPinned(row.id)) "Unpin" else "Pin") },
+                                onClick = { menu = false; model.togglePin(row.id) })
+                        }
+                    }
+                }
+            }
+            // The marker is a single sibling of the scrolling faces. It follows their measured position.
+            if (chosen != null) Box(Modifier.offset {
+                val info = rail.layoutInfo
+                val first = info.visibleItemsInfo.firstOrNull()
+                val y = if (first == null) -30.dp.roundToPx() else first.offset + info.beforeContentPadding +
+                    ((marker.value - first.index) * (first.size + 8.dp.roundToPx())).roundToInt() +
+                    (first.size - 30.dp.roundToPx()) / 2
+                IntOffset(0, y)
+            }.size(4.dp, 30.dp).background(color, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                .testTag("selected-bot-edge"))
+        }
+        IconButton(onClick = onNew, modifier = Modifier.align(Alignment.TopCenter).background(panelColor(), CircleShape)) {
+            Icon(Icons.Filled.Add, "New bot", tint = c.text)
+        }
+        Box(Modifier.align(Alignment.BottomCenter)) { ProfileButton(onSettings) }
+    }
 }
 
 @Composable
-private fun Hosts(settings: SettingsModel?, vertical: Boolean, profile: () -> Unit, switch: (PairedComputer) -> Unit) {
+internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,
+                       onSettings: () -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit,
+                       content: @Composable (() -> Unit) -> Unit) {
+    val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    LaunchedEffect(settings) { settings?.loadHosts() }
-    val hosts = settings?.hosts.orEmpty()
-    val buttons: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-        items(hosts, key = { it.id }) { host ->
-            FilledTonalIconToggleButton(checked = host.isActive, enabled = settings?.switchingHost != true,
-                modifier = Modifier.semantics { contentDescription = host.name },
-                onCheckedChange = { if (!host.isActive) scope.launch { settings?.switchHost(host.id)?.let(switch) } }) {
-                Text(host.name.take(1).uppercase())
+    androidx.activity.compose.BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+    DrawerFeedback(drawer)
+    val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
+    ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
+        modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
+        ModalDrawerSheet(Modifier.padding(bottom = LocalTabSpace.current).width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
+            drawerContainerColor = panelColor(), windowInsets = WindowInsets(0,0,0,0)) {
+            CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
+                BotRail(model, cards, current, botSettings, onSettings, {
+                    scope.launch { drawer.close() }
+                    onNew()
+                }) { bot ->
+                    scope.launch { drawer.close() }
+                    pick(bot)
+                }
             }
         }
-    }
-    val account: @Composable () -> Unit = {
-        IconButton(onClick = profile) { Icon(Icons.Filled.AccountCircle, "Settings", tint = MossTheme.colors.text) }
-    }
-    if (vertical) Column(Modifier.fillMaxHeight().systemBarsPadding().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        LazyColumn(Modifier.weight(1f), content = buttons)
-        account()
-    } else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        LazyRow(Modifier.weight(1f), content = buttons)
-        account()
+    }) {
+        Box(Modifier.fillMaxSize().openPanel(drawer) { scope.launch { drawer.open() } }) {
+            content { scope.launch { drawer.open() } }
+        }
     }
 }
 
-/** MOSS's first screen: a top row, three pinned faces, then plain rows. Nothing else. */
+@Composable
+private fun ProfileButton(open: () -> Unit) {
+    val c = MossTheme.colors
+    FilledTonalIconButton(onClick = open, modifier = Modifier.size(48.dp),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = if (c.dark) Color(0xff393939) else Color(0xffd9d9d9))) {
+        Icon(Icons.Outlined.PersonOutline, "Settings", tint = c.text)
+    }
+}
+
+@Composable
+private fun DrawerFeedback(drawer: DrawerState) {
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(drawer) {
+        var last = drawer.currentValue
+        snapshotFlow { drawer.currentValue }.collect { next ->
+            if (next != last) {
+                last = next
+                haptic.performHapticFeedback(if (next == DrawerValue.Open) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove)
+            }
+        }
+    }
+}
+
+/** Children see motion first. A horizontal scroller or selection that has claimed it keeps it. */
+private fun Modifier.openPanel(drawer: DrawerState, open: () -> Unit) = pointerInput(drawer) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (!drawer.isClosed) return@awaitEachGesture
+        var horizontal = false
+        val drag = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+            val d = change.position - down.position
+            if (d.x > kotlin.math.abs(d.y) * 1.5f && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
+                horizontal = true
+                change.consume()
+            }
+        } ?: return@awaitEachGesture
+        if (!horizontal) return@awaitEachGesture
+        var x = drag.position.x
+        if (horizontalDrag(drag.id) { change -> x = change.position.x; change.consume() } &&
+            x - down.position.x >= 48.dp.toPx()) open()
+    }
+}
+
+/** Bot search and the empty-host fallback. The face rail remains accessible from both. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BotsScreen(
     model: BotsListModel, cards: CardsModel, computer: String?,
     onSettings: () -> Unit, onBell: () -> Unit, onNew: () -> Unit, onOpen: (Bot) -> Unit,
-    startSearching: Boolean = false,
+    onMatch: (Bot, String) -> Unit = { bot, _ -> onOpen(bot) },
+    dismiss: (() -> Unit)? = null,
     notices: NoticesModel? = null, onNotices: () -> Unit = {},
-    settings: SettingsModel? = null, switch: (PairedComputer) -> Unit = {},
+    botSettings: (Bot) -> Unit = {},
 ) {
     val c = MossTheme.colors
     val now = nowMs()
     val scope = rememberCoroutineScope()
     val large = largeText()
-    var searching by remember { mutableStateOf(startSearching) }
     var query by remember { mutableStateOf("") }
-    LaunchedEffect(model) { model.run() }
+    val searching = query.isNotBlank()
 
     val waiting = buildSet {
         for (card in cards.cards) if (cards.note(card) == null) {
@@ -144,57 +295,81 @@ fun BotsScreen(
         }
     }
     val q = query.trim().lowercase()
-    val found = model.rows.filter { q.isEmpty() || it.bot.name.lowercase().contains(q) || (it.summary?.last?.text?.lowercase()?.contains(q) ?: false) }
+    val found = model.rows.filter { q.isEmpty() || it.bot.name.contains(q, true) }
+    val matches = remember(q) { mutableStateMapOf<Pair<String, String>, Pair<Bot, ChatMessage>>() }
+    var reading by remember(q) { mutableStateOf(q.isNotEmpty()) }
+    var incomplete by remember(q) { mutableStateOf(false) }
+    LaunchedEffect(q, model.rows.map { it.id }) {
+        if (q.isEmpty()) return@LaunchedEffect
+        reading = true
+        kotlinx.coroutines.delay(300)
+        matches.clear()
+        incomplete = !model.search(q) { bot, message -> matches[bot.id to message.id] = bot to message }
+        reading = false
+    }
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
 
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    ModalNavigationDrawer(drawerState = drawer, drawerContent = {
-        ModalDrawerSheet(modifier = Modifier.width(76.dp), drawerContainerColor = c.background, windowInsets = WindowInsets(0, 0, 0, 0)) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Hosts(settings, true, onSettings, switch) }
-        }
-    }) {
-    Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding().imePadding()) {
-        ListWithTop(bottom = {
-            BottomSearch(searching, query, "Search bots and what was said", { query = it }, { searching = it })
-
-        }, top = {
-            TopBar(cards.waitingCount, "New bot", { scope.launch { drawer.open() } }, onBell, onNew)
-        }) { padding, state ->
-        LazyColumn(Modifier.fillMaxSize().testTag("bots-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
-            if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
-            if (model.loadFailed || model.connection != ConnectionState.Connected) {
-                if (reconnecting) item("reconnecting") { ReconnectingLine() }
-                else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
-            }
-            if (!searching && model.pinned.isNotEmpty()) item("pinned") {
-                val perRow = if (large) 1 else 3
-                Column(Modifier.padding(start = SIDE, end = SIDE, top = 18.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    model.pinned.chunked(perRow).forEach { line ->
-                        Row(Modifier.fillMaxWidth()) {
-                            line.forEach { row -> PinnedFace(row, row.id in waiting, { onOpen(row.bot) }, { model.togglePin(row.id) }, Modifier.weight(1f)) }
-                            repeat(perRow - line.size) { Spacer(Modifier.weight(1f)) }
+    BotDrawer(model, cards, null, botSettings, onSettings, onNew, onOpen) { open ->
+        Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding().imePadding()) {
+            ListWithTop(bottom = {
+                BottomSearch(query, "Search bots and what was said") { query = it }
+            }, top = {
+                if (dismiss == null) TopBar(cards.waitingCount, "New bot", open, onBell, onNew)
+                else CenterAlignedTopAppBar(title = { Text("Search", style = MossType.title) },
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    actions = { TextButton(onClick = dismiss) { Text("Done") } })
+            }) { padding, state ->
+                LazyColumn(Modifier.fillMaxSize().testTag("bots-list"), state = state, contentPadding = padding) {
+                    if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
+                    if (model.loadFailed || model.connection != ConnectionState.Connected) {
+                        if (reconnecting) item("reconnecting") { ReconnectingLine() }
+                        else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
+                    }
+                    if (!searching && model.pinned.isNotEmpty()) item("pinned") {
+                        val perRow = if (large) 1 else 3
+                        Column(Modifier.padding(start = SIDE, end = SIDE, top = 18.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            model.pinned.chunked(perRow).forEach { line ->
+                                Row(Modifier.fillMaxWidth()) {
+                                    line.forEach { row -> PinnedFace(row, row.id in waiting, { onOpen(row.bot) }, { model.togglePin(row.id) }, Modifier.weight(1f)) }
+                                    repeat(perRow - line.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
                         }
+                    }
+                    items(if (searching) found else model.others, key = { it.id }) { row ->
+                        BotListRow(row, now, row.id in waiting, model.isPinned(row.id), { onOpen(row.bot) }, { model.togglePin(row.id) })
+                    }
+                    if (searching) {
+                        items(matches.values.sortedByDescending { it.second.at }, key = { "hit-${it.first.id}-${it.second.id}" }) { (bot, message) ->
+                            Column(Modifier.fillMaxWidth().clickable { onMatch(bot, message.id) }.padding(horizontal = SIDE, vertical = 10.dp)) {
+                                NameText(bot.name, MossType.name, c.text)
+                                FadingText(message.text, MossType.line, c.secondary, maxLines = 3)
+                            }
+                        }
+                        if (reading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                        if (incomplete) item { Text("Some messages couldn’t be searched.", Modifier.padding(SIDE)) }
                     }
                 }
             }
-            items(if (searching) found else model.others, key = { it.id }) { row ->
-                BotListRow(row, now, row.id in waiting, model.isPinned(row.id), { onOpen(row.bot) }, { model.togglePin(row.id) })
+            when {
+                !model.loaded -> Loading(Modifier.align(Alignment.Center))
+                model.rows.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.SentimentSatisfied, "No bots yet", "Make a bot on your environment and it shows here.",
+                    modifier = Modifier.align(Alignment.Center))
+                searching && !reading && !incomplete && found.isEmpty() && matches.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
+                    modifier = Modifier.align(Alignment.Center))
             }
         }
-        }
-        when {
-            !model.loaded -> Loading(Modifier.align(Alignment.Center))
-            model.rows.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.SentimentSatisfied, "No bots yet", "Make a bot on your computer and it shows here.",
-                modifier = Modifier.align(Alignment.Center))
-            searching && q.isNotEmpty() && found.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
-                modifier = Modifier.align(Alignment.Center))
-        }
-    }
     }
 }
 
-private fun moodOf(row: BotRow): FaceMood = if (row.statusLine != null) FaceMood.working else (row.bot.state ?: BotState.idle).faceMood
+internal fun moodOf(row: BotRow, waiting: Boolean): FaceMood = row.activity ?: when {
+    row.bot.state == BotState.asleep || row.bot.state == BotState.paused -> FaceMood.asleep
+    waiting -> FaceMood.asking
+    row.bot.state == BotState.thinking -> FaceMood.thinking
+    row.statusLine != null -> FaceMood.working
+    else -> (row.bot.state ?: BotState.idle).faceMood
+}
 
 @Composable
 private fun PinnedFace(row: BotRow, waiting: Boolean, onOpen: () -> Unit, onUnpin: () -> Unit, modifier: Modifier) {
@@ -211,7 +386,7 @@ private fun PinnedFace(row: BotRow, waiting: Boolean, onOpen: () -> Unit, onUnpi
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box {
-                BotFace(row.bot.name, row.bot.face, moodOf(row), 76.dp)
+                BotFace(row.bot.name, row.bot.face, moodOf(row, waiting), 76.dp)
                 if (row.unread) UnreadDot(12.dp, Modifier.align(Alignment.BottomEnd))
                 if (waiting) WaitingDot(12.dp, Modifier.align(Alignment.TopEnd))
             }
@@ -228,7 +403,7 @@ private fun BotListRow(row: BotRow, now: Long, waiting: Boolean, pinned: Boolean
     val large = largeText()
     var menu by remember { mutableStateOf(false) }
     val line = row.statusLine ?: when (row.bot.state) {
-        BotState.asleep -> row.summary?.last?.text ?: "Asleep: no computer that can run it is on."
+        BotState.asleep -> row.summary?.last?.text ?: "Asleep: no environment is available to run it."
         BotState.paused -> "Paused"
         else -> row.summary?.last?.text ?: "No messages yet"
     }
@@ -267,7 +442,7 @@ private fun BotListRow(row: BotRow, now: Long, waiting: Boolean, pinned: Boolean
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
-                BotFace(row.bot.name, row.bot.face, moodOf(row), if (large) 40.dp else 48.dp)
+                BotFace(row.bot.name, row.bot.face, moodOf(row, waiting), if (large) 40.dp else 48.dp)
                 if (row.unread) UnreadDot(11.dp, Modifier.align(Alignment.BottomEnd))
             }
             Spacer(Modifier.width(13.dp))
@@ -302,59 +477,131 @@ fun SessionsScreen(
     model: SessionsListModel, cards: CardsModel, computer: String?,
     onSettings: () -> Unit, onBell: () -> Unit, onNew: () -> Unit, onOpen: (SessionRow) -> Unit,
     notices: NoticesModel? = null, onNotices: () -> Unit = {},
-    settings: SettingsModel? = null, switch: (PairedComputer) -> Unit = {},
     /** MOSS Code's tab bar: a long press on a session offers Add to bar (or Remove from bar). */
     bar: TabBarModel? = null,
+    startOpen: Boolean = false,
+    selectedSession: String? = null,
+    client: EngineClient? = null, onProject: (SessionRow) -> Unit = {},
+    shortcuts: (@Composable (() -> Unit) -> Unit)? = null,
+    conversation: (@Composable (() -> Unit) -> Unit)? = null,
 ) {
     val c = MossTheme.colors
-    val now = nowMs()
     val scope = rememberCoroutineScope()
-    var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    LaunchedEffect(model) { model.run() }
+    val searching = query.isNotBlank()
+    if (bar == null) LaunchedEffect(model) { model.run() }
     val waiting = cards.cards.filter { cards.note(it) == null }.mapNotNull { it.session }.toSet()
     val q = query.trim().lowercase()
-    val groups = if (q.isEmpty()) model.groups else model.groups.mapNotNull { g ->
-        val hit = g.sessions.filter { (it.title ?: "").lowercase().contains(q) || g.project.lowercase().contains(q) || (it.branch ?: "").lowercase().contains(q) }
-        if (hit.isEmpty()) null else SessionGroup(g.project, hit)
-    }
+    var environment by remember { mutableStateOf<String?>(null) }
+    var hosts by remember { mutableStateOf(emptyList<CodeEnvironment>()) }
+    var order by remember { mutableStateOf("By project") }
+    var newest by remember { mutableStateOf(true) }
+    var showSearch by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    val rows = model.groups.flatMap { it.sessions }.filter { row ->
+        (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty()).any { it.contains(q, true) })
+    }.sortedWith(compareBy<SessionRow> {
+        when {
+            order != "Priority" -> 0
+            it.id in waiting || it.badge == SessionBadge.needsYou -> 0
+            it.badge == SessionBadge.failed -> 1
+            it.badge == SessionBadge.running || it.badge == SessionBadge.waiting -> 2
+            else -> 3
+        }
+    }.thenBy { if (newest) -it.updatedAt else it.updatedAt }.thenBy { it.id })
+    val groups = if (order == "By project") rows.groupBy { it.computer to it.root }.values.toList() else listOf(rows)
+    val duplicates = groups.mapNotNull { it.firstOrNull()?.project }.groupingBy { it }.eachCount()
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
 
-    val drawer = rememberDrawerState(DrawerValue.Open)
-    ModalNavigationDrawer(drawerState = drawer, drawerContent = {
-        ModalDrawerSheet(modifier = Modifier.fillMaxWidth(.88f), drawerContainerColor = c.background, windowInsets = WindowInsets(0, 0, 0, 0)) {
-
-    Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding().imePadding()) {
-        ListWithTop(bottom = {
-            BottomSearch(searching, query, "Search sessions", { query = it }, { searching = it })
-            Hosts(settings, false, onSettings, switch)
-        }, top = {
-            TopBar(cards.waitingCount, "New session", null, onBell, onNew)
-        }) { padding, state ->
-        LazyColumn(Modifier.fillMaxSize().testTag("sessions-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
-            if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
-            if (model.loadFailed || model.connection != ConnectionState.Connected) {
-                if (reconnecting) item("reconnecting") { ReconnectingLine() }
-                else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
-            }
-            for (g in groups) {
-                item("h-" + g.project) { GroupHeading(g.project, Modifier.padding(start = SIDE + 4.dp, end = SIDE, top = 18.dp, bottom = 2.dp)) }
-                items(g.sessions, key = { it.id }) { s -> SessionListRow(s, now, s.id in waiting, bar) { onOpen(s) } }
-            }
-        }
-        }
-        when {
-            !model.loaded -> Loading(Modifier.align(Alignment.Center))
-            model.groups.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.Terminal, "No sessions", "Start one here, or on your computer.",
-                "New session" to onNew, Modifier.align(Alignment.Center))
-            searching && q.isNotEmpty() && groups.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
-                modifier = Modifier.align(Alignment.Center))
-        }
+    val drawer = rememberDrawerState(if (startOpen || conversation == null) DrawerValue.Open else DrawerValue.Closed)
+    LaunchedEffect(drawer.isOpen, client, model.connection) {
+        if (drawer.isOpen && client != null) try { hosts = client.codeDirectory().environments }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { hosts = emptyList() }
     }
+    androidx.activity.compose.BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+    DrawerFeedback(drawer)
+    val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
+    ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
+        modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
+        ModalDrawerSheet(modifier = Modifier.padding(bottom = LocalTabSpace.current).fillMaxWidth().clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
+
+            CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
+                Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {
+                    ListWithTop(bottom = {
+                        if (showSearch) BottomSearch(query, "Search sessions") { query = it }
+                        if (drawer.isOpen) shortcuts?.invoke { scope.launch { drawer.close() } }
+                        ProfileButton(onSettings)
+                    }, top = {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { scope.launch { drawer.close() } }
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text("MOSS Code", style = MossType.title) }
+                            Box {
+                                RoundButton(Icons.Filled.MoreHoriz, "Session list actions") { more = true }
+                                DropdownMenu(more, { more = false }) {
+                                    DropdownMenuItem({ Text("New session") }, { more = false; onNew() })
+                                    DropdownMenuItem({ Text(if (showSearch) "Close search" else "Search") }, { more = false; showSearch = !showSearch; query = "" })
+                                    HorizontalDivider()
+                                    listOf("Priority", "By project", "By time").forEach { sort ->
+                                        DropdownMenuItem({ Text(sort) }, { more = false; order = sort },
+                                            trailingIcon = { if (order == sort) Icon(Icons.Filled.Check, null) })
+                                    }
+                                    DropdownMenuItem({ Text("Newest first") }, { newest = !newest; more = false },
+                                        trailingIcon = { if (newest) Icon(Icons.Filled.Check, null) })
+                                    if (cards.waitingCount > 0) DropdownMenuItem({ Text("Needs you (" + cards.waitingCount + ")") }, { more = false; onBell() })
+                                    DropdownMenuItem({ Text("Settings") }, { more = false; onSettings() })
+                                }
+                            }
+                        }
+                        LazyRow(contentPadding = PaddingValues(horizontal = SIDE), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item { FilterChip(environment == null, { environment = null }, label = { Text("All") }, shape = CircleShape, border = null) }
+                            items((hosts + model.sessions.map { CodeEnvironment(it.computer, null) }).distinctBy { it.name }) { host ->
+                                FilterChip(environment == host.name, { environment = host.name }, label = { Text(host.name) },
+                                    leadingIcon = { StatusDot(host.state ?: "Unknown") }, shape = CircleShape, border = null)
+                            }
+                        }
+                    }) { padding, state ->
+                        LazyColumn(Modifier.fillMaxSize().testTag("sessions-list").fadingEdges(state, bottom = 0.dp), state = state, contentPadding = padding) {
+                            if (notices != null && notices.notices.isNotEmpty() && !searching) item("notices") { NoticesRow(notices, onNotices) }
+                            if (model.loadFailed || model.connection != ConnectionState.Connected) {
+                                if (reconnecting) item("reconnecting") { ReconnectingLine() }
+                                else item("unreachable") { UnreachableNotice(computer, since, { scope.launch { model.load() } }, Modifier.padding(horizontal = SIDE, vertical = 8.dp)) }
+                            }
+                            if (order == "By project" && rows.isNotEmpty()) item { GroupHeading("Projects", Modifier.padding(start = SIDE, top = 12.dp)) }
+                            for (group in groups) {
+                                if (order == "By project") item {
+                                    val first = group.first()
+                                    Row(Modifier.fillMaxWidth().padding(start = SIDE, end = 12.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.FolderOpen, null)
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            NameText(first.project.ifBlank { "No folder" }, MossType.name, c.text)
+                                            if ((duplicates[first.project] ?: 0) > 1) NameText(first.computer, MossType.footnote, c.secondary)
+                                        }
+                                        if (!first.root.isNullOrBlank()) IconButton(onClick = { onProject(first) }) {
+                                            Icon(Icons.Outlined.Edit, "New session in " + first.project, tint = c.secondary)
+                                        }
+                                    }
+                                }
+                                items(group, key = { it.id }) { s -> SessionListRow(s, order == "By project", s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
+                            }
+                        }
+                    }
+                    when {
+                        !model.loaded -> Loading(Modifier.align(Alignment.Center))
+                        model.groups.isEmpty() && !model.loadFailed -> EmptyState(Icons.Outlined.Terminal, "No sessions", "Start one here, or on your environment.",
+                            "New session" to onNew, Modifier.align(Alignment.Center))
+                        searching && q.isNotEmpty() && rows.isEmpty() -> EmptyState(Icons.Outlined.SearchOff, "No results for “$query”", "Check the spelling or try a new search.",
+                            modifier = Modifier.align(Alignment.Center))
+                    }
+                }
+            }
         }
     }) {
-        Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
+        if (conversation != null) Box(Modifier.fillMaxSize().openPanel(drawer) { scope.launch { drawer.open() } }) {
+            conversation { scope.launch { drawer.open() } }
+        }
+        else Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
             if (drawer.isClosed) TopBar(cards.waitingCount, "New session", { scope.launch { drawer.open() } }, onBell, onNew)
             EmptyState(Icons.Outlined.Terminal, "No session open", "Start one, or pick one from your sessions.",
                 "Sessions" to { scope.launch { drawer.open() } }, Modifier.align(Alignment.Center))
@@ -363,49 +610,42 @@ fun SessionsScreen(
 }
 
 @Composable
-private fun SessionListRow(s: SessionRow, now: Long, waiting: Boolean, bar: TabBarModel?, onOpen: () -> Unit) {
+internal fun SessionMark(badge: SessionBadge) {
+    val c = MossTheme.colors
+    when (badge) {
+        SessionBadge.needsYou, SessionBadge.failed -> Icon(Icons.Filled.Error, badge.text, tint = c.destructive, modifier = Modifier.size(18.dp))
+        SessionBadge.running, SessionBadge.waiting -> StatusDot(badge.text)
+        SessionBadge.stopped -> StatusDot("Stopped")
+        SessionBadge.none -> Unit
+    }
+}
+
+@Composable
+private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, bar: TabBarModel?, current: Boolean, onOpen: () -> Unit) {
     val c = MossTheme.colors
     var menu by remember { mutableStateOf(false) }
     val onBar = bar?.isOnBar(s.id) == true
     val barLabel = if (onBar) "Remove from bar" else "Add to bar"
     val barToggle = { if (onBar) bar?.remove(s.id) else bar?.add(s.id); Unit }
-    val large = largeText()
     val needs = waiting || s.badge == SessionBadge.needsYou
-    val detail = listOfNotNull(s.model, s.branch).joinToString(" · ")
     val look = AgentLook.of(s.backend)
     Box {
+    if (current) Box(Modifier.align(Alignment.CenterStart).size(4.dp, 30.dp)
+        .background(c.text, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp)).testTag("selected-session-edge"))
     Row(
         Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = if (bar != null) ({ menu = true }) else null)
             .clearAndSetSemantics {
-                contentDescription = "${s.title ?: "Untitled"}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) "Needs you" else s.badge.text}"
+                selected = current
+                contentDescription = "${s.title ?: "Untitled"}. ${s.computer}. ${look.name}${s.model?.let { ", $it" } ?: ""}. ${if (needs) "Needs you" else s.badge.text}"
                 role = Role.Button
                 if (bar != null && (onBar || !bar.isFull)) customActions = listOf(CustomAccessibilityAction(barLabel) { barToggle(); true })
             }
-            .padding(horizontal = SIDE, vertical = 13.dp),
+            .heightIn(min = 50.dp).padding(start = if (grouped) 56.dp else SIDE, end = SIDE, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SessionShard(s, 48.dp)
-        Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f)) {
-            if (large) {
-                FadingText(s.title ?: "Untitled", style = MossType.name, color = c.text, maxLines = 3)
-                Text(TimeText.stamp(s.updatedAt, now), style = MossType.line, color = c.secondary)
-            } else Row(verticalAlignment = Alignment.CenterVertically) {
-                NameText(s.title ?: "Untitled", MossType.name, c.text, Modifier.weight(1f).testTag("name"))
-                Spacer(Modifier.width(8.dp))
-                Text(TimeText.stamp(s.updatedAt, now), style = MossType.line, color = c.secondary)
-            }
-            Spacer(Modifier.height(2.dp))
-            if (large) {
-                if (needs) NeedsYouTag()
-                else if (s.badge != SessionBadge.none) Text(s.badge.text, style = MossType.line, fontWeight = FontWeight.Medium, color = c.text)
-                FadingText(detail, style = MossType.line, color = c.secondary, maxLines = 3)
-            } else Row(verticalAlignment = Alignment.CenterVertically) {
-                if (needs) { NeedsYouTag(); Spacer(Modifier.width(6.dp)) }
-                else if (s.badge != SessionBadge.none) { Text(s.badge.text, style = MossType.line, fontWeight = FontWeight.Medium, color = c.text); Spacer(Modifier.width(6.dp)) }
-                FadingText(detail, style = MossType.line, color = c.secondary, maxLines = 1)
-            }
-        }
+        FadingText(s.title ?: "Untitled", MossType.body, c.text, maxLines = if (largeText()) 3 else 1, modifier = Modifier.weight(1f).testTag("name"))
+        Spacer(Modifier.width(12.dp))
+        SessionMark(if (needs) SessionBadge.needsYou else s.badge)
     }
     if (bar != null) DropdownMenu(menu, { menu = false }) {
         DropdownMenuItem({ Text(barLabel) }, enabled = onBar || !bar.isFull, onClick = { menu = false; barToggle() })

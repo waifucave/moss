@@ -297,8 +297,8 @@ function memoryFiles(initial: Record<string, string>, failWriteTo?: string): { f
   return { files, map };
 }
 
-describe("on another computer, through the door", () => {
-  test("the command goes to the attached computer as a Bash call with a call id of this engine, its output comes live, and its end is its code", async () => {
+describe("on another environment, through the door", () => {
+  test("the command goes to the attached environment as a Bash call with a call id of this engine, its output comes live, and its end is its code", async () => {
     const run = new FakeRun();
     const t = tools();
     const s: ExecSession = { id: "s1", folder: dir(), attached: door("Beta", "home/Beta/proj", run) };
@@ -320,7 +320,7 @@ describe("on another computer, through the door", () => {
     expect(end.text).not.toContain("building");
   });
 
-  test("a shell named for a command on another computer goes with it (that computer's holder runs or refuses it); with none, none is sent", async () => {
+  test("a shell named for a command on another environment goes with it (that environment's holder runs or refuses it); with none, none is sent", async () => {
     const run = new FakeRun();
     const t = createMossExecTools({ local: shStarter, engineStartId: "e1", platform: "linux", patch: { tempDir: () => dir(), home: dir() } });
     const s: ExecSession = { id: "s1", folder: dir(), attached: door("Beta", "home/Beta/proj", run) };
@@ -338,7 +338,7 @@ describe("on another computer, through the door", () => {
     expect((run.calls.at(-1)!.input as Record<string, unknown>)["shell"]).toBeUndefined();
   });
 
-  test("write_stdin goes to the computer the command started on, after the attachment has changed", async () => {
+  test("write_stdin goes to the environment the command started on, after the attachment has changed", async () => {
     const beta = new FakeRun();
     const t = tools();
     const onBeta: ExecSession = { id: "s1", folder: dir(), attached: door("Beta", "home/Beta/p", beta) };
@@ -380,7 +380,7 @@ describe("on another computer, through the door", () => {
     expect(r.text).toContain("the link to Beta was lost; its command was stopped there");
   });
 
-  test("a call the holder or this computer refused says why, and the command isn't left in the table", async () => {
+  test("a call the holder or this environment refused says why, and the command isn't left in the table", async () => {
     const t = tools();
     const s: ExecSession = {
       id: "s1", folder: dir(),
@@ -392,7 +392,7 @@ describe("on another computer, through the door", () => {
     expect((await t.write_stdin(s, { session_id: 1 }, signal())).text).toContain("no command with session ID 1");
   });
 
-  test("a patch goes to that computer's files through the tree, and a half-applied one names what it wrote and what failed", async () => {
+  test("a patch goes to that environment's files through the tree, and a half-applied one names what it wrote and what failed", async () => {
     const { files, map } = memoryFiles({ "home/Beta/p/a.txt": "a\n", "home/Beta/p/b.txt": "b\n" }, "home/Beta/p/b.txt");
     const t = tools();
     const s: ExecSession = { id: "s1", folder: dir(), attached: door("Beta", "home/Beta/p", new FakeRun(), files) };

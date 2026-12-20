@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bridgeShortName } from "../../packages/core/src/agents/plugin-reach";
-import { bundledServers, serverToolNamed } from "./bundled-tools-step";
+import { bundledServers, serverOf, serverToolNamed } from "./bundled-tools-step";
 
 const REPO_PLUGINS = join(import.meta.dir, "..", "..", "plugins");
 const SKY = "moss/opensky/opensky";
@@ -30,6 +30,19 @@ function fixture(built: boolean): string {
 const sky = (platform: string, roots: Parameters<typeof bundledServers>[1]) => bundledServers(platform, roots).find((s) => s.key === SKY);
 
 describe("the bundled servers the step calls", () => {
+  test("the preview agent bridge uses the top-level plugin prefix, including for shortened names", () => {
+    expect(serverOf("moss/opensky/opensky")).toBe("opensky");
+    expect(serverOf("preview/preview")).toBe("preview-preview");
+    const short = bridgeShortName("preview-preview", "PreviewScreenshot");
+    expect(serverToolNamed("mcp__moss_a1b2__" + short, serverOf("preview/preview"), "PreviewScreenshot")).toBe(true);
+  });
+
+  test("preview tools belong to macOS coding sessions even though the panel has an off-Mac message", () => {
+    const preview = (platform: string) => bundledServers(platform).find((s) => s.key === "preview/preview");
+    expect(preview("darwin-arm64")).toEqual({ key: "preview/preview" });
+    for (const platform of ["linux-x64", "windows-x64"]) expect(preview(platform)?.notOffered).toContain("not for this computer");
+  });
+
   test("a source run whose folder has no helper app: OpenSky is not offered on macOS (its app isn't built) and off by platform elsewhere", () => {
     const source = fixture(false);
     expect(sky("darwin-arm64", { source })?.notOffered).toMatch(/helper app helper\/OpenSky Helper\.app isn't built in this run/);
@@ -116,7 +129,8 @@ describe("the bundled servers the step calls", () => {
       expect(s?.startsHelper).toBe(true);
       // No other server of the tree starts a helper app, and the ones not run are the plugins MOSS lists as not available yet.
       expect(all.filter((x) => x.key !== SKY && x.startsHelper === true)).toEqual([]);
-      const others = all.filter((x) => x.key !== SKY && x.notOffered !== undefined).map((x) => x.key);
+      expect(all.find((x) => x.key === "preview/preview")?.notOffered !== undefined).toBe(platform !== "darwin-arm64");
+      const others = all.filter((x) => x.key !== SKY && x.key !== "preview/preview" && x.notOffered !== undefined).map((x) => x.key);
       expect(others.every((k) => /companion-ios|companion-web|provider-gcp|provider-hetzner|push|relay-cloudflare/.test(k))).toBe(true);
       expect(all.filter((x) => x.notOffered === undefined).length).toBeGreaterThan(5);
     });

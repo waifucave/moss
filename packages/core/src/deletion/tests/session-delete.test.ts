@@ -176,7 +176,7 @@ describe("session.delete: who may ask", () => {
   const callers: [string, unknown][] = [
     ["a bot's or an agent's session", { kind: "session", sessionId: "b_alpha" }],
     ["a plugin", { kind: "plugin", pluginId: "acme/thing" }],
-    ["a peer computer", { kind: "peer", device: "x" }],
+    ["a peer environment", { kind: "peer", device: "x" }],
     ["a paired phone", { kind: "user", client: "ios", device: "x" }],
     ["the web page", { kind: "user", client: "web" }],
   ];
@@ -191,7 +191,7 @@ describe("session.delete: who may ask", () => {
     });
   }
 
-  test("a session another computer runs is deleted there, not here", async () => {
+  test("a session another environment runs is deleted there, not here", async () => {
     const w = world();
     w.host.open({ id: "c_hhhh11112222", kind: "coding", computer: "Laptop" }, new FakeSessionDriver());
     const m = sessionDeletionMethods({ ...w.deps, computer: () => "Studio" });
@@ -226,7 +226,7 @@ describe("session.delete: who may ask", () => {
     expect(asked?.fields?.detail?.rows[0]?.value).toBe("Plans");
     // The id beside the title (a title is anyone's to write), and what the other computers keep.
     expect(asked?.fields?.detail?.rows[1]?.value).toBe("c_ffff11112222");
-    expect(asked?.fields?.detail?.rows.some((r) => r.value.includes("other computers keep their copies"))).toBe(true);
+    expect(asked?.fields?.detail?.rows.some((r) => r.value.includes("other environments keep their copies"))).toBe(true);
     await Bun.sleep(10);
     expect(w.host.get("c_ffff11112222")).toBeDefined();
   });

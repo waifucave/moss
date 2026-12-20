@@ -65,7 +65,9 @@ describe("the settings list on a real daemon", () => {
     const ids = here.entries.map((e) => e.id);
     for (const id of ["devices.main", "links.relay", "screen.permissions", "ui.appearance", "computer.level", "computers.mode"]) expect([id, ids.includes(id)]).toEqual([id, true]);
     // In the pages' order.
-    const order = ["account", "keys", "devices", "appearance", "notifications", "plugins", "tools", "levels"];
+    const order = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "levels"];
+    // The default model sits in its own section, not under Keys.
+    expect(here.entries.find((e) => e.id === "model.default")?.section).toBe("models");
     const ranks = here.entries.map((e) => order.indexOf(e.section)).filter((r) => r >= 0);
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
 

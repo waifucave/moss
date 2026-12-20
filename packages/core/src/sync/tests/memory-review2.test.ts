@@ -235,7 +235,7 @@ describe("review-h H-M3 check 2 probes", () => {
     expect(highest()).toBeLessThan(1_000_000);
   }, 60_000);
 
-  test("M8: one push of one key 4096 epochs ahead, to one computer, then the revoke's own rotation", async () => {
+  test("M8: one push of one key 4096 epochs ahead, to one environment, then the revoke's own rotation", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.linkAll();
     w.at("Studio").write("MEMORY.md", "base\n");
@@ -263,7 +263,7 @@ describe("review-h H-M3 check 2 probes", () => {
     console.error(`M8 studio's own newest key ${Math.max(...w.at("Studio").sync.keys().filter((k) => k.creator === studio.id).map((k) => k.epoch))}; laptop's highest ${Math.max(...w.at("Laptop").sync.keys().map((k) => k.epoch))}; laptop reads ${JSON.stringify(w.at("Laptop").read("MEMORY.md"))}`);
     expect(w.at("Laptop").read("MEMORY.md")).toBe("after the revoke\n");
   }, 60_000);
-  test("M8b: one push of one key 4096 epochs ahead, to one computer, then the revoke's own rotation", async () => {
+  test("M8b: one push of one key 4096 epochs ahead, to one environment, then the revoke's own rotation", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.linkAll();
     w.at("Studio").write("MEMORY.md", "base\n");

@@ -218,7 +218,7 @@ describe("a plugin's tools on an agent's bridge", () => {
     expect(listed.tools[3]!.description).toBe("The toolbox tool. (from the plugin toolbox)");
   });
 
-  test("by backend and kind: Claude Code gets the Claude-Code-only plugin, MOSS's own runtime (moss-code, moss) the MOSS-only one, a bot's agent the agents' and the bots' plugins; one not for this computer, none", async () => {
+  test("by backend and kind: Claude Code gets the Claude-Code-only plugin, MOSS's own runtime (moss-code, moss) the MOSS-only one, a bot's agent the agents' and the bots' plugins; one not for this environment, none", async () => {
     const { p } = await setup();
     expect(p.registry.get("elsewhere")?.state).toBe("off");
     const tools = agentPluginTools(p.deps);

@@ -1,6 +1,6 @@
 ---
 title: Removing MOSS
-description: How to remove MOSS completely, in order: your account if you have one, then everything MOSS keeps on this computer with Erase everything, then the apps.
+description: How to remove MOSS completely, in order: your account if you have one, then everything MOSS keeps on this environment with Erase everything, then the apps.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
@@ -9,11 +9,11 @@ MOSS and MOSS Code share one engine and one home folder, `~/.moss`. Removing one
 
 ## 1. Delete your account, if you have one
 
-You don't need an account to use MOSS. If you signed in to one at WaifuCave, delete it first, while MOSS still runs: **Delete account** in Settings, or `moss account delete` in a terminal. [What leaves your computer](/docs/privacy/#paired-devices) says what goes with it.
+You don't need an account to use MOSS. If you signed in to one at WaifuCave, delete it first, while MOSS still runs: **Delete account** in Settings, or `moss account delete` in a terminal. [What leaves your environment](/docs/privacy/#paired-devices) says what goes with it.
 
-## 2. Erase what MOSS keeps on this computer
+## 2. Erase what MOSS keeps on this environment
 
-**Erase everything** in Settings deletes every conversation, bot, memory, setting, plugin, routine and log MOSS keeps on this computer, MOSS's saved keys and sign-ins, and starting MOSS at login. You say yes on a card first; then MOSS and MOSS Code quit, and the engine erases. It can't be undone.
+**Erase everything** in Settings deletes every conversation, bot, memory, setting, plugin, routine and log MOSS keeps on this environment, MOSS's saved keys and sign-ins, and starting MOSS at login. You say yes on a card first; then MOSS and MOSS Code quit, and the engine erases. It can't be undone.
 
 With both apps quit, `moss erase` in a terminal does the same, after you type ERASE.
 
@@ -25,7 +25,7 @@ It leaves:
 - files your bots or agents wrote outside MOSS's folder;
 - anything at your AI providers, plugins' services and WaifuCave (step 1 is for that).
 
-The next time MOSS starts on this computer, it says **MOSS is starting fresh on this computer.** If something couldn't be erased, it says **MOSS couldn't erase everything.** and which kinds are still there, and you can try again.
+The next time MOSS starts on this environment, it says **MOSS is starting fresh on this environment.** If something couldn't be erased, it says **MOSS couldn't erase everything.** and which kinds are still there, and you can try again.
 
 ## 3. Remove the apps
 

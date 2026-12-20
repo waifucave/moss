@@ -38,11 +38,11 @@ export function quitQuestion(raw: unknown): QuitQuestion {
   if (status.routines > 0) running.push(count(status.routines, "routine", "routines"));
   if (status.agents > 0) running.push(count(status.agents, "agent", "agents"));
   const list = running.length === 1 ? running[0]! : `${running.slice(0, -1).join(", ")} and ${running[running.length - 1]}`;
-  const lines = [`This computer is running ${list}. Quitting stops them here.`];
+  const lines = [`This environment is running ${list}. Quitting stops them here.`];
   if (status.bots.length > 0) {
     lines.push(status.canHandOver
-      ? "Hand over and quit lets another of your computers take the bots right away."
-      : "No other computer can take the bots, so they stay offline until this one is back.");
+      ? "Hand over and quit lets another of your environments take the bots right away."
+      : "No other environment can take the bots, so they stay offline until this one is back.");
   }
   const buttons: { id: QuitChoice; label: string }[] = [];
   if (status.bots.length > 0 && status.canHandOver) buttons.push({ id: "handover", label: "Hand over and quit" });

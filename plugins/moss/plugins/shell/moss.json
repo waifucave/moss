@@ -23,6 +23,12 @@
     "sessions.start"
   ],
   "settings": {
+    "appearance.shard": {
+      "type": "string",
+      "title": "Shard",
+      "scope": "account",
+      "default": "session-5"
+    },
     "panelWidth": {
       "type": "number",
       "title": "The side panel's width",

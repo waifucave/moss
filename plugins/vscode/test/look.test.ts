@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { COLOR_KEYS, LOOK_KEYS, lookOf, machineSettings, parseSettings, schemeOf, themeId, type Tokens } from "../shared/look";
+import { COLOR_KEYS, LOOK_KEYS, NARROW_PANEL_PX, foldedAt, lookOf, machineSettings, parseSettings, schemeOf, themeId, type Tokens } from "../shared/look";
 
 const light: Tokens = { appearance: "light", "state.hover.background": "#EFEFEF", "state.selected.background": "#DFDFDF", "focus.ring.color": "#0A0A0A", "color.canvas": "#F5F5F5", "color.surface": "#FFFFFF", "color.text": "#1F1F1F", "color.focus": "#0A0A0A", "color.accent.fill": "#0A0A0A", "color.accent.contrast": "#FFFFFF", "font.mono": "ui-monospace, Menlo, monospace" };
 const dark: Tokens = { ...light, appearance: "dark", "state.hover.background": "#2A2A2A", "focus.ring.color": "#F2F2F2", "color.canvas": "#161616", "color.surface": "#1E1E1E", "color.text": "#EDEDED", "color.focus": "#EDEDED" };
@@ -101,7 +101,25 @@ describe("the editor's look", () => {
   test("every key the look writes, with every token, is a look key the host half owns", () => {
     for (const scheme of ["light", "dark"] as const) {
       expect(Object.keys(lookOf({ ...resolved[scheme], appearance: scheme, "font.mono": "Menlo" }).settings).filter((k) => !LOOK_KEYS.includes(k))).toEqual([]);
+      expect(Object.keys(lookOf({ ...resolved[scheme], appearance: scheme, "font.mono": "Menlo" }, true).settings).filter((k) => !LOOK_KEYS.includes(k))).toEqual([]);
     }
+  });
+
+  test("a narrow panel folds its bars whole: the primary side bar starts folded and the breadcrumbs are off; a wide one keeps them", () => {
+    expect(foldedAt(460)).toBe(true);
+    expect(foldedAt(NARROW_PANEL_PX)).toBe(false);
+    expect(foldedAt(0)).toBe(false);
+    const narrowLook = lookOf(light, true).settings;
+    expect(narrowLook).toMatchObject({ "workbench.primarySideBar.defaultVisibility": "hidden", "breadcrumbs.enabled": false });
+    const wideLook = lookOf(light).settings;
+    expect(wideLook["workbench.primarySideBar.defaultVisibility"]).toBeUndefined();
+    expect(wideLook["breadcrumbs.enabled"]).toBeUndefined();
+    // Widening again takes the fold back out of the machine settings (the look's keys are replaced whole).
+    const narrowed = machineSettings(narrowLook, {});
+    expect(narrowed["workbench.primarySideBar.defaultVisibility"]).toBe("hidden");
+    const widened = machineSettings(wideLook, {}, narrowed);
+    expect(widened["workbench.primarySideBar.defaultVisibility"]).toBeUndefined();
+    expect(widened["breadcrumbs.enabled"]).toBeUndefined();
   });
 });
 

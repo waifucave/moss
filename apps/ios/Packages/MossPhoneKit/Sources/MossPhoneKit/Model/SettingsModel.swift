@@ -87,6 +87,38 @@ public final class SettingsModel {
         }
     }
 
+    private var shardOwner: SettingsComputerList? {
+        guard app == .code else { return nil }
+        return environments.first(where: \.isSelf)
+    }
+
+    private var shardEntry: SettingsEntry? {
+        shardOwner?.entries.first {
+            $0.id == ShardDesign.setting && $0.belongs == .person && $0.knownKind == .text && $0.shown(in: .code)
+        }
+    }
+
+    var shardDesign: ShardDesign {
+        guard case .text(let raw)? = shardEntry?.value else { return .standard }
+        return ShardDesign.read(raw)
+    }
+
+    var canSaveShard: Bool {
+        guard let owner = shardOwner, owner.online, !owner.older else { return false }
+        return shardEntry?.change == .yes
+    }
+
+    func saveShard(_ design: ShardDesign) async -> Bool {
+        guard canSaveShard, let owner = shardOwner, let text = design.wire else { return false }
+        do {
+            let saved = try await client.settingsSet(computer: owner.computer, id: ShardDesign.setting, value: .text(text), confirmed: false)
+            guard shardOwner?.device == owner.device, saved.id == ShardDesign.setting, saved.belongs == .person,
+                  case .text(let raw)? = saved.value, ShardDesign.read(raw) == design else { return false }
+            replace(saved, in: owner.computer)
+            return true
+        } catch { return false }
+    }
+
     public func entry(id: String) -> SettingsEntry? {
         selectedList?.entries.first { $0.id == id }
     }
@@ -282,6 +314,30 @@ public final class SettingsModel {
     }
 
     // MARK: Edits
+
+    /// One listed trait per edit. A rejected or superseded edit cannot be
+    /// presented as a successful local save.
+    func saveLook(bot: String, key: String, value: String) async -> Bool {
+        let id = "bot:" + bot + "." + key
+        guard let environment = selectedList, let field = entry(id: id),
+              field.section == "bot:" + bot, field.belongs == .bot(bot),
+              field.shown(in: .moss), field.change == .yes, canEdit(field) else { return false }
+        if key == "name" {
+            guard field.knownKind == .text, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  value.utf16.count <= 80 else { return false }
+        } else {
+            guard ["shape", "color", "eyes", "temper", "material"].contains(key), field.knownKind == .choice,
+                  field.choices?.contains(where: { $0.value == .text(value) && !$0.confirm }) == true else { return false }
+        }
+        guard field.value != .text(value) else { return true }
+        do {
+            let saved = try await client.settingsSet(computer: environment.computer, id: id, value: .text(value), confirmed: false)
+            guard saved.id == id, saved.belongs == field.belongs, saved.value == .text(value),
+                  selectedList?.device == environment.device else { return false }
+            replace(saved, in: environment.computer)
+            return true
+        } catch { return false }
+    }
 
     public func setToggle(_ entry: SettingsEntry, to value: Bool) async {
         guard canEdit(entry), entry.knownKind == .toggle else { return }

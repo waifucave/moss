@@ -102,6 +102,25 @@ const EDITOR = zipOf([{ name: "dist/" }, { name: "dist/index.js", data: "export 
 files.set("/editor.zip", EDITOR);
 
 describe("a fetch", () => {
+  test("a carried archive uses the ordinary stamp offline and a missing copy falls back to fetch", async () => {
+    const home = homeOf();
+    const d = decl("/editor.zip", EDITOR);
+    const s = new PluginDownloads({ home, carriedPreview: home, platform });
+    expect((await s.prepare("preview", "baguette", d)).state).toBe("absent");
+    const file = join(home, d.sha256 + ".tar.gz");
+    writeFileSync(file, EDITOR);
+    expect((await s.prepare("other", "baguette", d)).state).toBe("absent");
+    expect((await s.prepare("preview", "baguette", { ...d, url: "https://dl.test/not-on-server" })).state).toBe("ready");
+    expect(store(home).ready("preview", "baguette", d)).toBe(true);
+    await s.forget("preview");
+    writeFileSync(file, Buffer.alloc(d.size));
+    expect(await s.prepare("preview", "baguette", d)).toMatchObject({ state: "failed", error: expect.stringContaining("SHA-256") });
+    expect(s.ready("preview", "baguette", d)).toBe(false);
+    await s.fetch("preview", "baguette", d);
+    expect(s.ready("preview", "baguette", d)).toBe(true);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("a ready fetch: absent, fetching with bytes so far, ready with its base; its files and stamp are in place", async () => {
     const home = homeOf();
     const s = store(home);
@@ -490,9 +509,17 @@ test("the meter sees a held copy: holding the 256 MiB at once reads as at least 
   Bun.gc(true);
   const start = process.memoryUsage().external;
   const held = new Uint8Array(256 * 1024 * 1024);
+  // Fault in every page and then wait for the meter itself to read the copy: a fresh typed array's pages are not
+  // resident until touched, and the allocator's accounting can lag the allocation, so one read right after the
+  // allocation (and one touched byte) could read under the held size on a loaded runner (run 50479968328).
+  for (let at = 0; at < held.byteLength; at += 4096) held[at] = 1;
   held[1] = 1;
   Bun.gc(true);
-  const seen = process.memoryUsage().external - start;
+  let seen = process.memoryUsage().external - start;
+  for (let i = 0; i < 100 && seen < 255 * 1024 * 1024; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    seen = process.memoryUsage().external - start;
+  }
   console.log(`evidence: the meter's control: a 256 MiB array held reads as ${Math.round(seen / (1024 * 1024))} MiB`);
   expect(seen).toBeGreaterThanOrEqual(255 * 1024 * 1024);
   expect(held[1]).toBe(1);
@@ -672,7 +699,7 @@ describe("file modes", () => {
 describe("downloads for a platform", () => {
   const record = (id: string, downloads: Record<string, Download>) => ({ id, enabled: true, state: "running", granted: [], manifest: { manifest: 1, id, name: id, downloads } });
   const ctxOf = (id: string, downloads: Record<string, Download>) => ({ pluginId: id, process: "own", caller: { kind: "plugin", pluginId: id }, record: record(id, downloads), path: "downloads.status" }) as never;
-  test("list names only this computer's downloads; another platform's is refused as not for this computer", async () => {
+  test("list names only this environment's downloads; another platform's is refused as not for this environment", async () => {
     const home = homeOf();
     const api = downloadsApi(store(home), { platform: "linux-x64" });
     const d = decl("/editor.zip", EDITOR);
@@ -682,8 +709,8 @@ describe("downloads for a platform", () => {
     const fetchWhy = await failure(Promise.resolve().then(() => api["downloads.fetch"]!(ctxOf("video", all), ["mac"])));
     console.log(`evidence: on linux-x64, list gives ${JSON.stringify(names)}; the mac download: ${why}`);
     expect(names).toEqual(["everywhere", "mine"]);
-    expect(why).toContain("is not for this computer");
-    expect(fetchWhy).toContain("is not for this computer");
+    expect(why).toContain("is not for this environment");
+    expect(fetchWhy).toContain("is not for this environment");
     expect(await api["downloads.status"]!(ctxOf("video", all), ["mine"])).toEqual({ state: "absent", size: d.size });
   });
 });
@@ -747,7 +774,7 @@ describe("the API", () => {
     expect(store(home).filesFolder("office", "editor", { sha256: "c".repeat(64) })).toBe(join(home, "run", "plugin-downloads", "office", "editor", "c".repeat(64), "files"));
   });
 
-  test("a plugin with 10 downloads, 5 for each of two platforms, gets a valid view listing only this computer's", () => {
+  test("a plugin with 10 downloads, 5 for each of two platforms, gets a valid view listing only this environment's", () => {
     const home = homeOf();
     const d = decl("/editor.zip", EDITOR);
     const downloads = Object.fromEntries([...Array.from({ length: 5 }, (_, i) => [`mac${i}`, { ...d, platform: "darwin-arm64" }]), ...Array.from({ length: 5 }, (_, i) => [`win${i}`, { ...d, platform: "windows-x64" }])]);
@@ -801,14 +828,14 @@ describe("downloads.program", () => {
     expect(await api["downloads.program"]!(ctxWith("office", { tool: d }, RUNS), ["tool", "bin/tool"])).toEqual(got);
     // Another platform's download, a path out of it and a file changed since it was placed are refused.
     const elsewhere = await program(RUNS, ["tool", "bin/tool"], { tool: { ...d, platform: "windows-x64" } });
-    expect(elsewhere).toBe("tool is not for this computer (it is for windows-x64; this is darwin-arm64)");
+    expect(elsewhere).toBe("tool is not for this environment (it is for windows-x64; this is darwin-arm64)");
     expect(await program(RUNS, ["tool", "../tool"])).toContain("isn't a plain path");
     writeFileSync(join(dir, "lib", "x.txt"), "changed");
     expect(await program(RUNS, ["tool", "lib/x.txt"])).toContain("changed since it was checked");
     console.log(`downloads.program: mode ${before.toString(8)} -> ${after.toString(8)}; refused without own+programs: ${refusals.length}/3; another platform's: ${elsewhere}`);
   });
 
-  test("a process that runs programs reads its own download folders for this computer, never writes them; others read none", () => {
+  test("a process that runs programs reads its own download folders for this environment, never writes them; others read none", () => {
     const home = "/home/m";
     const any = decl("/tool.zip", TOOL);
     const downloads = { a: any, w: { ...any, platform: "windows-x64" }, m: { ...any, platform: "darwin-arm64" } } as Record<string, Download>;

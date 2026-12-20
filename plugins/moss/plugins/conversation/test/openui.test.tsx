@@ -525,8 +525,8 @@ describe("in the conversation", () => {
   }
 
   test.each([
-    ["a computer that is off (computer_offline)", "Not delivered: Laptop is off", "Not delivered: Laptop is off. You can press it again."],
-    ["an agent that runs on another computer (not_main)", "Not delivered: Docs site study notes runs on Laptop; send it there.", "Not delivered: Docs site study notes runs on Laptop; send it there. You can press it again."],
+    ["an environment that is off (computer_offline)", "Not delivered: Laptop is off", "Not delivered: Laptop is off. You can press it again."],
+    ["an agent that runs on another environment (not_main)", "Not delivered: Docs site study notes runs on Laptop; send it there.", "Not delivered: Docs site study notes runs on Laptop; send it there. You can press it again."],
   ])("a press the engine refused for %s shows the engine's own sentence, and can be pressed again", async (_name, sentence, shown) => {
     const p = await pressRefused(() => ipc(sentence));
     expect(notice(shown)).toBe(true);

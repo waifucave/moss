@@ -359,6 +359,24 @@ describe("a known video site", () => {
   });
 });
 
+describe("an X post with a video", () => {
+  test("goes to the video tools on the post's own address, and the document keeps the video page link", async () => {
+    const oembed = `https://publish.x.com/oembed?url=${encodeURIComponent("https://x.com/u/status/20")}`;
+    const htmlBody = `<blockquote class="twitter-tweet"><p lang="en">watch <a href="https://t.co/abc">this</a></p>&mdash; U Ser (@u) <a href="https://twitter.com/u/status/20">March 1, 2024</a></blockquote>`;
+    const { t } = tools({ info: info({ title: "X clip", extractor_key: "Twitter" }), fileBytes: 900 }, {
+      [oembed]: () => new Response(JSON.stringify({ html: htmlBody, author_name: "U Ser" }), { headers: { "content-type": "application/json" } }),
+      "https://t.co/abc": () => new Response("", { status: 302, headers: { location: "https://x.com/u/status/20/video/1" } }),
+    });
+    const r = await t.call("WebFetch", { url: "https://x.com/u/status/20" }, plain);
+    expect(r.isError).toBeUndefined();
+    expect(links(r)).toHaveLength(1);
+    expect(textOf(r)).toContain("by the video tools from this post");
+    expect(docText(r)).toContain("https://x.com/u/status/20/video/1");
+    expect(fake.runs()).toHaveLength(2);
+    expect(fake.runs()[0]!.args.at(-1)).toBe("https://x.com/u/status/20");
+  });
+});
+
 describe("which addresses and pages the video tools are tried on", () => {
   test("the known list: each host and its sub-domains, nothing that only looks like one", () => {
     expect(KNOWN_VIDEO_HOSTS).toEqual(expect.arrayContaining(["youtube.com", "youtu.be", "tiktok.com", "instagram.com", "x.com", "twitter.com", "reddit.com", "v.redd.it", "vimeo.com", "twitch.tv", "dailymotion.com", "bsky.app", "streamable.com"]));

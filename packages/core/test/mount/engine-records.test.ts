@@ -52,7 +52,7 @@ describe("the engine records", () => {
     expect(r.thisBoot()!.map((x) => x.home)).toEqual(["/h"]);
   });
 
-  test("this computer's boot id reads as one (macOS and Linux); the default homes are both profiles'", () => {
+  test("this environment's boot id reads as one (macOS and Linux); the default homes are both profiles'", () => {
     const id = currentBootId(hostOs());
     if (hostOs() === "windows") expect(id).toBeUndefined();
     else expect(id).toMatch(/^[0-9A-Fa-f-]{36}$/);

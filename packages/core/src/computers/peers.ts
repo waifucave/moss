@@ -104,7 +104,7 @@ export class ComputerPeers {
     // Levels per computer (J-M2): another computer asks this one to change its own level. A lowering applies; a raise
     // needs the user's answer signed for this computer's own card, which the caller is told to show.
     this.#off.push(transport.handle("computer.setLevel", async (raw, from) => {
-      if (!(devices.get(from)?.runsCore && devices.get(from)?.revokedAt === undefined)) throw new ContractError("refused", "this computer isn't paired with yours");
+      if (!(devices.get(from)?.runsCore && devices.get(from)?.revokedAt === undefined)) throw new ContractError("refused", "this environment isn't paired with yours");
       const p = SetLevelParams.safeParse(raw);
       if (!p.success) throw new ContractError("invalid", "computer.setLevel takes a level");
       checkActFence(opts.fence, p.data.fence, "computer.setLevel", from);
@@ -117,7 +117,7 @@ export class ComputerPeers {
     }));
     registry.setRemoteLevel((name, level, answer) => {
       const c = registry.get(name);
-      if (!c) return Promise.reject(new ContractError("not_found", `no computer ${name}`));
+      if (!c) return Promise.reject(new ContractError("not_found", `no environment ${name}`));
       // A level is the user's to change (the app's computer.setLevel), so the card is the user's own.
       return withAnswer(answer ? undefined : opts.ask, { as: { kind: "user", client: "app" }, origin: "user" }, async (a) => {
         try {
@@ -248,7 +248,7 @@ export class ComputerPeers {
     const c = registry.byDevice(from);
     if (!c) {
       // A device the list doesn't know as a computer never joins the tree from its own word, nor names itself.
-      this.#o.log?.(`computers: a hello from ${from}, which isn't a paired computer, was ignored`);
+      this.#o.log?.(`computers: a hello from ${from}, which isn't a paired environment, was ignored`);
       return;
     }
     this.#roots.set(from, h.tree);

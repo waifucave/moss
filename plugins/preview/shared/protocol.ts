@@ -22,7 +22,7 @@ export const TYPE_MAX = 1024;
  *  A touch is converted by the picture's ACTUAL size against it, so it doesn't depend on how the stream is scaled.
  *  `scale`: pixels to a point. `scaleSource` says where it came from: the device type's own `mainScreenScale` (`profile`, read with plutil from its
  *  profile.plist), else its product family's usual (`productFamily`), else the default for a type simctl couldn't name. */
-export interface Device { udid: string; name: string; state: string; runtime: string; scale: number; scaleSource: "profile" | "productFamily" | "default"; points?: { width: number; height: number } }
+export interface Device { udid: string; name: string; state: string; runtime: string; scale: number; radius?: number; scaleSource: "profile" | "productFamily" | "default"; points?: { width: number; height: number } }
 
 export type ToolState =
   | { kind: "ready" }
@@ -35,7 +35,7 @@ export type StatusAnswer = { tool: ToolState; devices: Device[]; problem?: strin
 
 /** `open`'s answer: the screen is on its way over the `frames` stream, or why it is not. */
 export type OpenAnswer =
-  | { kind: "streaming"; udid: string }
+  | { kind: "streaming"; udid: string; liveInput?: boolean }
   | { kind: "needs-tool"; state: "absent" | "fetching" | "failed"; size: number; error?: string }
   | { kind: "cannot-stream"; message: string }
   | { kind: "failed"; message: string };
@@ -50,4 +50,4 @@ export interface PictureSwipe { udid: string; fromX: number; fromY: number; toX:
 /** The host half tells the panel the tool's run ended (its exit code, when the engine gave one). */
 export const ENDED_EVENT = "preview.ended";
 /** How a run ended: its exit code, or (code null) the signal that ended it; both null when the engine didn't say; `why` when the engine cut the run short (another attach, a stop). */
-export interface EndedEvent { udid: string; code: number | null; signal: string | null; why?: string }
+export interface EndedEvent { owner?: string; udid: string; code: number | null; signal: string | null; why?: string }

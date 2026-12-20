@@ -120,7 +120,7 @@ export interface FencedSpawner {
 /** The door until the fenced process lands for this OS (C-M2's Bash under the fence). */
 export const FENCED_SPAWN_NOT_YET: FencedSpawner = {
   available: false,
-  run: async () => ({ kind: "refused", reason: "a fenced process can't be started on this computer yet (lane C, C-M2)" }),
+  run: async () => ({ kind: "refused", reason: "a fenced process can't be started on this environment yet (lane C, C-M2)" }),
 };
 
 /** Each stream's cap: past it, the rest is dropped. */

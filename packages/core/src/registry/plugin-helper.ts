@@ -53,8 +53,10 @@ export const HELPER_START_WAIT_MS = 10_000;
 /** How long the FIRST start of a helper waits for its pid: a large app's first launch on a computer goes through
  *  Gatekeeper's check, which can take about 30 s, so 60 s covers it twice over. Later starts wait `HELPER_START_WAIT_MS`. */
 export const HELPER_FIRST_START_WAIT_MS = 60_000;
-/** How often a running helper is looked at. */
-export const HELPER_POLL_MS = 2_000;
+/** How often a running helper is looked at (its pid verified against the helper's image). Ten seconds: a helper
+ *  that exits is noticed within one interval and restarted on the usual delays, and a running helper no longer
+ *  costs a verifying look — a process probe — every two seconds for as long as it runs. */
+export const HELPER_POLL_MS = 10_000;
 /** The delays before each restart in a row. */
 export const HELPER_RESTART_DELAYS_MS: readonly number[] = [1_000, 2_000, 5_000, 10_000];
 /** Exits nobody asked for, inside the window, after which the engine gives up on a helper. */

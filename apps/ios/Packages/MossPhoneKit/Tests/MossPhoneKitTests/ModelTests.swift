@@ -41,6 +41,11 @@ final class FixtureTests: XCTestCase {
         XCTAssertEqual(sessionMotion(status: .failed, waiting: nil), .ended)
         XCTAssertEqual(sessionMotion(status: .stopped, waiting: SessionWaiting(tasks: 3, children: 3)), .ended)
     }
+    func testShardGeneratorMatchesDesktop() throws {
+        let repo = try Data(contentsOf: repoRoot().appendingPathComponent("packages/plugin-sdk/src/ui/shards/shard-bots.js"))
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "shard-bots", withExtension: "js"))
+        XCTAssertEqual(try Data(contentsOf: url), repo)
+    }
     func testKitFileIsTheDesktopsFile() throws {
         let repo = try Data(contentsOf: repoRoot().appendingPathComponent("packages/plugin-sdk/src/ui/faces/living-bots.js"))
         let url = try XCTUnwrap(Bundle.module.url(forResource: "living-bots", withExtension: "js"))

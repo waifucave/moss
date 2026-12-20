@@ -30,7 +30,7 @@ function victim(h: string): { dir: string; file: string } {
 }
 const posix = process.platform !== "win32";
 
-describe("what another computer's saved files leave behind, kept by the engine alone", () => {
+describe("what another environment's saved files leave behind, kept by the engine alone", () => {
   test("a file older than three days goes, a newer one stays; one log line with the count", () => {
     const h = home();
     const old = put(h, "dev_a", "old.png", PEER_FILES_MAX_AGE_MS + DAY);
@@ -39,7 +39,7 @@ describe("what another computer's saved files leave behind, kept by the engine a
     expect(sweepPeerFiles({ home: h, now: () => NOW, log: (l) => logs.push(l) })).toEqual({ files: 1, folders: 0 });
     expect(existsSync(old)).toBe(false);
     expect(existsSync(fresh)).toBe(true);
-    expect(logs).toEqual(["[peer-files] swept another computers' saved files: 1 file(s) and 0 folder(s) removed"]);
+    expect(logs).toEqual(["[peer-files] swept another environments' saved files: 1 file(s) and 0 folder(s) removed"]);
   });
 
   test("past the size cap the oldest go first, per device; another device's folder is not counted in", () => {

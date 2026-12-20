@@ -112,7 +112,7 @@ describe("a running stdio server stops when it may no longer run here", () => {
     ["its tree changed (the OK no longer covers it)", (w) => { w.state.treeHash = "t2"; w.changed(); }],
     ["its plugin removed", (w) => { w.state.removed = true; w.changed(); }],
     // The node tells the host of a tick change (`onTicksChanged`, node.ts); the host lists again.
-    ["this computer unticked for it", (w) => { w.state.ticked = false; void w.mcp.refresh(); }],
+    ["this environment unticked for it", (w) => { w.state.ticked = false; void w.mcp.refresh(); }],
   ];
   for (const [what, change] of cases) {
     test(what, async () => {

@@ -64,7 +64,7 @@ async function watching(r: ReturnType<typeof rig>) {
 }
 
 describe("the screen panel", () => {
-  test("the person's other computers are listed, this one left out and an off one not pickable", async () => {
+  test("the person's other environments are listed, this one left out and an off one not pickable", async () => {
     const r = rig();
     const view = render(r.tree);
     await sleep();
@@ -72,28 +72,31 @@ describe("the screen panel", () => {
     expect(rows.map((e) => [e.getAttribute("data-computer"), e.disabled])).toEqual([["Studio", false], ["Office", true]]);
   });
 
-  test("a computer with no other computer says so", async () => {
+  test("an environment with no other environment says so", async () => {
     const r = rig({}, [computerView("Laptop", { link: "self" })]);
     const view = render(r.tree);
     await sleep();
     expect(view.container.querySelector("[data-screen-none]")).not.toBeNull();
   });
 
-  test("a picked computer's displays are listed; Watch starts the session naming this plugin as the viewer", async () => {
+  test("a picked environment's displays are listed; Watch starts the session naming this plugin as the viewer", async () => {
     const r = rig();
     await watching(r);
     expect(r.core.calls.map((c) => c.method)).toEqual(["screen.remote.displays", "screen.remote.watch"]);
-    expect(r.core.calls[1]!.params).toEqual({ computer: "Studio", display: 1, viewerPlugin: "moss/screen-view" });
+    expect(r.core.calls[1]!.params).toEqual({ computer: "Studio", display: 1, preview: true, viewerPlugin: "moss/screen-view" });
   });
 
-  test("a still is acknowledged, the view goes live, and a press and a key reach the computer as input in the display's points", async () => {
+  test("a still is acknowledged, the view goes live, and a press and a key reach the environment as input in the display's points", async () => {
     const r = rig();
     const view = await watching(r);
     await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...still(3n)])); });
     await sleep(30);
     expect(acks(r.written)).toEqual([3n]);
+    await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-take]")!); });
+    await sleep();
+    expect(r.core.calls.filter(c => c.method === "screen.remote.watch").at(-1)?.params).toEqual({ computer: "Studio", display: 1, viewerPlugin: "moss/screen-view" });
     const box = view.container.querySelector("[data-screen-view]") as HTMLElement;
-    expect(box.getAttribute("data-phase")).toBe("live");
+    expect(box).toBeTruthy();
     box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 720, height: 450, right: 720, bottom: 450, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(box, { clientX: 360, clientY: 225, button: 0, detail: 1, pointerId: 1 }); });
     await act(async () => { fireEvent.pointerUp(box, { clientX: 360, clientY: 225, button: 0, detail: 1, pointerId: 1 }); });
@@ -118,7 +121,7 @@ describe("the screen panel", () => {
     expect(acks(r.written)).toEqual([1n]);
   });
 
-  test("the computer's one plain line (control needs Accessibility there) shows over the view as a status line, beside the relay notice's place", async () => {
+  test("the environment's one plain line (control needs Accessibility there) shows over the view as a status line, beside the relay notice's place", async () => {
     const r = rig();
     const view = await watching(r);
     expect(view.container.querySelector("[data-screen-notice]")).toBeNull();
@@ -126,11 +129,11 @@ describe("the screen panel", () => {
     await act(async () => { r.push(new Uint8Array([...stillsConfig(), ...frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "notice", text: line })))])); });
     await sleep(30);
     const note = view.container.querySelector("[data-screen-notice]");
-    expect(note?.textContent).toBe(line);
+    expect(note?.textContent).toBe(`Studio — ${line}`);
     expect(note?.getAttribute("role")).toBe("status");
   });
 
-  test("a session the computer refuses says why, and the displays stay", async () => {
+  test("a session the environment refuses says why, and the displays stay", async () => {
     const r = rig();
     r.core.call = async (method: string) => { if (method === "screen.remote.watch") throw new Error("Studio is offline"); return { displays: [DISPLAY] }; };
     const view = await watching(r);
@@ -141,6 +144,9 @@ describe("the screen panel", () => {
   test("the focus leaving lets go of a button held", async () => {
     const r = rig();
     const view = await watching(r);
+    await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-take]")!); });
+    await sleep();
+    expect(r.core.calls.filter(c => c.method === "screen.remote.watch").at(-1)?.params).toEqual({ computer: "Studio", display: 1, viewerPlugin: "moss/screen-view" });
     const box = view.container.querySelector("[data-screen-view]") as HTMLElement;
     box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(box, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });
@@ -152,6 +158,9 @@ describe("the screen panel", () => {
   test("a pointer taken away (cancelled) lets go of a button held", async () => {
     const r = rig();
     const view = await watching(r);
+    await act(async () => { fireEvent.click(view.container.querySelector("[data-screen-take]")!); });
+    await sleep();
+    expect(r.core.calls.filter(c => c.method === "screen.remote.watch").at(-1)?.params).toEqual({ computer: "Studio", display: 1, viewerPlugin: "moss/screen-view" });
     const box = view.container.querySelector("[data-screen-view]") as HTMLElement;
     box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(box, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });

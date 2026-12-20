@@ -1,4 +1,7 @@
 // The one settings list's engine side (G1), row by row, over fake handlers.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, jest, test } from "bun:test";
 import { LINK_FEATURE_SETTINGS, type Level, type SettingsRecordEntry } from "@waifucave/moss-protocol";
 import { isContractError } from "../../src/contracts/common";
@@ -83,6 +86,43 @@ const refusal = async (p: Promise<unknown>): Promise<{ code: string; message: st
 };
 
 describe("this environment's list", () => {
+  test("a paired phone and the CLI can set just the material through settings", async () => {
+    const w = world();
+    w.sources.botsHere = async () => [{ id: "pip", name: "Pip", mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }];
+    for (const material of ["flat", "glow", "clay", "glass", "fold"]) {
+      for (const caller of [phone, cli]) {
+        await w.list.set(caller, { computer: "Studio", id: "bot:pip.material", value: material });
+      }
+      const edit = { method: "bot.edit", params: { id: "pip", patch: { face: { material } } } };
+      expect(w.calls.filter((c) => c.method === "bot.edit").slice(-2)).toEqual([edit, edit]);
+    }
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.material", value: "unknown" }))).code).toBe("invalid");
+    expect(w.calls.filter((c) => c.method === "bot.edit")).toHaveLength(10);
+  });
+
+  test("a phone changes only listed face traits and the app reads the saved choices", async () => {
+    const w = world();
+    const face = { shape: "cup", color: "coral", eyes: "round", temper: "steady", material: "flat", seed: 777 } as const;
+    const saved = { ...face };
+    w.sources.botsHere = async () => [{ id: "pip", name: "Pip", face: { ...saved }, mainSession: "s_pip", instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }];
+    const call = w.sources.call;
+    w.sources.call = async (method, params) => {
+      if (method === "bot.edit") Object.assign(saved, (params as { patch: { face: object } }).patch.face);
+      return call(method, params);
+    };
+    for (const [key, value] of Object.entries({ shape: "drop", color: "mint", eyes: "calm", temper: "bright", material: "glow" })) {
+      const id = "bot:pip." + key;
+      await w.list.set(phone, { computer: "Studio", id, value });
+      const [desktop] = await w.list.list(app, "Studio");
+      expect(desktop!.entries.find((e) => e.id === id)?.value).toBe(value);
+      expect((await refusal(w.list.set(phone, { computer: "Studio", id, value: "unknown" }))).code).toBe("invalid");
+    }
+    expect(saved.seed).toBe(777);
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.seed", value: 42 }))).code).toBe("not_found");
+    expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:pip.name", value: "a".repeat(81) }))).code).toBe("invalid");
+    expect(w.calls.filter((c) => c.method === "bot.edit")).toHaveLength(5);
+  });
+
   test("ten idle minutes and unchanged device and lease events schedule no further builds", () => {
     const { registry, sources } = world();
     jest.useFakeTimers();
@@ -105,6 +145,40 @@ describe("this environment's list", () => {
       wire.stop();
     } finally {
       jest.useRealTimers();
+    }
+  });
+
+  test("desktop and phone opening before links start need no rebuild on ten idle minutes of link updates", async () => {
+    const { registry, sources, calls } = world();
+    const home = mkdtempSync(join(tmpdir(), "settings-idle-"));
+    const wire = settingsListWiring({
+      home, node: () => ({ registry }), dispatch: sources.call, plugins: () => [],
+      attach: sources.attach, setAttach: sources.setAttach, emit() {}, now: Date.now, log() {},
+    });
+    const read = () => Promise.all([wire.list.list(app), wire.list.list(phone)]);
+    const builds = () => calls.filter((c) => c.method === "ui.settings").length;
+    try {
+      await read();
+      expect(builds()).toBe(1);
+      jest.useFakeTimers();
+      try {
+        for (let i = 0; i < 120; i++) {
+          jest.advanceTimersByTime(5_000);
+          wire.heard("device_changed");
+          wire.heard("lease_changed");
+        }
+      } finally {
+        jest.useRealTimers();
+      }
+      await read();
+      expect(builds()).toBe(1);
+      await registry.setLevel("Studio", "read-only");
+      wire.heard("computer_changed");
+      await read();
+      expect(builds()).toBe(2);
+    } finally {
+      wire.stop();
+      rmSync(home, { recursive: true, force: true });
     }
   });
 
@@ -169,7 +243,7 @@ describe("this environment's list", () => {
     expect(level.choices!.filter((c) => c.confirm === true).map((c) => c.value)).toEqual(["automatic"]);
   });
 
-  test("no title, help or here line says computer", async () => {
+  test("no title, help or here line says environment", async () => {
     const w = world();
     const [here] = await w.list.list(app, "Studio");
     for (const e of here!.entries) for (const t of [e.title, e.help ?? "", e.hereLine ?? "", ...(e.choices ?? []).map((c) => c.title)]) expect([e.id, t]).not.toEqual([e.id, expect.stringMatching(/\bcomputers?\b/i)]);
@@ -177,6 +251,32 @@ describe("this environment's list", () => {
 });
 
 describe("settings.set on this environment", () => {
+  test("a paired phone can read and set the one personal Code shard and the CLI sees the design", async () => {
+    const w = world();
+    const id = "plugin:moss/shell.appearance.shard";
+    let value = "session-5";
+    const call = w.sources.call;
+    w.sources.pluginsWithSettings = () => ["moss/shell"];
+    w.sources.call = async (method, params) => {
+      if (method === "plugin.settings.get") return { settings: [
+        { key: "appearance.shard", type: "string", title: "Shard", scope: "account", value, set: true },
+      ] };
+      if (method === "plugin.settings.set") {
+        value = (params as { value: string }).value;
+        expect(params).toEqual({ id: "moss/shell", key: "appearance.shard", value });
+        return { applied: true };
+      }
+      return call(method, params);
+    };
+    const read = async (caller: SettingsCaller) => (await w.list.list(caller, "Studio"))[0]!.entries.find((e) => e.id === id);
+    expect(await read(phone)).toMatchObject({ section: "appearance", belongs: "person", apps: ["moss-code"], change: "yes", value });
+    const design = JSON.stringify({ seed: "Garden", shape: "tile", pieces: 4, seam: "#E76F81" });
+    await w.list.set(phone, { computer: "Studio", id, value: design });
+    expect((await read(cli))?.value).toBe(design);
+    await w.list.set(cli, { computer: "Studio", id, value: "Field notes" });
+    expect((await read(phone))?.value).toBe("Field notes");
+  });
+
   test("a change goes to the owning handler, answers with the new entry and is announced", async () => {
     const w = world();
     await w.list.refresh();

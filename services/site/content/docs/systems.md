@@ -9,7 +9,7 @@ description: MOSS runs on macOS, Windows and Linux. This page says what each one
 
 | System | Version | Chips |
 | :- | :- | :- |
-| macOS | 27 or later | Apple silicon |
+| macOS | 26 or later | Apple silicon |
 | Windows | 11 | x64 |
 | Linux | Ubuntu 26.04 LTS, current Fedora | x64 and arm64 |
 
@@ -26,4 +26,4 @@ description: MOSS runs on macOS, Windows and Linux. This page says what each one
 | **A plugin's code** | fenced from MOSS's keys and from the engine's door | runs as you; its card says it could read MOSS's logins and approve its own cards | runs as you; its card says it could read MOSS's logins and approve its own cards |
 | **The island** | at the top of the screen | at the top of the screen | at the top of the screen; on Wayland, an ordinary window, since Wayland doesn't let a window stay on top |
 
-The apps, your bots, MOSS Code, plugins, cards and pairing work the same way on all three.
+Both apps support pairing on all three systems. The OpenSky computer use plugin requires a Mac with Apple silicon.

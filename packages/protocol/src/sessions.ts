@@ -16,6 +16,7 @@ import { canonicalJson } from "./approvals";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TYPES } from "./methods";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
+import { ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
 // -------------------------------------------------------------------------------------------------
 // Bots
@@ -257,6 +258,9 @@ export const RoutineView = z.object({
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),
+  /** The model its file names for its runs, and its effort; absent: its bot's own model (and effort). */
+  model: utf16(256).optional(),
+  effort: utf16(128).optional(),
   lastRunAt: Timestamp.optional(),
   nextRunAt: Timestamp.optional(),
 });
@@ -634,6 +638,46 @@ export const SESSIONS_METHODS = {
     }),
     doc: "A paired phone sends a picture to a bot's conversation or a coding session on the computer it is linked to, in chunks of at most `STAGE_FILE_CHUNK_BYTES` (a phone's link drops a frame over 1 MiB, which a photo exceeds, so `session.stageImage`'s single request can't carry one from a phone), and names it in the next `session.send` (`images`, with `[Image #n]` in the text). The desktop's `session.stageImage` is unchanged. A picture is at most `STAGE_IMAGE_MAX_BYTES`, its first bytes must be the type it says, and once whole it is staged by the same checks and into the same folder as `session.stageImage`'s; it counts in the same per-device limits as a file (`STAGE_FILE_OPEN_MAX` open, `STAGE_FILE_DAY_MAX_BYTES` and `STAGE_FILE_DAY_MAX_FILES` a day, `STAGE_FILE_PARTIAL_TTL_MS` idle). Only a phone paired with an answer key, only to a session this computer runs.",
   }),
+  sessionReplyFile: defineMethod({
+    name: "session.replyFile", owner: "D", roles: ["remote"], userOnly: true,
+    params: z.object({
+      id: SessionId,
+      /** The `seq` of the `assistant_message` or `reply_files` event that lists the file. */
+      seq: z.number().int().nonnegative(),
+      /** The entry's `n` within that event's `files`. */
+      n: z.number().int().min(1).max(20),
+      /** From where the last chunk ended; left out or 0 for the first. */
+      offset: z.number().int().nonnegative().max(64 * 1024 * 1024).optional(),
+    }),
+    result: z.object({
+      name: utf16(255, 1),
+      /** The file's size in bytes. */
+      size: z.number().int().min(0).max(64 * 1024 * 1024),
+      /** This chunk's bytes, at most `STAGE_FILE_CHUNK_BYTES` of them; empty once done. */
+      dataBase64: z.string().max(STAGE_FILE_CHUNK_B64_MAX_LENGTH),
+      /** Where the next chunk starts; equal to `size` once done. */
+      offset: z.number().int().nonnegative().max(64 * 1024 * 1024),
+      done: z.boolean(),
+    }),
+    doc: "A paired phone fetches a file a reply showed it (`files` on its `assistant_message`, or a `reply_files` event from `send_file`), in chunks of at most `STAGE_FILE_CHUNK_BYTES`: only a file such an entry lists, in a conversation this phone may read, and only while that entry stands `ok` or `unchecked` and the file is at most `REPLY_FILE_SEND_MAX` bytes (a `too_large` entry is refused). The engine checks the file against the person's read rules and its guarded files again when it is fetched. Only a phone paired with an answer key, only a file on this computer.",
+  }),
+  sessionReplyFileOpen: defineMethod({
+    name: "session.replyFileOpen", owner: "D", roles: ["app"], userOnly: true,
+    params: z.object({
+      id: SessionId,
+      seq: z.number().int().nonnegative(),
+      n: z.number().int().min(1).max(20),
+      /** `open`: open the file (or its picture's real file) in its usual app; `reveal`: show it in its folder; `stat`: whether it is still there, and its size (for a gone file's greyed chip). */
+      action: z.enum(["open", "reveal", "stat"]),
+    }),
+    result: z.object({
+      name: utf16(255, 1),
+      /** For `stat`: whether the file is still there, and how big it is now. */
+      exists: z.boolean().optional(),
+      size: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    }),
+    doc: "The person's own app opens (or shows in its folder) a file a reply listed (`files` on its `assistant_message`, or a `reply_files` event), on this computer, or asks whether it is still there (`stat`). Only a file such an entry lists, checked against the person's read rules and the engine's guarded files again; a file on another computer is refused in plain words.",
+  }),
   sessionOpenQuestions: defineMethod({
     name: "session.openQuestions", owner: "D", roles: ["remote"], userOnly: true,
     params: z.object({ id: SessionId }),
@@ -772,6 +816,10 @@ export const SESSIONS_METHODS = {
         instructions: utf16(60_000, 1).optional(),
         /** `paused: true` in its file, or taken out (resume). */
         paused: z.boolean().optional(),
+        /** The model its runs go on (`model:` in its file), or null to take it out and run on its bot's own model. */
+        model: utf16(256, 1).nullable().optional(),
+        /** The effort its runs go on at (`effort:` in its file), or null to take it out. */
+        effort: utf16(128, 1).nullable().optional(),
       }).strict(),
     }),
     result: z.object({ routine: RoutineView }),
@@ -880,6 +928,16 @@ export const TurnStartedStamp = z.object({ messages: z.array(MessageSeq).min(1).
  *  named it, and MOSS's own refusal, the words the model was given. Recorded in the bot's conversation for the person. */
 export const AgentStartRefusedEvent = sessionEvent("agent_start_refused", { backend: utf16(128), reason: utf16(4_000) });
 
+/** The files one `send_file` call showed the person, at the call's place in the conversation, mid-turn too.
+ *  `caption` is the call's one short line, when it gave one; `threadId` is the thread the call ran on. Only
+ *  files that passed the session's checks become entries: a refused or missing path is answered to the model
+ *  in the tool's own result text and carried nowhere. This event exists only when at least one file went. */
+export const ReplyFilesEvent = sessionEvent("reply_files", {
+  threadId: z.string().min(1),
+  files: z.array(ReplyFile).min(1).max(REPLY_FILE_SEND_TOOL_MAX),
+  caption: utf16(500).optional(),
+});
+
 /** Another bot's `SendMessage`, folded into this conversation (§6.4). */
 export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000), ...delivered });
 /** Another session's `SendMessage` to this one, where neither is a bot's (§9.5: a session the person drives messaging
@@ -899,12 +957,22 @@ export const AgentFinishedEvent = sessionEvent("agent_finished", {
   usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
   ...delivered,
 });
-/** A routine run's short result, posted into the bot's main conversation (§7). */
+/** A routine run's short result, posted into the bot's main conversation (§7) when its bot could not write it up
+ *  (the conversation stopped or failed, or its turn on the report failed): the one form the person is shown as it is. */
 export const RoutineResultEvent = sessionEvent("routine_result", {
   routine: utf16(128), name: utf16(200), sideThread: SessionId, text: utf16(100_000),
   /** The run didn't finish well: an error, a timeout, a refusal, or it was stopped or cut off (lane G's notifier shows
    *  only these when the user asks for routine failures). */
   failed: z.boolean(),
+  ...delivered,
+});
+/** A routine run's report given to its bot as a notification (§7): the bot takes a turn on it and tells the person
+ *  in its own words, so clients do not draw this; it stays in the bot's context and the session's log. Older clients
+ *  that don't know the type don't draw it either. `at` is when the run ended. */
+export const RoutineNotificationEvent = sessionEvent("routine_notification", {
+  routine: utf16(128), name: utf16(200), sideThread: SessionId, text: utf16(100_000),
+  failed: z.boolean(),
+  at: Timestamp.optional(),
   ...delivered,
 });
 /** How a bot's command that waited for the person stands (lead L10, M16): `allowed` (a command outside the sandbox the
@@ -960,8 +1028,8 @@ export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp, 
 export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState });
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
-  BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
-  MessageDeliveryEvent, AgentStartRefusedEvent,
+  BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
+  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
@@ -1036,7 +1104,12 @@ export const SESSIONS_EVENTS = {
   routineResult: defineEvent({
     type: "routine_result", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: RoutineResultEvent,
     fixture: { type: "routine_result", seq: 15, sessionId: "s_alpha", ts: 1781270003000, routine: "r_morning", name: "Morning brief", sideThread: "s_side_9", text: "3 new issues, no failed deploys.", failed: false },
-    doc: "A routine run's result in the main conversation.",
+    doc: "A routine run's result in the main conversation, shown as it is when its bot could not write it up.",
+  }),
+  routineNotification: defineEvent({
+    type: "routine_notification", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: RoutineNotificationEvent,
+    fixture: { type: "routine_notification", seq: 21, sessionId: "s_alpha", ts: 1781270003000, routine: "r_morning", name: "Morning brief", sideThread: "s_side_9", text: "3 new issues, no failed deploys.", failed: false, at: 1781270003000 },
+    doc: "A routine run's report to its bot, not drawn: the bot writes it up for the person; a routine_result follows only when it cannot.",
   }),
   note: defineEvent({
     type: "note", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: NoteEvent,
@@ -1062,5 +1135,10 @@ export const SESSIONS_EVENTS = {
     type: "agent_start_refused", owner: "K", roles: READERS, capability: "conversation.read", scope: "session", schema: AgentStartRefusedEvent,
     fixture: { type: "agent_start_refused", seq: 20, sessionId: "s_alpha", ts: 1781270008000, backend: "codex", reason: "The tool was refused: the person declined it." },
     doc: "A bot's agent start that MOSS refused before anything started, and why.",
+  }),
+  replyFiles: defineEvent({
+    type: "reply_files", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: ReplyFilesEvent,
+    fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok" }] },
+    doc: "The files one `send_file` call showed the person, at the call's place.",
   }),
 } as const;

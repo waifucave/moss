@@ -56,7 +56,7 @@ export interface PeerOutsideDeps {
 export interface PeerFolderOptions extends PeerFloorOptions {
   pathFolders: readonly string[];
   /** With it, a folder outside the ordinary ones is judged as a bot's RequestAccess judges it here (never-list, shares and large folders, a card
-   *  below fully automatic) instead of refused; without it, as before. macOS and Linux only: Windows follows when its local rule allows. */
+   *  below fully automatic) instead of refused; without it, as before. */
   outside?: PeerOutsideDeps;
   /** A folder's entries, for tests (`ordinaryTopFolders`). */
   list?: (dir: string) => readonly { name: string; isDirectory(): boolean; isSymbolicLink(): boolean }[];
@@ -64,14 +64,14 @@ export interface PeerFolderOptions extends PeerFloorOptions {
 
 /** Why a peer may not write, remove or move `real` here (a real, absolute path), or undefined. */
 export function peerWriteRefusal(real: string, o: PeerFloorOptions): string | undefined {
-  if (runLaterByName(real, o)) return "another computer's call never writes a place that runs later (a .git, a shell's start file, an editor's or agent's settings, a credential file)";
+  if (runLaterByName(real, o)) return "another environment's call never writes a place that runs later (a .git, a shell's start file, an editor's or agent's settings, a credential file)";
   return peerReadRefusal(real, o);
 }
 
 /** Why a peer may not read `real` here, or undefined: the user's secret places. */
 export function peerReadRefusal(real: string, o: PeerFloorOptions): string | undefined {
   const cls = secretPlaceOf(real, { userHome: o.userHome, os: o.os, cwd: o.userHome });
-  return cls === undefined ? undefined : `another computer's call never reaches the user's secret places (${cls})`;
+  return cls === undefined ? undefined : `another environment's call never reaches the user's secret places (${cls})`;
 }
 
 /** How a peer's command was let through here (`judgePeer`): by the level alone (fully automatic), as a read-only
@@ -109,9 +109,9 @@ function peerFolderShape(real: string, o: PeerFolderOptions): string | undefined
 /** What a folder outside the ordinary ones gets: refused with the never-list's reason, or given (with a sentence when a card is needed at every level:
  *  a network share, a folder too large to look through). undefined when the folder is an ordinary one or this computer gives peers no such folder. */
 export function peerOutsideVerdict(real: string, o: PeerFolderOptions): { refused: string } | { card?: string } | undefined {
-  if (o.outside === undefined || o.os === "windows") return undefined;
+  if (o.outside === undefined) return undefined;
   if (o.outside.pathClass([real]) === "ordinary") return undefined;
-  const os = o.os === "macos" ? "macos" : "linux";
+  const os = o.os === "macos" ? "macos" : o.os === "windows" ? "windows" : "linux";
   const v = outsideFolderVerdict(real, {
     home: o.userHome, mossHome: o.mossHome, os, heldFolders: () => o.pathFolders, pathClass: o.outside.pathClass,
     ...(o.outside.personRule === undefined ? {} : { personRule: o.outside.personRule }),
@@ -127,7 +127,7 @@ export function peerOutsideVerdict(real: string, o: PeerFolderOptions): { refuse
 export function peerFolderRefusal(real: string, o: PeerFolderOptions): string | undefined {
   const shape = peerFolderShape(real, o);
   if (shape !== undefined) return shape;
-  // Outside the ordinary folders, where this computer gives a bot's shell such a folder (macOS and Linux): its never-list decides, as for a bot.
+  // Outside the ordinary folders, where this computer gives a bot's shell such a folder: its never-list decides, as for a bot.
   const outside = peerOutsideVerdict(real, o);
   if (outside !== undefined) return "refused" in outside ? outside.refused : peerWriteRefusal(real, o);
   // The same checks as a grant to a bot here; the Linux line is left out by asking them as macOS (whose compare folds
@@ -158,14 +158,14 @@ export function peerFolderFor(o: {
   // runtime's own sandbox (fence/peer-folder-linux.ts), which holds the names by identity, exactly as a local bot's
   // Bash; so the rule below is macOS's. Windows likewise (fence/peer-folder-windows.ts: Linux's rule, checked by identity).
   const refusal = peerFolderRefusal(folder, f);
-  // A folder outside the ordinary ones, where this computer gives such a folder to a bot (macOS and Linux): as a bot's RequestAccess gets it. No card
+  // A folder outside the ordinary ones, where this computer gives such a folder to a bot: as a bot's RequestAccess gets it. No card
   // at fully automatic on the reviewer's "safe" (a share or a folder too large to look through always asks), one card below it, never a place the
   // never-list refuses (its reason is this computer's own).
   const outside = peerFolderShape(folder, f) === undefined ? peerOutsideVerdict(folder, f) : undefined;
   if (outside !== undefined && "refused" in outside) return { why: `${outside.refused} It ran without access to ${folder}.` };
-  if (refusal !== undefined) return { why: `${refusal}: another computer's command never writes there, ${without}` };
+  if (refusal !== undefined) return { why: `${refusal}: another environment's command never writes there, ${without}` };
   const covered = outside === undefined && levelShellRoots(o.level, f).some((r) => within(folder, r, f.os));
-  const asks = { ask: `${holder} needs the user's answer before a command from another computer writes ${folder}${outside !== undefined && "card" in outside && outside.card !== undefined ? ` (${outside.card})` : ""}` };
+  const asks = { ask: `${holder} needs the user's answer before a command from another environment writes ${folder}${outside !== undefined && "card" in outside && outside.card !== undefined ? ` (${outside.card})` : ""}` };
   switch (o.by) {
     case "answer":
       // The person's yes: a one-call RequestAccess grant.

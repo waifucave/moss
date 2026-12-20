@@ -96,7 +96,7 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
             TabStatus(model)
             TabControl(model)
             if (model.tab.heldByUser) {
-                Text("You are using this tab on your computer.", style = MossType.footnote, color = c.secondary)
+                Text("You are using this tab on your environment.", style = MossType.footnote, color = c.secondary)
             }
         }
     }
@@ -109,7 +109,7 @@ private fun TabPictureArea(model: TabWatchModel) {
         Text(words, style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
     }
     when (val s = model.state) {
-        TabWatchModel.State.Unsupported -> said("This computer's stream isn't supported on this phone yet.")
+        TabWatchModel.State.Unsupported -> said("This environment's stream isn't supported on this phone yet.")
         is TabWatchModel.State.Failed -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
         is TabWatchModel.State.Ended -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
         TabWatchModel.State.Starting -> if (model.framesShown == 0) {
@@ -155,7 +155,7 @@ private fun TabSurface(model: TabWatchModel) {
 private fun TabStatus(model: TabWatchModel) {
     val c = MossTheme.colors
     when (val s = model.state) {
-        TabWatchModel.State.Starting -> Text("Connecting to your computer…", style = MossType.footnote, color = c.secondary)
+        TabWatchModel.State.Starting -> Text("Connecting to your environment…", style = MossType.footnote, color = c.secondary)
         TabWatchModel.State.Live -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(c.secondary, CircleShape))
             Spacer(Modifier.width(6.dp))

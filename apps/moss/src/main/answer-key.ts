@@ -59,7 +59,7 @@ export function safeStorageVault(file: string, storage: SafeStorageLike, platfor
         log("answer key: the kept key couldn't be read this start; it is kept as it is, and this start's key is in memory only");
         return;
       }
-      if (!storage.isEncryptionAvailable()) throw new Error("this computer's protected store isn't available");
+      if (!storage.isEncryptionAvailable()) throw new Error("this environment's protected store isn't available");
       mkdirSync(dirname(file), { recursive: true });
       const tmp = `${file}.tmp`;
       writeFileSync(tmp, storage.encryptString(Buffer.from(secret).toString("base64")), { mode: 0o600 });
@@ -124,14 +124,14 @@ export function heldElsewhere(err: unknown): boolean {
 export type KeyState = { kind: "unregistered" } | { kind: "registered" } | { kind: "waiting"; why: string; card?: string } | { kind: "refused"; why: string };
 
 /** What MOSS says while its new key waits on the engine's card, its earlier key lost (lane XC, xc-6b). */
-export const KEY_LOST_WORDS = "MOSS can't confirm your answers on this computer: its key was lost or changed. Approve the card on another of your devices, or run `moss device key reset moss` in a terminal.";
+export const KEY_LOST_WORDS = "MOSS can't confirm your answers on this environment: its key was lost or changed. Approve the card on another of your devices, or run `moss device key reset moss` in a terminal.";
 
 /** The one line MOSS's own drawing of the card about its new key shows in place of its buttons: MOSS can't answer that card itself
  *  (the key it would sign with is the one the card asks about), so it says where it can be answered. */
-export const OWN_KEY_CARD_WORDS = "MOSS can't answer this card: it is about MOSS's own key. Answer it in MOSS Code on this computer, on another of your devices, or run `moss device key reset moss` in a terminal.";
+export const OWN_KEY_CARD_WORDS = "MOSS can't answer this card: it is about MOSS's own key. Answer it in MOSS Code on this environment, on another of your devices, or run `moss device key reset moss` in a terminal.";
 
 /** What a press on any other card says while MOSS's new key waits on that card (MOSS answers nothing until it is accepted). */
-export const KEY_WAITING_PRESS_WORDS = "MOSS can answer cards again once its new key is accepted. Answer the card about MOSS's key in MOSS Code on this computer, on another of your devices, or run `moss device key reset moss` in a terminal";
+export const KEY_WAITING_PRESS_WORDS = "MOSS can answer cards again once its new key is accepted. Answer the card about MOSS's key in MOSS Code on this environment, on another of your devices, or run `moss device key reset moss` in a terminal";
 
 /** Whether `card` is the engine's card about MOSS's own new key, which MOSS can't answer: the card the engine named for the waiting key;
  *  or, before that name has come (the card can be drawn first) and while MOSS's key isn't registered, a card asking to accept a lost
@@ -225,7 +225,7 @@ export class ProgramAnswerKey {
           continue;
         }
         this.log("answer key: the engine holds another key for MOSS on this device");
-        this.setState({ kind: "refused", why: "The engine holds another answer key for MOSS on this computer." });
+        this.setState({ kind: "refused", why: "The engine holds another answer key for MOSS on this environment." });
         return this.stateValue;
       } catch (err) {
         const why = err instanceof RpcCallError ? `${err.code}: ${err.message}` : String(err);
@@ -235,7 +235,7 @@ export class ProgramAnswerKey {
         // served yet", a timeout, a closed connection) is tried again.
         if (heldElsewhere(err)) {
           this.log("answer key: the engine holds another key for MOSS on this device, and this one can't replace it");
-          this.setState({ kind: "refused", why: "The engine holds another answer key for MOSS on this computer, so MOSS can't answer cards here." });
+          this.setState({ kind: "refused", why: "The engine holds another answer key for MOSS on this environment, so MOSS can't answer cards here." });
           return this.stateValue;
         }
         if (err instanceof RpcCallError && err.code === -32602) {

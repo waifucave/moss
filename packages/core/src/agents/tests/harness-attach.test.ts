@@ -109,7 +109,7 @@ describe("the attach and detach results, for a harness", () => {
     return (name: string) => defs.find((d) => d.name === name)!;
   }
 
-  test("a harness's attach and detach results are their own text: this server's tools act on the attached computer, ALL its built-in tools (file tools too) stay on this one; a bot's and MOSS Code's results say nothing of the kind", async () => {
+  test("a harness's attach and detach results are their own text: this server's tools act on the attached environment, ALL its built-in tools (file tools too) stay on this one; a bot's and MOSS Code's results say nothing of the kind", async () => {
     const t = tools(true);
     expect(ATTACH_BUILTINS_CLAUSE).toBe("All your own built-in tools (shell, file reading and editing, search, images) still act where you run; this server's tools act in the attached environment, until you call attach_environment again.");
     expect(DETACH_BUILTINS_CLAUSE).toBe("Your own built-in tools act here too.");
@@ -164,15 +164,15 @@ describe("the one honest guard", () => {
     return recorded.filter((e) => e.type === "agent_tool_call");
   };
 
-  test("the word is `ran on this computer`, after the call's own title, within the title's bound; the other kinds and the group's own calls show nothing", async () => {
-    expect(OWN_CALL_NOTE).toBe("ran on this computer");
+  test("the word is `ran on this environment`, after the call's own title, within the title's bound; the other kinds and the group's own calls show nothing", async () => {
+    expect(OWN_CALL_NOTE).toBe("ran on this environment");
     const note = (c: { kind: string; title: string }) => (["execute", "edit", "delete", "move"].includes(c.kind) && !c.title.includes("mcp__moss_") ? OWN_CALL_NOTE : undefined);
     const rows = await run(driverWith(note, [
       { id: "1", kind: "execute", title: "cat /etc/hosts" }, { id: "2", kind: "read", title: "Read a.ts" },
       { id: "3", kind: "execute", title: `mcp__${SERVER}__exec_command` }, { id: "4", kind: "edit", title: "Edit " + "x".repeat(100) },
     ]));
     expect(rows.map((r) => r["displayTitle"])).toEqual([
-      "cat /etc/hosts — ran on this computer", undefined, undefined, expect.stringMatching(/^Edit x+… — ran on this computer$/),
+      "cat /etc/hosts — ran on this environment", undefined, undefined, expect.stringMatching(/^Edit x+… — ran on this environment$/),
     ]);
     expect((rows[3]!["displayTitle"] as string).length).toBeLessThanOrEqual(60);
   });
@@ -231,7 +231,7 @@ describe("through the manager", () => {
     expect(await wireOf(world, r.transcript)).not.toContain("Work meant for the attached environment goes through the MOSS tools");
   }, 60_000);
 
-  test("a harness's own execute call while the session is attached elsewhere shows `ran on this computer`; the same call when not attached shows nothing; a call of our server never shows it", async () => {
+  test("a harness's own execute call while the session is attached elsewhere shows `ran on this environment`; the same call when not attached shows nothing; a call of our server never shows it", async () => {
     const frames = [
       { sessionUpdate: "tool_call", toolCallId: "own", title: "cat /etc/hosts", kind: "execute", status: "pending", rawInput: {} },
       { sessionUpdate: "tool_call_update", toolCallId: "own", status: "completed" },
@@ -248,7 +248,7 @@ describe("through the manager", () => {
       world = undefined;
       return Object.fromEntries(calls.map((c) => [String(c["id"]), c["displayTitle"]]));
     };
-    expect(await titles("Beta")).toEqual({ own: "cat /etc/hosts — ran on this computer", ours: undefined });
+    expect(await titles("Beta")).toEqual({ own: "cat /etc/hosts — ran on this environment", ours: undefined });
     expect(await titles(undefined)).toEqual({ own: undefined, ours: undefined });
   }, 60_000);
 });

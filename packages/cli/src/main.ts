@@ -1927,7 +1927,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     poolFileAclArgs,
     createWindowsLockStore,
     WINFSP_BLOCK, winfspCliStep, ensureWinFsp, winfspSetupLine, winfspStatus,
-    dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
+    dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapTaskQueryArgs, parseReapTaskQuery, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
   const newGeneration = async () => (await import("node:crypto")).randomBytes(16).toString("hex");
@@ -2035,7 +2035,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       for (const spec of DCOM_SPECS) {
         const pol = await run([...dcomQueryArgs(DCOM_POLICY_KEY, spec.name)]);
         if (pol.code === 0 && parseRegValue(pol.out, spec.name) !== null) {
-          console.error(`sandbox setup refused: a group policy value ${spec.name} is in force and overrides the COM block MOSS needs; MOSS does not edit a policy value. Ask whoever manages this computer's policy to remove it.`);
+          console.error(`sandbox setup refused: a group policy value ${spec.name} is in force and overrides the COM block MOSS needs; MOSS does not edit a policy value. Ask whoever manages this environment's policy to remove it.`);
           process.exitCode = 1;
           return;
         }
@@ -2791,12 +2791,15 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         comReason = dcomProblem(comState, { policy, local });
       } catch (e) { comReason = `the COM block couldn't be checked (${e instanceof Error ? e.message : String(e)})`; }
       // The reap task (win-dcom.ts) must exist and be enabled, and the word file of the first account readable to the caller.
+      // The lookup is schtasks itself (parseReapTaskQuery): a task schtasks cannot find is missing, any other failed
+      // lookup (a timeout, the scheduler unreachable) is reported as the lookup failing, never as a missing task.
       let reapReason: string | null = null;
       try {
-        const st = await runS([...psEncodedArgs(`(Get-ScheduledTask -TaskName "${reapTaskName(ownerSid)}" -ErrorAction Stop).State`)]);
-        const state = st.out.trim().split(/\r?\n/).pop() ?? "";
-        if (st.code !== 0 || state === "") { if (elevatedHere) reapReason = "the reap task is missing; run `moss-core sandbox setup` again"; else unchecked.push("the reap task"); }
-        else if (/disabled/i.test(state)) reapReason = "the reap task is disabled; run `moss-core sandbox setup` again";
+        const st = await runS([...reapTaskQueryArgs(ownerSid)]);
+        const lookup = parseReapTaskQuery(st.code, st.out);
+        if (lookup.kind === "missing") { if (elevatedHere) reapReason = "the reap task is missing; run `moss-core sandbox setup` again"; else unchecked.push("the reap task"); }
+        else if (lookup.kind === "failed") { if (elevatedHere) reapReason = `the reap task couldn't be checked (${lookup.detail}); run \`moss-core sandbox setup\` again`; else unchecked.push("the reap task"); }
+        else if (lookup.kind === "disabled") reapReason = "the reap task is disabled; run `moss-core sandbox setup` again";
         else if (pool.length > 0) {
           const programDataR = await knownFolder("CommonApplicationData");
           if (programDataR !== null) {
@@ -2917,7 +2920,7 @@ if (import.meta.main) {
     // A test-marked build's own Linux fence stages (`fence/linux-fence-args.ts`: the sandbox shim and the bus relay, started by the engine with a
     // command's environment, which carries no test keychain) open no keychain and read no home of the engine's: its start check, which
     // refuses a process without the test's keychain file, is the engine's own and was already passed. Without this every fenced command of a
-    // test-marked engine (a peer's command, `cd home/<Computer>/…`) was refused as "did not report that it started".
+    // test-marked engine (a peer's command, `cd home/<Environment>/…`) was refused as "did not report that it started".
     const fenceStageStart = process.argv[2] === "__linux-sandbox-shim" || process.argv[2] === "__linux-bus-relay";
     const keychain = typeof __MOSS_TEST_BUILD__ === "string" ? (fenceStageStart ? undefined : testBuildStartRefusal(process.env, raw)) : (hookShimStart ? undefined : homeRefusal()) ?? testKeychainRefusal(process.env, raw);
     const refusal = (hookShimStart ? undefined : tlsEnvRefusal(process.env, undefined, raw)) ?? keychain ?? dyldRefusal(raw);
@@ -3602,6 +3605,13 @@ if (import.meta.main) {
     const { runTaskCommand } = await import("./task/cli");
     const call = v1CliCall("moss-task");
     process.exit(await runTaskCommand(argv.slice(1), {
+      watch: async session => {
+        const { watchTask } = await import("./task/watch");
+        const { openCliConnection } = await import("./v1-connection");
+        const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
+        if (!token) throw new Error("this terminal can't reach MOSS: its token isn't readable");
+        return watchTask(session, closed => openCliConnection(socketPath(), token, "moss-task", closed));
+      },
       call, log: (l) => console.log(l), error: (l) => console.error(l),
       readStdin: async () => await Bun.stdin.text(),
     }));
@@ -3613,7 +3623,7 @@ if (import.meta.main) {
     const nav = argv[1] === "open" || argv[1] === "where";
     const parsed = nav ? parseNavArgs(argv.slice(1)) : parseAppArgs(argv.slice(1));
     if (typeof parsed === "string") { console.error(parsed); process.exit(2); }
-    if (!(await endpointAnswers(socketPath()))) { console.error("MOSS isn't running on this computer: start it, then try again"); process.exit(1); }
+    if (!(await endpointAnswers(socketPath()))) { console.error("MOSS isn't running on this environment: start it, then try again"); process.exit(1); }
     const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
     if (!token) { console.error("this terminal can't reach MOSS: its token isn't readable"); process.exit(1); }
     process.exit(await runApp(argv.slice(1), {
@@ -3821,13 +3831,15 @@ if (import.meta.main) {
     const target = args[0];
     const text = args.slice(1).join(" ");
     if (!target || !text) { console.error("usage: moss send <sessionId|new> <text…>"); process.exit(1); }
-    const c = await connect("cli-send");
-    let sessionId: string;
     if (target === "new") {
-      // `createSession` here passes no `mode` — the daemon defaults that to code (absent = code,
-      // the R-slice convention), so `send new` always creates a code session. No gate needed.
-      sessionId = (await c.createSession("global")).sessionId;
-    } else {
+      const { runTaskCommand } = await import("./task/cli");
+      process.exit(await runTaskCommand(["start", "--agent", "moss-code", "--folder", ".", "-"], {
+        call: v1CliCall("moss-task"), local: true, readStdin: async () => text, log: console.log, error: console.error,
+      }));
+    }
+    const c = await connect("cli-send");
+    const sessionId = target;
+    {
       // Plan-immunity Task 2: CLIENT-side mode gate (product-surface rule among same-user local
       // clients, NOT a security boundary — the daemon-side gate is reserved for the remote role;
       // see session-mode.ts's file doc). `attach`/`send` don't otherwise learn `mode`, so look the
@@ -3835,7 +3847,6 @@ if (import.meta.main) {
       const { sessions } = (await c.listSessions()) as { sessions: Array<{ sessionId: string; mode?: string }> };
       const check = checkCodeSession(sessions, target);
       if (!check.ok) { console.error(check.message); c.close(); process.exit(1); }
-      sessionId = target;
     }
     await c.attach(sessionId);
     await c.send(sessionId, text);
@@ -4135,7 +4146,7 @@ if (import.meta.main) {
     };
     const args = process.argv.slice(3);
     if (args.length === 0 || !["pair", "list", "revoke", "main", "folders", "key", "relay", "rename"].includes(args[0]!)) emit({ code: 2, output: dcli.DEVICE_USAGE });
-    if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this computer: start it, then try again" });
+    if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this environment: start it, then try again" });
     const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
     if (!token) emit({ code: 1, output: "this terminal can't reach MOSS: its token isn't readable" });
     const conn = await dcli.openDeviceConn(socketPath(), token!);
@@ -4178,7 +4189,7 @@ if (import.meta.main) {
       const CHANGES = ["install", "wrap", "enable", "disable", "remove", "update", "pin", "unpin", "restart", "index", "info"];
       if (sub === "list" || sub === "dev" || sub === "logs" || (sub !== undefined && CHANGES.includes(sub))) {
         // The running daemon, as the CLI: never one this command starts.
-        if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this computer: start it, then try again" });
+        if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this environment: start it, then try again" });
         const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
         if (!token) emit({ code: 1, output: "this terminal can't reach MOSS: its token isn't readable" });
         const call = (method: string, params: unknown) => mossCall(socketPath(), { role: "cli", token: token!, clientName: "moss-plugin" }, method, params, 15_000);
@@ -4668,8 +4679,8 @@ if (import.meta.main) {
   trust <dir> [--list] | trust list | trust remove <path>
   skills                                          list discovered skills for this directory
   mcp | mcp serve                              list MCP servers or serve MOSS over stdio
-  device pair [--join] | list | revoke <name>   pair this computer from its terminal (you type the four words), list or remove devices
-  device main [set <name>]                     which computer is the main one; make one the main (this one at once, another on its card)
+  device pair [--join] | list | revoke <name>   pair this environment from its terminal (you type the four words), list or remove devices
+  device main [set <name>]                     which environment is the main one; make one the main (this one at once, another on its card)
   device rename <name> <new-name> | folders [clear <folder>]
   device relay get | relay set n0 | relay set off | relay set custom <https-url>
   settings [list] | get <id> | set <id> <value> | choices <list>  [--on <environment>]   the Settings pages' entries, here or on another environment

@@ -70,7 +70,7 @@ test("the core's updates name the phones they are for: a bot's to MOSS, a coding
   }
 });
 
-test("a computer that knows no phones, and a plugin's notice, name none: a notifier wakes every phone", async () => {
+test("an environment that knows no phones, and a plugin's notice, name none: a notifier wakes every phone", async () => {
   const none = world(undefined);
   none.service.core({ kind: "card", bot: "luna", session: "b_luna" });
   await none.settle();

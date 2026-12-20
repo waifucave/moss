@@ -3,7 +3,7 @@
 // account and devices, appearance and notifications, plugins with their states, OKs and logs, and each
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
-import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
 import { Component, createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
@@ -27,7 +27,7 @@ const INDEX: Record<SettingsSection, string[]> = {
   account: [S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything],
   keys: [S.keysAdd, S.keysFind, "key", "sign in"],
   devices: [S.devices, "attach", "environments"],
-  appearance: [S.theme, S.themePlugin, S.textSize, S.language],
+  appearance: [S.shard, S.theme, S.themePlugin, S.textSize, S.language],
   notifications: [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds],
   plugins: [S.plugins, S.pluginManager, S.pluginLogs],
   tools: [S.toolsTitle, S.toolAllow, S.toolDeny],
@@ -287,13 +287,13 @@ function QrPicture({ text, label }: { text: string; label: string }) {
 const clock = (ms: number): string => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
 /** Pairing a device without an account (§8.1): show a code here (and a picture of it for a phone), or enter the other device's. The
- *  four words are never on this page: once another device is in, the engine raises a sealed card that draws them, and the person
- *  compares them with the other screen and presses it there. */
+ *  joining screen shows the words to compare with the host's sealed card. */
 function Pairing({ props }: { props: SettingsModalProps }) {
   const [code, setCode] = useState("");
   // The QR is a link the phone's own Camera can open, in the app the person picks (the code itself doesn't say which).
   const [phoneApp, setPhoneApp] = useState<PairApp>("moss");
   const p = props.pairing;
+  const joining = props.item === "setup-join";
   // The code's own clock: it stops working at its expiry whether or not the engine has said so.
   const [now, setNow] = useState(() => Date.now());
   const ticking = p !== undefined && p.ended === undefined && p.checking !== true && p.expiresAt !== undefined && p.expiresAt > 0;
@@ -306,12 +306,13 @@ function Pairing({ props }: { props: SettingsModalProps }) {
   const lapsed = ticking && p!.expiresAt! <= now;
   return (
     <section className="cl-settings__pairing" aria-label={S.pairTitle}>
-      <h3 className="cl-settings__subhead">{S.pairTitle}</h3>
+      <h3 className="cl-settings__subhead">{joining ? "Join your environments" : S.pairTitle}</h3>
+      {joining && <p className="cl-settings__note">Bots, eligible keys and supported sign-ins sync. Folders, agents and approval levels stay on each environment. Compare all four words. Only the other environment can confirm.</p>}
       {!p ? (
         <>
-          <p className="cl-settings__note">{S.pairDetail}</p>
+          <p className="cl-settings__note">{joining ? "Enter the code from Devices on your other environment." : S.pairDetail}</p>
           <div className="cl-settings__control cl-settings__pair-row">
-            {props.onPairBegin && (
+            {!joining && props.onPairBegin && (
               <button type="button" className="cl-settings__button" onClick={props.onPairBegin}>
                 {S.pairBegin}
               </button>
@@ -321,10 +322,10 @@ function Pairing({ props }: { props: SettingsModalProps }) {
                 className="cl-settings__control"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (code.trim()) props.onPairJoin?.(code.trim());
+                  if (code.trim()) { props.onPairJoin?.(code.trim()); setCode(""); }
                 }}
               >
-                <input className="cl-settings__input" aria-label={S.pairJoinLabel} placeholder={S.pairJoinLabel} value={code} onChange={(e) => setCode(e.target.value)} />
+                <input type="password" autoComplete="off" maxLength={4096} className="cl-settings__input" aria-label={S.pairJoinLabel} placeholder={S.pairJoinLabel} value={code} onChange={(e) => setCode(e.target.value)} />
                 <button type="submit" className="cl-settings__button" disabled={code.trim() === ""}>
                   {S.pairJoin}
                 </button>
@@ -336,6 +337,8 @@ function Pairing({ props }: { props: SettingsModalProps }) {
         <div className="cl-settings__pair" role="status">
           {p.ended !== undefined ? (
             <p className="cl-settings__note">{p.ended}</p>
+          ) : p.joining ? (
+            <p className="cl-settings__note" data-pairing-step="joining">{S.pairWaitingHost(p.peerName)}<br /><strong>{p.words?.join(" ")}</strong></p>
           ) : p.checking ? (
             <p className="cl-settings__note" data-pairing-step="card">{S.pairWaitingCard(p.peerName)}</p>
           ) : lapsed ? (
@@ -617,12 +620,28 @@ function Page({ props }: { props: SettingsModalProps }) {
     case "appearance":
       return (
         <>
+          {props.shard && <Row label={S.shard} help={S.shardHelp} mark={marks(props.item, "appearance.shard")}>
+            <ShardProvider value={props.shard.value}><SessionShard size={32} calm /></ShardProvider>
+            <button type="button" className="cl-settings__button" onClick={props.onEditShard}>{S.editShard}</button>
+          </Row>}
           <Row label={S.theme}>
             <Choice label={S.theme} value={values.appearance.theme} options={["light", "dark", "system"] as const} labels={S.themes} onChange={(v) => onChange("appearance.theme", v)} />
           </Row>
           {props.hideRows?.includes("themePlugin") ? null : (
             <Row stacked label={S.themePlugin} help={S.themePluginDetail}>
               <Choice wrap label={S.themePlugin} value={values.theme} options={values.themes.map((t) => t.id)} labels={Object.fromEntries(values.themes.map((t) => [t.id, t.name]))} onChange={(v) => onChange("theme", v)} />
+            </Row>
+          )}
+          {props.hideRows?.includes("appIcon") ? null : (
+            <Row label={S.appIcon} help={S.appIconDetail}>
+              <Choice
+                label={S.appIcon}
+                value={values.appearance.appIcon ?? "auto"}
+                options={["auto", "1", "2", "3", "4", "5", "6"] as const}
+                labels={S.appIcons}
+                onChange={(v) => onChange("appearance.appIcon", v)}
+                path="appearance.appIcon"
+              />
             </Row>
           )}
           {props.hideRows?.includes("textSize") ? null : (
@@ -718,8 +737,8 @@ function Page({ props }: { props: SettingsModalProps }) {
                   <span className="cl-settings__level" data-level={l.level}>{name(l.level)}</span>
                 )}
                 {props.onWatchScreen && !l.here ? (
-                  <button type="button" className="cl-settings__button" data-watch-screen aria-label={S.watchScreenOf(l.computer)} onClick={() => props.onWatchScreen?.(l.computer)}>
-                    {S.watchScreen}
+                  <button type="button" className="cl-settings__button" data-watch-screen disabled={!!l.screenUnavailable} aria-label={l.screenUnavailable ? `${l.computer} — ${l.screenUnavailable}` : S.watchScreenOf(l.computer)} onClick={() => props.onWatchScreen?.(l.computer)}>
+                    {l.screenUnavailable ?? S.watchScreen}
                   </button>
                 ) : null}
               </Row>
@@ -732,8 +751,9 @@ function Page({ props }: { props: SettingsModalProps }) {
         <>
           <h3 className="cl-settings__subhead">{S.devices}</h3>
           <p className="cl-settings__note">{S.devicesDetail}</p>
+          {values.botsRun && <p className="cl-settings__note" role="status">{values.botsRun}</p>}
           {values.devices.map((d) => (
-            <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words))].filter(Boolean).join(" · ")}>
+            <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], ...(d.apps ?? []).map((app) => app === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words))].filter(Boolean).join(" · ")}>
               {d.kind === "computer" && !d.main && props.onMakeMain && (
                 <button type="button" className="cl-settings__button" aria-label={S.makeMain(d.name)} onClick={() => props.onMakeMain?.(d.id)}>
                   {S.makeMainLabel}
@@ -781,10 +801,18 @@ export function SettingsModal(props: SettingsModalProps) {
   const among = props.sections ?? SECTIONS.filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
   // The chosen section is kept by its id; one this app does not list (yet) shows the first section meanwhile, never an empty page.
   const section = (among as readonly string[]).includes(asked) || (props.extraSections ?? []).some((x) => x.id === asked) ? asked : (among[0] ?? asked);
+  const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLElement>(null);
-  useEffect(() => search.current?.focus(), []);
+  const editor = useRef<HTMLDivElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (editing) editor.current?.querySelector("button")?.focus();
+    else if (wasEditing.current) page.current?.querySelector<HTMLButtonElement>('[data-item="appearance.shard"] button.cl-settings__button')?.focus();
+    else search.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   // The marked row is brought into view once per section and item; its rows may arrive after the page, so this looks
   // again on each render until the row is there.
   const shownItem = useRef<string | undefined>(undefined);
@@ -813,6 +841,40 @@ export function SettingsModal(props: SettingsModalProps) {
     }),
     ...extras.map((x) => ({ id: x.id, title: x.title, icon: x.icon ?? <IconPlugin /> })),
   ];
+  // Keep the pairing page in its original capability-bearing frame. Only the
+  // guide's entry omits the Settings navigation. Cards still render above it.
+  if (section === "devices" && props.item === "setup-join" && props.onPairJoin) {
+    return <section className="cl-settings cl-settings__join" role="dialog" aria-modal="true" aria-label="Join your environments">
+      {props.cards}
+      <SessionShard size={70} mood={props.pairing?.joining ? "working" : "idle"} />
+      <Pairing props={props} />
+      {props.failure && <p role="alert">{props.failure}</p>}
+      <div className="cl-settings__control">
+        {!props.pairing && <button type="button" className="cl-settings__button" onClick={onClose}>Skip for now</button>}
+        {props.onOpenSetup && (!props.pairing || props.pairing.ended !== undefined) &&
+          <button type="button" className="cl-settings__button" onClick={props.onOpenSetup}>
+            {props.pairing?.ended === S.pairDone ? "Review this environment’s setup" : "Set up separately"}
+          </button>}
+      </div>
+    </section>;
+  }
+  if (editing && props.shard) {
+    const { value, save } = props.shard;
+    return <div ref={editor} className="cl-settings" role="dialog" aria-modal="true" aria-label="Your shard"
+      style={{ overflow: "auto", padding: 24 }} onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          if (!e.currentTarget.querySelector("fieldset:disabled")) setEditing(false);
+        }
+      }}>
+      {props.cards}
+      <small>Settings　 /　 MOSS Code</small>
+      <ShardCreator value={value} onCancel={() => setEditing(false)} onSave={async (design) => {
+        await save(design);
+        setEditing(false);
+      }} />
+    </div>;
+  }
   return (
     <SettingsFrame
       title={S.title}
@@ -843,10 +905,9 @@ export function SettingsModal(props: SettingsModalProps) {
       {props.failure !== undefined && <p role="alert" className="cl-settings__failure">{props.failure}</p>}
       <Saves.Provider value={props.saves ?? { busy: new Set(), failed: new Set() }}>
         <PageBoundary key={section}>
-          <Page props={section === asked ? props : { ...props, section }} />
+          <Page props={{ ...props, section, onEditShard: () => setEditing(true) }} />
         </PageBoundary>
       </Saves.Provider>
     </SettingsFrame>
   );
 }
-

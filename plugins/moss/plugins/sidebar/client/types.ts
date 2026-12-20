@@ -1,6 +1,6 @@
 // The sidebar's props contract: plain data and callbacks the host routes back (spec §5.5).
 import type { ReactNode } from "react";
-import type { ShardMood } from "@waifucave/moss-plugin-sdk/ui";
+import type { AgentMarkProps, ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 
 /** What `main` shows (the shell's `main` spot is keyed by these routes, spec §5.5). */
 export type SidebarRoute =
@@ -79,6 +79,7 @@ export interface SidebarSession {
   /** What waits for the user in it (lane B's `SessionView.needsYou`). */
   needsYou?: NeedsYou;
   backend?: string;
+  look?: AgentMarkProps["backend"];
   computer?: string;
 }
 

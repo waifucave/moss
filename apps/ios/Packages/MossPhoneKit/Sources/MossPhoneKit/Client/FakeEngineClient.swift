@@ -11,6 +11,11 @@ public actor FakeEngineClient: EngineClient {
         case idle
         /// Paired, and nothing waits for the person (no cards): the plain list.
         case quiet
+        case codeLayout
+        case replyFiles
+        case paleRail
+        case seenSpacing
+        case headerFade
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         /// Not paired yet.
@@ -137,9 +142,11 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var failNext: Failure?
     public func setFail(_ f: Failure?) { failNext = f }
 
-    public init(scenario: Scenario = .idle, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
+    private let waitForComputer: Bool
+    public init(scenario: Scenario = .idle, waitForComputer: Bool = false, previewGlow: Bool = false, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
         self.clock = clock
         self.scenario = scenario
+        self.waitForComputer = waitForComputer
         botList = SampleData.bots
         summaryList = SampleData.summaries
         sessionList = SampleData.sessions
@@ -147,7 +154,67 @@ public actor FakeEngineClient: EngineClient {
         for bot in SampleData.bots { conversations[bot.mainSession] = SampleData.conversation(for: bot.id) }
         conversations["s_alpha"] = SampleData.conversation(for: "alpha")
         for s in SampleData.sessions { conversations[s.id] = SampleData.sessionMessages(for: s.id) }
+        if previewGlow, let i = settingsEnvironments[0].entries.firstIndex(where: { $0.id == "bot:alpha.material" }) {
+            settingsEnvironments[0].entries[i].value = .text("glow")
+            botList[0].face?.material = "glow"
+        }
         switch scenario {
+        case .paleRail:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            if let i = botList.firstIndex(where: { $0.id == "juniper" }) {
+                botList[i].face = BotFaceSpec(shape: "tile", color: "#FAFAF8", eyes: "round", seed: 70)
+            }
+        case .seenSpacing:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            let rows = [
+                ChatMessage(id: "seen1", role: .user, text: "Save the outline", at: SampleData.now - 6000, delivery: .taken),
+                ChatMessage(id: "seen2", role: .user, text: "Keep both drafts", at: SampleData.now - 5000, device: "Laptop", delivery: .taken),
+                ChatMessage(id: "seen3", role: .bot, text: "Done.", at: SampleData.now - 4000),
+                ChatMessage(id: "seen4", role: .bot, text: "I put the drafts in the project folder so you can compare them before the meeting.", at: SampleData.now - 3000),
+                ChatMessage(id: "seen5", role: .user, text: "Can you also save a copy of the shorter introduction alongside the original?", at: SampleData.now - 2000, delivery: .taken),
+                ChatMessage(id: "seen6", role: .bot, text: "Both introductions are in the folder.", at: SampleData.now - 1000)
+            ]
+            conversations["s_alpha"] = rows
+            conversations["c1"] = rows.map { row in
+                var copy = row
+                if copy.role == .bot { copy.role = .agent }
+                return copy
+            }
+        case .headerFade:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = [
+                ChatMessage(id: "header", role: .user, text: String(repeating: "A line of text.\n", count: 60), at: SampleData.now)
+            ]
+        case .replyFiles:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = [
+                ChatMessage(id: "s_alpha#1", role: .bot, text: "", at: SampleData.now - 2000,
+                            files: [ChatReplyFile(n: 0, name: "Notes.txt", picture: false, state: "ok")]),
+                ChatMessage(id: "s_alpha#2", role: .bot, text: "", at: SampleData.now - 1000,
+                            files: [ChatReplyFile(n: 0, name: "Sketch.png", picture: true, state: "too_large")])
+            ]
+        case .codeLayout:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["c1"] = SampleData.codeReview
+            efforts["c1"] = "medium"
+            if let i = sessionList.firstIndex(where: { $0.id == "c1" }) {
+                sessionList[i].title = "Check the changes to the folder picker and session list"
+                // Exercise Speed with an existing offered variant and its base.
+                let backend = "moss-code"
+                if let base = SampleData.options(for: backend).models.compactMap({ $0.variantOf?.model }).first {
+                    sessionList[i].backend = backend
+                    sessionList[i].model = base
+                }
+                sessionList[i].status = .idle
+            }
+            if let i = sessionList.firstIndex(where: { $0.id == "c5" }) {
+                sessionList[i].computer = "Notebook"
+                sessionList[i].status = .prompting
+            }
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -473,7 +540,7 @@ public actor FakeEngineClient: EngineClient {
         return PairingProposal(pairingId: "pair_\(pairingDials)", computer: name, words: ["maple", "orbit", "velvet", "canyon"])
     }
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
-        if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
+        if waitForComputer || scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
         if let f = failNext { failNext = nil; throw f }
         saveActiveToRecord()
         let isFirst = hostOrder.isEmpty
@@ -516,6 +583,13 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Bots
 
+    public func routines(bot: String) async throws -> [PhoneRoutine] {
+        try await maybeFail()
+        guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return [] }
+        return [PhoneRoutine(id: "morning", bot: bot, name: "Morning summary", state: "active", triggers: [.init(summary: "Every day at 9 AM")]),
+                PhoneRoutine(id: "weekly", bot: bot, name: "Weekly review", state: "paused", triggers: [.init(summary: "Fridays at 4 PM")])]
+    }
+
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }
     public func botSummaries() async throws -> [BotSummary] { try await maybeFail(); return summaryList }
     public func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage {
@@ -544,6 +618,20 @@ public actor FakeEngineClient: EngineClient {
     }
 
     // MARK: Sessions
+
+    public func sessionConnections() async throws -> [SessionConnection] {
+        guard scenario == .tabBar else { return [] }
+        return [SessionConnection(from: .init(session: "c1"), to: .init(session: "c2")),
+                SessionConnection(from: .init(session: "c2"), to: .init(session: "c5"))]
+    }
+
+    public func environmentStates() async throws -> [CodeEnvironment] {
+        guard let paired else { return [] }
+        if scenario == .codeLayout {
+            return [CodeEnvironment(name: paired.name, state: "online"), CodeEnvironment(name: "Notebook", state: "online")]
+        }
+        return [CodeEnvironment(name: paired.name, state: connection == .connected ? "online" : "offline")]
+    }
 
     public func sessions() async throws -> [SessionRow] { try await maybeFail(); return sessionList }
     public func history(session: String, before: Int64?, limit: Int) async throws -> MessagePage {
@@ -606,7 +694,7 @@ public actor FakeEngineClient: EngineClient {
                                    efforts: item.efforts, variantOf: item.variantOf,
                                    shortName: grouped && usual ? item.name : nil, usual: grouped ? usual : nil)
             }
-            let modes = grouped ? ["Work", "Plan"].map {
+            let modes = (grouped || (scenario == .codeLayout && session == "c1")) ? ["Work", "Plan"].map {
                 ComposerMode(option: "mode", id: $0, name: $0, selected: $0 == (selectedModes[session] ?? "Work"))
             } : []
             let current = models[session] ?? row?.model ?? choices.first?.id
@@ -645,6 +733,14 @@ public actor FakeEngineClient: EngineClient {
         let path = "staged/\(session)/\(name)"
         stagedFiles.append(path)
         return StagedFile(path: path, name: name, size: Int64(data.count))
+    }
+    /// Bytes a test stages for `replyFile`, keyed `"session#seq#n"`.
+    public var replyFileBytes: [String: Data] = [:]
+    public private(set) var replyFileRequests: [(session: String, seq: Int64, n: Int)] = []
+    public func replyFile(session: String, seq: Int64, n: Int) async throws -> Data {
+        try await maybeFail()
+        replyFileRequests.append((session, seq, n))
+        return replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8)
     }
     public private(set) var botsCreated: [(name: String, model: String?)] = []
     public func newBotOptions() async throws -> NewBotOptions {
@@ -1040,6 +1136,17 @@ public actor FakeEngineClient: EngineClient {
             }
         case .yes:
             break
+        }
+        if case .bot(let botID) = entry.belongs, case .text(let text) = value,
+           let i = botList.firstIndex(where: { $0.id == botID }) {
+            let key = String(id.dropFirst("bot:\(botID).".count))
+            if BotLook.traits.contains(key) {
+                guard entry.choices?.contains(where: { $0.value == value }) == true else { throw SettingsRefused(words: "Unknown choice") }
+                botList[i].face = BotLook.updated(botList[i].face, key: key, value: text)
+            } else if key == "name" {
+                botList[i].name = text
+            }
+            emit(.botChanged(botList[i]))
         }
         settingsSetCalls.append((computer, id, value, confirmed))
         let nowMs = clock()

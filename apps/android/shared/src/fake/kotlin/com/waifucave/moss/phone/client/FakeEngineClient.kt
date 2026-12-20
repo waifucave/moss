@@ -121,7 +121,23 @@ class FakeEngineClient(
     private val sessionList = SampleData.sessions.toMutableList()
     private var cardList = SampleData.cards.toMutableList()
     private var noticeList = emptyList<EngineNotice>()
-    private var settingsEnvironments = SampleData.settingsEnvironments.toMutableList()
+    private fun trait(key: String, vararg choices: String) = SettingsEntry("bot:alpha.$key", "bot:alpha", "Alpha: $key",
+        apps = listOf("moss"), kind = "choice", choices = choices.map { SettingChoice(SettingValue.Text(it), it.replaceFirstChar { c -> c.uppercase() }) },
+        value = SettingValue.Text(choices.first()), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes)
+    private var settingsEnvironments = SampleData.settingsEnvironments.map { env ->
+        if (scenario != Scenario.quiet || !env.isSelf) env else env.copy(entries = env.entries + listOf(
+            SettingsEntry("plugin:moss/shell.appearance.shard", "appearance", "Shard", apps = listOf("moss-code"), kind = "text",
+                value = SettingValue.Text("session-5"), belongs = SettingBelongs.Person, change = SettingChange.yes),
+            SettingsEntry("bot:alpha.name", "bot:alpha", "Alpha: name", apps = listOf("moss"), kind = "text",
+                value = SettingValue.Text("Alpha"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
+            trait("shape", "drop", "ball", "dome", "tile"),
+            trait("color", "coral", "mint", "gold", "violet"),
+            trait("eyes", "round", "tall", "dot", "calm"),
+            trait("temper", "steady", "restless", "slow", "bright"),
+            trait("material", "flat", "glow", "clay", "glass", "fold"),
+            SettingsEntry("bot:alpha.model", "bot:alpha", "Alpha: model", apps = listOf("moss"), kind = "state",
+                value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha"))))
+    }.toMutableList()
     var offersSettingsList: Boolean = scenario != Scenario.olderSettings
     var refuseNextSetting: String? = null
     val settingsSetCalls = mutableListOf<SettingsSetCall>()
@@ -370,6 +386,7 @@ class FakeEngineClient(
     /** Tests: a live record as the engine sends it, changing nothing stored. */
     fun hear(session: String, m: ChatMessage) = emit(EngineEvent.Message(session, m))
     /** Tests: events went past before they were read (the core's `Lagged`). */
+    fun linkSessions(from: String, to: String) = emit(EngineEvent.SessionLink(from, to))
     fun missEvents() = emit(EngineEvent.EventsMissed)
 
     // Pairing
@@ -393,7 +410,11 @@ class FakeEngineClient(
         }
         return PairingProposal("pair_1", hostName, listOf("maple", "orbit", "velvet", "canyon"))
     }
+    var waitingForComputer = false
+    var confirmationCount = 0
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer {
+        confirmationCount++
+        if (waitingForComputer) awaitCancellation()
         if (scenario == Scenario.loading) awaitCancellation()
         failNext?.let { failNext = null; throw it }
         saveActiveHostSnapshot()
@@ -461,7 +482,25 @@ class FakeEngineClient(
 
     // Bots
 
-    override suspend fun bots(): List<Bot> { maybeFail(); return botList.toList() }
+    override suspend fun routines(bot: String): List<PhoneRoutine> {
+        maybeFail()
+        return listOf(
+            PhoneRoutine("morning", bot, "Morning brief", "active", listOf("Every weekday at 9:00"), SampleData.now + 23 * 3600000, lastRunAt = SampleData.now - 3600000),
+            PhoneRoutine("week", bot, "Weekly review", "paused", listOf("Every Friday at 17:00")),
+        )
+    }
+
+    override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)
+        botList.mapIndexed { i, bot -> BotActivity(bot.id, BotMood.entries[i % BotMood.entries.size], SampleData.now) }
+    else emptyList()
+
+    override suspend fun bots(): List<Bot> {
+        maybeFail()
+        return botList.map { bot ->
+            if (scenario == Scenario.multiHost && bot.id == "alpha")
+                bot.copy(face = bot.face?.copy(seed = 4294967295L)) else bot
+        }
+    }
     override suspend fun botSummaries(): List<BotSummary> { maybeFail(); return summaryList.toList() }
     override suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage {
         maybeFail()
@@ -536,6 +575,7 @@ class FakeEngineClient(
         }
         val nextEntries = list.entries.toMutableList()
         nextEntries[ei] = updated
+        if (entry.belongs is SettingBelongs.Bot) botList = botList.map { it.withLook(updated) }.toMutableList()
         settingsEnvironments[ci] = list.copy(entries = nextEntries, asOf = clock())
         emit(EngineEvent.SettingsChanged(computer, listOf(id)))
         return updated
@@ -552,6 +592,15 @@ class FakeEngineClient(
     }
 
     // Sessions
+
+    override suspend fun codeDirectory(): CodeDirectory {
+        maybeFail()
+        val environments = sessionList.map { it.computer }.distinct().map { CodeEnvironment(it, if (it == SampleData.computerName) "online" else "offline") }
+        return CodeDirectory(environments, mapOf(
+            "c1" to SessionDetail("bot", "alpha", "high", listOf(AgentRow("check", "Check the fixtures", "running"))),
+            "c2" to SessionDetail("session", "c1", "medium", emptyList())),
+            listOf("c2" to "c3", "c4" to "c5"), linksAvailable = true)
+    }
 
     override suspend fun sessions(): List<SessionRow> { maybeFail(); return sessionList.toList() }
     override suspend fun history(session: String, before: Long?, limit: Int): MessagePage {
@@ -637,6 +686,14 @@ class FakeEngineClient(
         val path = "staged/$session/$name"
         stagedFiles.add(path)
         return StagedFile(path, name, data.size.toLong())
+    }
+    /** Bytes a test stages for `replyFile`, keyed `"session#seq#n"`. */
+    val replyFileBytes = mutableMapOf<String, ByteArray>()
+    val replyFileRequests = mutableListOf<Triple<String, Long, Int>>()
+    override suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray {
+        maybeFail()
+        replyFileRequests.add(Triple(session, seq, n))
+        return replyFileBytes["$session#$seq#$n"] ?: "file $n".toByteArray()
     }
     val botsCreated = mutableListOf<Pair<String, String?>>().also { list ->
         if (scenario == Scenario.botLimit) repeat(BOTS_PER_DAY) { list.add("Earlier $it" to null) }
@@ -776,6 +833,11 @@ class FakeEngineClient(
     /** The status line a subject shows now, as the first `events()` snapshot would tell it. */
     fun statusLine(session: String): String? = statusLines[session]
 
+    fun startTurn(session: String) {
+        statusLines[session] = "Working"
+        emit(EngineEvent.StatusLine(session, "Working"))
+    }
+
     /** Ends the running turn of a session with a reply. */
     fun finishTurn(session: String, reply: String = "Understood. I will take care of it.") {
         statusLines.remove(session)
@@ -888,7 +950,7 @@ class FakeEngineClient(
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
         return if (scenario == Scenario.screenShare) ComputerDisplays(screens.displays)
-        else ComputerDisplays(emptyList(), "screen control is not on this computer yet")
+        else ComputerDisplays(emptyList(), "screen control is not on this environment yet")
     }
     override suspend fun watchScreen(display: Long): ScreenWatching {
         if (!screens.offered) throw ScreenNotOffered()

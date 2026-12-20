@@ -44,7 +44,7 @@ function setup(frontmatter: string, extra: { watchSleep?: (onWake: () => void) =
 const ID = "r_wakewake";
 const hourly = (missed: "skip" | "run-once") => `id: ${ID}\nmissed: ${missed}\ntriggers:\n  - schedule: every 1h`;
 
-describe("a routine's schedule after the computer sleeps", () => {
+describe("a routine's schedule after the environment sleeps", () => {
   test("wake: a skip routine whose time passed during the sleep does not run and is recorded missed", async () => {
     const t = setup(hourly("skip"));
     await t.engine.start();

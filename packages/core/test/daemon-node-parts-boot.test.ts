@@ -167,8 +167,8 @@ async function pair(a: DeviceLinks, b: DeviceLinks): Promise<void> {
   await waitFor("the pair", () => a.registry.pairWith(b.key.id)?.registeredAt !== undefined && b.registry.group() !== undefined);
 }
 
-describe("the daemon's safety reviewer for another computer's calls", () => {
-  test("a paired computer's write at ask-risky runs past the reviewer; unsafe, or a reviewer that fails, needs the user's answer", async () => {
+describe("the daemon's safety reviewer for another environment's calls", () => {
+  test("a paired environment's write at ask-risky runs past the reviewer; unsafe, or a reviewer that fails, needs the user's answer", async () => {
     const hs = startFakeHandshake();
     stops.push(() => hs.stop());
     const net = new MemoryNetwork();

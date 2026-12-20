@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Screen",
-  "description": "Watch and drive the screen of another of your computers: a picker of your computers and their displays, then the live view.",
+  "description": "Watch and drive the screen of another of your environments: a picker of your environments and their displays, then the live view.",
   "engines": {
     "moss": "^1.0.0"
   },

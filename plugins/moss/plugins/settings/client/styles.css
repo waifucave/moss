@@ -753,3 +753,19 @@
 .cl-settings__cards { padding: var(--moss-space-m) var(--moss-space-l); border-bottom: var(--moss-line-width) solid var(--moss-color-hairline); display: flex; flex-direction: column; gap: var(--moss-space-m); flex: none; max-height: 60%; overflow-y: auto }
 .cl-settings__card { display: flex; flex-direction: column; gap: var(--moss-space-s); max-width: 520px }
 .cl-settings__card-buttons { display: flex; flex-wrap: wrap; gap: var(--moss-space-s); justify-content: flex-end }
+
+.cl-settings.cl-settings__join {
+  width: min(100%, 480px);
+  height: auto;
+  max-height: 100%;
+  overflow: auto;
+  padding: var(--moss-space-l);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--moss-space-m);
+}
+.cl-settings__join .cl-settings__control { flex-wrap: wrap; }
+.cl-settings__join .cl-settings__input { min-width: 0; }
+.cl-settings.cl-settings__join { height:min(520px,100%); }
+.cl-settings__join .cl-settings__pairing { flex:1; overflow:auto; }

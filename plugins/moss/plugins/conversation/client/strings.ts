@@ -29,6 +29,8 @@ export const S = {
   botSaid: (bot: string) => `${bot}`,
   you: "You",
   openAttachment: (name: string) => `Open ${name}`,
+  showInFolder: "Show in folder",
+  fileNotFound: "not found",
   arrivedLate: "arrived late",
   interrupted: "Interrupted",
   copy: "Copy",

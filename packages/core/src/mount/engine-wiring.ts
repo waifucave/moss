@@ -101,7 +101,7 @@ export function mountWiring(o: MountWiringOptions): MountWiring {
   const runtime = o.runtime ?? REQUIRED_WINTER_AGENT_SDK;
   const callOf = (session: string, signal?: AbortSignal, ask?: GrantAsk): TreeCallOptions => {
     const c = o.callerOf(session);
-    if (c === undefined) throw new ContractError("closed", "that session isn't running on this computer");
+    if (c === undefined) throw new ContractError("closed", "that session isn't running on this environment");
     return { as: c.as, ...(c.level === undefined ? {} : { level: c.level }), ...(signal === undefined ? {} : { signal }), ...(ask?.origin === undefined ? {} : { origin: ask.origin }), ...(ask?.afterAnswer === undefined ? {} : { afterAnswer: ask.afterAnswer }) };
   };
   // The holder each live grant was settled on, by its id, for `tree.ungrant` (a grant always ends where it began).

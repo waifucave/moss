@@ -35,3 +35,18 @@ describe("a surface part's requests to its window", () => {
     expect(sent).toHaveLength(1);
   });
 });
+
+test("the strip grows into a whole clickable card before the next paint", async () => {
+  const sent: unknown[] = [];
+  const host = coalesced(p => sent.push(p));
+  host.setWindow({ visible: true });
+  host.setInteractiveRegions(rect(280, 32));
+  await Promise.resolve();
+  const bounds = { x: 5, y: 0, width: 400, height: 246 };
+  const regions = [{ x: 60, y: 0, width: 280, height: 32 }, { x: 0, y: 42, width: 400, height: 204 }];
+  host.setWindow({ visible: true, bounds });
+  host.setInteractiveRegions(regions);
+  await Promise.resolve();
+  expect(sent.at(-1)).toEqual({ visible: true, bounds, regions });
+  host.dispose();
+});

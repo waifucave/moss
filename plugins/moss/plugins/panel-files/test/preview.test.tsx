@@ -22,7 +22,7 @@ function mount(fillers: UiEntry[]) {
   const api = fakeApi({
     sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined,  get: async () => CODE },
     files: fakeFiles({
-      list: async () => [stat("logo.png"), stat("notes.txt"), stat("report.docx"), stat("sheet.xlsx")],
+      list: async () => [stat("logo.png"), stat("notes.txt"), stat("report.docx"), stat("sheet.xlsx"), stat("figure.GLB")],
       readText: async (path) => { reads.push(path); return "some notes"; },
       grep: async () => ({ matches: [], truncated: false }),
       watch: async () => () => undefined,
@@ -49,6 +49,18 @@ describe("file.preview in the files panel", () => {
       "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.spreadsheet", "application/vnd.oasis.opendocument.presentation",
       "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint", "application/pdf",
     ]);
+  });
+
+  test("the eight scene formats reach model previews, including a GLB without a text read", async () => {
+    expect(["glb", "gltf", "vrm", "obj", "stl", "ply", "fbx", "usdz"].map((ext) => previewTypeOf(`a.${ext}`))).toEqual([
+      "model/gltf-binary", "model/gltf+json", "model/vrm", "model/obj", "model/stl", "model/ply", "model/fbx", "model/vnd.usdz+zip",
+    ]);
+    const reads = mount([filler("model/*")]);
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("treeitem", { name: "figure.GLB" }));
+    await act(() => settle());
+    expect(screen.getByLabelText(`Preview of ${ROOT}/figure.GLB`).textContent).toContain("figure.GLB (model/gltf-binary)");
+    expect(reads).toEqual([]);
   });
 
   test("a .docx is drawn by the part that fills its type, given its path and media type, with no text read", async () => {

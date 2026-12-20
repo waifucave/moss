@@ -336,7 +336,7 @@ describe("the one-time move: order, crashes, and the pairing tokens", () => {
     expect(m.size).toBe(0);
   });
 
-  test("no Secret Service at all (a headless computer): nothing to move, and nothing waits", async () => {
+  test("no Secret Service at all (a headless environment): nothing to move, and nothing waits", async () => {
     const h = home();
     // A vault that errors as libsecret does with no bus: the file's key goes to a key file, and the OS store is absent.
     const absent: Vault = {

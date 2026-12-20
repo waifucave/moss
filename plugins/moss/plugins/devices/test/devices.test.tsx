@@ -46,7 +46,7 @@ const DEVICES: DeviceView[] = [
 ];
 
 describe("the Devices tab's model", () => {
-  test("this device first, then the main, the computers online, the others online, then the offline, latest first", () => {
+  test("this device first, then the main, the environments online, the others online, then the offline, latest first", () => {
     expect(orderDevices(DEVICES).map((d) => d.id)).toEqual(["studio", "box", "laptop", "chrome", "phone", "old"]);
     const main = { ...DEVICES[1]!, isMain: true };
     expect(orderDevices([DEVICES[3]!, main, DEVICES[2]!]).map((d) => d.id)).toEqual(["studio", "laptop", "box"]);
@@ -65,8 +65,8 @@ describe("the Devices tab's model", () => {
 
   test("each row: what it is, how it is linked or when it was seen, its round trip under the pointer", () => {
     const rows = deviceRows(DEVICES, NOW);
-    expect(rows[0]).toEqual({ id: "studio", title: "Studio", side: "Computer · this device · main", state: "online", status: "Running", detail: null, quiet: false });
-    expect(rows.find((r) => r.id === "laptop")).toMatchObject({ side: "Computer", status: "Same network", detail: "3 ms round trip" });
+    expect(rows[0]).toEqual({ id: "studio", title: "Studio", side: "Environment · this device · main", state: "online", status: "Running", detail: null, quiet: false });
+    expect(rows.find((r) => r.id === "laptop")).toMatchObject({ side: "Environment", status: "Same network", detail: "3 ms round trip" });
     expect(rows.find((r) => r.id === "box")).toMatchObject({ side: "Server", status: "Through waifucave relay (slow)", detail: "48 ms round trip" });
     expect(rows.find((r) => r.id === "chrome")).toMatchObject({ side: "Browser", status: "Direct", detail: null });
     expect(rows.find((r) => r.id === "phone")).toMatchObject({ state: "offline", status: "Seen 3 h ago", detail: "Last linked through waifucave relay", quiet: true });

@@ -53,7 +53,7 @@ export function stop(): void {
 }
 
 function live(): WebLinkHost {
-  if (!host) throw new Error("the web companion is not running on this computer");
+  if (!host) throw new Error("the web companion is not running on this environment");
   return host;
 }
 

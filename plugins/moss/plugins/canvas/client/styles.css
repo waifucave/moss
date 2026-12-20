@@ -330,7 +330,6 @@
   animation-timeline: scroll(self inline);
 }
 
-.cv-shardwrap,
 .cv-markwrap {
   display: flex;
   flex: none;

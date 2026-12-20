@@ -7,6 +7,8 @@
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { addedLine, renewedNote, renewsLine } from "../../shared/key-origin-text";
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { MenuSettings } from "../MenuPanel";
+import type { MenuPreferences } from "../../shared/view";
 import { bridge } from "../bridge";
 import { ScreenCard } from "./ScreenCard";
 import { AttachRow, SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
@@ -41,7 +43,7 @@ export function settingsPlace(where: string | undefined): { section: string; ite
   const cut = where.indexOf("/");
   const id = cut < 0 ? where : where.slice(0, cut);
   const item = cut < 0 ? undefined : where.slice(cut + 1);
-  const section = ({ general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived" } as Record<string, string>)[id] ?? "account";
+  const section = ({ "menu-bar": "menu-bar", general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived" } as Record<string, string>)[id] ?? "account";
   return { section, ...(item !== undefined && item !== "" ? { item } : {}) };
 }
 
@@ -66,6 +68,7 @@ export interface SettingsPageProps {
   onWatchScreen?: (computer: string) => void;
   pairing?: PairingRow | undefined;
   devicesRev?: number;
+  botsRun?: import("../../shared/view").BotsRunRow | undefined;
   /** How long a sign-in nobody finishes is waited for (the engine's 10 minutes; a test's shorter one). */
   accountWaitMs?: number;
 }
@@ -86,7 +89,7 @@ export function SettingsPage(props: SettingsPageProps) {
 
 const EMPTY_VALUES: Omit<SettingsValues, "levels" | "devices"> = {
   account: { name: "", main: "" },
-  appearance: { theme: "system", textSize: "default" },
+  appearance: { theme: "system", textSize: "default", appIcon: "auto" },
   language: { id: "en-US", name: "English" },
   notifications: { needsYou: true, agentDone: true, routineFailed: true, sounds: false },
   plugins: [],
@@ -127,11 +130,20 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const terminalCall = useMemo(() => (m: string, p: unknown): Promise<unknown> => (m === "cli.path.set" ? bridge().setCliPath((p as { on: boolean }).on) : bridge().cliPath()).then(fail), []);
   // The look: the person's pick, shown at once, kept by the engine (MOSS Code's Settings sets the same one), put back if not.
   const [theme, setTheme] = useState<Theme | undefined>(undefined);
-  useEffect(() => { void bridge().appearance?.().then((r) => { if (r !== undefined && "theme" in r) setTheme(r.theme); }, () => undefined); }, []);
+  // The initial read can land after the person's first pick. Never undo that newer choice.
+  useEffect(() => { void bridge().appearance?.().then((r) => { if (r !== undefined && "theme" in r) setTheme((picked) => picked ?? r.theme); }, () => undefined); }, []);
   const pickTheme = (next: Theme): void => {
     const was = theme;
     setTheme(next);
     void bridge().setAppearance(next).then((ok) => { if (!ok) { setTheme(was); setFailure("The look wasn't saved."); } });
+  };
+  // The app icon: main keeps the choice (automatic, or one face) and wears it; a failed save puts the pick back.
+  const [appIcon, setAppIcon] = useState<string>("auto");
+  useEffect(() => { void bridge().appIcon?.().then((v) => { if (typeof v === "string") setAppIcon(v); }, () => undefined); }, []);
+  const pickAppIcon = (next: string): void => {
+    const was = appIcon;
+    setAppIcon(next);
+    void bridge().setAppIcon(next).then((ok) => { if (!ok) { setAppIcon(was); setFailure("The app icon wasn't saved."); } });
   };
   // The notifier's switches: the tab is listed from the first paint (the list never moves under a press) and reads until the
   // engine answers for them; a flip shows at once, is kept in the notifier's own field, and goes back with the engine's why when it isn't.
@@ -146,13 +158,16 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const computers = s === undefined || s.computers === "waiting" ? [] : s.computers;
   const values: SettingsValues = {
     ...EMPTY_VALUES,
-    levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level })),
+    levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level, ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
     devices: [],
-    appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system" },
+    appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system", appIcon: appIcon as SettingsValues["appearance"]["appIcon"] },
     ...(notices !== undefined ? { notifications: notices } : {}),
   };
+  const [menu, setMenu] = useState<MenuPreferences>();
+  useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, []);
   const extraSections: ExtraSection[] = [
-    { id: "devices", title: "Devices", index: ["Pair a device", "Relay", "Screen viewing"], render: () => <Devices s={s} pairing={props.pairing} onChanged={load} /> },
+    ...(menu ? [{ id: "menu-bar", title: "Menu bar", index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
+    { id: "devices", title: "Devices", index: ["Pair a device", "Relay", "Screen viewing"], render: () => <Devices s={s} botsRun={props.botsRun} pairing={props.pairing} onChanged={load} watch={props.onWatchScreen} /> },
     { id: "archived", title: "Archived bots", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
     ...(notices === undefined ? [{ id: "notifications", title: "Notifications", render: () => <Pending /> }] : []),
   ];
@@ -168,6 +183,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       values={values}
       onChange={(path, v) => {
         if (path === "appearance.theme" && (v === "light" || v === "dark" || v === "system")) { setFailure(undefined); pickTheme(v); }
+        if (path === "appearance.appIcon" && typeof v === "string") { setFailure(undefined); pickAppIcon(v); }
         const key = path.startsWith("notifications.") ? path.slice("notifications.".length) : "";
         if ((NOTIFICATION_KEYS as readonly string[]).includes(key) && typeof v === "boolean") { setFailure(undefined); flip(key as NotificationKey, v); }
       }}
@@ -281,15 +297,18 @@ function KeyLines(props: { row: SignIn; onChanged: () => void }) {
   );
 }
 
-const KIND_WORDS: Record<string, string> = { desktop: "Computer", laptop: "Computer", phone: "Phone", tablet: "Tablet", cloud: "Cloud computer", browser: "Browser" };
+const KIND_WORDS: Record<string, string> = { desktop: "Environment", laptop: "Environment", phone: "Phone", tablet: "Tablet", cloud: "Cloud environment", browser: "Browser" };
 
 /** MOSS's Devices tab: its own content as it was (the devices, Pair a device, Relay, Screen viewing) until the pairing lane's
  *  changes are in; then it becomes the shared Devices page. */
-function Devices(props: { s: SettingsView | undefined; pairing: PairingRow | undefined; onChanged: () => void }) {
+function Devices(props: { botsRun: SettingsPageProps["botsRun"]; watch: SettingsPageProps["onWatchScreen"]; s: SettingsView | undefined; pairing: PairingRow | undefined; onChanged: () => void }) {
   const s = props.s;
   const [deviceNote, setDeviceNote] = useState<string | undefined>(undefined);
   return (
     <div className="ma2-tab" data-settings-tab="devices">
+      {props.botsRun && <p className="muted small" role="status">{props.botsRun.state === "paused"
+        ? `Bots paused. Can't reach ${props.botsRun.name ?? "the other environment"}`
+        : `Bots running on ${props.botsRun.name ?? "another environment"}`}</p>}
       {s?.attach !== undefined && s.attach !== "waiting" ? (
         <AttachRow
           entry={s.attach}
@@ -298,12 +317,12 @@ function Devices(props: { s: SettingsView | undefined; pairing: PairingRow | und
         />
       ) : null}
       <Card title="Devices" id="devices">
-        {s === undefined ? <Pending /> : s.devices === "waiting" ? <Waiting what="devices" /> : s.devices.length === 0 ? <p className="muted">Only this computer.</p> : (
+        {s === undefined ? <Pending /> : s.devices === "waiting" ? <Waiting what="devices" /> : s.devices.length === 0 ? <p className="muted">Only this environment.</p> : (
           <ul className="kv">
             {s.devices.map((d) => (
               <li key={d.id} data-device={d.id}>
-                <span>{d.name}{d.here === true ? " (this computer)" : ""}</span>
-                <span className="muted" data-device-seen>{KIND_WORDS[d.kind] ?? d.kind} · {seenWords(d)}</span>
+                <span>{d.name}{d.here === true ? " (this environment)" : ""}</span>
+                <span className="muted" data-device-seen>{[KIND_WORDS[d.kind] ?? d.kind, ...(d.apps ?? []).map((app) => app === "moss" ? "MOSS" : "MOSS Code"), seenWords(d)].join(" · ")}</span>
                 {d.here === true ? null : <button type="button" className="text-button" aria-label={`Remove ${d.name}`} onClick={() => void bridge().removeDevice(d.id).then(() => setDeviceNote("Look for the card to confirm removing it."))}>Remove</button>}
               </li>
             ))}
@@ -316,6 +335,11 @@ function Devices(props: { s: SettingsView | undefined; pairing: PairingRow | und
         <RelayChoice />
       </Card>
       <ScreenCard />
+      {props.watch && s && s.computers !== "waiting" ? s.computers.filter(c => !c.self).map(c => (
+        <button key={c.name} type="button" className="text-button" disabled={!!c.screenUnavailable} onClick={() => props.watch?.(c.name)}>
+          {c.screenUnavailable ? `${c.name} — ${c.screenUnavailable}` : `Watch ${c.name}’s screen`}
+        </button>
+      )) : null}
     </div>
   );
 }
@@ -340,8 +364,7 @@ function QrPicture(props: { text: string }) {
 }
 
 /** Pairing another device without an account (spec §8.1): show a code here (and a picture of it for a phone), or enter the code
- *  the other device shows. The four words are never in this window: once the other device is in, the engine raises a sealed card
- *  that draws them, the router places it here, and the person compares them with the other screen and presses it. */
+ *  the other device shows. The joiner shows the comparison words while the host approves its sealed card. */
 export function PairDevice(props: { pairing: PairingRow | undefined }) {
   const p = props.pairing;
   const [code, setCode] = useState("");
@@ -366,15 +389,17 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
         <>
           <div className="ma2-pair__row">
             <button type="button" className="text-button" data-pair-begin onClick={() => run(bridge().pairBegin())}>Show a code</button>
-            <form className="ma2-pair__row" onSubmit={(e) => { e.preventDefault(); if (code.trim() !== "") run(bridge().pairJoin(code.trim())); }}>
-              <input className="field" aria-label="Code from another device" placeholder="Code from another device" value={code} onChange={(e) => setCode(e.target.value)} data-pair-code />
+            <form className="ma2-pair__row" onSubmit={(e) => { e.preventDefault(); if (code.trim() !== "") { run(bridge().pairJoin(code.trim())); setCode(""); } }}>
+              <input className="field" autoComplete="off" type="password" maxLength={4096} aria-label="Code from another device" placeholder="Code from another device" value={code} onChange={(e) => setCode(e.target.value)} data-pair-code />
               <button type="submit" className="text-button" data-pair-join disabled={code.trim() === ""}>Join</button>
             </form>
           </div>
         </>
       ) : (
         <div role="status">
-          {p.ended !== undefined ? <p>{p.ended}</p> : p.checking === true ? (
+          {p.ended !== undefined ? <p>{p.ended}</p> : p.joining ? (
+            <p className="muted small" data-pair-checking>Waiting for approval on <bdi>{p.peerName ?? "the other device"}</bdi>.<br /><strong>{p.words?.join(" ")}</strong></p>
+          ) : p.checking === true ? (
             <p className="muted small" data-pair-checking>Compare the four words on the card with {p.peerName ?? "the other device"}.</p>
           ) : lapsed ? (
             <p className="muted small" data-pair-lapsed>The code stopped working. Show a new one to try again.</p>

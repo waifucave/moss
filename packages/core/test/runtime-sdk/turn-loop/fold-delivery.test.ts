@@ -582,7 +582,7 @@ test("a fold that comes between two runtime turns of one host turn (a core tool'
   await d.stop();
 });
 
-test("a paused turn's start the pause stops (this computer no longer runs the bot) with a fold queued behind it: neither reaches the model, both go back to the host", async () => {
+test("a paused turn's start the pause stops (this environment no longer runs the bot) with a fold queued behind it: neither reaches the model, both go back to the host", async () => {
   const home = tempHome();
   const rt = new ScriptedRuntime();
   let lost: (() => void) | undefined;

@@ -35,7 +35,7 @@ class ScreenDisplaysModel(private val client: EngineClient) {
         try {
             val list = client.computerDisplays()
             state = if (list.displays.isEmpty()) {
-                State.Empty(list.reason?.let { "Your computer can't share its screen: $it" } ?: noDisplayWords)
+                State.Empty(list.reason?.let { "Your environment can't share its screen: $it" } ?: noDisplayWords)
             } else {
                 // The main display first, then as the computer listed them.
                 State.Loaded(list.displays.filter { it.main } + list.displays.filter { !it.main })
@@ -45,9 +45,9 @@ class ScreenDisplaysModel(private val client: EngineClient) {
         } catch (e: ScreenNotOffered) {
             state = State.Failed(notOfferedWords)
         } catch (e: ScreenRefused) {
-            state = State.Failed(e.words.ifEmpty { "Your computer can't be reached right now." })
+            state = State.Failed(e.words.ifEmpty { "Your environment can't be reached right now." })
         } catch (e: Exception) {
-            state = State.Failed("Your computer can't be reached right now.")
+            state = State.Failed("Your environment can't be reached right now.")
         }
     }
 
@@ -58,8 +58,8 @@ class ScreenDisplaysModel(private val client: EngineClient) {
     fun watchModel(display: ComputerDisplay): ScreenWatchModel = ScreenWatchModel(display, client)
 
     companion object {
-        const val noDisplayWords = "Your computer has no screen to share right now."
-        const val notOfferedWords = "Your computer doesn't share its screen with this phone yet. Update MOSS on the computer."
+        const val noDisplayWords = "Your environment has no screen to share right now."
+        const val notOfferedWords = "Your environment doesn't share its screen with this phone yet. Update MOSS on the environment."
     }
 }
 
@@ -422,16 +422,16 @@ class ScreenWatchModel(
             else -> notWatchableWords
         }
         const val watchOnlyWords = "You can watch this screen, but not control it from here right now."
-        const val notReachedWords = "That didn't reach your computer."
-        const val noVideoWords = "This phone can't show the video your computer sends."
+        const val notReachedWords = "That didn't reach your environment."
+        const val noVideoWords = "This phone can't show the video your environment sends."
 
         /** Why a watch ended, in plain words; the computer's own sentence follows when it gave one for a failure. */
         fun words(reason: TabEndReason, message: String?): String {
             val base = when (reason) {
-                TabEndReason.stopped, TabEndReason.closed -> "Your computer stopped sharing its screen."
-                TabEndReason.failed -> "Your computer couldn't keep sharing its screen."
-                TabEndReason.linkLost -> "The connection to your computer was lost."
-                TabEndReason.broken -> "Your computer sent something this phone couldn't show."
+                TabEndReason.stopped, TabEndReason.closed -> "Your environment stopped sharing its screen."
+                TabEndReason.failed -> "Your environment couldn't keep sharing its screen."
+                TabEndReason.linkLost -> "The connection to your environment was lost."
+                TabEndReason.broken -> "Your environment sent something this phone couldn't show."
             }
             if (reason != TabEndReason.failed || message.isNullOrEmpty()) return base
             return "$base It said: $message"

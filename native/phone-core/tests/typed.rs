@@ -270,13 +270,17 @@ fn a_watchable_tab_decodes_and_one_the_phone_could_not_hand_back_is_dropped() {
     let t = tab(json!({
         "id": "tab_1", "computer": "Studio", "owner": { "kind": "session", "session": "s_code_1" }, "partition": "session-s_code_1",
         "url": "https://example.com/a", "title": "A page", "place": "shown", "viewport": { "width": 1280, "height": 800 },
-        "loading": true, "heldByUser": true, "view": "main",
+        "loading": true, "heldByUser": true, "view": "main", "icon": "data:image/png;base64,AA==",
     }))
     .expect("a tab");
     assert_eq!((t.id.as_str(), t.computer.as_str(), t.title.as_str(), t.url.as_str()), ("tab_1", "Studio", "A page", "https://example.com/a"));
     assert_eq!((t.owner, t.width, t.height, t.loading, t.held_by_user), (engine::WatchOwner::Session { id: "s_code_1".into() }, 1280, 800, true, true));
     let user = tab(json!({ "id": "t2", "computer": "Studio", "owner": { "kind": "user" }, "title": "Mine", "url": "", "viewport": { "width": 800, "height": 600 } })).unwrap();
     assert_eq!(user.owner, engine::WatchOwner::User);
+    assert_eq!(t.icon.as_deref(), Some("data:image/png;base64,AA=="));
+    assert_eq!(user.icon, None);
+    let remote = tab(json!({ "id": "t3", "owner": { "kind": "user" }, "icon": "https://example.com/icon.png" })).unwrap();
+    assert_eq!(remote.icon, None);
     // An id with a hidden character is not one the phone could hand back unchanged; an owner of a kind it doesn't know is kept plainly.
     assert!(tab(json!({ "id": "t\u{200b}3", "computer": "Studio", "owner": { "kind": "user" } })).is_none());
     assert!(tab(json!({ "computer": "Studio", "owner": { "kind": "user" } })).is_none());
@@ -329,4 +333,39 @@ fn a_sessions_icon_is_read_when_there_is_one_and_left_out_when_it_does_not_fit()
         assert_eq!(with(bad.clone()), None, "{bad}");
     }
     assert!(engine::is_session_icon("rocket") && !engine::is_session_icon("Rocket") && !engine::is_session_icon(""));
+}
+
+#[test]
+fn action_rows_keep_only_call_identity_parent_name_and_result_status() {
+    let mut event = json!({"sessionId":"s1", "seq":1, "type":"tool_call", "callId":"child",
+        "name":"read_file", "parentCallId":"outer", "argsJson":"not displayed"});
+    let call = engine::session_item(&event).unwrap().action.unwrap();
+    assert_eq!(call.name.as_deref(), Some("read_file"));
+    assert_eq!(call.parent_call_id.as_deref(), Some("outer"));
+    assert_eq!(call.failed, None);
+    event["parentCallId"] = Value::Null;
+    event["threadId"] = json!("outer");
+    assert_eq!(engine::session_item(&event).unwrap().action.unwrap().parent_call_id, call.parent_call_id);
+    event["threadId"] = json!("main");
+    assert_eq!(engine::session_item(&event).unwrap().action.unwrap().parent_call_id, None);
+    event["type"] = json!("tool_result");
+    event["isError"] = json!(false);
+    event["output"] = json!("not displayed");
+    let result = engine::session_item(&event).unwrap().action.unwrap();
+    assert_eq!(result.call_id, call.call_id);
+    assert_eq!(result.name, None);
+    assert_eq!(result.failed, Some(false));
+    event["callId"] = json!("");
+    assert!(engine::session_item(&event).unwrap().action.is_none());
+}
+
+#[test]
+fn a_routine_notification_has_no_visible_words_but_a_result_stays_a_reply() {
+    let mut event = json!({"sessionId":"s_alpha", "seq":21, "type":"routine_notification",
+        "name":"Brief", "text":"private report", "failed":false, "ts":1});
+    let hidden = engine::session_item(&event).unwrap();
+    assert!(matches!(hidden.kind, ItemKind::Other { .. }));
+    assert!(hidden.action.is_none());
+    event["type"] = json!("routine_result");
+    assert!(matches!(engine::session_item(&event).unwrap().kind, ItemKind::Routine { .. }));
 }

@@ -205,9 +205,9 @@ object SampleData {
 
     /** Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first. */
     val notices: List<EngineNotice> = listOf(
-        EngineNotice("n3", "A folder on another computer was not checked before it was shared.", names = "\"Laptop\" · \"/Users/sam/Projects/site\"", first = ago(600), at = ago(120)),
-        EngineNotice("n2", "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", first = ago(7200), at = ago(1800), count = 3),
-        EngineNotice("n1", "A file was moved aside because another computer changed it too.", names = "\"Laptop\" · \"notes.md\"", more = 2, first = ago(86400), at = ago(5400), seen = true),
+        EngineNotice("n3", "A folder on another environment was not checked before it was shared.", names = "\"Laptop\" · \"/Users/sam/Projects/site\"", first = ago(600), at = ago(120)),
+        EngineNotice("n2", "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first = ago(7200), at = ago(1800), count = 3),
+        EngineNotice("n1", "A file was moved aside because another environment changed it too.", names = "\"Laptop\" · \"notes.md\"", more = 2, first = ago(86400), at = ago(5400), seen = true),
     )
 
     /**
@@ -295,7 +295,7 @@ object SampleData {
 
     /** Questions waiting in a conversation, by session id. */
     /** A question as tall as a computer may send: ten lines, with tabs, and an option whose preview runs long. */
-    val tallQuestion = AskQuestion("ask_tall", header = "Release", text = (1..10).joinToString("\n") { "Line $it of the question:\tthe computer's own words, kept as sent." },
+    val tallQuestion = AskQuestion("ask_tall", header = "Release", text = (1..10).joinToString("\n") { "Line $it of the question:\tthe environment's own words, kept as sent." },
         options = listOf(
             AskQuestion.Option("Ship it", "Build, sign and upload\nthe release now", preview = (1..30).joinToString("\n") { "step $it:\trun the release task number $it" }),
             AskQuestion.Option("Wait", "Keep it for tomorrow")))

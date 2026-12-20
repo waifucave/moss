@@ -499,6 +499,7 @@ export function createComputerUseRuntime(deps: ComputerUseRuntimeDeps): Computer
     async requestPermission(kind) {
       try {
         await helper.request("permissions.request", { kind }, { timeoutMs: 15_000 });
+        helper.followGrant(kind);
       } catch (err) {
         if (err instanceof HelperUnavailableError) throw new ComputerUseControlError("helper_unavailable", err.message);
         if (err instanceof HelperRpcError) throw new ComputerUseControlError("helper_unavailable", `Winter Computer Use could not ask for the permission (${err.code})`);

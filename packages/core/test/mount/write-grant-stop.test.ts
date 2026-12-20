@@ -129,7 +129,7 @@ describe.skipIf(!POSIX)("a stop the runtime would refuse is never named, and the
     for (const bad of ["/", "a/b", "/a/b/", "/a/../b", "/a/./b", "/a//b", "/a/b[1]", "/a/b*", "/a/b?", "/a/{b}", "/a/b\nc", `/${"x".repeat(8200)}`]) expect(validWalkStop(bad)).toBe(false);
   });
 
-  test("a computer whose name is a pattern to the sandbox gets no mount (and no stop), and says why; the others are untouched", async () => {
+  test("an environment whose name is a pattern to the sandbox gets no mount (and no stop), and says why; the others are untouched", async () => {
     const w = world(false);
     const x = wire(w, ["Beta", "Mac [2]", "Lab*"]);
     const answer = await x.sandbox.sandboxFor(call);

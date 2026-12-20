@@ -56,7 +56,7 @@ function gatedHandshake(c: HandshakeClient, gate: Gate): HandshakeClient {
   });
 }
 
-async function device(net: MemoryNetwork, name: string, opts: { hs?: FakeHandshake; rendezvous?: MemoryRendezvous; account?: string; kind?: "phone"; os?: "ios" | "android"; app?: "moss" | "code"; rewriteHello?: (device: Record<string, unknown>) => void; clockOffsetMs?: number; slowSet?: (ref: SecretRef) => Promise<void> | undefined; gate?: Gate; log?: (line: string) => void; onMerged?: (old: { id: string }, via: string) => void } = {}) {
+async function device(net: MemoryNetwork, name: string, opts: { hs?: FakeHandshake; rendezvous?: MemoryRendezvous; account?: string; kind?: "phone"; os?: "ios" | "android"; app?: "moss" | "code"; rewriteHello?: (device: Record<string, unknown>, hello: Record<string, unknown>) => void; clockOffsetMs?: number; slowSet?: (ref: SecretRef) => Promise<void> | undefined; gate?: Gate; log?: (line: string) => void; onMerged?: (old: { id: string }, via: string) => void } = {}) {
   const store = opts.slowSet ? new SlowSecretStore(opts.slowSet) : new MemorySecretStore();
   const key = await DeviceKey.loadOrCreate(store);
   const registry = await FileDeviceRegistry.open({ home: mkdtempSync(join(tmpdir(), "moss-h-pair-")), key, clock, self: { name, os: opts.os ?? "macos", ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.app ? { app: opts.app } : {}) } });
@@ -75,7 +75,7 @@ type Dev = Awaited<ReturnType<typeof device>>;
 
 /** A wire that changes the hello this device sends after it has signed it, as someone on the path (or a client lying
  *  about itself) would: `change` gets the record the hello carries. */
-function rewritingHello(inner: WireEndpoint, change: (device: Record<string, unknown>) => void): WireEndpoint {
+function rewritingHello(inner: WireEndpoint, change: (device: Record<string, unknown>, hello: Record<string, unknown>) => void): WireEndpoint {
   return new Proxy(inner, {
     get(target, prop) {
       if (prop !== "dial") {
@@ -104,7 +104,7 @@ function rewritingHello(inner: WireEndpoint, change: (device: Record<string, unk
                     first = false;
                     const body = new FrameReader().push(chunk)[0]!;
                     const message = decode(body) as unknown[];
-                    change((message[1] as { device: Record<string, unknown> }).device);
+                    change((message[1] as { device: Record<string, unknown> }).device, message[1] as Record<string, unknown>);
                     return st.write(frame(encode(message)));
                   };
                 },
@@ -212,7 +212,7 @@ describe("pairing", () => {
     expect(hs.groups.get(group)?.members.size).toBe(1);
   });
 
-  test("a device removed while the service takes the join is refused: this computer leaves that group at the service, its key is gone, no member key is bound and no group is set", async () => {
+  test("a device removed while the service takes the join is refused: this environment leaves that group at the service, its key is gone, no member key is bound and no group is set", async () => {
     const { hs, group, logged } = await revokedWhileAsked({ method: "joinGroup" });
     expect(hs.groups.get(group)?.members.size).toBe(1);
     expect(logged).toEqual([]);
@@ -224,7 +224,7 @@ describe("pairing", () => {
     expect(logged).toEqual(["[pairing] leaving the group joined for a removed device didn't go through at the service; its key here is deleted"]);
   });
 
-  test("a merge whose host is removed while this computer leaves its old group: the join is undone after its group was set, that group is let go, no member key is bound, and the pairing is refused", async () => {
+  test("a merge whose host is removed while this environment leaves its old group: the join is undone after its group was set, that group is let go, no member key is bound, and the pairing is refused", async () => {
     // Four devices pairing register more than the service's default ten a minute.
     const hs = startFakeHandshake({ registrationsPerMinute: 100 });
     cleanup.push(() => hs.stop());
@@ -414,6 +414,17 @@ describe("pairing", () => {
     expect(b.registry.list()).toHaveLength(1);
   });
 
+  test("an earlier desktop joining an app host gets an update message before either adds", async () => {
+    const net = new MemoryNetwork();
+    const host = await device(net, "Studio");
+    const older = await device(net, "Laptop", { rewriteHello: (_, hello) => { delete hello.hostCard; } });
+    const view = await host.pairing.begin({ appHost: true });
+    await expect(older.pairing.join(view.qr!)).rejects.toThrow("Update MOSS on both computers");
+    expect(host.pairing.get(view.pairingId)?.error).toContain("Update MOSS on both computers");
+    expect(host.registry.get(older.key.id)).toBeUndefined();
+    expect(older.registry.get(host.key.id)).toBeUndefined();
+  });
+
   test("a code with the wrong secret is refused, and the pairing is spent", async () => {
     const net = new MemoryNetwork();
     const rendezvous = new MemoryRendezvous();
@@ -429,7 +440,7 @@ describe("pairing", () => {
     // A QR with a wrong secret reaches the host, which ends the pairing on the first bad proof.
     const qr = view.qr!;
     const forged = await forgeQrSecret(qr);
-    expect(isContractError(await c.pairing.join(forged).catch((e: unknown) => e), "refused")).toBe(true);
+    expect(isContractError(await c.pairing.join(forged, { appJoin: true }).catch((e: unknown) => e), "refused")).toBe(true);
     await waitFor(() => a.pairing.get(view.pairingId)?.status === "failed");
     expect(isContractError(await b.pairing.join(qr).catch((e: unknown) => e), "refused")).toBe(true);
   });
@@ -467,7 +478,58 @@ describe("pairing", () => {
     await expect(phone.registry.setOwnAnswerKey(pub, "secure-enclave", es256(answerKeyStatement(phone.key.id, pub, "secure-enclave")), undefined, "p256")).rejects.toThrow();
   });
 
-  describe("a phone's app (spec §8: two phone apps, each paired on its own)", () => {
+  describe("the two phone apps", () => {
+    test("only the signed companion on its own connection joins, and revocation cuts both credentials", async () => {
+      const { phoneGrant, phoneBinding, phoneIntroduction } = await import("../phone-app");
+      const { ALPN_PHONE_APP } = await import("../wire");
+      const { answerKeyStatement } = await import("../../devices/registry");
+      const { toBase64 } = await import("../../identity/bytes");
+      const net = new MemoryNetwork();
+      const host = await device(net, "Studio");
+      const other = await device(net, "Laptop");
+      const first = await device(net, "Phone", { kind: "phone", os: "ios", app: "code" });
+      const second = await device(net, "Phone", { kind: "phone", os: "ios", app: "moss" });
+      const answer = generateEd25519(), sibling = generateEd25519(), enrollment = generateEd25519();
+      for (const [d, k] of [[first, answer], [second, sibling]] as const) {
+        const pub = toBase64(k.publicKey);
+        await d.registry.setOwnAnswerKey(pub, "keychain", k.sign(answerKeyStatement(d.key.id, pub, "keychain")));
+      }
+      await pairBoth(host, first);
+      await pairBoth(other, first);
+      const grant = phoneGrant(host.key.id, first.key.id, "moss", enrollment.publicKey);
+      const binding = phoneBinding(grant, second.key.publicKey, sibling.publicKey);
+      const request = [first.key.id, "moss", enrollment.publicKey, first.key.sign(grant), answer.sign(grant), sibling.publicKey, enrollment.sign(binding)];
+      expect(await phoneIntroduction(other.registry, second.key.publicKey, request)).toBeUndefined();
+      expect(await phoneIntroduction(host.registry, generateEd25519().publicKey, request)).toBeUndefined();
+      const wrongSigner = [...request];
+      wrongSigner[4] = sibling.sign(grant);
+      expect(await phoneIntroduction(host.registry, second.key.publicKey, wrongSigner)).toBeUndefined();
+      const conn = await second.wire.dial({ key: host.key.publicKey }, { alpn: ALPN_PHONE_APP });
+      const stream = conn.openStream(3);
+      const reader = new FrameReader();
+      const offered = new Promise<string>((resolve, reject) => {
+        stream.onData((chunk) => {
+          for (const body of reader.push(chunk)) resolve(decode(body) as string);
+        });
+        void conn.closed.then(() => reject(new Error("the introduction ended")));
+      });
+      await stream.write(frame(encode(request)));
+      const view = await second.pairing.join(await offered);
+      const done = paired(second, view.pairingId);
+      await second.pairing.confirm(view.pairingId, view.words!, { terminal: true });
+      await done;
+      expect(host.registry.phoneFamily(second.key.id)).toEqual([first.key.id, second.key.id]);
+      expect(host.registry.pairWith(second.key.id)).toBeDefined();
+      expect(await phoneIntroduction(host.registry, second.key.publicKey, request)).toBeUndefined();
+      await revokeDevice({ registry: host.registry, store: host.store }, second.key.id);
+      for (const app of [first, second]) {
+        expect(host.registry.get(app.key.id)?.revokedAt).toBeDefined();
+        expect(host.registry.pairWith(app.key.id)).toBeUndefined();
+      }
+      expect(await phoneIntroduction(host.registry, second.key.publicKey, request)).toBeUndefined();
+      expect(other.registry.get(first.key.id)?.revokedAt).toBeUndefined();
+    });
+
     test("a phone that pairs as MOSS Code is recorded with that app, and device.list shows it; the same phone's other records name none", async () => {
       const net = new MemoryNetwork();
       const host = await device(net, "Studio");

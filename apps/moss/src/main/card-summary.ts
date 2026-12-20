@@ -152,7 +152,7 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
   const site = rule.kind === "plugin-tool" ? /^mcp__browser__Browser\((.+)\)$/.exec(rule.target)?.[1] : undefined;
   if (site !== undefined) {
     const who = rule.bot === "" ? "your coding sessions" : botName ?? nameFromId(rule.bot);
-    const where = rule.computers.length === 0 ? "no computer" : `this computer (${rule.computers.join(", ")})`;
+    const where = rule.computers.length === 0 ? "no environment" : `this environment (${rule.computers.join(", ")})`;
     return `Always allow ${who} to click and type on ${site}, on ${where} only.`;
   }
   // A cut text says how much is hidden, so a cut command never reads as whole.
@@ -163,7 +163,7 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
     : rule.kind === "plugin-tool" ? `every call to ${rule.target}, whatever it is given`
     : `this exact request (${clip(rule.target.replace(/\s+/g, " "))})`;
   const who = rule.bot === "" ? "your own sessions" : botName ?? nameFromId(rule.bot);
-  const where = rule.computers.length === 0 ? "no computer" : rule.computers.join(", ");
+  const where = rule.computers.length === 0 ? "no environment" : rule.computers.join(", ");
   return `Always allow: ${what}, for ${who}, on ${where} only.`;
 }
 

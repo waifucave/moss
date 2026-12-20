@@ -48,34 +48,39 @@ export function ScreenRow({ call: ask }: { call: (method: string) => Promise<unk
   const [note, setNote] = useState<string | undefined>(undefined);
   const call = (m: string): Promise<ScreenGrants> => ask(m) as Promise<ScreenGrants>;
   useEffect(() => {
-    void call("screen.permissions").then(setGrants, () => undefined);
+    const refresh = () => { void call("screen.permissions").then(g => { setGrants(g); setNote(undefined); }, () => undefined); };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
   }, []);
   // After a press the person may still be at macOS's prompt: read again for a while, then stop.
   useEffect(() => {
     if (polls === 0 || polls > SCREEN_POLL_MAX) return;
     if (grants?.screenRecording === true && (grants.accessibility || grants.session === "wayland")) return;
     const t = setTimeout(() => {
-      void call("screen.permissions").then(setGrants, () => undefined);
+      void call("screen.permissions").then(g => { setGrants(g); setNote(undefined); }, () => undefined);
       setPolls(polls + 1);
     }, SCREEN_POLL_MS);
     return () => clearTimeout(t);
   }, [polls, grants]);
   if (grants === undefined) return null;
+  const checking = polls > 0 && polls <= SCREEN_POLL_MAX && grants.os === undefined && grants.available && !grants.screenRecording;
   const allowed = grants.available && grants.screenRecording && grants.accessibility;
   const press = (): void => {
     setNote(undefined);
-    void call("screen.ask").then((g) => { setGrants(g); setPolls(1); }, () => setNote(S.screenAskFailed));
+    setPolls(1);
+    void call("screen.ask").then(setGrants, () => setNote(S.screenAskFailed));
   };
   return (
     <div className="cl-settings__row" role="group" aria-labelledby={id} data-item="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
       <div className="cl-settings__text">
         <span className="cl-settings__label" id={id}>{S.screen}</span>
         <span className="cl-settings__detail">{grants.os === undefined ? S.screenDetail : S.screenDetailPlain}</span>
-        <span className="cl-settings__detail" data-screen-state>{screenStateLine(grants)}</span>
+        <span className="cl-settings__detail" data-screen-state>{checking ? "Checking Screen Recording… MOSS Screen reopens automatically when idle." : screenStateLine(grants)}</span>
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <div className="cl-settings__control">
-        {screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" data-screen-button onClick={press}>{S.screenAllow}</button> : null}
+        {!checking && screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" data-screen-button onClick={press}>{S.screenAllow}</button> : null}
       </div>
     </div>
   );

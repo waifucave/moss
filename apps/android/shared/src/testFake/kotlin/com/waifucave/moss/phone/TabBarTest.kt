@@ -301,7 +301,7 @@ class TabBarTest {
     @Test fun aComputerThatCannotKeepIconsSaysSo() = runTest {
         val r = rig(client = { fake -> object : EngineClient by fake { override suspend fun setSessionIcon(session: String, icon: String?) { throw IconsNotKept() } } })
         r.bar.setIcon("c1", "gear")
-        assertEquals("This computer's MOSS can't keep icons yet.", r.bar.errorLine)
+        assertEquals("MOSS on this environment can't keep icons yet.", r.bar.errorLine)
         assertEquals("bug", r.bar.shownIcon(SampleData.tabBarSessions[0]))
     }
 

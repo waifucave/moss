@@ -27,10 +27,10 @@ import { CORE_BRAND } from "../runtime-sdk/brand";
 type SandboxEntry = typeof import("@waifucave/clover-agent-runtime/sandbox");
 
 /** The advice for a repository another computer's command made in its folder here (moved aside at its end). */
-export const PEER_NEW_REPO_ADVICE = "[MOSS] A new repository another computer's command makes here is moved aside at its end; make it on this computer outside the sandbox (a bot here, which asks first, or the person), then run the rest from there.";
+export const PEER_NEW_REPO_ADVICE = "[MOSS] A new repository another environment's command makes here is moved aside at its end; make it on this environment outside the sandbox (a bot here, which asks first, or the person), then run the rest from there.";
 
 /** What the bot is told when its folder couldn't be fully checked at the command's end. */
-export const PEER_UNSWEPT_ADVICE = "[MOSS] This computer couldn't fully check the folder after the command, so something it made there may have stayed; the person here should look before running anything in it.";
+export const PEER_UNSWEPT_ADVICE = "[MOSS] This environment couldn't fully check the folder after the command, so something it made there may have stayed; the person here should look before running anything in it.";
 
 /** The run's end, as the asking bot reads it (the call's note, outside the command's output): what was moved aside, what
  *  couldn't be, what couldn't be checked (the runtime's own words, every path escaped), then MOSS's advice. Keyed off the
@@ -85,7 +85,7 @@ export function peerFolderSpawnerLinux(o: PeerFolderSpawnerOptions): FencedSpawn
     async run(r: FencedRun): Promise<FencedRunResult> {
       let e: SandboxEntry;
       try { e = await (o.entry ?? loadEntry)(); } catch {
-        return { kind: "refused", reason: "this computer's sandbox for another computer's command in its folder isn't installed (agent runtime 0.0.91 or later)" };
+        return { kind: "refused", reason: "this environment's sandbox for another environment's command in its folder isn't installed (agent runtime 0.0.91 or later)" };
       }
       if (!e.linuxSandboxReady()) return { kind: "refused", reason: e.sandboxUnavailableMessage() };
       const ctx = o.fence.contextFor?.(r.who.caller) ?? fenceContextFor(r.who.caller);
@@ -94,7 +94,7 @@ export function peerFolderSpawnerLinux(o: PeerFolderSpawnerOptions): FencedSpawn
       try { cwd = realpathSync.native(r.cwd); } catch { return { kind: "refused", reason: `${r.cwd} isn't there` }; }
       // The runtime makes the working folder writable: it must be one of the peer's own roots already.
       if (!policy.allowWrite.some((w) => pathWithin(cwd, w, "linux"))) {
-        return { kind: "refused", reason: `a command from another computer runs only in ${o.folder.path} or its own temp folder, not ${r.cwd}` };
+        return { kind: "refused", reason: `a command from another environment runs only in ${o.folder.path} or its own temp folder, not ${r.cwd}` };
       }
       const settings = peerRuntimeSettings(policy);
       const inputs = e.buildHostSandboxRunInputs({
@@ -113,7 +113,7 @@ export function peerFolderSpawnerLinux(o: PeerFolderSpawnerOptions): FencedSpawn
           onStderr: (c) => { stderr += c.toString(); r.onOutput?.(c.toString(), "stderr"); },
         });
         // A peer's call adopts nothing: what it left running ends with it.
-        if (res.leftBehind !== undefined) { res.leftBehind.stop(); stderr += "moss: what the command left running was stopped (another computer's command runs only while it runs)\n"; }
+        if (res.leftBehind !== undefined) { res.leftBehind.stop(); stderr += "moss: what the command left running was stopped (another environment's command runs only while it runs)\n"; }
         // What the runtime moved aside, couldn't move or couldn't check: from its structured result, in the call's note.
         const end = peerEndNote(e, res);
         const problems = { unswept: res.unswept ?? [], notMoved: res.notMoved ?? [] };
@@ -125,7 +125,7 @@ export function peerFolderSpawnerLinux(o: PeerFolderSpawnerOptions): FencedSpawn
         if (res.timedOut) return { kind: "timeout", stdout, stderr, shell: "sh", ...noted };
         return { kind: "exited", code: res.exitCode ?? 1, stdout, stderr, shell: "sh", ...noted };
       } catch (err) {
-        return { kind: "refused", reason: err instanceof Error ? err.message.slice(0, 300) : "this computer's sandbox refused the command" };
+        return { kind: "refused", reason: err instanceof Error ? err.message.slice(0, 300) : "this environment's sandbox refused the command" };
       }
     },
   };

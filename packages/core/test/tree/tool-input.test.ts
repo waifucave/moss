@@ -101,7 +101,7 @@ const ctxOf = (callId: string, over: Record<string, unknown> = {}) => ({ session
 const lines = (chunks: string[]) => chunks.join("");
 
 describe("input across the link", () => {
-  test_("input reaches a running cat on the other computer, its output streams to the sink, and eof ends it", async () => {
+  test_("input reaches a running cat on the other environment, its output streams to the sink, and eof ends it", async () => {
     const { studio, laptop } = await two();
     const sink: string[] = [];
     const run = studio.node.tools.run("Bash", { command: "cd home/Laptop1 && cat" }, ctxOf("c1", { stdin: true, onOutput: (c: string) => sink.push(c) }));
@@ -146,7 +146,7 @@ describe("input across the link", () => {
     expect((await refusal(studio.node.tools.input("s_alpha", "c4", "x")))?.message).toBe(TOOL_INPUT_CLOSED);
   });
 
-  test_("the holder refuses input from another computer for the same call id, and another session's, on its own", async () => {
+  test_("the holder refuses input from another environment for the same call id, and another session's, on its own", async () => {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");
     const laptop = await cluster.add("Laptop1", { executor: () => stdinExecutor({ stdin: [], background: [], aborted: [] }) });

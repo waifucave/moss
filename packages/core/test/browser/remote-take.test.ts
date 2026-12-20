@@ -185,7 +185,7 @@ describe("the phone takes a tab over and sends its input", () => {
     expect(input.aborted).toBeUndefined();
   });
 
-  test("another of the person's computers takes a tab through peer.call, as the person", async () => {
+  test("another of the person's environments takes a tab through peer.call, as the person", async () => {
     const s = setup();
     const user: Caller = { kind: "user", client: "app" };
     const tab = (await s.service.open({ kind: "user" }, { owner: alpha, url: "https://shop.example/" })).id;

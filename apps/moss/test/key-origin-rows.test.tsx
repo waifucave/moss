@@ -1,5 +1,5 @@
 // The words under a key or sign-in row that came from another computer (lead L12's key sync), under happy-dom (no window):
-// "Added on <Computer> · <time>", "Renews on <Computer>", and the off case: "Renew here instead" (signins.renewHere) or the
+// "Added on <Environment> · <time>", "Renews on <Environment>", and the off case: "Renew here instead" (signins.renewHere) or the
 // row's own sign-in.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
@@ -29,7 +29,7 @@ describe("key origin text", () => {
     expect(r.container.querySelector("[data-key-renews]")).toBeNull();
     cleanup();
   });
-  test("added on a computer, renews on another one", () => {
+  test("added on an environment, renews on another one", () => {
     const row = { ...base, from: { computer: "Studio", at: Date.now() - 5 * 60_000 }, renewsOn: { computer: "Studio", self: false } };
     const r = render(h(SignInRow, { row, onChanged: () => {} }));
     expect(r.container.querySelector("[data-key-from]")?.textContent).toBe("Added on Studio · 5 minutes ago");
@@ -37,7 +37,7 @@ describe("key origin text", () => {
     expect(r.container.querySelector("[data-key-sign-in-here]")).toBeNull();
     cleanup();
   });
-  test("the renewing computer is off: the line names it and offers Renew here instead, or sign in here", async () => {
+  test("the renewing environment is off: the line names it and offers Renew here instead, or sign in here", async () => {
     const row = { ...base, renewsOn: { computer: "Studio", self: false, waiting: "off" as const, id: "plugin:moss/model-x:X_TOKEN" } };
     const asked: string[] = [];
     let changed = 0;
@@ -50,7 +50,7 @@ describe("key origin text", () => {
     await act(async () => { button.click(); });
     expect(asked).toEqual(["plugin:moss/model-x:X_TOKEN"]);
     expect(changed).toBe(1);
-    expect(r.container.querySelector('[role="status"]')?.textContent).toBe("Renewed. This computer renews it from now on.");
+    expect(r.container.querySelector('[role="status"]')?.textContent).toBe("Renewed. This environment renews it from now on.");
     cleanup();
     delete (window as unknown as { moss?: unknown }).moss;
   });

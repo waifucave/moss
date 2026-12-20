@@ -20,9 +20,9 @@ function harness() {
 describe("ShellCardQueue", () => {
   test("only the card being answered shows its prompt; a 'y' answers THAT card, then the next prompt appears", async () => {
     const h = harness();
-    h.cards.raiseApproval("a", "approve Computer? [y/N] ");
+    h.cards.raiseApproval("a", "approve Environment? [y/N] ");
     h.cards.raiseApproval("b", "approve Bash? [y/N] ");
-    expect(h.out).toEqual(["approve Computer? [y/N] "]); // b waits, unprinted
+    expect(h.out).toEqual(["approve Environment? [y/N] "]); // b waits, unprinted
     expect(h.suspended()).toBe(1);
     expect(await h.cards.answerApproval("y\n")).toBe(true);
     expect(h.answers).toEqual([{ callId: "a", approved: true }]);

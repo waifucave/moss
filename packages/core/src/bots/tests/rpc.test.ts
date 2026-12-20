@@ -97,13 +97,13 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
-  test("session.send to a session another computer runs, where this computer has no way to send it there, is refused saying so; nothing is written or staged", async () => {
+  test("session.send to a session another environment runs, where this environment has no way to send it there, is refused saying so; nothing is written or staged", async () => {
     const { b, clock, fails, call } = await setup();
     const desk = await boot({ home: tempDir(), clock, computer: "Desk", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
     desk.host.open({ id: "c_desk1", kind: "coding", computer: "Desk", title: "Desk project" }, new FakeSessionDriver());
     b.host.ingest(desk.host.get("c_desk1")!, desk.host.history("c_desk1"), { from: "devdesk0000000000000", late: false });
     const err = await fails(M.sessionSend, { id: "c_desk1", message: { text: "hello", clientMessageId: "c-copy" } }, thePhone);
-    expect(err.message).toBe("Not delivered: Desk project runs on Desk, and this computer has no way to send it there");
+    expect(err.message).toBe("Not delivered: Desk project runs on Desk, and this environment has no way to send it there");
     expect(b.host.history("c_desk1").filter((x) => x.type === "input")).toEqual([]);
     // A bot's own conversation is sent as before.
     await call(M.sessionSend, { id: "b_alpha", message: { text: "hi alpha", clientMessageId: "c-main" } }, thePhone);
@@ -121,7 +121,12 @@ describe("the sessions area's methods", () => {
     expect((await fails(M.sessionResend, { session: side.ctx.sessionId })).message).toMatch(/only a bot's own conversation/);
     side.driver.end({ text: "ok" });
     await run;
-    expect((await fails(M.sessionResend, { session: "b_alpha" })).message).toMatch(/no turn has ended/);
+    await flush();
+    // The routine's report came as a notification: its write-up turn is running on the conversation now.
+    expect((await fails(M.sessionResend, { session: "b_alpha" })).message).toMatch(/running/);
+    driver().end({ text: "ok" });
+    await flush();
+    expect((await fails(M.sessionResend, { session: "b_alpha" })).message).toMatch(/did not fail/);
     // A bot's message starts the turn, and it fails: not the user's.
     await b.host.deliver("b_alpha", { from: "bot", bot: "pack/luna", session: "s_luna", text: "from luna" });
     await flush();
@@ -288,7 +293,7 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
-  test("only a client on this computer sends images, and only files it may", async () => {
+  test("only a client on this environment sends images, and only files it may", async () => {
     const { b, fails, home } = await setup();
     const message = { text: "look [Image #1]", clientMessageId: "i1", images: [{ n: 1, path: join(home, "user-layers", "alpha.json") }] };
     const remote = await fails(M.sessionSend, { id: "b_alpha", message }, thePhone);

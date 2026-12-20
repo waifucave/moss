@@ -45,10 +45,10 @@ export type SessionHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" |
 
 export type Started = { ok: true; view: SessionView } | { ok: false; why: string };
 
-export async function startSession(deps: SessionDeps, computer: string, display: Display, hooks: SessionHooks): Promise<Started> {
+export async function startSession(deps: SessionDeps, computer: string, display: Display, hooks: SessionHooks, preview = false): Promise<Started> {
   let a: { session: string; viewer: string; window: number; relayed?: true; mode?: "stills" };
   try {
-    a = await deps.core.call("screen.remote.watch", { computer, display: display.id, viewerPlugin: deps.plugin ?? VIEWER_PLUGIN });
+    a = await deps.core.call("screen.remote.watch", { computer, display: display.id, ...(preview ? { preview: true } : {}), viewerPlugin: deps.plugin ?? VIEWER_PLUGIN });
   } catch (e) {
     return { ok: false, why: said(e, `${computer}'s screen couldn't be watched.`) };
   }

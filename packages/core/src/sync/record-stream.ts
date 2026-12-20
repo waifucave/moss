@@ -482,7 +482,7 @@ export class RecordStream<V> {
   }
 
   async #pull(raw: Record<string, unknown>): Promise<{ entries: RecordEntry[]; more: boolean; next: string }> {
-    if (!(await this.#ready())) throw new ContractError("locked", "this computer's records can't be read now");
+    if (!(await this.#ready())) throw new ContractError("locked", "this environment's records can't be read now");
     const after = typeof raw.after === "string" ? raw.after : "";
     const limit = Math.min(Math.max(1, Math.floor(typeof raw.limit === "number" ? raw.limit : this.#limits.pushEntries)), this.#limits.pushEntries);
     const have = (raw.have && typeof raw.have === "object" ? raw.have : {}) as Record<string, unknown>;
@@ -507,7 +507,7 @@ export class RecordStream<V> {
   /** Takes versions `from` sent (a push or a pull page). Caps are all or none; an entry refused for its writer, its
    *  counters, its time, its id or its value is skipped and the rest taken. Runs in the queue. */
   async #take(raw: unknown, from: string): Promise<RecordPushResult> {
-    if (!(await this.#ready())) return { ok: false, reason: "not_ready", detail: "this computer's records can't be written now" };
+    if (!(await this.#ready())) return { ok: false, reason: "not_ready", detail: "this environment's records can't be written now" };
     if (!this.#isComputer(from)) return { ok: false, reason: "refused" };
     if (!Array.isArray(raw)) return { ok: false, reason: "refused" };
     if (raw.length > this.#limits.pushEntries) return { ok: false, reason: "too_many", detail: `more than ${this.#limits.pushEntries} entries` };
@@ -849,7 +849,7 @@ export class RecordStream<V> {
   }
 
   #mustBeComputer(id: string): void {
-    if (!this.#isComputer(id)) throw new ContractError("refused", "only a paired computer syncs");
+    if (!this.#isComputer(id)) throw new ContractError("refused", "only a paired environment syncs");
   }
 
   #warn(key: string, line: string): void {

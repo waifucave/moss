@@ -27,7 +27,7 @@ describe("transferParse", () => {
     expect(transferParse("cp -i a home/Alpha/b", "home/Beta")).toMatchObject({ noClobber: true });
     // Refused by name.
     expect(transferParse("cp -u home/Beta/a home/Alpha/", "\0")).toEqual({ refused: "cp between environments takes -r, -a, -f, -p, -n, -i and -v; not -u" });
-    expect(transferParse("cp ~/a home/Beta/", "\0")).toEqual({ refused: "cp between environments doesn't expand ~: write the path out (home/<Computer>/…)" });
+    expect(transferParse("cp ~/a home/Beta/", "\0")).toEqual({ refused: "cp between environments doesn't expand ~: write the path out (home/<Environment>/…)" });
     expect(transferParse("cp $HOME/a home/Beta/", "\0")).toEqual({ refused: "cp between environments doesn't expand $ variables: write the path out" });
     expect(transferParse("mv -r home/Beta/a home/Alpha/", "\0")).toEqual({ refused: "mv takes no -r: it moves a folder as it is" });
     // Not a transfer: no tree path, or not a simple command, or not cp/mv.
@@ -44,7 +44,7 @@ describe("transferParse", () => {
   });
 });
 
-describe("cp and mv between computers", () => {
+describe("cp and mv between environments", () => {
   async function two() {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");
@@ -115,9 +115,9 @@ describe("cp and mv between computers", () => {
   });
 });
 
-describe("the line a failed command gets when it names another computer's path", () => {
+describe("the line a failed command gets when it names another environment's path", () => {
   const names = ["Alpha", "Beta"];
-  test("cat, diff, a redirect, tar: the line; not on success, not for an unknown name, not for the computer it ran on", () => {
+  test("cat, diff, a redirect, tar: the line; not on success, not for an unknown name, not for the environment it ran on", () => {
     expect(elsewhereHint("cat home/Beta/work/a.txt", "Alpha", names)).toBe("home/Beta/work/a.txt is on Beta; this command ran on Alpha. Run it there (`cd home/Beta/work && <command>`) or copy the files here first (`cp home/Beta/work/a.txt <a folder here>`).");
     expect(elsewhereHint("diff home/Alpha/work/a 'home/Beta/work/a'", "Alpha", names)).toContain("home/Beta/work/a is on Beta");
     expect(elsewhereHint("echo hi > home/Beta/work/x", "Alpha", names)).toContain("home/Beta/work/x is on Beta");

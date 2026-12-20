@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -137,9 +140,22 @@ fun <T : Any> BackStack(stack: SnapshotStateList<T>, content: @Composable (T) ->
     }
 }
 
+/** Selection is local UI state. Only the active host's own list can resolve the saved id. */
+internal class RecentConversation(context: Context, app: String, host: String, real: Boolean) {
+    private val prefs = if (real) context.getSharedPreferences("moss.recent.$app", Context.MODE_PRIVATE) else null
+    private val key = "host.$host"
+    var id: String? = prefs?.getString(key, null)
+        set(value) {
+            field = value
+            prefs?.edit()?.putString(key, value)?.apply()
+        }
+}
+
 sealed class MossDest {
     data object Home : MossDest()
-    data class Conversation(val bot: Bot) : MossDest()
+    data class Conversation(val bot: Bot, val target: String? = null) : MossDest()
+    data object Search : MossDest()
+    data class Preferences(val bot: Bot) : MossDest()
     data object NeedsYou : MossDest()
     data object Settings : MossDest()
     data class Browser(val model: TabWatchModel) : MossDest()
@@ -159,6 +175,8 @@ fun MossApp(
     val context = LocalContext.current
     val sample = launch.sample
     val client = engine
+    val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val active by rememberUpdatedState(inFront())
     val draftStore = remember { HostDraftStore() }
     val pairing = remember { PairingModel(client, PhoneApp.moss) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
@@ -170,7 +188,10 @@ fun MossApp(
     fun applyHostChange(next: PairedComputer?, removedID: String?, keepSettings: Boolean) {
         if (removedID != null) {
             draftStore.clear(removedID)
-            if (sample == null) PrefsPinStore.clear(context, removedID)
+            if (sample == null) {
+                PrefsPinStore.clear(context, removedID)
+                RecentConversation(context, "bots", removedID, true).id = null
+            }
         }
         if (next == null) {
             activeHost = null
@@ -193,6 +214,9 @@ fun MossApp(
             paired = current != null
         }
         client.events().collect { event ->
+            if (event == EngineEvent.AnswerFinished && foreground.inFront && active) {
+                feedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            }
             if (event is EngineEvent.HostChanged) {
                 applyHostChange(event.active, null, keepSettings = reopenSettings)
             }
@@ -256,6 +280,18 @@ fun MossApp(
                         }
                     }
                 }
+                val recent = remember { RecentConversation(context, "bots", hostID, sample == null) }
+                LaunchedEffect(bots) { bots.run() }
+                var opened by remember { mutableStateOf(hostEpoch == 0 && launch.screen != AppLaunch.Screen.home) }
+                val top = stack.last()
+                LaunchedEffect(bots.rows, top) {
+                    if (top is MossDest.Conversation && recent.id != top.bot.id) recent.id = top.bot.id
+                    if (!opened && top == MossDest.Home && bots.rows.isNotEmpty()) {
+                        val first = bots.rows.firstOrNull { it.id == recent.id } ?: (bots.pinned + bots.others).first()
+                        opened = true
+                        stack.add(MossDest.Conversation(first.bot))
+                    }
+                }
                 LaunchedEffect(cards) { cards.run() }
                 LaunchedEffect(notices) { notices.run() }
                 LaunchedEffect(link) { link.run() }
@@ -273,25 +309,62 @@ fun MossApp(
                 CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
                     BackStack(stack) { dest ->
                         when (dest) {
-                            MossDest.Home -> BotsScreen(bots, cards, computerName,
-                                settings = settings, switch = { applyHostChange(it, null, keepSettings = false) },
+                            MossDest.Home, MossDest.Search -> {
+                                fun pick(bot: Bot, target: String?) {
+                                    if (stack.last() == MossDest.Search) stack.removeAt(stack.lastIndex)
+                                    if (stack.last() is MossDest.Conversation) stack.removeAt(stack.lastIndex)
+                                    stack.add(MossDest.Conversation(bot, target))
+                                }
+                                if (!opened && (!bots.loaded || bots.rows.isNotEmpty())) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Loading() }
+                                } else BotsScreen(bots, cards, computerName,
+                                botSettings = { stack.add(MossDest.Preferences(it)) },
                                 onSettings = { reopenSettings = true; stack.add(MossDest.Settings) }, onBell = { stack.add(MossDest.NeedsYou) },
-                                onNew = { showNewBot = true }, onOpen = { stack.add(MossDest.Conversation(it)) },
-                                startSearching = hostEpoch == 0 && launch.screen == AppLaunch.Screen.search,
+                                onNew = { showNewBot = true }, onOpen = { pick(it, null) }, onMatch = ::pick,
+                                dismiss = if (dest == MossDest.Search) ({ stack.removeAt(stack.lastIndex); Unit }) else null,
                                 notices = notices, onNotices = { stack.add(MossDest.Notices) })
+                            }
                             MossDest.Notices -> NoticesScreen(notices) { stack.removeAt(stack.lastIndex) }
                             is MossDest.Conversation -> {
                                 val model = remember(dest) {
                                     ConversationModel(ConversationModel.Source.OfBot(dest.bot), client, autoSend = sample?.sendsOnOpen, hostID = hostID, draftStore = draftStore)
                                         .also { it.link = link }
                                 }
-                                ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
-                                    onBrowser = { stack.add(MossDest.Browser(it)) })
+                                val currentBot = bots.rows.firstOrNull { it.id == dest.bot.id }?.bot ?: dest.bot
+                                var tab by rememberSaveable(dest.bot.id) { mutableStateOf(PhoneTab.Chat) }
+                                val holder = rememberSaveableStateHolder()
+                                LaunchedEffect(model) { model.run() }
+                                DisposableEffect(model) { onDispose { model.blocks.close() } }
+                                BackHandler(tab != PhoneTab.Chat) { tab = PhoneTab.Chat }
+                                PhoneTabs(botTabs, tab, { tab = it }) {
+                                    BotDrawer(bots, cards, dest.bot.id, botSettings = { stack.add(MossDest.Preferences(it)) },
+                                        onSettings = { reopenSettings = true; stack.add(MossDest.Settings) },
+                                        onNew = { showNewBot = true },
+                                        pick = { if (it.id != dest.bot.id) stack[stack.lastIndex] = MossDest.Conversation(it) }) { open ->
+                                        holder.SaveableStateProvider(tab.name) {
+                                            when (tab) {
+                                                PhoneTab.Routines -> BotRoutines(currentBot, client, open)
+                                                PhoneTab.Files -> BotFiles(model, open)
+                                                else -> ConversationScreen(model, cards, onBack = open, preset = launch.composer, hosted = true,
+                                                    startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,
+                                                    botRow = bots.rows.firstOrNull { it.id == dest.bot.id },
+                                                    onRoutines = { tab = PhoneTab.Routines },
+                                                    onBotSettings = { stack.add(MossDest.Preferences(it)) },
+                                                    onBell = { stack.add(if (cards.waitingCount > 0) MossDest.NeedsYou else MossDest.Notices) },
+                                                    onBrowser = { stack.add(MossDest.Browser(it)) })
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             is MossDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
                             MossDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
                                 stack.removeAt(stack.lastIndex)
                             }
+                            is MossDest.Preferences -> SettingsScreen(
+                                model = remember(dest.bot.id) { SettingsModel(client, appVersion(context), PhoneApp.moss, dest.bot, bots::savedLook) },
+                                appName = "MOSS", bot = bots.rows.firstOrNull { it.id == dest.bot.id }?.bot ?: dest.bot,
+                                onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) })
                             MossDest.Settings -> SettingsScreen(
                                 model = settings,
                                 appName = "MOSS",
@@ -307,7 +380,12 @@ fun MossApp(
                     if (showNewBot) NewBotSheet(newBot, computerName, onCreated = { bot ->
                         showNewBot = false
                         newBot.name = ""
-                        scope.launch { bots.load(); stack.add(MossDest.Conversation(bot)) }
+                        scope.launch {
+                            bots.load()
+                            opened = true
+                            if (stack.last() is MossDest.Conversation) stack.removeAt(stack.lastIndex)
+                            stack.add(MossDest.Conversation(bot))
+                        }
                     }, onCancel = { showNewBot = false })
                 }
             }
@@ -351,6 +429,8 @@ fun MossCodeApp(
     val context = LocalContext.current
     val sample = launch.sample
     val client = engine
+    val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val active by rememberUpdatedState(inFront())
     val draftStore = remember { HostDraftStore() }
     val pairing = remember { PairingModel(client, PhoneApp.code) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
@@ -361,7 +441,10 @@ fun MossCodeApp(
     fun applyHostChange(next: PairedComputer?, removedID: String?, keepSettings: Boolean) {
         if (removedID != null) {
             draftStore.clear(removedID)
-            if (sample == null) PrefsBarStore.clear(context, removedID)
+            if (sample == null) {
+                PrefsBarStore.clear(context, removedID)
+                RecentConversation(context, "code", removedID, true).id = null
+            }
         }
         if (next == null) {
             activeHost = null
@@ -384,6 +467,9 @@ fun MossCodeApp(
             paired = current != null
         }
         client.events().collect { event ->
+            if (event == EngineEvent.AnswerFinished && foreground.inFront && active) {
+                feedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            }
             if (event is EngineEvent.HostChanged) {
                 applyHostChange(event.active, null, keepSettings = reopenSettings)
             }
@@ -421,6 +507,7 @@ fun MossCodeApp(
                 val computerName = activeHost?.name?.takeIf { it.isNotEmpty() } ?: rememberComputerName(client, sample, true)
                 val owners = rememberOwners(client, true)
                 val newSession = remember(computerName) { NewSessionModel(client, computerName) }
+                var projectStart by remember { mutableStateOf<NewSessionModel?>(null) }
                 val notices = remember { NoticesModel(client) }
                 // The tab bar: kept at the root so the sessions on it stay followed (and their conversations kept) as the person moves between them.
                 val barStore = remember(hostID) {
@@ -461,6 +548,51 @@ fun MossCodeApp(
                 LaunchedEffect(computerName) { bar.computer = computerName; bar.start() }
                 val top = stack.lastOrNull()
                 val shownSession = (top as? CodeDest.Session)?.session?.id
+                var page by rememberSaveable { mutableStateOf(PhoneTab.Home) }
+                val places = rememberSaveableStateHolder()
+                val browserState = remember { CodeBrowserState() }
+                val openedSessions = remember { mutableMapOf<PhoneTab, SessionRow>() }
+                fun startProject(row: SessionRow) {
+                    projectStart = NewSessionModel(client, row.computer).also { it.typedFolder = row.root.orEmpty() }
+                    stack.add(CodeDest.NewSession)
+                }
+                fun changeTab(next: PhoneTab) {
+                    val current = stack.last() as? CodeDest.Session
+                    if (current != null) {
+                        if (next != page) openedSessions[page] = current.session
+                        stack.removeAt(stack.lastIndex)
+                    } else openedSessions.remove(page)
+                    if (page == next) openedSessions.remove(next)
+                    page = next
+                    val saved = openedSessions[next]
+                    if (saved != null) sessions.sessions.firstOrNull { it.id == saved.id }?.let { selectOnBar(stack, it) }
+                }
+                var awaitingRow by remember { mutableStateOf<String?>(null) }
+                var starting by remember { mutableStateOf(false) }
+                fun startHomeSession(existingId: String? = null) {
+                    if (starting) return
+                    starting = true
+                    scope.launch {
+                        try {
+                            val id = existingId ?: awaitingRow ?: newSession.start() ?: return@launch
+                            awaitingRow = id
+                            sessions.load()
+                            val row = sessions.sessions.firstOrNull { it.id == id } ?: return@launch
+                            awaitingRow = null
+                            val text = newSession.prompt.trim()
+                            newSession.prompt = ""
+                            if (stack.last() == CodeDest.Home || stack.last() is CodeDest.Session) {
+                                page = PhoneTab.Home
+                                selectOnBar(stack, row)
+                            }
+                            if (text.isNotEmpty()) {
+                                val conversation = bar.conversation(row)
+                                conversation.draft = text
+                                conversation.send()
+                            }
+                        } finally { starting = false }
+                    }
+                }
                 LaunchedEffect(shownSession) { bar.show(shownSession) }
                 val barItems = bar.items
                 LaunchedEffect(barItems.size) { KeepCount.set(barItems.size) }
@@ -476,37 +608,56 @@ fun MossCodeApp(
                         newSession.load()
                         newSession.start()?.let { id ->
                             sessions.load()
-                            sessions.sessions.firstOrNull { it.id == id }?.let { stack.add(CodeDest.Session(it)) }
+                            sessions.sessions.firstOrNull { it.id == id }?.let { selectOnBar(stack, it) }
                         }
                     }
                 }
 
-                CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
-                    // The bar sits under the screens that use it (the list and a session), below the composer. Its own bottom padding
-                    // takes the navigation bar's place, so the screens above are told that inset is used. It gives way to the keyboard.
-                    val showBar = (top == CodeDest.Home || top is CodeDest.Session) && barItems.isNotEmpty() && !WindowInsets.isImeVisible
-                    Column(Modifier.fillMaxSize().background(MossTheme.colors.background)) {
-                        Box(Modifier.weight(1f).then(if (showBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier)) {
+                LaunchedEffect(settings) { settings.run() }
+                val shardText = settings.shardText
+                val design = remember(shardText) { readShard(shardText) }
+                CompositionLocalProvider(LocalShard provides design, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
+                    PhoneTabs(codeTabs, page, ::changeTab, enabled = top == CodeDest.Home || top is CodeDest.Session) {
                             BackStack(stack) { dest ->
                                 when (dest) {
-                                    CodeDest.Home -> SessionsScreen(sessions, cards, computerName,
-                                settings = settings, switch = { applyHostChange(it, null, keepSettings = false) },
-                                        onSettings = { reopenSettings = true; stack.add(CodeDest.Settings) }, onBell = { stack.add(CodeDest.NeedsYou) },
-                                        onNew = { stack.add(CodeDest.NewSession) }, onOpen = { stack.add(CodeDest.Session(it)) },
-                                        notices = notices, onNotices = { stack.add(CodeDest.Notices) }, bar = bar)
-                                    CodeDest.Notices -> NoticesScreen(notices) { stack.removeAt(stack.lastIndex) }
-                                    is CodeDest.Session -> {
-                                        val model = remember(dest) { bar.conversation(dest.session, sample?.sendsOnOpen) }
-                                        ConversationScreen(model, cards, onBack = { stack.removeAt(stack.lastIndex) }, preset = launch.composer, startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
-                                            onBrowser = { stack.add(CodeDest.Browser(it)) })
+                                    CodeDest.Home, is CodeDest.Session -> {
+                                        val active = dest as? CodeDest.Session
+                                        SessionsScreen(sessions, cards, computerName,
+                                            onSettings = { reopenSettings = true; stack.add(CodeDest.Settings) },
+                                            onBell = { stack.add(CodeDest.NeedsYou) },
+                                            onNew = { projectStart = null; stack.add(CodeDest.NewSession) },
+                                            onProject = ::startProject, client = client,
+                                            onOpen = { selectOnBar(stack, it) }, notices = notices,
+                                            onNotices = { stack.add(CodeDest.Notices) }, bar = bar,
+                                            selectedSession = shownSession,
+                                            startOpen = dest == CodeDest.Home && launch.screen == AppLaunch.Screen.search,
+                                            shortcuts = { close ->
+                                                TabBar(bar, shownSession,
+                                                    onSelect = { close(); selectOnBar(stack, it) },
+                                                    onChangeIcon = { iconRow = it }, onEdit = { showEditor = true })
+                                            }) { open ->
+                                            places.SaveableStateProvider(page.name + "/" + (active?.session?.id ?: "")) {
+                                                if (active != null) {
+                                                    val model = remember(active) { bar.conversation(active.session, sample?.sendsOnOpen) }
+                                                    ConversationScreen(model, cards, onBack = open, preset = launch.composer,
+                                                        onNewSession = { projectStart = null; stack.add(CodeDest.NewSession) },
+                                                        startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
+                                                        onBrowser = { stack.add(CodeDest.Browser(it)) })
+                                                } else if (page == PhoneTab.Home) {
+                                                    CodeHome(newSession, open, { startHomeSession() }, { projectStart = null; stack.add(CodeDest.NewSession) },
+                                                        pending = awaitingRow != null, starting = starting)
+                                                } else CodeBrowser(page, browserState, sessions, client, open, ::startProject) { selectOnBar(stack, it) }
+                                            }
+                                        }
                                     }
+                                    CodeDest.Notices -> NoticesScreen(notices) { stack.removeAt(stack.lastIndex) }
                                     is CodeDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
                                     CodeDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
                                         stack.removeAt(stack.lastIndex)
                                     }
                                     CodeDest.Settings -> SettingsScreen(
                                         model = settings,
-                                        appName = "MOSS Code",
+                                        appName = "MOSS Code", settingsFollowed = true,
                                         onUnpaired = {
                                             bar.forgetAll()
                                             applyHostChange(null, hostID, keepSettings = false)
@@ -517,22 +668,15 @@ fun MossCodeApp(
                                         sampleCode = sample?.pairCode,
                                     )
                                     CodeDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
-                                    CodeDest.NewSession -> NewSessionScreen(newSession, onStarted = { id ->
+                                    CodeDest.NewSession -> NewSessionScreen(projectStart ?: newSession, onStarted = { id ->
                                         stack.removeAt(stack.lastIndex)
-                                        scope.launch {
+                                        if (projectStart != null) { projectStart = null; scope.launch {
                                             sessions.load()
-                                            sessions.sessions.firstOrNull { it.id == id }?.let { stack.add(CodeDest.Session(it)) }
-                                        }
-                                    }, onCancel = { stack.removeAt(stack.lastIndex) })
+                                            sessions.sessions.firstOrNull { it.id == id }?.let { selectOnBar(stack, it) }
+                                        } } else startHomeSession(id)
+                                    }, onCancel = { projectStart = null; stack.removeAt(stack.lastIndex) })
                                 }
                             }
-                        }
-                        if (showBar) Box(Modifier.navigationBarsPadding()) {
-                            TabBar(bar, shownSession,
-                                // A tap switches the shown conversation without stacking: a session replaces the session on top.
-                                onSelect = { row -> selectOnBar(stack, row) },
-                                onChangeIcon = { iconRow = it }, onEdit = { showEditor = true })
-                        }
                     }
                     iconRow?.let { row ->
                         IconPickerSheet(row, bar.shownIcon(row),
@@ -565,7 +709,7 @@ class CardOwners(private val bots: Map<String, String>, private val sessions: Ma
     fun of(card: Card): String {
         card.bot?.let { id -> return bots[id] ?: "A bot" }
         card.session?.let { id -> return sessions[id]?.takeIf { it.isNotBlank() } ?: if (id in sessions) "A coding session" else "A session" }
-        return "Your computer"
+        return "Your environment"
     }
 }
 

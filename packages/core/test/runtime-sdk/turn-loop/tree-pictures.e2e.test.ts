@@ -54,7 +54,7 @@ async function twoComputers(): Promise<{ alpha: TestComputer; beta: TestComputer
   return { alpha, beta };
 }
 
-describeWithEmbeddedRuntime("a picture or a PDF on another computer through Read (lane XC)", (spawn) => {
+describeWithEmbeddedRuntime("a picture or a PDF on another environment through Read (lane XC)", (spawn) => {
   /** `sandboxed`: the settings the daemon draws (`botSandboxSettings` at that level, the file fence), not none. */
   /** `withoutCopiesDeny`: the drawn settings without the copies' folder deny (so no pattern form): a control row. */
   function driverOn(c: TestComputer, o: { failAfter?: number; onPart?: () => void; botId?: string; sandboxed?: () => Level; withoutCopiesDeny?: true } = {}) {

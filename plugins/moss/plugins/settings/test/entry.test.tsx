@@ -45,7 +45,7 @@ const screenCalls: string[] = [];
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -53,7 +53,10 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   relaySetFails = false;
   const notices = fakeApi({ settings: { ...extra.seed } });
   const core = fakeCore({
-    "settings.list": () => ({ computers: [] }),
+    "settings.list": () => ({ computers: [{ computer: "Studio", self: true, entries: [
+      { id: "plugin:moss/shell.appearance.shard", change: "yes", value: "session-5" },
+    ] }], botsRun: extra.botsRun }),
+    "settings.set": ({ value }) => ({ applied: true, entry: { value } }),
     "plugin.settings.get": async ({ id }) => {
       if (id !== "moss/notifications") throw new Error("unknown plugin");
       const settings = Array.from(notices.stored, ([key, value]) => ({ key, value }));
@@ -79,8 +82,8 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "device.revoke": () => ({ applied: false, card: "card-2" }),
     "main.set": () => ({ applied: false, card: "card-3" }),
     "device.pair.begin": () => ({ pairingId: "p1", code: "KQ7-M2P", qr: "clover-pair:1:abcdefghij", expiresAt: Date.now() + 9 * 60_000 }),
-    // The engine and the door give a page no words; a result that carried them anyway is not drawn.
-    "device.pair.join": () => ({ pairingId: "p2", words: ["amber", "river", "lantern", "moss"], expiresAt: 0 }),
+    // The joining Settings page gets the comparison in its own result, never from an event.
+    "device.pair.join": () => ({ pairingId: "p2", peerName: "Studio", words: ["amber", "river", "lantern", "moss"], expiresAt: 0 }),
     "device.pair.confirm": () => ({ applied: false, card: "card-4" }),
     "device.pair.cancel": () => ({ ok: true }),
     "device.relay.get": () => relayNow,
@@ -133,6 +136,16 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
 }
 
 describe("settings on the runtime", () => {
+  test("the bot holder follows the lease independently of the chosen main", async () => {
+    const botsRun = { heldBy: { kind: "computer", computer: "Laptop" }, paused: false };
+    const { core } = await mount({ section: "devices" }, { botsRun });
+    expect(screen.getByText("Bots running on Laptop")).toBeTruthy();
+    botsRun.paused = true;
+    await act(async () => { core.emit("moss.settings.invalidate", {}); await settle(); });
+    expect(screen.getByText("Bots paused. Can't reach Laptop")).toBeTruthy();
+    expect(screen.queryByText("Bots running on Laptop")).toBeNull();
+  });
+
   test("the list is read once across idle redraws, then again on the app's change or reconnect signal", async () => {
     const { core, reopen } = await mount({ section: "devices" });
     const reads = () => core.calls.filter((c) => c.method === "settings.list").length;
@@ -144,12 +157,12 @@ describe("settings on the runtime", () => {
   });
 
   test("the Windows sandbox's row: the engine's sentence and its button; a press asks the engine once; nothing where it has no answer or it isn't Windows", async () => {
-    sandboxNow = { supported: true, kind: "missing", say: "Bots can't run commands on this computer yet.", button: "Set up", working: false, last: { result: "declined", say: "You said no, so bots can't run commands on this computer." } };
+    sandboxNow = { supported: true, kind: "missing", say: "Bots can't run commands on this environment yet.", button: "Set up", working: false, last: { result: "declined", say: "You said no, so bots can't run commands on this computer." } };
     const { core } = await mount({ section: "account" });
     await act(() => settle());
     const row = document.querySelector("[data-sandbox]") as HTMLElement;
     expect(row.textContent).toContain("Bash for bots");
-    expect(row.textContent).toContain("Bots can't run commands on this computer yet.");
+    expect(row.textContent).toContain("Bots can't run commands on this environment yet.");
     expect(row.querySelector("[data-sandbox-last=declined]")?.textContent).toContain("You said no");
     fireEvent.click(row.querySelector("[data-sandbox-button]") as HTMLElement);
     await act(() => settle());
@@ -224,7 +237,7 @@ describe("settings on the runtime", () => {
     await mount({ section: "devices" });
     await act(() => settle());
     const row = document.querySelector("[data-screen]") as HTMLElement;
-    expect(row.querySelector("[data-screen-state]")?.textContent).toBe("This desktop asks someone at this computer before it can be watched. Allow… asks now, so a later watch from your phone needs no one here.");
+    expect(row.querySelector("[data-screen-state]")?.textContent).toBe("This desktop asks someone at this environment before it can be watched. Allow… asks now, so a later watch from your phone needs no one here.");
     expect(row.textContent).not.toContain("macOS");
     expect(row.querySelector("[data-screen-button]")).not.toBeNull();
     expect(screenCalls).toEqual(["permissions"]);
@@ -249,6 +262,10 @@ describe("settings on the runtime", () => {
     const after = document.querySelector("[data-screen]") as HTMLElement;
     expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Accessibility is off: viewing works, control doesn't");
     expect(after.querySelector("[data-screen-button]")?.textContent).toBe("Allow…");
+    screenNow = { available: true, screenRecording: true, accessibility: true };
+    await act(async () => { window.dispatchEvent(new Event("focus")); await settle(); });
+    expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Allowed");
+    expect(screenCalls.filter(c => c === "ask")).toHaveLength(1);
     cleanup();
     screenCalls.length = 0;
     screenNow = { available: true, screenRecording: true, accessibility: true };
@@ -260,7 +277,7 @@ describe("settings on the runtime", () => {
     screenNow = { available: false, reason: "screen control isn't on Windows yet", screenRecording: false, accessibility: false };
     await mount({ section: "devices" });
     await act(() => settle());
-    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Not available on this computer yet: screen control isn't on Windows yet");
+    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Not available on this environment yet: screen control isn't on Windows yet");
     expect(document.querySelector("[data-screen-button]")).toBeNull();
     expect(screenCalls.filter((c) => c === "ask")).toEqual([]);
     cleanup();
@@ -315,15 +332,15 @@ describe("settings on the runtime", () => {
     const computers = [computerView("Studio", { device: "d1", link: "lan" }), computerView("Laptop", { device: "d2", link: "self", isMain: true })];
     const devices = [deviceView("d1", "Studio", { runsCore: true, isMain: true }), deviceView("d2", "Laptop", { runsCore: true, isThis: true })];
     await mount({ section: "account" }, { computers, devices });
-    const row = screen.getByText("Main computer").closest(".cl-settings__row") ?? screen.getByText("Main computer").parentElement!.parentElement!;
+    const row = screen.getByText("Main environment").closest(".cl-settings__row") ?? screen.getByText("Main environment").parentElement!.parentElement!;
     expect(row.querySelector(".cl-settings__value")?.textContent).toBe("Studio");
     cleanup();
     await mount({ section: "devices" }, { computers, devices });
-    expect(screen.queryByRole("button", { name: "Make Studio the main computer" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Make Laptop the main computer" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Make Laptop the main environment" })).toBeTruthy();
   });
 
-  test("a computer's level is not offered; Make main is, and opening the page calls neither", async () => {
+  test("an environment's level is not offered; Make main is, and opening the page calls neither", async () => {
     const lv = await mount({ section: "levels" });
     // Said, not drawn as a choice that can't be pressed; the question mark says where a level is changed.
     expect(screen.queryAllByRole("radiogroup")).toEqual([]);
@@ -332,21 +349,53 @@ describe("settings on the runtime", () => {
     expect(screen.getByRole("tooltip").textContent).toContain("Change a level in MOSS, under Approval level.");
     cleanup();
     const dv = await mount({ section: "devices" });
-    expect(screen.getByRole("button", { name: "Make Laptop the main computer" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Make Laptop the main environment" })).toBeTruthy();
     // The main one has no such button.
-    expect(screen.queryByRole("button", { name: "Make Studio the main computer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
     for (const { core } of [lv, dv]) expect(core.calls.some((c) => /^(computer\.setLevel|main\.set)/.test(c.method))).toBe(false);
     // Opening the page starts nothing: no pairing, no removal, until the user presses a control.
     expect(dv.core.calls.some((c) => /^device\.(pair|revoke)/.test(c.method))).toBe(false);
   });
 
-  test("Devices: Make main asks the engine (main.set for that computer), which comes back its sealed card; the page applies nothing", async () => {
+  test("Devices: Make main asks the engine (main.set for that environment), which comes back its sealed card; the page applies nothing", async () => {
     const { core } = await mount({ section: "devices" });
-    fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main computer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main environment" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "main.set").map((c) => c.params)).toEqual([{ device: "d2" }]);
     // Until the card is answered, Studio is still the main one.
-    expect(screen.queryByRole("button", { name: "Make Studio the main computer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
+  });
+
+  test("the creator previews both themes with real marks, cancels locally and saves one design", async () => {
+    const { core } = await mount({ section: "appearance" });
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Edit shard");
+    click("Thinking");
+    expect(screen.getByRole("img", { name: "Shard, thinking" })).toBeTruthy();
+    for (const tone of ["light", "dark"]) {
+      const column = document.querySelector(`[data-tone="${tone}"]`)!;
+      expect([...column.querySelectorAll("[data-placement] [data-shard] svg")].map((svg) => svg.getAttribute("width"))).toEqual(["32", "20", "20", "18", "26", "22", "40"]);
+      expect(column.querySelectorAll("[data-session-identity=list]")).toHaveLength(3);
+      expect(column.querySelectorAll("[data-session-identity=block]")).toHaveLength(1);
+      expect(column.querySelectorAll("[data-agent-mark]")).toHaveLength(4);
+      expect(column.querySelector("[data-shard]:not([data-still])")).toBeNull();
+    }
+    click("Shuffle");
+    click("Restore design 1");
+    click("Disc");
+    click("Cancel");
+    expect(core.calls.filter((c) => c.method === "settings.set")).toHaveLength(0);
+    click("Edit shard");
+    expect(screen.getByRole("button", { name: "Tile" }).getAttribute("aria-pressed")).toBe("true");
+    click("Egg");
+    click("3");
+    click("Gold");
+    click("Save");
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{
+      computer: "Studio", id: "plugin:moss/shell.appearance.shard",
+      value: JSON.stringify({ seed: "session-5", shape: "egg", pieces: 3, seam: "#E5A72E" }),
+    }]);
   });
 
   test("appearance: the theme plugin through `ui.set`; light or dark only as the core's `appearance` (the one main applies), the text size as this plugin's setting; the language", async () => {
@@ -503,14 +552,17 @@ describe("settings on the runtime", () => {
     expect(screen.getByRole("button", { name: "Show a code" })).toBeTruthy();
   });
 
-  test("Devices: joining with the other device's code waits for the engine's card (no words drawn, none sent back); a pairing that fails or expires says so; Cancel tells the engine", async () => {
+  test("Devices: joining shows the words and waits for the host without a second press; a pairing that fails or expires says so; Cancel tells the engine", async () => {
     const { core } = await mount({ section: "devices" });
-    fireEvent.change(screen.getByRole("textbox", { name: "Code from another device" }), { target: { value: " KQ7-M2P " } });
+    const codeField = screen.getByLabelText("Code from another device");
+    expect(codeField.getAttribute("type")).toBe("password");
+    fireEvent.change(codeField, { target: { value: " KQ7-M2P " } });
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "device.pair.join").map((c) => c.params)).toEqual([{ code: "KQ7-M2P" }]);
-    expect(screen.getByText(/Compare the four words on the card with the other device\./)).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/amber|lantern/);
+    expect(screen.getByText(/Waiting for approval on Studio/)).toBeTruthy();
+    expect(screen.getByText("amber river lantern moss")).toBeTruthy();
+    expect(core.calls.some((c) => c.method === "device.pair.confirm")).toBe(false);
     await act(async () => { core.emit("pairing_changed", { pairingId: "p2", step: "failed", reason: "the words didn't match" }); await settle(); });
     expect(screen.getByText("The pairing didn't finish: the words didn't match")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
@@ -530,7 +582,7 @@ describe("settings on the runtime", () => {
   test("Devices: each row says what the device is and when it was last seen; the relay is read, chosen and saved at once; a relay plugin is listed and not offered", async () => {
     const { core } = await mount({ section: "devices" });
     const row = (name: string) => screen.getByText(name).closest("[data-item]") as HTMLElement;
-    expect(row("Studio").textContent).toContain("Computer");
+    expect(row("Studio").textContent).toContain("Environment");
     expect(row("Studio").textContent).toContain("Online now");
     expect(row("iPhone").textContent).toContain("Phone");
     // A computer's answer keys as four words, read-only (lane XC, xc-6): what a "new key" card on another computer shows.
@@ -636,10 +688,10 @@ describe("settings on the runtime", () => {
   });
 
   test("Account: the engine's refusal is shown in its own words and the buttons still work; a second press starts again", async () => {
-    const { core } = await mount({ section: "account" }, { account: { signedIn: false }, refuse: "accounts aren't set up on this computer" });
+    const { core } = await mount({ section: "account" }, { account: { signedIn: false }, refuse: "accounts aren't set up on this environment" });
     fireEvent.click(document.querySelector("[data-account-sign-in=google]") as HTMLElement);
     await act(() => settle());
-    expect(document.querySelector("[data-account-note]")?.textContent).toBe("accounts aren't set up on this computer");
+    expect(document.querySelector("[data-account-note]")?.textContent).toBe("accounts aren't set up on this environment");
     expect(document.querySelector("[data-account-waiting]")).toBeNull();
     for (const b of document.querySelectorAll<HTMLButtonElement>("[data-account-sign-in]")) expect(b.disabled).toBe(false);
     signInRefusal = undefined;

@@ -44,7 +44,7 @@ async function pair() {
   return { clock, studio, laptop, driver, view };
 }
 
-describe("ingest: a session's records copied from the computer running it", () => {
+describe("ingest: a session's records copied from the environment running it", () => {
   test("in order: a dormant copy opens, its log matches, its view follows, and no driver runs", async () => {
     const { studio, laptop, view } = await pair();
     const records = studio.history("b_alpha");
@@ -168,7 +168,7 @@ describe("ingest: a session's records copied from the computer running it", () =
     expect(laptop.head("b_alpha")).toBe(head);
   });
 
-  test("a copied view must parse and be what its id says, and may not name this computer (review S1)", async () => {
+  test("a copied view must parse and be what its id says, and may not name this environment (review S1)", async () => {
     const { studio, laptop, view } = await pair();
     const records = studio.history("b_alpha");
     const refused = async (v: unknown, code: "invalid" | "refused") => {
@@ -192,7 +192,7 @@ describe("ingest: a session's records copied from the computer running it", () =
     expect(isContractError(await Promise.resolve().then(() => laptop.ingest({ ...side, id: "b_alpha" }, records, { from: "studio-device", late: false })).catch((e: unknown) => e), "invalid")).toBe(true);
   });
 
-  test("a copied turn's usage is counted on the computer that ran it, not on a copy's start (review S2)", async () => {
+  test("a copied turn's usage is counted on the environment that ran it, not on a copy's start (review S2)", async () => {
     const clock = new FakeClock();
     const studio = new DurableSessionHost({ home: tempHome(), clock, computer: "Studio" });
     const driver = new FakeSessionDriver({ canFold: true });

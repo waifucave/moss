@@ -11,7 +11,31 @@ data class BotFaceSpec(
     val eyes: String? = null,
     val temper: String? = null,
     val seed: Long? = null,
+    val material: String? = null,
 )
+
+internal val lookFields = listOf("name", "shape", "color", "material", "eyes", "temper")
+
+internal fun Bot.withLook(entry: SettingsEntry, text: String? = entry.value?.editableText): Bot {
+    if (text.isNullOrBlank() || entry.section != "bot:$id" || entry.belongs != SettingBelongs.Bot(id) ||
+        !entry.shown(PhoneApp.moss) || !entry.id.startsWith("bot:$id.")) return this
+    val current = face ?: BotFaceSpec()
+    return copy(face = when (entry.id.removePrefix("bot:$id.")) {
+        "name" -> return copy(name = text)
+        "shape" -> current.copy(shape = text)
+        "color" -> current.copy(color = text)
+        "material" -> current.copy(material = text)
+        "eyes" -> current.copy(eyes = text)
+        "temper" -> current.copy(temper = text)
+        else -> return this
+    })
+}
+
+data class PhoneRoutine(val id: String, val bot: String, val name: String, val state: String,
+    val schedules: List<String>, val nextRunAt: Long? = null, val pausedWhy: String? = null, val lastRunAt: Long? = null)
+
+enum class BotMood { idle, listening, thinking, working, asking, stuck, done, asleep }
+data class BotActivity(val id: String, val mood: BotMood, val since: Long)
 
 enum class BotState { idle, thinking, asleep, paused }
 
@@ -79,12 +103,25 @@ sealed class QuestionState {
             is AnsweredByPlugin -> Status("Answered by a plugin", plugin)
             Skipped -> Status("Skipped")
             Withdrawn -> Status("Withdrawn")
-            EngineStopped -> Status("Ended: your computer stopped")
+            EngineStopped -> Status("Ended: your environment stopped")
             Closed -> Status("Closed")
         }
 }
 
 data class ChatFile(val name: String, /** "12 pages · 1.2 MB": what the engine says about the file. */ val detail: String)
+
+/** One file a reply showed the person (`send_file`, or a reply's Markdown picture): its name, kind, state and
+ *  size, and a picture's small preview (base64 JPEG) — never a path. The full file is fetched on a tap
+ *  (`session.replyFile`, by the message's seq and this entry's `n`). */
+data class ChatReplyFile(
+    val n: Int,
+    val name: String,
+    val picture: Boolean,
+    /** `ok`, `too_large` or `unchecked`, as the engine recorded it. */
+    val state: String,
+    val size: Long? = null,
+    val preview: String? = null,
+)
 
 /** One message of a conversation, already read out of the session's events by the client. */
 data class ChatMessage(
@@ -108,8 +145,13 @@ data class ChatMessage(
     val approval: CommandApproval? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,
+    /** The files this reply showed (`send_file`, or its Markdown pictures): drawn under the words. */
+    val files: List<ChatReplyFile> = emptyList(),
+    /** The one short line a `send_file` call gave over its files, when it gave one. */
+    val replyCaption: String? = null,
     /** A reasoning block (`role == thinking`): its row's title, state and text. */
     val thinking: ThinkingBlock? = null,
+    val action: ToolAction? = null,
     /** For a `user` message that answers (or skips) an open question: that question's `callId`. */
     val answersQuestion: String? = null,
     /** The answered question's text when the question itself was asked before this page. */
@@ -337,6 +379,10 @@ class PairingException(val error: PairingError) : Exception(error.name)
 
 /** What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use). */
 sealed class EngineEvent {
+    data object AnswerFinished : EngineEvent()
+    data object DirectoryChanged : EngineEvent()
+    data class SessionLink(val from: String, val to: String) : EngineEvent()
+    data class Activity(val row: BotActivity) : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
     data class BotRemoved(val id: String) : EngineEvent()

@@ -106,7 +106,7 @@ export function ownerOfSession(c: SessionCaller): TabOwner {
 }
 
 function failNotRunning(): never {
-  throw new ContractError("refused", "the MOSS Browser isn't running on this computer");
+  throw new ContractError("refused", "the MOSS Browser isn't running on this environment");
 }
 
 function failure(e: unknown): never {

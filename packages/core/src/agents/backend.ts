@@ -101,6 +101,7 @@ type UsesResult = { ok: true; env: Record<string, string> } | { ok: false; found
 
 /** `AgentStartSpec`, plus what lane K's own backends read. */
 export interface AcpStartSpec extends AgentStartSpec {
+  background?: import("./background").AgentBackground;
   /** The session runs at read-only: an agent that acts without asking must start in its read-only mode. */
   readOnly?: boolean;
   /** The session's level, for its sandbox writer (which modes it may run in). */
@@ -247,7 +248,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     return {
       installed: true, identityOk: false, versionOk: false, sandboxed: false,
       reason: note === undefined
-        ? `${label}'s adapter (${a.package} ${a.version}) isn't on this computer yet: MOSS downloads it the first time you start ${label}, after you say yes`
+        ? `${label}'s adapter (${a.package} ${a.version}) isn't on this environment yet: MOSS downloads it the first time you start ${label}, after you say yes`
         : "declined" in note ? adapterDeclinedLine(label) : adapterFailedLine(label, note.failed),
     };
   }
@@ -282,7 +283,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       const given = env[u.env];
       if (given !== undefined && given !== "") continue; // the person's own choice, passed through
       const path = resolveProgram(u.program, env["PATH"] ?? env["Path"]);
-      if (!path) return { ok: false, found: false, reason: `${u.program} isn't installed on this computer, and ${label}'s adapter drives it` };
+      if (!path) return { ok: false, found: false, reason: `${u.program} isn't installed on this environment, and ${label}'s adapter drives it` };
       if (u.identity !== undefined) {
         const out = await runCapture(path, [...u.identity.versionArgs], env, this.#opts.versionTimeoutMs ?? 10_000).catch(() => undefined);
         if (out === undefined || !new RegExp(u.identity.versionPattern, "m").test(out.trim())) {
@@ -353,7 +354,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     if (!cmd) return { ...none, reason: `${this.id} has no command for this OS` };
     const env = this.#env();
     const path = resolveProgram(cmd.program, env["PATH"] ?? env["Path"]);
-    if (!path) return { ...none, reason: `${cmd.program} isn't installed on this computer` };
+    if (!path) return { ...none, reason: `${cmd.program} isn't installed on this environment` };
     const id = this.quirks.launch.identity;
     const out = await runCapture(path, [...(cmd.prefixArgs ?? []), ...id.versionArgs], env, this.#opts.versionTimeoutMs ?? 10_000).catch(() => undefined);
     const m = out === undefined ? null : new RegExp(id.versionPattern, "m").exec(out.trim());
@@ -393,7 +394,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     const mark = spec.mark ?? (() => {});
     const d = spec.detected ?? await this.detect();
     mark("backend.detect");
-    if (!d.installed || !d.path) throw new ContractError("not_installed", d.reason ?? `${this.id} isn't installed on this computer`);
+    if (!d.installed || !d.path) throw new ContractError("not_installed", d.reason ?? `${this.id} isn't installed on this environment`);
     if (!d.identityOk) throw new ContractError("refused", d.reason ?? `${d.path} isn't ${this.id}'s program`);
     // An adapter MOSS provides: the whole copy is checked against what MOSS placed, now, before it runs.
     const adapter = this.#opts.adapter;

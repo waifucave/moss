@@ -234,7 +234,7 @@ function viewerEngines(o: { deviceOf?: (n: string) => string | undefined; backlo
 }
 
 describe("the checks the hub already makes hold on both doors", () => {
-  test("only a computer on the person's own device list is reached: an unpaired or revoked one is not found, and nothing is opened", async () => {
+  test("only an environment on the person's own device list is reached: an unpaired or revoked one is not found, and nothing is opened", async () => {
     // `deviceOf` in daemon-parts.ts answers only `links.registry.list()` entries that are not revoked and run the core (`list()`: "Devices still paired");
     // B's `screen.*` calls come only on a paired link through `peer.call` (links/peer-call.ts: "who calls is the device the link authenticated").
     const e = viewerEngines({ deviceOf: () => undefined });

@@ -185,7 +185,7 @@ async function reconnectedAfterAGap() {
 }
 
 describe("at a link-up each side also has the other pull", () => {
-  test("a version made while no link was up reaches the computer that sees no up event of its own", async () => {
+  test("a version made while no link was up reaches the environment that sees no up event of its own", async () => {
     const { a, b } = await restartedWithNoLink();
     expect(a.stream.meta("k:signin")).toMatchObject({ by: a.d.id, deleted: false });
     await Bun.sleep(100);
@@ -306,10 +306,10 @@ async function lone(peers: { name: string; kind: DeviceKind; revoke?: boolean }[
 }
 
 describe("the request", () => {
-  test("it is refused from a phone, a browser, a revoked computer and a device not paired, and starts nothing; a paired computer's starts a pull", async () => {
+  test("it is refused from a phone, a browser, a revoked environment and a device not paired, and starts nothing; a paired environment's starts a pull", async () => {
     const l = await lone([{ name: "Phone", kind: "phone" }, { name: "Browser", kind: "browser" }, { name: "Old", kind: "desktop", revoke: true }, { name: "Laptop", kind: "desktop" }]);
     for (const n of ["Phone", "Browser", "Old", "nobody"]) {
-      await expect(l.call("sync.askpull", { stream: STREAM }, n)).rejects.toThrow("only a paired computer syncs");
+      await expect(l.call("sync.askpull", { stream: STREAM }, n)).rejects.toThrow("only a paired environment syncs");
     }
     await Bun.sleep(100);
     expect(l.count("sync.heads")).toBe(0);
@@ -365,7 +365,7 @@ describe("the request", () => {
     expect(new Set(l.sent.map((s) => s.peer))).toEqual(new Set([l.id("Laptop")]));
   });
 
-  test("links already up at the start are asked once each, computers only", async () => {
+  test("links already up at the start are asked once each, environments only", async () => {
     const l = await lone([{ name: "Phone", kind: "phone" }, { name: "Laptop", kind: "desktop" }, { name: "Server", kind: "server" }], { up: true });
     expect(await settles(() => l.count("sync.askpull") === 2)).toBe(true);
     await Bun.sleep(100);

@@ -108,8 +108,8 @@ const T0 = 1_781_270_000_000;
  *  kit's tile in coral with round eyes), and two with other traits. The gallery's build hands these to MOSS's own faces kit. */
 const BOTS = [
   { id: "moss", name: "MOSS", face: { shape: "tile", color: "coral", eyes: "round" } },
-  { id: "pip", name: "Pip", face: { shape: "drop", color: "sky", eyes: "tall", temper: "restless" } },
-  { id: "juno", name: "Juno", face: { shape: "gem", color: "mint", eyes: "dot", temper: "slow" } },
+  { id: "pip", name: "Pip", face: { shape: "drop", color: "sky", material: "glow", eyes: "tall", temper: "restless" } },
+  { id: "juno", name: "Juno", face: { shape: "gem", color: "gold", material: "glow", eyes: "dot", temper: "slow" } },
 ];
 
 /** Three bots, each with a session it started. */
@@ -229,8 +229,8 @@ export const STORIES: Story[] = [
   { id: "scene", title: "The sample scene, live", notes: "SAMPLE_SESSION_SCENE played on real timers. Press Replay to watch it again.", render: () => <Live /> },
   {
     id: "shard-moods",
-    title: "Session shards across all five moods, plus listening and asleep bots",
-    notes: "Working, thinking, done, idle and asleep shards plus a needs-you lower-right badge, beside MOSS listening and Juno asleep.",
+    title: "Agent marks across all five states, plus listening and asleep bots",
+    notes: "Working, thinking, done, idle and asleep sessions plus a needs-you lower-right badge, beside MOSS listening and Juno asleep.",
     render: () => (
       <World
         scene={shardMoodsScene()}

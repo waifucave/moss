@@ -3,9 +3,19 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mergedProgramOkLines } from "../../packages/plugin-sdk/src/manifest/validate";
-import { COPY_ID, PREVIEW_DEVICE_STEPS, buildCopy, cardLinesOf, cardProblems, expectedCard, layoutProblems, listFolder, PANEL_STATE, onRunner, readManifest, readStamp, showEntries, treeText } from "./preview-device-step";
+import { previewPhone, COPY_ID, PREVIEW_DEVICE_STEPS, buildCopy, cardLinesOf, cardProblems, expectedCard, layoutProblems, listFolder, PANEL_STATE, onRunner, readManifest, readStamp, showEntries, treeText } from "./preview-device-step";
 
 describe("the preview-device unit's checks", () => {
+  test("the hosted unit uses an existing phone first, otherwise the selected Xcode runtime", () => {
+    const phone = { name: "iPhone 17e", udid: "6A8E3D1B-0C2F-4B7A-9E55-1D2C3B4A5F60", state: "Shutdown" };
+    const other = { ...phone, udid: "7B1C2D3E-4F50-4A61-8B72-93A4B5C6D7E8" };
+    const all = { "com.apple.CoreSimulator.SimRuntime.iOS-26-4": [other], "com.apple.CoreSimulator.SimRuntime.iOS-26-5": [phone] };
+    expect(previewPhone(all)).toEqual(phone);
+    other.state = "Booted";
+    expect(previewPhone(all)).toEqual(other);
+    expect(previewPhone({})).toBeUndefined();
+  });
+
   test("two rows, named for the unit", () => {
     expect(PREVIEW_DEVICE_STEPS).toHaveLength(2);
     for (const s of PREVIEW_DEVICE_STEPS) expect(s).toStartWith("preview-device: ");
@@ -29,6 +39,7 @@ describe("the preview-device unit's checks", () => {
     expect(want.tool).toContain('"baguette 0.5.9 (iOS Simulator streaming and touch)" (about 46 MB) from github.com');
     expect(want.tool).toContain('runs Baguette from it outside MOSS\'s sandbox');
     expect(want.tool).toContain('as its process "stream"');
+    expect(want.tool).toContain('as its process "input"');
   });
 
   test("a card with the three parts has no problem; each missing or doubled part is named", () => {

@@ -32,7 +32,8 @@ import { glossaryIndex, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS,
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
 import { toolDisplay } from "../runtime-sdk/tool-display";
-import type { BotMcpServer, McpRunner } from "../runtime-sdk/turn-loop/servers";
+import { routedMcpServer, type BotMcpServer, type McpRunner } from "../runtime-sdk/turn-loop/servers";
+import { withBackgroundStart } from "../plugin-host/background";
 import type { McpAppsService } from "../mcp-apps/service";
 import type { UiResourceContent } from "../mcp-apps/resource";
 import type { AgentSessionFacts, BridgeCallContext, BridgeToolDef, BridgeToolSource, GlossaryAnswer, PendingApp } from "./bridge/tools";
@@ -152,7 +153,7 @@ export function agentCheckContext(s: AgentSessionFacts, level: BridgeCallContext
  *  makes its session, at the turn's origin. Without a check (no broker here) every call is refused. */
 export function agentToolJudge(check: ((ctx: BotSessionContext, origin: () => TurnOrigin | undefined) => CanUseTool) | undefined): AgentToolJudge {
   return async (session, call, c) => {
-    if (check === undefined) return { allowed: false, message: `${c.served} was refused: this computer has no approvals to judge it.` };
+    if (check === undefined) return { allowed: false, message: `${c.served} was refused: this environment has no approvals to judge it.` };
     const base = agentCheckContext(session, call.level);
     const decide = check(c.page === undefined ? base : ({ ...base, pageAsking: c.page } as BotSessionContext), () => call.origin);
     const r = await decide(c.served, c.input, {
@@ -290,12 +291,12 @@ function pipeline(d: AgentPluginReachDeps) {
   /** Runs a gated call and returns what the caller gets: the result as the server gave it, after `tool.after`. */
   const execute = async (
     s: AgentSessionFacts, ctx: BridgeCallContext, found: FoundTool, g: Extract<Gated, { ok: true }>, callId: string, at: (stage: string) => void, signal: AbortSignal | undefined,
-    place?: string,
+    place?: string, as: Caller = agentCallerOf(s),
   ) => {
     const served = `mcp__${found.server.server}__${found.tool.name}`;
     at("the plugin's server (sent, no answer yet)");
     // `place`: the environment the call runs on (an attached session's built-in that follows it, or `run_tool`'s), judged there.
-    const { result } = await d.runner.run(found.server.server, found.tool.name, g.input, { session: s.id, as: agentCallerOf(s), callId, ...(signal === undefined ? {} : { signal }), ...(place === undefined ? {} : { at: place }), inlineImages: true });
+    const { result } = await d.runner.run(found.server.server, found.tool.name, g.input, { session: s.id, as, callId, ...(signal === undefined ? {} : { signal }), ...(place === undefined ? {} : { at: place }), inlineImages: true });
     const out = { content: Array.isArray(result.content) && result.content.length > 0 ? result.content : [{ type: "text", text: "" }], isError: result.isError === true };
     try { d.observeResult?.(agentCheckContext(s, ctx.level), served, out, g.input); } catch { /* an observer never fails a call */ }
     let final = out;
@@ -402,7 +403,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
       return text(`${err instanceof Error ? err.message : String(err)}${typeof code === "string" ? ` (${code})` : ""}`);
     }
   };
-  const callBody = async (c: CallArgs[1], ctx: CallArgs[2], at: (stage: string) => void) => {
+  const callBody = async (c: CallArgs[1], ctx: CallArgs[2], at: (stage: string) => void): ReturnType<BridgeToolSource["call"]> => {
       const s = ctx.session;
       if (s === undefined) return text(`No tool named ${c.tool} is available to this agent.`);
       if (c.tool === RUN_TOOL_NAME && offersRunTool(d, s)) return runToolBody(s, c, ctx, at);
@@ -423,7 +424,38 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
       try {
         const g = await gate(s, ctx, found, (c.input ?? {}) as Record<string, unknown>, c.callId, at, { name: c.tool });
         if (!g.ok) return text(g.refused);
-        const r = await execute(s, ctx, found, g, c.callId, at, ctx.signal, place?.at);
+        const bg = ctx.background;
+        const caller = agentCallerOf(s);
+        const as = !bg ? caller : withBackgroundStart(caller, (request) => {
+          if (ctx.signal?.aborted) throw new ContractError("cancelled", "The calling turn stopped.");
+          const names = bridgeNamesOf(listing(s));
+          const current = () => {
+            const grouped = new Map<string, BotMcpServer>();
+            for (const t of listing(s).values()) {
+              if (!bg.session.offered(t.name) || names.toBridge(`mcp__${t.full}`) !== t.name) continue;
+              const prior = grouped.get(t.server.server);
+              grouped.set(t.server.server, { ...t.server, tools: [...(prior?.tools ?? []), t.tool] });
+            }
+            return [...grouped.values()];
+          };
+          return bg.start(request, {
+            offered: current(), current, namedModel: g.input.model,
+            server: (server, beforeRun) => routedMcpServer({
+              server, session: s.id, as: caller,
+              runner: { run: async (key, tool, input, call) => {
+                await bg.session.live();
+                beforeRun(key, tool);
+                const bridge = names.toBridge(`mcp__${key}__${tool}`);
+                if (!bridge) throw new ContractError("refused", "The tool left the bridge.");
+                // Re-enter the same hooks, judge, placement and observer. No
+                // start function rides a child's call, even on the same tool.
+                const result = await callBody({ tool: bridge, input, callId: call.callId }, { ...ctx, background: undefined, signal: call.signal }, () => {});
+                return { result, computer: s.computer };
+              } },
+            }),
+          }, names.toBridge);
+        });
+        const r = await execute(s, ctx, found, g, c.callId, at, ctx.signal, place?.at, as);
         // What its successful result shows in the conversation, as a bot's (`ToolDisplays.put`: a success's valid one only).
         const display = r.out.isError ? undefined : toolDisplay(r.result.structuredContent);
         // MCP Apps: a successful call of a tool that names a page: the page waits for the agent's own record of this call, whose
@@ -662,7 +694,7 @@ export function lateAgentPlugins(deps: () => AgentPluginReachDeps | undefined, w
       settled: async (ms) => { await deps()?.settled?.(ms); },
       judge: async (s, ctx, call) => {
         const d = deps();
-        return d === undefined ? { allowed: false, message: `${call.served} was refused: this computer's approvals aren't running for agents yet; try again in a moment.` } : d.judge(s, ctx, call);
+        return d === undefined ? { allowed: false, message: `${call.served} was refused: this environment's approvals aren't running for agents yet; try again in a moment.` } : d.judge(s, ctx, call);
       },
       call: async (id, c, ctx) => {
         const d = deps();
@@ -674,9 +706,14 @@ export function lateAgentPlugins(deps: () => AgentPluginReachDeps | undefined, w
       ...(watch === undefined ? {} : { watch }),
     },
     // Late as the rest: until the approvals run, a transfer's read or write of this disk is refused, never let through unjudged.
-    judgeHere: (ctx, origin, signal) => (op) => {
-      const j = deps()?.judgeHere;
-      return j === undefined ? Promise.reject(new ContractError("refused", "this computer's approvals aren't running for agents yet; try again in a moment.")) : j(ctx, origin, signal)(op);
+    judgeHere: (ctx, origin, signal) => {
+      // The command and its landings share one decision, only for this transfer.
+      const factory = deps()?.judgeHere;
+      const judge = factory?.(ctx, origin, signal);
+      return async (op) => {
+        if (!judge || deps()?.judgeHere !== factory) throw new ContractError("refused", "this environment's approvals aren't running for agents yet; try again in a moment.");
+        await judge(op);
+      };
     },
     glossary: async (id, q, s) => { const d = deps(); return d === undefined ? { results: [], loaded: [] } : agentGlossary(d)(id, q, s); },
   };

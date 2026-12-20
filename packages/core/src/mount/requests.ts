@@ -54,7 +54,7 @@ function keptFor(engine: object, computer: string): KeptAttrs {
 }
 
 export function attrOf(st: FileStat | TreeWalkEntry): MountAttr {
-  if (st.id === undefined) throw new MountError("EIO", "the other computer gives no file ids now");
+  if (st.id === undefined) throw new MountError("EIO", "the other environment gives no file ids now");
   if (st.type === "other") throw new MountError("EPERM", "not a file, folder or link");
   const mode = st.type === "dir" ? 0o755 : st.type === "symlink" ? 0o777 : st.executable ? 0o755 : 0o644;
   return { id: st.id, type: st.type, size: st.type === "dir" ? 0 : st.size, mode, mtimeMs: st.modifiedAt, ctimeMs: st.modifiedAt, nlink: 1 };

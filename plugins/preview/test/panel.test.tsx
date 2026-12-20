@@ -1,10 +1,11 @@
 // The panel, with a fake plugin API and fake decoders: the states (loading, needs the tool, can't stream yet, streaming), frames that arrive over the
 // stream and are drawn, a tap and a swipe on the picture as points of the picture, typing, and the beat of release on close.
 import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, jest, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fitScreen } from "../client/screen";
 import { PreviewPanel, screenDecoders } from "../client";
 import { AVCC_TAG } from "../shared/avcc";
 import { ENDED_EVENT, FRAMES_STREAM, type OpenAnswer, type StatusAnswer } from "../shared/protocol";
@@ -30,11 +31,19 @@ function fakes(status: StatusAnswer, open: OpenAnswer): { api: any } & Fakes {
   const listeners = new Map<string, (d: unknown) => void>();
   const attach = () => { const s = new ReadableStream<Uint8Array>({ start: (c) => { controller = c; } }); accepting.get(FRAMES_STREAM)?.(s, { udid: UDID }); };
   const api = {
+    downloads: { fetch: async (name: string) => {
+      calls.push({ name: "downloads.fetch", args: name });
+      if (replies.error) throw replies.error;
+      if (replies.ready) Object.assign(status, READY_STATUS);
+      return { base: "/_x/preview/baguette/" };
+    } },
     sessions: { get: async (id: string) => ({ id }) },
     host: {
       call: async (name: string, args: any) => {
         calls.push({ name, args });
-        if (name === "status") return status;
+        if (name === "status") return { ...status };
+        if (name === "boot" && !args.poll && replies.crash) throw new Error("the plugin crashed: no answer to the heartbeat");
+        if (name === "boot" && !args.poll && replies.cold) return { pending: true };
         if (name === "open") {
           if (open.kind === "streaming") {
             attach();
@@ -96,7 +105,103 @@ describe("the panel's states", () => {
     expect(document.querySelector("canvas")).toBeNull();
     fireEvent.click(screen.getByText(text("preview.getTool")));
     await flush();
-    expect(f.calls.map((c) => c.name)).toContain("fetchTool");
+    expect(f.calls.map((c) => c.name)).toContain("downloads.fetch");
+  });
+
+  test("a fetch already in progress becomes a list and a picture without reopening", async () => {
+    const before: StatusAnswer = { tool: { kind: "needs-tool", state: "fetching", size: 9 }, devices: [] };
+    const f = fakes(before, STREAMING);
+    jest.useFakeTimers();
+    try {
+      await act(async () => { mount(f); });
+      expect(status()?.textContent).toContain(text("preview.fetching"));
+      Object.assign(before, READY_STATUS);
+      await act(async () => { jest.advanceTimersByTime(800); });
+      expect(document.querySelector("select")?.textContent).toContain("iPhone 17");
+      expect(f.calls.filter((c) => c.name === "open")).toHaveLength(1);
+    } finally { jest.useRealTimers(); }
+  });
+
+  test("a failed download is retryable and the retry opens the booted simulator", async () => {
+    const f = fakes({ tool: { kind: "needs-tool", state: "absent", size: 9 }, devices: [] }, STREAMING);
+    f.replies.error = new Error("Connection interrupted");
+    mount(f);
+    await flush();
+    fireEvent.click(screen.getByText(text("preview.getTool")));
+    await flush();
+    expect(status()?.textContent).toContain("Connection interrupted");
+    delete f.replies.error;
+    f.replies.ready = true;
+    fireEvent.click(screen.getByText(text("preview.retry")));
+    await flush();
+    expect(document.querySelector("canvas")).not.toBeNull();
+    expect(f.calls.filter((c) => c.name === "downloads.fetch")).toHaveLength(2);
+  });
+
+  test("a slow first picture leaves the decoder mounted and a stream end reconnects after checking the device", async () => {
+    jest.useFakeTimers();
+    try {
+      const current = structuredClone(READY_STATUS);
+      const f = fakes(current, STREAMING);
+      await act(async () => { mount(f); });
+      await act(async () => { jest.advanceTimersByTime(10_001); });
+      expect(screen.getByText(text("preview.waiting"))).toBeDefined();
+      expect(document.querySelector("canvas")).not.toBeNull();
+      await f.emit(ENDED_EVENT, { udid: UDID, code: 0 });
+      await act(async () => { jest.advanceTimersByTime(2501); });
+      expect(f.calls.filter((c) => c.name === "open")).toHaveLength(2);
+      current.devices[0]!.state = "Shutdown";
+      await f.emit(ENDED_EVENT, { udid: UDID, code: 0 });
+      await act(async () => { jest.advanceTimersByTime(2501); });
+      expect(screen.getByText(text("preview.boot"))).toBeDefined();
+      expect(f.calls.filter((c) => c.name === "open")).toHaveLength(2);
+    } finally { jest.useRealTimers(); }
+  });
+
+  test("a missed heartbeat while booting rechecks the device after restart without a second boot", async () => {
+    jest.useFakeTimers();
+    try {
+      const current = structuredClone(READY_STATUS);
+      current.devices[0]!.state = "Shutdown";
+      const f = fakes(current, STREAMING);
+      f.replies.crash = true;
+      await act(async () => { mount(f); });
+      await act(async () => { fireEvent.click(screen.getByText(text("preview.boot"))); });
+      current.devices[0]!.state = "Booted";
+      await act(async () => { jest.advanceTimersByTime(1501); });
+      expect(f.calls.filter((c) => c.name === "boot").map((c) => !!c.args.poll)).toEqual([false, true]);
+      expect(document.querySelector("canvas")).not.toBeNull();
+    } finally { jest.useRealTimers(); }
+  });
+
+  test("missing Xcode or an empty device list gives installation steps", async () => {
+    mount(fakes({ tool: { kind: "ready" }, devices: [], problem: "simctl unavailable" }, STREAMING));
+    await flush();
+    expect(status()?.textContent).toContain("Install Xcode");
+    cleanup();
+    mount(fakes({ tool: { kind: "ready" }, devices: [] }, STREAMING));
+    await flush();
+    expect(status()?.textContent).toContain("Install an iOS runtime");
+  });
+
+  test("boot shows the picture and manual shutdown returns to the list", async () => {
+    const devices = structuredClone(READY_STATUS);
+    devices.devices[0]!.state = "Shutdown";
+    const f = fakes(devices, STREAMING);
+    mount(f);
+    await flush();
+    f.replies.cold = true;
+    devices.devices[0]!.state = "Booted";
+    fireEvent.click(screen.getByText(text("preview.boot")));
+    await flush();
+    expect(document.querySelector("canvas")).not.toBeNull();
+    expect(f.calls.filter((c) => c.name === "boot").at(-1)?.args.poll).toBe(true);
+    expect(document.querySelector("option")?.textContent).toContain("Running");
+    devices.devices[0]!.state = "Shutdown";
+    fireEvent.click(screen.getByText(text("preview.shutdown")));
+    await flush();
+    expect(f.calls.some((c) => c.name === "shutdown")).toBe(true);
+    expect(document.querySelector("canvas")).toBeNull();
   });
 
   test("off a Mac it says in one plain sentence that it needs a Mac with Xcode's iOS Simulator, with no button and no RpcCallError text", async () => {
@@ -120,17 +225,15 @@ describe("the panel's states", () => {
     mount(f);
     await flush();
     expect(f.accepted()).toEqual([FRAMES_STREAM]);
-    fireEvent.click(screen.getByText(text("preview.show")));
     await flush();
     expect(f.calls.find((c) => c.name === "open")?.args).toMatchObject({ udid: UDID });
-    expect(document.querySelector('[data-preview="bezel"] canvas')).not.toBeNull();
+    expect(document.querySelector('.pv__stage canvas')).not.toBeNull();
   });
 
   test("when the stream can't be started it says what the host half said, as text, and draws no screen", async () => {
     const f = fakes(READY_STATUS, { kind: "cannot-stream", message: "download:baguette/Baguette isn't ready" });
     mount(f);
     await flush();
-    fireEvent.click(screen.getByText(text("preview.show")));
     await flush();
     expect(status()?.textContent).toContain("download:baguette/Baguette isn't ready");
     expect(document.querySelector("canvas")).toBeNull();
@@ -143,7 +246,7 @@ describe("the panel's states", () => {
     expect(screen.queryByText(text("preview.show"))).toBeNull();
     fireEvent.click(screen.getByText(text("preview.boot")));
     await flush();
-    expect(f.calls.find((c) => c.name === "boot")?.args).toEqual({ udid: UDID });
+    expect(f.calls.find((c) => c.name === "boot")?.args).toMatchObject({ udid: UDID });
   });
 });
 
@@ -151,7 +254,6 @@ async function streaming() {
   const f = fakes(READY_STATUS, STREAMING);
   mount(f);
   await flush();
-  fireEvent.click(screen.getByText(text("preview.show")));
   await flush();
   return f;
 }
@@ -245,6 +347,41 @@ describe("touch and typing", () => {
     const tap = f.calls.find((c) => c.name === "tap")!;
     // (211 - 10) / 402 of 1206 = 603; (457 - 20) / 874 of 2622 = 1311.
     expect(tap.args).toEqual({ udid: UDID, x: 603, y: 1311, frameWidth: 1206, frameHeight: 2622 });
+  });
+
+  test("native point size caps both axes, and a narrow or short panel keeps the centre", async () => {
+    const f = await ready();
+    const canvas = document.querySelector("canvas")!;
+    expect(canvas.style.width).toBe("402px");
+    expect(canvas.style.height).toBe("874px");
+    expect(document.querySelector(".pv__bezel")).toBeNull();
+    for (const [w, h, scale] of [[1000, 1000, 1], [201, 990, 0.5], [900, 437, 0.5]] as const) {
+      const fit = fitScreen(402, 874, w, h);
+      expect(fit).toEqual({ width: 402 * scale, height: 874 * scale, scale });
+      canvas.getBoundingClientRect = () => new DOMRect(10, 20, fit.width, fit.height);
+      const event = { clientX: 10 + fit.width / 2, clientY: 20 + fit.height / 2 };
+      fireEvent.mouseDown(canvas, event);
+      fireEvent.mouseUp(canvas, event);
+      await flush();
+      expect(f.calls.at(-1)?.args).toMatchObject({ x: 603, y: 1311 });
+    }
+  });
+
+  test("live input sends down, move and up through the scaled screen", async () => {
+    const f = fakes(READY_STATUS, { ...STREAMING, liveInput: true });
+    mount(f);
+    await flush();
+    await act(async () => {
+      await f.push(chunk(AVCC_TAG.config, bytes(1, 100, 0, 30)));
+      await f.push(chunk(AVCC_TAG.key, bytes(5)));
+    });
+    const canvas = document.querySelector("canvas")!;
+    const event = { pointerId: 1, button: 0, clientX: 211, clientY: 457 };
+    fireEvent.pointerDown(canvas, event);
+    fireEvent.pointerMove(canvas, { ...event, clientY: 357 });
+    fireEvent.pointerUp(canvas, { ...event, clientY: 257 });
+    await flush();
+    expect(f.calls.filter((c) => c.name === "touch").map((c) => [c.args.phase, c.args.x, c.args.y])).toEqual([["down", 603, 1311], ["move", 603, 1011], ["up", 603, 711]]);
   });
 
   test("a drag is a swipe from where it began to where it ended", async () => {
@@ -361,13 +498,13 @@ describe("touch and typing", () => {
     ] }, STREAMING);
     mount(f);
     await flush();
-    fireEvent.click(screen.getByText(text("preview.show")));
     await flush();
     const before = f.calls.filter((c) => c.name === "close").length;
     fireEvent.change(document.querySelector("select")!, { target: { value: "11111111-2222-3333-4444-555555555555" } });
     await flush();
     expect(f.calls.filter((c) => c.name === "close").length).toBe(before + 1);
-    expect(document.querySelector("canvas")).toBeNull();
+    expect(f.calls.filter((c) => c.name === "open").at(-1)?.args.udid).toBe("11111111-2222-3333-4444-555555555555");
+    expect(document.querySelector("canvas")).not.toBeNull();
   });
 
   test("closing the panel tells the host half to close the screen", async () => {

@@ -126,7 +126,7 @@ describe("a peer's run of writes and reads reuses the fence's verdict, and only 
     expect(e?.code).toBe("fenced");
   });
 
-  test("another session of the same computer, a name changed through the holder, and a second gone each ask the fence again", async () => {
+  test("another session of the same environment, a name changed through the holder, and a second gone each ask the fence again", async () => {
     const { h, home, change, builds } = setup();
     await h.writeAt(A, 0, text("1"), change);
     const other = await builds(() => h.writeAt(A, 1, text("2"), { ...change, as: { kind: "peer", device: "dev_a", sessionId: "s_b" } }).catch(() => undefined));

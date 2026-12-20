@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { recordsFootage } from "../../plugins/media/shared/ecproj";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
@@ -239,8 +239,10 @@ const dirtyDot = async (ctx: ExampleCtx, p: PanelSel): Promise<boolean> => inLay
 
 async function togglePanel(ctx: ExampleCtx, p: PanelSel, ms: number): Promise<string> {
   // One way to open or close an added panel (the bar's button, a plugin's own menu, or Other panels), by its title.
-  const press = (await isOpen(ctx, p)) ? closeOwnPanel : openOwnPanel;
-  return press(ctx.cdp, p.title, ms);
+  const action = (await isOpen(ctx, p))
+    ? closeOwnPanel(ctx.cdp, p.title, ms, `${PLUGIN_ID}#${p.key}`)
+    : openOwnPanel(ctx.cdp, p.title, ms);
+  return action;
 }
 
 async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
@@ -369,7 +371,10 @@ const guard = <T>(row: string, f: () => Promise<T>) => async (): Promise<T> => {
 };
 
 /** Waits until the panel's header names `name` (the panel's name moves only when the editor confirmed the open). */
-const named = (ctx: ExampleCtx, p: PanelSel, name: string) => until(`${name} in the ${p.title} panel`, 120_000, async () => ((await nameIn(ctx, p)) === name ? true : undefined));
+const named = async (ctx: ExampleCtx, p: PanelSel, name: string) => {
+  await until(`${name} in the ${p.title} panel`, 120_000, async () => ((await nameIn(ctx, p)) === name ? true : undefined));
+  await checkEditorTab(ctx, PLUGIN_ID, p.key, name);
+};
 
 /** The Files panel with the file selected in its tree (a real press). */
 async function selectInFiles(ctx: ExampleCtx, name: string): Promise<void> {

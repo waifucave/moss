@@ -27,6 +27,8 @@ import { closeFileWritesUnder, fileWritesSettled, openFileWritesUnder } from "./
 import { SERVER_STOP_GRACE_MS } from "./plugin-host/api/outside-process";
 import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBundledPluginsAsync, stageEvidence, placedViewOf, stagedBotChoice, stagedBundledDir, stagedManifest, type StageResult } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
+import { DeviceLineTold } from "./sessions/device-line";
+import { replyFilesDepsFor } from "./sessions/reply-files-deps";
 import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteReads, type BotSandboxOptions } from "./fence/sandbox-settings";
 import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
@@ -4284,6 +4286,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
   Object.assign(mossLaneHandlers, cardMethods(() => daemonParts?.broker, (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)), {
+    log: (line) => console.error(`[approvals] ${line}`),
     press: (conn, id) => (mossServer === undefined ? "MOSS isn't taking answers yet" : cardPressGate(mossServer.surfaces, conn.connId, id)),
     acting: () => computerUse?.anyActing() ?? false,
   }), laneMethodHandlers(lateAgentMethods(() => daemonParts?.agents, {
@@ -4344,6 +4347,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     log: (line) => console.error(line),
     acceptUpdateExit: () => acceptUpdateExit(updateGate),
+    codeQuitting: async () => { await pluginHost?.preview?.quit(); },
     // B: a plugin's granted capabilities, for the core events that need one (its OK's, from the registry).
     // What the plugin may use now, as its host half would (none while it is off, stopped, blocked or waiting for its OK).
     pluginCapabilities: (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)),
@@ -4444,7 +4448,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     computerUse: computerUseRuntime.control,
     browserLink: computerUseRuntime.browserLink,
     // The session's wake triggers end before its agent tabs close (`ComputerUseRuntime.sessionArchived`).
-    onSessionArchived: (sid) => computerUseRuntime.sessionArchived(sid),
+    onSessionArchived: (sid) => { void pluginHost?.preview?.ended(sid); computerUseRuntime.sessionArchived(sid); },
     // A client's `session.interrupt` is the user's stop (the Mac's stop button, a terminal's Esc, the phone).
     onUserInterrupt: (sid) => dispatchChildren?.noteStop(sid, { kind: "user" }),
     connectorPermissions,
@@ -5046,12 +5050,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // other computers as a delete.
         pluginList: {
           setComputers: (pluginId, target, computers) => {
-            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
+            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other environments yet");
             pluginListSync.list.setComputers(pluginId, target, computers);
           },
           computersOf: (pluginId) => pluginListSync?.list.computersOf(pluginId),
           setOptedOut: (pluginId, device, out) => {
-            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
+            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other environments yet");
             pluginListSync.list.setOptedOut(pluginId, device, out);
           },
           // Where the OK here came from when it was carried (`plugin.get`), and the update of a local plugin held back from
@@ -5059,7 +5063,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           okFromOf: (pluginId) => pluginListSync?.list.okFromOf(pluginId),
           heldLocal: () => pluginListSync?.list.heldLocal() ?? [],
           updateHeld: (pluginId) => {
-            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
+            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other environments yet");
             return pluginListSync.list.updateHeld(pluginId);
           },
         },
@@ -5320,6 +5324,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // An agent or coding session's turn starting: what its conversation saw, kept as a bot's turn keeps it (the addresses
   // the user gave, the fetch budget); nothing kept before the bot side is up.
   let agentTurnSeen: ((sessionId: string, input: TurnInput, origin: TurnOrigin | undefined) => void) | undefined;
+  // Which device a user's message came from, said to the model on the first message, a switch (or a rename) and after a
+  // compaction (`sessions/device-line.ts`); bots and coding agents share one note of it. None before the bot side is up.
+  let deviceLineTold: DeviceLineTold | undefined;
   const workshopFor = (opened: OpenedRegistry): PluginWorkshop => {
     const leftovers = opened.leftovers;
     return new PluginWorkshop({
@@ -5366,6 +5373,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const offEnded = side.host.watch((view) => {
           if (view.status !== "stopped" && view.status !== "failed") return;
           shellGrants?.forgetSession(view.id);
+          void pluginHost?.preview?.ended(view.id);
           sessionSockets.end(view.id); // the sockets its commands made (`fence/socket-table.ts`) end with it
           // Windows (lane PW, should-fix c): the write grants its commands' current plan named, no other caller's, go.
           if (process.platform === "win32") windowsSessionEnded(view.id, (line) => console.error(line));
@@ -5391,7 +5399,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         home: mossHome,
         render: async (params) => {
           const app = (mossServer?.connections() ?? []).find((c) => c.role === "app" && c.features.includes(APP_RENDER_FEATURE));
-          if (app === undefined || mossServer === undefined) throw new Error((mossServer?.connections() ?? []).some((c) => c.role === "app") ? "the app on this computer is older than AppScreenshot" : "the app isn't running on this computer");
+          if (app === undefined || mossServer === undefined) throw new Error((mossServer?.connections() ?? []).some((c) => c.role === "app") ? "the app on this environment is older than AppScreenshot" : "the app isn't running on this environment");
           const answer = AppRenderResult.safeParse(await mossServer.ask(app, "app.window.render", params, APP_RENDER_TIMEOUT_MS));
           if (!answer.success) throw new Error("the app's answer to app.window.render isn't one");
           return answer.data;
@@ -5468,6 +5476,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       otherTools: (kind, bot) => pluginMcp?.remoteOnly(kind, undefined, bot) ?? [],
       drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
         sessionsOf = () => side()?.host;
+        deviceLineTold = new DeviceLineTold({
+          history: (id) => side()?.host.history(id) ?? [],
+          device: (d) => { const r = ownDevices?.get(d); return r === undefined || r.revokedAt !== undefined ? undefined : { name: r.name, kind: r.kind }; },
+        });
         // The bots' Agent tool (the controller's ruling): lane K's manager, its starts judged by `agentStartPolicy`
         // (MOSS's own sandboxed agents with no card, any other by the level: no card at fully automatic, a card with
         // "Always allow" below it, refused at read-only; a side thread's only the former), at most AGENT_STARTS_PER_TURN a turn. A plugin's definition brings its words only.
@@ -5497,16 +5509,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // One source on every system (the security reviewer's should-fix 3): Windows' registry read, as the card's and the draw's.
           pathFolders: hostShellHeldFolders(hostOs(), userHome),
         });
-        // A folder outside the ordinary ones (another disk, /srv/site, a dot-folder) that the person's decision opens: it must still pass the never-list at each look (macOS and Linux; Windows' fence is another lane's).
+        // A folder outside the ordinary ones (another disk, /srv/site, D:\work, a dot-folder) that the person's decision opens: it must still pass the never-list at each look.
         // The person's read rules are a hook of the never-list (`personRule`): a folder a rule names (or one inside it, or one that holds a ruled-out place) is never given to a shell, by path comparison alone: no walk runs here. A folder that only holds files a pattern rule names is given, and the rule holds inside it through the sandbox and the file tools.
         const personRule = (f: string): string | undefined => {
           try { return personReadDeniedForGrant(f, personReads(), { userHome }); } catch { return "its read rules could not be checked"; }
         };
         // A folder given with no card is judged whole at each draw (a share it moved onto, or a look through it that is now cut short, ends it); one a card answered keeps the person's yes.
         const outsideOk = (f: string, o?: { auto: boolean }) => {
-          if (hostOs() === "windows") return false;
           const v = outsideFolderVerdict(f, {
-            home: realOrSelfPath(userHome), mossHome: realOrSelfPath(mossHome), os: hostOs() === "macos" ? "macos" : "linux",
+            home: realOrSelfPath(userHome), mossHome: realOrSelfPath(mossHome), os: hostOs() === "macos" ? "macos" : hostOs() === "windows" ? "windows" : "linux",
             heldFolders: () => hostShellHeldFolders(hostOs(), userHome), pathClass: folderClass, personRule, ...(o?.auto === true ? {} : { recheck: true }),
           });
           return v.ok && (o?.auto !== true || v.card === undefined);
@@ -5620,7 +5631,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           },
           // Windows: each run holds one of the sandbox's accounts, so the background commands' caps count it with them.
           ...(winSpawner === undefined ? {} : { cap: (sessionId: string, mine: { session: number; all: number }) =>
-            mine.all + windowsBackgroundCount() >= WIN_SHELL_BACKGROUND_ENGINE ? `${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this computer already, and no more can start`
+            mine.all + windowsBackgroundCount() >= WIN_SHELL_BACKGROUND_ENGINE ? `${WIN_SHELL_BACKGROUND_ENGINE} background commands are running on this environment already, and no more can start`
             : mine.session + windowsBackgroundOf(sessionId).length >= WIN_SHELL_BACKGROUND_PER_SESSION ? `${WIN_SHELL_BACKGROUND_PER_SESSION} background commands of your conversation are running already`
             : undefined }),
           limitMs: APPROVED_RUN_MAX_MS,
@@ -5805,7 +5816,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           helperPath: () => { const w = windowsMountPiece(); return "helper" in w ? w.helper : undefined; },
           requests: (computer, sessions) => {
             const w = mountWiredLate;
-            if (w === undefined || sessions[0] === undefined) return async () => { throw new MountError("EIO", "this computer's live folders aren't ready"); };
+            if (w === undefined || sessions[0] === undefined) return async () => { throw new MountError("EIO", "this environment's live folders aren't ready"); };
             return w.requests(computer, sessions[0]);
           },
           writable: () => true,
@@ -5915,6 +5926,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         // What the conversation saw, for a fetch of an address already seen (the user's messages and the web search's
         // hits only: never a fetched page), and each turn's start, for its fetch budget.
+        deviceLine: (ctx, input) => deviceLineTold?.lineFor(ctx.sessionId, input),
+        // `send_file` (sessions/send-file-tool.ts): the same checks the reply scan uses, per bot session.
+        replyFiles: (ctx) => node === undefined ? undefined : replyFilesDepsFor(
+          { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads },
+          ctx.caller, ctx.botId,
+        ),
+        recordReplyFiles: (id, files, caption) => side()?.host.recordReplyFiles(id, files, caption) ?? false,
         observe: {
           turn: (ctx, origin) => { seenUrls.turnStarted(ctx.sessionId, origin); agentStarts.turnStarted(ctx.sessionId, origin, ctx.kind === "side-thread"); },
           input: (ctx, input) => seenUrls.input(ctx.sessionId, input),
@@ -6345,7 +6363,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     try {
       const p = opts.parts ?? {};
       const bots = p.bots === false ? false : p.bots ?? (pluginRegistry !== undefined ? await daemonBots(pluginRegistry) : false);
-      console.error("[parts] the bot side is made; starting the computer node, the browser and the agents");
+      console.error("[parts] the bot side is made; starting the environment node, the browser and the agents");
       if (partsStopping) return void (await closeStarted());
       // The tree folder only for the default home: a dev or test daemon never makes the shared one.
       const treeRoot = opts.secrets === undefined && isDefaultMossHome(home, profile) ? (() => { try { return defaultTreeRoot(); } catch { return undefined; } })() : undefined;
@@ -6428,6 +6446,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // every other command of a bot's agent asks on a card.
           botWriteRoots: (conversation, bot, level) => botShellRoots?.(conversation, bot, level) ?? [],
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
+          deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
           // The bots' plugin hooks (made with the bot side), so an in-process delegation's tool calls and an agent's
           // permission requests meet them too; none to wait for when plugins are off or their registry gave up.
           hooks: agentHookSource({ hooks: () => agentTurnHooks, plugins: () => opts.plugins !== false, registryGaveUp: () => pluginsGaveUp, ownBots: () => opts.parts?.bots === undefined }),
@@ -6458,8 +6477,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         log: (line) => console.error(line),
       });
-      console.error("[parts] the computer node, the browser and the agents are up");
-      point("parts: the computer node, the browser and the agents are up");
+      console.error("[parts] the environment node, the browser and the agents are up");
+      point("parts: the environment node, the browser and the agents are up");
       const startedParts = daemonParts;
       const nextPartsTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
       if (windowSeen) blocking("parts: app connected", () => startedParts.node?.appConnected());
@@ -6502,7 +6521,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The lease is read now: a `host.start: "main"` host half starts here when this computer is the main (no lease
       // here: it is its own).
       const mainHere = startedParts.main;
-      blocking("parts: the main computer told to the plugin host", () => setPluginMain(mainHere));
+      blocking("parts: the main environment told to the plugin host", () => setPluginMain(mainHere));
       await nextPartsTurn();
       if (partsStopping || daemonParts !== startedParts) return void (await closeStarted());
       // The record bots' definitions on the person's other computers: in the background, never on the start path (its first
@@ -6576,7 +6595,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // Where the parts' start is: what waited on the parts (`partsReady`, the doors) runs next, in the same turn.
       point("parts: the start's last piece asked; what waited on the parts runs next");
     } catch (err) {
-      console.error(`[parts] the computer node and bot side not started: ${(err as Error).message}`);
+      console.error(`[parts] the environment node and bot side not started: ${(err as Error).message}`);
     }
   })().catch((err: unknown) => { console.error(`[links] not started: ${(err as Error).message}`); })
     .finally(() => blocking("parts: the doors let in", () => { settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsDoorsIn(); }));
@@ -6930,7 +6949,7 @@ function startCloudJoin(links: DeviceLinks, dir: string): void {
   const files = readCloudJoinFiles(dir);
   if (files === null) return;
   void joinCloudComputerUntilPaired({ pairing: links.pairing, ticket: files.join, dir, log: (line) => console.error(`[cloud-join] ${line}`) }).catch((err: unknown) => {
-    console.error(`[cloud-join] this computer did not pair with its main computer: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`[cloud-join] this environment did not pair with its main computer: ${err instanceof Error ? err.message : String(err)}`);
   });
 }
 

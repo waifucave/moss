@@ -123,7 +123,7 @@ test("a Bash command that runs here makes the live folders first; a file tool do
   expect(calls.length).toBe(1);
 });
 
-test("the line for a computer whose folder can't be had is added to the command's result, once", async () => {
+test("the line for an environment whose folder can't be had is added to the command's result, once", async () => {
   const { m } = fakeMounts({ notes: ["The live folder for Laptop could not be made here (the helper exited at once); …"] });
   const { d } = driver(m);
   const h = d.treeHooksForTest();
@@ -144,7 +144,7 @@ test("a result the driver changes (the dropped-roots note) still carries the onc
   expect(text).toContain("The live folder for Laptop could not be made here");
 });
 
-test("the 'that path is on another computer' hint stays quiet for a computer whose live folder the command had", async () => {
+test("the 'that path is on another environment' hint stays quiet for an environment whose live folder the command had", async () => {
   const failed = (id: string) => ({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: id, tool_input: { command: "cat home/Studio/p/a.txt" }, tool_response: "cat: home/Studio/p/a.txt: No such file or directory\n[exit 1]" });
   const withFolder = driver(fakeMounts({ folders: ["Studio"] }).m).d.treeHooksForTest();
   expect(JSON.stringify(await withFolder.postTool(failed("t1"), "t1", new AbortController().signal))).not.toContain("is on Studio");
@@ -176,7 +176,7 @@ test("write grants: asked before a command that runs here for its very text, let
 });
 
 test("a refusal at or under the scratch folder's held home/ says why, once per session, paired or not; never where it isn't held", async () => {
-  const line = "`home/` in your scratch folder is where other computers' folders appear; only MOSS makes entries there";
+  const line = "`home/` in your scratch folder is where other environments' folders appear; only MOSS makes entries there";
   const failed = (id: string, command: string) => ({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: id, tool_input: { command }, tool_response: `mkdir: home/x: Operation not permitted\n[exit 1]` });
   const held = driver(fakeMounts({ held: true }).m);
   const h = held.d.treeHooksForTest();

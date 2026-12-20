@@ -200,6 +200,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws -> UInt64 { sent.append((session, text, images)); return 1 }
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) { (name, "bots/a/\(name)") }
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String { "staged/1.png" }
+    func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data { Data("bytes".utf8) }
     func bots() async throws -> [Bot] { botList }
     func botSummaries() async throws -> [BotSummary] { [] }
     /// When set, the conversation's pages by where they start (nil: the newest): an answer in the newest, its question
@@ -330,6 +331,25 @@ final class ClientTests: XCTestCase {
         return (CoreEngineClient(factory: CoreFactory(make: { core }, wipeStore: wiped, visible: { $0.replacingOccurrences(of: "\u{202E}", with: "\\u202E") }), app: .moss), core)
     }
 
+    func testCodeConsumesOnlySessionLinksFromCoreEvents() async throws {
+        let conn = FakeConnection()
+        let core = FakeCore(conn, computers: [LinkComputer(id: "c1", name: "Studio", app: .code, pairedAt: 1)])
+        let client = CoreEngineClient(factory: CoreFactory(make: { core }, wipeStore: {}, visible: { $0 }), app: .code)
+        let stream = await client.events()
+        _ = await client.pairedComputer
+        let wire = #"{"type":"session_link","ts":123,"from":{"end":"session","session":"a","kind":"coding"},"to":{"session":"b","kind":"agent"},"link":"spawn"}"#
+        conn.push(.up)
+        conn.push(.notification(method: "event", paramsJSON: wire))
+        conn.push(.notification(method: "core.event", paramsJSON: wire))
+        conn.push(.sessionRemoved(id: "b"))
+        var pairs = [SessionConnection]()
+        for await event in stream {
+            if case .sessionLink(let pair) = event { pairs.append(pair) }
+            if case .sessionRemoved = event { break }
+        }
+        XCTAssertEqual(pairs, [try XCTUnwrap(SessionConnection.live(wire))])
+    }
+
     func testCardsComeFromTheCoresIssueAndAreAnsweredWithIt() async throws {
         let conn = FakeConnection()
         let (c, _) = client(conn)
@@ -348,6 +368,27 @@ final class ClientTests: XCTestCase {
         try await c.answer(card: card, option: card.options[0])
         XCTAssertTrue(conn.answered.first?.0 === s, "the very object the core issued goes back")
         do { try await c.answer(card: card, option: card.options[0]); XCTFail("answered twice") } catch is CardNotShown {}
+    }
+
+    func testOnlyOneCompletionPerLiveTurnEvenWithDuplicateActivityAndLogEvents() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.push(.up)
+        for (index, state) in ["idle", "thinking", "working", "done", "done", "idle"].enumerated() {
+            let json = #"{"subject":{"kind":"bots","id":"alpha"},"state":"\#(state)","since":\#(index)}"#
+            conn.push(.activity(try JSONDecoder().decode(PhoneActivity.self, from: Data(json.utf8))))
+        }
+        conn.push(.sessionItem(session: "s1", seq: 10, item: .turnEnded))
+        conn.push(.sessionItem(session: "s1", seq: 11, item: .turnStarted(messages: [])))
+        var count = 0
+        for await event in stream {
+            if case .answerFinished = event { count += 1 }
+            if case .statusLine(_, .some) = event { break }
+        }
+        XCTAssertEqual(count, 1)
     }
 
     func testTypedEventsBecomeMessagesAndTheStatusLine() async throws {
@@ -391,7 +432,7 @@ final class ClientTests: XCTestCase {
         while !noted(), let e = await it.next() { seen.append(e) }
         func message(_ id: String) -> ChatMessage? { seen.compactMap { if case .message(_, let m) = $0, m.id == id { return m }; return nil }.first }
         XCTAssertEqual(message("s1#3")?.delivery, .queued, "it arrived queued")
-        XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#3", mark: nil)), "the turn that started with it takes the mark off")
+        XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#3", mark: .taken)), "the turn explicitly acknowledged this message")
         XCTAssertEqual(message("s1#5")?.delivery, .queued)
         XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#5", mark: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy))))
         XCTAssertEqual(Delivery.notDelivered(why: DeliveryWords.stoppedBeforeRunWhy).label, "Not run: you pressed Stop before it ran")
@@ -455,6 +496,24 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.pagesRead, [nil, 9], "one page read back")
         _ = try await c.conversation(bot: "alpha", before: nil, limit: 60)
         XCTAssertEqual(conn.pagesRead, [nil, 9, nil], "known now: nothing read back again")
+    }
+
+    func testSearchingDoesNotFollowOrAdvanceAConversation() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        conn.pages = [
+            nil: LinkPage(session: "s1", items: [(10, .message(ChatMessage(id: "s1#10", role: .agent, text: "Now", at: 9)))], hasMore: true),
+            10: LinkPage(session: "s1", items: [(5, .message(ChatMessage(id: "s1#5", role: .agent, text: "Earlier", at: 1)))], hasMore: true)
+        ]
+        let (reader, _) = client(conn)
+        let first = try await reader.searchPage(bot: "alpha", cursor: nil)
+        XCTAssertEqual(first.next, 10)
+        XCTAssertTrue(conn.attachSince.isEmpty)
+        _ = try await reader.conversation(bot: "alpha", before: nil, limit: 60)
+        let older = try await reader.searchPage(bot: "alpha", cursor: first.next)
+        XCTAssertEqual(older.messages.first?.text, "Earlier")
+        _ = try await reader.conversation(bot: "alpha", before: 9, limit: 60)
+        XCTAssertEqual(conn.pagesRead, [nil, nil, 10, 10])
     }
 
     func testPagesByPlaceForTheScreensTime() async throws {
@@ -877,6 +936,7 @@ final class ClientTests: XCTestCase {
         let twoHosts = await c.hosts()
         XCTAssertEqual(twoHosts.map(\.name), ["Studio", "Workstation"])
         XCTAssertEqual(twoHosts.map(\.isActive), [false, true])
+        XCTAssertEqual(twoHosts.map(\.reachable), [nil, true])
 
         let wsBots = try await c.bots()
         XCTAssertEqual(wsBots.map(\.id), ["cedar"], "only active host's bots are returned")

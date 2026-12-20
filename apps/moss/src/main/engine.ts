@@ -23,7 +23,7 @@ import { QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import type {
-  NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -44,10 +44,11 @@ export interface LeaseNow {
   state?: string;
 }
 
-/** Who runs the bots, for the list's quiet line: nothing while this computer runs them; the other computer when it
+/** Who runs the bots, for the list's quiet line: name this environment while it runs them; the other computer when it
  *  runs them and can be reached; paused when it can't. A holder this computer doesn't know still counts, unnamed. */
-export function botsRunOf(lease: LeaseNow | undefined): BotsRunRow | undefined {
-  if (lease === undefined || lease.heldBy?.kind === "self") return undefined;
+export function botsRunOf(lease: LeaseNow | undefined, here = "this environment"): BotsRunRow | undefined {
+  if (lease === undefined) return undefined;
+  if (lease.heldBy?.kind === "self") return { state: "running", name: here };
   const name = lease.heldBy?.kind === "computer" ? lease.heldBy.computer : undefined;
   if (lease.state === "unreachable") return { state: "paused", ...(name !== undefined ? { name } : {}) };
   if (lease.heldBy?.kind === "computer") return { state: "running", name: name! };
@@ -93,6 +94,27 @@ export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<stri
   return { ...m, ...(seq !== undefined ? { seq } : {}), ...(e.disposition === queued ? { delivery: { state: "queued" as const } } : {}) };
 }
 
+/** A reply's file entries (`files` on its `assistant_message`, or a `reply_files` event) as attachments: a
+ *  picture with its preview draws inline, any other file as a chip. Only an entry that parses whole is carried. */
+function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: Attachment[] = [];
+  for (const f of v) {
+    if (f === null || typeof f !== "object") continue;
+    const r = f as { n?: unknown; name?: unknown; kind?: unknown; state?: unknown; preview?: unknown };
+    if (typeof r.n !== "number" || typeof r.name !== "string" || r.name === "" || (r.kind !== "picture" && r.kind !== "file")) continue;
+    out.push({
+      name: r.name.slice(0, 255),
+      kind: r.kind === "picture" ? "image" : "file",
+      n: r.n,
+      ...(seq !== undefined ? { seq } : {}),
+      ...(typeof r.state === "string" ? { state: r.state } : {}),
+      ...(typeof r.preview === "string" && r.preview !== "" ? { preview: `data:image/jpeg;base64,${r.preview}` } : {}),
+    });
+  }
+  return out.length === 0 ? undefined : out;
+}
+
 function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string; call?: string } | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
     const files = Array.isArray(e.files) ? (e.files as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const }] : []) : [];
@@ -103,11 +125,22 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     if (said !== undefined) return { id, from: "user", text: said.text, ...(said.quoted !== undefined ? { quoted: said.quoted } : {}), ...(said.call !== undefined ? { answers: said.call } : {}), at };
     return { id, from: "user", text: stripTokens(e.text), at, ...(all.length > 0 ? { files: all } : {}) };
   }
-  if (e.type === "assistant_message" && typeof e.text === "string" && e.text.trim() !== "") return { id, from: "bot", text: e.text, at };
+  if (e.type === "assistant_message" && typeof e.text === "string" && e.text.trim() !== "") {
+    const files = replyAttachmentsOf(e.files, typeof e.seq === "number" ? e.seq : undefined);
+    return { id, from: "bot", text: e.text, at, ...(files !== undefined ? { files } : {}) };
+  }
+  // The files one `send_file` call showed: a bubble of chips (and its caption), no words of its own.
+  if (e.type === "reply_files") {
+    const files = replyAttachmentsOf(e.files, typeof e.seq === "number" ? e.seq : undefined);
+    if (files === undefined) return undefined;
+    const caption = typeof e.caption === "string" && e.caption.trim() !== "" ? e.caption.trim().slice(0, 500) : undefined;
+    return { id, from: "bot", text: "", at, files, ...(caption !== undefined ? { replyCaption: caption } : {}) };
+  }
   if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: "The turn ended with an error.", at, failed: true };
-  // A routine's run posts its short result into the bot's conversation (§7): a note naming the routine.
+  // A routine's raw result, shown only when its bot could not write its notification up (§7): a note naming the
+  // routine. The notification itself (`routine_notification`) is never drawn here: the bot's own reply follows it.
   if (e.type === "routine_result" && typeof e.text === "string") {
     const name = typeof e.name === "string" ? e.name.slice(0, 200) : "A routine";
     // A failed run says so and why (the engine's words: "The run failed (<why>): …"); a run that ended with no words still says it failed.
@@ -329,6 +362,12 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   if (schedule !== undefined) out.schedule = schedule;
   if (instructions !== undefined) out.instructions = instructions;
   if (typeof p.paused === "boolean") out.paused = p.paused;
+  const model = text(p.model, 256);
+  if (model !== undefined) out.model = model;
+  else if (p.model === null) out.model = null;
+  const effort = text(p.effort, 128);
+  if (effort !== undefined) out.effort = effort;
+  else if (p.effort === null) out.effort = null;
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
@@ -341,6 +380,8 @@ export function routineRowOf(x: RoutineView): RoutineRow {
   return {
     id: x.id, name: x.name, schedule: scheduleOf(x), paused: x.state !== "active", state: x.state,
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}),
+    ...(x.model !== undefined ? { model: x.model } : {}),
+    ...(x.effort !== undefined ? { effort: x.effort } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : {}),
     ...(x.nextRunAt !== undefined ? { nextRunAt: x.nextRunAt } : {}),
   };
@@ -418,10 +459,11 @@ export class MossEngine {
   private readonly deviceRows = new Map<string, string>();
   private connectedOnce = false;
 
-  private deviceKey(d: { name?: unknown; kind?: unknown; isThis?: unknown; online?: unknown; lastSeenAt?: unknown }): string {
-    return JSON.stringify([d.name, d.kind, !!d.isThis, !!d.online, d.online ? undefined : d.lastSeenAt]);
+  private deviceKey(d: { name?: unknown; kind?: unknown; apps?: unknown; isThis?: unknown; online?: unknown; lastSeenAt?: unknown }): string {
+    return JSON.stringify([d.name, d.kind, d.apps, !!d.isThis, !!d.online, d.online ? undefined : d.lastSeenAt]);
   }
   /** The lease as the engine last said it (`main.get`, then `lease_changed`): who runs the bots, as this computer knows them. */
+  private localEnvironment: string | undefined;
   private leaseNow: LeaseNow | undefined;
   private authReadTimer: ReturnType<typeof setTimeout> | undefined;
   /** The engine's notices for the person (`notices.list`, then `notice_changed`), by id. */
@@ -486,7 +528,7 @@ export class MossEngine {
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
-    const botsRun = botsRunOf(this.leaseNow);
+    const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
     return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
@@ -846,7 +888,11 @@ export class MossEngine {
   /** Who runs the bots at connect (`main.get`); a `lease_changed` before the subscription would be missed, so an
    *  event heard on this connection is newer than this answer. None from an older engine. */
   private async loadLease(): Promise<void> {
-    const r = await this.ask<{ lease?: unknown }>("main.get");
+    const [r, list] = await Promise.all([
+      this.ask<{ lease?: unknown }>("main.get"),
+      this.ask<{ computers?: { link?: string; name: string }[] }>("computer.list"),
+    ]);
+    this.localEnvironment = list?.computers?.find((c) => c.link === "self")?.name;
     const lease = leaseOf(r?.lease);
     if (lease !== undefined && this.leaseEvent !== true) this.leaseNow = lease;
   }
@@ -1004,6 +1050,11 @@ export class MossEngine {
         if (typeof e.id === "string") this.deviceRows.delete(e.id);
         this.devicesRev++;
         break;
+      case "computer_changed": {
+        const c = e.computer as { link?: string; name?: string } | undefined;
+        if (c?.link === "self" && c.name) this.localEnvironment = c.name;
+        break;
+      }
       case "lease_changed": {
         // Who runs the bots moved (a takeover, a hand-over, the service out of reach): the list's quiet line follows.
         const lease = leaseOf(e.lease);
@@ -1171,11 +1222,11 @@ export class MossEngine {
     }
   }
 
-  async createBot(name: string, model?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }> {
+  async createBot(name: string, model?: string, face?: BotEdit["face"], effort?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }> {
     const client = this.client;
     if (client === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
     try {
-      const r = await client.request<{ bot: BotRecordView }>("bot.create", { name, ...(model !== undefined ? { model } : {}) }, 15_000);
+      const r = await client.request<{ bot: BotRecordView }>("bot.create", { name, ...(effort ? { effort } : {}), ...(face ? { face } : {}), ...(model !== undefined ? { model } : {}) }, 15_000);
       this.records.set(r.bot.id, r.bot);
       this.sessionBot.set(r.bot.mainSession, r.bot.id);
       this.changed();
@@ -1322,8 +1373,8 @@ export class MossEngine {
   async settings(): Promise<SettingsView> {
     const [account, devices, computers, plugins] = await Promise.all([
       this.read<{ signedIn: boolean; user?: { name?: string; email?: string } }>("account", "account.status"),
-      this.read<{ devices: { id: string; name: string; kind: string; isThis?: boolean; online?: boolean; lastSeenAt?: number }[] }>("devices", "device.list"),
-      this.read<{ computers: { name: string; level: string; self?: boolean }[] }>("devices", "computer.list"),
+      this.read<{ devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; isThis?: boolean; online?: boolean; lastSeenAt?: number }[] }>("devices", "device.list"),
+      this.read<{ computers: { name: string; level: string; self?: boolean; link?: string; state?: string; hasDisplay?: boolean }[] }>("devices", "computer.list"),
       this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list"),
     ]);
     if (devices) for (const d of devices.devices) this.deviceRows.set(d.id, this.deviceKey(d));
@@ -1341,8 +1392,9 @@ export class MossEngine {
     return {
       account: account === undefined ? "waiting" : { signedIn: account.signedIn, ...(account.user?.name !== undefined ? { name: account.user.name } : {}), ...(account.user?.email !== undefined ? { email: account.user.email } : {}) },
       signIns,
-      computers: computers === undefined ? "waiting" : computers.computers.map((c) => ({ name: c.name, level: String(c.level), ...(c.self === true ? { self: true as const } : {}) })),
-      devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.isThis === true ? { here: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}) })),
+      computers: computers === undefined ? "waiting" : computers.computers.map((c) => ({ name: c.name, level: String(c.level), ...(c.self === true || c.link === "self" ? { self: true as const } : {}),
+        ...(c.state !== undefined && c.state !== "online" ? { screenUnavailable: "Offline" as const } : c.hasDisplay === false ? { screenUnavailable: "No display" as const } : {}) })),
+      devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis === true ? { here: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}) })),
       attach: attachEntry ?? "waiting",
     };
   }
@@ -1383,7 +1435,7 @@ export class MossEngine {
   }
 
   // Pairing (spec §8.1). The engine owns the pairing; this keeps the steps it sends for the page. Adding the device is the engine's
-  // sealed card, raised by the engine itself once the other device is in (it draws the four words; nothing here is given them, and
+  // sealed card, raised by the engine itself once the other device is in (the join result carries the comparison words, and
   // there is no call that confirms), and so is removing one: the router places each in this window.
   async pairBegin(): Promise<{ ok: true } | { ok: false; why: string }> {
     const r = await this.act<{ pairingId: string; code?: string; qr?: string; expiresAt?: number }>("device.pair.begin", {}, "Pairing", 15_000);
@@ -1394,9 +1446,9 @@ export class MossEngine {
   }
 
   async pairJoin(code: string): Promise<{ ok: true } | { ok: false; why: string }> {
-    const r = await this.act<{ pairingId: string }>("device.pair.join", { code: code.trim() }, "Pairing", 45_000);
+    const r = await this.act<{ pairingId: string; peerName?: string; words?: string[] }>("device.pair.join", { code: code.trim() }, "Pairing", 45_000);
     if (!r.ok) return r;
-    this.pairingNow = { id: r.value.pairingId, row: { checking: true } };
+    this.pairingNow = { id: r.value.pairingId, row: { checking: true, joining: true, ...(r.value.peerName ? { peerName: r.value.peerName } : {}), ...(r.value.words ? { words: r.value.words } : {}) } };
     this.changed();
     return { ok: true };
   }
@@ -1444,7 +1496,7 @@ export class MossEngine {
         now.row = { ...now.row, checking: true, ...(peerName !== undefined ? { peerName } : {}) };
         break;
       case "done":
-        this.pairingNow = { id: now.id, row: { ended: "The device was added." } };
+        this.pairingNow = { id: now.id, row: { joined: true, ended: "The device was added." } };
         this.devicesRev++;
         break;
       case "expired":
@@ -1639,6 +1691,19 @@ export class MossEngine {
     const m = this.questions.answered(session, callId, answers, notes, skipped);
     if (m !== undefined) for (const l of this.messageListeners) l(bot, m);
     return { ok: true };
+  }
+
+  /** A file a reply listed (`session.replyFileOpen`): open it here, show it in its folder, or ask (`stat`) whether it is still there. */
+  async openReplyFile(bot: string, seq: number, n: number, action: "open" | "reveal" | "stat"): Promise<{ ok: boolean; exists?: boolean; size?: number }> {
+    const client = this.client;
+    const session = this.records.get(bot)?.mainSession;
+    if (client === undefined || session === undefined) return { ok: false };
+    try {
+      const r = await client.request<{ exists?: boolean; size?: number }>("session.replyFileOpen", { id: session, seq, n, action }, 15_000);
+      return { ok: true, ...(r.exists === undefined ? {} : { exists: r.exists }), ...(r.size === undefined ? {} : { size: r.size }) };
+    } catch {
+      return { ok: false };
+    }
   }
 
   /** Stops the bot's turn now (`session.interrupt`): the one step ends, background tasks keep running. */

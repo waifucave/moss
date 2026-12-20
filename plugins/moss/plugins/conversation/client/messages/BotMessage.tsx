@@ -6,6 +6,7 @@ import { openUIFence } from "../openui/Block";
 import { useVisualPress } from "../openui/press";
 import { CopyButton } from "../parts";
 import { actionsFor, MessageActions, useMessageNote } from "./actions";
+import { ReplyFiles } from "./ReplyFiles";
 import { S } from "../strings";
 import type { BotItem } from "../types";
 
@@ -15,6 +16,7 @@ import type { BotItem } from "../types";
  *  (`conversation.extra.inline`). */
 export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: MessageContext; final?: boolean; extra?: ReactNode }) {
   const streaming = item.streaming === true;
+  const openThread = ctx.actions.onOpenThread;
   const [note, setNote] = useMessageNote();
   const plugged = item.seq !== undefined ? actionsFor(ctx, "assistant") : [];
   // A fenced `openui-lang` block draws as live interface; a press in it is the person's next message (the view's).
@@ -33,7 +35,15 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
           ? <StreamingMarkdown text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />
           : <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />}
       </div>
+      {!streaming && item.files !== undefined && <ReplyFiles files={item.files} ctx={ctx} />}
       {item.interrupted && <div className="cl-conv-bot__interrupted">{S.interrupted}</div>}
+      {openThread && item.threadId && !streaming && (
+        <div className="cl-conv-event__actions">
+          <button type="button" className="cl-conv-link-button" onClick={() => openThread(item.threadId!)}>
+            {S.routineOpenRun}
+          </button>
+        </div>
+      )}
       {final && !streaming && (
         <div className="cl-conv-bot__actions">
           <CopyButton text={item.text} label={S.copyMessage} onCopy={ctx.actions.onCopy} />

@@ -18,10 +18,10 @@ export interface ScreenPermissionsAnswer extends ScreenGrants {
 }
 
 /** Why a display list or a watch is refused while Screen Recording is off. */
-export const SCREEN_RECORDING_OFF = "Screen viewing isn't allowed on this Mac yet: allow Screen Recording for MOSS Screen in MOSS's Settings.";
+export const SCREEN_RECORDING_OFF = "In System Settings → Privacy & Security → Screen Recording, allow MOSS Screen to view this Mac.";
 
 /** The one line the control stream answers input with while Accessibility is off (viewing goes on). */
-export const ACCESSIBILITY_OFF = "Control needs Accessibility: allow it for MOSS Screen in MOSS's Settings. Viewing works without it.";
+export const ACCESSIBILITY_OFF = "To control this Mac, allow MOSS Screen in System Settings → Privacy & Security → Accessibility. Viewing still works.";
 
 /** How a stream ends when macOS ends the capture because the permission was declined or is pending (it asks again about once a month). */
 export const PERMISSION_STOPPED = "macOS is asking on that Mac whether to keep allowing screen viewing: someone has to click Allow there, and until then viewing stops.";

@@ -5,22 +5,26 @@ final class ReplyStyleTests: XCTestCase {
     func testInMossCodeAnAnswerHasNoBubbleAndSpansTheReadingWidth() {
         let style = ReplyStyle.of(.codingSession)
         XCTAssertFalse(style.hasBubble)
-        XCTAssertEqual(style.trailingInset, 0, "nothing is kept free at its right")
+        XCTAssertEqual(style.sideMargin, 24)
     }
-    func testInMossCodeACardSpansTheReadingWidth() {
-        // Words and interactive blocks share one column: with no inset on it, a card, table, chart or form runs the full width.
-        XCTAssertEqual(ReplyStyle.of(.codingSession).trailingInset, 0)
+    func testMessageSpacingAndStructuredReplies() {
+        let base = ChatRhythm.sameSpeaker
+        XCTAssertEqual(base + ChatRhythm.extra(after: .bot, before: .bot), 4)
+        XCTAssertEqual(base + ChatRhythm.extra(after: .user, before: .user), 4)
+        XCTAssertEqual(base + ChatRhythm.extra(after: .bot, before: .user), 16)
+        XCTAssertEqual(base + ChatRhythm.extra(after: .user, before: .question), 16)
+        XCTAssertEqual(base + ChatRhythm.extra(after: .note, before: .bot), 8)
+        XCTAssertEqual(ChatRhythm.endGap, 16)
+        XCTAssertFalse(ChatRhythm.wide(Markdown.blocks("A plain reply.")))
+        XCTAssertTrue(ChatRhythm.wide(Markdown.blocks("- First\n- Second")))
+        XCTAssertTrue(ChatRhythm.wide(Markdown.blocks("```swift\nlet n = 1\n```")))
     }
-    func testInMossAnAnswerKeepsItsBubble() {
-        let style = ReplyStyle.of(.bot)
-        XCTAssertTrue(style.hasBubble)
-        XCTAssertGreaterThan(style.trailingInset, 0)
-    }
-    func testInMossAWideCardIsNotNarrowerThanTheBubbleColumn() {
-        // The block's column is the bubble's column: the same inset, so a card is exactly as wide as the bubbles above it.
-        let bot = ReplyStyle.of(.bot), code = ReplyStyle.of(.codingSession)
-        XCTAssertEqual(bot.trailingInset, 64)
-        XCTAssertLessThanOrEqual(code.trailingInset, bot.trailingInset, "and MOSS Code's is never narrower")
+
+    func testBotRepliesShareTheComposerMargins() {
+        let bot = ReplyStyle.of(.bot)
+        XCTAssertTrue(bot.hasBubble)
+        XCTAssertEqual(bot.sideMargin, ComposerMetrics.side)
+        XCTAssertEqual(bot.sideMargin, 22)
     }
 
     // MOSS Code's reading column: a table or chart takes it all, a form a readable width, any other card its content.

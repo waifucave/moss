@@ -81,14 +81,14 @@ const approve = async (d: Awaited<ReturnType<typeof daemon>>, cardId: string) =>
   const card = d.broker.cards().find((c) => c.id === cardId)!;
   expect(card.change).toBe("main-computer");
   // The computer's own name is the value of a row; the engine's title holds no name.
-  expect((card.fields.title as { text: string }).text).toBe("Make this computer the main computer?");
-  expect((card.fields.detail as { type: string; rows: { label: string; name?: true }[] }).rows.map((r) => [r.label, r.name])).toEqual([["This computer", true]]);
+  expect((card.fields.title as { text: string }).text).toBe("Make this environment the main environment?");
+  expect((card.fields.detail as { type: string; rows: { label: string; name?: true }[] }).rows.map((r) => [r.label, r.name])).toEqual([["This environment", true]]);
   const channel = d.broker.frameChannel(card.id)!;
   expect(await d.broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: channel, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
 };
 
 describe("main.set from a terminal follows the pairing and removal rule (lane XC 5c)", () => {
-  test("an app or phone connected: this computer's card; none: at once, kept as a terminal change and shown (OK only) when one connects", async () => {
+  test("an app or phone connected: this environment's card; none: at once, kept as a terminal change and shown (OK only) when one connects", async () => {
     const hs = startFakeHandshake();
     stops.push(() => hs.stop());
     const net = new MemoryNetwork();
@@ -104,15 +104,15 @@ describe("main.set from a terminal follows the pairing and removal rule (lane XC
     expect(a.terminalChanges.pending().map((c) => [c.kind, c.device, c.name])).toEqual([["main", a.links.key.id, "Studio"]]);
     // The person's app connects: the change is shown as the engine's card, OK only.
     present = true;
-    await waitFor(() => a.broker.cards().some((c) => (c.fields.title as { text?: string } | undefined)?.text?.startsWith("This computer was made the main computer from a terminal") === true), 10_000);
-    const shown = a.broker.cards().find((c) => (c.fields.title as { text?: string } | undefined)?.text?.startsWith("This computer was made the main computer") === true)!;
+    await waitFor(() => a.broker.cards().some((c) => (c.fields.title as { text?: string } | undefined)?.text?.startsWith("This environment was made the main environment from a terminal") === true), 10_000);
+    const shown = a.broker.cards().find((c) => (c.fields.title as { text?: string } | undefined)?.text?.startsWith("This environment was made the main environment") === true)!;
     expect(shown.change).toBe("main-computer");
     expect(shown.options.map((x) => x.label)).toEqual(["OK"]);
   });
 });
 
-describe("the main computer's methods", () => {
-  test("main.set here from the terminal, from the app by its card, and of another computer by that computer's card", async () => {
+describe("the main environment's methods", () => {
+  test("main.set here from the terminal, from the app by its card, and of another environment by that environment's card", async () => {
     const hs = startFakeHandshake();
     stops.push(() => hs.stop());
     const net = new MemoryNetwork();
@@ -167,7 +167,7 @@ describe("main.set when the lease can't move", () => {
   const mainCards = (d: Awaited<ReturnType<typeof daemon>>) => d.broker.cards().filter((c) => c.change === "main-computer");
   const refusal = (p: Promise<unknown>) => p.then((r) => ({ answered: r }), (e: unknown) => ({ refused: (e as Error).message }));
 
-  test("main.get and lease_changed carry who holds the lease as each computer knows them (heldBy)", async () => {
+  test("main.get and lease_changed carry who holds the lease as each environment knows them (heldBy)", async () => {
     const { a, b } = await heldByStudio();
     const held = async (x: typeof a) => ((await x.call("main.get", {}, app)) as { lease: { holder: string | null; heldBy?: unknown } }).lease;
     const onStudio = await held(a);
@@ -179,25 +179,25 @@ describe("main.set when the lease can't move", () => {
     expect(withHeldBy({ holder: "dev_nobody" }, a.links.registry).heldBy).toEqual({ kind: "unknown" });
   }, 45_000);
 
-  test("Make main pressed in the app while this computer can't reach the handshake is refused at the press with a sentence saying what to do, and no card opens", async () => {
+  test("Make main pressed in the app while this environment can't reach the handshake is refused at the press with a sentence saying what to do, and no card opens", async () => {
     const { a, b, stop } = await heldByStudio();
     stop();
     const r = await refusal(b.call("main.set", { device: b.links.key.id }, app));
     console.log(`Laptop's answer: ${JSON.stringify(r)}`);
     const text = "refused" in r ? r.refused : "";
-    expect(r).toMatchObject({ refused: expect.stringContaining("Your bots are paused: this computer can't reach") });
-    expect(text).toContain("or the MOSS service that says which computer runs them. They start again as soon as it reaches either.");
+    expect(r).toMatchObject({ refused: expect.stringContaining("Your bots are paused: this environment can't reach") });
+    expect(text).toContain("or the MOSS service that says which environment runs them. They start again as soon as it reaches either.");
     expect(mainCards(b)).toEqual([]);
     expect(a.links.main!.lease.canAct()).toBe(true);
     expect(b.links.main!.choice.current()).toBe(a.links.key.id);
   }, 45_000);
 
-  test("main set from a terminal while an app is connected, and this computer can't reach the handshake, is refused with the same sentence, and no card opens", async () => {
+  test("main set from a terminal while an app is connected, and this environment can't reach the handshake, is refused with the same sentence, and no card opens", async () => {
     const { b, stop } = await heldByStudio({ personAt: () => true });
     stop();
     const r = await refusal(b.call("main.set", { device: b.links.key.id }, terminal));
     console.log(`Laptop's answer: ${JSON.stringify(r)}`);
-    expect(r).toMatchObject({ refused: expect.stringContaining("Your bots are paused: this computer can't reach") });
+    expect(r).toMatchObject({ refused: expect.stringContaining("Your bots are paused: this environment can't reach") });
     expect(mainCards(b)).toEqual([]);
   }, 45_000);
 
@@ -210,7 +210,7 @@ describe("main.set when the lease can't move", () => {
     const text = "refused" in r ? r.refused : "";
     expect(text).toContain("Your bots are paused: Laptop can't reach");
     expect(text).toContain("They start again as soon as it reaches either.");
-    expect(text).not.toContain("This computer");
+    expect(text).not.toContain("This environment");
     expect([...mainCards(a), ...mainCards(b)]).toEqual([]);
     expect(a.links.main!.lease.canAct()).toBe(true);
   }, 45_000);
@@ -221,11 +221,11 @@ describe("main.set when the lease can't move", () => {
     expect(r.applied).toBe(false);
     stop();
     await approve(b, r.card!);
-    await waitFor(() => b.logs.some((l) => l.includes("couldn't become the main computer")), 15_000).catch((e: unknown) => {
+    await waitFor(() => b.logs.some((l) => l.includes("couldn't become the main environment")), 15_000).catch((e: unknown) => {
       console.error(`Laptop's lines: ${JSON.stringify(b.logs)}; Laptop's lease: ${JSON.stringify(b.links.main!.lease.state())}`);
       throw e;
     });
-    expect(b.logs.find((l) => l.includes("couldn't become the main computer"))).toContain("or the MOSS service that says which computer runs them");
+    expect(b.logs.find((l) => l.includes("couldn't become the main environment"))).toContain("or the MOSS service that says which environment runs them");
     expect(a.links.main!.lease.canAct()).toBe(true);
   }, 45_000);
 });

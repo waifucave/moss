@@ -4,14 +4,18 @@ import UIKit
 /// Settings, as on the desktop: a first page of tabs (this phone's own at the top, then one per section of the environment's
 /// settings list, in its order), each pushing its own page; a search over every setting names the tab each is in.
 public struct SettingsScreen: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: SettingsModel
     let appName: String
+    let bot: Bot?
+    let onLookSaved: (String, String) -> Void
     let simulatedCamera: Bool
     let onHostChanged: ((PairedComputer?, String?) -> Void)?
     let onUnpaired: () -> Void
     let onDone: () -> Void
     @Environment(\.nowMs) private var nowOverride
     @State private var helpEntry: SettingsEntry?
+    @State private var previewShard = false
     @State private var showingAddHost = false
     @State private var addHostModel: PairingModel?
     @State private var path: [SettingsPage] = []
@@ -21,6 +25,8 @@ public struct SettingsScreen: View {
     public init(
         model: SettingsModel,
         appName: String,
+        bot: Bot? = nil,
+        onLookSaved: @escaping (String, String) -> Void = { _, _ in },
         simulatedCamera: Bool = false,
         onHostChanged: ((PairedComputer?, String?) -> Void)? = nil,
         onUnpaired: @escaping () -> Void,
@@ -28,6 +34,8 @@ public struct SettingsScreen: View {
     ) {
         self.model = model
         self.appName = appName
+        self.bot = bot
+        self.onLookSaved = onLookSaved
         self.simulatedCamera = simulatedCamera
         self.onHostChanged = onHostChanged
         self.onUnpaired = onUnpaired
@@ -38,7 +46,13 @@ public struct SettingsScreen: View {
 
     public var body: some View {
         NavigationStack(path: $path) {
-            firstPage
+            Group {
+                if let bot {
+                    BotLookEditor(bot: bot, model: model, onChange: onLookSaved,
+                                  onHelp: { helpEntry = $0 }, onDone: onDone)
+                } else { firstPage }
+            }
+                .navigationDestination(isPresented: $previewShard) { ShardCreator(model: model) }
                 .navigationDestination(for: SettingsPage.self) { page in
                     switch page {
                     case .phone: phonePage
@@ -48,7 +62,8 @@ public struct SettingsScreen: View {
         }
         .onAppear {
             // For pictures and tests (Debug): open at one tab.
-            if let opensAt, path.isEmpty { path = [opensAt == "phone" ? SettingsPage.phone : SettingsPage.tab(opensAt, focus: nil)] }
+            if model.app == .code, opensAt == "shard" { previewShard = true; return }
+            if bot == nil, let opensAt, !opensAt.hasPrefix("bot:"), path.isEmpty { path = [opensAt == "phone" ? SettingsPage.phone : SettingsPage.tab(opensAt, focus: nil)] }
         }
         .confirmationDialog("Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
             Button("Unpair", role: .destructive) {
@@ -134,16 +149,43 @@ public struct SettingsScreen: View {
         } message: { pending in
             Text("Change \(pending.entry.title) to \(pending.choice.title)?")
         }
-        .task { await model.run() }
+        .task {
+            // Code observes the account setting while its main window is open.
+            if model.app == .code { await model.load() } else { await model.run() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active && model.loadedSettings { Task { await model.reloadSettings() } }
+        }
         .tint(Theme.accent)
+    }
+
+    private var shardRow: some View {
+        Button { previewShard = true } label: {
+            HStack(spacing: 14) {
+                ShardFrame(size: 28, time: nil).environment(\.personalShard, model.shardDesign)
+                Text("Shard")
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Theme.subtle)
+            }.frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Shard")
+        .accessibilityIdentifier("settings-shard")
     }
 
     /// The first page: this phone's tab, then the engine's tabs in its list's order; the search covers every setting.
     private var firstPage: some View {
-        List {
+        PhoneList {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
                     tabLink(.phone, symbol: "iphone", title: SettingsModel.phoneTabTitle, line: model.phoneLine, id: "settings-tab-phone")
+                }
+                if model.app == .code { shardRow }
+                if model.app == .moss, model.hosts.count > 1 {
+                    Section {
+                        ForEach(model.hosts) { host in hostButton(host, closeAfterSwitch: true) }
+                        if let error = model.hostError { Text(error).foregroundStyle(Theme.subtle) }
+                    } header: { FormHeader("Computers") }
                 }
                 if model.olderMoss {
                     Section {
@@ -156,7 +198,7 @@ public struct SettingsScreen: View {
                         environmentSection
                     }
                     Section {
-                        ForEach(model.sections) { section in
+                        ForEach(model.appSections) { section in
                             tabLink(.tab(section.id, focus: nil), symbol: SettingsModel.tabSymbol(for: section.id), title: section.title,
                                     line: model.tabLine(section), id: "settings-tab-\(section.id)")
                         }
@@ -185,7 +227,7 @@ public struct SettingsScreen: View {
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a setting")
         .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
     }
 
@@ -216,7 +258,7 @@ public struct SettingsScreen: View {
 
     /// This phone's tab: the hosts, this phone's pairing, Screen, Unpair and About.
     private var phonePage: some View {
-        Form {
+        PhoneList {
             hostsSection
 
             Section {
@@ -257,14 +299,18 @@ public struct SettingsScreen: View {
 
     /// One of the engine's tabs: its settings, each changed on the environment as before; opened from a search, at that setting.
     private func tabPage(_ id: String, focus: String?) -> some View {
-        let section = model.sections.first { $0.id == id }
+        let section = model.appSections.first { $0.id == id }
         return ScrollViewReader { proxy in
-            Form {
+            PhoneList {
                 if let section {
                     Section {
                         ForEach(section.entries) { entry in
                             SettingEntryRow(model: model, entry: entry, onHelp: { helpEntry = entry })
                                 .id(entry.id)
+                        }
+                        if id == "appearance", model.app == .code { shardRow }
+                        if id == "appearance", appName == "MOSS" {
+                            AppIconPickerRow()
                         }
                     } footer: {
                         if model.environments.count > 1, let env = model.selectedList?.computer {
@@ -286,37 +332,38 @@ public struct SettingsScreen: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private func hostButton(_ host: PairedHost, closeAfterSwitch: Bool) -> some View {
+        Button {
+            guard !host.isActive else { return }
+            Task {
+                if let next = await model.switchHost(id: host.id) {
+                    onHostChanged?(next, nil)
+                    if closeAfterSwitch { onDone() }
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                HostMark(host: host, size: 32).accessibilityHidden(true)
+                Text(host.name).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                Spacer(minLength: 8)
+                if host.isActive { Image(systemName: "checkmark").accessibilityHidden(true) }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.switchingHost)
+        .accessibilityLabel(host.name)
+        .accessibilityValue([host.isActive ? "Active" : nil, host.reachable == false ? "Can't be reached" : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(host.isActive ? .isSelected : [])
+        .accessibilityIdentifier("settings-host-" + host.id)
+    }
+
     @ViewBuilder
     private var hostsSection: some View {
         Section {
             ForEach(model.hosts) { host in
-                Button {
-                    guard !host.isActive else { return }
-                    Task {
-                        if let next = await model.switchHost(id: host.id) {
-                            onHostChanged?(next, nil)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Text(host.name)
-                            .foregroundStyle(Color.primary)
-                            .fadesWhenLong(wrapLines: 2)
-                        Spacer(minLength: 8)
-                        if host.isActive {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(Color.primary)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(model.switchingHost)
-                .accessibilityLabel(host.name)
-                .accessibilityValue(host.isActive ? "Active" : "")
-                .accessibilityAddTraits(host.isActive ? [.isSelected] : [])
+                hostButton(host, closeAfterSwitch: false)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button("Remove", role: .destructive) {
                         model.requestRemoveHost(host)
@@ -378,7 +425,7 @@ public struct SettingsScreen: View {
     }
 }
 
-private struct SettingEntryRow: View {
+struct SettingEntryRow: View {
     @Bindable var model: SettingsModel
     let entry: SettingsEntry
     let onHelp: () -> Void
@@ -638,7 +685,7 @@ private struct SettingsChoicePickerScreen: View {
     }
 
     var body: some View {
-        List {
+        PhoneList {
             if model.isLoadingChoices(for: currentEntry) && filtered.isEmpty {
                 ProgressView()
                     .frame(maxWidth: .infinity)
@@ -820,5 +867,42 @@ extension EnvironmentValues {
     var settingsOpensAt: String? {
         get { self[SettingsOpensAtKey.self] }
         set { self[SettingsOpensAtKey.self] = newValue }
+    }
+}
+
+/// MOSS's app-icon faces (the alternate app icons AppIcon2...AppIcon6 beside the primary): shown in MOSS's
+/// Appearance tab only. iOS shows its own alert on every change, so this never changes the icon by itself.
+private struct AppIconPickerRow: View {
+    @State private var selected: String? = UIApplication.shared.alternateIconName
+    private static let names: [String?] = [nil, "AppIcon2", "AppIcon3", "AppIcon4", "AppIcon5", "AppIcon6"]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("App icon").font(.body)
+            HStack(spacing: 10) {
+                ForEach(Array(Self.names.enumerated()), id: \.offset) { index, name in
+                    Button {
+                        selected = name
+                        try? UIApplication.shared.setAlternateIconName(name)
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image("AppIconPreview\(index + 1)")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 44, height: 44)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                            if selected == name {
+                                Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(Theme.accent)
+                            } else {
+                                Image(systemName: "circle").font(.caption).foregroundStyle(Theme.subtle)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("App icon \(index + 1)")
+                    .accessibilityAddTraits(selected == name ? [.isSelected] : [])
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 }

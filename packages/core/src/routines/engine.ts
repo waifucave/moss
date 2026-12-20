@@ -1,6 +1,7 @@
 // The routine engine (spec §7). Owner: lane D. It reads this computer's routine files, keeps them live, fires their
 // triggers, and runs each fire in a side thread of the routine's bot (`BotService.runSideThread`), whose short result
-// goes to the bot's main conversation on the computer running it (the host forwards it there, wherever that is).
+// goes to the bot's main conversation on the computer running it as a notification it writes up (the host forwards
+// it there, wherever that is), on the model its file names when it names one.
 //
 // * **Live:** the files are read at start, on every change the folder watch sees, and once a minute besides. A new,
 //   changed or deleted file takes effect at once. A file without an id gets one written into it.
@@ -335,7 +336,7 @@ export class RoutineEngine {
   /** A routine of the bot with its instructions as its file has them now (`routine.get`, the person's edit view). */
   read(id: string, bot: string): { routine: RoutineView; instructions: string } {
     const l = this.#loaded.get(id);
-    if (!l || l.bot !== bot) throw new ContractError("not_found", `no routine ${id} of this bot on this computer`);
+    if (!l || l.bot !== bot) throw new ContractError("not_found", `no routine ${id} of this bot on this environment`);
     const read = readOwnFile(this.#o.home, l.path, { maxBytes: ROUTINE_FILE_MAX_BYTES, whole: true });
     if (!read.ok) throw new ContractError("refused", `${basename(l.path)} can't be read (${read.why})`);
     const parsed = parseRoutine(read.data.toString("utf8"), basename(l.path, ".md"));
@@ -350,7 +351,7 @@ export class RoutineEngine {
    *  another routine of the bot has is refused. A routine of another bot is not found through this bot. */
   async edit(id: string, bot: string, patch: RoutinePatch): Promise<RoutineView> {
     const l = this.#loaded.get(id);
-    if (!l || l.bot !== bot) throw new ContractError("not_found", `no routine ${id} of this bot on this computer`);
+    if (!l || l.bot !== bot) throw new ContractError("not_found", `no routine ${id} of this bot on this environment`);
     if (l.state === "duplicate") throw new ContractError("refused", `the routine ${id} has a copy with the same id here; choose one first`);
     const read = readOwnFile(this.#o.home, l.path, { maxBytes: ROUTINE_FILE_MAX_BYTES, whole: true });
     if (!read.ok) throw new ContractError("refused", read.why === "too-large" ? `${basename(l.path)} is too large to edit` : `${basename(l.path)} can't be edited (${read.why})`);
@@ -442,7 +443,7 @@ export class RoutineEngine {
     if (kept.length !== Object.keys(seen).length) this.#state.deliveries = Object.fromEntries(kept);
     this.#saveState();
     if (isLate(d.receivedAt, this.#o.clock.now()) && l.routine.missed === "skip") {
-      this.#record(l, { outcome: "missed", summary: "A webhook that arrived while this computer was away; the routine skips missed runs." });
+      this.#record(l, { outcome: "missed", summary: "A webhook that arrived while this environment was away; the routine skips missed runs." });
       return "missed";
     }
     const body = Buffer.byteLength(d.body) > WEBHOOK_PAYLOAD_MAX_BYTES ? `${Buffer.from(d.body).subarray(0, WEBHOOK_PAYLOAD_MAX_BYTES).toString("utf8")}\n[cut at ${WEBHOOK_PAYLOAD_MAX_BYTES} bytes]` : d.body;
@@ -460,7 +461,7 @@ export class RoutineEngine {
     if (l.state !== "active") return "refused";
     const late = w.receivedAt !== undefined && isLate(w.receivedAt, this.#o.clock.now());
     if (late && l.routine.missed === "skip") {
-      this.#record(l, { outcome: "missed", summary: "A webhook that arrived while this computer was off; the routine skips missed runs." });
+      this.#record(l, { outcome: "missed", summary: "A webhook that arrived while this environment was off; the routine skips missed runs." });
       return "missed";
     }
     const body = Buffer.byteLength(w.body) > WEBHOOK_PAYLOAD_MAX_BYTES ? `${Buffer.from(w.body).subarray(0, WEBHOOK_PAYLOAD_MAX_BYTES).toString("utf8")}\n[cut at ${WEBHOOK_PAYLOAD_MAX_BYTES} bytes]` : w.body;
@@ -573,7 +574,7 @@ export class RoutineEngine {
 
   #must(id: string): Loaded {
     const l = this.#loaded.get(id);
-    if (!l) throw new ContractError("not_found", `no routine ${id} on this computer`);
+    if (!l) throw new ContractError("not_found", `no routine ${id} on this environment`);
     return l;
   }
 
@@ -677,7 +678,7 @@ export class RoutineEngine {
           // The routine's name is chosen by whoever wrote the routine (a bot, maybe one that was led astray): it is a row of its own (a name),
           // never a word of the title, and the level is said by the engine alone, in its own words.
           title: { type: "text", text: "Let a routine run at a higher level?" },
-          what: { type: "text", text: `The routine named below asks to run at ${level}, above this computer's level (${this.#o.computerLevel()}).${webhook ? " Anyone with its webhook URL can start it." : ""}` },
+          what: { type: "text", text: `The routine named below asks to run at ${level}, above this environment's level (${this.#o.computerLevel()}).${webhook ? " Anyone with its webhook URL can start it." : ""}` },
           detail: { type: "rows", rows: [{ label: "The routine", value: l.routine.name, name: true }] },
           computer: { type: "text", text: this.#o.computer },
           command: { type: "code", code: l.routine.body.slice(0, 64_000), language: "markdown" },
@@ -744,8 +745,8 @@ export class RoutineEngine {
       void this.#run(l, "its schedule");
     } else if (missed > 0) {
       for (const [i, t] of l.routine.triggers.entries()) if (t.type === "schedule") this.#setFire(triggerKey(l.routine.id, i), now);
-      if (l.routine.missed === "run-once") void this.#run(l, "its schedule, for the runs missed while this computer was off");
-      else this.#record(l, { outcome: "missed", summary: `${missed === 1 ? "A run was" : "Runs were"} missed while this computer was off; the routine skips missed runs.` });
+      if (l.routine.missed === "run-once") void this.#run(l, "its schedule, for the runs missed while this environment was off");
+      else this.#record(l, { outcome: "missed", summary: `${missed === 1 ? "A run was" : "Runs were"} missed while this environment was off; the routine skips missed runs.` });
     }
   }
 
@@ -769,7 +770,7 @@ export class RoutineEngine {
       l.nextRunAt = next;
       this.#schedule(l, i, t, next);
       if (now - at > SCHEDULE_LATE_MS && l.routine.missed === "skip") {
-        this.#record(l, { outcome: "missed", summary: "A run was missed while this computer was away; the routine skips missed runs." });
+        this.#record(l, { outcome: "missed", summary: "A run was missed while this environment was away; the routine skips missed runs." });
         return;
       }
       void this.#run(l, "its schedule");
@@ -818,6 +819,7 @@ export class RoutineEngine {
       const run = await this.#o.bots.runSideThread(l.bot, {
         routine: id, name: l.routine.name, text: extra === undefined ? l.routine.body : `${l.routine.body.trimEnd()}\n\n${extra}`,
         computer: this.#o.computer, level: l.level, ...(onSession === undefined ? {} : { onSession }),
+        ...(l.routine.model === undefined ? {} : { model: l.routine.model }), ...(l.routine.effort === undefined ? {} : { effort: l.routine.effort }),
       });
       this.#state.lastRunAt[id] = run.startedAt;
       this.#saveState();
@@ -892,6 +894,8 @@ export class RoutineEngine {
       triggers: l.routine.triggers.map((t) => (t.type === "webhook" && !this.webhooksAvailable() ? { type: "webhook", summary: WEBHOOK_NOT_AVAILABLE_NOTE } : triggerSummary(t))),
       level: l.level, state: l.state,
       ...(l.state === "paused" && this.#state.pausedWhy?.[l.routine.id] !== undefined ? { pausedWhy: this.#state.pausedWhy[l.routine.id]!.slice(0, 300) } : {}),
+      ...(l.routine.model === undefined ? {} : { model: l.routine.model }),
+      ...(l.routine.effort === undefined ? {} : { effort: l.routine.effort }),
       ...(last === undefined ? {} : { lastRunAt: last }),
       ...(l.state === "active" && l.nextRunAt !== undefined ? { nextRunAt: l.nextRunAt } : {}),
     };

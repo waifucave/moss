@@ -27,7 +27,7 @@ export function inLiveFolder(path: string, base?: string, live: Pick<LiveMounts,
 /** Thrown where the engine would otherwise look at a live folder's file itself. */
 export class InLiveFolder extends Error {
   constructor() {
-    super("this file is on another computer, in a live folder; its files are read and written through the folder tree");
+    super("this file is on another environment, in a live folder; its files are read and written through the folder tree");
     this.name = "InLiveFolder";
   }
 }
@@ -70,5 +70,5 @@ export function removeOwnFolder(path: string, log?: (line: string) => void, live
     return all;
   };
   if (empty(path)) { try { rmdirSync(path); } catch { /* kept: told below only for a mount */ } }
-  if (kept.length > 0) log?.(`${path}: left in place, with the folders above it, because another computer's files may still be mounted there (never entered or removed): ${kept.slice(0, 3).join(", ")}${kept.length > 3 ? `, and ${kept.length - 3} more` : ""}`);
+  if (kept.length > 0) log?.(`${path}: left in place, with the folders above it, because another environment's files may still be mounted there (never entered or removed): ${kept.slice(0, 3).join(", ")}${kept.length > 3 ? `, and ${kept.length - 3} more` : ""}`);
 }

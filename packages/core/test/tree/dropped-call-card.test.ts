@@ -10,7 +10,7 @@ import { Cluster } from "./cluster-support";
 let cluster: Cluster | undefined;
 afterEach(() => { cluster?.close(); cluster = undefined; });
 
-test("a dropped call's card on another computer is withdrawn with its hook's signal; nothing runs there", async () => {
+test("a dropped call's card on another environment is withdrawn with its hook's signal; nothing runs there", async () => {
   const seen: { aborted: boolean }[] = [];
   cluster = new Cluster();
   const opts = {

@@ -68,7 +68,7 @@ async function inWindow(names = ["Studio", "Laptop", "Server"]) {
 }
 
 describe("past the record's end, with the handshake out of reach and every link up", () => {
-  test("the holder acts on and carries its record's token; another computer takes that token from the holder, and names no one else", async () => {
+  test("the holder acts on and carries its record's token; another environment takes that token from the holder, and names no one else", async () => {
     const w = await inWindow();
     expect(w.m("Studio").lease.canAct()).toBe(true);
     const token = w.token("Studio");
@@ -81,7 +81,7 @@ describe("past the record's end, with the handshake out of reach and every link 
     }
   }, 30_000);
 
-  test("the same token from a computer that isn't the holder is refused, at the holder too, but for a return leg of the holder's own act", async () => {
+  test("the same token from an environment that isn't the holder is refused, at the holder too, but for a return leg of the holder's own act", async () => {
     const w = await inWindow();
     const token = w.token("Studio");
     // Server asks Laptop, and Laptop asks Studio, each with the token naming Studio.
@@ -98,7 +98,7 @@ describe("past the record's end, with the handshake out of reach and every link 
     expect(w.check("Laptop", undefined, "Studio")).toBe("lapsed");
   }, 30_000);
 
-  test("a computer whose own link to a third computer drops refuses the holder's acts, while the holder, still linked to both, acts on", async () => {
+  test("an environment whose own link to a third environment drops refuses the holder's acts, while the holder, still linked to both, acts on", async () => {
     const w = await inWindow();
     const token = w.token("Studio");
     w.c.net.partition(w.c.devices.get("Laptop")!.key.publicKey, w.c.devices.get("Server")!.key.publicKey);
@@ -108,7 +108,7 @@ describe("past the record's end, with the handshake out of reach and every link 
     expect(w.m("Laptop").lease.outlasting()).toBeUndefined();
   }, 30_000);
 
-  test("a computer whose link to the holder is down refuses the holder's token, and still does once the link is back, up only since after the record's end", async () => {
+  test("an environment whose link to the holder is down refuses the holder's token, and still does once the link is back, up only since after the record's end", async () => {
     const w = await inWindow(["Studio", "Laptop"]);
     const token = w.token("Studio");
     const [lk, sk] = [w.c.devices.get("Laptop")!.key.publicKey, w.c.devices.get("Studio")!.key.publicKey];
@@ -122,7 +122,7 @@ describe("past the record's end, with the handshake out of reach and every link 
     expect(w.m("Laptop").lease.outlasting()).toBeUndefined();
   }, 30_000);
 
-  test("a peer's claim of a later epoch makes a computer refuse the holder's acts", async () => {
+  test("a peer's claim of a later epoch makes an environment refuse the holder's acts", async () => {
     const w = await inWindow();
     const token = w.token("Studio");
     expect(w.check("Laptop", token, "Studio")).toBe("ok");

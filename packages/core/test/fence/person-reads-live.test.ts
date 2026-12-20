@@ -206,7 +206,7 @@ test("the reader is called for every file a search looks at: the settings are re
   expect(reads).toBe(2);
 });
 
-test("watchPersonReads tells a mounting computer's cache the moment the rules change here: a rule added, one removed, the file broken; not for a write that changes nothing", async () => {
+test("watchPersonReads tells a mounting environment's cache the moment the rules change here: a rule added, one removed, the file broken; not for a write that changes nothing", async () => {
   const { userHome, mossHome, write } = homes();
   write(JSON.stringify({ permissions: { deny: ["Read(~/notes/**)"] } }));
   const read = livePersonReads({ mossHome, userHome, tell: () => {}, log: () => {} });

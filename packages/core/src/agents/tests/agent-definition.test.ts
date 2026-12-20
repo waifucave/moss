@@ -25,7 +25,7 @@ function setup(def?: Partial<AgentDefinitionView>) {
   return { agent: agent!, started, checked };
 }
 
-test("a definition brings its words only: its instructions before the brief; the backend, model, folder and computer are the bot's", async () => {
+test("a definition brings its words only: its instructions before the brief; the backend, model, folder and environment are the bot's", async () => {
   const { agent, started, checked } = setup();
   const out = await agent.run({ agent: "alpha:study-buddy", prompt: "Summarise the Nile chapter.", worker: "moss-code", root: "home/Studio/egypt" });
   expect(out.isError).toBe(false);

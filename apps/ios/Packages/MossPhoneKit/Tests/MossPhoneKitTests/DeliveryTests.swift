@@ -4,19 +4,37 @@ import XCTest
 
 /// The mark on the person's own message over a log's events (the desktop's `project.ts` rules), in the phone's words.
 final class DeliveryTests: XCTestCase {
-    func testQueuedThenTakenRemovesTheMark() {
+    func testQueuedThenTakenIsAcknowledged() {
         var t = DeliveryTracker()
         XCTAssertEqual(t.message(seq: 12, queued: true), .queued)
-        XCTAssertEqual(t.delivery([12], .taken, why: nil, at: 13), [MarkChange(seq: 12, mark: nil)])
-        XCTAssertNil(t.mark(12))
+        XCTAssertEqual(t.delivery([12], .taken, why: nil, at: 13), [MarkChange(seq: 12, mark: .taken)])
+        XCTAssertEqual(t.mark(12), .taken)
     }
 
-    func testQueuedThenATurnStartNamingItRemovesTheMark() {
+    func testTurnAcknowledgesBothQueuedAndDirectMessages() {
         var t = DeliveryTracker()
         t.message(seq: 12, queued: true)
         t.message(seq: 13, queued: false)
-        XCTAssertEqual(t.turnStarted([12, 13], at: 14), [MarkChange(seq: 12, mark: nil)])
-        XCTAssertNil(t.mark(12))
+        XCTAssertEqual(t.turnStarted([12, 13], at: 14), [MarkChange(seq: 12, mark: .taken), MarkChange(seq: 13, mark: .taken)])
+        XCTAssertEqual(t.mark(12), .taken)
+    }
+
+    func testOnlyExplicitlyTakenNewestBotMessageSaysSeen() {
+        var t = DeliveryTracker()
+        XCTAssertNil(t.message(seq: 4, queued: false))
+        XCTAssertTrue(t.turnStarted([], at: 5).isEmpty)
+        XCTAssertNil(t.mark(4))
+        _ = t.turnStarted([4], at: 6)
+        XCTAssertEqual(t.mark(4)?.visible(in: .bot, newest: true)?.label, "Seen")
+        XCTAssertNil(t.mark(4)?.visible(in: .bot, newest: false))
+        XCTAssertNil(t.mark(4)?.visible(in: .codingSession, newest: true))
+        _ = t.delivery([4], .waiting, why: nil, at: 7)
+        XCTAssertEqual(t.mark(4)?.visible(in: .bot, newest: true), .queued)
+        _ = t.delivery([4], .taken, why: nil, at: 8)
+        _ = t.delivery([4], .notDelivered, why: "failed", at: 9)
+        XCTAssertEqual(t.mark(4)?.visible(in: .bot, newest: true), .notDelivered(why: "failed"))
+        XCTAssertEqual(t.mark(4)?.visible(in: .bot, newest: false), .notDelivered(why: "failed"))
+        XCTAssertTrue(t.turnStarted([4], at: 6).isEmpty)
     }
 
     func testWaitingThenNotDeliveredSaysWhy() {
@@ -47,15 +65,15 @@ final class DeliveryTests: XCTestCase {
         var t = DeliveryTracker()
         t.message(seq: 1, queued: false)
         _ = t.delivery([1], .notDelivered, why: "x", at: 2)
-        XCTAssertEqual(t.delivery([1], .taken, why: nil, at: 3), [MarkChange(seq: 1, mark: nil)])
-        XCTAssertNil(t.mark(1))
+        XCTAssertEqual(t.delivery([1], .taken, why: nil, at: 3), [MarkChange(seq: 1, mark: .taken)])
+        XCTAssertEqual(t.mark(1), .taken)
     }
 
     func testAChangeReadBeforeItsMessageAppliesWhenTheMessageComes() {
         // Pages are read newest first: the turn start is known before the queued message.
         var t = DeliveryTracker()
         XCTAssertEqual(t.turnStarted([7], at: 9), [])
-        XCTAssertNil(t.message(seq: 7, queued: true))
+        XCTAssertEqual(t.message(seq: 7, queued: true), .taken)
     }
 
     func testTheLatestEventBySeqWinsWhicheverPageReadItLast() {
@@ -75,13 +93,13 @@ final class DeliveryTests: XCTestCase {
     func testATurnStartClearsAnyEarlierMarkButNeverPutsOneBack() {
         var t = DeliveryTracker()
         t.message(seq: 5, queued: false)
-        XCTAssertEqual(t.turnStarted([5], at: 6), [])
-        XCTAssertNil(t.mark(5))
+        XCTAssertEqual(t.turnStarted([5], at: 6), [MarkChange(seq: 5, mark: .taken)])
+        XCTAssertEqual(t.mark(5), .taken)
         _ = t.delivery([5], .notDelivered, why: "x", at: 7)
-        XCTAssertEqual(t.turnStarted([5], at: 9), [MarkChange(seq: 5, mark: nil)])
+        XCTAssertEqual(t.turnStarted([5], at: 9), [MarkChange(seq: 5, mark: .taken)])
         // An older change read later changes nothing.
         _ = t.delivery([5], .waiting, why: nil, at: 8)
-        XCTAssertNil(t.mark(5))
+        XCTAssertEqual(t.mark(5), .taken)
     }
 
     func testAMessageReadAgainFromAnOlderPageKeepsWhatANewerEventSettled() {
@@ -93,7 +111,7 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(t.mark(5)?.label, "Not delivered: its turn failed")
         // Cleared by a newer event, it stays cleared when the message is read again.
         _ = t.turnStarted([5], at: 9)
-        XCTAssertNil(t.message(seq: 5, queued: true))
+        XCTAssertEqual(t.message(seq: 5, queued: true), .taken)
     }
 
     func testTheStopWhyIsComparedTrimmed() {

@@ -103,6 +103,19 @@ final class ComposerShapeUITests: XCTestCase {
 
     // MARK: Rows
 
+    func testSwipeDownKeepsTheDraftAndClosesTheComposer() {
+        let app = launch()
+        open(app)
+        field(app).typeText("Keep this draft")
+        let start = bar(app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 100)))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["composer-model"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(waitFor(field(app), toSay: "Keep this draft"))
+        open(app)
+        XCTAssertTrue(waitFor(field(app), toSay: "Keep this draft"))
+    }
+
     func testOpenItHasOneLabelTheShieldAndTheSendButtonOnlyWithText() {
         let app = launch()
         XCTAssertFalse(app.buttons["composer-model"].exists, "at rest the composer is one row with no model")
@@ -134,6 +147,7 @@ final class ComposerShapeUITests: XCTestCase {
         let backdrop = any(app, "composer-effort-backdrop"), title = any(app, "composer-effort-title"), slider = any(app, "composer-effort-slider")
         XCTAssertTrue(backdrop.waitForExistence(timeout: 5), "the screen behind is blurred")
         XCTAssertTrue(slider.waitForExistence(timeout: 5), "the slider shows")
+        XCTAssertEqual(slider.elementType, .slider)
         XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard is still up behind it")
         XCTAssertTrue(words(title).contains("High"), "the title says the effort now: \(words(title))")
         let frame = steady(slider)
@@ -222,12 +236,13 @@ final class ComposerShapeUITests: XCTestCase {
         open(app)
         let plus = app.buttons["Add to message"]
         plus.tap()
-        XCTAssertTrue(waitFor(app.buttons["Work"], toSay: "Selected"))
-        app.buttons["Plan"].tap()
-        XCTAssertTrue(app.buttons["Plan"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitFor(menuItem(app, "Work"), toSay: "Selected"))
+        let plan = menuItem(app, "Plan")
+        plan.tap()
+        XCTAssertTrue(plan.waitForNonExistence(timeout: 5))
         plus.tap()
-        XCTAssertTrue(waitFor(app.buttons["Plan"], toSay: "Selected"))
-        XCTAssertFalse(words(app.buttons["Work"]).contains("Selected"))
+        XCTAssertTrue(waitFor(menuItem(app, "Plan"), toSay: "Selected"))
+        XCTAssertFalse(words(menuItem(app, "Work")).contains("Selected"))
     }
 
     func testThePlusMenuGrowsOutOfThePlus() {
@@ -237,9 +252,9 @@ final class ComposerShapeUITests: XCTestCase {
         XCTAssertTrue(plus.isHittable)
         let p = plus.frame
         plus.tap()
-        let photos = app.buttons["Photos"], plugins = app.buttons["Plugins"]
+        let photos = menuItem(app, "Photos"), plugins = menuItem(app, "Plugins")
         XCTAssertTrue(photos.waitForExistence(timeout: 5), "the plus opens its menu")
-        let plan = app.buttons["Plan"]
+        let plan = menuItem(app, "Plan")
         XCTAssertTrue(plugins.exists && plan.exists)
         let menu = photos.frame.union(plan.frame)
         let window = app.windows.firstMatch.frame

@@ -81,8 +81,8 @@ function refusingDial(t: LinkTransport): LinkTransport {
   });
 }
 
-describe("a message to a stopped agent placed on another computer", () => {
-  test("a message to a stopped agent placed on another computer resumes it there in its saved conversation, once", async () => {
+describe("a message to a stopped agent placed on another environment", () => {
+  test("a message to a stopped agent placed on another environment resumes it there in its saved conversation, once", async () => {
     const { p, id, base } = await stopped();
     expect(existsSync(recordOf(p, id))).toBe(true);
     expect(p.a.manager.canResume(id)).toBe(true);
@@ -127,7 +127,7 @@ describe("a message to a stopped agent placed on another computer", () => {
     expect(hows(p.b)).toEqual(["new", "resume"]);
   });
 
-  test("when that computer is off: Not delivered after the window, and the agent stays stopped", async () => {
+  test("when that environment is off: Not delivered after the window, and the agent stays stopped", async () => {
     const { p, id, base } = await stopped({ windowMs: 1_000 });
     p.net.partition(STUDIO, LAPTOP);
     await waitFor(() => p.peersA.isDown(LAPTOP), "Studio seeing the link down");
@@ -201,7 +201,7 @@ describe("a message to a stopped agent placed on another computer", () => {
     expect(notifications(p.a)).toBe(base);
   });
 
-  test("the other computer refuses to open it again: the agent stays stopped, and the sender gets that computer's own words", async () => {
+  test("the other environment refuses to open it again: the agent stays stopped, and the sender gets that environment's own words", async () => {
     const { p, id, base } = await stopped();
     // Its plugin there is not the one that ran it.
     const file = recordOf(p, id);
@@ -267,17 +267,17 @@ describe("a message to a stopped agent placed on another computer", () => {
     await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent stopped there");
   });
 
-  test("a computer removed from the person's computers is refused at once, and the agent stays stopped", async () => {
+  test("an environment removed from the person's environments is refused at once, and the agent stays stopped", async () => {
     const { p, id, base } = await stopped();
     p.net.partition(STUDIO, LAPTOP);
     const { host, manager } = await restartStudio(p, refusingDial);
     expect(host.get(id)?.status).toBe("stopped");
     const at = Date.now();
-    expect(await manager.placedOff(id)).toBe("Laptop was removed from your computers");
+    expect(await manager.placedOff(id)).toBe("Laptop was removed from your environments");
     const err = await host.deliver(id, goOn(id)).catch((e: unknown) => e);
     expect(Date.now() - at).toBeLessThan(1_000);
     expect(isNotDeliveredOff(err)).toBe(true);
-    expect((err as Error).message).toBe("Not delivered: Laptop was removed from your computers");
+    expect((err as Error).message).toBe("Not delivered: Laptop was removed from your environments");
     // Final, as its words say: a computer that is off is another answer (`computer_offline`), which a sender waits through its window for.
     expect(isContractError(err, "refused")).toBe(true);
     expect(failureOf(err)).toBe("final");

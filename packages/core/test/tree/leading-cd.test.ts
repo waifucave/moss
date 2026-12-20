@@ -100,7 +100,7 @@ describe("the router, on the shared reading", () => {
     expect([got.kind, (got as { computer?: string }).computer]).toEqual(["other", "Gamma"]);
   });
 
-  test("a CRLF after a cd into this computer's own folder gives a command with no \\r in it", () => {
+  test("a CRLF after a cd into this environment's own folder gives a command with no \\r in it", () => {
     const got = router().route("Bash", { command: "cd home/Alpha/proj\r\ncat who" });
     if (got.kind !== "here") throw new Error(`expected a here route, got ${got.kind}`);
     const command = String(got.input.command);

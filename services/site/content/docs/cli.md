@@ -26,15 +26,29 @@ Run `moss login` for ChatGPT and open the link it prints. For an API key, run `m
 
 Use a provider name like `deepseek`, a child plugin ID like `moss/model-deepseek`, or `plugin:<id>` for a top-level plugin.
 
-## Devices
+## Read and change settings
 
-Use `moss device list` to see names. Pair with `moss device pair` on one computer and `moss device pair --join` on the other. Follow the prompts on both.
+Start MOSS, then run `moss settings` to list settings by environment. Copy the ID at the start of the row you want. A row marked *[shown only]* is read-only. For a row marked *[asks]*, some choices need confirmation. For example, the terminal asks before switching another environment to **Fully automatic**.
 
 | Command | What it does |
 | :- | :- |
-| `moss device rename <name> <new-name>` | Renames one device. A remote computer must be online. |
+| `moss settings list --on Studio` | Lists just the settings on the environment named Studio. |
+| `moss settings get <id>` | Shows the value and any help for that setting. |
+| `moss settings choices models` | Lists model values and names. |
+| `moss settings set <id> <value>` | Changes a setting on this environment. |
+| `moss settings set <id>` | For a secret, prompts for the key without displaying it. |
+
+Add `--on Studio` to read or change a setting there. If a row says to make the change on that environment, open a terminal there.
+
+## Devices
+
+Use `moss device list` to see names. Pair with `moss device pair` on one environment and `moss device pair --join` on the other. Follow the prompts on both.
+
+| Command | What it does |
+| :- | :- |
+| `moss device rename <name> <new-name>` | Renames one device. A remote environment must be online. |
 | `moss device revoke <name>` | Asks before removing a paired device. |
-| `moss device relay get` | Shows this computer's relay choice. |
+| `moss device relay get` | Shows this environment's relay choice. |
 | `moss device relay set n0` | Uses the public relays. |
 | `moss device relay set off` | Requires a direct connection. |
 | `moss device relay set custom <https-url>` | Uses your relay server. |
@@ -43,11 +57,11 @@ Use `moss device list` to see names. Pair with `moss device pair` on one compute
 
 | Command | What it does |
 | :- | :- |
-| `moss code [folder] --computer <name> --backend <agent>` | Starts a coding session with that agent in that folder. `--computer` is this computer's name in MOSS (or set `MOSS_COMPUTER`); `--model`, `--effort` and `-p "<prompt>"` set the rest. [MOSS Code and coding agents](/docs/moss-code/#starting-a-session) has an example. |
+| `moss code [folder] --computer <name> --backend <agent>` | Starts a coding session with that agent in that folder. `--computer` is this environment's name in MOSS (or set `MOSS_COMPUTER`); `--model`, `--effort` and `-p "<prompt>"` set the rest. [MOSS Code and coding agents](/docs/moss-code/#starting-a-session) has an example. |
 
 ## MOSS as an MCP server
 
-`moss mcp serve` serves MOSS to other apps over MCP, on stdio, so an app such as Claude Desktop, Claude Code, Cursor, Codex or VS Code can ask one of your bots something, hand a coding task to a coding agent, and read back the result. MOSS must be running on this computer: the server asks it for each request and starts nothing itself.
+`moss mcp serve` serves MOSS to other apps over MCP, on stdio, so an app such as Claude Desktop, Claude Code, Cursor, Codex or VS Code can ask one of your bots something, hand a coding task to a coding agent, and read back the result. MOSS must be running on this environment: the server asks it for each request and starts nothing itself.
 
 Its tools are `list_bots`, `list_agents`, `ask_bot`, `start_coding_task`, `task_status`, `task_result`, `send_followup` and `cancel_task`. A task that needs a card answered waits until you answer it in MOSS or on your phone: the other app can't answer one, and `task_status` says the task is waiting for you.
 
@@ -63,7 +77,7 @@ Add it to an app with its own settings. Where `moss` isn't a command in your ter
 
 ## Tasks
 
-`moss task` hands a piece of work to a bot or a coding agent from your terminal or a script, and reads back how it went. MOSS must be running on this computer. It is the same work `moss mcp serve` gives other apps.
+`moss task` hands a piece of work to a bot or a coding agent from your terminal or a script, and reads back how it went. MOSS must be running on this environment. It is the same work `moss mcp serve` gives other apps.
 
 | Command | What it does |
 | :- | :- |
@@ -74,7 +88,11 @@ Add it to an app with its own settings. Where `moss` isn't a command in your ter
 | `moss task wait <id>` | Waits for it to finish, 600 seconds unless `--timeout <seconds>` says otherwise |
 | `moss task cancel <id>` | Stops what the task is doing now |
 
-An agent task runs on this computer when it is your only one. With several, name one with `--computer <name>`, or give the folder as `home/<Name>/…`; without either, the command lists their names. `--level` sets the session's own approval level: `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`. Fully automatic needs your confirmation, which `moss task` never gives: the task starts at the level it has and says so, and you set fully automatic in the session's level control in MOSS. A bot task takes no `--level`: a bot uses its computer's level.
+Use `--agent moss-code` (or `--agent moss`) for MOSS Code's built-in agent. An unknown name lists the agents you can start. `moss send new "describe this folder"` starts the same agent in the current folder and prints the task ID. It uses this environment unless you set `MOSS_COMPUTER`.
+
+`moss task wait` follows changes on one connection. If the wait times out, the task keeps running.
+
+An agent task runs on this environment when it is your only one. With several, name one with `--computer <name>`, or give the folder as `home/<Name>/…`; without either, the command lists their names. `--level` sets the session's own approval level: `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`. Fully automatic needs your confirmation, which `moss task` never gives: the task starts at the level it has and says so, and you set fully automatic in the session's level control in MOSS. A bot task takes no `--level`: a bot uses its environment's level.
 
 Each command takes `--json` and then prints one JSON object. Given `-` as its text, `start` reads it from standard input. `moss task` never answers a card: a task waiting on one waits until you answer it in MOSS or on your phone.
 
@@ -107,10 +125,10 @@ Each says what goes and what stays, and deletes nothing until you type the word 
 
 | Command | What it does |
 | :- | :- |
-| `moss session delete <session>` | Deletes a coding session, or a bot's conversation, on this computer, after you type DELETE |
-| `moss bot delete <bot>` | Deletes a bot for good, on this computer, after you type DELETE. Archiving it in the app keeps it instead. |
+| `moss session delete <session>` | Deletes a coding session, or a bot's conversation, on this environment, after you type DELETE |
+| `moss bot delete <bot>` | Deletes a bot for good, on this environment, after you type DELETE. Archiving it in the app keeps it instead. |
 | `moss account delete` | Deletes your account at WaifuCave, after you type DELETE ([what goes](/docs/privacy/#paired-devices)) |
-| `moss erase` | Erases everything MOSS keeps on this computer, after you type ERASE. Quit both apps first. ([Removing MOSS](/docs/uninstall/#2-erase-what-moss-keeps-on-this-computer)) |
+| `moss erase` | Erases everything MOSS keeps on this environment, after you type ERASE. Quit both apps first. ([Removing MOSS](/docs/uninstall/#2-erase-what-moss-keeps-on-this-environment)) |
 
 ## The engine
 

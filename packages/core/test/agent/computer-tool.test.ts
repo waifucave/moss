@@ -21,7 +21,7 @@ async function run(reg: ToolRegistry, args: unknown, c: ToolContext) {
   return reg.execute("computer", args, c);
 }
 
-describe("computer tool", () => {
+describe("environment tool", () => {
   test("ax_snapshot → ax-read class, returns the tree text", async () => {
     const reg = new ToolRegistry();
     registerComputerTool(reg);

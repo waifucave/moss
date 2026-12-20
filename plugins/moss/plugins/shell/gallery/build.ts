@@ -49,7 +49,7 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
   rmSync(outdir, { recursive: true, force: true });
   mkdirSync(outdir, { recursive: true });
   const result = await Bun.build({
-    entrypoints: [join(here, "main.tsx")],
+    entrypoints: [join(here, "main.tsx"), join(here, "guide-preview.tsx")],
     outdir,
     target: "browser",
     format: "iife",
@@ -63,6 +63,17 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
   });
   if (!result.success) throw new AggregateError(result.logs, "the gallery did not build");
   writeFileSync(join(outdir, "index.html"), HTML);
+  const repo = resolve(here, "../../../../..");
+  for (const app of ["bot", "code"]) {
+    const styles = app === "bot" ? ["apps/moss/src/window/window.css", "apps/moss/src/window/pages.css"] :
+      ["plugins/moss/plugins/shell/gallery/theme.css", "plugins/moss/plugins/shell/client/styles.css",
+        "plugins/moss/plugins/settings/client/styles.css", "apps/desktop/src/core/root.css"];
+    styles.push("packages/plugin-sdk/src/ui/daybreak/daybreak.css");
+    const css = styles.map(file => readFileSync(join(repo, file), "utf8")).join("\n");
+    writeFileSync(join(outdir, `guide-${app}.html`), `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+      <style>${css} body { background:var(--moss-color-surface,Canvas); } * { animation:none!important; transition:none!important }</style>
+      <div id="guide"></div><script src="guide-preview.js"></script>`);
+  }
   // The plugin pictures the stories use, where main.tsx points a `/_t/<plugin>/<path>` image (the conversation story's speak button).
   for (const [plugin, from, to] of PLUGIN_ASSETS) {
     mkdirSync(join(outdir, "plugin-assets", plugin, dirname(to)), { recursive: true });

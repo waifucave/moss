@@ -53,15 +53,47 @@ private fun ShardPolygon.clip(n: ShardPoint, q: ShardPoint, gap: Double): ShardP
     }
 }
 
-private fun outline(key: String): ShardPolygon {
-    val shape = Rng("$key/shape").pick(listOf(
+internal val shapeNames = listOf("disc", "egg", "tile", "dome", "pebble", "lozenge")
+
+internal data class ShardDesign(val seed: String = personalShardSeed(), val shape: String? = null,
+                                val pieces: Int? = null, val seam: String? = null)
+
+internal fun ShardDesign.wire(): String? {
+    val json = org.json.JSONObject().put("seed", seed)
+    shape?.let { json.put("shape", it) }
+    pieces?.let { json.put("pieces", it) }
+    seam?.let { json.put("seam", it) }
+    return json.toString().takeIf { it.length <= 8192 && readShard(it) == this }
+}
+
+internal fun ShardDesign.actualShape() = shape ?: Rng("v1/$seed/shape").pick(shapeNames)
+
+internal val LocalShard = compositionLocalOf { ShardDesign() }
+
+internal fun readShard(text: String?): ShardDesign {
+    if (text.isNullOrBlank() || text.length > 8192) return ShardDesign()
+    if (!text.trimStart().startsWith("{")) return ShardDesign(text)
+    return try {
+        val json = org.json.JSONObject(text)
+        val seed = (json.opt("seed") as? String)?.takeIf { it.isNotBlank() } ?: return ShardDesign()
+        val shape = (json.opt("shape") as? String)?.takeIf { it in shapeNames }
+        val count = (json.opt("pieces") as? Number)?.toDouble()
+        val pieces = (3..5).firstOrNull { it.toDouble() == count }
+        val seam = (json.opt("seam") as? String)?.takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
+        ShardDesign(seed, shape, pieces, seam)
+    } catch (_: org.json.JSONException) { ShardDesign() }
+}
+
+private fun outline(key: String, preferred: String?): ShardPolygon {
+    val shapes = listOf(
         listOf(2.0, 2.0, 1.0, 1.0, 1.0, 0.0, .007, 0.0, 0.0),
         listOf(2.0, 2.0, .86, 1.1, 1.1, .17, 0.0, 0.0, 5.0),
         listOf(4.6, 4.6, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 3.0),
         listOf(2.0, 6.0, 1.0, .94, .56, 0.0, 0.0, 0.0, 2.0),
         listOf(2.0, 2.0, 1.12, .84, .84, 0.0, .055, -11.0, 12.0),
         listOf(1.55, 1.55, .94, 1.1, 1.1, 0.0, 0.0, 0.0, 4.0),
-    ))
+    )
+    val shape = shapes.getOrNull(shapeNames.indexOf(preferred.orEmpty())) ?: Rng("$key/shape").pick(shapes)
     val r = Rng("$key/outline")
     val s = List(5) { val f = if (it < 2) .06 else .045; shape[it] * (1 + r.range(-f, f)) }
     val skew = if (shape[5] == 0.0) 0.0 else shape[5] + r.range(-.03, .03)
@@ -132,7 +164,7 @@ private fun ShardPolygon.rimExit(q: ShardPoint, d: ShardPoint): Boolean {
     return rim
 }
 
-private fun fracture(sil: ShardPolygon, r: Rng, gap: Double): List<ShardPolygon> {
+private fun fracture(sil: ShardPolygon, r: Rng, gap: Double, pieces: Int?): List<ShardPolygon> {
     val total = sil.area()
     val radius = sqrt(total / PI)
     val bx = sil.maxOf { abs(it.x) }
@@ -161,7 +193,7 @@ private fun fracture(sil: ShardPolygon, r: Rng, gap: Double): List<ShardPolygon>
         val base = r()*360
         val rays = listOf(base, base+turns[0], base+turns[0]+turns[1])
         val roll = r()
-        val extra = if (roll < .22) 0 else if (roll < .72) 1 else 2
+        val extra = if (pieces != null) pieces - 3 else if (roll < .22) 0 else if (roll < .72) 1 else 2
         val picks = List(2) { r.range(.34,.66) to r.range(8.0,28.0) * (if (r() < .5) -1 else 1) }
         val full = wedges(q, rays, 14.0)
         val mid = wedges(q, rays, 23.0)
@@ -232,13 +264,23 @@ private fun ShardPolygon.path() = Path().also { path ->
     path.close()
 }
 
-internal class ShardGeometry(id: String, cut: String) {
+private fun ShardDesign.seamColor() = seam?.let(::hex) ?: seam(Rng("v1/$seed/seam"))
+
+@Composable
+internal fun codeAccent(): Color {
+    val design = LocalShard.current
+    val color = remember(design) { design.seamColor() }
+    // A blue seam stays in the design itself. Keep action colours warm.
+    return if (color.blue > color.red && color.blue > color.green) Color(0xffe76f81) else color
+}
+
+internal class ShardGeometry(id: String, cut: String, design: ShardDesign = ShardDesign(id)) {
     private val key = "v1/$id"
-    val color = seam(Rng("$key/seam"))
+    val color = design.seamColor()
     val back: ShardPolygon
     val parts: List<Pair<ShardPolygon,ShardPoint>>
     init {
-        val sil = outline(key)
+        val sil = outline(key, design.shape)
         var inset = sil
         sil.forEachIndexed { i, p ->
             val edge = sil.next(i) - p
@@ -248,7 +290,7 @@ internal class ShardGeometry(id: String, cut: String) {
         val gap = when (cut) { "tiny" -> 86.0; "small" -> 64.0; "mid" -> 46.0; else -> 28.0 }
         val r = Rng("$key/settle/$cut")
         fun gaussian() = sqrt(-2 * ln(max(r(),1e-9))) * cos(2 * PI * r())
-        parts = fracture(sil, Rng("$key/break"), gap).map { poly ->
+        parts = fracture(sil, Rng("$key/break" + (design.pieces?.toString() ?: "")), gap, design.pieces).map { poly ->
             val center = poly.center()
             val angle = gaussian() * .28 * PI / 180
             val offset = ShardPoint(gaussian()*1.5, gaussian()*1.5)
@@ -259,41 +301,47 @@ internal class ShardGeometry(id: String, cut: String) {
     }
 }
 
-private class Shard(id: String, cut: String) {
+private class Shard(design: ShardDesign, cut: String) {
+    private val id = design.seed
     val motion = temper(Rng("v1/$id/temper"))
     val back: Path
     val parts: List<Pair<Path,ShardPoint>>
     val color: Color
     init {
-        val geometry = ShardGeometry(id, cut)
+        val geometry = ShardGeometry(id, cut, design)
         back = geometry.back.path()
         parts = geometry.parts.map { (polygon, direction) -> polygon.path() to direction }
         color = geometry.color
     }
 }
 
+/** Shared default from the desktop shard library. The session controls motion only. */
+internal fun personalShardSeed() = "session-5"
+
 @Composable
-internal fun SessionShard(row: SessionRow, size: Dp, working: Boolean = false) {
+internal fun PersonalShard(row: SessionRow?, size: Dp, working: Boolean = false, preview: ShardMood? = null) {
     val still = LocalStill.current || LocalInspectionMode.current || animationsOff()
     val cut = when { !still || size.value >= 56 -> "full"; size.value >= 32 -> "mid"; size.value >= 20 -> "small"; else -> "tiny" }
-    val shard = remember(row.id,cut) { Shard(row.id,cut) }
+    val design = LocalShard.current
+    val shard = remember(design, cut) { Shard(design, cut) }
     val ink = MossTheme.colors.text
-    val asleep = row.motion == SessionMotion.ended
-    val active = !asleep && (row.needsYou?.total ?: 0) == 0 && row.motion == SessionMotion.running
-    var wasBusy by remember(row.id) { mutableStateOf(false) }
-    var done by remember(row.id) { mutableStateOf(false) }
-    LaunchedEffect(active,working,asleep,still) {
-        done = wasBusy && !active && !working && !asleep && !still
+    val asleep = preview == ShardMood.Asleep || row?.motion == SessionMotion.ended
+    val active = preview == ShardMood.Thinking || !asleep && (row?.needsYou?.total ?: 0) == 0 && row?.motion == SessionMotion.running
+    var wasBusy by remember(row?.id) { mutableStateOf(false) }
+    var finished by remember(row?.id) { mutableStateOf(false) }
+    val done = preview == ShardMood.Done || (preview == null && finished)
+    LaunchedEffect(row?.id,active,working,asleep,still) {
+        finished = wasBusy && !active && !working && !asleep && !still
         wasBusy = active || working
-        if (done) { delay(3400); done = false }
+        if (finished) { delay(3400); finished = false }
     }
-    var time by remember(row.id,active,working,asleep,still,done) { mutableDoubleStateOf(0.0) }
+    var time by remember(row?.id,active,working,asleep,still,done) { mutableDoubleStateOf(0.0) }
     var visible by remember { mutableStateOf(false) }
     val front = inFront()
-    if (visible && !still && front) LaunchedEffect(row.id,active,working,asleep,done) {
+    if (visible && !still && front) LaunchedEffect(row?.id,active,working,asleep,done) {
         val start = android.os.SystemClock.uptimeMillis()
         while (true) {
-            delay(if (active || working || done) 65L else 350L)
+            delay(if (active || working || done) 33L else 250L)
             time = (android.os.SystemClock.uptimeMillis()-start)/1000.0
         }
     }
@@ -319,7 +367,7 @@ internal fun SessionShard(row: SessionRow, size: Dp, working: Boolean = false) {
                     still -> 0.0 to 0.0
                     asleep -> 4*wave(7.5) to 0.0
                     done -> {
-                        val phase = t / 3.4
+                        val phase = (t % 3.4) / 3.4
                         val k = (1 - phase / .15).coerceIn(0.0,1.0).pow(2)
                         (65*k - 3*((.22-phase)/.07).coerceIn(0.0,1.0)) to 8*k
                     }

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { Face, MoodWords } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
+import { MaterialPicker, type Material } from "../faces/MaterialPicker";
 import { Notices } from "./Notices";
 import type { BotRow, ModelRow, MossView } from "../../shared/view";
 
@@ -16,6 +17,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   const [menu, setMenu] = useState<{ bot: string; x: number; y: number } | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [naming, setNaming] = useState(false);
+  const [material, setMaterial] = useState<Material>("flat");
   const [name, setName] = useState("");
   const [why, setWhy] = useState<string | undefined>(undefined);
   /** The models the person has set up (signed in), for the new bot: its first turn then has a credential. */
@@ -39,7 +41,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   const make = async (): Promise<void> => {
     const n = name.trim();
     if (n === "" || noModel || models === undefined) return;
-    const r = await bridge().createBot(n, model === "" ? undefined : model);
+    const r = await bridge().createBot(n, model === "" ? undefined : model, material === "flat" ? undefined : { material });
     if (r.ok) {
       setNaming(false);
       setName("");
@@ -59,26 +61,26 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" /><path d="M10.6 10.6 14 14" /></svg>
           <input type="search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search bots" />
         </label>
-        <button type="button" className="icon-button" aria-label="New bot" title="New bot" onClick={() => { setNaming(true); setWhy(undefined); }}>
+        <button type="button" className="icon-button" aria-label="New bot" title="New bot" onClick={() => { setMaterial("flat"); setNaming(true); setWhy(undefined); }}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
         </button>
       </div>
       {props.view.botsRun !== undefined ? (
         <p className="list__bots-run" data-bots-run={props.view.botsRun.state} role="status">
           {props.view.botsRun.state === "running"
-            ? `Running on ${props.view.botsRun.name ?? "another computer"}`
-            : `Paused: can't reach ${props.view.botsRun.name ?? "your other computer"}`}
+            ? `Running on ${props.view.botsRun.name ?? "another environment"}`
+            : `Paused: can't reach ${props.view.botsRun.name ?? "your other environment"}`}
           {props.view.botsRun.state === "paused" ? (
             <HelpMark
               label="About your paused bots"
-              text={`Your bots carry on here as soon as ${props.view.botsRun.name ?? "that computer"} is back. To run them here instead, make this computer the main one in a terminal with \`moss device main set\`, naming this computer.`}
+              text={`Your bots carry on here as soon as ${props.view.botsRun.name ?? "that environment"} is back. To run them here instead, make this environment the main one in a terminal with \`moss device main set\`, naming this environment.`}
             />
           ) : null}
         </p>
       ) : null}
       {naming ? (
         <div className="new-bot">
-          <Face name={name.trim() === "" ? "bot" : name} mood="idle" size={36} />
+          <Face name={name.trim() || "bot"} face={{ material }} mood="idle" size={36} />
           <input autoFocus placeholder="Name your bot" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onKey} aria-label="The new bot's name" maxLength={80} />
           <button type="button" className="text-button" data-make-bot onClick={() => void make()} disabled={name.trim() === "" || noModel || models === undefined}>Make</button>
           {Array.isArray(models) && models.length > 0 ? (
@@ -86,6 +88,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
               {models.map((m) => <option key={m.id} value={m.id}>{m.title} · {m.provider}</option>)}
             </select>
           ) : null}
+          <MaterialPicker name={name.trim() || "bot"} face={{ material }} onPick={setMaterial} />
           {noModel ? <p className="new-bot__why" role="status" data-new-bot-no-model>No model is set up yet. Sign in to a model's plugin in Settings first.</p> : null}
           {why !== undefined ? <p className="new-bot__why" role="status">{why}</p> : null}
         </div>

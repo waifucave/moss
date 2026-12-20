@@ -83,3 +83,7 @@ only the stock column used when no layout places that cell.
 ## Not available
 
 Anything of the sidebar for a bot: its look, its shape, its rows or a sidebar of the bot's own. A "new conversation" call and unread counts: the stock sidebar has neither wired (its New chat button and unread dot are not fed), so there is nothing to expose; the bots' state is read through `bots.list`. Code, the plugin manager and other tabs are never reshaped.
+
+### Bot materials
+
+Pass the complete `bot.records` face to `BotFace` or `FaceCanvas`, including `face.material`. Omitting it keeps the original Flat look. Use `face={{ ...face, material: "glow" }}` to preview the icon’s inner shading. The canvas ticker’s `mount` also accepts `material`.

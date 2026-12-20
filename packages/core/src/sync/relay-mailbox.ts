@@ -17,7 +17,7 @@
 import type { SyncMailbox } from "./mailbox";
 
 /** The person's words when two relays are on. */
-export const TWO_RELAYS_NOTICE = "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.";
+export const TWO_RELAYS_NOTICE = "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.";
 
 /** One relay that is on: the plugin and its `relays` entry's handler. */
 export interface RelayOn { pluginId: string; handler: string }
@@ -69,7 +69,7 @@ export class PluginRelayMailbox implements SyncMailbox {
   #say(why: "none" | "many"): "none" | "many" {
     if (this.#said === why) return why;
     this.#said = why;
-    if (why === "none") this.#o.log?.("[memory] no relay is on: memory changes reach a computer that was off over its link once it's back");
+    if (why === "none") this.#o.log?.("[memory] no relay is on: memory changes reach an environment that was off over its link once it's back");
     else {
       this.#o.log?.("[memory] two or more relays are on: no memory mail is kept until one is turned off");
       try { this.#o.onMany?.(TWO_RELAYS_NOTICE); } catch { /* a notice never fails the sync */ }

@@ -60,7 +60,7 @@ async function lostKey(o: { macos?: boolean; otherSigners?: boolean } = {}) {
   return { ...w, k1, k2, asked };
 }
 
-describe("a program's new key with its old one lost: the card on this computer (lane XC, xc-6b)", () => {
+describe("a program's new key with its old one lost: the card on this environment (lane XC, xc-6b)", () => {
   test("one card with the new key's words; the same key again is the same card; a newer key replaces it; the key holds until a yes", async () => {
     const w = await lostKey();
     expect(w.asked.applied).toBe(false);
@@ -77,7 +77,7 @@ describe("a program's new key with its old one lost: the card on this computer (
     expect(w.open().map((c) => c.id)).toEqual([again.card]);
   });
 
-  test("MOSS Code's own key on this computer says yes: taken; the old key is gone", async () => {
+  test("MOSS Code's own key on this environment says yes: taken; the old key is gone", async () => {
     const w = await lostKey();
     const code = await makeFakeDevice();
     expect(await w.table.register({ device: w.device, program: "code", ...(await w.reg(code, "code")) })).toEqual({ applied: true });

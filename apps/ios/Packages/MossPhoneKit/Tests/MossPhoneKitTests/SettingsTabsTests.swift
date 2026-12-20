@@ -41,7 +41,7 @@ final class SettingsTabsTests: XCTestCase {
         let keys = moss.sections.first { $0.id == "keys" }!
         XCTAssertEqual(moss.tabLine(keys), "Default model, Fireworks, Anthropic")
         let bot = moss.sections.first { $0.id == "bot:alpha" }!
-        XCTAssertEqual(moss.tabLine(bot), "Name, Visual answers", "a bot's tab doesn't repeat the bot's name")
+        XCTAssertEqual(moss.tabLine(bot), "Name, Shape, Colour, Eyes, Temper, Material, Visual answers", "a bot's tab doesn't repeat the bot's name")
         XCTAssertEqual(moss.phoneLine, moss.computer?.name)
     }
 
@@ -59,6 +59,40 @@ final class SettingsTabsTests: XCTestCase {
         XCTAssertTrue(host.contains { $0.page == .phone && $0.title == "Add a host" }, "this phone's own rows are found too")
         XCTAssertTrue(code.search("zzzz").isEmpty)
         XCTAssertTrue(code.search("  ").isEmpty)
+    }
+
+    func testBotSettingsBelongOnlyToThatBot() async {
+        let (_, model) = await make(app: .moss)
+        XCTAssertFalse(model.appSections.contains { $0.id.hasPrefix("bot:") })
+        XCTAssertFalse(model.search("visual").contains { $0.tabID.hasPrefix("bot:") })
+        XCTAssertEqual(model.botTabs("alpha").map(\.id), ["look", "conversation"])
+        XCTAssertEqual(model.botTabs("alpha").flatMap(\.entries).map(\.id), ["bot:alpha.name", "bot:alpha.shape", "bot:alpha.color", "bot:alpha.eyes", "bot:alpha.temper", "bot:alpha.material", "bot:alpha.visualAnswers"])
+        XCTAssertTrue(model.botTabs("luna").flatMap(\.entries).isEmpty)
+    }
+
+    func testLookWritesThroughSettingsKeepsSeedAndRestoresRejectedChanges() async throws {
+        let (client, model) = await make(app: .moss)
+        let before = try await client.bots().first { $0.id == "alpha" }
+        for (key, value) in [("material", "glow"), ("shape", "cup"), ("eyes", "calm"), ("temper", "slow"), ("color", "mint"), ("name", "Meadow")] {
+            let accepted = await model.saveLook(bot: "alpha", key: key, value: value)
+            XCTAssertTrue(accepted)
+        }
+        let current = try await client.bots().first { $0.id == "alpha" }
+        XCTAssertEqual(current?.name, "Meadow")
+        XCTAssertEqual(current?.face, BotFaceSpec(shape: "cup", color: "mint", eyes: "calm", temper: "slow", seed: before?.face?.seed, material: "glow"))
+        let reopened = SettingsModel(client: client)
+        await reopened.load()
+        XCTAssertEqual(reopened.entry(id: "bot:alpha.color")?.value, .text("mint"))
+        await client.setNextSettingsRefusal("Change refused")
+        let refused = await reopened.saveLook(bot: "alpha", key: "color", value: "gold")
+        XCTAssertFalse(refused)
+        XCTAssertEqual(reopened.entry(id: "bot:alpha.color")?.value, .text("mint"))
+        for (key, value) in [("color", "#000000"), ("material", "unknown"), ("seed", "1"), ("name", String(repeating: "a", count: 81))] {
+            let accepted = await reopened.saveLook(bot: "alpha", key: key, value: value)
+            XCTAssertFalse(accepted)
+        }
+        let calls = await client.settingsSetCalls
+        XCTAssertEqual(calls.count, 6)
     }
 
     func testAChangeOnATabsPageReachesTheEngine() async throws {

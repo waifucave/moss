@@ -155,7 +155,7 @@ describe("where a slow sync call came from", () => {
 
 describe("the path kind a block line names", () => {
   const roots = () => setSyncPathKinds({ mossHome: "/Users/a/.moss", home: "/Users/a", temp: "/var/tmp", program: "/Applications/MOSS.app/Contents/MacOS", os: "darwin" });
-  test("live folder: another computer's folder in a bot's home, in either scratch form, case folded", () => {
+  test("live folder: another environment's folder in a bot's home, in either scratch form, case folded", () => {
     roots();
     expect(pathKind("/Users/a/.moss/scratch/bot/home/Studio/x")).toBe("live folder");
     expect(pathKind("/users/A/.MOSS/scratch/_/id/home/Studio")).toBe("live folder");

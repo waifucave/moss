@@ -226,7 +226,11 @@ class CoreEngineClient(
         firstUp = CompletableDeferred()
     }
 
+    private val feedback = TurnFeedback()
+    private val activityKind = if (app == PhoneApp.moss) "bots" else "sessions"
+
     private fun clearActiveState() {
+        feedback.reset()
         synchronized(this) {
             issued.clear()
             bots.clear()
@@ -250,7 +254,7 @@ class CoreEngineClient(
         conn?.let { return it }
         val (_, activeCore) = activeSlotAndCoreLocked() ?: return null
         val mine = withContext(Dispatchers.IO) { activeCore.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt } ?: return null
-        val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+        val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
         val c = activeCore.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
         generation += 1L
         val gen = generation
@@ -342,7 +346,17 @@ class CoreEngineClient(
             is ConnEvent.SessionEvent -> sessionItem(e.item)
             is ConnEvent.NoticeChanged -> events.tryEmit(EngineEvent.NoticesChanged(e.notices.map(Typed::notice), e.gone))
             is ConnEvent.SettingsChanged -> events.tryEmit(EngineEvent.SettingsChanged(e.computer, e.ids))
-            is ConnEvent.Notification -> if (e.method == "core.event" && e.paramsJson.contains("\"device_")) synchronized(this) { devices = null }
+            is ConnEvent.Notification -> if (e.method == "core.event") {
+                val event = Decode.parse(e.paramsJson)
+                val type = event["type"].str()
+                if (type == "computer_changed") events.tryEmit(EngineEvent.DirectoryChanged)
+                if (type == "session_link" && app == PhoneApp.code) Decode.sessionLink(event)?.let { events.tryEmit(it) }
+                if (type?.startsWith("device_") == true) synchronized(this) { devices = null }
+                if (type == "activity_changed") Decode.activity(event["activity"], activityKind)?.let {
+                    if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
+                    if (feedback.activity(it, live = true)) events.tryEmit(EngineEvent.AnswerFinished)
+                }
+            }
             // Events went past before they were read (the core's queue overflowed): an open conversation reads its page again (the
             // gap before the next record heard is filled), the lists and followed conversations as after a connect, and the cards
             // from the engine's list.
@@ -381,6 +395,14 @@ class CoreEngineClient(
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             Log.w(tag, "re-reading after a connect failed: ${e.javaClass.simpleName}")
         }
+        val activeGeneration = generation
+        try {
+            val rows = calls.botActivity(activityKind)
+            if (generation == activeGeneration) rows.forEach {
+                feedback.activity(it, live = false)
+                if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Older hosts only have bot state. */ }
         // Its own read: an earlier failure above must not skip it, nor its failure the lists above.
         try {
             events.tryEmit(EngineEvent.NoticesListed(c().notices().notices.map(Typed::notice)))
@@ -416,7 +438,13 @@ class CoreEngineClient(
 
     private fun sessionItem(i: SessionItem) {
         synchronized(this) { followed.heard(i.session, i.seq.toLong()) }
-        if (i.kind is ItemKind.TurnEnded) events.tryEmit(EngineEvent.StatusLine(i.session, null))
+        val end = i.kind as? ItemKind.TurnEnded
+        if (end != null) {
+            events.tryEmit(EngineEvent.StatusLine(i.session, null))
+            val bot = synchronized(this) { bots.values.firstOrNull { it.mainSession == i.session } }
+            if (!i.late && end.reason != "aborted" && (bot != null) == (app == PhoneApp.moss) &&
+                feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
+        }
         val changes = observe(i)
         message(i)?.let { if (thinkingChanged(it)) events.tryEmit(EngineEvent.Message(i.session, it)) }
         for (c in changes) events.tryEmit(EngineEvent.Delivered(i.session, "${i.session}#${c.seq}", c.mark))
@@ -441,7 +469,7 @@ class CoreEngineClient(
 
     /** The marks of each followed conversation's own messages (`DeliveryTracker`). */
     private val trackers = HashMap<String, DeliveryTracker>()
-    private fun tracker(session: String): DeliveryTracker = synchronized(this) { trackers.getOrPut(session) { DeliveryTracker() } }
+    private fun tracker(session: String): DeliveryTracker = synchronized(this) { trackers.getOrPut(session) { DeliveryTracker(recordTaken = app == PhoneApp.moss) } }
 
     /** An item's part in the delivery marks: a user message is noted as it arrived; a `turn_started` or `message_delivery` changes the marks. */
     private fun observe(i: SessionItem): List<MarkChange> {
@@ -582,7 +610,7 @@ class CoreEngineClient(
                 if (conn == null) {
                     val mine = withContext(Dispatchers.IO) { core!!.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt }
                         ?: throw PairingException(PairingError.unreachable)
-                    val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+                    val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
                     val c = core!!.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
                     generation += 1L
                     val gen = generation
@@ -605,7 +633,7 @@ class CoreEngineClient(
             }
             core = opened
             activePrefix = slot.prefix
-            val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+            val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
             val c = opened.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
             generation += 1L
             val gen = generation
@@ -671,7 +699,7 @@ class CoreEngineClient(
             if (opened != null && mine != null) {
                 core = opened
                 activePrefix = nextSlot.prefix
-                val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+                val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
                 val c = opened.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
                 generation += 1L
                 val gen = generation
@@ -698,7 +726,7 @@ class CoreEngineClient(
                 val r = e.reason.lowercase()
                 when {
                     "words" in r || "cancel" in r || "said no" in r -> PairingError.wordsDoNotMatch
-                    "expired" in r || "isn't showing" in r -> PairingError.expired
+                    "expired" in r || "timed out" in r || "isn't showing" in r -> PairingError.expired
                     else -> PairingError.unreachable
                 }
             }
@@ -751,7 +779,7 @@ class CoreEngineClient(
         }
     }
 
-    override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer = io {
+    override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer = withContext(Dispatchers.IO + NonCancellable) {
         val pending = synchronized(this) { pairings.remove(proposal.pairingId) } ?: throw PairingException(PairingError.expired)
         try {
             pending.pairing.confirm()
@@ -779,7 +807,7 @@ class CoreEngineClient(
             val updated = HostIndex(idx.slots.filter { it.id != slot.id } + slot, slot.id)
             hostIndex = updated
             withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
-            val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen")
+            val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
             val c = pending.core.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
             generation += 1L
             val gen = generation
@@ -799,6 +827,14 @@ class CoreEngineClient(
 
     // Bots
 
+    override suspend fun searchPage(bot: String, cursor: Long?): Pair<List<ChatMessage>, Long?> = io {
+        val page = c().conversation(bot, cursor, 60u)
+        val next = page.items.map { it.seq.toLong() }.filter { it >= 0 && !EarlierShown.isShown(it) }.minOrNull()
+        page.items.mapNotNull { Typed.message(it, true, ::deviceName) } to next?.takeIf { page.hasMore }
+    }
+
+    override suspend fun routines(bot: String): List<PhoneRoutine> = io { calls.routines(bot) }
+    override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }
 
@@ -846,6 +882,7 @@ class CoreEngineClient(
 
     // Sessions
 
+    override suspend fun codeDirectory(): CodeDirectory = io { calls.codeDirectory() }
     override suspend fun sessions(): List<SessionRow> = io { c().sessions().map { Typed.session(it).also(::remember) } }
     override suspend fun history(session: String, before: Long?, limit: Int): MessagePage =
         io { page(c().history(session, beforeSeq(session, before), limit.coerceIn(1, 500).toUInt())) }
@@ -877,8 +914,8 @@ class CoreEngineClient(
         // Drawn whole, judged here on the card this client read from the core's view (not on what the screen says): a card
         // holding a field this phone can't draw, too much to show, or checkboxes that can't be told apart is answered on the
         // computer.
-        val issuedCard = cardOf(view) ?: throw IllegalStateException("this card is answered on the computer")
-        if (!issuedCard.drawable()) throw IllegalStateException("this card is answered on the computer")
+        val issuedCard = cardOf(view) ?: throw IllegalStateException("this card is answered on the environment")
+        if (!issuedCard.drawable()) throw IllegalStateException("this card is answered on the environment")
         // The ticked checkboxes go only with an approve, each one the card has, once.
         val ids = issuedCard.children.map { it.id }.toSet()
         if (children.isNotEmpty() && (option.kind != CardOption.Kind.approve || !ids.containsAll(children) || children.toSet().size != children.size)) {
@@ -1016,6 +1053,13 @@ class CoreEngineClient(
         StagedFile(f.path, visibleText(f.computersName, true), data.size.toLong())
     }
 
+    override suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray = io {
+        try { c().replyFile(session, seq.toULong(), n.toUInt()) } catch (e: CoreException) {
+            Log.w(tag, "a reply file wasn't fetched: ${e.javaClass.simpleName}")
+            throw e
+        }
+    }
+
     override suspend fun newBotOptions(): NewBotOptions = io { Typed.newBot(c().models(null)) }
 
     override suspend fun createBot(name: String, model: String?): Bot = io {
@@ -1030,7 +1074,7 @@ class CoreEngineClient(
             } }
                 .also(::remember)
         } catch (e: CoreException.Rpc) {
-            if (e.code == -32601L || e.code == -32010L) throw EngineRefusal("Making a bot from the phone isn't available on this computer yet.")
+            if (e.code == -32601L || e.code == -32010L) throw EngineRefusal("Making a bot from the phone isn't available on this environment yet.")
             throw EngineRefusal(e.computersWords)
         }
     }

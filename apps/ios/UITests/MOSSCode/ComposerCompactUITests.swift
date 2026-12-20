@@ -1,7 +1,7 @@
 import XCTest
 
 /// MOSS Code's composer rests as the bots' compact pill and opens into its two rows (the model and effort, the approval level)
-/// once it is tapped; it stays open while it holds text and closes again when it is empty and loses focus. The heights are
+/// once tapped. Closing it retains the draft in the same one-row pill. The heights are
 /// printed with the prefix `IW ` (the one the workflow's log filter keeps).
 final class ComposerCompactUITests: XCTestCase {
     private var running: XCUIApplication?
@@ -32,6 +32,25 @@ final class ComposerCompactUITests: XCTestCase {
         print("IW keyboard after the drag: \(app.keyboards.firstMatch.exists ? "up" : "down")")
     }
 
+    func testRestoredDraftStartsInTheCompactRow() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-open", "c2", "-scenario", "composerControls", "-draft", "Save my changes", "-stillMotion"]
+        app.launch()
+        running = app
+        let bar = app.descendants(matching: .any)["chrome-composer"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 30))
+        XCTAssertTrue(bar.buttons["Send"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["composer-model"].exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        let rest = steady(bar)
+        print("IW restored Code draft bar \(rest)")
+        XCTAssertEqual(rest.height, 60, accuracy: 1)
+        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        field.tap()
+        XCTAssertTrue(app.buttons["composer-model"].waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(steady(bar).height, rest.height + 30)
+    }
+
     func testTheComposerRestsCompactAndOpensOnATap() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         app.launchArguments = ["-screen", "session", "-open", "c2", "-scenario", "composerControls", "-stillMotion"]
@@ -58,12 +77,14 @@ final class ComposerCompactUITests: XCTestCase {
         XCTAssertTrue(permission.isHittable, "the approval level can be pressed")
         XCTAssertGreaterThan(open.height, rest.height + 30, "open is the two-row shape")
 
-        // Text typed, then focus lost: it stays open.
+        // A downward drag returns to the resting row and keeps the text.
         field.typeText("Run the tests again")
         dismissKeyboard(app)
         sleep(1)
         print("IW composer with text, unfocused: \(steady(bar))")
-        XCTAssertTrue(modelChip.exists, "with text it stays open")
+        XCTAssertFalse(modelChip.exists)
+        XCTAssertEqual(steady(bar).height, rest.height, accuracy: 1)
+        XCTAssertEqual(field.value as? String, "Run the tests again")
 
         // Cleared, then focus lost: compact again.
         // Tapped at its right end, so the caret is after the last letter (a tap at its middle can put it before the first).

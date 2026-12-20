@@ -73,7 +73,42 @@ extension SettingsModel {
         }
     }
 
-    /// Every setting (and this phone's own rows) whose name, help or tab matches the words, in the tabs' order.
+    public var appSections: [SettingsSectionGroup] {
+        sections.filter { !$0.id.hasPrefix("bot:") }.compactMap { section in
+            var copy = section
+            copy.entries.removeAll {
+                if case .bot = $0.belongs { return true }
+                // Shard has a dedicated editor. Never expose the design as plain text.
+                return $0.id == ShardDesign.setting
+            }
+            return copy.entries.isEmpty ? nil : copy
+        }
+    }
+
+    /// The engine keeps a bot's built-ins and its plugins in one section.
+    /// Keep the original entry ids so changes still reach the right host and bot.
+    public func botTabs(_ bot: String) -> [SettingsSectionGroup] {
+        let prefix = "bot:" + bot + "."
+        let entries = sections.first { $0.id == "bot:" + bot }?.entries.filter {
+            $0.belongs == .bot(bot) && $0.id.hasPrefix(prefix)
+        } ?? []
+        var tabs = [SettingsSectionGroup(id: "look", title: "Look", entries: [])]
+        for entry in entries {
+            let key = String(entry.id.dropFirst(prefix.count))
+            let tab: String
+            if key.hasPrefix("plugin:") { tab = String(key.prefix { $0 != "." }) }
+            else if ["name", "shape", "color", "eyes", "temper", "material", "face"].contains(key) { tab = "look" }
+            else { tab = "conversation" }
+            if let i = tabs.firstIndex(where: { $0.id == tab }) { tabs[i].entries.append(entry) }
+            else {
+                let title = tab == "conversation" ? "Conversation" : Self.sectionTitle(for: tab)
+                tabs.insert(SettingsSectionGroup(id: tab, title: title, entries: [entry]), at: tab == "conversation" ? 1 : tabs.count)
+            }
+        }
+        return tabs
+    }
+
+    /// Every app setting (and this phone's own rows) whose name, help or tab matches the words, in the tabs' order.
     public func search(_ query: String) -> [SettingsSearchHit] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
@@ -82,7 +117,7 @@ extension SettingsModel {
         for row in Self.phoneRows where phoneTabMatches || row.localizedStandardContains(q) {
             hits.append(SettingsSearchHit(title: row, tabID: "phone", tabTitle: Self.phoneTabTitle, entryID: nil))
         }
-        for section in sections {
+        for section in appSections {
             let tabMatches = section.title.localizedStandardContains(q)
             for entry in section.entries where tabMatches || entry.title.localizedStandardContains(q) || (entry.help?.localizedStandardContains(q) ?? false) {
                 hits.append(SettingsSearchHit(title: Self.nameInTab(entry), tabID: section.id, tabTitle: section.title, entryID: entry.id))

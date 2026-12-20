@@ -73,11 +73,11 @@ export function pairPage(app: PhoneApp, config: SiteConfig): { title: string; de
 <h1>Pair this phone with ${app.name}</h1>
 <p class="lead">This link came from the pairing code that ${app.name} shows on your computer. It opens in the ${app.name} app on your phone. You're seeing this page because the app didn't open.</p>
 <h2>If you have the app</h2>
-<p>Open ${app.name} on your phone and scan the code on your computer again, with the scanner inside the app. On Android you can also paste the code into the field under the scanner. Then check that the same four words show on both screens.</p>
+<p>Open ${app.name} on your phone and scan the code on your environment again, with the scanner inside the app. On Android you can also paste the code into the field under the scanner. Then check that the same four words show on both screens.</p>
 <h2>If you don't have it yet</h2>
 <p>MOSS is an app where you talk to AI bots that do things on your computer. The phone apps, MOSS and MOSS Code for iPhone and Android, put your bots, your sessions and your cards in your pocket. They aren't in the app stores yet: <a href="/docs/phones/">the phone apps</a> says what they do, and <a href="${config.repository}">the project's page</a> has the news.</p>
 <p>This page doesn't read or keep the code in the link: the part after the # stays on your phone and goes to no server. The code stops working after a few minutes either way.</p>
-<p>Pairing ${other.name} instead? Choose ${other.name} on your computer's pairing screen and scan that code.</p>
+<p>Pairing ${other.name} instead? Choose ${other.name} on your environment's pairing screen and scan that code.</p>
 <div class="actions"><a class="button" href="/docs/phones/">About the phone apps</a><a class="button button--quiet" href="/">Go to the start</a></div>
 </section>`,
   };

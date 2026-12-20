@@ -141,6 +141,10 @@ export interface BotSideOptions {
   approvals?: DurableSessionHostOptions["approvals"] & Partial<Pick<ApprovalBroker, "request">>;
   /** The engine's titles of code sessions (§9.5 "Titles"): the session host titles one after a turn of it ends. */
   titles?: DurableSessionHostOptions["titles"];
+  /** A session's reply-file checks (`sessions/reply-files.ts`), for its pictures and `send_file` entries. */
+  replyFiles?: DurableSessionHostOptions["replyFiles"];
+  /** The reply-file door's re-check (`session.replyFile`): why THIS session may not read a listed file now. */
+  replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
   /** The person's session icons, the one store the daemon also gives the settings sync. */
   icons?: DurableSessionHostOptions["icons"];
   /** The provider check for bots' plugin-chosen models (provider-consent.ts); by default one over this side's grants,
@@ -365,6 +369,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     // Archived or removed, not only switched off (bots/service.ts `letGo`): before the service exists, as before it.
     botLetGo: (bot) => letGo === undefined || letGo(bot),
     ...(o.titles === undefined ? {} : { titles: o.titles }),
+    ...(o.replyFiles === undefined ? {} : { replyFiles: o.replyFiles }),
     ...(o.icons === undefined ? {} : { icons: o.icons }),
     // An update's restart holds every turn (lane M's gate); what waits starts on its reopen, below.
     mayStart: (view) => gate.mayStart(view) && turnMayStart(updates),
@@ -380,18 +385,18 @@ export function createBotSide(o: BotSideOptions): BotSide {
         const sent: DeliveredInput = meta?.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId };
         if (view.kind === "bot") {
           const runner = main.runner();
-          if (runner === undefined || runner === o.computer) throw new ContractError("bot_asleep", `no computer runs ${view.bot ?? view.id}'s conversation now`);
+          if (runner === undefined || runner === o.computer) throw new ContractError("bot_asleep", `no environment runs ${view.bot ?? view.id}'s conversation now`);
           // The report of an agent this computer keeps but another runs goes as the engine's notice (`placedAgentReport`).
           return relay.deliver(runner, view.id, placedAgentReport(host, o.computer, input, meta) ?? placedAgentMessage(host, o.computer, input, meta) ?? sent);
         }
-        if (view.computer === o.computer) throw new ContractError("closed", `session ${view.id} isn't running on this computer`);
+        if (view.computer === o.computer) throw new ContractError("closed", `session ${view.id} isn't running on this environment`);
         // An agent this computer keeps for one of its bots, run on another computer (its view names that computer), has no
         // copy anywhere else: the computer running it vouches for it from its own record (links/bot-relay.ts `peerAgents`),
         // but a third computer can't confirm it sent the message: said at once, holding nothing back.
         const sender = senderOfInput(input);
         const from = sender === undefined ? undefined : host.get(sender);
         if (from !== undefined && from.computer !== o.computer && !host.runsElsewhere(from.id) && from.kind !== "bot" && from.computer.toLowerCase() !== view.computer.toLowerCase()) {
-          throw new ContractError("refused", `${view.computer} can't confirm the session that sent it (${from.id} runs its agent on ${from.computer} for this computer)`);
+          throw new ContractError("refused", `${view.computer} can't confirm the session that sent it (${from.id} runs its agent on ${from.computer} for this environment)`);
         }
         return relay.deliver(view.computer, view.id, sent);
       },
@@ -576,6 +581,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         // Only what the folder tree calls `home/<Computer>/` (to name a file). Nothing is written there: the folder a phone's files for a
         // coding session go in is beside MOSS's own home (`receivedRootOf`), so a throwaway home never writes the person's real one.
         userHome: o.userHome ?? homedir(),
+        ...(o.replyRefusal === undefined ? {} : { replyRefusal: o.replyRefusal }),
         onClose: (stop) => void closers.push(stop),
       });
       return {

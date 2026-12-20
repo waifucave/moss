@@ -70,7 +70,7 @@ describe("the paths a command names", () => {
     ]) expect(namedPaths(c, o).size).toBe(0);
   });
 
-  test("a computer's name in another case: matched where the volume folds case, kept as the tree spells it", () => {
+  test("an environment's name in another case: matched where the volume folds case, kept as the tree spells it", () => {
     expect(namedPaths("touch home/studio/proj/x", { ...o, os: "macos" }).get("Studio")).toEqual(["home/Studio/proj/x"]);
     expect(namedPaths("touch home/studio/proj/x", o).size).toBe(0);
   });
@@ -91,7 +91,7 @@ describe("the grant folders", () => {
     expect(await grantFolders("Studio", ["home/Studio/a/x", "home/Studio/proj/y"], isFolder)).toEqual(["home/Studio/a", "home/Studio/proj"]);
   });
 
-  test("more than 4: the common ancestor, never the computer's home root", async () => {
+  test("more than 4: the common ancestor, never the environment's home root", async () => {
     const five = ["a", "b", "c", "d", "e"].map((x) => `home/Studio/work/${x}/f.txt`);
     expect(await grantFolders("Studio", five, isFolder)).toEqual(["home/Studio/work"]);
     const spread = ["a", "b", "c", "d", "e"].map((x) => `home/Studio/${x}/f.txt`);
@@ -139,7 +139,7 @@ describe("a change's grant", () => {
     expect(g.dropSession("s1").map((x) => x.id)).toEqual(["mg_2"]);
   });
 
-  test("the note for a held name: the reason and the way through on that computer", () => {
+  test("the note for a held name: the reason and the way through on that environment", () => {
     const n = refusedNote(2, [{ computer: "Studio", path: "home/Studio/proj/.git/config", why: "refused" }, { computer: "Studio", path: "home/Studio/proj/.git/HEAD", why: "refused" }]);
     expect(n).toContain("2 changes through the live folder were refused");
     expect(n).toContain("runs code later or holds secrets");

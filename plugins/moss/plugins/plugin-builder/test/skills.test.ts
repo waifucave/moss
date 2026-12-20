@@ -205,7 +205,7 @@ describe("what the skills say about programs, skill names and the bundle", () =>
     expect(daemonHost).toContain("const runsPrograms = (pluginId: string): boolean => hostRunsPrograms(o.registry.get(pluginId)?.manifest);");
     for (const key of ["host_programs_own_process", "host_programs_top_only"]) expect({ key, refused: validate.includes(`"${key}"`) }).toEqual({ key, refused: true });
     const line = /export const HOST_PROGRAMS_OK_LINE = "([^"]+)";/.exec(validate)?.[1];
-    expect(line).toBe("It runs programs on this computer, limited to its own folder and the files you pick.");
+    expect(line).toBe("It runs programs on this environment, limited to its own folder and the files you pick.");
     const flat = text("plugin-host").replace(/\s+/g, " ");
     expect(flat).toContain(`Its OK card says "${line}"`);
     expect(flat).toContain("A host half starts no program unless its plugin says so");

@@ -307,7 +307,7 @@ export class PhoneBrowsers {
     // is, is closed, never reused.
     if (!this.opts.list().some((p) => p.device === device)) {
       this.deviceGone(device);
-      throw new BrowserError("no_computer", "that phone isn't paired with this computer any more");
+      throw new BrowserError("no_computer", "that phone isn't paired with this environment any more");
     }
     const live = this.streams.get(device);
     if (live?.live) return live;

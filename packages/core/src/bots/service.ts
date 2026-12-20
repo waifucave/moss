@@ -7,8 +7,11 @@
 //   the bot appears and released, never stopped, when it goes, so it continues where it was when the bot returns,
 //   after a restart too. A new conversation opens with the bot's greeting, once.
 // * **Side threads** (§6.4, §7): a routine's run gets a session of its own under the bot, with the same instructions
-//   and memory, on the computer that holds the routine; its short result posts into the main conversation and the
-//   side thread ends. A run a crash cut off says it was interrupted when its bot loads again, and ends. The routine
+//   and memory, on the computer that holds the routine; its short result is given to the bot's main conversation as
+//   a notification the person does not see (`notify`, contracts/session-host.ts), the bot takes a turn on it and
+//   writes it up in its own words, and the side thread ends. Only when the bot cannot write it up — the conversation
+//   stopped or failed, or its turn on the notification failed — is the raw result posted as it was (`routine_result`),
+//   once. A run a crash cut off says it was interrupted when its bot loads again, and ends. The routine
 //   engine that decides when runs happen is M3's; `runSideThread` is its door.
 // * **A bot that breaks its own files** (§6.1 lets it edit its plugin folder) keeps running on its last good version,
 //   so it can still fix them; the reason is logged.
@@ -194,6 +197,24 @@ export function routineResultId(sideThread: string): string {
   return `routine-result:${sideThread}`.slice(0, DELIVERY_ID_MAX);
 }
 
+/** The delivery id of the posted (shown) fallback for a side thread's result, when its bot could not write the
+ *  notification up: its own id, so the fallback lands once beside the notification, never instead of it. */
+export function routineShownId(sideThread: string): string {
+  return `routine-shown:${sideThread}`.slice(0, DELIVERY_ID_MAX);
+}
+
+/** A side thread's finished result, as its bot's conversation is told it (`#postRoutineResult`). `note` is one plain
+ *  line the notification carries beside the report (a routine model that fell back to the bot's own). */
+interface RoutineResultNotice {
+  routine: string;
+  name: string;
+  sideThread: string;
+  text: string;
+  failed: boolean;
+  at?: number;
+  note?: string;
+}
+
 /** Why a bot stopped running here: switched off, or let go of for good (archived, or its plugin removed). */
 export type BotRemovedReason = "off" | "archived" | "removed";
 
@@ -289,6 +310,10 @@ export interface SideThreadRun {
   computer?: string;
   /** The level the run gets: the routine's own, once its card was answered, else its computer's (§7). */
   level?: Level;
+  /** The model (and effort) the routine's file names for its runs; without them, the bot's own. An unavailable
+   *  model falls back to the bot's own, said in one plain line in the result notification. */
+  model?: string;
+  effort?: string;
   /** Told the side thread's id as the run starts (`routine.runNow` answers with it). */
   onSession?(id: string): void;
 }
@@ -357,6 +382,13 @@ export class BotService {
   readonly #bots = new Map<string, Live>();
   /** By session, the model as checked for the turn or compaction running now (`ctx.current()`, #311 B1). */
   readonly #pins = new Map<string, Pick<EffectiveBot, "model" | "modelFrom" | "modelBundled">>();
+  /** By side thread, the model its routine's file named (checked at the run's start): `ctx.current()` runs on it
+   *  instead of the bot's own for that run alone. */
+  readonly #sideModels = new Map<string, { model: string; effort?: string }>();
+  /** The routine results whose notification a turn has yet to answer (by side thread): watched until that turn ends,
+   *  so a failed write-up still shows the raw result once (`#armRoutineWatcher`). `seqs`: the notification's record
+   *  seqs (its first record, its put-backs), which a `turn_started` names when its turn takes it. */
+  readonly #routineWatchers = new Map<string, { off: () => void; seqs: Set<number> }>();
   /** Each session's merged `event` wakes, waiting for its turn to end. */
   readonly #wakes = new Map<string, PendingWakes>();
   readonly #events = new Listeners<BotServiceEvent>();
@@ -433,6 +465,9 @@ export class BotService {
     for (const finish of [...this.#copyWaits]) finish(new ContractError("bot_asleep", "the engine is stopping; the draft is kept"));
     for (const w of this.#wakes.values()) w.off();
     this.#wakes.clear();
+    for (const w of this.#routineWatchers.values()) w.off();
+    this.#routineWatchers.clear();
+    this.#sideModels.clear();
     await this.#sync;
     for (const live of this.#bots.values()) live.offSummary?.();
     for (const live of this.#bots.values()) {
@@ -515,8 +550,8 @@ export class BotService {
       });
       const timer = setTimeout(() => {
         if (done()) return finish();
-        const runner = this.#remoteRunner() ?? "the computer running the bots";
-        finish(new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${bot}; the draft is kept`));
+        const runner = this.#remoteRunner() ?? "the environment running the bots";
+        finish(new ContractError("bot_asleep", `can't reach ${runner}, the environment running ${bot}; the draft is kept`));
       }, ms);
       this.#copyWaits.add(finish);
     });
@@ -612,7 +647,7 @@ export class BotService {
   peerFilesFor(device: string): { folder: string; write: (name: string, file: { base64: boolean; data: string }) => void } {
     const dir = peerFilesDir(this.#o.home, device);
     const tree = homeTreePath({ userHome: this.#o.userHome ?? homedir(), computer: this.#o.computer, dir });
-    if (tree === undefined) throw new ContractError("invalid", "this computer can't save another computer's files here");
+    if (tree === undefined) throw new ContractError("invalid", "this environment can't save another environment's files here");
     const real = ensurePeerFolder(this.#o.home, device);
     return { folder: tree, write: (name, file) => writePeerFile(real, name, file) };
   }
@@ -645,24 +680,24 @@ export class BotService {
     if (runner === undefined && !this.#o.gate.main.runsHere() && this.#o.gate.main.noHandshake?.() === true) {
       const next = this.#o.gate.main.expectedRunner?.();
       const press = `open Settings > Devices and press "Make main" on ${this.#o.computer} to run ${id} here`;
-      const what = next === undefined ? `no computer is set to start it; ${press}` : next === this.#o.computer ? "this computer is starting it now; send the message again in a moment" : `waiting for ${next} to start it; send the message again in a moment, or if ${next} is off, ${press}`;
+      const what = next === undefined ? `no environment is set to start it; ${press}` : next === this.#o.computer ? "this environment is starting it now; send the message again in a moment" : `waiting for ${next} to start it; send the message again in a moment, or if ${next} is off, ${press}`;
       // `detail.runHere` marks the refusal for an app that offers the same takeover as a button, so it never reads the words.
-      throw new ContractError("not_main", `No computer is running ${id} right now: ${what}.`, next === this.#o.computer ? undefined : { runHere: true });
+      throw new ContractError("not_main", `No environment is running ${id} right now: ${what}.`, next === this.#o.computer ? undefined : { runHere: true });
     }
     // Never the host's own refusal ("the message goes to the computer that does"): where no computer is known to run the bots and this one doesn't,
     // the person is told so in plain words and the message is not taken.
     if (runner === undefined && !this.#o.gate.main.runsHere()) {
-      throw new ContractError("not_main", `${plainText(this.#effective(live).name)} isn't running on any of your computers this moment: they're settling which one runs your bots. Send it again in a few seconds.`);
+      throw new ContractError("not_main", `${plainText(this.#effective(live).name)} isn't running on any of your environments this moment: they're settling which one runs your bots. Send it again in a few seconds.`);
     }
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
-    if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the computer running ${id}; the draft is kept`);
+    if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the environment running ${id}; the draft is kept`);
     return this.#o.relay.sendUser(runner, live.mainSession, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
   }
 
   /** The person's message to a session that isn't a bot's conversation and runs on `computer`, another computer (an agent, a
    *  coding session): relayed there as it was sent (§6.4). Refused plainly where this computer has no way to it. */
   async sendUserToSession(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> {
-    if (!this.#o.relay?.sendUserToSession) throw new ContractError("refused", `Not delivered: ${this.#o.host.get(id)?.title ?? id} runs on ${computer}, and this computer has no way to send it there`);
+    if (!this.#o.relay?.sendUserToSession) throw new ContractError("refused", `Not delivered: ${this.#o.host.get(id)?.title ?? id} runs on ${computer}, and this environment has no way to send it there`);
     return this.#o.relay.sendUserToSession(computer, id, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
   }
 
@@ -736,11 +771,15 @@ export class BotService {
     const session = mintSessionId("side-thread", { home: this.#o.home });
     const computer = run.computer ?? this.#o.computer;
     const eff = this.#effective(live);
+    // The model the routine's file names, when it is available (offered, keyed, its provider allowed as for an
+    // agent the bot starts); else the bot's own, said in one plain line in the result notification.
+    const chosen = await this.#routineModel(live, eff, session, run);
+    if (chosen.model !== eff.model || chosen.effort !== eff.effort) this.#sideModels.set(session, { model: chosen.model, ...(chosen.effort === undefined ? {} : { effort: chosen.effort }) });
     const startedAt = this.#o.clock.now();
     const shellMode = this.#newShellMode();
     host.open({
       id: session, kind: "side-thread", bot: id, parent: live.mainSession, computer, title: run.name, routine: run.routine,
-      model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }), shellMode,
+      model: chosen.model, ...(chosen.effort === undefined ? {} : { effort: chosen.effort }), shellMode,
     }, this.#driver(live, this.#context(live, session, "side-thread", computer, run.level, shellMode)));
     run.onSession?.(session);
     const ended = new Promise<TurnEnd>((resolve) => {
@@ -760,29 +799,229 @@ export class BotService {
     // Only a turn that ended on its own went well; a refusal, a failure (a timeout among them), a stop or a cut-off
     // didn't (lane G's routineFailed).
     const failed = end.reason !== "end_turn";
-    const main = host.get(live.mainSession);
-    if (main !== undefined && main.status !== "stopped" && main.status !== "failed") {
-      // To the computer running the bot, wherever that is (the host forwards it, review S1).
-      try {
-        // One id per side thread's result: the restart sweep's "interrupted" for the same run is the same delivery, so it never
-        // lands beside the real result (held in the outbox, or taken already).
-        await host.deliver(live.mainSession, { from: "routine", routine: run.routine, name: run.name, sideThread: session, text: summary, failed, deliveryId: routineResultId(session) } as DeliveredInput);
-      } catch (err) {
-        this.#warn(`the side thread ${session}'s result didn't reach ${live.mainSession}: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
+    const endedAt = this.#o.clock.now();
+    // The report goes to the bot's conversation as a notification it writes up itself (to the computer running the
+    // bot, wherever that is: the host forwards it, review S1); one id per side thread's result, so the restart
+    // sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
+    await this.#postRoutineResult(live.mainSession, {
+      routine: run.routine, name: run.name, sideThread: session, text: summary, failed, at: endedAt,
+      ...(chosen.note === undefined ? {} : { note: chosen.note }),
+    });
     await host.stop(session, "the run ended");
+    this.#sideModels.delete(session);
     return {
       routine: run.routine, session, startedAt, endedAt: this.#o.clock.now(),
       outcome: failed ? "failed" : "done", summary,
     };
   }
 
+  /** The model a routine's run goes on: its file's, when offered, keyed and its provider allowed as for a model an
+   *  agent the bot starts runs on (`checkAgentModel`); else the bot's own, with the one plain line the result
+   *  notification carries saying so. Its effort: its file's, else the bot's own one's when the model is the bot's. */
+  async #routineModel(live: Live, eff: EffectiveBot, session: string, run: SideThreadRun): Promise<{ model: string; effort?: string; note?: string }> {
+    const wanted = run.model?.trim();
+    if (wanted === undefined || wanted === "") {
+      const effort = run.effort ?? eff.effort;
+      return { model: eff.model, ...(effort === undefined ? {} : { effort }) };
+    }
+    const fallback = (): { model: string; effort?: string; note: string } => ({
+      model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }),
+      note: `The routine's model ${wanted} isn't available, so this run used the bot's own model (${eff.model}).`,
+    });
+    const offer = this.#o.modelOffer?.(wanted);
+    if (offer === "absent" || offer === "not-running") return fallback();
+    if (this.#o.hasKeyFor?.(wanted) === false) return fallback();
+    const consent = this.#o.providerConsent;
+    if (consent !== undefined) {
+      const verdict = await consent.checkAgentModel(eff, wanted, live.mainSession, { asker: session, origin: "routine" });
+      if (!verdict.ok) return fallback();
+    }
+    const effort = run.effort ?? (wanted === eff.model ? eff.effort : undefined);
+    return { model: wanted, ...(effort === undefined ? {} : { effort }) };
+  }
+
+  /** Gives a finished run's report to its bot's conversation: as a notification (`notify`) the bot takes a turn on
+   *  and writes up, watched until that turn ends; when the conversation is already stopped or failed, or the
+   *  delivery itself is refused (it ended meanwhile), the raw result is posted as it was instead, once. */
+  async #postRoutineResult(mainSession: string, n: RoutineResultNotice): Promise<void> {
+    const host = this.#o.host;
+    const main = host.get(mainSession);
+    if (main === undefined || main.status === "stopped" || main.status === "failed") {
+      await this.#showRoutineResult(mainSession, n);
+      return;
+    }
+    const watcher = this.#armRoutineWatcher(mainSession, n);
+    try {
+      const { seq } = await host.deliver(mainSession, {
+        from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, failed: n.failed,
+        notify: true, ...(n.at === undefined ? {} : { at: n.at }), ...(n.note === undefined ? {} : { note: n.note }),
+        deliveryId: routineResultId(n.sideThread),
+      } as DeliveredInput);
+      // A deduped retry records nothing new: seed the watch with the first record's seq, which its turn names.
+      watcher?.seed(seq);
+    } catch (err) {
+      watcher?.cancel();
+      this.#warn(`the side thread ${n.sideThread}'s result didn't reach ${mainSession} as a notification: ${err instanceof Error ? err.message : String(err)}`);
+      await this.#showRoutineResult(mainSession, n);
+    }
+  }
+
+  /** Posts a run's raw result into its bot's conversation, titled with the routine's name, as it was always shown:
+   *  the fallback when the bot could not write the notification up. Its own delivery id, so it lands once. */
+  async #showRoutineResult(mainSession: string, n: RoutineResultNotice): Promise<void> {
+    try {
+      await this.#o.host.deliver(mainSession, {
+        from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, failed: n.failed,
+        deliveryId: routineShownId(n.sideThread),
+      } as DeliveredInput);
+    } catch (err) {
+      this.#warn(`the side thread ${n.sideThread}'s result wasn't shown in ${mainSession}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** Watches one notification (`notify` for `n.sideThread`) until the turn that took it ends: written up
+   *  (`end_turn`) and it is done; failed, refused or stopped and the raw result is shown instead. Cut off
+   *  (`interrupted`/`cancelled`): if the host put the notification back in line it waits for its next turn
+   *  (noted, kept watching); if it never went back, the bot never got it, and the raw result is shown.
+   *  Returns its cancel (unsubscribe only) and `seed` (a deduped delivery's first seq); absent when the session
+   *  can't be watched here (it loads later: `#rearmRoutineResults` arms it then). Already armed: the seeds join
+   *  the existing watch and nothing is returned. */
+  #armRoutineWatcher(mainSession: string, n: RoutineResultNotice, seedSeqs: Iterable<number> = []): { cancel: () => void; seed: (seq: number) => void } | undefined {
+    const existing = this.#routineWatchers.get(n.sideThread);
+    if (existing !== undefined) {
+      for (const s of seedSeqs) existing.seqs.add(s);
+      return undefined;
+    }
+    const host = this.#o.host;
+    const seqs = new Set<number>(seedSeqs);
+    let took = false;
+    let settled = false;
+    let off: () => void = () => {};
+    const settle = (show: boolean): void => {
+      if (settled) return;
+      settled = true;
+      off();
+      this.#routineWatchers.delete(n.sideThread);
+      if (show) void this.#showRoutineResult(mainSession, n);
+    };
+    try {
+      off = host.subscribe(mainSession, (r) => {
+        if (settled) return;
+        if (r.type === "input" && r.input.from === "routine" && r.input.sideThread === n.sideThread && r.input.notify === true) {
+          seqs.add(r.seq);
+          if (r.requeues !== undefined) seqs.add(r.requeues);
+          if (r.disposition === "folded") took = true;
+          return;
+        }
+        if (r.type === "turn_started") {
+          const body = r as { takes?: unknown; inputSeq?: unknown };
+          const takes = Array.isArray(body.takes) ? body.takes.filter((x): x is number => typeof x === "number") : typeof body.inputSeq === "number" ? [body.inputSeq] : [];
+          if (takes.some((s) => seqs.has(s))) took = true;
+          return;
+        }
+        if (r.type === "status" && (r.status === "stopped" || r.status === "failed") && !took) {
+          settle(true);
+          return;
+        }
+        if (r.type !== "turn_ended" || !took) return;
+        took = false;
+        switch (r.end.reason) {
+          case "end_turn":
+            settle(false);
+            return;
+          case "failed":
+          case "refusal":
+          case "stopped":
+            settle(true);
+            return;
+          default: {
+            // Interrupted or cancelled: shown only when the notification never went back in line for another turn.
+            const back = host.history(mainSession).some((x) => x.type === "input" && x.requeues !== undefined && seqs.has(x.requeues));
+            if (!back) settle(true);
+          }
+        }
+      });
+    } catch {
+      return undefined;
+    }
+    this.#routineWatchers.set(n.sideThread, { off, seqs });
+    return {
+      cancel: () => {
+        if (settled) return;
+        settled = true;
+        off();
+        this.#routineWatchers.delete(n.sideThread);
+      },
+      seed: (seq: number) => { seqs.add(seq); },
+    };
+  }
+
+  /** Re-arms the watch on notifications a restart left unanswered in a bot's conversation (its write-up turn cut
+   *  off, or failed while no engine watched): a turn that already failed taking one shows its raw result now;
+   *  one still waiting (in line, or put back) is watched again; one written up is left alone. */
+  #rearmRoutineResults(live: Live): void {
+    const host = this.#o.host;
+    const pending = new Map<string, RoutineResultNotice>();
+    const seqsOf = new Map<string, Set<number>>();
+    const lastEnd = new Map<string, TurnEnd["reason"]>();
+    const requeued = new Set<number>();
+    let takes: Set<number> | undefined;
+    const addSeq = (side: string, seq: number): void => {
+      const set = seqsOf.get(side) ?? new Set<number>();
+      set.add(seq);
+      seqsOf.set(side, set);
+    };
+    for (const r of host.history(live.mainSession)) {
+      if (r.type === "input") {
+        if (r.requeues !== undefined) requeued.add(r.requeues);
+        const input = r.input;
+        if (input.from !== "routine") continue;
+        if (input.notify === true) {
+          if (r.requeues === undefined) pending.set(input.sideThread, {
+            routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text,
+            failed: input.failed ?? false, ...(input.at === undefined ? {} : { at: input.at }), ...(input.note === undefined ? {} : { note: input.note }),
+          });
+          else if (!pending.has(input.sideThread)) pending.set(input.sideThread, {
+            routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text,
+            failed: input.failed ?? false, ...(input.at === undefined ? {} : { at: input.at }), ...(input.note === undefined ? {} : { note: input.note }),
+          });
+          addSeq(input.sideThread, r.seq);
+          if (r.disposition === "folded") takes?.add(r.seq);
+        } else pending.delete(input.sideThread);
+        continue;
+      }
+      if (r.type === "turn_started") {
+        const body = r as { takes?: unknown; inputSeq?: unknown };
+        const list = Array.isArray(body.takes) ? body.takes.filter((x): x is number => typeof x === "number") : typeof body.inputSeq === "number" ? [body.inputSeq] : [];
+        takes = new Set(list);
+        continue;
+      }
+      if (r.type === "turn_ended" && takes !== undefined) {
+        for (const seq of takes) {
+          for (const [side, set] of seqsOf) if (set.has(seq) && pending.has(side)) lastEnd.set(side, r.end.reason);
+        }
+        takes = undefined;
+      }
+    }
+    for (const [side, notice] of pending) {
+      const end = lastEnd.get(side);
+      const back = [...(seqsOf.get(side) ?? [])].some((seq) => requeued.has(seq));
+      if (end === "failed" || end === "refusal" || end === "stopped" || ((end === "interrupted" || end === "cancelled") && !back)) {
+        this.#routineWatchers.get(side)?.off();
+        this.#routineWatchers.delete(side);
+        void this.#showRoutineResult(live.mainSession, notice);
+      } else if (end === undefined || ((end === "interrupted" || end === "cancelled") && back)) {
+        this.#armRoutineWatcher(live.mainSession, notice, seqsOf.get(side) ?? []);
+      }
+      // Answered (`end_turn`): nothing owed.
+    }
+  }
+
 
   // ── Bots as engine data (lane BT): with records as the source ────────────────────────────────────
 
   #need(): BotRecordStore {
-    if (this.#records === undefined) throw new ContractError("refused", "bots aren't engine data on this computer yet: its bots still come from plugins");
+    if (this.#records === undefined) throw new ContractError("refused", "bots aren't engine data on this environment yet: its bots still come from plugins");
     return this.#records;
   }
 
@@ -1159,7 +1398,7 @@ export class BotService {
         // Took over: a turn the computer before never finished is recorded so, and nothing is run again.
         try {
           const marked = host.catchUp(live.mainSession);
-          if (marked > 0) this.#warn(`took ${live.id} over from ${before ?? "another computer"}: ${marked} call(s) it never finished are recorded as maybe having run there`);
+          if (marked > 0) this.#warn(`took ${live.id} over from ${before ?? "another environment"}: ${marked} call(s) it never finished are recorded as maybe having run there`);
         } catch (err) {
           this.#warn(`catching ${live.mainSession} up failed: ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -1299,6 +1538,7 @@ export class BotService {
     }
     if (plugin === undefined) this.#followSummary(live);
     await this.#endCutOffRuns(bot.id, live.mainSession);
+    this.#rearmRoutineResults(live);
     this.#emitBot(live);
   }
 
@@ -1312,8 +1552,12 @@ export class BotService {
       if (host.isAttached(s.id) || s.status === "stopped" || s.status === "failed" || host.runsElsewhere(s.id)) continue;
       try {
         const main = host.get(mainSession);
-        if (s.routine !== undefined && main !== undefined && main.status !== "stopped" && main.status !== "failed") {
-          await host.deliver(mainSession, { from: "routine", routine: s.routine, name: s.title ?? s.routine, sideThread: s.id, text: sideThreadResult({ reason: "interrupted" }), failed: true, deliveryId: routineResultId(s.id) } as DeliveredInput);
+        if (s.routine !== undefined && main !== undefined) {
+          // As a finished run's report: a notification the bot writes up, or the raw result shown when it cannot
+          // (the conversation stopped or failed included, `#postRoutineResult`).
+          await this.#postRoutineResult(mainSession, {
+            routine: s.routine, name: s.title ?? s.routine, sideThread: s.id, text: sideThreadResult({ reason: "interrupted" }), failed: true, at: s.updatedAt,
+          });
         }
         await host.stop(s.id, "the daemon restarted");
       } catch (err) {
@@ -1428,7 +1672,7 @@ export class BotService {
     // plain sentence that leads to adding a provider or picking a model, never sent to a provider the person lacks.
     const run = driver.turn.bind(driver);
     driver.turn = (input, ctl): Promise<TurnEnd> => {
-      if (this.#effective(live).model !== "") return run(input, ctl);
+      if (this.#effective(live).model !== "" || this.#sideModels.has(ctx.sessionId)) return run(input, ctl);
       const why = noDefaultModelReason();
       ctl.record({ type: "agent_error", threadId: ctx.sessionId, message: why, code: NO_DEFAULT_MODEL_CODE });
       return Promise.resolve({ reason: "failed", failure: "error", text: why } satisfies TurnEnd);
@@ -1490,13 +1734,19 @@ export class BotService {
     return running.finally(unpin);
   }
 
-  /** The bot now, with the model pinned while a checked turn or compaction runs (#311 B1): the rest stays fresh. */
+  /** The bot now, with the model pinned while a checked turn or compaction runs (#311 B1): the rest stays fresh.
+   *  A side thread whose routine named a model runs on that one instead (checked at its start, `#routineModel`). */
   #current(live: Live, sessionId: string): EffectiveBot {
     const bot = this.#effective(live);
     const pin = this.#pins.get(sessionId);
-    if (pin === undefined) return bot;
-    const { modelBundled: _now, ...rest } = bot;
-    return { ...rest, model: pin.model, modelFrom: pin.modelFrom, ...(pin.modelBundled ? { modelBundled: true as const } : {}) };
+    const base = pin === undefined ? bot : (() => {
+      const { modelBundled: _now, ...rest } = bot;
+      return { ...rest, model: pin.model, modelFrom: pin.modelFrom, ...(pin.modelBundled ? { modelBundled: true as const } : {}) };
+    })();
+    const side = this.#sideModels.get(sessionId);
+    if (side === undefined) return base;
+    const { effort: _botEffort, ...rest } = base;
+    return { ...rest, model: side.model, ...(side.effort === undefined ? {} : { effort: side.effort }) };
   }
 
   /** A record bot's conversation (never a side thread, a plugin bot or a coding session) with its "visual answers" switch
@@ -1608,8 +1858,8 @@ export class BotService {
   /** What the person is told then, with the other computer's name when there is one other. */
   #pausedSentence(): string {
     const others = this.#o.gate.main.otherComputers?.() ?? [];
-    const who = others.length === 1 ? others[0]! : "your other computers";
-    return `Your bots are paused: this computer can't reach ${who}, or the MOSS service that says which computer runs them. They start again as soon as it reaches either.`;
+    const who = others.length === 1 ? others[0]! : "your other environments";
+    return `Your bots are paused: this environment can't reach ${who}, or the MOSS service that says which environment runs them. They start again as soon as it reaches either.`;
   }
 
   #state(live: Live): BotView["state"] {

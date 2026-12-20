@@ -99,7 +99,7 @@ function etcMoss(userData: string): string {
 
 const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); };
 
-describe("a cloud computer joins its main computer", () => {
+describe("a cloud environment joins its main environment", () => {
   test("the VM pairs once with its ticket: it is added, the cloud clears its user-data, the device record says it was a cloud join, the ticket is gone", async () => {
     const net = new MemoryNetwork();
     const main = await device(net, "Studio");
@@ -176,7 +176,7 @@ describe("a cloud computer joins its main computer", () => {
     expect(main.registry.list().filter((d) => d.computer?.startsWith("Cloud1"))).toHaveLength(1);
   });
 
-  test("a device that doesn't call itself the VM's computer is not confirmed by the main, even with the right ticket", async () => {
+  test("a device that doesn't call itself the VM's environment is not confirmed by the main, even with the right ticket", async () => {
     const net = new MemoryNetwork();
     const main = await device(net, "Studio");
     const intruder = await device(net, "Mallory", "cloud");
@@ -189,7 +189,7 @@ describe("a cloud computer joins its main computer", () => {
     expect(intruder.registry.list().map((d) => d.computer)).not.toContain("Studio");
   });
 
-  test("a device that names itself right but isn't a cloud computer that runs the core is not confirmed, with the right ticket", async () => {
+  test("a device that names itself right but isn't a cloud environment that runs the core is not confirmed, with the right ticket", async () => {
     for (const kind of ["server", "desktop"] as const) {
       const net = new MemoryNetwork();
       const main = await device(net, "Studio");
@@ -258,7 +258,7 @@ describe("a cloud computer joins its main computer", () => {
     await until(() => main.pairing.list().every((p) => p.status !== "waiting"));
   });
 
-  test("a cloud computer can never answer a card, even if its record later carried an answer key", () => {
+  test("a cloud environment can never answer a card, even if its record later carried an answer key", () => {
     const rec = { kind: "cloud" as const, publicKey: "k", revokedAt: undefined, answerKey: { publicKey: "ak", held: "keychain" as const } };
     expect(answerKeyOf(rec)).toBeUndefined();
     expect(mayAnswerCards(rec)).toBe(false);

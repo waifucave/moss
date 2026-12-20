@@ -95,7 +95,7 @@ enum Records {
             case .other: return .idle
             }
         }
-        let face = b.face.map { BotFaceSpec(shape: $0.shape, color: $0.color, eyes: $0.eyes, temper: $0.temper, seed: $0.seed) }
+        let face = b.face.map { BotFaceSpec(shape: $0.shape, color: $0.color, eyes: $0.eyes, temper: $0.temper, seed: $0.seed, material: $0.material) }
         return MossPhoneKit.Bot(id: b.id, name: b.name, model: b.model, effort: b.effort, face: face, state: state, computer: b.computer, mainSession: b.mainSession)
     }
     static func summary(_ s: MossPhoneCore.BotSummary) -> MossPhoneKit.BotSummary {
@@ -135,7 +135,14 @@ enum Records {
             guard !text.isEmpty else { return .other }
             // A message that arrived `queued` waits for the next turn; later events change that (the client's `DeliveryTracker`).
             return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers, delivery: disposition == .queued ? .queued : nil))
-        case .assistant(let text): return m(.agent, text)
+        case .assistant(let text, let files):
+            let mapped = files.map(replyFile)
+            if text.isEmpty && mapped.isEmpty { return .other }
+            return .message(ChatMessage(id: i.id, role: .agent, text: text, at: i.at, files: mapped))
+        case .replyFiles(let files, let caption):
+            let mapped = files.map(replyFile)
+            guard !mapped.isEmpty else { return .other }
+            return .message(ChatMessage(id: i.id, role: .agent, text: "", at: i.at, files: mapped, replyCaption: caption))
         // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
         case .agent(let agent, let text): return AgentReport.message(id: i.id, backend: nil, text: text, at: i.at, agent: agent).map { .message($0) } ?? .other
         case .agentFinished(let agent, let backend, let end, let text): return .message(AgentReport.finished(id: i.id, backend: backend, end: agentEnd(end), text: text, at: i.at, agent: agent))
@@ -186,6 +193,10 @@ enum Records {
                                         thinking: ThinkingBlock(blockId: blockId, live: live, title: title, text: text, hidden: hidden, truncated: truncated, durationMs: durationMs)))
         case .other: return .other
         }
+    }
+    /// One file a reply showed, as the phone draws it: no path ever crosses.
+    static func replyFile(_ f: MossPhoneCore.ReplyFile) -> MossPhoneKit.ChatReplyFile {
+        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview)
     }
     static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
         MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
@@ -355,7 +366,10 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         case .settingsChanged(let computer, let ids): return .settingsChanged(computer: computer, ids: ids)
         case .tamperedCard: return .tamperedCard
         case .messageDropped: return .messageDropped
-        case .notification(let method, let json): return .notification(method: method, paramsJSON: json)
+        case .notification(let method, let json):
+            if method == "core.event", let change = try? JSONDecoder().decode(ActivityChange.self, from: Data(json.utf8)),
+               change.type == "activity_changed" { return .activity(change.activity) }
+            return .notification(method: method, paramsJSON: json)
         case .down(let reason): return .down(reason: reason)
         case .unpaired: return .unpaired
         case .revoked: return .revoked
@@ -384,6 +398,29 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String {
         try await mapped { try await c.stageImage(session: session, mediaType: mediaType, data: data) }
     }
+    func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data {
+        try await mapped { try await c.replyFile(session: session, seq: seq, n: n) }
+    }
+
+    private struct ActivityChange: Decodable { let type: String; let activity: PhoneActivity }
+    private struct ActivityList: Decodable { let activity: [PhoneActivity] }
+    private struct RoutineList: Decodable { let routines: [PhoneRoutine] }
+
+    // These two read-only methods use the core's existing remote call transport.
+    func activities(kind: String) async throws -> [PhoneActivity] {
+        // Subscribe separately on every connection. Older hosts may reject this
+        // area without interrupting the mandatory card and conversation streams.
+        _ = try await mapped { try await c.call(method: "events.subscribe", paramsJson: #"{"areas":["activity"]}"#) }
+        let params = String(decoding: try JSONEncoder().encode(["kind": kind]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "activity.list", paramsJson: params) }
+        return try JSONDecoder().decode(ActivityList.self, from: Data(json.utf8)).activity
+    }
+
+    func routines(bot: String) async throws -> [PhoneRoutine] {
+        let params = String(decoding: try JSONEncoder().encode(["bot": bot]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "routine.list", paramsJson: params) }
+        return try JSONDecoder().decode(RoutineList.self, from: Data(json.utf8)).routines.filter { $0.bot == bot }
+    }
 
     func bots() async throws -> [MossPhoneKit.Bot] { try await mapped { try await c.bots().map(Records.bot) } }
     func botSummaries() async throws -> [MossPhoneKit.BotSummary] { try await mapped { try await c.botSummaries().map(Records.summary) } }
@@ -405,6 +442,16 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { Records.settingsEntry(try await c.settingsSet(computer: computer, id: id, value: Records.coreSettingValue(value), confirmed: confirmed)) }
     }
     func createBot(name: String, model: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model)) } }
+    private struct Links: Decodable { let pairs: [SessionConnection] }
+    private struct Computers: Decodable { let computers: [CodeEnvironment] }
+    func sessionConnections() async throws -> [SessionConnection] {
+        let json = try await mapped { try await c.call(method: "session.links", paramsJson: "{}") }
+        return try JSONDecoder().decode(Links.self, from: Data(json.utf8)).pairs
+    }
+    func environmentStates() async throws -> [CodeEnvironment] {
+        let json = try await mapped { try await c.call(method: "computer.list", paramsJson: "{}") }
+        return try JSONDecoder().decode(Computers.self, from: Data(json.utf8)).computers
+    }
     func sessions() async throws -> [MossPhoneKit.SessionRow] { try await mapped { try await c.sessions().map(Records.session) } }
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
         try await mapped { Records.page(try await c.history(session: session, before: beforeSeq, limit: limit)) }
@@ -502,7 +549,7 @@ extension Records {
         case .session(let id): owner = .session(id)
         case .plugin, .user, .other: owner = .other
         }
-        return MossPhoneKit.ViewableTab(id: t.id, computer: t.computer, owner: owner, title: t.title, url: t.url, width: Int(t.width), height: Int(t.height), heldByUser: t.heldByUser)
+        return MossPhoneKit.ViewableTab(id: t.id, computer: t.computer, owner: owner, title: t.title, url: t.url, width: Int(t.width), height: Int(t.height), heldByUser: t.heldByUser, icon: t.icon)
     }
 }
 

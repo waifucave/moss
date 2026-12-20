@@ -8,9 +8,9 @@
 //
 // Not in the list: pairing, approving a device and comparing words, the devices list and removing one (their own calls
 // and cards); a plugin's on/off switch and the keys of providers with no key stored yet (hundreds of each: the Plugins
-// and Keys pages keep their own calls); a bot's instructions, effort, speed and face (the bot's page keeps them).
+// and Keys pages keep their own calls); a bot's instructions, effort and speed (the bot's page keeps them).
 import type { BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
-import { LEVELS } from "@waifucave/moss-protocol";
+import { BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 
@@ -66,7 +66,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
 };
 
 /** The order of MOSS Code's sections (lane G5's pages); a plugin's own sections and the bots' come after. */
-export const SECTION_ORDER = ["account", "keys", "devices", "appearance", "notifications", "plugins", "tools", "levels"] as const;
+export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "levels"] as const;
 
 const BOTH: SettingsApp[] = ["moss", "moss-code"];
 const CODE: SettingsApp[] = ["moss-code"];
@@ -85,6 +85,7 @@ const hereLine = (name: string) => `Do this on ${name}`;
 /** Where a plugin's settings sit on the pages: MOSS Code's own settings part puts its text size under Appearance; the
  *  notifier's four switches are the Notifications section. Every other plugin has a section of its own. */
 function pluginPlace(pluginId: string, key: string): { section: string; apps: SettingsApp[] } | "skip" {
+  if (pluginId === "moss/shell" && key === "appearance.shard") return { section: "appearance", apps: CODE };
   if (pluginId === "moss/settings") return key === "appearance.textSize" ? { section: "appearance", apps: CODE } : "skip";
   if (pluginId === "moss/notifications") return { section: "notifications", apps: BOTH };
   return { section: `plugin:${pluginId}`, apps: CODE };
@@ -191,16 +192,18 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   }
 
   // ---- Keys
-  put({ id: "model.default", section: "keys", title: "Default model", help: "What a bot or a session with no model of its own runs on.", apps: BOTH, kind: "choice", choicesFrom: "models", value: model && model.length <= 200 ? model : null, belongs: "person", rule: "open" }, async (value) => {
-    if (typeof value !== "string" || value === "") throw new ContractError("invalid", "Default model takes one of its choices");
-    await s.call("models.setDefault", { model: value });
-  });
   for (const k of (await quiet(() => s.storedKeys(failed))) ?? []) {
     put({ id: `key:${k.pluginId}#${k.index}`, section: "keys", title: cut(k.name, 200), help: "Replace the key, or remove it. A key is never shown again.", apps: BOTH, kind: "secret", set: true, belongs: "person", rule: "open" }, async (value) => {
       if (value === null) await s.call("plugin.auth.signOut", { id: k.pluginId, index: k.index });
       else await s.call("plugin.auth.signIn", { id: k.pluginId, index: k.index, key: value });
     });
   }
+
+  // ---- Model: the default model has its own section, not Keys (a choice of model is not a key).
+  put({ id: "model.default", section: "models", title: "Default model", help: "What a bot or a session with no model of its own runs on.", apps: BOTH, kind: "choice", choicesFrom: "models", value: model && model.length <= 200 ? model : null, belongs: "person", rule: "open" }, async (value) => {
+    if (typeof value !== "string" || value === "") throw new ContractError("invalid", "Default model takes one of its choices");
+    await s.call("models.setDefault", { model: value });
+  });
 
   // ---- Devices
   if (relay !== undefined) {
@@ -216,10 +219,11 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   }
   if (screen !== undefined) {
     const state = !screen.available ? "Not available on this environment yet"
+      : screen.os === "linux" && screen.session === "wayland" ? (screen.screenRecording ? (screen.accessibility ? "Allowed" : "Viewing only") : "Allow screen viewing on this environment")
       : screen.os !== undefined ? "Nothing to allow"
       : !screen.screenRecording ? "Screen Recording is off"
       : !screen.accessibility ? "Accessibility is off: viewing works, control doesn't" : "Allowed";
-    put({ id: "screen.permissions", section: "devices", title: "Screen viewing", help: "Lets your phone and your other environments watch and control this environment's screen.", apps: BOTH, kind: "state", value: state, belongs: "computer", rule: "here", hereLine: hereLine(self.name) });
+    put({ id: "screen.permissions", section: "devices", title: "Screen viewing", help: screen.os === undefined ? `On ${self.name}, allow Screen Recording for viewing and Accessibility for control in System Settings → Privacy & Security for MOSS Screen.` : "Lets your phone and your other environments watch and control this environment's screen.", apps: BOTH, kind: "state", value: state, belongs: "computer", rule: "here", hereLine: hereLine(self.name) });
   }
   // How an agent's tools reach another environment (the person's one mode, in the environments section).
   const attach = state.attach === "by-folder" ? "by-folder" : "attached";
@@ -323,6 +327,24 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
     });
     put({ id: `bot:${bot.id}.model`, section, title: `${name}: model`, help: "None: your default model.", apps: MOSS, kind: "choice", choicesFrom: "models", value: bot.model ?? null, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { model: value === "" ? null : value } });
+    });
+    // Only named traits are settings. The record's stable seed and any other
+    // traits are kept by bot.edit, never supplied by a remote caller.
+    for (const [key, label, options] of [
+      ["shape", "shape", BOT_FACE_SHAPES], ["color", "colour", BOT_FACE_COLORS],
+      ["eyes", "eyes", BOT_FACE_EYES], ["temper", "temper", BOT_FACE_TEMPERS],
+    ] as const) {
+      put({ id: `bot:${bot.id}.${key}`, section, title: `${name}: ${label}`, apps: MOSS, kind: "choice",
+        choices: options.map((value) => ({ value, title: value === "dot" ? "Dots" : value.charAt(0).toUpperCase() + value.slice(1) })),
+        value: bot.face?.[key] ?? null, belongs, rule: "open" }, async (value) => {
+        if (!options.some((option) => option === value)) throw new ContractError("invalid", "Unknown face trait");
+        await s.call("bot.edit", { id: bot.id, patch: { face: { [key]: value } } });
+      });
+    }
+    put({ id: `bot:${bot.id}.material`, section, title: `${name}: material`, apps: MOSS, kind: "choice",
+      choices: BOT_FACE_MATERIALS.map((value) => ({ value, title: value.charAt(0).toUpperCase() + value.slice(1) })),
+      value: bot.face?.material ?? "flat", belongs, rule: "open" }, async (value) => {
+      await s.call("bot.edit", { id: bot.id, patch: { face: { material: value } } });
     });
     put({ id: `bot:${bot.id}.visualAnswers`, section, title: `${name}: visual answers`, help: "Buttons, charts and forms in its replies.", apps: MOSS, kind: "toggle", value: bot.visualAnswers !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { visualAnswers: value } });

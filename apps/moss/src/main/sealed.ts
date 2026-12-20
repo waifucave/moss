@@ -238,6 +238,20 @@ export class SealedFrames {
     return this.channels.get(token)?.cardId;
   }
 
+  /** A transient panel can reopen many times over the lifetime of a single card. */
+  forgetWindow(id: number): void {
+    for (const [token, ch] of this.channels) {
+      if (ch.windowId !== id) continue;
+      this.channels.delete(token);
+      this.visible.delete(token);
+    }
+    for (const [card, [token, ch]] of this.spent) {
+      if (ch.windowId !== id) continue;
+      this.spent.delete(card);
+      this.visible.delete(token);
+    }
+  }
+
   /** The window a frame token was minted for, if it was minted for one. */
   windowOf(token: string): number | undefined {
     return this.channels.get(token)?.windowId;

@@ -96,7 +96,7 @@ class OpenQuestionAndRemovalsTest {
         assertTrue(conv.gone)
         assertNull(conv.question)
         assertNull(conv.turnLine)
-        assertEquals("This bot was deleted on your computer.", conv.errorText)
+        assertEquals("This bot was deleted on your environment.", conv.errorText)
         conv.draft = "hello"
         assertFalse(conv.canSend)
         assertFalse(conv.canPress)
@@ -126,7 +126,7 @@ class OpenQuestionAndRemovalsTest {
         assertFalse(bar.isOnBar("c2"))
         assertEquals(listOf("c1"), barStore.ids(SampleData.computerName))
         assertTrue(conv.gone)
-        assertEquals("This conversation was deleted on your computer.", conv.errorText)
+        assertEquals("This conversation was deleted on your environment.", conv.errorText)
         conv.draft = "still there?"
         assertFalse(conv.send())
     }
@@ -181,9 +181,9 @@ class OpenQuestionUiTest {
         // Once the bot is deleted, the deletion notice shows and the composer is gone.
         c.removeBot(alpha.id)
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("This bot was deleted on your computer.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("This bot was deleted on your environment.").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("This bot was deleted on your computer.").assertIsDisplayed()
+        compose.onNodeWithText("This bot was deleted on your environment.").assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText("Message Alpha").fetchSemanticsNodes().isEmpty())
     }
 }

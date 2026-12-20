@@ -59,6 +59,6 @@ export function checkActFence(f: ActFence | undefined, token: unknown, what: str
   throw new ContractError("not_main", v === "missing"
     ? `${what} came without the group's fencing token`
     : v === "lapsed"
-      ? `${what} can't run while the group's lease has lapsed: with no main computer, no computer acts`
-      : `${what} came from a computer whose view of the lease is behind (a stale fencing token)`, { fence: v });
+      ? `${what} can't run while the group's lease has lapsed: with no main environment, no environment acts`
+      : `${what} came from an environment whose view of the lease is behind (a stale fencing token)`, { fence: v });
 }

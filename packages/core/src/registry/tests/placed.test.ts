@@ -43,6 +43,30 @@ function tree(list: unknown = { placed: ["server"] }) /* null: no list */: { hom
 }
 
 describe("staging with placed folders", () => {
+  test("a restart writes nothing, a changed build replaces the one private copy", async () => {
+    const { home, root } = tree();
+    try {
+      const out = stagedBundledDir(home);
+      const stage = () => stageBundledPluginsAsync({ root, out, manifest: measureBundledTree(root) });
+      const first = await stage();
+      expect(first.written.files).toBe(4);
+      const next = await stage();
+      expect(next.written).toEqual({ files: 0, bytes: 0 });
+      expect(next.digests).toEqual(first.digests);
+      expect(next.inPlace).toEqual(first.inPlace);
+      expect(next.placed).toEqual(first.placed);
+      writeFileSync(join(root, "ed", "host.js"), "export []");
+      rmSync(join(root, "plain"), { recursive: true });
+      expect((await stage()).written.files).toBe(3);
+      expect(readFileSync(join(out, "ed", "host.js"), "utf8")).toBe("export []");
+      expect(readdirSync(out)).toEqual(["ed"]);
+      expect(readdirSync(join(home, "run"))).toEqual(["bundled-plugins"]);
+      writeFileSync(join(out, "ed", "host.js"), "export {}");
+      expect((await stage()).written.files).toBe(3);
+      expect(readFileSync(join(out, "ed", "host.js"), "utf8")).toBe("export []");
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+
   for (const [name, stage] of [["sync", stageBundledPlugins], ["async", stageBundledPluginsAsync]] as const) {
     test(`${name}: a placed folder is not copied, its digests are the manifest's under the tree where it is, and the rest is copied as before`, async () => {
       const { home, root } = tree();

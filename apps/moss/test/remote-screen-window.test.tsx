@@ -73,7 +73,7 @@ describe("the side panel's remote screen", () => {
     expect(remoteScreenPort({})).toBeUndefined();
   });
 
-  test("the computer's displays are listed, and a computer with none says why", async () => {
+  test("the environment's displays are listed, and an environment with none says why", async () => {
     const f = fakePort({ displays: [DISPLAY, SECOND] });
     const r = render(h(RemoteScreen, { computer: "Studio", onClose: () => {}, port: f.port, hooks }));
     await settle();
@@ -104,7 +104,20 @@ describe("the side panel's remote screen", () => {
     expect(r.container.querySelector("[data-remote-view]")?.getAttribute("data-phase")).toBe("live");
   });
 
-  test("a session the computer refuses says why and shows no view", async () => {
+  test("preview ignores input and a control refusal names the environment", async () => {
+    const f = fakePort();
+    const r = await open(f);
+    const box = r.container.querySelector("[data-remote-view]")!;
+    await act(async () => { fireEvent.pointerMove(box, { clientX: 10, clientY: 10 }); });
+    expect(inputsOf(f.written)).toEqual([]);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
+    await settle();
+    const text = "Allow Accessibility for MOSS Screen.";
+    await act(async () => { f.send(frame(5, 0, 0n, utf8.encode(JSON.stringify({ ev: "notice", text })))); });
+    expect(r.container.querySelector("[data-screen-notice]")?.textContent).toBe(`Studio — ${text}`);
+  });
+
+  test("a session the environment refuses says why and shows no view", async () => {
     const f = fakePort({ watch: { ok: false, why: "Studio is offline" } });
     const r = await open(f);
     expect(r.container.querySelector("[data-remote-said]")?.textContent).toBe("Studio is offline");
@@ -123,9 +136,11 @@ describe("the side panel's remote screen", () => {
     expect(r.container.querySelector("[data-remote-waiting]")).toBeNull();
   });
 
-  test("a press, a key and a typed word go to the computer as input in the display's points", async () => {
+  test("a press, a key and a typed word go to the environment as input in the display's points", async () => {
     const f = fakePort();
     const r = await open(f);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
+    await settle();
     const view = r.container.querySelector("[data-remote-view]") as HTMLElement;
     view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 720, height: 450, right: 720, bottom: 450, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(view, { clientX: 360, clientY: 225, button: 0, detail: 1, pointerId: 1 }); });
@@ -144,6 +159,8 @@ describe("the side panel's remote screen", () => {
   test("the focus leaving lets go of a button held", async () => {
     const f = fakePort();
     const r = await open(f);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
+    await settle();
     const view = r.container.querySelector("[data-remote-view]") as HTMLElement;
     view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(view, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });
@@ -155,6 +172,8 @@ describe("the side panel's remote screen", () => {
   test("a pointer taken away (cancelled) lets go of a button held", async () => {
     const f = fakePort();
     const r = await open(f);
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-screen-take]")!); });
+    await settle();
     const view = r.container.querySelector("[data-remote-view]") as HTMLElement;
     view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await act(async () => { fireEvent.pointerDown(view, { clientX: 100, clientY: 50, button: 0, detail: 1, pointerId: 1 }); });
@@ -226,7 +245,7 @@ describe("the window's glue, bytes before the answer", () => {
   test("a session that ended before the answer is reported ended", async () => {
     const f = fakePort();
     const answer = f.port.watch;
-    f.port.watch = async (c, d) => { f.over("the computer went away"); return answer(c, d); };
+    f.port.watch = async (c, d) => { f.over("the environment went away"); return answer(c, d); };
     const started = await startRemoteView(f.port, "Studio", DISPLAY, { ...hooks, draw: () => {} });
     if (!started.ok) throw new Error("not started");
     expect(started.view.viewer.state.phase).toBe("ended");
@@ -234,8 +253,8 @@ describe("the window's glue, bytes before the answer", () => {
   });
 });
 
-describe("the entry point: Settings' computers", () => {
-  test("every other computer has Watch screen, this one does not, and a press names the computer", async () => {
+describe("the entry point: Settings' environments", () => {
+  test("every other environment has Watch screen, this one does not, and a press names the environment", async () => {
     const { SettingsPage } = await import("../src/window/settings/SettingsPage");
     const settings = { account: { signedIn: false }, signIns: [], computers: [{ name: "Laptop", level: "ask", self: true }, { name: "Studio", level: "ask" }], devices: [] };
     (window as unknown as { moss: unknown }).moss = new Proxy({ settings: async () => settings }, {

@@ -463,12 +463,12 @@ export function pluginAuthMethods(auth: PluginAuth, o: { openCard?: CardOpener; 
         return { ok: true as const };
       }
       // From the Plugins page (main sets `card`): a click there never deletes a sign-in by itself.
-      if (o.openCard === undefined) throw new ContractError("refused", "signing out from this page needs a sealed card, and this computer's approval broker isn't running");
+      if (o.openCard === undefined) throw new ContractError("refused", "signing out from this page needs a sealed card, and this environment's approval broker isn't running");
       const name = o.nameOf?.(p.id) ?? p.id;
       const opened = await o.openCard({
         kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-sign-out",
         // The plugin's name is its own text: a row of its own, never a word of the engine's title.
-        fields: { title: { type: "text", text: titleWithName({ kind: "bundled", bundled: o.bundled?.(p.id) === true }, name, (n) => `Sign ${n} out?`, "Sign out of this plugin?") }, source: { type: "rows", rows: [{ label: "Plugin", value: name, name: true }] }, detail: { type: "list", items: ["Its saved sign-in on this computer is deleted."] } },
+        fields: { title: { type: "text", text: titleWithName({ kind: "bundled", bundled: o.bundled?.(p.id) === true }, name, (n) => `Sign ${n} out?`, "Sign out of this plugin?") }, source: { type: "rows", rows: [{ label: "Plugin", value: name, name: true }] }, detail: { type: "list", items: ["Its saved sign-in on this environment is deleted."] } },
       });
       onCardYes(o, opened.card, "plugin-sign-out", opened.allowed, async () => {
         await auth.signOut(p.id, p.index);

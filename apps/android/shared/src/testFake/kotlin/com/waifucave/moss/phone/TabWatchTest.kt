@@ -172,7 +172,7 @@ class TabWatchTest {
         val r = Rig(backgroundScope, jpegScript(1000))
         r.model.start(); testScheduler.runCurrent()
         r.watch.linkDrops(); testScheduler.runCurrent()
-        assertEquals(TabWatchModel.State.Ended("The connection to your computer was lost."), r.model.state)
+        assertEquals(TabWatchModel.State.Ended("The connection to your environment was lost."), r.model.state)
     }
 
     @Test fun everyEndHasItsOwnWords() {
@@ -393,6 +393,6 @@ class TabWatchTest {
         val r = held()
         r.watch.end(TabEndReason.failed); testScheduler.runCurrent()
         assertFalse(r.model.held)
-        assertEquals(TabWatchModel.State.Ended("Your computer couldn't keep showing this tab."), r.model.state)
+        assertEquals(TabWatchModel.State.Ended("Your environment couldn't keep showing this tab."), r.model.state)
     }
 }

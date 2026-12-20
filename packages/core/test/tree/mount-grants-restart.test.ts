@@ -18,7 +18,7 @@ afterEach(async () => {
   for (const c of closers.splice(0).reverse()) await c();
 });
 
-describe("a mount's write grant given to a computer whose engine started again before the link read down", () => {
+describe("a mount's write grant given to an environment whose engine started again before the link read down", () => {
   test("is taken before, and unknown after: the holder dropped it when the link went down and up, and the new engine asks again", async () => {
     const clock = new FakeClock();
     const p = await killPair(clock);

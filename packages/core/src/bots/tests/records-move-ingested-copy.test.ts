@@ -14,8 +14,8 @@ afterEach(removeTemps);
 
 const journalAt = (home: string) => BotMoveJournal.parse(JSON.parse(readFileSync(join(home, ...BOT_MOVE_JOURNAL.split("/")), "utf8"))).at;
 
-describe("the move on a home that holds another computer's bot conversation", () => {
-  test("a start after the sessions' sync copied another computer's bot conversation here makes no record of that bot and archives nothing of it", async () => {
+describe("the move on a home that holds another environment's bot conversation", () => {
+  test("a start after the sessions' sync copied another environment's bot conversation here makes no record of that bot and archives nothing of it", async () => {
     const clock = new FakeClock();
     // The other computer: the person makes a bot there and talks to it.
     const laptopHome = tempDir();

@@ -142,13 +142,11 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const where = session?.computer;
   const computer = computers?.find((c) => c.name === where);
-  // The environment this (coding) session is attached to now, when it isn't the computer it runs on: the pill in the
-  // controls row. `attachedComputer` is a device id; the computers list names it. By folder, or attached here: no pill.
-  const attachedHere = computers?.find((c) => c.link === "self");
-  const attachedComputer = session?.shellMode === "attached" && session.attachedComputer !== undefined && (kind === "coding" || kind === "agent")
-    ? computers?.find((c) => c.device === session.attachedComputer)
+  // Resolve the session's attachment by device, including a local attachment when there is a choice.
+  const attachedComputer = session?.shellMode === "attached" && (kind === "coding" || kind === "agent")
+    ? session.attachedComputer === undefined ? computer : computers?.find((c) => c.device === session.attachedComputer)
     : undefined;
-  const attached = attachedComputer !== undefined && attachedComputer.name !== (where ?? attachedHere?.name)
+  const attached = attachedComputer !== undefined && (computers?.length ?? 0) > 1
     ? {
         name: attachedComputer.name,
         kind: attachedComputer.kind,
@@ -160,7 +158,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           os: c.os,
           hasDisplay: c.hasDisplay,
           state: c.state,
-          ...(c.device === session!.attachedComputer ? { attached: true as const } : {}),
+          ...(c.device === attachedComputer.device ? { attached: true as const } : {}),
           ...(c.link === "self" || c.name === where ? { here: true as const } : {}),
         })),
       }

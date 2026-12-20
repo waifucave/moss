@@ -43,7 +43,7 @@ class PrefsPinStore(context: Context, private val hostID: String = "default") : 
 }
 
 /** One line of the bots list. */
-data class BotRow(val bot: Bot, val summary: BotSummary?, val statusLine: String?) {
+data class BotRow(val bot: Bot, val summary: BotSummary?, val statusLine: String?, val activity: BotMood? = null) {
     val id: String get() = bot.id
     val unread: Boolean get() = summary?.unread ?: false
     val lastAt: Long get() = summary?.last?.at ?: 0
@@ -68,9 +68,9 @@ internal class Listener {
     }
 }
 
-const val UNREACHABLE_TEXT = "Can't reach your computer."
+const val UNREACHABLE_TEXT = "Can't reach your environment."
 /** A question call two of whose questions read the same: one answer would stand for both, so it is answered on the computer. */
-const val SAME_TEXT = "Answer this one on your computer: two of its questions read the same."
+const val SAME_TEXT = "Answer this one on your environment: two of its questions read the same."
 
 class BotsListModel(private val client: EngineClient, private val store: PinStore) {
     var rows by mutableStateOf<List<BotRow>>(emptyList())
@@ -87,6 +87,7 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
 
     private var bots: List<Bot> = emptyList()
     private val summaries = mutableMapOf<String, BotSummary>()
+    private val activity = mutableMapOf<String, BotActivity>()
     private val lines = mutableMapOf<String, String>()   // by main session id
     private val listener = Listener()
 
@@ -103,7 +104,12 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
             // Read whole before anything shown is replaced: a read that fails half way leaves the list as it was.
             val read = client.bots()
             val sums = client.botSummaries()
+            withContext(kotlinx.coroutines.Dispatchers.Default) {
+                read.take(32).forEach { com.waifucave.moss.phone.ui.FaceLooks.get(it.name, it.face) }
+            }
             bots = read
+            try { client.botActivity().forEach(::updateActivity) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { /* State fallback. */ }
             summaries.clear(); sums.forEach { summaries[it.id] = it }
             errorText = null
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
@@ -115,6 +121,36 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
 
     suspend fun run() = listener.run(client, ::load) { apply(it) }
 
+    fun savedLook(entry: SettingsEntry) {
+        bots = bots.map { it.withLook(entry) }
+        rebuild()
+    }
+
+    private fun updateActivity(row: BotActivity) {
+        if (bots.any { it.id == row.id } && (activity[row.id]?.since ?: Long.MIN_VALUE) <= row.since) activity[row.id] = row
+    }
+
+    /** Search each bot's newest page before reading the next round of older pages. */
+    suspend fun search(text: String, found: (Bot, ChatMessage) -> Unit): Boolean {
+        var complete = true
+        var pages = rows.map { it.bot to (null as Long?) }
+        while (pages.isNotEmpty()) {
+            val next = mutableListOf<Pair<Bot, Long?>>()
+            for ((bot, before) in pages) {
+                kotlinx.coroutines.yield()
+                try {
+                    val (messages, cursor) = client.searchPage(bot.id, before)
+                    for (m in messages.asReversed()) {
+                        if (m.role != MessageRole.note && m.role != MessageRole.thinking && m.text.contains(text, true)) found(bot, m)
+                    }
+                    if (cursor != null && (before == null || cursor < before)) next.add(bot to cursor)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { complete = false }
+            }
+            pages = next
+        }
+        return complete
+    }
+
     fun togglePin(id: String) {
         pinnedIDs = if (id in pinnedIDs) pinnedIDs - id else pinnedIDs + id
         store.pinned = pinnedIDs
@@ -123,12 +159,14 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
 
     fun apply(event: EngineEvent) {
         when (event) {
+            is EngineEvent.Activity -> updateActivity(event.row)
             is EngineEvent.BotChanged -> bots = if (bots.any { it.id == event.bot.id }) bots.map { if (it.id == event.bot.id) event.bot else it } else bots + event.bot
             is EngineEvent.BotSummaryChanged -> summaries[event.summary.id] = event.summary
             is EngineEvent.BotRemoved -> {
                 val gone = bots.firstOrNull { it.id == event.id }
                 bots = bots.filter { it.id != event.id }
                 summaries.remove(event.id)
+                activity.remove(event.id)
                 gone?.let { lines.remove(it.mainSession) }
                 if (event.id in pinnedIDs) {
                     pinnedIDs = pinnedIDs - event.id
@@ -151,7 +189,7 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
     }
 
     private fun rebuild() {
-        rows = bots.map { BotRow(it, summaries[it.id], lines[it.mainSession]) }
+        rows = bots.map { BotRow(it, summaries[it.id], lines[it.mainSession], activity[it.id]?.mood) }
     }
 }
 

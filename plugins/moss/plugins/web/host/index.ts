@@ -15,14 +15,14 @@ import { join } from "node:path";
 import { serveMcp, type McpServerTransport } from "../src/server";
 import type { HostPluginApi, ModelApi, SettingsApi } from "@waifucave/moss-plugin-sdk";
 import { closeSharedJobs } from "@waifucave/clover-web/media";
-import { pointSignIn } from "../src/signin";
+import { guardedCookieFetch, pointSignIn } from "../src/signin";
 import { WEB_TOOLS, webTools } from "../src/tools";
 
 /** The parts of the plugin API this half uses. Each call goes to the daemon and answers later. `model` is the
  *  reader for a WebFetch `prompt`: the engine runs it under the serving session's provider credentials, so this
  *  half never sees a key. It is feature-read (`"model" in api` would throw on a stand-in): a host half built
  *  before the call existed simply has no reader, and WebFetch says so in its answer. */
-type WebPluginApi = Pick<HostPluginApi, "net"> & { readonly settings?: Pick<SettingsApi, "get">; readonly points?: Pick<HostPluginApi["points"], "entries" | "call">; readonly model?: Pick<ModelApi, "complete"> };
+type WebPluginApi = Pick<HostPluginApi, "net"> & { readonly settings?: Pick<SettingsApi, "get">; readonly points?: Pick<HostPluginApi["points"], "entries" | "call">; readonly model?: Partial<ModelApi> };
 
 /** The `blockedDomains` setting's value as domains: a string of domains split at commas or white space (a setting
  *  has no list type), or a list. */
@@ -88,8 +88,13 @@ export const mcp = {
       fetch: (url, init, opts) => api.net.fetch(url, init, opts),
       blockedDomains: () => blockedNow,
       maxVideoMB: () => maxVideoNow,
-      ...(api.points === undefined ? {} : { video: { signIn: pointSignIn(api.points) } }),
-      ...(api.model?.complete === undefined ? {} : { complete: (req) => api.model!.complete(req, { timeoutMs: 240_000 }) }),
+      ...(api.points === undefined ? {} : {
+        video: {
+          signIn: pointSignIn(api.points, guardedCookieFetch((url, init) => api.net.fetch(url, init, { auth: false }), () => blockedNow)),
+        },
+      }),
+      ...(api.model?.complete === undefined ? {} : { complete: (req) => api.model!.complete!(req, { timeoutMs: 240_000 }) }),
+      ...(api.model && "background" in api.model ? { background: (req) => api.model!.background!(req) } : {}),
     });
     const text = instructions();
     const call = async (n: string, a: unknown, s: AbortSignal) => {

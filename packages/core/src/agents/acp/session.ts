@@ -193,7 +193,7 @@ export class AcpAgentSession implements AgentSession {
   #modeBefore: string | undefined;
   /** ACP's session modes (`modes` at `session/new`, `current_mode_update`), for agents that offer no `mode` option. */
   #modes: { available: string[]; current?: string } | undefined;
-  #permission: ((ask: AgentPermissionAsk) => Promise<AgentPermissionAnswer>) | undefined;
+  #permission: ((ask: AgentPermissionAsk, childSignal?: AbortSignal) => Promise<AgentPermissionAnswer>) | undefined;
   #turn: Turn | undefined;
   #turnDone: Promise<unknown> | undefined;
   #replaying = false;
@@ -322,7 +322,7 @@ export class AcpAgentSession implements AgentSession {
     return this.#asking > 0;
   }
 
-  onPermission(fn: (ask: AgentPermissionAsk) => Promise<AgentPermissionAnswer>): void {
+  onPermission(fn: (ask: AgentPermissionAsk, childSignal?: AbortSignal) => Promise<AgentPermissionAnswer>): void {
     this.#permission = fn;
   }
 
@@ -757,32 +757,50 @@ export class AcpAgentSession implements AgentSession {
       options,
       paths: pathsOf(record.fields, record.rawInput),
     };
-    let answer: AgentPermissionAnswer = { outcome: "cancelled" };
-    if (this.#asking >= MAX_OPEN_ASKS) {
-      // A flood: refused without a card (review 12).
-      const reject = options.find((o) => o.kind === "reject_once");
-      answer = reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
-    } else if (this.#permission && turn && !turn.abort.signal.aborted && !this.#replaying) {
-      const cancelled = new Promise<AgentPermissionAnswer>((resolve) => {
-        turn.abort.signal.addEventListener("abort", () => resolve({ outcome: "cancelled" }), { once: true });
-      });
-      this.#asking++;
-      try {
-        answer = await Promise.race([this.#permission(ask).catch((): AgentPermissionAnswer => ({ outcome: "cancelled" })), cancelled]);
-      } finally {
-        this.#asking--;
-        // The stall window starts again from the answer: the wait was the user's, not the agent's.
-        this.#lastProgress = this.#clock.now();
-      }
-      if (turn.abort.signal.aborted) answer = { outcome: "cancelled" };
-    }
-    answer = onceOnly(answer, options);
+    const answer = await this.#decide(ask, turn?.abort.signal);
     const kind = answer.outcome === "selected" ? options.find((o) => o.optionId === answer.optionId)?.kind : undefined;
     record.decision = answer.outcome === "cancelled" ? "cancelled" : kind === "allow_once" ? "allowed" : "refused";
     // An allowed command starts now, for the watchdog's command limit.
     if (record.decision === "allowed") record.startedAtWall = Date.now();
     if (turn) turn.endedOnRefusal = record.decision !== "allowed";
     return answer;
+  }
+
+  /** Only the embedded bridge can supply this call record. It has its own
+   *  lifetime and never consumes or updates the foreground turn's records. */
+  async backgroundPermission(id: string, title: string, input: unknown, signal: AbortSignal): Promise<boolean> {
+    const mcp = this.#mcpCallOf?.(id, { kind: "other", title });
+    if (!mcp || this.#stopping || this.#exited || this.#state === "failed" || this.#state === "stopped") return false;
+    const answer = await this.#decide({
+      toolCallId: id, toolKind: "other", title, rawInput: input, paths: pathsOf({}, input), mcp,
+      options: [{ optionId: "allow", name: "Allow once", kind: "allow_once" }, { optionId: "reject", name: "Reject", kind: "reject_once" }],
+    }, signal, true);
+    return answer.outcome === "selected" && answer.optionId === "allow";
+  }
+
+  async #decide(ask: AgentPermissionAsk, signal: AbortSignal | undefined, child = false): Promise<AgentPermissionAnswer> {
+    const { options } = ask;
+    let answer: AgentPermissionAnswer = { outcome: "cancelled" };
+    if (this.#asking >= MAX_OPEN_ASKS) {
+      // A flood: refused without a card (review 12).
+      const reject = options.find((o) => o.kind === "reject_once");
+      answer = reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
+    } else if (this.#permission && signal && !signal.aborted && !this.#replaying) {
+      const cancelled = new Promise<AgentPermissionAnswer>((resolve) => {
+        signal.addEventListener("abort", () => resolve({ outcome: "cancelled" }), { once: true });
+      });
+      this.#asking++;
+      try {
+        const request = child ? this.#permission(ask, signal) : this.#permission(ask);
+        answer = await Promise.race([request.catch((): AgentPermissionAnswer => ({ outcome: "cancelled" })), cancelled]);
+      } finally {
+        this.#asking--;
+        // The stall window starts again from the answer: the wait was the user's, not the agent's.
+        this.#lastProgress = this.#clock.now();
+      }
+      if (signal.aborted) answer = { outcome: "cancelled" };
+    }
+    return onceOnly(answer, options);
   }
 
   #onUpdate(params: unknown): void {

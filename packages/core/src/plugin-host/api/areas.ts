@@ -96,7 +96,7 @@ export function noteLabel(pluginId: string, raw: unknown): string {
 
 const opt = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const notRunning = (what: string): never => {
-  throw new ContractError("refused", `${what} isn't running on this computer`);
+  throw new ContractError("refused", `${what} isn't running on this environment`);
 };
 
 /** The handlers for the six areas. */
@@ -108,7 +108,7 @@ export function areasApi(s: AreaServices): ApiHandlers {
 export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(pluginId: string): Promise<void> } {
   const now = s.now ?? Date.now;
   const side = () => s.bots() ?? notRunning("the bot side");
-  const node = () => s.node() ?? notRunning("the computer node");
+  const node = () => s.node() ?? notRunning("the environment node");
   const links = () => s.links() ?? notRunning("the device links");
   const ledger = () => s.usage?.().ledger ?? notRunning("the usage ledger");
   const engine = () => side().routines ?? notRunning("the routine engine");
@@ -190,7 +190,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
   const route = (pick: (n: ComputerNode) => Record<string, ApiRoute>, path: string) =>
     (ctx: ApiCallContext, args: readonly unknown[]) => {
       const r = pick(node())[path];
-      if (r === undefined) throw new ContractError("refused", `${path} is not served on this computer`);
+      if (r === undefined) throw new ContractError("refused", `${path} is not served on this environment`);
       return r([...args], { pluginId: ctx.pluginId, caller: ctx.caller });
     };
   const ownCommand = () => ownEngineCommand(s.home);
@@ -466,7 +466,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
     // ---- usage (lane D's ledger, read-only; `usage.read`) ----
     "usage.rows": (_ctx, args) => {
       const q = USAGE_METHODS.usageRows.params.safeParse(args[0] ?? {});
-      if (!q.success) throw new ContractError("invalid", "usage.rows takes { since, until?, computer?, source?, bot?, session?, cursor?, limit? }");
+      if (!q.success) throw new ContractError("invalid", "usage.rows takes { since, until?, environment?, source?, bot?, session?, cursor?, limit? }");
       const d = q.data;
       if (d.limit !== undefined && d.limit > USAGE_ROWS_MAX) throw new ContractError("invalid", `usage.rows takes a limit of at most ${USAGE_ROWS_MAX}`);
       return ledger().rows({
@@ -536,7 +536,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
 
     "terminal.open": async (ctx, args) => {
       const p = opt(args[0]);
-      const computer = stringArg([p.computer], 0, "the computer");
+      const computer = stringArg([p.computer], 0, "the environment");
       const cols = termSize(p.cols, 80);
       const rows = termSize(p.rows, 24);
       const n = node();

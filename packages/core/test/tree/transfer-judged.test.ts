@@ -93,7 +93,7 @@ function judgeOn(studio: TestComputer, start: Level) {
 
 const posixOnly = process.platform === "win32" ? test.skip : test;
 
-describe("a transfer into this computer is judged as the bot's own Write of every path that lands, at every level", () => {
+describe("a transfer into this environment is judged as the bot's own Write of every path that lands, at every level", () => {
   for (const level of LEVELS) {
     posixOnly(`${level}: an ordinary file, a folder holding a .git hook, a PATH folder's entry; the exec bit; a hard link at the source`, async () => {
       const { studio, laptop } = await two(level);
@@ -154,7 +154,7 @@ describe("a transfer into this computer is judged as the bot's own Write of ever
   }
 });
 
-describe("both ends on this computer, while the shell is on another one: the session's own shell, never the tree", () => {
+describe("both ends on this environment, while the shell is on another one: the session's own shell, never the tree", () => {
   test("cp and mv route here on the real paths, the folder on Laptop1 kept; the tree's tools refuse them for a session", async () => {
     const { studio } = await two("ask-risky");
     const r = new TreeRouter({ directory: studio.node.peers.directory(), resolve: (p, who) => studio.node.tree.resolve(p, who), names: () => studio.node.registry.list().map((x) => x.name) }, BOT, { shell: "by-folder" });
@@ -182,7 +182,7 @@ describe("both ends on this computer, while the shell is on another one: the ses
   });
 });
 
-describe("a move out of this computer: its delete is judged here, at this computer's level", () => {
+describe("a move out of this computer: its delete is judged here, at this environment's level", () => {
   for (const level of LEVELS) {
     posixOnly(`${level}: removed from Studio only where the level lets a delete through, with at most one card`, async () => {
       const { studio, laptop } = await two(level);
@@ -200,7 +200,7 @@ describe("a move out of this computer: its delete is judged here, at this comput
   }
 });
 
-describe("this computer's holder serves a session only with its own judgement (ruling 1)", () => {
+describe("this environment's holder serves a session only with its own judgement (ruling 1)", () => {
   test("every operation refuses a session's call that carries none; the same call with one is served", async () => {
     const { studio } = await two("automatic");
     mkdirSync(join(studio.home, "w"), { recursive: true });

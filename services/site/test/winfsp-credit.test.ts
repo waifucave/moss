@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { WINFSP_CREDIT, WINFSP_REPOSITORY } from "../../../packages/core/src/mount/winfsp-pin";
 
-test("the computers page credits WinFsp and links its repository", () => {
+test("the environments page credits WinFsp and links its repository", () => {
   const page = readFileSync(join(import.meta.dir, "..", "content", "docs", "computers.md"), "utf8");
   expect(page).toContain(WINFSP_CREDIT);
   expect(page).toContain(`](${WINFSP_REPOSITORY})`);

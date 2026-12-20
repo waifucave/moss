@@ -43,7 +43,7 @@ async function restarted(clock: FakeClock, p: KillPair, opts: Parameters<KillPai
 
 const ups = (p: KillPair) => p.views.map((v) => v.up);
 
-describe("a computer killed and back inside the silence limit", () => {
+describe("an environment killed and back inside the silence limit", () => {
   test("is seen as down, then up, with the link's since reset, and nothing else; the link is up after and answers from the new engine", async () => {
     const { clock, p, link } = await started();
     const firstSince = link.view().since!;

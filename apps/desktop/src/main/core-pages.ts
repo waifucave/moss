@@ -82,17 +82,19 @@ export interface PickView {
   name: string;
   provider: string;
   providerName: string;
+  efforts?: string[];
+  defaultEffort?: string;
 }
 
 /** The models of the providers the person added, as the guide's picker lists them. */
 export async function signedInModels(client: PageClient, lang: string): Promise<PickView[]> {
   const { models } = await client.request<{ models: ModelListing[] }>("models.list", {});
-  return models.filter((m) => m.signedIn).map((m) => ({ id: m.id, name: textIn(m.name, lang) || m.id, provider: m.provider, providerName: textIn(m.providerName, lang) || m.provider }));
+  return models.filter((m) => m.signedIn).map((m) => ({ id: m.id, name: textIn(m.name, lang) || m.id, provider: m.provider, providerName: textIn(m.providerName, lang) || m.provider, ...(m.efforts?.length ? { efforts: m.efforts, defaultEffort: m.defaultEffort } : {}) }));
 }
 
 /** Whether the guide opens by itself on this start: the engine's setup isn't ready and the person hasn't skipped it. */
-export function guideOpens(state: Pick<SetupState, "ready" | "dismissed">): boolean {
-  return !state.ready && !state.dismissed;
+export function guideOpens(state: Pick<SetupState, "ready" | "dismissed">, newSibling = false): boolean {
+  return !state.dismissed && (!state.ready || newSibling);
 }
 
 /** Whether the core's page (the setup guide) steps aside: a pending card the engine's router placed in this program's main
@@ -149,8 +151,10 @@ export interface PageDeps {
   lang(): string;
   /** Opens a page in the user's own browser (a provider's sign-in or terms). */
   openExternal(url: string): Promise<void>;
-  /** The guide is finished: the window lands on a new code session (the coding side). */
-  welcomeDone(): void;
+  siblingSetup?(): boolean;
+  checkpoint?(step?: unknown): string | undefined;
+  /** The guide is finished: open the first project chooser in the coding shell. */
+  welcomeDone(first?: { model: string; effort?: string }): void;
   /** The page the root should show now, and closing it. */
   page(): CorePage | null;
   closePage(): void;
@@ -159,7 +163,9 @@ export interface PageDeps {
   keyTarget?(): { target: KeyTarget; session: string; shown?: boolean } | undefined;
   /** Whether the daemon has answered with its registry open (its plugin list is not the empty one it gives while opening). */
   registryReady(): boolean;
-  /** Set when the app has had no daemon for a long time (the pair's `stuck`): the root says MOSS can't start. */
+  environment?(): string | undefined;
+  unverified?(): boolean;
+  /** The engine failed to start or could not be verified. */
   daemonDown?(): boolean;
   /** What the app says about its release (release.ts): updating before it connects, offline, or waiting for work to finish. */
   releaseNotice?(): unknown;
@@ -170,7 +176,7 @@ export interface PageDeps {
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.shard", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -198,7 +204,8 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   }
   if (name === "registry.state") {
     const release = deps.releaseNotice?.();
-    return { ready: deps.registryReady(), ...(deps.daemonDown?.() === true ? { down: true } : {}), ...(release !== undefined ? { release } : {}) };
+    const environment = deps.environment?.();
+    return { ready: deps.registryReady(), ...(environment ? { environment } : {}), ...(deps.unverified?.() ? { unverified: true } : {}), ...(deps.daemonDown?.() === true ? { down: true } : {}), ...(release !== undefined ? { release } : {}) };
   }
   if (name === "release.switchNow") {
     deps.switchNow?.();
@@ -212,9 +219,11 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     deps.closePage();
     return { ok: true };
   }
+  if (name === "welcome.step") return deps.checkpoint?.(p.step);
   if (name === "welcome.done") {
     deps.closePage();
-    deps.welcomeDone();
+    deps.welcomeDone(typeof p.model === "string" && p.model.length <= 200 ?
+      { model: p.model, ...(typeof p.effort === "string" && p.effort.length <= 32 ? { effort: p.effort } : {}) } : undefined);
     return { ok: true };
   }
   const client = deps.client();
@@ -231,9 +240,34 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     deps.closePage();
     return { ok: true };
   }
+  if (name === "welcome.shard") {
+    const id = "plugin:moss/shell.appearance.shard";
+    const list = await client.request<{ computers: { self: boolean; computer: string; entries: { id: string; value?: unknown; change: string }[] }[] }>("settings.list", {});
+    const here = list.computers.find(c => c.self);
+    const entry = here?.entries.find(e => e.id === id);
+    if (!here || entry?.change !== "yes") throw new Error("Shard setting unavailable");
+    if (p.value === undefined) return entry.value;
+    if (typeof p.value !== "string" || p.value.length > 8192) throw new Error("Invalid shard");
+    const result = await client.request<{ applied: boolean }>("settings.set", { computer: here.computer, id, value: p.value });
+    if (!result.applied) throw new Error("Shard was not saved");
+    return { ok: true };
+  }
+  if (name === "welcome.level") {
+    const { computers } = await client.request<{ computers: { name: string; link?: string; level: string }[] }>("computer.list", {});
+    const here = computers.find(c => c.link === "self");
+    if (!here) throw new Error("This environment is unavailable.");
+    if (p.level === undefined) return { level: here.level };
+    if (p.level !== "ask-risky" && p.level !== "ask" && p.level !== "read-only") throw new Error("Review this level in Settings.");
+    if (here.level !== p.level) await client.request("computer.setLevel", { name: here.name, level: p.level });
+    return { ok: true };
+  }
   if (name === "welcome.setup") {
     const state = await client.request<SetupState>("setup.state", {});
-    if (state.signedOut === undefined) return state;
+    if (state.signedOut === undefined) {
+      if (!state.ready || !deps.siblingSetup?.()) return state;
+      const devices = await client.request<{ devices: { isThis?: boolean }[] }>("device.list", {}).catch(() => undefined);
+      return { ...state, shared: true, paired: devices?.devices.filter(d => !d.isThis).length };
+    }
     // The default model's provider is signed out: the guide says so, in the provider's and the model's own names (any provider).
     const row = await client.request<{ models: ModelListing[] }>("models.list", {}).then((r) => r.models.find((m) => m.id === state.signedOut), () => undefined);
     const lang = deps.lang();

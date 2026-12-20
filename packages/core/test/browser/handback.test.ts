@@ -146,7 +146,7 @@ describe("telling the bot", () => {
     expect(w.service.tabs(asAlpha).map((t) => t.heldByUser)).toEqual([false, false]);
   });
 
-  test("a coding session's tab is told to that session; the person's own tab, a plugin's and another computer's tell no one", async () => {
+  test("a coding session's tab is told to that session; the person's own tab, a plugin's and another environment's tell no one", async () => {
     const w = world();
     const own = await w.service.open(asAlpha, { owner: alpha });
     const code = await w.service.open({ kind: "agent", session: "s_code" }, { owner: { kind: "session", session: "s_code" } });

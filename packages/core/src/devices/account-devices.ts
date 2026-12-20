@@ -100,12 +100,20 @@ export interface RevokeOutcome {
  *  service is kept until the service confirms it, and sent again by `retryRevokes` (the links' refresh); an
  *  account-less pair's keys stay until the service has ended the pair, since they're what ends it (S5). */
 export async function revokeDevice(o: RevokeOptions, id: string, reason?: string): Promise<RevokeOutcome> {
-  const pair = o.registry.pairWith(id);
-  const group = o.registry.group();
-  // Every key ever bound to it in the group, not only the last (H-M2's check 2).
-  const keys = group ? o.registry.groupKeysOf(id) : [];
-  const memberKey = group?.members[id]?.key ?? keys[0];
+  // Snapshot both credentials before the registry cuts either link and ends the pair records.
+  const entries = o.registry.phoneFamily(id).map((member) => ({
+    id: member, pair: o.registry.pairWith(member), group: o.registry.group(), keys: o.registry.groupKeysOf(member),
+  }));
   await o.registry.revoke(id, reason);
+  const outcomes = await Promise.all(entries.map((entry) => revokeServices(o, entry)));
+  return { steps: outcomes.flatMap((outcome) => outcome.steps) };
+}
+
+async function revokeServices(o: RevokeOptions, { id, pair, group, keys }: {
+  id: string; pair: ReturnType<FileDeviceRegistry["pairWith"]>; group: ReturnType<FileDeviceRegistry["group"]>; keys: ReturnType<FileDeviceRegistry["groupKeysOf"]>;
+}): Promise<RevokeOutcome> {
+  // Every key ever bound to it in the group, not only the last (H-M2's check 2).
+  const memberKey = group?.members[id]?.key ?? keys[0];
   const steps: RevokeStep[] = [];
   if (pair) steps.push("handshake-pair");
   if (group && memberKey) steps.push("handshake-group");

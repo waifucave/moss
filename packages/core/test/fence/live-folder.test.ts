@@ -41,7 +41,7 @@ describe("a live folder is known by its path", () => {
     expect(inLiveFolder("notes.md", root)).toBe(false);
   });
 
-  test("on Windows, home\\<Computer>\\… relative to the scratch folder, in any case", () => {
+  test("on Windows, home\\<Environment>\\… relative to the scratch folder, in any case", () => {
     const m = new LiveMounts();
     m.add({ point: "C:\\s\\bot\\home\\Studio", computer: "Studio", session: "s1" });
     expect(inLiveFolder("home\\studio\\a.txt", "C:\\s\\bot", m, "windows")).toBe(true);
@@ -85,7 +85,7 @@ describe("the engine's own file calls leave a live folder alone", () => {
 });
 
 describe("removing a bot's folder", () => {
-  test("deleting a bot whose live folder is still mounted leaves the other computer's files untouched", () => {
+  test("deleting a bot whose live folder is still mounted leaves the other environment's files untouched", () => {
     const { root, point } = scratch();
     writeFileSync(join(root, "notes.md"), "the bot's own\n");
     mkdirSync(join(root, "work", "deep"), { recursive: true });
