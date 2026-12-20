@@ -863,19 +863,22 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               if (!c) return null;
               const r = c.getBoundingClientRect();
               const data = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
-              let opaque = 0;
-              for (let i = 3; i < data.length; i += 4) if (data[i] > 128) opaque++;
+              let opaque = 0, lime = 0;
+              for (let i = 3; i < data.length; i += 4) if (data[i] > 128) {
+                opaque++;
+                if (data[i - 2] - data[i - 1] > 30) lime++;
+              }
               return { x: r.x + r.width / 4, y: r.y + r.height / 4, w: r.width / 2, h: r.height / 2,
-                coverage: opaque / (c.width * c.height) };
-            })()`) as { x: number; y: number; w: number; h: number; coverage: number } | null;
+                coverage: opaque / (c.width * c.height), lime, still: c.style.content.startsWith("url") };
+            })()`) as { x: number; y: number; w: number; h: number; coverage: number; lime: number; still: boolean } | null;
             // Onyx is lime. Its green channel stands clear of the weakest channel
             // even through the settings backdrop. A bare sidebar is neutral.
             const channels = sample ? meanOf(image, image.getSize().width / size.width, sample) : [0, 0, 0];
             const green = channels[1]! - Math.min(channels[0]!, channels[2]!);
-            approvalReport += ` | Onyx canvas ${((sample?.coverage ?? 0) * 100).toFixed(1)}% opaque, captured green margin ${green.toFixed(1)}`;
+            approvalReport += ` | Onyx canvas ${((sample?.coverage ?? 0) * 100).toFixed(1)}% opaque, ${sample?.lime ?? 0} lime pixels, still ${!!sample?.still}, captured green margin ${green.toFixed(1)}`;
             if (!sample || sample.coverage < 0.12 || green < 12) {
               scriptFailed = true;
-              o.log(`render: ${scene.name} ${theme} ${size.name}: missing sleeping face${approvalReport}`);
+              approvalReport += ", missing sleeping face";
             }
           }
           if (menuCard) {

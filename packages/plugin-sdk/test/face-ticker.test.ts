@@ -121,6 +121,8 @@ function makeFakeCanvas(size = 44): FakeCanvas {
     width: size,
     height: size,
     getContext: () => ctx,
+    style: { content: "" },
+    toDataURL: () => "data:image/png;base64,AAAA",
     hasAttribute: (k: string) => attrs.has(k),
     setAttribute: (k: string, v: string) => { attrs.set(k, v); },
     addEventListener: events.addEventListener.bind(events),
@@ -224,10 +226,14 @@ describe("demand-driven shared face ticker", () => {
     currentClock.advance(2000);
     const before = c.draws;
     expect(before).toBeGreaterThan(0);
+    expect(c.el.style.content).toContain("data:image/png");
     c.el.dispatchEvent(new Event("contextrestored"));
     currentClock.advance(2000);
     expect(c.draws).toBe(before + 1);
     expect(ticker.stats().mode).toBe("stopped");
+    h.setMood("working");
+    currentClock.advance(100);
+    expect(c.el.style.content).toBe("");
     h.destroy();
   });
 
