@@ -165,7 +165,7 @@ function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProj
           <Fade className="cl-sidebar__project-name">{project.name}</Fade>
           {folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
-        {props.onNewSession && (
+        {props.onNewSession && !project.id.startsWith("project:") && (
           <button type="button" className="cl-sidebar__icon-button" aria-label={S.newSessionIn(project.name)} title={S.newSessionIn(project.name)} onClick={() => props.onNewSession?.(project.id)}>
             <IconPlusSmall />
           </button>

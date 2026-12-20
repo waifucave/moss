@@ -40,7 +40,7 @@ const BAR_HEIGHT = 45;
 function World({ scene, at = 0, live = true, initial, params, onRoute, botState = "idle", sessionStates, more = false }: { more?: boolean; scene: readonly SessionSceneStep[]; at?: number; live?: boolean; initial?: CanvasStartProps["initial"]; params?: { session?: string }; onRoute?: (r: string) => void; botState?: string | Record<string, string>; sessionStates?: Record<string, string> }) {
   const runtime = useMemo(() => {
     const handlers: Record<string, (p: any) => unknown> = {
-      "agent.backends": () => ({ backends: backends(more) }),
+      "agent.backends": () => ({ backends: backends(more).map((b) => ({ ...b, canOrchestrate: true })) }),
       "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }] }),
       "agent.recent": () => ({ ...RECENT, roots: [] }),
       "agent.options": (p: { backend: string }) => OPTIONS[p.backend] ?? { backend: p.backend, known: false, source: "unknown", models: [] },
@@ -225,7 +225,16 @@ function manyScene(): SessionSceneStep[] {
   return steps;
 }
 
+const projectScene: SessionSceneStep[] = ["Storefront", "Checkout", "Inventory"].map((title, i) => ({
+  at: i, event: { type: "session_changed", ts: T0 + i, session: {
+    id: i ? `member-${i}` : "store", kind: "coding", computer: "Studio", title, project: { id: "store", name: "Storefront" },
+    startedAt: T0 + i, updatedAt: T0 + i, backend: i ? "codex" : "moss-code", status: i ? "prompting" : "idle",
+    ...(i ? { startedBy: { kind: "session", session: "store" } } : {}),
+  } },
+}));
 export const STORIES: Story[] = [
+  { id: "project", title: "A project and its sessions", render: () => <World scene={projectScene} at={100} live={false} /> },
+  { id: "project-new", title: "Start a project", render: () => <World scene={projectScene} at={100} live={false} initial={{ panel: true, project: true }} /> },
   { id: "scene", title: "The sample scene, live", notes: "SAMPLE_SESSION_SCENE played on real timers. Press Replay to watch it again.", render: () => <Live /> },
   {
     id: "shard-moods",

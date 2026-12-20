@@ -144,3 +144,12 @@ describe("the model of the sample scene", () => {
     expect(m.byId.get(botBlockId("alpha"))!.title).toBe("Alpha");
   });
 });
+
+test("project members have their own messageable blocks linked to the lead", () => {
+  const project = { id: "store", name: "Storefront" };
+  const lead: SessionView = { id: project.id, kind: "coding", computer: "Studio", status: "idle", project, startedAt: 1, updatedAt: 1 };
+  const api: SessionView = { ...lead, id: "api", title: "Catalog", startedBy: { kind: "session", session: lead.id } };
+  const model = buildModel({ store: lead, api }, looks);
+  expect(model.byId.get("api")).toMatchObject({ type: "main", parent: "store", messageable: true, meta: "Storefront" });
+  expect(model.edges).toMatchObject([{ kind: "child", a: "store", b: "api" }]);
+});

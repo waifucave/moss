@@ -171,7 +171,7 @@ export function buildModel(
     add({
       id: s.id, type: "main", session: s.id, ...(s.bot !== undefined ? { bot: s.bot } : {}), ...(parent !== undefined && parent !== s.id ? { parent } : {}),
       title: s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
-      meta: metaLine([look?.icon === undefined ? agent : undefined, modelLabel(s.model), s.effort]),
+      meta: metaLine([s.project && (s.id === s.project.id ? "Project lead" : s.project.name), look?.icon === undefined ? agent : undefined, modelLabel(s.model), s.effort]),
       ...(agent !== undefined ? { agent } : {}),
       status: statusLine(s), motion, ...brandOf(s.backend, look), ...(s.backend !== undefined ? { backend: s.backend } : {}),
       environment: s.computer, shardMood: shard.mood, ...(shard.attention !== undefined ? { shardAttention: shard.attention } : {}),

@@ -417,7 +417,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       const environment = environments.length > 1 && x?.shellMode === "attached" && (x.kind === "coding" || x.kind === "agent")
         ? x.attachedComputer === undefined ? x.computer : environments.find((c) => c.device === x.attachedComputer)?.name
         : undefined;
-      return { id, title: x?.title?.trim() ? x.title : S.untitled, ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
+      const label = x?.title?.trim() ? x.title : S.untitled;
+      const title = x?.project ? (x.project.id === id ? `Project · ${x.project.name}` : `${label} · ${x.project.name}`) : label;
+      return { id, title, ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
     });
   // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),
   // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.
@@ -686,6 +688,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const statusEntries = useSpotEntries("status").entries;
   const status = statusEntries.length > 0 ? <Spot name="status" /> : undefined;
 
+  const projects = sessions?.flatMap((s) => !s.archived && s.project?.id === s.id ? [s.project] : []) ?? [];
   const main = !shown ? (
     <NothingHere key="loading" title={S.loading} />
   ) : shown.route === "start" ? (
@@ -698,11 +701,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       name="main"
       spotKey="start"
       props={{ route: "start", params: shown.params, navigate, ...underBar }}
-      fallback={<NewSession key="new" onStarted={(id) => navigate({ route: "agent", params: { session: id } })} />}
+      fallback={<NewSession key="new" projects={projects} onStarted={(id) => navigate({ route: "agent", params: { session: id } })} />}
       stopped={(
         <div className="cl-start-stopped" data-start-stopped="">
           <p className="cl-start-stopped__note" role="status">{S.startStopped}</p>
-          <NewSession key="new" onStarted={(id) => navigate({ route: "agent", params: { session: id } })} />
+          <NewSession key="new" projects={projects} onStarted={(id) => navigate({ route: "agent", params: { session: id } })} />
         </div>
       )}
     />

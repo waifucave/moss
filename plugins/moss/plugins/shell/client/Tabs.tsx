@@ -6,6 +6,7 @@ import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/sessio
 import { Spot, useApprovals, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useLoad } from "./data";
 import { S } from "./strings";
+import { ProjectHeader } from "./ProjectHeader";
 import { BotTab } from "./Window";
 
 /** Who speaks in an agent's transcript: its backend, or its bot for a side thread. */
@@ -49,6 +50,7 @@ export function AgentTab({ props }: EntryProps<{ route?: string; params?: { sess
       {/* The tab's top corner (spec revision 20, §9.5): small controls plugins add (the canvas's switch back to the start page), given the session, its kind and `navigate`. In `main` only. */}
       {!inPanel && <div className="cl-agent-tab__corner"><Spot name="session.corner" props={{ session: id, kind: session.kind, sessionKind: session.kind, ...(props.navigate !== undefined ? { navigate: props.navigate } : {}) }} /></div>}
       <BotTab
+        header={!inPanel && session.project && <ProjectHeader session={session} open={(session) => props.navigate?.({ route: "agent", params: { session } })} />}
         conversation={<Spot name="conversation" props={{ ...at, waitingStatus: true }} />}
         composer={
           <>
