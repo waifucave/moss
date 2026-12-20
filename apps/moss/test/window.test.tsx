@@ -204,7 +204,7 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
-  test("every face has its mood in words beside it", async () => {
+  test("every list face has its mood in words beside it", async () => {
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     for (const row of r.container.querySelectorAll("[data-bot-row]")) {
       expect(row.querySelector("canvas[data-face]")).not.toBeNull();
@@ -232,6 +232,10 @@ describe("MOSS's window", () => {
     r.unmount();
     const idle = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "idle", unread: false }] }), page);
     expect(idle.container.querySelector("[data-status-line]")).toBeNull();
+    const header = idle.container.querySelector(".conversation__head")!;
+    expect(header.querySelector(".conversation__capsule h1")?.textContent).toBe("Juniper");
+    expect(header.querySelector("canvas[data-mood=idle]")?.getAttribute("style")).toContain("56px");
+    expect(header.querySelector("[data-mood-words]")).toBeNull();
     idle.unmount();
   });
 

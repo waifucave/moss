@@ -1,7 +1,7 @@
 // The middle column (spec §6.10): the selected bot's ONE conversation (item 106), its latest page first; scrolling up
 // reads the pages before it from the engine (`bot.conversation`'s `before`), keeping the message under the eye in place. The person's bubbles on the right,
 // the bot's on the left, a card per attached file, the cards the router placed in this conversation, and the composer
-// ("Message <bot>") with attach and the microphone. The header has the bot's face, its name, its mood in words and the
+// ("Message <bot>") with attach and the microphone. The header has the bot's face, its name, non-idle notices and the
 // button that opens the side panel.
 //
 // What the person typed, and every note, is plain text drawn as React text nodes (line breaks kept by CSS). The bot's reply is
@@ -242,19 +242,23 @@ export function Conversation(props: { onFiles?: (value: { bot: string; files: No
   return (
     <main className="conversation" style={props.compact ? undefined : conversationChrome()} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
       {!props.compact && <header className="conversation__head">
-        <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={36} surface="header" />
         <div className="conversation__who">
-          <h1>{props.bot.name}</h1>
-          {bot.mood !== "thinking" && bot.mood !== "working" && <MoodWords mood={bot.mood} />}
+          <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={56} surface="header" />
+          <div className="conversation__capsule">
+            <h1 title={bot.name}>{bot.name}</h1>
+            {bot.mood !== "idle" && bot.mood !== "thinking" && bot.mood !== "working" && <MoodWords mood={bot.mood} />}
+          </div>
         </div>
-        {props.onSettings !== undefined ? (
-          <button type="button" className="icon-button" aria-label={`${props.bot.name}'s settings`} title={`${props.bot.name}'s settings`} data-bot-settings onClick={props.onSettings}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" /></svg>
+        <div className="conversation__actions">
+          {props.onSettings !== undefined ? (
+            <button type="button" className="icon-button" aria-label={`${props.bot.name}'s settings`} title={`${props.bot.name}'s settings`} data-bot-settings onClick={props.onSettings}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4" /></svg>
+            </button>
+          ) : null}
+          <button type="button" className={`icon-button${props.panelOpen ? " is-on" : ""}`} aria-label={props.panelOpen ? "Close the side panel" : `Open ${props.bot.name}'s screen and routines`} aria-pressed={props.panelOpen} onClick={props.onPanel}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M10 3v10" /></svg>
           </button>
-        ) : null}
-        <button type="button" className={`icon-button${props.panelOpen ? " is-on" : ""}`} aria-label={props.panelOpen ? "Close the side panel" : `Open ${props.bot.name}'s screen and routines`} aria-pressed={props.panelOpen} onClick={props.onPanel}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M10 3v10" /></svg>
-        </button>
+        </div>
       </header>}
       {props.strip}
       <div className="messages" role="log" aria-live="polite" ref={scroller} onScroll={onScroll} data-older={older} data-count={messages.length} {...(quiet ? { style: { display: "none" }, "aria-hidden": true } : {})}>

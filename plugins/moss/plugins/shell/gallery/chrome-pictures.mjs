@@ -67,7 +67,33 @@ export async function chromePictures(browser, site, out, shard) {
     await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await page.waitForTimeout(300);
     await log.evaluate(el => { el.scrollTop = 850; });
-    await page.locator(".jump-end, .cl-conv__jump").first().waitFor({ state: "visible" });
+    mkdirSync(join(out, theme), { recursive: true });
+    const capture = async file => {
+      const png = await page.screenshot({ path: join(out, theme, file), animations: "disabled", caret: "hide" });
+      console.log(`@@BEGIN chrome ${theme}_${file} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
+      const data = png.toString("base64");
+      for (let b = 0; b < data.length; b += 3000) console.log(`@@D ${data.slice(b, b + 3000)}`);
+      console.log(`@@END chrome ${theme}_${file}`);
+    };
+    if (app === "bot") {
+      await log.evaluate(el => { el.scrollTop = 0; });
+      await page.waitForFunction(() => document.querySelector(".messages").scrollTop === 0);
+      await capture("chrome--bot-top.png");
+      await page.evaluate(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const bar = rect(".conversation__head");
+        const face = rect(".conversation__who canvas");
+        const name = rect(".conversation__capsule");
+        const first = rect(".messages > :first-child");
+        const centre = r => r.left + r.width / 2;
+        if (bar.height !== 45 || face.width <= 36 || Math.abs(centre(face) - centre(bar)) > 1 ||
+            Math.abs(face.top + face.height / 2 - bar.bottom) > 1 || Math.abs(centre(name) - centre(bar)) > 1 ||
+            name.top <= bar.bottom || name.bottom >= first.top || document.querySelector(".conversation__who [data-mood-words]")) {
+          throw new Error("The portrait, name and first message must clear one another at the top");
+        }
+      });
+      await log.evaluate(el => { el.scrollTop = 850; });
+    }
     const old = await page.addStyleTag({ content: baseline });
     await page.waitForTimeout(300);
     await measure(page, session, name + " before (previous CSS)");
@@ -86,35 +112,28 @@ export async function chromePictures(browser, site, out, shard) {
       el.scrollTop += box.top + box.height / 2 - lip;
       row.dataset.crossing = "";
     });
-    mkdirSync(join(out, theme), { recursive: true });
     for (const weight of ["thin", "ultra-thin"]) {
       await page.evaluate(value => document.dispatchEvent(new CustomEvent("bar-weight", { detail: value })), weight);
       await page.waitForTimeout(400);
-      const file = `chrome--${app}-${weight}.png`;
-      const png = await page.screenshot({ path: join(out, theme, file), animations: "disabled", caret: "hide" });
-      console.log(`@@BEGIN chrome ${theme}_${file} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
-      const data = png.toString("base64");
-      for (let b = 0; b < data.length; b += 3000) console.log(`@@D ${data.slice(b, b + 3000)}`);
-      console.log(`@@END chrome ${theme}_${file}`);
+      await capture(`chrome--${app}-${weight}.png`);
     }
     const geometry = await page.evaluate(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
       const input = document.querySelector(".composer__box, .cl-composer__box");
-      const jump = document.querySelector(".jump-end, .cl-conv__jump");
+      if (document.querySelector(".jump-end, .cl-conv__jump, #moss-dev-copy-line")) throw new Error("Unexpected jump control or dev strip");
       const top = document.querySelector(".conversation__head, .cl-window__bar");
       const rect = el => el.getBoundingClientRect();
       const bubble = rect(document.querySelector("[data-crossing]"));
-      const mark = rect(document.getElementById("moss-dev-copy-line"));
       const edge = getComputedStyle(document.querySelector(".cl-conversation-edge"));
       if (bubble.top >= rect(input).top || bubble.bottom <= rect(input).top) throw new Error("Message missed the composer");
-      if (mark.top <= rect(input).bottom || mark.right >= innerWidth || mark.bottom >= innerHeight) throw new Error("Dev line out of bounds");
+      if (rect(top).height !== 45 || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under a 45px bar");
       if (!edge.backdropFilter.includes("blur") || edge.backgroundImage !== "none") throw new Error("Expected a blurred transcript edge");
       return { input: rect(input).width, top: rect(top).bottom - rect(log).top,
-        under: rect(log).bottom - rect(input).bottom, gap: rect(input).top - rect(jump).bottom };
+        under: rect(log).bottom - rect(input).bottom };
     });
     console.log(`CHROME_LAYOUT ${name} ${JSON.stringify(geometry)}`);
-    if (geometry.input > 769 || geometry.top <= 0 || Math.abs(geometry.under) > 1 || geometry.gap < -1) throw new Error(`${name}: conversation layout`);
-    await page.locator(".jump-end, .cl-conv__jump").first().click();
+    if (geometry.input > 769 || geometry.top <= 0 || Math.abs(geometry.under) > 1) throw new Error(`${name}: conversation layout`);
+    await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await page.waitForFunction(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
       return log.scrollHeight - log.clientHeight - log.scrollTop < 2;
@@ -124,7 +143,9 @@ export async function chromePictures(browser, site, out, shard) {
     const solid = await page.evaluate(() => {
       const header = document.querySelector(".conversation__head, .cl-window__bar");
       const editor = document.querySelector(".composer__box, .cl-composer__box");
-      return getComputedStyle(header).backdropFilter === "none" &&
+      const capsule = document.querySelector(".conversation__capsule");
+      return (!capsule || getComputedStyle(capsule).backdropFilter === "none") &&
+        getComputedStyle(header).backdropFilter === "none" &&
         getComputedStyle(editor, editor.matches(".cl-composer__box") ? "::before" : null).backdropFilter === "none" &&
         document.querySelector(".cl-conversation-edge").offsetHeight === 0;
     });

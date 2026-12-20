@@ -295,7 +295,7 @@ const STRIP_CHECK = `(async () => {
   if (cs.boxShadow === "none") throw new Error("the strip has no fade under its edge");
 })()`;
 
-/** Before the bar is read: a heavy line (ink, 14 px tall) is laid just under the bar, across the middle of it, where nothing else of
+/** Before the bar is read: a heavy line (ink, 14 px tall) is laid just under the bar, across a clear stretch of it, where nothing else of
  *  the bar is. Returns where the line is (CSS px) and where the bar's own fill is read beside it. */
 const BAR_PROBE_ON = `(() => {
   const bar = [...document.querySelectorAll(".conversation__head, .page__head")].find((e) => getComputedStyle(e).position === "absolute");
@@ -304,10 +304,11 @@ const BAR_PROBE_ON = `(() => {
   const ink = getComputedStyle(document.body).color;
   const line = document.createElement("div");
   line.id = "__bar_probe";
-  const x = b.left + b.width * 0.45, w = b.width * 0.25;
+  const portrait = bar.querySelector(".conversation__who");
+  const x = b.left + b.width * (portrait ? 0.08 : 0.45), w = b.width * 0.25;
   line.style.cssText = "position:fixed;z-index:1;pointer-events:none;left:" + x + "px;width:" + w + "px;top:" + (b.top + 8) + "px;height:14px;background:" + ink;
   document.body.append(line);
-  return { x, w, y: b.top + 8, h: 14, refY: b.top + 36, refH: 14 };
+  return { x, w, y: b.top + 8, h: 14, refY: b.top + (portrait ? 26 : 36), refH: 14 };
 })()`;
 const BAR_PROBE_OFF = `(() => { document.getElementById("__bar_probe")?.remove(); })()`;
 /** The most a ink line under the bar may change the bar's own fill, per channel (of 255): it is only a trace, never a readable line. */

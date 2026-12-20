@@ -172,7 +172,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 
 /* A name or a line cut by its box fades at its end, never "…" (the owner's point 7): the fade shows only while the text is cut,
    as the shell's does (a scroll-driven mask: no scroll room, no fade). */
-.row__name, .row__last, .attachment__name { text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
+.conversation__capsule h1, .row__name, .row__last, .attachment__name { text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 @keyframes moss-fade-end {
   from, to {
     -webkit-mask-image: linear-gradient(to right, var(--text) calc(100% - 24px), transparent);
@@ -267,7 +267,48 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .conversation__head, .page__head, .panel__head { position: absolute; top: 0; left: 0; right: 0; z-index: 2; background: var(--bar-tint); -webkit-backdrop-filter: blur(var(--bar-blur)) saturate(1.6); backdrop-filter: blur(var(--bar-blur)) saturate(1.6); }
 .conversation__head, .page__head { display: flex; align-items: center; gap: 12px; height: var(--bar-h); padding: 14px 18px 10px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .conversation__head > *, .page__head > * { -webkit-app-region: no-drag; }
-.conversation__who { flex: 1; min-width: 0; display: grid; }
+/* Centre the live portrait on the rule independently of the trailing controls.
+   The log starts below the capsule, then scrolls behind the whole header. */
+.conversation[data-floating] { --bar-h: 45px; --portrait-overhang: 50px; }
+.conversation[data-floating]:not(:has(.card)) { --under: calc(var(--bar-h) + var(--portrait-overhang)); }
+.conversation[data-floating]:has(.card) > .conversation__head { margin-bottom: var(--portrait-overhang); }
+.conversation__head {
+  display: grid;
+  grid-template: 100% / minmax(0, 1fr);
+  padding: 0 12px;
+}
+.conversation__actions { grid-area: 1 / 1; justify-self: end; display: flex; gap: 4px; }
+.conversation__who {
+  grid-area: 1 / 1;
+  place-self: start center;
+  margin-top: 17px;
+  max-width: min(320px, 85%);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+.conversation__who .face { filter: drop-shadow(0 3px 4px rgb(0 0 0 / 18%)); }
+.conversation__capsule {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: -6px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 14%), inset 0 0 0 1px var(--line);
+  line-height: 20px;
+}
+.conversation__capsule h1 { white-space: nowrap; overflow: hidden; min-width: 0; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .conversation__capsule { background: var(--surface); backdrop-filter: none; box-shadow: none; outline: 1px solid var(--muted); }
+  .conversation__who .face { filter: none; }
+}
 .conversation__who h1, .page__head h1 { margin: 0; font-size: 15px; font-weight: 650; }
 .page__head h1 { font-size: 17px; }
 .messages { flex: 1; overflow-y: auto; overflow-anchor: none; padding: calc(var(--under) + 18px) 22px 28px; display: flex; flex-direction: column; gap: 4px; }
