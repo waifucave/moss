@@ -9,6 +9,11 @@ final class KeyboardMotionUITests: XCTestCase {
         let bar = app.descendants(matching: .any)["chrome-composer"]
         XCTAssertTrue(bar.waitForExistence(timeout: 30))
         let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("moss-keyboard-measurement")
+        try Data().write(to: marker)
+        defer { try? FileManager.default.removeItem(at: marker) }
+        // Give simctl time to attach in the optional picture job.
+        Thread.sleep(forTimeInterval: 3)
         let rest = field.frame
         field.tap()
         let keyboard = app.keyboards.firstMatch
@@ -32,7 +37,18 @@ final class KeyboardMotionUITests: XCTestCase {
         XCTAssertEqual(keyboardTop - Double(openPillBottom), 12, accuracy: 2)
         let gaps = rows.map { $0[2] - $0[1] }
         let steps = zip(rows, rows.dropFirst()).map { $1[2] - $0[2] }
-        print("IW keyboard \(rows.count) frames, gaps \(gaps.min()!) ... \(gaps.max()!), trace \(trace)")
+        let apex = try XCTUnwrap(rows.indices.min { rows[$0][2] < rows[$1][2] })
+        for (phase, frames) in [("opening", rows[...apex]), ("closing", rows[apex...])] {
+            let distances = frames.map { $0[2] - $0[1] }
+            let drift = zip(distances, distances.dropFirst()).map { abs($1 - $0) }.max() ?? 0
+            let first = try XCTUnwrap(frames.first), last = try XCTUnwrap(frames.last)
+            print("IW keyboard \(phase) n=\(frames.count) message=\(last[1] - first[1]) composer=\(last[2] - first[2]) gap=\(distances.min()!)...\(distances.max()!) maxStepDifference=\(drift)")
+        }
+        // The workflow caps every console line. Keep every frame recoverable on green runs too.
+        let samples = trace.split(separator: "|")
+        for i in stride(from: 0, to: samples.count, by: 5) {
+            print("IW frame \(i) \(samples[i..<min(i + 5, samples.count)].joined(separator: "|"))")
+        }
         XCTAssertGreaterThan(steps.filter { $0 < -0.5 }.count, 3)
         XCTAssertGreaterThan(steps.filter { $0 > 0.5 }.count, 3)
         XCTAssertGreaterThan(rows.first![2] - rows.map { $0[2] }.min()!, 120)
