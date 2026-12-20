@@ -117,7 +117,7 @@
         "0002-host-and-chrome.patch": "c38e3288a0a23350efadd584f7676ccbfb6d9a430cc36c26e5c9a42259b05e9f",
         "0003-text-ink-tests.patch": "93a33556818dbf06892f72b775dae0d6765d6f35bad59a85d37e92fe770c348f",
         "0004-names-out.patch": "5625626b8f7dc491302ae6589c8ddfc6a58a89ffc25484b5996b4251c3075c2a",
-        "0005-toolbar-fit-tests.patch": "7d44974adbca96210df361f3aa0ec1b82d52f106324d42d39fffa501643afb8f"
+        "0005-toolbar-fit-tests.patch": "735b565b9a4290c8b26c7871d14d8cdb98bf2129651b363687568304e75a1093"
       },
       "craftFonts": true
     },
