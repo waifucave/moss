@@ -718,6 +718,16 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("the Face tab saves capsule eyes and shows them selected", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
+    await until(() => r.container.querySelector("[data-eyes=capsule]") !== null);
+    await click(r.container.querySelector("[data-eyes=capsule]"));
+    await until(() => r.container.querySelector("[data-eyes=capsule][aria-checked=true]") !== null);
+    expect(callsOf(e, "bot.edit")[0]).toMatchObject({ id: "juniper", patch: { face: { eyes: "capsule" } } });
+    r.unmount();
+  });
+
   test("the Face tab changes material on the same bot", async () => {
     const { e, engine } = await setup();
     const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));

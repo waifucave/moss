@@ -58,6 +58,10 @@ const engine = readme
     ...(process.env.MOSS_RENDER_SCENES === "question" ? {} : { ada: { name: "WebFetch", argsJson: JSON.stringify({ url: "https://www.example.com/lisbon?q=private" }) } }),
   },
 });
+// Show an already saved look. A scripted click in an offscreen render cannot authorise an edit.
+if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
+  await engine.bots.edit("juniper", { face: { shape: "ball", color: "gold", eyes: "capsule" } });
+}
 // A scene with its own set of waiting cards writes the marker (test-runs.ts); the engine raises and resolves cards to match.
 let cardSet = "default";
 let turnMarker = "";

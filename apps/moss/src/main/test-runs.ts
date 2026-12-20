@@ -634,13 +634,6 @@ export const SCENES: readonly Scene[] = [
   { name: "polish-drag-panel", go: { bot: "maple", panel: true, strip: false }, pointer: "panel" },
   { name: "polish-names", go: { bot: "onyx", panel: false, strip: false }, run: POLISH_NAMES },
   { name: "polish-list-width", go: { bot: "juniper", panel: false, strip: false }, run: POLISH_WIDTH },
-  // The shape row previews the icon's eyes on every body.
-  { name: "face-capsule", go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false }, run: `(async () => {
-    await ${FACE_CHECK};
-    document.querySelector("[data-bot-panel] [data-eyes=capsule]").click();
-    await new Promise((r) => setTimeout(r, 600));
-    if (!document.querySelector("[data-bot-panel] [data-eyes=capsule][aria-checked=true]")) throw new Error("Capsule eyes were not selected");
-  })()` },
   // The README's pictures (MOSS_RENDER_SCENES=readme-, the fake engine's README world): light, the usual size, `<scene>.png`
   // with the words of every frame beside it in `<scene>.txt`. A run with no prefix leaves them out.
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
@@ -651,6 +644,14 @@ export const SCENES: readonly Scene[] = [
 
 /** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  // The dedicated fixture has a saved capsule face. The shape row previews it on every body.
+  if (only === "face-capsule") return [{
+    name: only, go: { bot: "juniper", botPanel: "juniper", panel: false, strip: false },
+    run: `(async () => {
+      await ${FACE_CHECK};
+      if (!document.querySelector("[data-bot-panel] [data-eyes=capsule][aria-checked=true]")) throw new Error("Capsule eyes were not selected");
+    })()`,
+  }];
   return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-")) : SCENES.filter((x) => x.name.startsWith(only));
 }
 
