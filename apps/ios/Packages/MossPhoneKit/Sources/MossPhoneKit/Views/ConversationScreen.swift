@@ -270,7 +270,7 @@ public struct ConversationScreen: View {
                         .padding(.bottom, 8)
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                     }
-                    PhoneBar(compactBottom: true) {
+                    PhoneBar {
                         VStack(spacing: 6) {
                             if let e = model.errorText {
                                 HStack(spacing: 8) {

@@ -521,7 +521,6 @@ public struct MossCodeRoot: View {
     /// The tab bar, its sheets, and the grace the app asks for when it is put away.
     @State private var bar: TabBarModel
     @State private var previewShard: Bool
-    @State private var tabShard = ShardDesign.standard
     @State private var link: LinkKeeper
     @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
@@ -584,7 +583,6 @@ public struct MossCodeRoot: View {
         if let removedHostID { drafts.clear(host: removedHostID) }
         if next?.id == paired?.id && (next != nil) == (paired != nil) { return }
         bar.stop()
-        tabShard = .standard
         ShardLibrary.shared.tabDesign = .standard
         settings = SettingsModel(client: client, app: .code)
         sessions.stopListening()
@@ -634,7 +632,7 @@ public struct MossCodeRoot: View {
         SideDrawer(open: $sidebarOpen, fullWidth: true) {
             sessionsList(paired)
         } content: {
-            Group {
+            ZStack {
                 switch tab {
                 case .home:
                     home(paired)
@@ -662,10 +660,6 @@ public struct MossCodeRoot: View {
                     }
                 }
             }
-            // Recreate only the cached native icon row on a design change.
-            .transformEnvironment(\.phoneTabRow) { [tabShard] row in
-                if let original = row { row = AnyView(original.id(tabShard)) }
-            }
             .phoneTabs($tab, items: CodeTab.icons, shardChoice: .home)
         }
         .id(paired.id)
@@ -673,7 +667,6 @@ public struct MossCodeRoot: View {
         .task(id: paired.id) { await settings.run() }
         .onChange(of: settings.shardDesign, initial: true) { _, value in
             ShardLibrary.shared.tabDesign = value
-            tabShard = value
         }
         .environment(sessions)
         .onChange(of: sessions.sessions.first { $0.id == path.last?.id }?.archived) { _, archived in
