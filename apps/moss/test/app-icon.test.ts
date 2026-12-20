@@ -1,7 +1,7 @@
 // MOSS's app-icon family (src/main/app-icon.ts): the automatic pick never repeats, a chosen face stays,
 // and the stored setting reads back as written (anything unreadable is automatic).
 import { describe, expect, test } from "bun:test";
-import { APP_ICON_CHOICES, APP_ICON_COUNT, APP_ICON_ROTATE_MS, appIconFile, nextAppIcon, parseAppIconChoice, parseAppIconSetting, serializeAppIconSetting, shownAppIcon } from "../src/main/app-icon";
+import { APP_ICON_CHOICES, APP_ICON_COUNT, APP_ICON_ROTATE_MS, appIconFile, nextAppIcon, parseAppIconChoice, parseAppIconSetting, serializeAppIconSetting, shownAppIcon, systemAppIcon } from "../src/main/app-icon";
 
 describe("the app icon family", () => {
   test("six faces, and the automatic change waits hours, never less than one", () => {
@@ -37,6 +37,13 @@ describe("the app icon family", () => {
     expect(parseAppIconSetting('{"appIcon":"9"}')).toBe("auto");
     expect(parseAppIconChoice(3)).toBe("auto");
     expect(parseAppIconChoice("3")).toBe("3");
+  });
+
+  test("the packaged Mac uses its system catalogue until a family choice is saved", () => {
+    expect(systemAppIcon(true, "26.0", false)).toBe(true);
+    expect(systemAppIcon(true, "27.1", true)).toBe(false);
+    expect(systemAppIcon(false, "27.1", false)).toBe(false);
+    expect(systemAppIcon(true, "15.6", false)).toBe(false);
   });
 
   test("eyes follow the appearance: light and dark files for each face", () => {

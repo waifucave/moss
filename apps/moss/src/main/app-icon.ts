@@ -1,6 +1,6 @@
 // MOSS's app icon family (assets/brand/moss/family, drawn by scripts/make-app-icons.py): six gold balls.
 // The choice is one ordinary setting kept by main in the app's userData (`app-icon.json`): "auto" (the
-// default) changes the running app's icon at each launch and then every few hours, never the same twice in
+// default on legacy systems) changes the running icon at launch and every few hours, never the same twice in
 // a row; a number stays on that one. Pure, so the tests drive the picking rule and the setting without Electron.
 import { join } from "node:path";
 
@@ -55,4 +55,10 @@ export function appIconFile(icon: number, dark: boolean): string {
 /** Where the shipped faces live beside the built main process, then in the source tree's build folder (dev runs). */
 export function appIconDirs(appPath: string): string[] {
   return [join(appPath, "out", "main", "app-icons"), join(appPath, "build", "family")];
+}
+
+/** On modern macOS an unmodified application icon can follow clear and tinted
+ * styles too. A person who chose a face or rotation gets that live override. */
+export function systemAppIcon(packaged: boolean, version: string, chosen: boolean): boolean {
+  return packaged && !chosen && Number.parseInt(version, 10) >= 26;
 }

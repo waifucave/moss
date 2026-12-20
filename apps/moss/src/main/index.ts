@@ -4,7 +4,7 @@ import { MenuPanel } from "./menu-panel";
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
@@ -38,7 +38,7 @@ import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
-import { APP_ICON_ROTATE_MS, appIconDirs, appIconFile, nextAppIcon, parseAppIconChoice, parseAppIconSetting, serializeAppIconSetting, shownAppIcon, type AppIconChoice } from "./app-icon";
+import { APP_ICON_ROTATE_MS, appIconDirs, appIconFile, nextAppIcon, parseAppIconChoice, parseAppIconSetting, serializeAppIconSetting, shownAppIcon, systemAppIcon, type AppIconChoice } from "./app-icon";
 import { fileVault, isOwnKeyCard, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
 import { PresenceReporter } from "./presence";
@@ -80,29 +80,40 @@ function appIconSettingPath(): string {
 }
 let appIconChoice: AppIconChoice = "auto";
 let appIconLoaded = false;
+// A deliberate family selection (including rotation) overrides the system
+// icon. A fresh install keeps Apple's native clear and tinted variants.
+let appIconChosen = false;
 
 /** The stored choice, read once (after the userData override above has run, so tests and dev read their own). */
 function loadedAppIconChoice(): AppIconChoice {
   if (!appIconLoaded) {
     appIconLoaded = true;
-    try { appIconChoice = parseAppIconSetting(readFileSync(appIconSettingPath(), "utf8")); } catch { appIconChoice = "auto"; }
+    try { appIconChoice = parseAppIconSetting(readFileSync(appIconSettingPath(), "utf8")); appIconChosen = true; } catch { appIconChoice = "auto"; }
   }
   return appIconChoice;
 }
 let appIconCurrent: number | undefined;
 
 function applyAppIcon(): void {
-  if (headless || devIcon.dock !== undefined || devIcon.window !== undefined) return;
-  appIconCurrent = shownAppIcon(loadedAppIconChoice(), appIconCurrent, Math.random);
-  const file = appIconFile(appIconCurrent, nativeTheme.shouldUseDarkColors);
+  if (headless || devIcon.window !== undefined) return;
+  const choice = loadedAppIconChoice();
+  const mac = process.platform === "darwin";
+  if (mac && systemAppIcon(app.isPackaged, process.getSystemVersion(), appIconChosen)) return;
+  appIconCurrent = devIcon.dock !== undefined && !appIconChosen ? 1 : shownAppIcon(choice, appIconCurrent, Math.random);
+  const dark = mac ? systemPreferences.getUserDefault("AppleInterfaceStyle", "string") === "Dark" : nativeTheme.shouldUseDarkColors;
+  const file = appIconFile(appIconCurrent, dark);
   const path = appIconDirs(app.getAppPath()).map((d) => join(d, file)).find((f) => existsSync(f));
-  if (path === undefined) return;
-  if (process.platform === "darwin") app.dock?.setIcon(path);
+  if (path === undefined) {
+    if (devIcon.dock !== undefined) app.dock?.setIcon(join(app.getAppPath(), devIcon.dock));
+    return;
+  }
+  if (mac) app.dock?.setIcon(path);
   else if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.setIcon(path);
 }
 
 function rotateAppIcon(): void {
   if (loadedAppIconChoice() !== "auto") return;
+  if (process.platform === "darwin" && !appIconChosen && (devIcon.dock !== undefined || systemAppIcon(app.isPackaged, process.getSystemVersion(), false))) return;
   appIconCurrent = nextAppIcon(appIconCurrent, Math.random);
   applyAppIcon();
 }
@@ -1059,6 +1070,7 @@ function wireBridge(): void {
   handle("moss:set-app-icon", (w, a) => {
     if (!personPressed(w)) return false;
     appIconLoaded = true;
+    appIconChosen = true;
     appIconChoice = parseAppIconChoice(a.choice);
     appIconCurrent = appIconChoice === "auto" ? nextAppIcon(appIconCurrent, Math.random) : Number(appIconChoice);
     try { writeFileSync(appIconSettingPath(), serializeAppIconSetting(appIconChoice)); } catch { return false; }
@@ -1596,8 +1608,10 @@ if (!app.requestSingleInstanceLock()) {
       powerMonitor.on("user-did-resign-active", () => windowPause.setUserInactive(true));
       powerMonitor.on("user-did-become-active", () => windowPause.setUserInactive(false));
     }
-    // MOSS Dev, unpackaged, would otherwise wear Electron's icon in the Dock.
-    if (process.platform === "darwin" && !headless && devIcon.dock !== undefined) app.dock?.setIcon(join(app.getAppPath(), devIcon.dock));
+    if (process.platform === "darwin" && !headless) {
+      const observer = systemPreferences.subscribeNotification("AppleInterfaceThemeChangedNotification", applyAppIcon);
+      app.once("will-quit", () => systemPreferences.unsubscribeNotification(observer));
+    }
     // The app icon family: worn from the first paint, changed again every few hours when automatic, and
     // re-worn in the system's new appearance when the OS flips light/dark (the eyes follow it).
     applyAppIcon();

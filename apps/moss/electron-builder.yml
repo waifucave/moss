@@ -83,9 +83,9 @@ mac:
       arch: arm64
   category: public.app-category.productivity
   artifactName: MOSS-${version}-mac.${ext}
-  # MOSS's icon (the owner's choice): the gold ball with white eyes on its paper tile. build/icon.svg is its source,
-  # drawn by scripts/make-app-icons.py from assets/brand/moss/app-icon.svg.
-  icon: build/icon.icns
+  # Apple compiles the approved light, dark and monochrome layers into
+  # Assets.car and a legacy icns. Finder can draw them with the app closed.
+  icon: build/Icon.icon
   identity: null
   notarize: false
   hardenedRuntime: true
@@ -197,6 +197,8 @@ rpm:
 appImage:
   artifactName: MOSS-${version}-${arch}.AppImage
 dmg:
+  # The mounted volume still takes a single icns.
+  icon: build/icon.icns
   artifactName: MOSS-${version}.${ext}
 nsis:
   artifactName: MOSS-Setup-${version}.${ext}

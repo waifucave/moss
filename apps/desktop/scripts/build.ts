@@ -20,6 +20,7 @@ import { copyReplyMath } from "../../../scripts/reply-math";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
+import { prepareDockIcons } from "../../../scripts/mac-dock-icons";
 import { CLIENT_BARE_IMPORTS } from "../../../packages/plugin-sdk/src/manifest/schema";
 import { acceptanceBuildDefine, previewBuildDefine, RELEASE_BUILD_BANNER, releaseBuildDefine, testBuildDefine } from "../../../scripts/test-build";
 
@@ -99,6 +100,7 @@ await build({ entrypoints: [join(root, "src", "main", "preload.ts")], outdir: jo
 // ---- The app's own icons: the tray's (macOS's template, the Windows and Linux themes') and MOSS Code Dev's ----
 // Drawn from assets/brand/moss-code/ by scripts/brand-icons.ts and committed; copied as they are.
 cpSync(join(root, "resources", "icons"), join(out, "main", "icons"), { recursive: true });
+prepareDockIcons(root, join(out, "main", "icons"));
 
 // ---- The core root ----
 cpSync(join(root, "../../packages/plugin-sdk/src/ui/daybreak/daybreak.css"), join(coreOut, "daybreak.css"));

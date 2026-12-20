@@ -484,8 +484,19 @@ async function ready(): Promise<void> {
   if (process.platform === "darwin") {
     app.setActivationPolicy("accessory");
     if (headless) app.dock?.hide();
-    // MOSS Code Dev, unpackaged, would otherwise wear Electron's icon in the Dock (docs/moss-brand.md).
-    else if (devIcon.dock !== undefined) app.dock?.setIcon(join(here, "icons", devIcon.dock));
+    // Leave the native catalogue (including tinted and clear) in charge on
+    // current macOS. An unpackaged copy or older system needs a live fallback.
+    else if (!app.isPackaged || Number.parseInt(process.getSystemVersion(), 10) < 26) {
+      const updateDock = () => {
+        const dark = systemPreferences.getUserDefault("AppleInterfaceStyle", "string") === "Dark";
+        const icon = join(here, "icons", dark ? "dock-dark.png" : "dock-light.png");
+        if (existsSync(icon)) app.dock?.setIcon(icon);
+        else if (devIcon.dock !== undefined) app.dock?.setIcon(join(here, "icons", devIcon.dock));
+      };
+      updateDock();
+      const observer = systemPreferences.subscribeNotification("AppleInterfaceThemeChangedNotification", updateDock);
+      app.once("will-quit", () => systemPreferences.unsubscribeNotification(observer));
+    }
   }
   powerMonitor.on("shutdown", () => {
     // macOS: an app with unsaved work holds a logout and asks (the quit the system then asks for goes through `requestQuit`, whose Keep
