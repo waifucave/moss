@@ -230,6 +230,10 @@ jobs:
           git -C .craft-work/pdfcraft diff --cached -- crates/ui-egui/src/moss.rs crates/ui-egui/src/app.rs crates/ui-egui/src/panels/all_tools_ui.rs crates/ui-egui/src/panels/tools.rs crates/ui-egui/src/home.rs
           echo "==PATCH-END"
           (cd .craft-work/pdfcraft && cargo check -p pdfcraft-web --target wasm32-unknown-unknown) 2>&1 | tail -60
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+          (cd .craft-work/pdfcraft && cargo test -p pdfcraft-ui-egui --lib moss::tests 2>&1 | tail -30) || true
+          echo "==MOSS-TEST-DONE"
       - name: PdfCraft accent resolution (follow-up 9)
         if: inputs.targets == 'b2-look-pdf9'
         run: |

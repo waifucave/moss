@@ -441,6 +441,28 @@ edit("crates/ui-egui/src/app.rs", [
         chrome::shell(self, ui);`],
 ]);
 
+
+// --- 0010: the host theme is received and its accent stays neutral (regression test) ---
+writeFileSync(join(root, "crates/ui-egui/src/moss.rs"), readFileSync(join(root, "crates/ui-egui/src/moss.rs"), "utf8") + `
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A host theme as MOSS sends it on a system whose accent is blue (editorTheme pins and seeds).
+    const MOSS_THEME: &str = r##"{"schema": "craft-design-theme", "schema_version": 1, "id": "moss.host", "name": "MOSS", "version": 1, "variants": "both", "seeds": {"neutral": "#6B6B6B", "accent": "#1B63E0", "status": {"good": "#1E7F47", "warn": "#C27C00", "bad": "#C93C3C", "info": "#6B6B6B"}}, "shape": {"radius": {"control": 8, "surface": 8, "window": 12, "panel": 8, "button": 8}}, "light": {"surface.background": "#F5F5F5", "surface.panel": "#FFFFFF", "surface.raised": "#FFFFFF", "surface.chrome": "#F7F7F7", "surface.sunken": "#F5F5F5", "line.border": "#E8E8E8", "line.divider": "#E8E8E8", "line.control_edge": "#DCDCDC", "line.focus": "#7A7A7A", "text.normal": "#1F1F1F", "text.muted": "#6B6B6B", "text.disabled": "#6D6D6D", "text.on_accent": "#FFFFFF", "accent.solid": "#1B63E0", "accent.pressed": "#3A3A3A", "accent.soft": "#00000012", "accent.border": "#DCDCDC", "state.hover": "#EFEFEF", "state.pressed": "#DFDFDF", "state.selected": "#DFDFDF", "status.bad.fg": "#C93C3C", "status.warn.bg": "#F7F7F7", "status.warn.border": "#C27C00", "status.info.bg": "#F7F7F7", "status.info.border": "#DCDCDC"}, "dark": {}}"##;
+
+    #[test]
+    fn the_host_theme_is_received_and_its_accent_stays_neutral() {
+        assert!(receive(MOSS_THEME, false).is_some(), "the host theme parses");
+        let def = definition().expect("the theme is stored");
+        let solid = def.pins.light.get(craft::theme::ColorToken::AccentSolid).expect("accent.solid pinned");
+        let selected = def.pins.light.get(craft::theme::ColorToken::StateSelected).expect("state.selected pinned");
+        assert_eq!(solid, selected, "accent.solid takes the neutral selected fill");
+        assert_eq!(def.seeds.accent, def.seeds.neutral, "the accent seed is neutral");
+    }
+}
+`);
+
 if (misses.length > 0) {
   console.log("[pdf-diff] MISSES:");
   for (const m of misses) console.log(`[pdf-diff] ${m}`);
